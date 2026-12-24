@@ -496,6 +496,21 @@ export function registerL12Area(): void {
   registerDynQuoteArea(flowArea);
 }
 
+/** For the editor and for copying a funnel: the stored row and what it holds (settings null = it can't be understood), null for none. A read that
+ *  fails throws: taken for "none", it would be saved, or copied, over everything stored. The visitor's page has the forgiving readers below. */
+export async function readStoredL12(db: D1Database, quoteId: number): Promise<{ settings: L12Settings | null; json: string } | null> {
+  const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(quoteId, L12_AREA).first<{ json: string }>().catch((error: unknown) => {
+      // A database from before migration 0084 has no Flow settings.
+      if (/no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i.test(String(error))) return null;
+      throw error;
+    });
+  if (!row) return null;
+  let settings: unknown = null;
+  try { settings = JSON.parse(row.json); } catch { /* it can't be understood */ }
+  return { settings: isL12Settings(settings) ? settings : null, json: row.json };
+}
+
 export async function readL12SettingsRow(db: D1Database, quoteId: number): Promise<{ settings: L12Settings; json: string } | undefined> {
   try {
     const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")

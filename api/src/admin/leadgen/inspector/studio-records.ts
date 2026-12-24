@@ -3,6 +3,7 @@ import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/l
 import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { mergeFlow, tellFlowClash } from "../dynamic/l12/merge-flow";
 import { embedFn } from "../embed-fn";
 import { LOOK_VERSION } from "../record-etag";
 import { funnelOwnBody } from "../../../public/leadgen/dynamic/r6-m02/funnel-look";
@@ -623,6 +624,7 @@ export function studioRecordsScript(): string {
     }, function (error) { delete openReads[url]; throw error; });
     return openReads[url].then(function (reply) { return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag }; });
   }
+  var mergeFlow = ${embedFn(mergeFlow)}, tellFlowClash = ${embedFn(tellFlowClash)};
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress', popupRules = owner === 'quote-area:popups';
@@ -786,13 +788,6 @@ export function studioRecordsScript(): string {
             });
           });
         }
-        // The same setting of this screen chosen here and by somebody else since: said once, for the value just read. A second Save
-        // knowingly keeps the value of this window.
-        function tellClash(clashes) {
-          var news = clashes.filter(function (clash) { return !own(told, clash.field) || told[clash.field] !== clash.now; });
-          news.forEach(function (clash) { told[clash.field] = clash.now; });
-          if (news.length) throw new Error('Someone else changed this setting. Save again to use yours.');
-        }
         // l6/progress hashes both settings and screens on GET, and its PUT returns
         // the saved settings without a tag (progress-handlers.ts:82-92, 129).
         // A later Save gets a fresh tag. As in progress-style.ts:277-295,
@@ -805,12 +800,11 @@ export function studioRecordsScript(): string {
             var before = progress ? confirmedProgress : JSON.parse(snapshot);
             var freshText = JSON.stringify(fresh);
             if (refused && freshText !== JSON.stringify(before)) throw refused;
-            var mine = paths;
-            if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
-              tellClash(inspector.mergeFlowScreenEdits(fresh, before, submitted, unansweredFrame));
-              mine = paths.filter(function (path) { return path !== 'screens'; });
-            }
-            mine = mine.filter(function (path) {
+            // The Flow settings are joined setting by setting. The same one changed elsewhere: said once, and a second Save knowingly
+            // keeps the value of this window.
+            var clash = flow && tellFlowClash(mergeFlow(fresh, before, submitted, unansweredFrame), told);
+            if (clash) throw new Error(clash);
+            var mine = flow ? [] : paths.filter(function (path) {
               // Frame controls can edit independent leaves of the same group.
               var keys = owner === 'frame' ? path.split('.') : [path.split('.')[0]];
               var current = JSON.stringify(pathValue(fresh, keys));
@@ -1655,8 +1649,10 @@ export function studioRecordsScript(): string {
           var id = variant && variant.quote_id != null ? String(variant.quote_id) : null;
           if (id && quotes.indexOf(id) === -1) quotes.push(id);
         });
-        var index = 0, first = null;
+        var index = 0, first = null, unread = null;
         function next() {
+          // A record nobody can read is said only when no other funnel has a rule. Without a status its own words are the reason shown.
+          if (index >= quotes.length && !first && unread) throw new Error(unread.message);
           if (index >= quotes.length) return first;
           var id = quotes[index++];
           return request('/dyn/l7/settings?quote=' + encodeURIComponent(id)).then(function (settings) {
@@ -1664,6 +1660,10 @@ export function studioRecordsScript(): string {
             var found = { quote_id: id };
             if (wanted && mine.some(function (rule) { return rule.id === wanted; })) return found;
             if (mine.length && !first) first = found;
+            return next();
+          }, function (error) {
+            if (error.status !== 409) throw error;
+            unread = unread || error;
             return next();
           });
         }

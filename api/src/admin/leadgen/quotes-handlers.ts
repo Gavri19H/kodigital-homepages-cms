@@ -27,7 +27,7 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { DynCopyRefused, dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -2209,6 +2209,15 @@ function checkCopiedTheme(c: AdminContext, funnel: LeadgenFunnelRow): Response |
   if (problems.length) return c.json({ error: problems.map(p => p.message).join(" "), problems }, 400);
 }
 
+/** The copy stops before anything is written: with the step's own sentence, or because a stored record could not be read. */
+function copyRefused(c: AdminContext, error: unknown): Response {
+  if (error instanceof DynCopyRefused) return c.json({ error: error.message }, error.status);
+  // Only the database's own failures: a fault of the code must not ask the person to try again.
+  if (!/^(?:\w*Error: )?(?:D1_|SQLITE|Network connection lost)/i.test(String(error))) throw error;
+  console.error("copy of a funnel: a stored record could not be read", error);
+  return c.json({ error: "Nothing was copied: the stored settings of this funnel can't be read right now. Try again in a moment." }, 503);
+}
+
 async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {
   ensureDynamicRegistered();
   const [funnels, sharedPages, settingsTable] = await Promise.all([
@@ -2258,9 +2267,12 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
     // A rule-only pop-up has no placement, but its clone still needs an entry in sectionIdMap.
     const areas = dynQuoteAreas().filter(def => def.sections);
     if (settingsTable && areas.length > 0) {
-      const settings = await c.env.DB.prepare(`SELECT area, json FROM leadgen_dyn_quote_settings
-        WHERE quote_id = ? AND area IN (SELECT value FROM json_each(?))`)
-        .bind(src.id, JSON.stringify(areas.map(def => def.area))).all<{ area: string; json: string }>();
+      let settings: D1Result<{ area: string; json: string }>;
+      try {
+        settings = await c.env.DB.prepare(`SELECT area, json FROM leadgen_dyn_quote_settings
+          WHERE quote_id = ? AND area IN (SELECT value FROM json_each(?))`)
+          .bind(src.id, JSON.stringify(areas.map(def => def.area))).all<{ area: string; json: string }>();
+      } catch (error) { return copyRefused(c, error); }
       const byArea = new Map(settings.results.map(row => [row.area, row.json]));
       const publicIds = new Set<string>();
       for (const def of areas) {
@@ -2452,8 +2464,13 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
       FROM leadgen_dyn_quote_settings WHERE quote_id = ?`).bind(newQuotePublicId, src.id));
   }
   if (toQuoteId !== null) {
-    for (const step of dynCloneSteps()) {
-      if (step.onQuoteCopy) statements.push(...await step.onQuoteCopy(c.env.DB, { fromQuoteId: src.id, toQuoteId, sectionIdMap }));
+    try {
+      for (const step of dynCloneSteps()) {
+        if (step.onQuoteCopy) statements.push(...await step.onQuoteCopy(c.env.DB, { fromQuoteId: src.id, toQuoteId, sectionIdMap }));
+      }
+    } catch (error) {
+      // Nothing is written yet: the whole copy is one batch below.
+      return copyRefused(c, error);
     }
   }
 

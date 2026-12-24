@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { L1Settings } from "../src/public/leadgen/dynamic/l1/area";
@@ -157,4 +157,45 @@ it("writes nothing when a legacy pop-up rule is opened and saved untouched", asy
   expect((await put("popups", await openPopups())).status).toBe(200);
   expect(writes()).toEqual([]);
   expect(storedJson("popups")).toBe(JSON.stringify({ rules: [legacyRule] }));
+});
+
+// R7-341, pop-ups: a record the editor can't read came as "no rules", and one Save deleted it or wrote over it.
+describe("pop-up rules that can't be read", () => {
+  const failing = (times: number, message = "D1_ERROR: Network connection lost.") => {
+    const whole = env(sqlite);
+    return { ...whole, DB: { ...whole.DB, prepare(sql: string) {
+      if (/^\s*SELECT json FROM leadgen_dyn_quote_settings/.test(sql) && times-- > 0) throw new Error(message);
+      return whole.DB.prepare(sql);
+    } } as D1Database };
+  };
+  const send = (method: "GET" | "PUT", bindings = env(sqlite), rules: unknown = [legacyRule]) => admin.request(paths.popups,
+    { method, headers: { "Content-Type": "application/json" }, ...(method === "PUT" && { body: JSON.stringify({ rules }) }) }, bindings);
+
+  it("no answer from the database, on opening or just before a save: said, and the rules stay byte for byte", async () => {
+    seedLegacyRule();
+    const before = storedJson("popups");
+    for (const [method, rules] of [["GET", []], ["PUT", []], ["PUT", [{ ...legacyRule, once: true }]]] as const) {
+      const reply = await send(method, failing(1), rules);
+      expect(reply.status).toBe(503);
+      expect(await reply.json()).toEqual({ error: "The pop-up rules of this funnel could not be read just now. Nothing was changed. Try again." });
+      expect(storedJson("popups")).toBe(before);
+    }
+    expect((await openPopups()).rules).toEqual([legacyRule]);
+  });
+  it.each([["cut off", '{"rules":[{"id":"off'], ["with a rule of a later version", JSON.stringify({ rules: [{ ...legacyRule, trigger: { kind: "later" } }] })], ["empty", ""]])("a record that is %s: said on opening, and neither rules nor an empty list are saved over it", async (_, json) => {
+    seedLegacyRule();
+    sqlite.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = 17 AND area = 'popups'").run(json);
+    for (const reply of [await send("GET"), await send("PUT"), await send("PUT", undefined, [])]) {
+      expect(reply.status).toBe(409);
+      expect(await reply.json()).toEqual({ error: "The stored pop-up rules of the funnel “Profile” can't be read. They stay as they are, and nothing can be saved over them here." });
+    }
+    expect(storedJson("popups")).toBe(json);
+  });
+  it("no record is no error: an empty list, and a first save works", async () => {
+    seedLegacyRule();
+    sqlite.prepare("DELETE FROM leadgen_dyn_quote_settings").run();
+    expect((await openPopups()).rules).toEqual([]);
+    expect((await send("PUT")).status).toBe(200);
+    expect(storedJson("popups")).toBe(JSON.stringify({ rules: [legacyRule] }));
+  });
 });

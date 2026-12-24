@@ -3,7 +3,7 @@ import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key
 import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
-import { flowArea, L12_AREA, readL12Settings, readL12SettingsRow, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
+import { flowArea, L12_AREA, readStoredL12, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { OPENED_WITH_BACK_FIELD } from "../../../../public/leadgen/dynamic/l12/rules";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
@@ -209,19 +209,30 @@ async function quoteQuestions(db: D1Database, quoteId: number) {
 }
 
 // The tag of the stored text, compared as l6/progress-handlers.ts does: the edge may weaken it.
-const storedFlow = (db: D1Database, quoteId: number) => db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-  .bind(quoteId, L12_AREA).first<{ json: string }>();
 const flowTag = (json: string | undefined) => `"${sha256Hex(json ?? "null")}"`;
+
+// The visitor's page may take a record it can't read for none; an editor may not, or its next save replaces all of it.
+// Answers the record, null for none, or the refusal to send.
+async function readFlow(c: AdminContext, quoteId: number): Promise<{ settings: L12Settings; json: string } | null | Response> {
+  let stored: Awaited<ReturnType<typeof readStoredL12>>;
+  try { stored = await readStoredL12(c.env.DB, quoteId); } catch {
+    return c.json({ error: "The Flow settings of this funnel could not be read just now. Nothing was changed. Try again." }, 503);
+  }
+  if (!stored) return null;
+  const { settings, json } = stored;
+  if (!settings) return c.json({ error: "The stored Flow settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." }, 409);
+  return { settings, json };
+}
 
 async function getFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
   if (!quote) return c.json({ error: "Funnel not found" }, 404);
   const db = c.env.DB;
-  // The tag is read first: a save that lands in between then makes it too old, never too new.
-  // An older database can lack the table (readL12SettingsRow).
-  c.header("ETag", flowTag((await storedFlow(db, quote.id).catch(() => null))?.json));
-  const [settings, screens, activations, secret, versions, questions, ruleFields] = await Promise.all([
-    readL12Settings(db, quote.id),
+  const stored = await readFlow(c, quote.id);
+  if (stored instanceof Response) return stored;
+  // From the same read as the settings: a tag beside settings of another moment would let an old copy be saved.
+  c.header("ETag", flowTag(stored?.json));
+  const [screens, activations, secret, versions, questions, ruleFields] = await Promise.all([
     quoteScreens(db, quote.id),
     enabledActivations(db, quote.id),
     testVisitSecret(c.env),
@@ -230,7 +241,7 @@ async function getFlow(c: AdminContext): Promise<Response> {
     screenRuleFields(db, quote.id),
   ]);
   return c.json({
-    settings, screens, activations, has_signing_key: secret !== null, questions: questions.fillable,
+    settings: stored?.settings ?? { v: 1 }, screens, activations, has_signing_key: secret !== null, questions: questions.fillable,
     versions: versions.filter(version => version.status === "active")
       .map(({ public_id, label, funnel }) => ({ public_id, label, funnel })),
     rule_fields: ruleFields,
@@ -284,6 +295,8 @@ async function putFlow(c: AdminContext): Promise<Response> {
   const settings = parseJsonColumn(text);
   const issues = flowArea.validate(settings);
   if (issues.length) return c.json({ issues }, 400);
+  const stored = await readFlow(c, quote.id);
+  if (stored instanceof Response) return stored;
   const { links, screens: screenSettings, ab_names: abNames, prefill } = settings as L12Settings;
   if (prefill?.length) {
     const { fillable, hidden } = await quoteQuestions(c.env.DB, quote.id);
@@ -327,12 +340,11 @@ async function putFlow(c: AdminContext): Promise<Response> {
     }
     // The Flow tab sends back stored rows for screens it no longer lists.
     // Keep exact matches on every save, including a repeat save.
-    const storedRow = await readL12SettingsRow(c.env.DB, quote.id);
     const kept = new Set<string>();
-    if (storedRow) {
+    if (stored) {
       const offBoard = (id: string | undefined) => id !== undefined && !screenIds.has(id);
-      for (const row of storedRow.settings.links ?? []) if (offBoard(row.section)) kept.add("l" + sameRowKey(row));
-      for (const row of storedRow.settings.screens ?? []) {
+      for (const row of stored.settings.links ?? []) if (offBoard(row.section)) kept.add("l" + sameRowKey(row));
+      for (const row of stored.settings.screens ?? []) {
         if (offBoard(row.section) || offBoard(row.back)) kept.add("s" + sameRowKey(row));
       }
     }
@@ -360,7 +372,6 @@ async function putFlow(c: AdminContext): Promise<Response> {
   }
   if (issues.length) return c.json({ issues }, 400);
   const json = JSON.stringify(settings);
-  const stored = await storedFlow(c.env.DB, quote.id);
   // An editor opened before this rule sends no version: its save is taken as before.
   const ifMatch = c.req.header("If-Match")?.trim(), guarded = ifMatch !== undefined && ifMatch !== "*";
   const stale = () => c.json({ error: "Someone else saved these Flow settings in between, so nothing was saved. Press Save again." }, 412);

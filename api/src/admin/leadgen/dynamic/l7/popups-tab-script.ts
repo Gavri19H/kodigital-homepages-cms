@@ -564,6 +564,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
 
   setBusy(true);
   fetch(url).then(function (response) {
+    // A record nobody can read: the server's own words, because reloading doesn't help.
+    if (response.status === 409) return response.json().then(function (body) { throw { said: body.error }; });
     if (!response.ok) throw new Error();
     tag = response.headers.get('ETag');
     return response.json();
@@ -583,7 +585,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   }).then(function (control) {
     setBusy(false);
     if (control) control.focus();
-  }).catch(function () {
-    status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
+  }).catch(function (error) {
+    status.textContent = error && error.said || 'Could not load the pop-up rules. Reload this page to try again.';
   });
 }());`;

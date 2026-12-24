@@ -111,7 +111,7 @@ const script = String.raw`
       return reply.text().then(function (text) {
         var body = null;
         try { body = text ? JSON.parse(text) : null; } catch (_) {}
-        if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
+        if (!reply.ok) throw Object.assign(new Error((body && body.error) || ('HTTP ' + reply.status)), { status: reply.status });
         if (options && options.tagged) return { body: body, tag: reply.headers && reply.headers.get('ETag') };
         return body;
       });
@@ -192,8 +192,9 @@ const script = String.raw`
         ruleState.why = 'No funnel uses this pop-up yet. Add it to a funnel in Funnel tools › Pop-ups.';
         return null;
       }
-      var i = 0, first = null;
+      var i = 0, first = null, unread = null;
       function next() {
+        if (i >= quotes.length && unread) throw unread; // the rule may stand in the record nobody can read
         if (i >= quotes.length) return first;
         var q = quotes[i++];
         return p09Request('/dyn/l7/settings?quote=' + encodeURIComponent(q)).then(function (body) {
@@ -203,6 +204,10 @@ const script = String.raw`
             screens: (body && body.screens) || [], questions: (body && body.questions) || [] };
           if (at >= 0) return record;
           if (!first) first = record;
+          return next();
+        }, function (error) {
+          if (error.status !== 409) throw error;
+          unread = unread || error;
           return next();
         });
       }

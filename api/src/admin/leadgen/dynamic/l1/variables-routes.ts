@@ -1,4 +1,4 @@
-import { l1RuleFields, readL1Settings, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
+import { L1ReadFailed, l1RuleFields, readL1Settings, readStoredL1, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
 import type { quoteSections } from "../../../../public/leadgen/dynamic/l1/samples";
 import type { Units } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { dynReadyVariables, registerDynAdminRoute, type DynIssue } from "../../../../public/leadgen/dynamic/registry";
@@ -36,10 +36,23 @@ function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) 
   };
 }
 
-async function storedRow(db: D1Database, id: number) {
-  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-    .bind(id, variablesArea.area).first<{ json: string }>();
+/** Everything the editor reads goes through the strict reader (l1/area.ts), never the visitor page's forgiving one. */
+const storedVariables = readStoredL1;
+
+/** Says a failed read instead of answering with an empty list or a bare error. */
+function readOrSay(handler: (c: AdminContext, id: number) => Promise<Response>) {
+  return async (c: AdminContext, id: number) => {
+    try {
+      return await handler(c, id);
+    } catch (error) {
+      if (!(error instanceof L1ReadFailed)) throw error;
+      console.error("variables: the stored settings could not be read", error.message);
+      return c.json({ error: "The stored values of this funnel can't be read right now. Nothing was changed. Try again in a moment." }, 503);
+    }
+  };
 }
+
+const unreadable = (c: AdminContext) => c.json({ error: "The stored values of this funnel can't be understood. They stay as they are, and nothing can be saved over them here." }, 409);
 
 export async function variablesRevision(json: string | null | undefined): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json ?? ""));
@@ -63,8 +76,8 @@ async function standInAnswers(sections: Parameters<typeof import("../../../../pu
 
 async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
-  // Older databases lack the settings table; readL1Settings already reads them as empty.
-  const [settings, row] = await Promise.all([readL1Settings(c.env.DB, id), storedRow(c.env.DB, id).catch(() => null)]);
+  const { json, settings } = await storedVariables(c.env.DB, id);
+  if (!settings) return unreadable(c);
   const { sections, fields, hiddenRefs, samples, answers, answersByRef, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
   if (c.req.query("answer_refs") === "1") {
     // A multi-choice answer is text; the Studio offers its list formats by this flag.
@@ -81,7 +94,7 @@ async function getVariables(c: AdminContext, id: number): Promise<Response> {
     calculationExamples: Object.fromEntries(settings.calcs.map(calc => [calc.id, calculation(calc.id).text])),
     screens: sections.map(({ public_id, section_name }) => ({ public_id, name: section_name })),
     rule_fields: [...publicFields, ...l1RuleFields(settings)],
-  }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(row?.json) });
+  }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(json) });
 }
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -310,14 +323,13 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const issues = variablesArea.validate(settings);
   if (issues.length) return c.json({ issues }, 400);
   const db = c.env.DB;
-  const row = await storedRow(db, id);
+  const { json: storedJson, settings: previous } = await storedVariables(db, id);
+  if (!previous) return unreadable(c);
+  const row = storedJson === null ? null : { json: storedJson };
   const loaded = c.req.header(VARIABLES_REVISION_HEADER);
   if (loaded !== undefined && loaded !== await variablesRevision(row?.json)) {
     return c.json({ error: STALE_SAVE_MESSAGE }, 409);
   }
-  const { parseJsonColumn } = await import("../../offers-handlers");
-  const saved = parseJsonColumn(row?.json ?? null);
-  const previous: L1Settings = variablesArea.validate(saved).length ? { v: 1, calcs: [], timers: [], samples: {} } : saved as L1Settings;
   // The editor may reuse an ID after Remove. Preserve that removal intent, even
   // when the submitted list already contains a new calculation or timer with the ID.
   const removedInTab = new Set(c.req.header(REMOVED_VARIABLES_HEADER)?.split(","));
@@ -340,7 +352,7 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
     // dynamic engine on for a live classic funnel. The revision stays the no-row one.
   } else if (row?.json === json) {
     // A concurrent edit during removal checks must still produce the guarded upsert's conflict.
-    if ((await storedRow(db, id))?.json !== json) return conflict();
+    if ((await storedVariables(db, id)).json !== json) return conflict();
   } else {
     if (withheldSamples.size && new TextEncoder().encode(json).byteLength > MAX_SETTINGS_BYTES) return tooLarge();
     // Slice 3.1d: a save that would switch a funnel's engine is refused.
@@ -421,9 +433,9 @@ async function example(c: AdminContext, id: number): Promise<Response> {
 
 export function registerL1AdminRoutes(): void {
   const path = "l1/variables";
-  registerDynAdminRoute({ lane: "l1", method: "GET", path, handler: withQuote(getVariables) });
+  registerDynAdminRoute({ lane: "l1", method: "GET", path, handler: withQuote(readOrSay(getVariables)) });
   registerDynAdminRoute({
-    lane: "l1", method: "PUT", path, handler: withQuote(putVariables),
+    lane: "l1", method: "PUT", path, handler: withQuote(readOrSay(putVariables)),
     publicChange: { quoteId: async c => c.get("l1SavedQuoteId") ?? null },
   });
   registerDynAdminRoute({ lane: "l1", method: "POST", path: `${path}/example`, handler: withQuote(example) });

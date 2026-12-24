@@ -317,7 +317,7 @@ describe.skipIf(!hasSnapshot)("form Save and inspector Save on the same walk Flo
     expect(raw()).toEqual(expected);
   });
 
-  it("refuses a form Save that changes a setting changed elsewhere since the form opened, keeping the other edit", async () => {
+  it("names a setting that was changed elsewhere since the form opened, keeping the other edit; the next Save is a decision", async () => {
     const form = await openForm();
     const inspector = await inspectorFlow();
     await inspector.provider.write({ ...inspector.opened, remember: { days: 90 } }, ["remember.days"]);
@@ -325,9 +325,10 @@ describe.skipIf(!hasSnapshot)("form Save and inspector Save on the same walk Flo
     days.value = "45";
     // INT-M19 gate fix (INT-F10 9a3a7d73): Save turns on from the operator's typing, as in the editor.
     days.fire("input");
-    await form.save("Remember progress");
-    expect(form.form.querySelector("[data-l12-status]")!.textContent).toBe(
-      "These settings were changed elsewhere after this form opened: Remember progress. Reload the page to see them, then make your change again.");
+    // Changed on 24 December (T-TWO): the page had no way on but a reload, which lost what was typed.
+    await form.save("Someone else changed Remember progress. Save again to use yours.");
     expect(raw().remember).toEqual({ days: 90 });
+    await form.save();
+    expect(raw().remember).toEqual({ days: 45 });
   });
 });

@@ -352,59 +352,6 @@ const backgroundHtml = `
     <output data-flow-picked></output>
   </div>`;
 
-// Called by the Studio flow provider after its fresh GET. The PUT replaces the area,
-// whereas a widget owns just the local before/after difference on a specific screen.
-// Returns the settings that somebody else changed as well since `before`: { field, now }. `sent` = a save of this
-// page that had no answer: what it stored is this page's own, and is put back when the person went back to the old value.
-const mergeFlowScript = `
-  inspector.mergeFlowScreenEdits = function (fresh, before, edited, sent) {
-    var clashes = [];
-    var unanswered = sent && sent.screens || [];
-    var previous = before.screens || [];
-    var next = edited.screens || [];
-    var rows = fresh.screens || [];
-    var hadRows = rows.length > 0;
-    var ids = new Set(previous.concat(next, unanswered).map(function (row) { return row.section; }));
-    ids.forEach(function (id) {
-      var oldRow = screenRow(previous, id) || {};
-      var newRow = screenRow(next, id) || {};
-      var target = screenRow(rows, id);
-      var sentRow = sent ? screenRow(unanswered, id) || {} : oldRow;
-      function differs(a, b, key) { return JSON.stringify(a[key]) !== JSON.stringify(b[key]); }
-      var fields = new Set(Object.keys(oldRow).concat(Object.keys(newRow), Object.keys(sentRow)).filter(function (key) {
-        return key !== 'section' && (differs(oldRow, newRow, key) || differs(sentRow, newRow, key));
-      }));
-      if (!fields.size) return;
-      // A single catalogue choice can use mutually exclusive stored keys. Drop its
-      // inactive companions even when one was introduced since this screen was opened.
-      [['back', 'stay'], ['background', 'background_role', 'background_media']].forEach(function (group) {
-        if (group.some(function (key) { return fields.has(key); })) {
-          group.forEach(function (key) { fields.add(key); });
-        }
-      });
-      fields.forEach(function (key) {
-        var now = target || {};
-        if (differs(now, oldRow, key) && differs(now, newRow, key) && differs(now, sentRow, key)) {
-          clashes.push({ field: id + ' ' + key, now: JSON.stringify(now[key]) || '' });
-        }
-        if (newRow[key] === undefined) {
-          if (target) delete target[key];
-        } else {
-          if (!target) {
-            target = { section: id };
-            rows.push(target);
-          }
-          target[key] = newRow[key];
-        }
-      });
-      if (target && Object.keys(target).length === 1) rows.splice(rows.indexOf(target), 1);
-    });
-    if (rows.length) fresh.screens = rows;
-    else if (hadRows) delete fresh.screens;
-    return clashes;
-  };
-`;
-
 const flowScript = `
   var lookups = new Map();
   function addOption(select, value, label) {
@@ -722,7 +669,7 @@ registerInspectorWidget({
   source: {
     kind: "script",
     html: () => renderedControls(flowControls),
-    script: `${commonScript}\n${ruleScript}\n${flowScript}\n${mergeFlowScript}`,
+    script: `${commonScript}\n${ruleScript}\n${flowScript}`,
   },
 });
 

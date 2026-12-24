@@ -1,4 +1,4 @@
-import type { DynCloneStep } from "../registry";
+import { DynCopyRefused, type DynCloneStep } from "../registry";
 
 export const step: DynCloneStep = {
   lane: "l4",
@@ -9,7 +9,9 @@ export const step: DynCloneStep = {
     const originals = await db.prepare(`
       SELECT id, public_id FROM leadgen_sections WHERE id IN (SELECT value FROM json_each(?))
     `).bind(JSON.stringify([...sectionIdMap.keys()])).all<{ id: number; public_id: string }>();
-    if (originals.results.length !== sectionIdMap.size) throw new Error("A source screen disappeared during quote copy.");
+    if (originals.results.length !== sectionIdMap.size) {
+      throw new DynCopyRefused("Nothing was copied: a screen of this funnel was deleted in the meantime. Reload the page and copy it again.", 409);
+    }
 
     const copiedIds = JSON.stringify([...sectionIdMap.values()]);
     // The quote copy inserts the new screens earlier in the same D1 batch.

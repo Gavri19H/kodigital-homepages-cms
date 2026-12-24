@@ -53,6 +53,19 @@ function storedPopupRow(db: D1Database, id: number) {
     .bind(id, "popups").first<{ json: string }>();
 }
 
+/** The refusal to send when the stored rules can't be read. The visitor's page takes such a record for none; an editor may not, or its next
+ *  save replaces all of it. */
+async function unreadableRules(c: AdminContext, id: number): Promise<Response | null> {
+  let row: { json: string } | null;
+  try { row = await storedPopupRow(c.env.DB, id); } catch {
+    return c.json({ error: "The pop-up rules of this funnel could not be read just now. Nothing was changed. Try again." }, 503);
+  }
+  if (!row || !validatePopups(parseJsonColumn(row.json)).length) return null;
+  // Named: a pop-up asks every funnel that uses it.
+  const quote = await c.env.DB.prepare("SELECT quote_name FROM leadgen_quotes WHERE id = ?").bind(id).first<{ quote_name: string }>();
+  return c.json({ error: `The stored pop-up rules of the funnel “${quote?.quote_name}” can't be read. They stay as they are, and nothing can be saved over them here.` }, 409);
+}
+
 // Include the quote's shared first page and all of its variants' slot candidates.
 const inQuote = `p.quote_id = ? OR p.variant_id IN (
   SELECT v.id FROM leadgen_funnel_variants v
@@ -253,6 +266,8 @@ export const getPopupSettingsRoute: DynAdminRoute = {
   async handler(c) {
     const id = await quoteId(c);
     if (id === null) return c.json({ error: "Funnel not found" }, 404);
+    const unreadable = await unreadableRules(c, id);
+    if (unreadable) return unreadable;
     const db = c.env.DB;
     const [stored, { screens, placedPopups: unlistedPlacements, popupPages, placements }] = await Promise.all([
       storedPopupRow(db, id),
@@ -293,6 +308,8 @@ export const putPopupSettingsRoute: DynAdminRoute = {
   async handler(c) {
     const id = await quoteId(c);
     if (id === null) return c.json({ error: "Funnel not found" }, 404);
+    const unreadable = await unreadableRules(c, id);
+    if (unreadable) return unreadable;
     const body = await readJsonBody(c);
     const issues = validatePopups(body);
     const error = "Check the pop-up rules.";

@@ -1,5 +1,5 @@
-import { registerDynCloneStep } from "../registry";
-import { L1_AREA, readL1Settings } from "./area";
+import { copyNotUnderstood, DynCopyRefused, registerDynCloneStep } from "../registry";
+import { L1_AREA, L1ReadFailed, readStoredL1 } from "./area";
 
 const MAX_SECTION_BINDS = 80;
 
@@ -56,8 +56,13 @@ export function registerL1Clone(): void {
     async onQuoteCopy(db, { fromQuoteId, toQuoteId, sectionIdMap }) {
       if (sectionIdMap.size === 0) return [];
 
-      const { timers } = await readL1Settings(db, fromQuoteId);
-      const starts = [...new Set(timers.map(timer => timer.start))];
+      // Without them the copy's timers would start at the ORIGINAL's screens, and nobody would be told.
+      const { settings } = await readStoredL1(db, fromQuoteId).catch((error: unknown) => {
+        if (!(error instanceof L1ReadFailed)) throw error;
+        throw new DynCopyRefused("Nothing was copied: the stored values of this funnel can't be read right now. Try again in a moment.", 503);
+      });
+      if (!settings) throw copyNotUnderstood("values", "its timers");
+      const starts = [...new Set(settings.timers.map(timer => timer.start))];
       const statements: D1PreparedStatement[] = [];
       for (let offset = 0; offset < starts.length; offset += MAX_SECTION_BINDS) {
         const chunk = starts.slice(offset, offset + MAX_SECTION_BINDS);

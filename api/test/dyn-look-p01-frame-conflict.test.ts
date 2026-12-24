@@ -923,8 +923,9 @@ const removals = {
     return send(ADMIN + "/api/admin/leadgen/frame-template-records/61", { method: "DELETE" });
   },
   "dynamic/l7/settings-handlers.ts:285 clear popups": async () => {
+    // A real rule: a record the product could never store is refused earlier, before the engine guard is asked (R7-341).
     db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (61, 'popups', ?)")
-      .run(JSON.stringify({ rules: [], note: "stored by an older editor" }));
+      .run(JSON.stringify({ rules: [{ id: "offer", popup: "lgs_00000000000000000000000099", trigger: { kind: "leave" }, where: [], once: true }] }));
     return put("/api/admin/leadgen/dyn/l7/settings?quote=" + quote, { rules: [] }, undefined, false);
   },
   "themes-handlers.ts:796 clear saved theme motion": async () => {

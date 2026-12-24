@@ -660,7 +660,7 @@ export const module: StudioModule = {
         init.body = JSON.stringify(body);
       }
       return window.fetch('/api/admin/leadgen' + path, init).then(function (response) {
-        if (!response.ok) throw new Error('Could not load the screen for Play.');
+        if (!response.ok) throw Object.assign(new Error('Could not load the screen for Play.'), { status: response.status });
         return response.json();
       });
     }
@@ -1040,6 +1040,9 @@ export const module: StudioModule = {
           return read('/dyn/l7/settings?quote=' + encodeURIComponent(ids[at]), signal).then(function (settings) {
             var own = ((settings && settings.rules) || []).filter(function (rule) { return rule.popup === popupId; })[0];
             return own ? Object.assign({}, own, { trigger: { kind: 'manual' }, where: [], once: false }) : next(at + 1);
+          }, function (error) {
+            if (error.status === 409) return next(at + 1);
+            throw error;
           });
         }
         return next(0);
@@ -1165,8 +1168,12 @@ export const module: StudioModule = {
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
-          return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
-            read('/dyn/l1/variables?quote_id=' + quoteId, signal),
+          // A record nobody can read (409) gives a visitor the page without it.
+          function readOrNone(path, none) {
+            return read(path, signal).catch(function (error) { if (error.status === 409) return none; throw error; });
+          }
+          return Promise.all([readOrNone('/dyn/l7/settings?quote=' + quoteId, { rules: [], popups: [] }),
+            readOrNone('/dyn/l1/variables?quote_id=' + quoteId, { settings: { v: 1, calcs: [], timers: [], samples: {} } }),
             funnelPopupLook(reply.config.quote_id, editedId, signal)]).then(function (settings) {
             popupLook = settings[2];
             // Rules and target content come from the same quote as the preview.

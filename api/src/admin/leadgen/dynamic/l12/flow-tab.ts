@@ -1,5 +1,7 @@
 import { escapeHtml } from "../../../templates/layout";
+import { embedFn } from "../../embed-fn";
 import { registerDynQuoteTab } from "../slots";
+import { mergeFlow, tellFlowClash } from "./merge-flow";
 
 const FLOW_SCRIPT = `(function () {
   var root = document.querySelector('[data-l12-flow]');
@@ -18,9 +20,7 @@ const FLOW_SCRIPT = `(function () {
   var testWarning = find('#l12-test-warning');
   var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
   var nextId = 1;
-  var SETTING_NAMES = { remember: 'Remember progress', links: 'Links to a screen', ads: 'Keep ad details',
-    codes: 'Apply codes from the link', test_all: 'Treat every visit as a test', screens: 'Screens',
-    ab_names: 'A/B version names', prefill: 'Answers from the link' };
+  var mergeFlow = ${embedFn(mergeFlow)}, tellFlowClash = ${embedFn(tellFlowClash)};
   // The Back choice "Stay on this screen". Screen ids never contain a colon.
   var STAY = ':stay';
   // "Show this screen only when": the picker's fields by id (GET rule_fields).
@@ -50,7 +50,7 @@ const FLOW_SCRIPT = `(function () {
       return response.json().then(function (result) {
         if (!response.ok) {
           var messages = (result.issues || []).map(issueText);
-          throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
+          throw Object.assign(new Error(messages.join(' ') || result.error || 'Flow settings request failed.'), { status: response.status });
         }
         return result;
       });
@@ -491,51 +491,60 @@ const FLOW_SCRIPT = `(function () {
     // INT-M18: combined with WC-10c's diffed save below (INT-F10 gating + L10 only-changed-settings save).
     var save = find('[data-l12-save]');
     var clean;
+    // What a Save sent and got no answer for, and the values of others this page has named already.
+    var unanswered = null, told = {};
     function signature() {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
     }
-    function syncSave() { save.disabled = signature() === clean; }
+    function syncSave() { save.disabled = signature() === clean && !unanswered; }
     ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
-    // The form shows the record as it was opened. Save writes only the settings changed in this form,
-    // over a fresh copy of the stored record, so a setting saved elsewhere since then (for example in
-    // the settings panel) is kept. A setting changed both here and elsewhere is refused.
-    onAction('[data-l12-save]', function () {
-      var edited = collectSettings(settings);
-      var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
-        return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
+    // A link added here has the next free number of this page. Another page can have given the same one since.
+    function renumber(edited, fresh) {
+      (edited.links || []).forEach(function (link) {
+        function same(row) { return row.id === link.id; }
+        if ((settings.links || []).some(same) || !(fresh.links || []).some(same)) return;
+        if (unanswered && (unanswered.links || []).some(same)) return;
+        var row = rows.querySelector('[data-l12-link="' + link.id + '"]');
+        do { link.id = 'k' + nextId++; } while (rows.querySelector('[data-l12-link="' + link.id + '"]') || (fresh.links || []).some(same));
+        row.setAttribute('data-l12-link', link.id);
       });
-      if (!changed.length) { // nothing to send: this page's old copy would replace what somebody else saved since
+    }
+    // The form shows the record as it was opened. Save writes only what was changed in this form over a fresh copy of the stored
+    // record, so whatever was saved elsewhere since then is kept. A setting changed both here and elsewhere is named once; the next
+    // Save knowingly keeps this form's.
+    onAction('[data-l12-save]', function () {
+      var edited = collectSettings(settings), tries = 0;
+      if (JSON.stringify(edited) === JSON.stringify(settings) && !unanswered) { // nothing to send: this page's old copy would replace newer settings
         status.textContent = 'Nothing to save.';
         clean = signature();
         syncSave();
         return Promise.resolve();
       }
-      return request(flowUrl, 'GET').then(function (current) {
-        var fresh = current.settings;
-        var clashes = changed.filter(function (key) {
-          var now = JSON.stringify(fresh[key]);
-          return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
-        });
-        if (clashes.length) {
-          throw new Error('These settings were changed elsewhere after this form opened: '
-            + clashes.map(function (key) { return SETTING_NAMES[key] || key; }).join(', ')
-            + '. Reload the page to see them, then make your change again.');
-        }
-        changed.forEach(function (key) {
-          if (edited[key] === undefined) delete fresh[key];
-          else fresh[key] = edited[key];
-        });
-        return request(flowUrl, 'PUT', fresh).then(function () {
-          // The form now shows these settings as saved; the others stay as they were opened.
-          changed.forEach(function (key) {
-            if (edited[key] === undefined) delete settings[key];
-            else settings[key] = JSON.parse(JSON.stringify(edited[key]));
+      function send() {
+        return request(flowUrl, 'GET').then(function (current) {
+          var fresh = current.settings;
+          renumber(edited, fresh);
+          var clash = tellFlowClash(mergeFlow(fresh, settings, edited, unanswered), told, function (id) { return screenNames[id]; });
+          if (clash) throw new Error(clash);
+          return request(flowUrl, 'PUT', fresh).then(null, function (error) {
+            if (error.status === 412 && tries++ < 3) return send(); // somebody saved between this read and this write
+            if (!error.status || error.status >= 500) {
+              unanswered = JSON.parse(JSON.stringify(edited));
+              if (!error.status) throw new Error('No answer from the server, so it isn\\'t sure that this is stored. Save again.');
+            }
+            throw error;
           });
-          status.textContent = 'Saved';
-          clean = signature();
-          syncSave();
         });
-      });
+      }
+      return send().then(function () {
+        // The form now shows these settings as saved; the others stay as they were opened.
+        settings = JSON.parse(JSON.stringify(edited));
+        unanswered = null;
+        told = {};
+        status.textContent = 'Saved';
+        clean = signature();
+        syncSave();
+      }, function (error) { syncSave(); throw error; });
     });
     clean = signature();
     syncSave();
