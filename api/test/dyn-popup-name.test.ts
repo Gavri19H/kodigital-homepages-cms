@@ -81,18 +81,22 @@ describe("the lookup in the editor", () => {
 const editors: [string, (id: string) => object, string, string][] = [
   ["after_answer", popup => ({ type: "TwoButtonYesNo", question_id: "q", props: { dyn: { after_answer: { then: "popup", popup } } } }), '[data-l2="after-popup"]', ""],
   ["linked_words", popup => ({ type: "TextBlock", question_id: "q", props: { text: "Terms", dyn: { linked_words: { links: [{ words: "Terms", popup }] } } } }), '[data-l2="link-popup"]', ""],
-  ["scratch", popup => ({ type: "Stack", question_id: "q", children: [], props: { dyn: { scratch: { popup } } } }), "#lg-l3-scratch_popup", "Open pop-up: "],
+  ["show_as", popup => ({ type: "Stack", question_id: "q", children: [], props: { dyn: { show_as: { mode: "scratch" }, scratch: { popup } } } }), "#lg-l3-scratch_popup", "Open pop-up: "],
   ["button_action", popup => ({ type: "ContinueButton", question_id: "q", props: { dyn: { button_action: { do: "popup_open", popup } } } }), '[data-l4="popup"]', ""],
 ];
-describe.each(editors)("%s", (_, part, selector, prefix) => {
+describe.each(editors)("%s", (key, part, selector, prefix) => {
   it.each(cases)("a stored %s pop-up that is not in the list", async (_, id, label) => {
     const document = miniDocument(`<body><select data-frame-pick-quote><option value="x">X</option></select>
-      <div id="lg-studio-inspector" data-quote-public-id="${quote.public_id}">${studioDynInspectorPanels().content}</div></body>`);
+      <div id="lg-studio-inspector" data-quote-public-id="${quote.public_id}">${studioDynInspectorPanels(true).content}</div></body>`);
     document.readyState = "loading";
+    for (const block of document.querySelectorAll("[data-dyn-group]")) {
+      if (block.getAttribute("data-dyn-group") !== key) block.parentNode!.removeChild(block);
+    }
+    for (const node of document.root.all()) Object.assign(node, { dispatchEvent: (event: Event) => node.fire(event.type) });
     const fetch = vi.fn((url: string) => url.includes("/popup-name") ? request(url) : Promise.resolve(Response.json({ screens: [] })));
     const node = part(id), before = JSON.stringify(node);
     const studio = new Script(studioDynClient(true)!.script + "\n({ populateDynGroups, collectDynGroups })").runInNewContext({
-      document, fetch, window: {}, URL, URLSearchParams, Event, state: {}, afterModelChange: vi.fn(), cloneJson: structuredClone,
+      document, fetch, window: { location: { search: "" } }, MutationObserver: class { observe() {} disconnect() {} }, URL, URLSearchParams, Event, state: {}, afterModelChange: vi.fn(), cloneJson: structuredClone,
       cleanupEmpty() {}, console: { error(...args: unknown[]) { throw new Error(args.join(" ")); } },
     }) as { populateDynGroups(node: object, tab: string): void; collectDynGroups(node: object): void };
     studio.populateDynGroups(node, "content");
