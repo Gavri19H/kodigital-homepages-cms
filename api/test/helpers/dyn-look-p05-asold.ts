@@ -42,6 +42,7 @@ import { layout } from "./p05-own/layout";
 import { animation } from "./p05-own/animation";
 import { charts } from "./p05-own/charts";
 import { answers } from "./p05-own/answers";
+import { views } from "./p05-own/views";
 
 export type Obj = Record<string, any>;
 type Row = Record<string, string | number | null>;
@@ -553,6 +554,8 @@ export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-
 export interface OwnKit {
   w: Awaited<ReturnType<typeof world>>; cam: Awaited<ReturnType<typeof camera>>;
   openControl(row: MapRow, s: Stored, qid: string | null): Promise<Page>;
+  /** Opens a view that is no part (pop-up, exit offer, answer message, create account) from the outline, at the control's tab. */
+  openView(row: MapRow, s: Stored): Promise<Page>;
   rowOn(page: Page, control: string): ReturnType<Page["locator"]>;
   setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null>;
   drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void>;
@@ -568,7 +571,7 @@ export interface OwnFamily {
   /** Controls that are not pressed the common way. */
   saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
 }
-const OWN_FAMILIES: OwnFamily[] = [layout, animation, charts, answers];
+const OWN_FAMILIES: OwnFamily[] = [views, layout, animation, charts, answers];
 /** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
 const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
@@ -837,6 +840,16 @@ export async function openAsold() {
     }
     if (qid) await page.locator(`[data-outline-qid="${qid}"]`).first().click();
     else await page.evaluate(`document.querySelector('[data-insp-screen="${row.entry}"]')?.click()`);
+    return shownOn(page, row);
+  }
+  const openView = async (row: MapRow, s: Stored): Promise<Page> => {
+    const page = await editor();
+    await page.goto(`${EDITOR}/admin/leadgen/sections/${s.section.public_id}/edit?quote_id=${w.ids.quote}`);
+    await page.locator(`[data-outline-view="${row.entry}"]`).first().click();
+    return shownOn(page, row);
+  };
+  /** The control on its tab, with every fold open. */
+  async function shownOn(page: Page, row: MapRow): Promise<Page> {
     const control = rowOn(page, row.control), unfold = () => page.evaluate("document.querySelectorAll('[data-insp-root] details, [data-insp-entry] details').forEach(d => d.open = true)");
     await control.waitFor({ state: "attached" });
     await unfold();
@@ -1016,7 +1029,7 @@ export async function openAsold() {
    *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
   async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
     const family = OWN_FAMILIES.find(f => f.controls.test(row.control)), way = family?.saves?.find(([control]) => control.test(row.control))?.[1];
-    if (way) return way({ w, cam, openControl, rowOn, setValue, drawn }, row);
+    if (way) return way({ w, cam, openControl, openView, rowOn, setValue, drawn }, row);
     const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
     // In the sample's narrow column Large and Full are both the whole column.
     if (/\/width-in-its-row$/.test(row.control)) (full.frame as Obj).section_slot = { ...(full.frame as Obj).section_slot, max_width_px: 720 };
