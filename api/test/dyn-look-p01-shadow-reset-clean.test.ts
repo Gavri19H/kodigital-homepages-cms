@@ -199,7 +199,7 @@ it.each(release1.flatMap(label => ([step, "None", ...keys] as const).map(name =>
     let [after, back] = fixture.presses[name.replace("box.shadow.", "") as keyof typeof fixture.presses];
     // S0 row 4143: over the theme's step the funnel stores its numbers whole, and they are drawn; the computer keeps the theme's own number.
     const own = { [step]: "own" }, whole = { ...steps.sm, ...(name === "None" ? none : { [name]: picks[name] }) } as LookValues;
-    const theme = label.endsWith("blur") ? { [blur]: 35 } : { [y]: 12 }, reset = { ...none, [blur]: 3 } as LookValues;
+    const theme: LookValues = label.endsWith("blur") ? { [blur]: 35 } : { [y]: 12 }, reset: LookValues = { ...none, [blur]: 3 };
     const both = (line: LookValues) => picture({ phone: line, desktop: { ...line, ...theme } });
     if (name !== step) [after, back] = [both(whole), name === "None" ? both(reset) : fixture.start];
     expect.soft(picture(start)).toBe(fixture.start);
