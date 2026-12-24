@@ -22,7 +22,8 @@ function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: Ph
     if (box.style[prop]) { wrap.style[prop] = box.style[prop]; box.style[prop] = ""; }
   }
   // A width stored as a look is written by the style sheet: with the field's tag the box takes it (look/roles/input.ts).
-  const look = box.getAttribute("data-lg-look");
+  // With an icon the tag is on the field inside that box.
+  const look = input.getAttribute("data-lg-look");
   if (look) wrap.setAttribute("data-lg-look", look);
   const focused = document.activeElement === input;
   box.before(wrap);
