@@ -114,7 +114,7 @@ describe("every Alignment that shows its default with nothing stored", () => {
     .flatMap(([id, b]) => nodes.filter(node => entryForNode(node as never) === id.split("/")[0]).slice(0, 1).map(node => [id, (b as ScalarBinding).absentOption!, node] as const));
   const open = (layout?: Node) => {
     const ui = studio(rows.flatMap(([, , sample], i) => {
-      const node = { ...structuredClone(sample), question_id: "q_part" + i, internal_field: "f" + i };
+      const node: Node = { ...structuredClone(sample), question_id: "q_part" + i, internal_field: "f" + i };
       delete node.layout;
       const place = layout && { layout: { row: "r" + i } };
       return [{ ...node, ...place }, text("q_text" + i, place?.layout)];
