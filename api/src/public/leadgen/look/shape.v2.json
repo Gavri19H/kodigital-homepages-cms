@@ -241,7 +241,10 @@
         "progress_label"
       ]
     },
-    "text.colour": "colour",
+    "text.colour": {
+      "oneOf": ["colour", { "enum": ["auto"] }],
+      "v2": "adds auto: a text colour that reads on the element's own fill (css.ts draws it already)"
+    },
     "text.letter_spacing": {
       "oneOf": [
         { "num": [-10, 40], "unit": "px", "step": 0.1 },
