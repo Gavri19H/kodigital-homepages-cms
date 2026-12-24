@@ -112,19 +112,24 @@ describe("the editor stores the look and shows it again (W01c)", () => {
 });
 
 /** P05_OWN=<pattern>: the controls that keep their own save (S0-0051), pressed, saved, loaded again and drawn. Nothing else runs then. */
-const OWN = process.env.P05_OWN;
+const OWN = process.env.P05_OWN, NOTHING_SEEN = "none of its values changes the page";
 describe.runIf(OWN)("an own save is stored, shown again and drawn", () => {
   const kept: OwnSaveResult[] = [];
   for (const row of OWN ? MAP_ROWS.filter(r => new RegExp(OWN).test(r.control)) : []) it(row.control, async () => {
     expect(isMapped(row), "a look row is proven above").toBe(false);
     const results = await (await open()).ownSave(row);
+    // A value may change nothing only when it is what the part shows with nothing stored: one per form of the part. A setting none of whose
+    // values changes the page is not proven at all. The record says both, so that a count of the faults misses neither.
+    if (!ON_EVENT.test(row.control)) for (const form of new Set(results.map(r => r.form))) {
+      const own = results.filter(r => r.form === form), still = own.filter(r => !r.effect.length && !r.faults.length);
+      if (own.every(r => !r.effect.length)) still[0]?.faults.push(NOTHING_SEEN);
+      else for (const r of still.slice(1)) r.faults.push("it changes nothing on the page");
+    }
     kept.push(...results);
     if (STATE) writeFileSync(join(STATE, `asold-own-${RUN}.json`), JSON.stringify(kept, null, 1) + "\n");
     for (const r of results) console.log(`own-save ${r.control} | ${r.option} | changes the page: ${r.effect.join(", ") || "no"} | other places differ in ${r.apart.length}${r.cleared ? " | the default: nothing is stored" : ""}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`);
+    expect(results.length, "nothing was pressed").toBeGreaterThan(0);
     expect(results.flatMap(r => r.faults.map(f => `${r.option}: ${f}`))).toEqual([]);
-    // A value may change nothing only when it is what the part shows with nothing stored: one per form of the part.
-    const still = results.filter(r => !r.effect.length).map(r => r.option), forms = new Set(results.map(r => / \((\w+)\)$/.exec(r.option)?.[1]));
-    if (!ON_EVENT.test(row.control)) expect(still.slice(forms.size), "values that change nothing").toEqual([]);
   }, TIMEOUT);
 });
 

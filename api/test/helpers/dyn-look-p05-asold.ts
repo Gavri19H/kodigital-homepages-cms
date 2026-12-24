@@ -43,6 +43,8 @@ import { animation, recorded, type Play } from "./p05-own/animation";
 import { charts } from "./p05-own/charts";
 import { answers } from "./p05-own/answers";
 import { views } from "./p05-own/views";
+import { records } from "./p05-own/records";
+import { funnelLook } from "./p05-own/funnel-look";
 
 export type Obj = Record<string, any>;
 type Row = Record<string, string | number | null>;
@@ -309,12 +311,13 @@ function leftOver(paths: string[], old: Obj, look: Obj): void {
   const left = paths.filter(p => !p.includes("$row") && at(old, p) !== undefined && at(old, p) !== null && isDeepStrictEqual(at(old, p), at(look, p)));
   if (left.length) throw new Refused(`the old field is still stored: ${left.join(", ")}`);
 }
-function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
+/** `whole`: the setting is one field of a group that cannot stand without the others; it is pressed on the part as it is, and only its own fields change. */
+function partSides(row: MapRow, v: Value, base: Obj, whole = false): Sides<Obj> {
   const elsewhere = v.writes.find(w => w.owner !== "part");
   if (elsewhere) throw new CannotDraw(`it writes the ${elsewhere.owner} record from a part`);
   const typed = (path: string) => path === row.binding.path ? row.binding.typePaths?.[base.type] ?? path : path;
   const bare = structuredClone(base);
-  for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path))])) if (!path.includes("$row")) put(bare, path, null);
+  if (!whole) for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path))])) if (!path.includes("$row")) put(bare, path, null);
   const old = structuredClone(bare);
   for (const w of v.writes) put(old, typed(w.path), w.value);
   const refusals = (part: Obj) => validateSectionContent({ components: [structuredClone(part)] } as never, "button").errors.map(e => JSON.stringify(e)), known = refusals(bare);
@@ -546,10 +549,14 @@ const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] 
 /** One row through the real editor (W01c). `drawn`: how its drawing is known. */
 export interface EditorResult { control: string; faults: string[]; drawn: "" | "same record" | "drawn" }
 export interface OwnSaveResult { control: string; option: string; faults: string[]; effect: string[]; apart: Change[];
+  /** The form of the part, or the way to the setting, when there is more than one. */
+  form?: string;
   /** The value is what the part shows with nothing stored: the editor stores nothing for it, and the page draws what the stored value draws. */
   cleared?: boolean }
 /** These play on an event the drawing does not cause (after an answer, when a lookup fills the boxes): here only what is stored is proven. */
 export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-line-appears|lookup-fills-the-boxes)$/;
+/** Where a setting that is no part's is seen: the screen that is drawn, what of its page is compared, and what the visitor does first. */
+export interface OnScreen { entry: string; root?: string; act?: (page: Page) => Promise<void>; draw?: (s: Stored) => Promise<string> }
 /** What a family of own saves (helpers/p05-own/<family>.ts) gets to press, save and draw with. */
 export interface OwnKit {
   w: Awaited<ReturnType<typeof world>>; cam: Awaited<ReturnType<typeof camera>>;
@@ -558,7 +565,7 @@ export interface OwnKit {
   openView(row: MapRow, s: Stored): Promise<Page>;
   rowOn(page: Page, control: string): ReturnType<Page["locator"]>;
   setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null>;
-  drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void>;
+  drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string, on?: OnScreen): Promise<void>;
 }
 /** The controls of one family that keep their own save (P05_OWN picks them), each in a file of its own so that two people can work side by side.
  *  The first family whose `controls` fits takes the control. The settings themselves never stand in `content` or `forms`. */
@@ -568,6 +575,8 @@ export interface OwnFamily {
   content?: [RegExp, Obj][];
   /** Forms of the part without which the setting is not offered or draws nothing. `values`: what this form stores, where it differs from the captured save. */
   forms?: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]>;
+  /** One field of a group that cannot stand without the others (partSides, `whole`). */
+  whole?: RegExp[];
   /** What the part needs beyond its props: a required answer, questions inside it. */
   prepare?: [RegExp, (part: Obj) => void][];
   /** What an option stores, where the captured save or the map says it otherwise. */
@@ -578,10 +587,15 @@ export interface OwnFamily {
   set?: [RegExp, (at: ReturnType<Page["locator"]>, option: string) => Promise<(() => Promise<string | null>) | null>][];
   /** What must stand around the part for the setting to show (a neighbour in its row). Changes the screen and says what the part itself gets. */
   stage?: [RegExp, (screen: Stored, list: Obj[], index: number) => (part: Obj) => Obj][];
+  /** What a person presses before the setting is offered or can be stored: other settings of the same part, by the end of their name. Each is pressed
+   *  in the real editor and saved with its button; the part it leaves is the part the setting is then pressed on. More than one way = the setting is
+   *  proven once for each. `values`: what an option stores that way, where it differs from the captured save. */
+  first?: [RegExp, FirstWay[]][];
   /** Controls that are not pressed the common way. */
-  saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
+  saves?: [RegExp, (kit: OwnKit, row: MapRow, captures: Captures) => Promise<OwnSaveResult[]>][];
 }
-const OWN_FAMILIES: OwnFamily[] = [views, layout, animation, charts, answers];
+export interface FirstWay { name: string; press: [control: string, option: string, value?: LookValue][]; values?: Record<string, { path: string; value: LookValue | null }[]> }
+const OWN_FAMILIES: OwnFamily[] = [views, records, funnelLook, layout, animation, charts, answers];
 /** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
 const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
@@ -590,7 +604,13 @@ export const nodes = (list: Obj[]): Obj[] => list.flatMap(n => [n, ...nodes(Arra
 /** A record without its empty groups, keys in one order: an emptied group stores no choice. */
 export const filled = (v: unknown): unknown => Array.isArray(v) ? v.map(filled) : v && typeof v === "object"
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, filled(x)] as const).filter(([, x]) => !(x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)).sort(([p], [q]) => p < q ? -1 : 1)) : v;
+/** P05_PLANT: a fault put in by hand, which the own-save proof must report. "unsaved" = the editor's Save stores nothing; "still" = the page draws as if nothing had been stored. */
+const PLANT = process.env.P05_PLANT;
 const EDITOR = "http://localhost", HIDDEN = "the control is not on its panel";
+
+/** The options of a control, each with everything a press of it writes and clears. One without a write opens a list or a dialog. */
+export const pressesOf = (values: readonly Value[]): Value[] => [...new Set(values.map(v => v.option))].map(option => { const all = values.filter(v => v.option === option);
+  return { ...all.find(v => "value" in v) ?? all[0]!, writes: all.flatMap(v => v.writes) }; }).filter(v => v.writes.length);
 
 export async function openAsold() {
   const cam = await camera(), w = await world();
@@ -834,19 +854,27 @@ export async function openAsold() {
   async function editor(): Promise<Page> {
     if (studio) return studio;
     studio = await cam.editor(async (method, path, body, revision, readBack) => {
+      // Planted: an editor that says "Saved" and stores nothing.
+      if (PLANT === "unsaved" && /PATCH|PUT/.test(method)) { method = "GET"; body = null; }
       const res = await admin.request(path, { method, headers: { "content-type": "application/json", ...(revision && { "if-match": revision }), ...(readBack && { "x-lg-look-read-back": readBack }) }, ...(body && { body }) }, w.h.env,
         { waitUntil() {}, passThroughOnException() {}, exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } } as never);
       return { status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) };
     });
     return studio;
   }
-  const rowOn = (page: Page, control: string) => page.locator(`[data-insp-control="${control}"]`).first();
+  const rowOn = (page: Page, control: string) => page.locator(`${/^screen-settings\//.test(control) ? '[data-insp-entry="section-settings"] ' : ""}[data-insp-control="${control}"]`).first();
   /** Opens the control's panel: the part in the Studio, else its screen in the Studio or on the Themes page. */
   async function openControl(row: MapRow, s: Stored, qid: string | null): Promise<Page> {
     const page = await editor();
     if (qid || row.entry === "screen-settings") await page.goto(`${EDITOR}/admin/leadgen/sections/${s.section.public_id}/edit?quote_id=${w.ids.quote}`);
-    else {
-      await page.goto(`${EDITOR}/admin/leadgen/themes?theme=${s.theme.id}`);
+    else await page.goto(`${EDITOR}/admin/leadgen/themes?theme=${s.theme.id}`);
+    // The settings of a screen stand under its Content, in "Screen look".
+    if (row.entry === "screen-settings") {
+      await page.locator("[data-outline-path]").first().waitFor();
+      await page.evaluate("window.__studio.openSection('Content')");
+      await page.waitForTimeout(1_000); // the panel reads the quote's records first
+      await rowOn(page, row.control).evaluate("e => { for (let up = e; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true; }");
+      return shownOn(page, row);
     }
     if (qid) await page.locator(`[data-outline-qid="${qid}"]`).first().click();
     else await page.evaluate(`document.querySelector('[data-insp-screen="${row.entry}"]')?.click()`);
@@ -863,7 +891,8 @@ export async function openAsold() {
     const control = rowOn(page, row.control), unfold = () => page.evaluate("document.querySelectorAll('[data-insp-root] details, [data-insp-entry] details').forEach(d => d.open = true)");
     await control.waitFor({ state: "attached" });
     await unfold();
-    for (const tab of await page.locator("[data-insp-tab-btn]:visible").all()) { if (await control.isVisible()) break; await tab.click(); await unfold(); }
+    for (const wait of [0, 500]) // a control that another one shows may come a moment later than its panel
+      for (const tab of await page.locator("[data-insp-tab-btn]:visible").all()) { if (await control.isVisible()) break; await tab.click(); await unfold(); await page.waitForTimeout(wait); }
     if (!await control.isVisible()) throw new Error(HIDDEN);
     return page;
   }
@@ -999,11 +1028,14 @@ export async function openAsold() {
     return out;
   };
   /** What was saved, on the visitor's page beside what stood there before, and in the other places. */
-  async function drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void> {
-    const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, before), said = stored ? await w.draw(row.entry, stored) : null, roots = [rootOf(qid)], leave = leaves(row.entry);
+  async function drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string, on?: OnScreen): Promise<void> {
+    const entry = on?.entry ?? row.entry, all = async (s: Stored) => on?.draw ? { page: await on.draw(s) } as Docs : await w.draw(entry, s);
+    const docs = await all(PLANT === "still" ? before : after), bare = await all(before);
+    const said = stored ? await all(stored) : null, roots = [on ? on.root ?? "body" : rootOf(qid)], leave = !on?.draw && leaves(entry);
     const play = OWN_FAMILIES.find(f => f.controls.test(row.control))?.plays?.find(([control]) => control.test(row.control))?.[1];
     for (const width of WIDTHS) {
       const open: Page[] = [], shoot = async (html: string, away: boolean, watch = false) => { const page = await cam.open(watch ? recorded(html, roots[0]!) : html, width, away); open.push(page);
+        if (on?.act) { await on.act(page); await cam.run(page, 1_000); }
         // The page puts the cursor in its first field, and some settings are for a field at rest.
         await page.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
         if (/\/picked-answer-looks$/.test(row.control)) await page.locator(`:is(${rootOf(qid)}) [data-lg-choice]`).first().click({ timeout: 2_000 }).catch(() => {}); // seen on a picked answer alone
@@ -1030,7 +1062,7 @@ export async function openAsold() {
             r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
         }
         if (!same) r.effect.push(`${label} ${width}`);
-        for (const place of PLACES) if (place !== "page") {
+        for (const place of PLACES) if (place !== "page" && !on) { // a whole page has no like in the canvas and Preview
           const shot = await shoot(docs[place], false), there = shot.seen[0]!, where = `${option}, ${place} ${width}`;
           if (!there.rect || !there.shown) { r.apart.push({ where, property: "shown", old: "yes", look: "no" }); continue; }
           const [a, b] = [seen.rect, there.rect].map(x => x!.slice(2).map(n => Math.round(n)).join(" x "));
@@ -1049,7 +1081,7 @@ export async function openAsold() {
    *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
   async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
     const family = OWN_FAMILIES.find(f => f.controls.test(row.control)), way = family?.saves?.find(([control]) => control.test(row.control))?.[1];
-    if (way) return way({ w, cam, openControl, openView, rowOn, setValue, drawn }, row);
+    if (way) return way({ w, cam, openControl, openView, rowOn, setValue, drawn }, row, captures);
     const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
@@ -1063,14 +1095,30 @@ export async function openAsold() {
     for (const part of parts) for (const [control, fix] of family?.prepare ?? []) if (control.test(row.control)) fix(part);
     const own = family?.values?.find(([control]) => control.test(row.control))?.[1];
     if (stage) for (const part of parts) Object.assign(part, stage(part));
+    const ways = family?.first?.find(([control]) => control.test(row.control))?.[1];
+    /** One group = one form of the part, or one way to get to the setting; in it the part as it is added and the sample part. */
+    const groups: { name: string; label?: string; values?: FirstWay["values"]; ways?: FirstWay; parts: Obj[] }[] = forms ? parts.map((p, i) => ({ name: String(p.type), label: String(p.type), values: forms[i]!.values, parts: [p] }))
+      : ways ? ways.map(way => ({ name: way.name, values: way.values, ways: way, parts: parts.map(p => structuredClone(p)) })) : [{ name: "", parts }];
     /** The value as this form of the part stores it. */
-    const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option] ?? own?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
+    const on = (v: Value, i: number): Value => { const w = groups[i]?.values?.[v.option] ?? own?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
     const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
-    const look = (s: Stored) => { const n = nodes(parse(s.section.content_json).components).find(x => String(x.question_id) === qid); return Object.keys(n?.look ?? {}).length > 0; };
-    const save = async (from: Stored, v: Value, r: OwnSaveResult): Promise<Stored | null> => {
-      const page = await openControl(row, from, qid);
-      const shows = await setValue(page, row, "value" in v ? v : { ...v, value: v.writes.find(w => w.value !== null)?.value });
+    const nodeOf = (s: Stored) => nodes(parse(s.section.content_json).components).find(x => String(x.question_id) === qid);
+    const look = (s: Stored, before: Obj) => !isDeepStrictEqual(filled(nodeOf(s)?.look ?? {}), filled(before.look ?? {}));
+    /** The part after a person set what comes first (`first` above): what the editor itself stored, never written by the proof. */
+    const readied = async (part: Obj, way: FirstWay): Promise<Obj> => {
+      for (const [end, option, value] of way.press) {
+        const control = `${row.entry}/${end}`, before = MAP_ROWS.find(r => r.control === control), said: OwnSaveResult = { control, option, faults: [], effect: [], apart: [] };
+        if (!before) throw new Error(`first ${end}: there is no such setting`);
+        const after = await stored(row.entry, structuredClone(withNode(part)), async () => await save(w.read(row.entry), { option, writes: [], value: value ?? option } as Value, said, before));
+        if (said.faults.length) throw new Error(`first ${end} = ${option}: ${said.faults.join("; ")}`);
+        if (after) part = structuredClone(nodeOf(after)!); // null: it stands on that option already
+      }
+      return part;
+    };
+    const save = async (from: Stored, v: Value, r: OwnSaveResult, row_ = row): Promise<Stored | null> => {
+      const page = await openControl(row_, from, qid);
+      const shows = await setValue(page, row_, "value" in v ? v : { ...v, value: v.writes.find(w => w.value !== null)?.value });
       if (!shows) return null;
       const button = page.locator("#lg-section-save").first();
       if (await button.isDisabled()) { r.faults.push("the editor sees nothing to save"); return null; }
@@ -1079,43 +1127,46 @@ export async function openAsold() {
       const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), button.click()]);
       if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return null; }
       await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
-      const after = w.read(row.entry);
-      await openControl(row, after, qid);
+      const after = structuredClone(w.read(row.entry));
+      await openControl(row_, after, qid);
       const wrong = await shows();
       if (wrong) r.faults.push(`after a reload ${wrong}`);
       return after;
     };
+    const ready = new Map<Obj, Obj>(), whole = !!family?.whole?.some(control => control.test(row.control));
     /** `v` pressed on a part that stores `from`: what must be stored then, and what is. */
     const press = (base: Obj, from: Obj, v: Value, r: OwnSaveResult, step: string) => stored(row.entry, structuredClone(withNode(from)), async () => {
       const after = await save(w.read(row.entry), v, r);
       if (!after) return null;
-      const sides = partSides(row, v, base), want = partOf(withNode(sides.old)), got = partOf(after);
-      if (got !== want && got === partOf(withNode(sides.bare))) r.cleared = true; // proven below: the page must draw the same
+      const sides = partSides(row, v, whole ? from : base, whole), want = partOf(withNode(sides.old)), got = partOf(after);
+      if (!whole && got !== want && got === partOf(withNode(sides.bare))) r.cleared = true; // proven below: the page must draw the same
       else if (got !== want) { const i = [...want].findIndex((c, k) => c !== got[k]); r.faults.push(`${step}: stored …${got.slice(Math.max(0, i - 60), i + 80)}, not …${want.slice(Math.max(0, i - 60), i + 80)}`); }
-      if (look(after)) r.faults.push(`${step}: a look was stored`);
+      if (look(after, base)) r.faults.push(`${step}: a look was stored`);
       return after;
     });
     // An option without a write opens a list (a theme colour): it is no value.
     // What an option writes and what it clears are two entries of the map; a press does both.
-    const pressed = [...new Set(values.map(v => v.option))].map(option => { const all = values.filter(v => v.option === option);
-      return { ...all.find(v => "value" in v) ?? all[0]!, writes: all.flatMap(v => v.writes) }; }).filter(v => v.writes.length);
+    const pressed = pressesOf(values);
     const paths = (v: Value) => v.writes.map(w => w.path).sort().join();
-    for (const value of pressed) for (const [form, base0] of (forms ? parts : [parts[0]!]).entries()) {
-      const v = on(value, form), name = (forms?.length ?? 0) > 1 ? `${v.option} (${base0.type})` : v.option;
-      const r: OwnSaveResult = { control: row.control, option: name, faults: [], effect: [], apart: [] };
+    for (const value of pressed) for (const [form, group] of groups.entries()) {
+      const v = on(value, form), name = groups.length > 1 ? `${v.option} (${group.name})` : v.option;
+      const r: OwnSaveResult = { control: row.control, option: name, faults: [], effect: [], apart: [], ...groups.length > 1 && { form: group.name } };
       out.push(r);
       const unlike = pressed.filter(x => !isDeepStrictEqual(on(x, form).writes, v.writes)), alike = unlike.filter(x => paths(on(x, form)) === paths(v)),
         differs = alike.length ? alike : unlike, last = differs.filter(x => on(x, form).writes.some(w => w.value !== null)).at(-1) ?? differs.at(-1);
       const other = last ? on(last, form) : v;
       try {
-        for (const base of forms ? [base0] : parts) {
-          const sides = partSides(row, v, base), start = partSides(row, other, base).old;
+        for (const [n, raw] of group.parts.entries()) {
+          // Pressed once for all values of this group.
+          const base = group.ways ? ready.get(raw) ?? await readied(raw, group.ways) : raw;
+          ready.set(raw, base);
+          const sides = partSides(row, v, base, whole), start = partSides(row, other, base, whole).old;
           // The value the editor shows with nothing stored cannot be pressed there: it is pressed over another one alone.
           const fresh = await press(base, sides.bare, v, r, "pressed on nothing");
           const over = other === v ? null : await press(base, start, v, r, `pressed over ${other.option}`);
           const after = fresh ?? over;
           if (!after) { if (!r.faults.length) r.faults.push("the value could not be pressed"); break; }
-          await drawn(row, qid, after, withNode(sides.bare), r.cleared ? withNode(sides.old) : null, r, v.option, forms ? String(base.type) : base === parts[0] ? "added part" : "sample part");
+          await drawn(row, qid, after, withNode(sides.bare), r.cleared ? withNode(sides.old) : null, r, v.option, group.label ?? (n ? "sample part" : "added part"));
           if (r.effect.length) break; // the sample part is asked only when the value changes nothing on the part as it is added
         }
       } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }

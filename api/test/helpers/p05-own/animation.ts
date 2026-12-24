@@ -43,7 +43,8 @@ const press = (what: string): Play => ({ act: (page, root) => hit(page, page.loc
 const unanswered: Play = { act: page => hit(page, page.locator("[data-lg-continue]")) };
 /** The first box a visitor can type in: a number with units hides its own field and shows others beside it. */
 const typed = (...values: string[]): Play => ({ act: async page => { for (const [i, value] of values.entries()) { const box = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").locator("visible=true").nth(i);
-  await box.fill(value, { timeout: 5_000 }); await box.press("Tab"); } await look(page); } });
+  const whole = await box.getAttribute("type") === "date"; // one field for the whole date, or a box for each piece of it
+  await box.fill(whole ? "1990-12-24" : value, { timeout: 5_000 }); await box.press("Tab"); if (whole) break; } await look(page); } });
 
 const QUESTION = /Question$|FieldsGroup$|Grid$|Group$|^TwoButton/;
 const mustAnswer = (part: Obj): void => {
@@ -82,9 +83,21 @@ export const animation: OwnFamily = {
     // The second question of the group appears once the first is answered.
     [/^part-question-group\/animation\/when-a-hidden-question-appears$/, part => { const [a, b] = part.children as Obj[]; b!.conditional = { when: a!.internal_field, op: "eq", value: true }; }],
     [/^part-subheadline\/animation\//, part => { delete part.bind; part.props = { ...part.props, text: "Join 1,250 people" }; }],
+    [/^part-text\/animation\/(count-up-|several-)/, part => { delete part.bind; part.props = { ...part.props, text: "From 1,250 people to 3,400 people" }; }],
     [/^part-subheadline\/animation\/count-up-time$/, part => dyn(part, { count_up: {} })],
     [/^part-ring-loader\/animation\/at-100$/, part => chart(part, { end: { num: 100 }, max: { num: 100 }, fill: { show: "number" }, ring: { size: "large" } })], // an empty ring group is an older layout nobody can store
     [/^part-timer\/animation\/bar-that-empties$/, part => { part.props.digits_look = "bar_empties"; }],
+  ],
+  whole: [/^part-slides\/animation\/slides-move$/],
+  first: [
+    [/^part-grid\/animation\/gap-between-them$/, [{ name: "one by one", press: [["animation/tiles-appear", "One by one"]] }]],
+    [/^part-slides\/animation\/(fade-rise|slide-change-takes)$/, [{ name: "fade", press: [["animation/slide-change", "Fade", "fade"]] }]],
+    [/^part-slides\/animation\/time-for-one-full-round-continuous-scroll$/, [{ name: "continuous scroll", press: [["animation/slides-move", "Continuous scroll"]] }]],
+    [/^part-text\/animation\/(count-up-from|count-up-time|several-numbers)$/, [{ name: "count up", press: [["animation/count-up-when-shown", "on", true]] }]],
+    // A person may type the wait at once ("With the section timing": the editor stores that start with it) or choose the start before it.
+    [/^part-(?!create-account).*\/extra-wait-before-it-starts$/, [
+      { name: "with the section timing", press: [], values: { 2: [{ path: "props.dyn.motion.delay_s", value: 2 }, { path: "props.dyn.motion.start", value: "delay" }] } },
+      { name: "when the part above finishes", press: [["animation/starts", "When the part above finishes"]] }]],
   ],
   values: [
     // The gap beside "One by one" stands at 0.3 on the panel, and a press stores what the panel shows.
@@ -96,7 +109,7 @@ export const animation: OwnFamily = {
     [/^part-reviews\/animation\/more-motion\/next-card-peeks-in$/, { on: [{ path: "props.dyn.show_as.peek", value: true }], off: [{ path: "props.dyn.show_as.peek", value: null }] }],
     [/\/(count-up-when-shown|numbers-count-up-with-the-bars|number-counts-up-with-the-marker|score-counts-up)$/, onOff("props.dyn.count_up")],
   ],
-  set: [[/^part-(highlight\/animation\/count-up-when-shown|reviews\/animation\/more-motion\/next-card-peeks-in)$/, async (at, option) => { const box = at.locator("input[type=checkbox]").first(), want = option === "on";
+  set: [[/^part-((highlight|text)\/animation\/count-up-when-shown|reviews\/animation\/more-motion\/next-card-peeks-in)$/, async (at, option) => { const box = at.locator("input[type=checkbox]").first(), want = option === "on";
     if (await box.isChecked() === want) return null;
     await box.setChecked(want, { force: true });
     return async () => await box.isChecked() === want ? null : "the switch shows the other value"; }]],
