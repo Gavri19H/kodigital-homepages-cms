@@ -1,5 +1,6 @@
 // Inspector widgets of full-editor slice M08 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
 // Register only the ids listed in ./m08-ids.ts, in that order.
+import { POPUP_NAME_SCRIPT } from "../../../popup-name";
 import { registerInspectorWidget } from "../../adapter";
 import { FINISH_OWNS } from "../../spec/std/M08";
 import { EVENTS_WIDGET, FINISH_WIDGET } from "./m08-ids";
@@ -270,7 +271,7 @@ const finishHtml = () => `<div data-m08-finish><div class="studio-segmented lg-i
   + `<label class="form-label" data-m08-dest-row hidden><span data-m08-dest-label>Screen</span>`
   + `<select class="form-select" data-m08-dest></select></label><p class="form-help" data-m08-finish-note role="status"></p></div>`;
 
-const finishScript = `
+const finishScript = `${POPUP_NAME_SCRIPT}
   var m08 = window.__LG_INSPECTOR__.m08;
   var m08Json = m08.json;
   var M08_NOTHING = ['Nothing', 'Stay on the last slide'];
@@ -370,7 +371,10 @@ const finishScript = `
     }
     select.textContent = '';
     option(select, '', popup ? 'Choose a pop-up' : 'Choose a screen');
-    if (saved) option(select, saved, 'Saved ' + (popup ? 'pop-up' : 'screen'));
+    function nameKept(kept, suffix) {
+      if (popup) lgPopupName(kept.value, function (name, gone) { kept.textContent = name + (gone ? '' : suffix); });
+    }
+    if (saved) nameKept(option(select, saved, 'Saved ' + (popup ? 'pop-up' : 'screen')), '');
     select.value = saved || '';
     note.textContent = 'Loading…';
     m08.funnels().then(function (quotes) {
@@ -401,7 +405,7 @@ const finishScript = `
           count++;
         });
       });
-      if (current && !seen[current]) option(select, current, 'Saved ' + (popup ? 'pop-up' : 'screen') + ' (not in these funnels)');
+      if (current && !seen[current]) nameKept(option(select, current, 'Saved ' + (popup ? 'pop-up' : 'screen') + ' (not in these funnels)'), ' (not in these funnels)');
       select.value = current;
       note.textContent = !lists.length ? 'No funnel uses this screen yet. Add it to a funnel to pick a destination.'
         : count ? '' : (popup ? 'These funnels have no pop-ups yet.' : 'These funnels have no other screens yet.');

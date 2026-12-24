@@ -420,7 +420,7 @@ it("keeps a saved rule editable after its library pop-up is archived", async () 
   const picker = row.querySelector('[name="popup"]')!;
   expect(picker.value).toBe(rule.popup);
   expect(picker.querySelectorAll("option").find(option => option.value === rule.popup))
-    .toMatchObject({ disabled: true, textContent: "Pop-up no longer available" });
+    .toMatchObject({ disabled: true, textContent: libraryPopup.name + " (archived)" }); // order 3: its name, and why it is not offered
   changeField(row, "popup", otherPopup.section_public_id);
   ui.save.click();
   await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));

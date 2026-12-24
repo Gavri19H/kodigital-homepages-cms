@@ -2,6 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { LEADGEN_ICONS } from "../../../../public/leadgen/components/icons.generated";
 import { L4_EXTRA_ICONS } from "../../../../public/leadgen/dynamic/l4/icons";
 import { BUTTON_DOS, L4_KEYS, THEN_DOS, type ButtonDo } from "../../../../public/leadgen/dynamic/l4/shared/types";
+import { POPUP_NAME_SCRIPT } from "../../popup-name";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
@@ -124,7 +125,7 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
     return select.appendChild(option);
   }
 
-  function fillChoices(pick, choices, selected, missingInPreview) {
+${v2 ? POPUP_NAME_SCRIPT : ""}  function fillChoices(pick, choices, selected, missingInPreview) {
     var select = pick.select;
     select.textContent = '';
     appendOption(select, '', pick.none || (pick.optional ? 'None' : 'Choose a ' + pick.noun));
@@ -132,7 +133,10 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
     if (selected && !choices.some(function (choice) { return choice.value === selected; })) {
       var saved = appendOption(select, selected, 'Saved ' + pick.noun + (missingInPreview ? ' (unavailable in this preview)' : ''));
       if (pick.prop === 'screen' || pick.prop === 'popup' || pick.prop === 'part') saved.disabled = true;
-    }
+${v2 ? `      if (pick.noun === 'pop-up') lgPopupName(selected, function (name, gone) {
+        saved.textContent = name + (missingInPreview && !gone ? ' (unavailable in this preview)' : '');
+      });
+` : ""}    }
     select.value = selected;
     select.disabled = !selected && !choices.length;
     if (pick.onfill) pick.onfill();

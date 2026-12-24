@@ -690,7 +690,7 @@ const QUOTE_NEW_SCRIPT = `
 
 export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
   const [activitiesRes, verticalsRes] = await Promise.all([
-    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities"),
+    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities" + (useInspectorV2(c) ? "?without=funnels" : "")),
     apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/verticals"),
   ]);
   const activities = activitiesRes.ok ? activitiesRes.body.items : [];
@@ -979,7 +979,7 @@ function quoteEditorHtml(
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
     { sectionPublicId: null, quoteId: q.id, live: q.status === "active", ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }) }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
   ) : "")}
-  ${renderThemesTabPanel(selectedIsControl, sites)}
+  ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
   ${renderAbPanel(structure, selected, inspectorV2)}
   ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}

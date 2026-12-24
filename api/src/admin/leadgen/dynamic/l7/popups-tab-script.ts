@@ -395,7 +395,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     var choices = [['', 'Choose a pop-up']].concat(data.popups.map(function (p) {
       return [p.section_public_id, p.name];
     }));
-    var open = picker(openCell, 'popup', 'Open', choices, rule.popup, 'Pop-up no longer available');
+    var open = picker(openCell, 'popup', 'Open', choices, rule.popup, (data.kept_popup_names || {})[rule.popup] || 'Saved pop-up');
     var editSlot = append(openCell, 'div');
     editSlot.setAttribute('data-l7-saved-popup', '');
     open.addEventListener('change', function () {

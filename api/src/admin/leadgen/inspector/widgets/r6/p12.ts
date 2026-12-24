@@ -1,4 +1,5 @@
 import { canvasScript } from "../../../../../public/leadgen/dynamic/r6-p12/canvas";
+import { POPUP_NAME_SCRIPT } from "../../../popup-name";
 import { registerInspectorWidget } from "../../adapter";
 import { FORMAT_DEFS } from "../../../../../public/leadgen/dynamic/l1/formats";
 import { IDS } from "./p12-ids";
@@ -111,12 +112,13 @@ const context = `
 
 registerInspectorWidget({
   id: IDS[0]!, lane: "4", owns: [],
-  source: { kind: "script", html: () => "", script: controls + context + canvasScript + `
+  source: { kind: "script", html: () => "", script: controls + context + canvasScript + POPUP_NAME_SCRIPT + `
     function link(parent, label, href) {
       var a = element('a', element('p', parent), label);
       a.setAttribute('href', href);
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener');
+      return a;
     }
     function showLinks(record, slot, ctx) {
       var timer = readPath(record, 'props.timer_id');
@@ -138,8 +140,9 @@ registerInspectorWidget({
           if (!prices.length) element('p', slot, label + 'No price list uses this timer.');
           (pop.rules || []).filter(function (r) { return r.trigger.kind === 'timer_end' && r.trigger.timer === 'timer:' + timer; }).forEach(function (rule) {
             var target = (pop.popups || []).find(function (p) { return p.section_public_id === rule.popup; });
-            link(slot, label + 'Pop-up when this timer ends · ' + (target ? target.name : rule.popup),
+            var opens = link(slot, label + 'Pop-up when this timer ends · ' + (target ? target.name : 'Saved pop-up'),
               base + '?popup=' + encodeURIComponent(rule.popup) + '#tab=dyn-popups');
+            if (!target) lgPopupName(rule.popup, function (name) { opens.textContent = label + 'Pop-up when this timer ends · ' + name; });
           });
           var targets = new Set((pop.rules || []).map(function (r) { return r.popup; }));
           (pop.part_popups || []).forEach(function (r) { targets.add(r.popup); });

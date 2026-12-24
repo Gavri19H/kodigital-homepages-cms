@@ -232,6 +232,8 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
           var reload = el('button', { type: 'button', 'data-lg-looks-move-reload': '' }, ${JSON.stringify(LOOKS_MOVE_RELOAD)});
           reload.addEventListener('click', function () { window.location.reload(); });
           area.appendChild(reload);
+          // The page does not reload by itself: what it said about the older engine is asked again (the Templates and Themes canvases).
+          document.dispatchEvent(new CustomEvent('lg:engine-moved', { detail: { funnel_public_id: id } }));
           if (typeof onMoved === 'function') onMoved();
           return;
         }

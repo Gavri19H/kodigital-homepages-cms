@@ -260,7 +260,10 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
         // directly rather than any one funnel variant's own order. Those rows
         // have no funnel_public_id (there is no single owning funnel), so
         // they are split out here into their own list instead of rendering a
-        // misleading "Funnel › Variant ?" line.
+        // misleading "Funnel › Variant ?" line. A row with named_in is no
+        // placement: the funnel's settings name this section (a pop-up rule,
+        // or a screen in Flow or Connectors). The second kind says nothing new
+        // about a funnel the section stands in, so it is left out there.
         var variants = (body && body.usage && body.usage.variants) ? body.usage.variants : [];
         var rules = (body && body.usage && body.usage.rules) ? body.usage.rules : [];
         clearChildren(panel);
@@ -272,8 +275,17 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
         var i, v, r, li;
         var sharedPages = [];
         var funnelVariants = [];
+        var named = [];
+        var placedIn = {};
         for (i = 0; i < variants.length; i++) {
-          if (variants[i] && !variants[i].funnel_public_id) { sharedPages.push(variants[i]); }
+          if (variants[i] && !variants[i].named_in) { placedIn[variants[i].quote_public_id] = true; }
+        }
+        for (i = 0; i < variants.length; i++) {
+          if (variants[i] && variants[i].named_in) {
+            if (variants[i].named_in === 'popup') { named.push('Pop-up of ' + (variants[i].quote_name || 'Quote')); }
+            else if (!placedIn[variants[i].quote_public_id]) { named.push('Named in the settings of ' + (variants[i].quote_name || 'Quote')); }
+          }
+          else if (variants[i] && !variants[i].funnel_public_id) { sharedPages.push(variants[i]); }
           else { funnelVariants.push(variants[i]); }
         }
         if (sharedPages.length > 0) {
@@ -303,6 +315,15 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
             vlist.appendChild(li);
           }
           panel.appendChild(vlist);
+        }
+        if (named.length > 0) {
+          var nlist = document.createElement('ul');
+          for (i = 0; i < named.length; i++) {
+            li = document.createElement('li');
+            li.appendChild(document.createTextNode(named[i]));
+            nlist.appendChild(li);
+          }
+          panel.appendChild(nlist);
         }
         if (rules.length > 0) {
           var rhead = document.createElement('p');

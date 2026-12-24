@@ -1,5 +1,6 @@
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
+import { withPopupName } from "../../popup-name";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const studioGlobal = "__LG_STUDIO_DYN__";
@@ -257,5 +258,9 @@ export const groups: DynInspectorGroup[] = [
   { lane: "l2", key: L2_KEYS.tickBox, target: { kind: "component", forTypes: ["TwoButtonYesNo"] },
     tab: "content", title: "Tick box", html: tickHtml, script: tickScript },
   { lane: "l2", key: L2_KEYS.linkedWords, target: { kind: "component", forTypes: ["TwoButtonYesNo", "TextBlock"] },
-    tab: "content", title: "Linked words", html: linkedHtml, script: linkedScript },
+    tab: "content", title: "Linked words", html: linkedHtml, script: linkedScript,
+    v2Script: withPopupName(linkedScript, "      add(selected, 'Saved pop-up').disabled = true;",
+      `      var kept = add(selected, 'Saved pop-up');
+      kept.disabled = true;
+      lgPopupName(selected, function (name) { kept.textContent = name; });`) },
 ];

@@ -193,15 +193,16 @@ export const popupRulesNeverFire: CheckRule = model => {
     const target = sections.get(rule.popup);
     // popupsNeverOpen owns the no-trigger row for a present target with only manual rules.
     if (target && rule.trigger.kind === "manual") continue;
-    const reason = target?.page === "popup" || target?.displayMode === "popup"
-      ? triggerFailure(rule) : "the pop-up section is missing";
+    const stored = target ? undefined : model.missingPopups?.get(rule.popup);
+    const reason = target?.page === "popup" || target?.displayMode === "popup" ? triggerFailure(rule)
+      : stored?.archived ? "it is archived" : target || stored?.gone === false ? "it is no longer a pop-up" : "the pop-up section is missing";
     if (!reason) {
       reachable.add(rule.popup);
       failures.delete(rule.popup);
     } else if (!failures.has(rule.popup)) {
-      const name = target?.sectionName?.replace(/\s+/g, " ").trim() || rule.popup;
+      const name = target?.sectionName?.replace(/\s+/g, " ").trim() || stored?.label || rule.popup;
       failures.set(rule.popup, { rule: "popup_never_opens", level: "block",
-        message: `Pop-up “${name}” never opens: ${reason}`, section: rule.popup, tab: "action", key: `popup_never_opens.${rule.id}` });
+        message: `${stored?.gone ? stored.label : `Pop-up “${name}”`} never opens: ${reason}`, section: rule.popup, tab: "action", key: `popup_never_opens.${rule.id}` });
     }
   }
   return [...failures.values()];
