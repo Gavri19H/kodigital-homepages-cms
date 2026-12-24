@@ -6051,17 +6051,21 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
   const classicStudio = ctx?.classic_studio ?? false;
-  const groups = options === dyn ? dynOptionGroups() : [];
+  const groups = options === dyn || Object.keys(look).length ? dynOptionGroups() : [];
+  const stored = (group: (typeof groups)[number]): unknown => Object.hasOwn(options, group.key)
+    ? (options as Record<string, unknown>)[group.key]
+    : group.lookRole && Object.keys(part.look?.[group.lookRole] ?? {}).length ? {} : undefined;
   // A group's own markup redraw (legal rich text) runs before any preview wrapper changes the part's markup.
   for (const group of groups) {
-    if (!group.markup || !Object.hasOwn(options, group.key)) continue;
+    const value = group.markup && stored(group);
+    if (!group.markup || value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    html = group.markup((options as Record<string, unknown>)[group.key], node, html, classicStudio);
+    html = group.markup(value, node, html, classicStudio);
   }
   for (const group of groups) {
-    if (!Object.hasOwn(options, group.key)) continue;
+    const value = stored(group);
+    if (value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
     if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, ctx?.preview);
     if (!group.serverAttrs) continue;

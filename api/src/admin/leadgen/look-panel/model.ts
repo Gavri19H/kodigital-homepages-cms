@@ -65,6 +65,8 @@ const KIND_LINKS: readonly { entry?: string; role?: string; control?: RegExp; ki
   { entry: "theme-frame", control: /^theme-frame\/background\/[^/]+$/, kind: "page" },
   { role: "frame_background", control: /^theme-frame\/background\/(colour|style)$/, kind: "page" },
   { role: "frame_background", control: /\/content-area\/width-on-desktop$/, kind: "column" },
+  // Until their proof run lands these rows name no role; then the role itself links them and this line goes.
+  { entry: "part-legal", control: /^part-legal\/style\/(links|link-colour|link-decoration)$/, kind: "link" },
   // The tick is drawn on the answer card (its picked state).
   { role: "answer_tick", kind: "answer_card" },
 ];

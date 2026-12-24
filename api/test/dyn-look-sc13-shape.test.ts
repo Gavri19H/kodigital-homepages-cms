@@ -41,7 +41,7 @@ const additions: RoleDef[] = [
 
 describe("v2 role additions (CR-S2-33)", () => {
   it("appends the seven roles and owners after slot in the approved order", () => {
-    expect(LOOK_ROLES).toHaveLength(53);
+    expect(LOOK_ROLES).toHaveLength(54);
     expect(LOOK_ROLES.slice(0, 44)).toEqual([
       "page", "column", "header_row", "progress_row", "progress_track", "progress_fill", "progress_label",
       "pinned_bar", "popup", "footer_row", "frame_background", "back_button", "headline", "sub_line",
@@ -50,7 +50,7 @@ describe("v2 role additions (CR-S2-33)", () => {
       "answer_tick", "chip", "button", "button_text", "input", "unit_switch", "slider", "slider_fill",
       "slider_handle", "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot",
     ]);
-    expect(LOOK_SHAPE.roles.slice(44)).toMatchObject([...additions.map(({ id, owner }) => ({ id, owner })), { id: "frame_image", owner: "S5" }, { id: "brand_strip", owner: "S5" }]);
+    expect(LOOK_SHAPE.roles.slice(44)).toMatchObject([...additions.map(({ id, owner }) => ({ id, owner })), { id: "frame_image", owner: "S5" }, { id: "brand_strip", owner: "S5" }, { id: "link", owner: "S3" }]);
   });
 
   it("uses each named file exactly once in shape and registry order", async () => {
