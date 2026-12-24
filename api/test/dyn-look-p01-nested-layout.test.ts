@@ -187,11 +187,14 @@ it("preserves the exact feace28ff sheet for every leaf role, including shared ro
   // Without the role "link" (C1). With the tile value back in big_number, which C1 took out, it is feace28ff's sheet.
   // 24 Dec, walk 23/24 (0e3e7fa12, 631ab65ef): a group's height is a minimum, and on the scale a label's box is its zone name,
   // not the tick numbers or the whole track. Compared line for line with 794bfe80's sheet, nothing else differs.
-  // 24 Dec, item 71 (S0, file line 2242): a chart's area colour reaches the drawing only. Compared line for line with 2c587059's
-  // sheet: the background-color of the five chart boxes (line, bars, scale, cycle, ring) is gone, nothing else differs.
+  // 24 Dec, item 71: a chart's area colour alone reaches the drawing without the box around it. Role by role, only the chart's own
+  // sheet differs, by that one background, and with it put back the whole sheet is still the one pinned before.
+  const boxed = (css: string) => css.replaceAll("{--lg-dyn-visuals-fill:#125689!important", "{background-color:#125689!important;--lg-dyn-visuals-fill:#125689!important");
+  const sheet = (parts: typeof leaves) => partLookSheet(LOOK_SCOPE, parts, bp);
   expect(leaves).toHaveLength(32);
   const before = leaves.filter(leaf => !Object.hasOwn(leaf.look, "link"));
   expect(before).toHaveLength(31);
-  expect(createHash("sha256").update(partLookSheet(LOOK_SCOPE, before, bp)).digest("hex"))
-    .toBe("154cf1a4f0b1bd0a2d07866164420a4d9783ce04ea5a90c56afd299de455c1b7");
+  expect(before.filter(leaf => boxed(sheet([leaf])) !== sheet([leaf])).flatMap(leaf => Object.keys(leaf.look))).toEqual(["chart_drawing"]);
+  expect(createHash("sha256").update(boxed(sheet(before))).digest("hex"))
+    .toBe("6e6d1cfbf02d629bfa5ee186fc035b3d48b47f8594af09c6e9ba3873708c3822");
 });
