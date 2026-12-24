@@ -37,13 +37,16 @@ const FLOW_SCRIPT = `(function () {
     return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
   }
 
+  var flowTag; // the version of the last Flow read
   function request(url, method, body) {
     var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
+      if (url === flowUrl && flowTag) options.headers['If-Match'] = flowTag;
     }
     return fetch(url, options).then(function (response) {
+      if (url === flowUrl && method === 'GET') flowTag = response.headers.get('ETag');
       return response.json().then(function (result) {
         if (!response.ok) {
           var messages = (result.issues || []).map(issueText);
@@ -501,9 +504,11 @@ const FLOW_SCRIPT = `(function () {
       var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
         return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
       });
-      if (!changed.length) {
-        // Nothing changed here: the route stores nothing when the bytes are the same (flow-routes.ts:310).
-        return request(flowUrl, 'PUT', edited).then(function () { status.textContent = 'Saved'; clean = signature(); syncSave(); });
+      if (!changed.length) { // nothing to send: this page's old copy would replace what somebody else saved since
+        status.textContent = 'Nothing to save.';
+        clean = signature();
+        syncSave();
+        return Promise.resolve();
       }
       return request(flowUrl, 'GET').then(function (current) {
         var fresh = current.settings;

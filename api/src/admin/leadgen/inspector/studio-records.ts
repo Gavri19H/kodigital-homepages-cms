@@ -626,7 +626,7 @@ export function studioRecordsScript(): string {
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress', popupRules = owner === 'quote-area:popups';
-    var confirmedProgress, unansweredFrame, failedFramePaths, told = {};
+    var confirmedProgress, unansweredFrame, failedFramePaths, told = {}; // failedFramePaths and unansweredFrame serve the Flow settings as well
     function remember(record, saved, paths) {
       unansweredFrame = null;
       failedFramePaths = null;
@@ -702,7 +702,7 @@ export function studioRecordsScript(): string {
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
         if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
-        var submitted = next;
+        var submitted = next, crossed = 0;
         var themeOwner = owner === 'theme' || owner === 'funnel-theme';
         function send(currentTheme, again) {
           var headers = { 'Content-Type': 'application/json' };
@@ -738,6 +738,10 @@ export function studioRecordsScript(): string {
               if (!error.status) unansweredFrame = next;
               renewTag = true;
             }
+            // Stored or not, nobody knows: the next Save reads first and takes its own value for its own.
+            if (flow && (!error.status || error.status >= 500)) { failedFramePaths = paths; unansweredFrame = submitted; }
+            // Somebody saved between this read and this write: read and join again.
+            if (flow && error.status === 412 && crossed++ < 3) return renew();
             if (owner !== 'frame' && etag && error.status === 412) {
               renewTag = true;
               // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
@@ -782,6 +786,13 @@ export function studioRecordsScript(): string {
             });
           });
         }
+        // The same setting of this screen chosen here and by somebody else since: said once, for the value just read. A second Save
+        // knowingly keeps the value of this window.
+        function tellClash(clashes) {
+          var news = clashes.filter(function (clash) { return !own(told, clash.field) || told[clash.field] !== clash.now; });
+          news.forEach(function (clash) { told[clash.field] = clash.now; });
+          if (news.length) throw new Error('Someone else changed this setting. Save again to use yours.');
+        }
         // l6/progress hashes both settings and screens on GET, and its PUT returns
         // the saved settings without a tag (progress-handlers.ts:82-92, 129).
         // A later Save gets a fresh tag. As in progress-style.ts:277-295,
@@ -794,11 +805,12 @@ export function studioRecordsScript(): string {
             var before = progress ? confirmedProgress : JSON.parse(snapshot);
             var freshText = JSON.stringify(fresh);
             if (refused && freshText !== JSON.stringify(before)) throw refused;
+            var mine = paths;
             if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
-              inspector.mergeFlowScreenEdits(fresh, before, submitted);
-              paths = paths.filter(function (path) { return path !== 'screens'; });
+              tellClash(inspector.mergeFlowScreenEdits(fresh, before, submitted, unansweredFrame));
+              mine = paths.filter(function (path) { return path !== 'screens'; });
             }
-            paths = paths.filter(function (path) {
+            mine = mine.filter(function (path) {
               // Frame controls can edit independent leaves of the same group.
               var keys = owner === 'frame' ? path.split('.') : [path.split('.')[0]];
               var current = JSON.stringify(pathValue(fresh, keys));
@@ -810,7 +822,8 @@ export function studioRecordsScript(): string {
               if (owner === 'frame' && draft === original) return false;
               throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
             });
-            paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
+            if (!flow) paths = mine;
+            mine.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
             next = fresh;
             etag = reply.etag;
             if (JSON.stringify(next) === freshText) {
@@ -835,7 +848,7 @@ export function studioRecordsScript(): string {
     if (owner === 'frame') provider.target = function () { return funnel && funnel.public_id; };
     // With every failed field reverted, saveOwner has no change to submit.
     // Finish the same renewal here, after the inspector has released its draft.
-    if (owner === 'frame') provider.finishRetry = function (report) {
+    if (owner === 'frame' || flow) provider.finishRetry = function (report) {
       if (report.failed.some(function (item) { return item.owner === owner; })) return report;
       function showSaved() {
         inspector.records(owner, provider, cached);
@@ -850,7 +863,7 @@ export function studioRecordsScript(): string {
         return report;
       });
     };
-    if (owner === 'frame') provider.needsRetry = function () { return !!failedFramePaths; };
+    if (owner === 'frame' || flow) provider.needsRetry = function () { return !!failedFramePaths; };
     if (owner === 'frame') provider.advance = function (id, previous, saved) {
       if (!funnel || funnel.public_id !== id || !etag || etag.replace(/^W\//, '') !== previous) return;
       etag = saved.frame_version;
@@ -1004,12 +1017,16 @@ export function studioRecordsScript(): string {
   // yet another one may be stored. Save stays on until the panel has shown what is stored.
   if (inspector.saveOwners) {
     var saveAll = inspector.saveOwners, canSave = inspector.canSave;
-    inspector.saveOwners = function (options) {
-      var retry = pageFrame.needsRetry() && (!options || !options.except || options.except.indexOf('frame') === -1);
-      var saving = saveAll(options);
-      return retry ? saving.then(pageFrame.finishRetry) : saving;
+    var retries = function (except) {
+      return [['frame', pageFrame], ['quote-area:flow', flowSettings]].filter(function (item) {
+        return item[1].needsRetry() && (!except || except.indexOf(item[0]) === -1);
+      }).map(function (item) { return item[1]; });
     };
-    if (canSave) inspector.canSave = function () { return canSave() || pageFrame.needsRetry(); };
+    inspector.saveOwners = function (options) {
+      var waiting = retries(options && options.except);
+      return waiting.reduce(function (saving, provider) { return saving.then(provider.finishRetry); }, saveAll(options));
+    };
+    if (canSave) inspector.canSave = function () { return canSave() || retries().length > 0; };
   }
   var savedThemeRecord = null;
   // D9/B3 (owner decision, 12-17: "the funnel's own edit wins for values edited after the release"): in a funnel's
@@ -1687,7 +1704,7 @@ export function studioRecordsScript(): string {
     body: ${embedFn(progressWriteBody)},
     saved: function (body) { return body; }
   });
-  register('quote-area:flow', {
+  var flowSettings = register('quote-area:flow', {
     label: 'Flow settings',
     url: function (row) { return '/dyn/l12/flow?quote_id=' + encodeURIComponent(row.quote_id); },
     read: function (body) {

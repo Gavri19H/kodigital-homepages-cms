@@ -1,3 +1,4 @@
+import { sha256Hex } from "../../../../public/leadgen/auction/parse";
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
@@ -207,10 +208,18 @@ async function quoteQuestions(db: D1Database, quoteId: number) {
   return { fillable: fillable.map(({ id, label }) => ({ id, label })), hidden: hiddenRefs };
 }
 
+// The tag of the stored text, compared as l6/progress-handlers.ts does: the edge may weaken it.
+const storedFlow = (db: D1Database, quoteId: number) => db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+  .bind(quoteId, L12_AREA).first<{ json: string }>();
+const flowTag = (json: string | undefined) => `"${sha256Hex(json ?? "null")}"`;
+
 async function getFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
   if (!quote) return c.json({ error: "Funnel not found" }, 404);
   const db = c.env.DB;
+  // The tag is read first: a save that lands in between then makes it too old, never too new.
+  // An older database can lack the table (readL12SettingsRow).
+  c.header("ETag", flowTag((await storedFlow(db, quote.id).catch(() => null))?.json));
   const [settings, screens, activations, secret, versions, questions, ruleFields] = await Promise.all([
     readL12Settings(db, quote.id),
     quoteScreens(db, quote.id),
@@ -351,8 +360,12 @@ async function putFlow(c: AdminContext): Promise<Response> {
   }
   if (issues.length) return c.json({ issues }, 400);
   const json = JSON.stringify(settings);
-  const stored = await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-    .bind(quote.id, L12_AREA).first<{ json: string }>();
+  const stored = await storedFlow(c.env.DB, quote.id);
+  // An editor opened before this rule sends no version: its save is taken as before.
+  const ifMatch = c.req.header("If-Match")?.trim(), guarded = ifMatch !== undefined && ifMatch !== "*";
+  const stale = () => c.json({ error: "Someone else saved these Flow settings in between, so nothing was saved. Press Save again." }, 412);
+  if (guarded && !ifMatch.split(",").some(tag => tag.trim().replace(/^W\//, "") === flowTag(stored?.json))) return stale();
+  c.header("ETag", flowTag(stored?.json));
   if (stored?.json === json) return c.json({ settings });
   // A stored Flow row turns the dynamic engine on for a live classic funnel.
   // Saving the absent default without a row never creates one.
@@ -362,10 +375,13 @@ async function putFlow(c: AdminContext): Promise<Response> {
   const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: quote.id, area: L12_AREA, json }] });
   if (refused) return c.json(refused, 409);
   const write = await c.env.DB.prepare(`
-    INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+    INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) SELECT ?1, ?2, ?3
+    WHERE ?4 = 0 OR (SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ?1 AND area = ?2) IS ?5
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
     WHERE leadgen_dyn_quote_settings.json <> excluded.json
-  `).bind(quote.id, L12_AREA, json).run();
+  `).bind(quote.id, L12_AREA, json, guarded ? 1 : 0, stored?.json ?? null).run();
+  if (guarded && !write.meta.changes) return stale();
+  c.header("ETag", flowTag(json));
   if (write.meta.changes) {
     forgetConnectorsArea(quote.public_id);
     c.set("l12SavedQuoteId", quote.id);

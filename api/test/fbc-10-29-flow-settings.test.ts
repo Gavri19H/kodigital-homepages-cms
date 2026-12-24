@@ -126,7 +126,10 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     vi.restoreAllMocks();
   });
 
-  async function open(sectionId: string | null = details, quoteId: number | null = 1, search = "", sessionStorage = tabStorage()) {
+  /** `during`: runs as this window's PUT leaves. `lose`: stored, but no answer. */
+  type Window2 = { during: (() => Promise<unknown>) | null; lose: boolean };
+  async function open(sectionId: string | null = details, quoteId: number | null = 1, search = "", sessionStorage = tabStorage(),
+    two: Window2 = { during: null, lose: false }) {
     const document = miniDocument(renderInspectorV2({ quoteId, sectionPublicId: sectionId, live: false }, { entries: [entry.id] }));
     const location = { search };
     const window = { location, sessionStorage } as { location: typeof location; sessionStorage: typeof sessionStorage; __LG_INSPECTOR__: Client };
@@ -135,7 +138,9 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     async function fetch(url: string, init: RequestInit = {}) {
       inFlight++;
       try {
+        if (init.method === "PUT" && two.during) { const act = two.during; two.during = null; await act(); }
         const response = await admin.request(url, init, environment);
+        if (init.method === "PUT" && two.lose) { two.lose = false; throw new TypeError("Failed to fetch"); }
         calls.push({ url, method: init.method ?? "GET", ifMatch: new Headers(init.headers).get("If-Match"),
           etag: response.headers.get("ETag"), status: response.status, body: await response.clone().json() });
         return response;
@@ -168,7 +173,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
       await settled();
       expect(calls.filter(call => call.method === "PUT").at(-1)).toMatchObject({ url: routes[area], status: 200 });
     }
-    return { client, document, calls, picker, field, option, input, save };
+    return { client, document, calls, picker, field, option, input, save, two };
   }
 
   it("registers both widgets with their declared containers", () => {
@@ -640,5 +645,138 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     expect(ui.client.collectOwners()).toEqual([]);
     expect(await ui.client.saveOwners()).toEqual({ saved: [], failed: [] });
     expect(ui.calls).toEqual([]);
+  });
+
+  // o32 and T-TWO: two windows on one screen. The first one's choice is never replaced without a word.
+  describe("two windows", () => {
+    type Ui = Awaited<ReturnType<typeof open>>;
+    const row = () => (JSON.parse(stored("flow")) as L12Settings).screens!.find(screen => screen.section === details)!;
+    const puts = (ui: Ui) => ui.calls.filter(call => call.method === "PUT").length;
+    const TOLD = { saved: [], failed: [{ owner: "quote-area:flow", message: "Someone else changed this setting. Save again to use yours." }] };
+    const both = async () => {
+      const [a, b] = [await open(), await open()];
+      a.option("logo_align", "Left").click();
+      await a.save("flow");
+      b.option("logo_align", "Right").click();
+      return { a, b };
+    };
+
+    it("the same setting: said once, nothing is written and the own choice stays on the screen; the next Save uses it", async () => {
+      const { a, b } = await both(), before = stored("flow");
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      expect([puts(b), stored("flow")]).toEqual([0, before]);
+      expect(b.option("logo_align", "Right").getAttribute("aria-pressed")).toBe("true");
+      await b.save("flow");
+      expect(row().logo_align).toBe("right");
+      // Now it is the first window that is behind: the same rule for it.
+      a.option("logo_align", "Centre").click();
+      expect(await a.client.saveOwners()).toEqual(TOLD);
+      expect(row().logo_align).toBe("right");
+    });
+
+    it("told, and the other window saves yet another choice before the next Save: told again", async () => {
+      const { a, b } = await both();
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      a.option("logo_align", "Centre").click();
+      await a.save("flow");
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      expect(row().logo_align).toBe("center");
+      await b.save("flow");
+      expect(row().logo_align).toBe("right");
+    });
+
+    it("several settings: said once for all, and the rest of that press isn't saved alone", async () => {
+      const [a, b] = [await open(), await open()];
+      a.option("logo_align", "Left").click();
+      a.option("header", "Hide on this screen").click();
+      change(a.input("report_name"), "First name");
+      await a.save("flow");
+      const before = stored("flow");
+      b.option("logo_align", "Right").click();
+      change(b.input("report_name"), "Second name");
+      change(b.input("counter_number"), "7");
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      expect(stored("flow")).toBe(before);
+      await b.save("flow");
+      expect(row()).toMatchObject({ logo_align: "right", report_name: "Second name", counter_number: 7, header: "hide" });
+    });
+
+    it("two different settings, and the same value twice: nothing is said, both stay", async () => {
+      const [a, b] = [await open(), await open()];
+      a.option("logo_align", "Left").click();
+      a.option("header", "Hide on this screen").click();
+      await a.save("flow");
+      b.option("header", "Hide on this screen").click();
+      change(b.input("counter_number"), "7");
+      await b.save("flow");
+      expect(row()).toMatchObject({ logo_align: "left", header: "hide", counter_number: 7 });
+    });
+
+    it("one choice kept in two fields: a picture there, the theme's own here, is the same setting", async () => {
+      const [a, b] = [await open(), await open()];
+      a.option("background", "An image").click();
+      a.field("background").querySelector("[data-flow-pick]")!.click();
+      await a.save("flow");
+      const before = stored("flow");
+      b.option("background", "Theme").click();
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      expect(stored("flow")).toBe(before);
+    });
+
+    it("a third window saves the same setting between this one's read and write: told about that one", async () => {
+      const { b } = await both(), third = await open();
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      b.two.during = async () => { third.option("logo_align", "Centre").click(); await third.save("flow"); };
+      expect(await b.client.saveOwners()).toEqual(TOLD);
+      expect(row().logo_align).toBe("center");
+    });
+
+    it("a third window saves something else between this one's read and write: both stay, without a word", async () => {
+      const ui = await open(), third = await open();
+      ui.option("logo_align", "Right").click();
+      ui.two.during = async () => { change(third.input("counter_number"), "9"); await third.save("flow"); };
+      await ui.save("flow");
+      expect(row()).toMatchObject({ logo_align: "right", counter_number: 9 });
+    });
+
+    it.each([["another choice", "Right", "right"], ["put back to what it was", "Theme", undefined]])("the own save was stored but its answer lost, then %s: nothing is said about oneself", async (_, label, value) => {
+      const ui = await open();
+      ui.option("logo_align", "Left").click();
+      ui.two.lose = true;
+      expect((await ui.client.saveOwners()).failed).toHaveLength(1);
+      expect(row().logo_align).toBe("left");
+      ui.option("logo_align", label).click();
+      expect(await ui.client.saveOwners()).toMatchObject({ failed: [] });
+      expect(row().logo_align).toEqual(value);
+    });
+
+    it("the answer lost, and somebody else chose since: told", async () => {
+      const ui = await open();
+      ui.option("logo_align", "Left").click();
+      ui.two.lose = true;
+      await ui.client.saveOwners();
+      const other = await open();
+      other.option("logo_align", "Right").click();
+      await other.save("flow");
+      expect(await ui.client.saveOwners()).toEqual(TOLD);
+      expect(row().logo_align).toBe("right");
+    });
+
+    it("nothing changed: nothing is sent", async () => {
+      const { a } = await both(), sent = a.calls.length;
+      expect(await a.client.saveOwners()).toEqual({ saved: [], failed: [] });
+      expect(a.calls).toHaveLength(sent);
+    });
+
+    it("the route: a write against an older version is refused with the reason, one without a version is taken as before", async () => {
+      const get = await admin.request(routes.flow, {}, environment), tag = get.headers.get("ETag")!;
+      const send = (settings: unknown, headers: Record<string, string>) => admin.request(routes.flow, { method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(settings) }, environment);
+      const first = await send({ ...flow, codes: true }, { "If-Match": "W/" + tag });
+      expect([first.status, first.headers.get("ETag") === tag]).toEqual([200, false]);
+      const before = stored("flow"), late = await send({ ...flow, remember: { days: 9 } }, { "If-Match": tag });
+      expect([late.status, stored("flow")]).toEqual([412, before]);
+      expect(await late.json()).toEqual({ error: "Someone else saved these Flow settings in between, so nothing was saved. Press Save again." });
+      expect((await send({ ...flow, remember: { days: 9 } }, {})).status).toBe(200);
+    });
   });
 });
