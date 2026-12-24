@@ -219,11 +219,12 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
   // button of its own, there only where this funnel has message settings of its own.
   it("Follow the theme gives the three toast rows back to the saved theme, for this funnel only", async () => {
     const A = editor.ids.funnel, back = editor.page.locator('[data-insp-toast-theme] button:visible');
-    const values = async () => own(A).dyn, SAID = "This funnel has its own message look.";
+    const values = async () => own(A).dyn, SAID = "This funnel has its own message settings. Following the theme gives back all four: look, corners, place and motion.";
+    const OWN = { style: "soft", corner: "rounded", place: "inline", appear: "pop", leave: "drop_down" };
     // Another group of the funnel's own stands beside the toast's: it stays.
     await reload();
     expect.soft(await back.count(), "nothing of its own: no button").toBe(0);
-    await send("PUT", `/funnels/${A}/theme`, { theme_json: { theme_id: editor.ids.theme, dyn: { toast: { style: "soft", corner: "rounded", place: "inline" }, card_look: { label: "pill" } } } });
+    await send("PUT", `/funnels/${A}/theme`, { theme_json: { theme_id: editor.ids.theme, dyn: { toast: OWN, card_look: { label: "pill" } } } });
     const T = JSON.stringify(await theme()), other = JSON.stringify(own(second)), B = await toastOf(second), before = await toastOf(A);
     expect(before, "SETUP: funnel A draws its own").not.toEqual(B);
     await reload();
@@ -246,13 +247,13 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
       ? route.fulfill({ status: 412, contentType: "application/json", body: JSON.stringify({ error: "Changed elsewhere." }) }) : route.fallback(), { times: 2 });
     await back.click();
     await expect.poll(() => note.textContent(), { timeout: 5_000 }).toContain("Changed elsewhere.");
-    expect.soft(await values()).toMatchObject({ toast: { style: "soft" } });
+    expect.soft(await values()).toMatchObject({ toast: OWN });
     await editor.page.unroute("**/funnels/*/theme");
     // An unsaved pick in the same rows goes with them.
     await pick("corners", "Square");
     sent = editor.writes.length;
     await back.click();
-    await expect.poll(() => back.count(), { message: "the button goes", timeout: 5_000 }).toBe(0);
+    await expect.poll(() => back.textContent(), { message: "the button becomes Undo", timeout: 5_000 }).toBe("Undo");
     await editor.page.waitForTimeout(1_000);
     expect.soft(wrote(sent).length, "one write").toBe(1);
     const want = { look: "Solid", corners: "Pill", place: "Top of the screen" };
@@ -262,6 +263,17 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     expect.soft(await toastOf(A), "the page draws the theme's").toEqual(B);
     expect.soft(JSON.stringify(await theme()), "the saved theme's whole record").toBe(T);
     expect.soft(JSON.stringify(own(second)), "funnel B's own record").toBe(other);
+    // Undo brings all four back, and then the way to the theme is offered again; a second round ends the same.
+    await back.click();
+    await expect.poll(() => back.textContent(), { timeout: 5_000 }).toBe("Follow the theme");
+    await editor.page.waitForTimeout(1_000);
+    expect.soft(await values(), "all four are stored again").toEqual({ toast: OWN, card_look: { label: "pill" } });
+    expect.soft(await toastOf(A), "and drawn").toEqual(before);
+    expect.soft(await rows()).toEqual({ look: "Soft", corners: "Rounded", place: "Under the answers" });
+    await back.click();
+    await expect.poll(() => back.textContent(), { timeout: 5_000 }).toBe("Undo");
+    await editor.page.waitForTimeout(1_000);
+    expect.soft(await values()).toEqual({ card_look: { label: "pill" } });
     // It follows: a later change of the theme reaches this funnel.
     await send("PATCH", `/themes/${editor.ids.theme}`, { dyn: { toast: { ...SOLID, corner: "square" } } });
     expect.soft(await toastOf(A)).toEqual(await toastOf(second));
