@@ -115,12 +115,14 @@ function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overri
     + JSON.stringify(boot).replace(/</g, "\\u003c") + "</script>";
   const document = miniDocument("<html><head></head><body>" + html + "</body></html>");
   const { field, edit } = controls(document.root);
-  const frames: StoredFrameConfig[] = [];
+  const frames: StoredFrameConfig[] = [], sent: StoredFrameConfig[] = [];
   const variants: StoredFrameConfig[] = [];
   const drafts: StoredFrameConfig[] = [];
   const fetch = async (url: string, init?: RequestInit) => {
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
     if (init?.method === "PUT" && url.endsWith("/frame")) {
+      sent.push(structuredClone(body.frame_config_json));
+      takeCleared(body.frame_config_json); // as the server does before it checks the frame
       frames.push(body.frame_config_json);
       return Response.json({ frame_config: body.frame_config_json, effective_frame: effectiveFrame(body.frame_config_json, null, null, applied).frame });
     }
@@ -132,12 +134,11 @@ function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overri
   const context = { document, window, fetch, setTimeout: window.setTimeout };
   runInNewContext(QUOTE_EDITOR_SCRIPT, context);
   runInNewContext(field('[data-panel="templates"] script').textContent, context);
-  return { field, edit, variants, sent: frames, async save() {
+  return { field, edit, variants, sent, async save() {
     const count = frames.length;
     field("#lg-variant-save").click();
     await settle();
-    const saved = frames[count] && structuredClone(frames[count]);
-    if (saved) takeCleared(saved as Record<string, unknown>); // as the server does before it checks the frame
+    const saved = frames[count];
     return saved && validated(saved);
   }, draft() {
     field("#lg-tpl-new-name").value = "Header example";
