@@ -1,0 +1,51 @@
+{
+ "plan": "P05",
+ "family": "p05-picture",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "NT-51b"
+   ],
+   "match": {
+    "control": "^part-picture\\/style\\/fit$"
+   },
+   "role": "picture",
+   "look_kind": "preset",
+   "look": [
+    "box.fit"
+   ],
+   "options": {
+    "cover": {
+     "box.fit": "cover"
+    },
+    "contain": {
+     "box.fit": "contain"
+    }
+   },
+   "desktop": false
+  },
+  {
+   "items": [
+    "NT-51b"
+   ],
+   "match": {
+    "control": "^part-picture-answers\\/style\\/picture-fit$"
+   },
+   "role": "answer_picture",
+   "look_kind": "preset",
+   "look": [
+    "box.fit"
+   ],
+   "options": {
+    "cover": {
+     "box.fit": "cover"
+    },
+    "contain": {
+     "box.fit": "contain"
+    }
+   },
+   "desktop": false
+  }
+ ]
+}

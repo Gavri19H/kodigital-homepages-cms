@@ -5492,8 +5492,10 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   }
   const fit = propStr(node, "image_fit");
   // An explicit Fit also wins inside a cropped box, whose default is cover.
+  // Beside a fit stored as a look on this part (saved before a press took this one away) it steps back: the look is drawn.
+  const strong = Object.keys((node.look as Record<string, object> | undefined)?.picture ?? {}).some(key => key.startsWith("box.fit")) ? "" : "!important";
   const fitStyle = style({
-    "object-fit": fit === "cover" || fit === "contain" ? fit + "!important" : undefined, "border-radius": ownCorner,
+    "object-fit": fit === "cover" || fit === "contain" ? fit + strong : undefined, "border-radius": ownCorner,
   });
   return (
     `<div class="lg-image-block"${hydration(node)} data-source="media"${style({ "--lg-dyn-shape-radius": corner })}>` +
