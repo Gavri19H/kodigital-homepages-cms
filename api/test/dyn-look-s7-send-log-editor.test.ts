@@ -185,7 +185,7 @@ it("the editor draws plain labels", async () => {
 // R4-14 "Log lists moments that are not connected yet".
 it("names the moments this connection has no event for, below its sends", async () => {
   const hook = web("Partner"), other_ = web("Second");
-  const cell = (connector_id: string) => ({ connector_id, event: "Lead", fields: [], rules: {} });
+  const cell = (connector_id: string) => ({ key: crypto.randomUUID(), connector_id, event: "Lead", fields: [], rules: {} });
   const saved = await put({ v: 1, connectors: [hook, other_], plan: [
     { moment: "answer", cells: [cell(hook.id)] }, { moment: "checkout_opened", cells: [cell(other_.id)] }] });
   expect(saved.ok, await saved.clone().text()).toBe(true);
