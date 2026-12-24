@@ -124,18 +124,26 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(await page.locator("[data-outline-current-section]").first().innerText(), "the section's own name is a name, not the title").toContain("New section");
   }, 120_000);
 
-  it.each(["saved", "part-choice", "part-picture-answers"])("typing the labels of answers (%s) keeps the panel where it is", async which => {
+  it.each(["saved", "part-choice", "part-picture-answers", "part-picture-answers with two empty ones below"])("typing the labels of answers (%s) keeps the panel where it is", async which => {
     if (which === "saved") await pick("q_pick");
     else {
       await pick("q_text");
       await page.locator("[data-part-palette]").evaluate(d => { (d as any).open = true; });
-      await page.locator(`[data-part-id="${which}"]:visible`).first().click();
+      await page.locator(`[data-part-id="${which.split(" ")[0]}"]:visible`).first().click();
     }
     await page.waitForTimeout(800); // the new part's panel
     const panel = () => page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry");
     const before = await panel(), labels = page.locator('[data-insp-entry]:visible [data-answer-label]:visible, [data-insp-entry]:visible input[aria-label*="abel"]:visible');
-    expect(await labels.count(), "the labels have fields").toBeGreaterThanOrEqual(2);
-    for (const [i, word] of ["Orange juice", "Apple juice"].entries()) {
+    const words = ["Orange juice", "Apple juice"];
+    if (which.includes("empty")) {
+      for (const n of [3, 4]) {
+        await page.locator("[data-insp-entry]:visible").getByRole("button", { name: /^\+ Add (answer|choice)/ }).first().click();
+        await expect.poll(() => labels.count()).toBe(n);
+      }
+      words.push("Pear juice", "Plum juice");
+    }
+    expect(await labels.count(), "the labels have fields").toBeGreaterThanOrEqual(words.length);
+    for (const [i, word] of words.entries()) {
       await labels.nth(i).click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type(word, { delay: 60 });
