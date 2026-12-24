@@ -66,9 +66,11 @@ function setUp() {
   };
   /** The funnel's own page, as a visitor gets it. */
   const visit = async (quoteId: number) => {
+    if (!db.prepare("SELECT 1 FROM domains WHERE hostname = 'main.example'").get()) {
     addSite(db, "main", "Main", "finance");
     db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('main', 'main.example', 'active')").run();
     await ok("PUT", `/quotes/${quoteId}/activation/main`, { enabled: true, slug: "harbour" });
+    }
     Object.assign(kv, { getWithMetadata: async () => ({ value: null, metadata: null, cacheStatus: null }) }); // nothing cached
     return leadgenPublicRouter.request("https://main.example/lg/harbour", {}, bindings, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
   };
@@ -504,6 +506,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const id = quote.funnels[0].public_id as string, version = quote.funnels[0].variants[0].public_id as string;
     const screen = (w.db.prepare("SELECT id FROM leadgen_sections ORDER BY id LIMIT 1").get() as Obj).id;
     await w.ok("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [{ section_id: screen }] });
+    const start = await w.ok("POST", "/sections", { section_name: "Start", headline_text: "Start", activity: "quote_funnel", vertical: "finance", status: "active", content_json: plain });
+    await w.ok("PUT", `/quotes/${quote.id}/shared-page`, { sections: [{ section_id: start.id }] });
     const row = () => { const r = w.db.prepare("SELECT frame_template_id, frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(id) as Obj;
       return { template: r.frame_template_id, frame: JSON.parse(r.frame_config_json ?? "null"), theme: JSON.parse(r.theme_json ?? "null") } as Obj; };
     expect(row().theme.engine, "born on the newer engine").toBe("dyn");
@@ -531,7 +535,25 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const drawn = async () => { const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" }); return (preview.html + preview.css as string).replace(/ data-content-version="\d+"/g, ""); };
     const shows = async () => { const out: string[] = []; for (const [entry, tab, key] of picks) { await at(`?screen=${entry}`); await openTab(entry, tab); out.push((await pressed(key)).join("+")); } return out; };
     expect(await shows(), "saved and loaded again").toEqual(["Right", "Large", "Thick"]);
-    const own = row(), ownPage = await drawn();
+    // The visitor's page, with a logo on the site: where it stands and how big it and the bar are.
+    const visitor = async (name: string) => {
+      const first = await w.visit(quote.id);
+      if (!w.db.prepare("SELECT 1 FROM site_settings WHERE site_id = 'main' AND key = 'site_logo_url'").get())
+        w.db.prepare("INSERT INTO site_settings (site_id, key, value) VALUES ('main', 'site_logo_url', 'https://main.example/logo.svg')").run();
+      const html = await (await w.visit(quote.id)).text(); void first;
+      const tab = await browser.newPage({ viewport: { width, height: 900 }, javaScriptEnabled: false });
+      await tab.route("**/*", route => route.request().url().endsWith("/logo.svg")
+        ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40"/></svg>' })
+        : route.request().isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+      await tab.goto("https://main.example/lg/harbour");
+      const box = async (selector: string) => { const b = await tab.locator(selector).first().boundingBox(); return b && { left: Math.round(b.x), right: Math.round(width - b.x - b.width), height: Math.round(b.height) }; };
+      const seen = { logo: await box(".lg-frame-header img"), bar: await box(".lg-progress") };
+      const dir = process.env.B5_PICTURES; if (dir) await tab.screenshot({ path: `${dir}/${width}-new-page-${name}.png` });
+      await tab.close();
+      console.info("NEWDRIVE page", width, name, JSON.stringify(seen));
+      return seen;
+    };
+    const own = row(), ownPage = await drawn(), ownSeen = await visitor("own");
     console.info("NEWDRIVE stored", width, JSON.stringify(own));
     await at("");
     await page.locator("#lg-tpl-apply-btn").click();
@@ -550,10 +572,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await picture("3-applied");
     console.info("NEWDRIVE applied", width, JSON.stringify(row()));
     expect.soft(await drawn(), "the page follows the template").not.toBe(ownPage);
+    const seen = await visitor("applied");
+    expect.soft(seen.logo!.left, "the logo goes from the right to the left").toBeLessThan(ownSeen.logo!.left);
+    expect.soft(seen.logo!.height, "from large to small").toBeLessThan(ownSeen.logo!.height);
+    expect.soft(seen.bar!.height, "from thick to thin").toBeLessThan(ownSeen.bar!.height);
     expect.soft(await shows(), "and the panel, loaded again").toEqual(["Left", "Small", "Thin+Follow the template"]); // no value of its own: the template's, and that it follows it
     await undo.click(); // still in the page that applied it
     await expect.poll(row, { timeout: 8_000 }).toEqual(own);
     expect(await drawn(), "the page as before").toBe(ownPage);
+    expect(await visitor("undone"), "the visitor's page as before").toEqual(ownSeen);
     expect(await shows(), "and the panel, loaded again").toEqual(["Right", "Large", "Thick"]);
     await picture("4-undone");
   }, 240_000);
