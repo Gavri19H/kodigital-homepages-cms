@@ -1,0 +1,52 @@
+name: Own lane three-joined-e41caa10
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/three-joined-e41caa10']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-look-b5-canvas-refused.test.ts test/dyn-r7-x1-preview.test.ts test/p07-deleted-field-check.test.ts test/fbc-10-publish-confirm-status.test.ts test/leadgen-gates.test.ts test/dyn-look-b3-preview-frame.test.ts test/dyn-look-b5-no-logo-strip-page.test.ts
+          - part: 2
+            files: test/dyn-look-sc14-items.test.ts test/r6-P10-canvas.test.ts test/p07-draft-block-refused.test.ts test/fbc-1-27-preflight-rows.test.ts test/p07-no-editor-sentence.test.ts test/dyn-look-b5-no-logo-strip.test.ts test/dyn-look-b1-header-as-live.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
