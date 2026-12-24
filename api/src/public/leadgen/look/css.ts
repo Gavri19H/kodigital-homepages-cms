@@ -1174,7 +1174,7 @@ export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Look
 }
 
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
- *  custom_styling included. Inputs are not changed. */
+ *  custom_styling included; a null takes the value below it away (precedence.ts, never stored). Inputs are not changed. */
 export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
   const out: Record<string, unknown> = {};
   for (const level of [saved, funnel]) {
@@ -1192,7 +1192,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
           for (const other of partners) delete inherited[other];
         }
       }
-      out[role] = { ...(isObj(inherited) ? inherited : {}), ...values };
+      out[role] = Object.fromEntries(Object.entries({ ...(isObj(inherited) ? inherited : {}), ...values }).filter(([, v]) => v !== null));
     }
   }
   return out as Looks;
