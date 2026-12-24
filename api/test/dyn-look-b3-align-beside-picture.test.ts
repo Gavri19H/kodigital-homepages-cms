@@ -35,11 +35,12 @@ const CASES: Record<string, () => Obj> = {
   "Picture answers": PICTURES, "Picture answers, long words": but(PICTURES, long), "Picture answers, a second line": but(PICTURES, second),
 };
 const NAMES = Object.keys(CASES);
-/** The part of this case with an alignment for the whole part, or "one answer": the part says Left and its first answer Right. */
+/** The part of this case with an alignment for the whole part, or "one answer": the part says Left and its first answer Right; "only center", "only right": the part says nothing. */
 const nodes = (align?: string) => NAMES.map((name, i) => {
   const node = structuredClone(CASES[name]!());
   node.id = node.question_id = `q_side_${i}`;
   if (align === "one answer") { node.props.choice_text = { align: "left" }; node.choices[0].style = { ...node.choices[0].style, align: "right" }; }
+  else if (align?.startsWith("only ")) node.choices[0].style = { ...node.choices[0].style, align: align.slice(5) };
   else if (align) node.props.choice_text = { align };
   return node;
 });
@@ -109,7 +110,7 @@ function stands(card: Card, align: string, what: string) {
 
 describe.skipIf(!hasSqlite)("Text alignment with Picture on the right", () => {
   beforeAll(async () => {
-    for (const align of ["not set", ...ALIGNS, "one answer"]) {
+    for (const align of ["not set", ...ALIGNS, "one answer", "only center", "only right"]) {
       const parts = nodes(align === "not set" ? undefined : align);
       drawn[align] = await measure(parts.map(n => ROOT(n.question_id)), lookFixture({ parts }), cardsInPage) as Record<string, (Drawing | null)[]>;
     }
@@ -165,6 +166,12 @@ describe.skipIf(!hasSqlite)("Text alignment with Picture on the right", () => {
       off("left", at("left").group[0] - plain.inside[0]);
       off("center", mid(at("center").group) - mid(plain.inside));
       off("right", at("right").group[1] - plain.inside[1]);
+    });
+    it.each(NAMES.flatMap(name => (["center", "right"] as const).map(align => [name, align] as const)))("%s: one answer says %s, the part says nothing: only its words move", (name, align) => {
+      const plain = cards("not set", where, name), now = cards(`only ${align}`, where, name);
+      stands(now[0]!, align, "answer 1");
+      expect({ ...now[0]!, lines: null }).toEqual({ ...plain[0]!, lines: null });
+      expect(now.slice(1)).toEqual(plain.slice(1));
     });
     it.each(NAMES)("%s: one answer says Right, the part says Left", name => {
       cards("one answer", where, name).forEach((card, i) => stands(card, i === 0 ? "right" : "left", `answer ${i + 1}`));
