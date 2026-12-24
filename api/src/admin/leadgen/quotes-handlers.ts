@@ -32,12 +32,13 @@ import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/lea
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
+import { frameLookEdits, frameWithoutEchoes, looklessChoice, takeCleared, writeFrameEdits, type LookEdit } from "../../public/leadgen/look/write-through";
 import { decideEngine, readEngineMarker } from "../../public/leadgen/look/engine";
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
-import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
+import { CLONE_PUBLIC_ID_SQL, funnelRunsDynEngine, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
 // through (parity by construction — the admin structure panel and the live
@@ -190,7 +191,7 @@ import type {
   ResolvedActivatedFunnel,
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
-import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { getBundleQuote, resolveQuoteDyn, resolveSavedFrameTemplateDefaultsFor, singleControlAssignmentDims } from "../../public/leadgen/resolver";
 import { dynRoleVarsCss, funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
@@ -6479,6 +6480,55 @@ export async function readPreviewQuoteDyn(
   }
 }
 
+const jsonRecordOf = (raw: string | null | undefined): Record<string, unknown> | null => {
+  const parsed = parseJsonColumn(raw ?? null);
+  return isRecord(parsed) ? parsed : null;
+};
+
+/** The picked choices without a look value ("Medium", "Centre") that differ from what lies below the funnel in any of
+ *  its versions: the page template the version draws with, or a look of its saved theme. A pick that equals what lies
+ *  below stores nothing, so the setting goes on following the template. */
+async function contradictedChoices(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>,
+  theme: Record<string, unknown>, edits: readonly LookEdit[]): Promise<LookEdit[]> {
+  const picks = edits.filter(({ row, value }) => looklessChoice(row, value));
+  if (!picks.length) return [];
+  const db = c.env.DB;
+  const quote = await db.prepare("SELECT * FROM leadgen_quotes WHERE id = ?").bind(funnel.quote_id).first<LeadgenQuoteRow>();
+  const versions: Pick<LeadgenFunnelVariantRow, "frame_template_id" | "frame_overrides_json">[] = await readFunnelVariants(db, funnel.id);
+  const below = await Promise.all((versions.length ? versions : [{ frame_template_id: null, frame_overrides_json: null }]).map(async version => {
+    const defaults = await resolveSavedFrameTemplateDefaultsFor(db,
+      { funnel, variant: version as LeadgenFunnelVariantRow, quote: quote ?? { public_id: "" } as LeadgenQuoteRow });
+    const themeId = jsonRecordOf(version.frame_overrides_json)?.["theme_id"] ?? theme["theme_id"];
+    return { frame: effectiveFrame(raw["template"] as string | undefined, null, null, defaults).frame,
+      looks: typeof themeId === "string" ? (await getThemeRecord(c.env.CACHE, themeId))?.looks : undefined };
+  }));
+  return picks.filter(({ row, value }) => below.some(({ frame, looks }) => {
+    const template = row.binding.path!.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], frame);
+    return (template !== undefined && template !== value) || row.look.some(key => looks?.[row.role]?.[key] !== undefined);
+  }));
+}
+
+// S2-B3b/B4: on a newer-engine funnel drop echoes, write changed controls through their rows to theme_json.looks
+// and clear the corresponding leaves in raw. Return pending theme_json only when a mapped control changed.
+// The save and the preview of a draft both take this step, so an unsaved pick draws as it will be saved.
+export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRow, raw: Record<string, unknown>): Promise<string | undefined> {
+  const theme = jsonRecordOf(funnel.theme_json) ?? {};
+  const stored = jsonRecordOf(funnel.frame_config_json);
+  // A cleared control sends null ("Theme: Page", "Same", "Follow the template"): taken out here on either engine.
+  const cleared = takeCleared(raw);
+  const edits = frameLookEdits(stored, raw, theme["looks"]).concat(cleared);
+  const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
+  if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
+  const through = edits.length
+    ? writeFrameEdits(funnel.public_id, theme, kept, edits, MAP_ROWS, await contradictedChoices(c, funnel, raw, theme, edits)) : undefined;
+  const next = through?.frame ?? kept;
+  if (next !== raw) {
+    for (const key of Object.keys(raw)) delete raw[key];
+    Object.assign(raw, next);
+  }
+  return through && JSON.stringify(through.theme);
+}
+
 export function previewProgressCounter(dyn: Record<string, unknown> | undefined): ComposedVariantPreviewInput["progressCounter"] {
   return (dyn?.quote as { progress?: { counter?: ComposedVariantPreviewInput["progressCounter"] } } | undefined)?.progress?.counter;
 }
@@ -6525,9 +6575,11 @@ async function composedVariantPreviewResponse(
       fields["draft_frame_config"] = "draft_frame_config must be a JSON object or null";
     } else {
       const theme = body["draft_theme"] === undefined ? owner.funnel.theme_json : body["draft_theme"];
-      const v = validateFrameConfig(frameForValidation(raw, theme));
+      const cleared = structuredClone(raw);
+      takeCleared(cleared);
+      const v = validateFrameConfig(frameForValidation(cleared, theme));
       problems.push(...v.problems);
-      if (v.config !== null) draftFrameConfig = raw;
+      if (v.config !== null) draftFrameConfig = structuredClone(raw);
     }
   }
   let draftTheme: Record<string, unknown> | null | undefined;
@@ -6542,6 +6594,11 @@ async function composedVariantPreviewResponse(
       problems.push(...v.problems);
       if (v.theme !== null) draftTheme = raw;
     }
+  }
+  if (draftFrameConfig) {
+    const funnel = draftTheme === undefined ? owner.funnel : { ...owner.funnel, theme_json: draftTheme && JSON.stringify(draftTheme) };
+    const theme = await frameLooksThrough(c, funnel, draftFrameConfig);
+    if (theme !== undefined) draftTheme = parseJsonColumn(theme) as Record<string, unknown>;
   }
 
   // draft_frame_overrides (DEV-58, Phase D): validated EXACTLY like the stored

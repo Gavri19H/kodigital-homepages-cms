@@ -106,9 +106,9 @@ function widget(record: StoredFrameConfig, applied?: EffectiveFrameConfig, marku
 
 // The Templates canvas builds a template draft separately from the funnel PUT.
 // Capture the actual requests from both shipped scripts, entirely in memory.
-function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overrides?: StoredFrameConfig) {
+function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overrides?: StoredFrameConfig, unmatched?: string[]) {
   const boot = { funnel_public_id: "f", selected_variant: "v", selected_variant_is_control: !overrides, overrides,
-    frame: { frame_config: record, effective_frame: effectiveFrame(record, null, null, applied).frame } };
+    frame: { frame_config: record, effective_frame: effectiveFrame(record, null, null, applied).frame, ...(unmatched && { unmatched_presets: unmatched }) } };
   const html = '<div id="lg-quote-editor" data-variant-public-id="v"><button class="lg-qtab" data-tab="templates"></button>'
     + tab + (overrides ? renderOverrideSwitch("mobile", false) : "")
     + '<button id="lg-variant-save">Save</button></div><script id="lg-quote-data" type="application/json">'
@@ -313,6 +313,16 @@ describe("header extras in the frame editor", () => {
     editor.edit(phone(""), true);
     await editor.save();
     expect(editor.sent.at(-1)!.mobile).toEqual({ logo_size: null, hide_footer: true });
+  });
+
+  it("presses no width while a fixed one of the funnel's own is in force, so Content can be picked", async () => {
+    const width = (value: string) => `${key("progress.width")}[value="${value}"]`, record = { version: 1, template: "centered", progress: { style: "bar" } } as StoredFrameConfig;
+    const plain = quote(record), fixed = quote(record, undefined, undefined, ["theme-progress/look/width"]);
+    const pressed = (page: ReturnType<typeof quote>) => ["content", "full"].filter(value => page.field(width(value)).checked);
+    expect.soft(pressed(plain)).toHaveLength(1);
+    expect.soft(pressed(fixed)).toEqual([]);
+    fixed.edit(width("content"), true);
+    expect.soft((await fixed.save())!.progress).toEqual({ style: "bar", width: "content" });
   });
 
   it("leaves an unmatched phone size visible and intact until the operator chooses a chip", async () => {

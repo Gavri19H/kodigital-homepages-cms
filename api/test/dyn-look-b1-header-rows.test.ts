@@ -52,6 +52,7 @@ async function save(frame: Obj): Promise<Obj> {
   const shown = await routerFetch(db)(url, {});
   return (await shown.json() as Obj).frame_config;
 }
+const unversioned = (html: string) => html.replace(/ data-content-version="\d+"/, "").replace(/,"content_version":\d+/, "");
 /** The whole visitor page, look sheet included. A save counts the version up: that number alone is left out, in both its places. */
 async function page() {
   const row = db.prepare("SELECT * FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
@@ -59,7 +60,7 @@ async function page() {
   const visitor = await todayRenderer();
   const html = visitor.page(await visitor.resolve(env(db).DB, { site_id: "offline", settings_overrides_json: null, quote_id: row.quote_id }, row as never, variant as never), null);
   expect(html).toContain('id="lg-funnel-root"');
-  const plain = html.replace(/ data-content-version="\d+"/, "").replace(/,"content_version":\d+/, "");
+  const plain = unversioned(html);
   expect(html.length - plain.length).toBeGreaterThan(40);
   return plain;
 }
@@ -99,6 +100,38 @@ describe("B1 piece 1: a frame setting saved as a look draws as its old field", (
       expect(await page() === old).toBe(true);
     });
   }
+
+  // The Templates form draws its unsaved picks through the draft preview: it must show what a save would store.
+  describe("the draft preview follows an unsaved pick over a stored look", () => {
+    const preview = async (draft?: Obj) => {
+      const { public_id } = db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.id").get(FUNNEL) as Obj;
+      const reply = await routerFetch(db)(`${ADMIN}/api/admin/leadgen/variants/${public_id}/preview`, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "frame", ...(draft && { draft_frame_config: draft }) }) });
+      expect(reply.status, await reply.clone().text()).toBe(200);
+      const { css, html } = (await reply.json() as Obj).preview;
+      return unversioned(css + html);
+    };
+    it.each(CASES)("$control", async ({ path, values, base }) => {
+      store(frameWith(base));
+      const shown = await save(frameWith(base, path, values[0]));
+      const first = await preview(), pick = structuredClone(shown), last = values.at(-1);
+      expect(await preview(shown), "nothing picked").toBe(first);
+      const keys = path.split("."), leaf = keys.pop()!;
+      keys.reduce<Obj>((at, k) => at[k] ??= {}, pick)[leaf] = last;
+      const drawn = await preview(pick);
+      expect(stored().frame, "a preview stores nothing").not.toEqual(pick);
+      await save(pick);
+      const saved = await preview();
+      expect(saved === first, "the two values draw differently").toBe(false);
+      expect(drawn === saved, "the preview is the page after the save").toBe(true);
+    });
+    it.each([["mobile.logo_size", "l"], ["mobile.progress_position", "top"]])("Same on phones: %s", async (path, value) => {
+      store(frameWith());
+      const plain = await preview(), shown = await save(frameWith({}, path, value));
+      expect(await preview() === plain).toBe(false);
+      expect(await preview({ ...shown, mobile: { [path.split(".")[1]!]: null } }) === plain).toBe(true);
+    });
+  });
 
   it("a header switched off as a look leaves no empty band and can be switched on again", async () => {
     store(frameWith());

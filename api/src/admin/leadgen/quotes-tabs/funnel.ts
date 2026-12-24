@@ -37,6 +37,8 @@ import { FUNNEL_TOKEN_ROLES } from "../../../public/leadgen/designs/theme";
 // selected; the visitor-facing resolution path is untouched (I1/I2).
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { ENTRY_KNOWN_SLOT_FIELDS } from "../../../public/leadgen/resolver";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { clearedByNull } from "../../../public/leadgen/look/write-through";
 // R2 P2 tail (item 2): the preset-resolve algorithm quotes-tabs/themes.ts's
 // THEMES_TAB_SCRIPT already uses (MINOR-1) — extracted to a shared module so
 // this island's own one-Save theme path (normalizedThemePut) resolves a
@@ -2846,15 +2848,21 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     return shown;
   }
+  // The settings whose own look is none of their options: no choice is pressed until the person picks one.
+  var FRAME_FIELD_OF = ${JSON.stringify(Object.fromEntries(MAP_ROWS.flatMap(row => clearedByNull(row) ? [[row.control, clearedByNull(row)]] : [])))};
+  function unmatchedFrameFields() {
+    return (frameState.unmatched_presets || []).map(function (id) { return FRAME_FIELD_OF[id]; })
+      .filter(function (path) { return path && getPath(workingFrame, path) == null; });
+  }
   function populateAllControls() {
-    var eff = clientEffective();
+    var eff = clientEffective(), unmatched = unmatchedFrameFields();
     var controls = root.querySelectorAll('[data-frame-key]');
     var i;
     for (i = 0; i < controls.length; i++) {
       var el = controls[i];
       var val = getPath(eff, el.getAttribute('data-frame-key'));
       if (el.type === 'checkbox') { el.checked = val === true; }
-      else if (el.type === 'radio') { el.checked = String(val) === el.value; }
+      else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { el.value = val === null || val === undefined ? '' : String(val); }
     }
     var manual = root.querySelector('[data-manual-logo]');

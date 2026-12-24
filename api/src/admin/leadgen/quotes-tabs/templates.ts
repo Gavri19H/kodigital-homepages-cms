@@ -1799,6 +1799,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var stored = (boot.frame && boot.frame.frame_config) || {};
     if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
+      // "Same" sends null, as the save does (funnel.ts writeConfigValue).
+      ['mobile.logo_size', 'mobile.progress_position'].forEach(function (key) {
+        if (getPath(stored, key) && !getPath(myFrame, key)) { setPath(body.draft_frame_config, key, null); }
+      });
     }
     var draftTheme = currentDraftTheme();
     if (draftTheme !== undefined) { body.draft_theme = draftTheme; }
