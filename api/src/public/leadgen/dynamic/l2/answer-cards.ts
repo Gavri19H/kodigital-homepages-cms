@@ -76,8 +76,9 @@ export function answerCardCss(
     const props = record(node.props);
     const dyn = record(node.dyn ?? props.dyn);
     // A width of its own never makes a part wider than its place (a phone, a card, a column). A dropdown has its line
-    // below; with units the visitor sees the converted inputs, which keep inside already.
-    if (size.width && size.width !== "full" && !String(node.type).endsWith("DropdownQuestion") &&
+    // below; with units the visitor sees the converted inputs, which keep inside already. A picture block has its own
+    // limits, and an exact width set by hand may reach the screen's edges on purpose.
+    if (size.width && size.width !== "full" && node.type !== "ImageBlock" && !String(node.type).endsWith("DropdownQuestion") &&
         !(node.type === "NumberInputQuestion" && dyn.units)) {
       css += `:where(${root},${root} .lg-input,.lg-field-box:has(${root})){max-width:100%}`;
     }
