@@ -43,7 +43,7 @@ import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
-  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
+  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook, widthsUnder,
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
@@ -196,7 +196,7 @@ export const LOOK_CSS_TABLE: {
     {
       // One box-shadow; a missing part is 0 (offsets, blur, spread) or currentColor (colour).
       keys: SHADOW,
-      write: c => c.has("box.shadow.step") ? [] :
+      write: c => c.has("box.shadow.step") && c.get("box.shadow.step") !== "own" ? [] :
         [["box-shadow", `${SHADOW.slice(0, 4).map(k => px(c.get(k))).join(" ")} ${colour(c.get("box.shadow.colour"))}`]],
     },
     one("box.pad.top", "padding-top", px),
@@ -1296,6 +1296,8 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
       const inherited = out[role];
       if (isObj(inherited)) {
         for (const key of Object.keys(values)) {
+          const widths = widthsUnder(role, key);
+          if (widths.length && (values[key] === null || !validateLook({ [role]: { [key]: values[key] } }, "funnel").length)) for (const other of widths) delete inherited[other];
           const partners = exclusivePartners(key);
           if (!partners.some(other => Object.hasOwn(inherited, other))) continue;
           if (validateLook({ [role]: { [key]: values[key] } }, "funnel").length) continue;

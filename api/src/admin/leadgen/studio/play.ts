@@ -251,77 +251,114 @@ const sampleTable = `
 // The runtime names an answer ref ("answer:<key>", calculations) only from the played screens' questions
 // (l1/client/resolve.ts indexQuestions), so a question on an unplayed screen of the funnel (`others`, from the
 // funnel preview) is also recorded under each of its ref names (l1/answer-key.ts answerRefNames).
-// `charts` (Play with sample answers, one entry per played screen: the values the editor's canvas draws its charts with): each question on
-// a played screen starts with its sample too, as its default answer in the engine's own copy of the settings. So what reads it on that
-// screen is filled. The engine shows a picked choice itself; a box, a list and a slider are written here, once, when their screen opens.
+// `charts` (Play with sample answers, one entry per played screen: the values the editor's canvas draws its charts with): the questions of a
+// played screen start with their samples too, as if the person had answered them before the screen opened, so what reads them there is
+// filled. The answer is announced to nobody: a pop-up, a message and a move "after an answer" are for a person's own answer.
+// Left empty on purpose: a sample the question would refuse, a name (two boxes), a car, a hidden or secret answer.
 export type PlayRefQuestion = { question_key?: string; question_id?: string; internal_field: string };
 export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = [], charts: (Record<string, unknown> | null)[] | null = null): void {
   type Choice = { value: unknown };
-  type Node = { internal_field?: string; question_id?: string; question_key?: string; type?: string; children?: Node[]; choices?: Choice[]; default_answer?: object;
-    props?: { choice_source?: string; other?: { choices?: Choice[] } }; dyn?: { secret?: unknown; hidden_typing?: unknown } };
-  type Box = Element & { value: string; type: string; dispatchEvent(event: Event): boolean };
-  type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>; current?(): number; sectionEl?(index: number): (Element & { hidden: boolean }) | null;
+  type Node = { internal_field?: string; question_id?: string; question_key?: string; type?: string; answer_type?: string; children?: Node[]; choices?: Choice[]; valid_values?: unknown[];
+    client_validation?: Record<string, any>; default_answer?: { value: unknown }; props?: { fields?: string[]; choice_source?: string; multiple?: boolean; other?: { choices?: Choice[] } }; dyn?: { secret?: unknown; hidden_typing?: unknown } };
+  type Host = Element & { matches(q: string): boolean; closest(q: string): Host | null; querySelector(q: string): Host | null; querySelectorAll(q: string): ArrayLike<Host>;
+    value: string; type: string; tagName: string; dispatchEvent(event: Event): boolean };
+  type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>;
     recordAnswer?(field: string, value: unknown, questionId: string, host: Element): void };
   // The played document runs this source: its global object is the window.
-  const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void;
-    answerRefNames?(question: PlayRefQuestion): string[] } }).__LG_DYN__;
+  const page = globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void; c?(name: string, ...args: unknown[]): unknown;
+    answerRefNames?(question: PlayRefQuestion): string[] }; dispatchEvent(event: Event): boolean; document?: { querySelectorAll(q: string): ArrayLike<Element> } };
+  const runtime = page.__LG_DYN__;
   if (!runtime) return;
+  let silent = false;
+  const say = runtime.c;
+  if (say) runtime.c = (name, ...args) => silent && name === "answer" ? undefined : say(name, ...args);
+  const quietly = (work: () => void) => { silent = true; try { work(); } finally { silent = false; } };
   let api: Api | undefined;
   let seeded = false;
   let opened: Record<number, true> = {};
-  const fields: Record<string, { name: string; value: unknown }> = Object.create(null); // by question id: the questions that start with a sample
-  const keys: Record<string, true> = Object.create(null); // the names the engine reports those answers under
-  let touched = false, drawing = false;
-  const start = (node: Node, chart: Record<string, unknown> | null | undefined) => {
-    (node.children || []).forEach(child => start(child, chart));
-    const field = node.internal_field, id = node.question_id;
-    if (!field || !id || (node.dyn && (node.dyn.secret || node.dyn.hidden_typing)) || (node.props && node.props.choice_source === "vehicle")) return;
-    const has = (from: object, name: string) => Object.prototype.hasOwnProperty.call(from, name);
-    const name = chart ? [field, node.question_key || "", "q_" + id].find(name => has(chart, name)) : undefined;
-    let value = has(answers, field) ? answers[field] : name && chart![name];
-    if (node.type === "MultiChoiceCardGroup" && value !== undefined && !Array.isArray(value)) value = [value];
-    if (value === undefined || value === null || value === "" || (typeof value === "object" && !Array.isArray(value))) return;
+  const has = (from: object | null | undefined, name: string) => !!from && Object.prototype.hasOwnProperty.call(from, name);
+  /** The sample as the question itself would store it, or undefined when it would refuse it. */
+  const fitting = (node: Node, sample: unknown): unknown => {
+    if (sample === undefined || sample === null || sample === "") return undefined;
+    const type = node.type || "", rule = node.client_validation || {};
+    if (type === "TwoButtonYesNo") return String(sample) === "true" ? true : String(sample) === "false" ? false : undefined;
     const offered = (node.choices || []).concat((node.props && node.props.other && node.props.other.choices) || []);
     if (offered.length) {
-      const picked = ([] as unknown[]).concat(value).map(one => offered.find(choice => String(choice.value) === String(one)));
-      if (picked.some(choice => !choice)) return;
-      value = Array.isArray(value) ? picked.map(choice => choice!.value) : picked[0]!.value;
+      const several = type === "MultiChoiceCardGroup" || node.answer_type === "array" || (node.props && node.props.multiple === true);
+      const list: unknown[] = Array.isArray(sample) ? sample : [sample];
+      if (!list.length || (!several && list.length > 1) || (several && (list.length < (Number(rule.min) || 0) || (rule.max && list.length > Number(rule.max))))) return undefined;
+      const picked = list.map(one => offered.find(choice => String(choice.value) === String(one)));
+      return picked.some(choice => !choice) ? undefined : several ? picked.map(choice => choice!.value) : picked[0]!.value;
     }
-    node.default_answer = { value, answer_source: "default_applied" };
-    fields[id] = { name: field, value };
-    keys[node.question_key || field] = true;
+    if (typeof sample !== "string" && typeof sample !== "number") return undefined;
+    let text = String(sample).trim();
+    if (type === "NumberInputQuestion" || type === "CurrencyInputQuestion" || type === "NumberRangeQuestion") {
+      const number = Number(text), low = rule.min === undefined ? 0 : Number(rule.min), step = Number(rule.step) || 0, steps = step ? (number - low) / step : 0;
+      return text === "" || !isFinite(number) || (rule.min !== undefined && number < low) || (rule.max !== undefined && number > Number(rule.max)) || Math.abs(steps - Math.round(steps)) > 1e-9 ? undefined : text;
+    }
+    if (type === "DateQuestion") return /^\d{4}-\d\d-\d\d$/.test(text) && !(rule.min > text) && !(rule.max < text) ? text : undefined;
+    if (type === "EmailInputQuestion" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return undefined;
+    if (type === "ZIPInputQuestion" && !/^\d{5}$/.test(text)) return undefined;
+    if (type === "PhoneInputQuestion") {
+      // A mask and the plain US check store the digits alone.
+      const digits = text.replace(/\D/g, "");
+      if (!rule.phone || rule.phone.normalize === "digits") text = digits.length === 11 && digits[0] === "1" ? digits.slice(1) : digits;
+      if (rule.phone ? !new RegExp(rule.phone.regex).test(text) : text.length !== 10) return undefined;
+    }
+    if ((rule.minLength && text.length < rule.minLength) || (rule.maxLength && text.length > rule.maxLength)) return undefined;
+    if (typeof rule.pattern === "string") try { if (!new RegExp(rule.pattern).test(text)) return undefined; } catch { /* as the page: a broken pattern checks nothing */ }
+    return text;
   };
-  const page = globalThis as unknown as { addEventListener?(name: string, run: () => void, first: boolean): void };
-  if (charts) ["click", "keydown"].forEach(name => page.addEventListener && page.addEventListener(name, () => { touched = true; }, true));
+  const fill = (node: Node, chart: Record<string, unknown> | null, el: Host, told: string[]) => {
+    (node.children || []).forEach(child => fill(child, chart, el, told));
+    const id = node.question_id || "", own = node.internal_field, dyn = node.dyn || {};
+    if (!id || dyn.secret || dyn.hidden_typing || node.type === "NameFieldsGroup" || (node.props && node.props.choice_source === "vehicle")) return;
+    const host = Array.from(el.querySelectorAll("[data-lg-question]")).find(one => one.getAttribute("data-lg-question") === id);
+    if (!host) return;
+    const have = api!.answers();
+    const store = (field: string, value: unknown) => {
+      if (has(have, field)) return;
+      api!.recordAnswer!(field, value, id, host);
+      told.push("answer:" + field);
+    };
+    // An answer that is there already stays, and the box shows that one: the person's own under the same name, or the question's own default.
+    const held = (field: string) => has(have, field) ? have[field] : field === own && node.default_answer ? node.default_answer.value : undefined;
+    // Its own sample, else the example the editor's canvas draws the chart with.
+    const example = [own || "", node.question_key || "", "q_" + id].find(name => name && has(chart, name));
+    const single = own ? has(answers, own) ? answers[own] : example ? chart![example] : undefined : undefined;
+    const boxes = [...(host.matches("[data-lg-input]") ? [host] : []), ...Array.from(host.querySelectorAll("[data-lg-input]"))];
+    if ((node.choices && node.choices.length) || node.type === "TwoButtonYesNo") {
+      if (single === undefined || !own) return;
+      const value = held(own) ?? fitting(node, single);
+      if (value === undefined) return;
+      if (held(own) === undefined) store(own, value);
+      // A list that doesn't offer the answer stays as the page draws it.
+      boxes.forEach(box => { if (Array.from(box.querySelectorAll("option")).some(one => (one.getAttribute("value") ?? one.value) === String(value))) box.value = String(value); });
+    } else boxes.forEach((box, at) => {
+      // An address and a slider with two handles have a box for each of their answers. The Values screen saves one sample for the whole
+      // question: it is the first box's (l1/samples.ts). The others start empty, unless the test tools give them one of their own.
+      const part = box.closest("[data-lg-field]"), field = part ? part.getAttribute("data-lg-field") : own;
+      const sample = field === own || (!at && field && !has(answers, field)) ? single : field ? answers[field] : undefined;
+      if (!field || sample === undefined || box.type === "checkbox" || box.type === "radio") return;
+      const value = held(field) ?? fitting(node, sample);
+      if (value === undefined || value === null || typeof value === "object") return;
+      if (held(field) === undefined) store(field, value);
+      if (box.value === String(value)) return;
+      box.value = String(value);
+      // The engine draws a slider's number and track on its event, once it listens.
+      // Not where the slider can't show it: the browser has cut the value, and the event would store the cut one over the person's.
+      if (box.type === "range" && box.value === String(value)) void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
+    });
+    if (told.length) told.push("answer:q_" + id, ...(node.question_key ? ["answer:" + node.question_key] : []));
+  };
   runtime.register("play-samples", {
-    // A sample is no tap: no message comes up and nothing moves on. Those parts leave a closed screen alone (l2/client/after-answer.ts),
-    // and the engine gives a sample to the open first screen, once more when its session has started.
-    answer(key: string) {
-      const open = (!touched || drawing) && keys[key] && api && api.sectionEl && api.sectionEl(api.current!());
-      if (!open || open.hidden) return;
-      open.hidden = true;
-      void Promise.resolve().then(() => { open.hidden = false; });
-    },
-    boot(engine: Api) {
-      api = engine; seeded = false; opened = {};
-      if (charts) engine.config.sections.forEach((section, at) => section.components.forEach(node => start(node, charts[at])));
-    },
-    screenEnter(index: number, _section: unknown, el: Element) {
-      if (api && charts && !opened[index]) {
+    boot(engine: Api) { api = engine; seeded = false; opened = {}; },
+    screenEnter(index: number, section: { components: Node[] }, el: Element) {
+      if (api && api.recordAnswer && charts && !opened[index]) {
         opened[index] = true;
-        const now = api.answers();
-        const boxes = (el as unknown as { querySelectorAll(q: string): ArrayLike<Box> }).querySelectorAll("[data-lg-input]");
-        Array.from(boxes).forEach(box => {
-          const host = (box as unknown as { closest(q: string): Element | null }).closest("[data-lg-question]");
-          const sample = host && fields[host.getAttribute("data-lg-question") || ""];
-          if (!sample || box.type === "radio" || box.type === "checkbox") return;
-          // The very first screen opens before the engine has given it its answers.
-          const value = Object.prototype.hasOwnProperty.call(now, sample.name) ? now[sample.name] : sample.value;
-          if (value === undefined || value === null || typeof value === "object") return;
-          box.value = String(value);
-          // The engine draws a slider's number and track on its event, once it listens.
-          if (box.type === "range") void Promise.resolve().then(() => { drawing = true; box.dispatchEvent(new Event("input", { bubbles: true })); drawing = false; });
-        });
+        const told: string[] = [];
+        quietly(() => section.components.forEach(node => fill(node, charts[index] || null, el as Host, told)));
+        if (told.length) page.dispatchEvent(new CustomEvent("lg:dyn-vars", { detail: { ids: told } }));
       }
       if (seeded || !api || typeof api.recordAnswer !== "function") return;
       seeded = true;
@@ -329,16 +366,19 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
       const walk = (nodes: Node[] | undefined) => (nodes || []).forEach(node => {
         if (!node) return;
         if (node.internal_field) played[node.internal_field] = true;
+        else if (node.type === "NameFieldsGroup") ((node.props && node.props.fields) || ["first", "last"]).forEach(name => { played[name] = true; });
         walk(node.children);
       });
       api.config.sections.forEach(section => walk(section.components));
+      // The boxes of an address and of a slider with two handles are answers of played screens too.
+      if (page.document) Array.from(page.document.querySelectorAll("[data-lg-field]")).forEach(box => { played[box.getAttribute("data-lg-field") || ""] = true; });
       const have = api.answers();
       const record = (name: string, value: unknown) => {
         if (!name || played[name] || Object.prototype.hasOwnProperty.call(have, name)) return;
         played[name] = true;
         api!.recordAnswer!(name, value, "", el);
       };
-      Object.keys(answers).forEach(field => {
+      quietly(() => Object.keys(answers).forEach(field => {
         if (played[field] || Object.prototype.hasOwnProperty.call(have, field)) return;
         record(field, answers[field]);
         others.forEach(question => {
@@ -349,14 +389,14 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
             : [question.question_key || "", question.question_id && /^[A-Za-z0-9_-]+$/.test(question.question_id) ? "q_" + question.question_id : ""];
           names.forEach(name => record(name, answers[field]));
         });
-      });
+      }));
     },
   });
 }
 
 /** The played screens' place among all the funnel's screens decides the progress row and Back, as for a visitor who walked there:
  *  one screen shown alone (Preview), or Play from a later screen. */
-export function placeAloneScreen(before: number, after: number, alone = true): void {
+export function placeAloneScreen(pageOf: number[], total: number, alone = true): void {
   // The played document runs this source: its global object is the window.
   // Element here is the worker's own type, not a browser's: it knows attributes only.
   type Row = Element & { hidden: boolean; style: { width: string }; textContent: string | null; querySelector(q: string): Row | null; querySelectorAll(q: string): ArrayLike<Row> };
@@ -379,11 +419,11 @@ export function placeAloneScreen(before: number, after: number, alone = true): v
     else if (!bar) el.textContent = text;
   };
   if (!runtime) {
-    // The older engine calls nobody. It writes the total on each row after every change: count the other screens in then.
+    // The older engine calls nobody. It writes the total on each row after every change: write the page's number over it.
     addEventListener("DOMContentLoaded", () => Array.from(document.querySelectorAll("[data-lg-progress]")).forEach(row => {
       const count = () => {
-        const total = Number(row.getAttribute("data-lg-progress-total"));
-        if (total) paint(row, Number(row.getAttribute("data-lg-progress-current")) + before, total + before + after);
+        const now = pageOf[Number(row.getAttribute("data-lg-progress-current")) - 1];
+        if (now) paint(row, now, total);
         watch.takeRecords();
       };
       const watch = new MutationObserver(count);
@@ -392,12 +432,16 @@ export function placeAloneScreen(before: number, after: number, alone = true): v
     }));
     return;
   }
+  let engine: { current(): number };
   runtime.register("play-alone", {
+    boot(api: { current(): number }) { engine = api; },
     // The engine writes Back and then the progress rows after every change; it calls this for each row it wrote.
-    progress(index: number, total: number, el: Row) {
+    progress(_index: number, _total: number, el: Row) {
+      const now = pageOf[engine.current()];
+      if (!now) return;
       // In Play a still picture of Back stands there until the person has a screen to go back to (assemble).
-      if (before && alone) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
-      paint(el, index + 1 + before, total + before + after);
+      if (now > 1 && alone) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
+      paint(el, now, total);
       return true;
     },
   });
@@ -858,7 +902,7 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
-    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin) {
+    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin, place) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
       doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:' + (pageMargin ? '8px' : '0') + ';overflow-wrap:anywhere}' + (screenCss || '');
@@ -912,7 +956,7 @@ export const module: StudioModule = {
           var counter = quote.progress && quote.progress.counter;
           if (counter && counter.place === 'header' && counter.start_offset === undefined) counter.start_offset = 0;
         }
-        var back = before.length && frame.querySelector('.lg-frame-back');
+        var back = place.pages[0] > 1 && frame.querySelector('.lg-frame-back');
         if (back) {
           var button = back.querySelector('[data-lg-back]');
           var still = doc.createElement('span');
@@ -942,12 +986,19 @@ export const module: StudioModule = {
         placeholder.parentNode.replaceChild(mount, placeholder);
         // Every area of the frame, in the visitor page's order.
         Array.from(frame.children).forEach(function (child) { shell.appendChild(child); });
-        // The engine counts only the screens it plays. An area for certain screens keeps its place among all of them.
+        // The engine counts the screens it plays, one by one. An area for certain pages is written over to the played screens on those pages.
         Array.prototype.forEach.call(shell.querySelectorAll('[data-show-on],[data-frame-pages]'), function (area) {
-          var on = area.getAttribute('data-show-on');
-          if ((on === 'first' && before.length) || (on === 'final' && after && after.length)) return area.parentNode.removeChild(area);
-          var pages = !on && area.getAttribute('data-frame-pages');
-          if (pages) area.setAttribute('data-frame-pages', pages.replace(/\\d+/g, function (page) { return Math.max(0, page - before.length); }));
+          var on = area.getAttribute('data-show-on'), numbers = (area.getAttribute('data-frame-pages') || '').match(/\\d+/g) || [];
+          if (on && on !== 'first' && on !== 'final') return;
+          var shown = place.pages.map(function (page, index) {
+            return (on === 'first' ? page === 1 : on === 'final' ? page === place.total : area.getAttribute('data-frame-pages')[0] === 'r'
+              ? page >= numbers[0] && page <= numbers[1] : numbers.indexOf(String(page)) !== -1) ? index + 1 : 0;
+          }).filter(Boolean);
+          if (!shown.length) return area.parentNode.removeChild(area);
+          // The offers behind the last screen count as the last page too: the engine's own number for them (runtime/render.ts showCompletionState).
+          if (on === 'final') shown.push(1e9);
+          area.removeAttribute('data-show-on');
+          area.setAttribute('data-frame-pages', 'list:' + shown.join(','));
         });
         ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
       }
@@ -963,9 +1014,9 @@ export const module: StudioModule = {
         }
       }
       function placeScreens() {
-        var place = doc.createElement('script');
-        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + (after ? after.length : 0) + ',' + !!after + ');';
-        doc.body.appendChild(place);
+        var tag = doc.createElement('script');
+        tag.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + JSON.stringify(place.pages) + ',' + place.total + ',' + !!place.alone + ');';
+        doc.body.appendChild(tag);
       }
       if (dynamicEngine) {
         // One engine and one instance of each visitor pack for the whole run.
@@ -982,9 +1033,9 @@ export const module: StudioModule = {
         }
         if (after) first.config.preview_progress_after = after;
         // Also before the packs: a header counter with numbers of its own writes over it.
-        if (after || (framePreview && before.length)) placeScreens();
+        if (framePreview && place.own) placeScreens();
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
-      } else if (framePreview && (before.length || after)) placeScreens();
+      } else if (framePreview && place.own) placeScreens();
       doc.getElementById('lg-config').textContent = JSON.stringify(first.config).replace(/</g, '\\\\u003c');
       var bridge = doc.createElement('script');
       bridge.textContent = ${jsonForScriptTag(freezeScreen)};
@@ -1135,7 +1186,7 @@ export const module: StudioModule = {
             var current = loaded[0], quote = {};
             // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
             if (loaded[1]) quote.popups = { rules: [loaded[1]] };
-            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample');
+            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample' && !options.alone, false, { pages: [1], total: 1 });
           });
       } else {
         result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
@@ -1156,14 +1207,29 @@ export const module: StudioModule = {
           var ids = sections.filter(function (s) {
             return (s.section_public_id === editedId ? draft.display_mode : s.display_mode) !== 'popup';
           }).map(function (s) { return s.section_public_id; });
+          // One screen for each place of a page: the edited one where it stands, else the one a visitor gets there.
+          var all = ids, pageOf = {}, total = 0;
+          if (reply.play_pages) {
+            ids = [];
+            reply.play_pages.forEach(function (slots) {
+              slots = slots.map(function (slot) { return slot.others.indexOf(editedId) !== -1 ? editedId : slot.shown; })
+                .filter(function (id) { return all.indexOf(id) !== -1 && ids.indexOf(id) === -1; });
+              if (slots.length) total++;
+              slots.forEach(function (id) { pageOf[id] = total; ids.push(id); });
+            });
+          }
           var before = [], after;
           if (!fromStart) {
             var at = ids.indexOf(editedId);
-            if (at >= 0 && options.alone) after = ids.slice(at + 1);
-            if (at > 0) before = ids.slice(0, at);
+            // The header's own counter counts every stored screen, on the visitor's page too.
+            if (at >= 0 && options.alone) after = all.slice(all.indexOf(editedId) + 1);
+            if (at > 0) before = all.slice(0, all.indexOf(editedId));
             ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
+          var place = { pages: ids.map(function (id) { return pageOf[id] || 1; }), total: total || 1, alone: options.alone };
+          // The engine's own count is right when every page holds one screen and all of them are played.
+          place.own = place.total !== ids.length || place.pages.some(function (page, index) { return page !== index + 1; });
           var quoteId = encodeURIComponent(reply.config.quote_id);
           return Promise.all([read('/dyn/l7/settings?quote=' + quoteId, signal),
             read('/dyn/l1/variables?quote_id=' + quoteId, signal),
@@ -1232,7 +1298,7 @@ export const module: StudioModule = {
                 var stand = function (question, played) {
                   var names = ['answer:' + question.question_key, 'answer:q_' + question.question_id, 'answer:' + question.internal_field];
                   var sample = samples[names[0]] ?? samples[names[1]] ?? samples[names[2]];
-                  if (sample === undefined && !played && names.some(function (name) { return read.indexOf('"' + name + '"') !== -1; })) {
+                  if (sample === undefined && !played && !options.alone && names.some(function (name) { return read.indexOf('"' + name + '"') !== -1; })) {
                     // No sample saved: the example the editor's canvas draws the same text or chart with.
                     var example = examples.find(function (row) { return names.indexOf(row.id) !== -1; });
                     if (example && !example.readOnly) sample = example.defaultSample;
@@ -1242,7 +1308,9 @@ export const module: StudioModule = {
                   if (!Object.prototype.hasOwnProperty.call(answers, question.internal_field)) answers[question.internal_field] = sample;
                 };
                 others.forEach(function (question) { stand(question); });
-                if (!options.alone) asked.forEach(function (question) { stand(question, true); });
+                if (!options.alone) {
+                  asked.forEach(function (question) { stand(question, true); });
+                }
               }
               var units = [], cursor = 0;
               var frameToggle = preview && preview.querySelector('[data-preview-frame]');
@@ -1258,7 +1326,7 @@ export const module: StudioModule = {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
                   reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
-                  reply.page_margin && (!frameToggle || frameToggle.checked));
+                  reply.page_margin && (!frameToggle || frameToggle.checked), place);
               });
             });
           });

@@ -70,6 +70,7 @@ export const checkPanelScript = `
           fix.addEventListener('click', function (ev) {
             if (row.fix_url && (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) { return; }
             ev.preventDefault();
+            if (studio.leadToField && row.qid && /\\.choices\\[\\d+\\]/.test(row.field || '') && studio.leadToField(row.qid, row.field)) { return; }
             studio.select(row.qid || null);
             if (row.tab || row.qid) {
               // computeIssues has no tab field. Rules are in Show when; names in reports and answer keys are in Content › After; a button's action is in Content.

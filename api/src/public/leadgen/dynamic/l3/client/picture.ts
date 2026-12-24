@@ -171,7 +171,8 @@ export const pictureHooks: Partial<LgDynHooks> = {
       if (settings.picture_changes && settings.per_answer) bindAnswerPicture(host, settings.per_answer);
     }
     const over = comp.dyn?.over_picture;
-    if (over?.picture !== "first") return;
+    // Nobody chose the first picture (presets.ts sayEmptyFirstPicture): the parts stay as they are, with nothing behind them.
+    if (over?.picture !== "first" || host.hasAttribute("data-lg-first-picture")) return;
     const part = "[data-component-type],[data-lg-dyn]";
     const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
       .find(el => el.parentElement?.closest(part) === host);

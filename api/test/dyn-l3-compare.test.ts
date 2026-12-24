@@ -264,10 +264,11 @@ describe("visitor picture comparison", () => {
     }
   });
 
-  it("leaves single pictures and missing left pictures as the preset rendered them", () => {
+  it("leaves single pictures as the preset rendered them, and draws nothing for a missing left picture", () => {
     const missing = imageBlock(comparison);
     missing.props.logoMediaId = MEDIA_PENDING_REF;
-    const { document, decorate } = visitor(imageBlock(), missing);
+    expect(renderImageBlock(missing, defaultFunnelDesign), "contract O28").toBe("");
+    const { document, decorate } = visitor(imageBlock());
     const before = document.root.innerHTML;
     decorate();
     expect(document.root.innerHTML).toBe(before);

@@ -65,7 +65,7 @@ import { bindingHomes } from "../../public/leadgen/look/project";
 import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownAt, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -422,6 +422,10 @@ async function showFrameLooks(
     else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
       && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
   }
+  for (const row of unmatched.size ? otherFrameRows : []) {
+    const at = shownAt(row, stored, looks);
+    if (at) setField(effective, bindingHomes(row)[0]!, at.computers || at.phones);
+  }
   projection["effective_frame"] = effective;
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
   const notes = otherFrameRows.flatMap(row => {
@@ -550,7 +554,7 @@ async function asNewTheme(cache: KVNamespace, saved: Record<string, unknown> | n
   for (const [role, values] of Object.entries(funnelLooksOf(saved) ?? {})) {
     if (!isRecord(values)) { own[role] = values; continue; }
     const kept = Object.entries(values).filter(([key, value]) => {
-      const [issue] = validateLook({ [role]: { [key]: value } }, "theme");
+      const [issue] = validateLook({ [role]: { [key]: value } }, "theme", true);
       if (issue) left.add(issue.message);
       return !issue;
     });

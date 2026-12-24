@@ -16,7 +16,9 @@ r6-p04.0970b0a3 r6-p05-highlight.a346f129 r6-p05-iconlist.58613264 r6-p05-pictur
 r6-p08-stages.9eebca6a r6-p08-story.8734ff48 r6-p08.193d2497 r6-p09.cac582a3 r6-p10.11584b32 r6-p11.cdfc46ce r6-p12.7ffbb6ac r6-p13.923c4776
 r6-p14.5e128f50 reviews.5b0519ce story.94208c92 table.c44fa73a timer.41c23ad7 trust.6679db4f
 `.trim().split(/\s+/).map(name => [name.slice(0, name.lastIndexOf(".")), name + ".js"]));
+/** The page script's number moved from 23 to 24 with release 2; recorded pages hold 23. Nothing else in the page may move with it. */
+export const withNumber23 = (html: string): string => html.replaceAll("/lg/runtime/24.js", "/lg/runtime/23.js");
 /** The page with the script names of 3d404339, by the script's own name. */
 export const withRecordedNames = (html: string): string =>
-  html.replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
+  withNumber23(html).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
 export const recordedPage = (html: string): string => withLogoChip(withRecordedNames(html));

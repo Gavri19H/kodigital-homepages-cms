@@ -176,9 +176,8 @@ it("keeps both saves and restores the first drawing after resetting the second",
   for (const [id, setting, match, old, question] of cards) {
     for (const [kind, column] of Object.entries(boxes)) {
       for (const box of levels) for (const card of levels) for (const first of ["box", "card"]) {
-        // A theme's Column shadow stays before the funnel's Cards shadow, as release 1 draws it.
-        const nearer = box === "theme" && card === "funnel" && match === kind && kind !== "shadow";
-        const expected: Values = nearer ? { ...column, ...old } : column;
+        const nearer = box === "theme" && card === "funnel" && match === kind;
+        const expected: Values = nearer ? { ...(kind === "shadow" ? {} : column), ...old } : column;
         const sources = Object.fromEntries(Object.keys(expected).map(k => [k, nearer && k in old
           ? { from: "old", level: "funnel", control: "part-defaults/cards/" + id } : { from: box }]));
         const saveBox = () => f.box(box, column);
@@ -262,11 +261,12 @@ it("lifts only competing keys and leaves the saved phone and desktop choices int
   await f.box("theme", column);
   await f.card("funnel", { radius: "xl", radius_px: 21, shadow: "lg", padding_px: 23 });
   const panel = await f.plan("funnel");
-  expect(panel.values).toEqual({ ...column, "box.corners.all": 21, "box.shadow.blur": 24, "box.pad.top": 23 });
+  expect(panel.values).toEqual({ ...column, "box.corners.all": 21, "box.pad.top": 23,
+    "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C14" });
   expect(panel.sources["box.corners.all"].control).toBe("part-defaults/cards/exact-sizes/corner-radius");
   for (const [place, css] of Object.entries(await f.draw(frame))) {
     expect(sheet(css, frame.card, place === "play").map(d => d.box)).toEqual([21, 7, 14].map(radius => ({
-      "border-radius": radius + "px", "box-shadow": "0px 0px 24px 0px currentColor", "padding-top": "23px",
+      "border-radius": radius + "px", "box-shadow": "0px 8px 24px 0px #1B3A5C14", "padding-top": "23px",
     })));
   }
   expect((await f.read()).theme?.looks).toEqual({ column });

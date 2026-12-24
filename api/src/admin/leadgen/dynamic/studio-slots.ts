@@ -28,8 +28,9 @@ export function studioDynTilesByGroup(): Record<string, DynLibraryTile[]> {
 // built-in tiles. Only advertise a new type when its part is also registered.
 export function studioDynTileMeta() {
   const labels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
-  return Object.fromEntries(dynComponents().filter(part => labels.has(part.type)).map(({ type, catalog }) => [type, {
-    label: labels.get(type), scope: catalog.scope, produces: catalog.produces,
+  // A part without a tile of its own (Table) is known by its type's words. The full editor writes the catalogue's name over them.
+  return Object.fromEntries(dynComponents().map(({ type, catalog }) => [type, {
+    label: labels.get(type) ?? type.replace(/(?<=[a-z])(?=[A-Z])/g, " "), scope: catalog.scope, produces: catalog.produces,
     question: catalog.category === "question", question_group: catalog.category === "question_group",
     layout: catalog.category === "layout",
   }]));

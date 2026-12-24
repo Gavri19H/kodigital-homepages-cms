@@ -2243,7 +2243,7 @@ describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () =>
   it.each(INLINE_KEYS.filter(k => k.group === "dyn"))("inline $key leaves a classic-engine page byte-identical (C-37)", async spec => {
     const probe = classicProbe(spec.key, DYN_THEME_PROBES[spec.key.slice(4)]);
     const without = await dynThemeHtml(spec.key, probe, undefined, "classic");
-    expect(without, `${spec.key}: the comparison page is a classic-engine page`).toMatch(/\/lg\/runtime\/23\.js/);
+    expect(without, `${spec.key}: the comparison page is a classic-engine page`).toMatch(/\/lg\/runtime\/24\.js/);
     expect(without).not.toContain("lg-dyn-theme");
     // The timer group has no paint probe; it is driven with the two seconds values its own test serves.
     const values = spec.key === P15_TIMER_KEY ? [{ seconds: 7 }, { seconds: 3 }] : spec.values;

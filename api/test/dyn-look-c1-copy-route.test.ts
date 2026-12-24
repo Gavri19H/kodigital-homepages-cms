@@ -100,7 +100,7 @@ it("On phones, an old field, put back in a copied Choice whose card colour is a 
   expect(await save([])).toBe("200");
   expect(await save([choice({ phone_cols: 2 })])).toBe("200");
   expect(await save([choice({ phone_cols: 2, card_colour: "own_cc0000" })])).toBe("200");
-  const record = partOf(stored(), "q_one"), one = partOf(view(), "q_one"), copy = { ...copyOf(one), internal_field: "field_two" };
+  const record = partOf(stored(), "q_one"), one = partOf(view(), "q_one"), copy: Obj = { ...copyOf(one), internal_field: "field_two" };
   expect([record.props.dyn.choice_look, !!record.look], "the old field beside the look").toEqual([{ phone_cols: 2 }, true]);
   delete copy.props.dyn.choice_look.phone_cols;
   expect(await save([one, copy], made(one))).toBe("200");

@@ -80,6 +80,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("[data-funnel-col]").first().waitFor();
     await page.waitForTimeout(1_000); // the board binds its presses
   };
+  /** Opens a tab. Tabs of another area are not shown until that area is pressed (two levels of tabs); without areas it is one press. */
+  const topTab = async (key: string) => {
+    const tab = page.locator(`.lg-qtab[data-tab="${key}"]`);
+    if (!await tab.isVisible()) await page.locator(`.lg-qareas button[data-tabs~="${key}"]`).click();
+    if (await tab.isVisible()) await tab.click(); // an area with one tab opens it at once
+  };
   const tab = () => page.locator('.lg-qpanel.active[data-panel="ab"]');
   const openSplit = async (f: Obj, name: string) => {
     await page.locator(`[data-funnel-col][data-funnel-public-id="${f.public_id}"] [data-ab-badge]`).click();
@@ -130,7 +136,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     page.on("dialog", d => { asked.push(d.type()); void d.dismiss(); });
     if (by === "the list on the tab") await tab().locator("[data-ab-funnel]").selectOption({ label: "Lagoon funnel" });
     else {
-      await page.locator('.lg-qtab[data-tab="builder"]').click();
+      await topTab("builder");
       await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-ab-badge]`).click();
     }
     await expect.poll(() => asked, { message: "the browser asks before the typed shares are lost" }).toEqual(["beforeunload"]);
@@ -138,7 +144,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(page.url(), "the address").not.toContain(second.public_id);
     expect(await page.locator("[data-ab-funnel]").inputValue()).toBe(first.public_id);
     expect(await page.locator("[data-alloc-input]").first().inputValue(), "what was typed").toBe("70");
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await topTab("templates");
     expect(await page.locator("#lg-tpl-target-name").textContent()).toBe("Harbour funnel");
   }, 60_000);
 
@@ -266,6 +272,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await words().getByText("Version B is here now. The server’s answer was lost, so another window may have added it.").waitFor();
   }, 60_000);
 
+  it.each([["both answers are lost", "Version B is here now. The server’s answer was lost, so another window may have added it.", true], ["only the look afterwards is lost", "", false]] as const)(
+    "Add a version stores version B, but %s; pressed again: true words", async (_name, sentence, answerToo) => {
+      await toAdd();
+      let lose = true;
+      await page.route("**/ab", route => lose ? route.abort() : route.fallback());
+      loseAnswer = answerToo;
+      await add().click();
+      await expect.poll(async () => await said().textContent() === "The server did not answer. Try again." && await add().isEnabled()).toBe(true);
+      expect(whole()).toEqual(WHOLE);
+      lose = loseAnswer = false;
+      await add().click();
+      await add().waitFor({ state: "hidden" });
+      expect(await words().textContent()).toBe(sentence);
+      expect(whole()).toEqual(WHOLE);
+    }, 60_000);
+
   // S0, 24 December: a message is true. The second window takes over the first one's version, and says that it is not its own.
   it.each(["before the press", "in the middle of the press"])("Add a version in two windows, the other one %s: this one says whose version it is", async when => {
     await toAdd();
@@ -281,6 +303,87 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await words().getByText("Version B was already added in another window.").waitFor();
     expect(whole()).toEqual(WHOLE);
   }, 60_000);
+
+  describe("Delete variant", () => {
+    const button = () => tab().locator("[data-delete-variant]").last(), says = () => tab().locator("[data-delete-variant-err]").last();
+    /** Two versions, no test running, the A/B tab open; `on`: the page is the one of version B. */
+    const toDelete = async (on = false) => {
+      await running(first);
+      await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/stop`);
+      page = await context.newPage();
+      await page.goto(`${ORIGIN}/admin/leadgen/quotes/${quote.public_id}/edit${on ? "?variant=" + versions(first)[1] : ""}#tab=ab`);
+      await button().waitFor();
+      await page.waitForTimeout(1_000);
+      page.on("dialog", d => void d.accept());
+    };
+    const isGone = async () => {
+      await page.locator("#lg-quote-ok").getByText("Variant B is deleted.").waitFor();
+      expect([versions(first).length, await tab().locator("[data-alloc-input]").count()]).toEqual([1, 1]);
+    };
+
+    it.each([["", false], [", on the page of that version", true]] as const)("deletes it, and the tab no longer shows it%s", async (_name, on) => {
+      await toDelete(on);
+      await button().click();
+      await isGone();
+      expect(page.url()).toContain("tab=ab");
+    }, 60_000);
+    it("the request never arrives: a sentence, the version stays, and the button works again", async () => {
+      await toDelete();
+      lastWrite = writes.length;
+      await button().click();
+      await says().getByText("The server did not answer, and variant B is still here. Try again.").waitFor();
+      expect([versions(first).length, await button().isEnabled()]).toEqual([2, true]);
+      lastWrite = Infinity;
+      await button().click();
+      await isGone();
+    }, 60_000);
+    it("only the answer is lost: the page looks, and shows that the version is gone", async () => {
+      await toDelete();
+      loseAnswer = true;
+      await button().click();
+      await isGone();
+    }, 60_000);
+    it("with unsaved shares and Stay: beside the version stands that it is deleted, what was typed stays, and it can't be pressed again", async () => {
+      await toDelete();
+      page.removeAllListeners("dialog");
+      const asked: string[] = [];
+      page.on("dialog", d => { asked.push(d.type()); void (d.type() === "beforeunload" ? d.dismiss() : d.accept()); });
+      await tab().locator("[data-alloc-input]").first().fill("70");
+      await button().click();
+      await says().getByText("Variant B is deleted. Reload the page to go on without it.").waitFor();
+      await expect.poll(() => asked).toEqual(["confirm", "beforeunload"]);
+      expect([versions(first).length, await button().isDisabled(), await tab().locator("[data-alloc-input]").first().inputValue()]).toEqual([1, true, "70"]);
+    }, 60_000);
+    it.each([["deleted", true], ["still here", false]] as const)("an answer of success that can't be read: the page looks, and the version is %s", async (_name, stored) => {
+      await toDelete();
+      await page.route(`**/variants/${versions(first)[1]}`, async route => {
+        if (stored) await send("DELETE", `/variants/${versions(first)[1]}`);
+        await route.fulfill({ status: 200, contentType: "text/html", body: "<html>" });
+      });
+      await button().click();
+      if (stored) return isGone();
+      await says().getByText("The server did not answer, and variant B is still here. Try again.").waitFor();
+      expect(await button().isEnabled()).toBe(true);
+    }, 60_000);
+    it("the answer and the look are both lost: a sentence that promises nothing; pressed again it shows what is there", async () => {
+      await toDelete();
+      let lose = loseAnswer = true;
+      await page.route(`**/funnels/${first.public_id}/variants`, route => lose ? route.abort() : route.fallback());
+      await button().click();
+      await says().getByText("The server did not answer. Reload the page to see whether variant B is still here.").waitFor();
+      expect(await button().isEnabled()).toBe(true);
+      lose = loseAnswer = false;
+      await button().click();
+      await isGone();
+    }, 60_000);
+    it("a test was started in another window: the server's own words, and the button back", async () => {
+      await toDelete();
+      await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/start`);
+      await button().click();
+      await says().getByText("stop the running A/B test before changing its variants/labels").waitFor();
+      expect([whole(), await button().isEnabled()]).toEqual([WHOLE, true]);
+    }, 60_000);
+  });
 
   it("a test kind saved after a stopped test is the new test's kind; the kind of the test before it stays its own", async () => {
     await running(first);
@@ -362,6 +465,18 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       expect((await call("PUT", `/variants/${await version(0)}`, { traffic_allocation_bp: 5000, lander_headline: "Hello" })).status).toBe(200);
       expect([whole(), await headline(0)]).toEqual([WHOLE, "Hello"]);
     });
+    it("version B gets another name while the test starts: refused; a save without a name writes none back", async () => {
+      await running(first);
+      await stop();
+      const [a, b] = [await version(0), await version(1)], names = () => rows("SELECT public_id AS id, variant_label AS l FROM leadgen_funnel_variants ORDER BY id").filter(r => [a, b].includes(r.id)).map(r => r.l);
+      inBetween = start;
+      const answer = await call("PUT", `/variants/${b}`, { variant_label: "0" });
+      expect([answer.status, answer.body.error, names()]).toEqual([409, LOCKED, ["A", "B"]]);
+      await stop();
+      inBetween = () => send("PUT", `/variants/${b}`, { variant_label: "C" });
+      expect((await call("PUT", `/variants/${b}`, { lander_headline: "Hello" })).status).toBe(200);
+      expect(names()).toEqual(["A", "C"]);
+    });
     it("version B is deleted while the test starts: refused, both versions stay with their pages", async () => {
       await running(first);
       await stop();
@@ -380,6 +495,27 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       expect([answer.status, answer.body.error]).toEqual([409, "Can't delete this variant: a funnel must have at least one active variant."]);
       expect(versions(first)).toEqual([b]);
     });
+    it("a quote gets another name while it is archived: it stays archived", async () => {
+      const back = between(/^\s*UPDATE leadgen_quotes SET quote_name/, () => { db.prepare("UPDATE leadgen_quotes SET status = 'archived'").run(); });
+      expect((await call("PATCH", `/quotes/${quote.public_id}`, { quote_name: "Harbour quote two" })).status).toBe(200);
+      back();
+      expect(rows("SELECT quote_name AS n, status AS s FROM leadgen_quotes WHERE public_id = ?", quote.public_id)[0]).toEqual({ n: "Harbour quote two", s: "archived" });
+    });
+    it("a funnel without a version gets one from two windows at once: one is made, the other press is told", async () => {
+      db.prepare("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE public_id = ?").run(await version(0));
+      const active = () => rows("SELECT v.public_id AS id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? AND v.status = 'active'", first.public_id).length;
+      const archived = first.variants[0].public_id, told = "This funnel already has an active variant. A second active variant is only allowed as an arm of a running A/B test — set one up from the A/B tab.";
+      // A copy of the old version, while the other window makes a new one.
+      inBetween = () => send("POST", `/funnels/${first.public_id}/variants`, {});
+      const copy = await call("POST", `/variants/${archived}/fork`);
+      expect([copy.status, copy.body.error, active()]).toEqual([409, "This funnel's versions changed in another window. Reload the page and look at its A/B test.", 1]);
+      // The other way round.
+      db.prepare("UPDATE leadgen_funnel_variants SET status = 'archived'").run();
+      const back = between(/^\s*INSERT INTO leadgen_funnel_variants/, () => { db.prepare("UPDATE leadgen_funnel_variants SET status = 'active' WHERE public_id = ?").run(archived); });
+      const made = await call("POST", `/funnels/${first.public_id}/variants`, {});
+      back();
+      expect([made.status, made.body.error, active()]).toEqual([409, told, 1]);
+    });
     it("a funnel is renamed while it is archived: it stays archived", async () => {
       const back = between(/^\s*UPDATE leadgen_funnels SET funnel_name/, () => { db.prepare("UPDATE leadgen_funnels SET status = 'archived' WHERE public_id = ?").run(first.public_id); });
       expect((await call("PATCH", `/funnels/${first.public_id}`, { funnel_name: "Harbour two" })).status).toBe(200);
@@ -397,7 +533,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 60_000);
 
   const templatesOf = async (name: string) => {
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await topTab("templates");
     await page.locator("#lg-tpl-target-name").getByText(name, { exact: true }).waitFor();
   };
   const tagline = () => page.locator('.lg-qpanel[data-panel="templates"] [data-frame-key="header.tagline"]').first();
@@ -412,7 +548,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
   };
   const ownBadge = async () => {
-    await page.locator('.lg-qtab[data-tab="builder"]').click();
+    await topTab("builder");
     await page.locator(`[data-funnel-col][data-funnel-public-id="${first.public_id}"] [data-ab-badge]`).click();
   };
 
@@ -525,7 +661,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("A/B templates that fails half way leaves no version and no running test", async () => {
     await calm();
     await board();
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await topTab("templates");
     await page.locator("#lg-tpl-ab-btn").click();
     await page.locator("#lg-tpl-ab-dialog select").selectOption({ label: "Calm frame" });
     db.prepare("CREATE TRIGGER b6_stop BEFORE INSERT ON leadgen_funnel_ab_tests BEGIN SELECT RAISE(ABORT, 'stopped by the test'); END").run();

@@ -998,7 +998,7 @@ function destinationsOf(components: unknown): Destination[] {
           if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
           const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
           found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
-            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
+            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up that is archived or no longer exists" : "goes to a screen that no longer exists"}. Choose another one.` });
         }
       };
       settings(dyn, `${at}.props.dyn`, "");
@@ -1009,15 +1009,40 @@ function destinationsOf(components: unknown): Destination[] {
   return found;
 }
 
-/** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
- *  only named after the save, so that it doesn't stop every other edit of the section. */
-async function missingDestinations(db: D1Database, content: LeadgenSectionContent, before?: unknown): Promise<{ refused: FieldErrors; kept: Problem[] }> {
-  const uses = destinationsOf(content.components);
+/** "When it finishes" stands on the section (dyn.finish_then), for one part of it: the sentence is shown at that part. */
+function finishDestination(dyn: unknown, components: unknown): Destination[] {
+  const plan = isRecord(dyn) ? dyn.finish_then : undefined;
+  const then = isRecord(plan) && (plan.then === "screen" || plan.then === "popup") ? plan.then : null, id = then && isRecord(plan) ? plan[then] : undefined;
+  if (!then || typeof id !== "string" || !isRecord(plan)) return [];
+  const placeOf = (nodes: unknown, base: string): string | undefined => {
+    for (const [i, node] of (Array.isArray(nodes) ? nodes : []).entries()) {
+      const at = `${base}[${i}]`, found = isRecord(node) ? node.question_id === plan.part ? at : placeOf(node.children, `${at}.children`) : undefined;
+      if (found) return found;
+    }
+    return undefined;
+  };
+  // The part itself is gone: nothing finishes any more, so nobody is led anywhere, and there is no part to show it at.
+  const place = placeOf(components, "components");
+  if (!place) return [];
+  return [{ path: `${place}.finish_then.${then}`, key: `finish_then.${then}=${id}`, id,
+    says: `When this part finishes, it ${then === "popup" ? "opens a pop-up that is archived or no longer exists" : "goes to a screen that no longer exists"}. Choose another one.` }];
+}
+
+/** Destinations a visitor can't reach: deleted, or a pop-up that is archived (the page leaves it out, resolver.ts). An
+ *  archived screen that stands in a funnel is still shown there, so it stays allowed. A new one is refused. One that was
+ *  stored before is only named after the save, so that it doesn't stop every other edit of the section. */
+async function missingDestinations(db: D1Database, section: { content: unknown; dyn?: unknown }, before?: { content: unknown; dyn?: unknown }): Promise<{ refused: FieldErrors; kept: Problem[] }> {
+  const usesOf = ({ content, dyn }: { content: unknown; dyn?: unknown }) => {
+    const components = isRecord(content) ? content.components : undefined;
+    return [...destinationsOf(components), ...finishDestination(dyn, components)];
+  };
+  const uses = usesOf(section);
   if (!uses.length) return { refused: {}, kept: [] };
-  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
+  const found = await db.prepare(`SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))
+      AND NOT (status = 'archived' AND display_mode IS 'popup')`)
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
-  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const stored = new Set((before ? usesOf(before) : []).map(use => use.key));
   const missing = uses.filter(use => !there.has(use.id));
   return {
     refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
@@ -1116,7 +1141,7 @@ async function prepareSectionCreate(c: AdminContext) {
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
-  const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
+  const { refused } = await missingDestinations(c.env.DB, { content: prepared.value.content, dyn: parseJsonColumn(prepared.value.dyn_json ?? null) });
   if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
   return prepared;
 }
@@ -1630,7 +1655,10 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", partCopies(body["part_copies"]));
+  // An undo (look/save.ts) puts the opened content back exactly, old fields included. Only with the version it goes back from.
+  if (!guardParts || c.req.header("X-Lg-Look-Undo") !== "1") {
+    await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", partCopies(body["part_copies"]));
+  }
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
@@ -1654,8 +1682,10 @@ async function prepareSectionPatch(c: AdminContext) {
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
   // A save that leaves the content alone (a new name, the status) isn't stopped by a destination deleted since.
-  if (provided.some(field => field === "content" || field === "content_json")) {
-    const { refused, kept } = await missingDestinations(c.env.DB, prepared.value.content, parseJsonColumn(existing.content_json));
+  if (provided.some(field => field === "content" || field === "content_json" || field === "dyn")) {
+    const stored = { content: parseJsonColumn(existing.content_json), dyn: parseJsonColumn(existing.dyn_json ?? null) };
+    const { dyn_json } = prepared.value;
+    const { refused, kept } = await missingDestinations(c.env.DB, { content: prepared.value.content, dyn: dyn_json === undefined ? stored.dyn : parseJsonColumn(dyn_json) }, stored);
     if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
     prepared.problems.push(...kept);
   }
@@ -1687,6 +1717,13 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
   const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
+export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { content_json: content };
+  await writeLooksThrough(c, section, merged, true, {});
+  return merged["content_json"] as Record<string, unknown>;
 }
 
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
@@ -3226,6 +3263,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // the parts are drawn — the same check the frame preview runs below, without the unsaved draft's own parts. A
   // classic page keeps today's drawing; the canvas (picture_editor) keeps its own rule above.
   if (pageFrame !== null && body["picture_editor"] !== true && framePageDyn) sectionCtx.picture_branding = pageFrame.branding ?? null;
+  else if (pageFrame?.branding) sectionCtx.auto_logo_branding = pageFrame.branding;
   sectionCtx.preview = {
     runtime: frame === null && body["runtime"] === true,
     studio: inspector,
