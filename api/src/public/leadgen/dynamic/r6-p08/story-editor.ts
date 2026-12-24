@@ -80,6 +80,7 @@ export const storyEditorScript = `
           if (mode === 'single') {
             if (states[i]) return;
             states = states.map(function (_, index) { return index === i; });
+            if (view.own) { view.own.value = ''; view.reason.hidden = true; view.typed = undefined; }
           } else states[i] = !states[i];
           if (mode === 'progress') {
             if (i === 2) states = [false, false, true];
@@ -91,6 +92,29 @@ export const storyEditorScript = `
         view.buttons.push(button);
         slot.appendChild(button);
       });
+      var limits = ctx.config.pixels;
+      if (!limits) return;
+      var own = view.own = document.createElement('input');
+      own.className = 'form-input';
+      own.setAttribute('type', 'number');
+      own.setAttribute('step', 'any');
+      own.setAttribute('aria-label', 'Custom text size in pixels');
+      own.setAttribute('placeholder', 'Custom px');
+      var reason = view.reason = document.createElement('p');
+      reason.className = 'form-help';
+      reason.setAttribute('role', 'alert');
+      reason.hidden = true;
+      own.addEventListener('input', function (event) {
+        event.stopPropagation();
+        var good = own.value !== '' && Number(own.value) >= limits.min && Number(own.value) <= limits.max;
+        reason.hidden = good || (own.value === '' && !(own.validity && own.validity.badInput));
+        reason.textContent = reason.hidden ? '' : 'Enter ' + limits.min + ' to ' + limits.max + ' pixels. The size before stays until then.';
+        view.typed = good ? Number(own.value) : undefined;
+        paint(view, good ? view.buttons.map(function () { return false; }) : view.shown);
+        window.__LG_INSPECTOR__.onInput(ctx.controlId);
+      });
+      slot.appendChild(own);
+      slot.appendChild(reason);
     },
     populate: function (record, slot) {
       var view = slot.storyControl;
@@ -101,7 +125,14 @@ export const storyEditorScript = `
         var storedValue = readPath(record, view.config.path);
         var labels = Object.keys(view.config.options);
         view.initial = storedValue === undefined ? 0 : labels.findIndex(function (label) { return view.config.options[label] === storedValue; });
-        paint(view, labels.map(function (_, i) { return i === view.initial; }));
+        view.shown = labels.map(function (_, i) { return i === view.initial; });
+        paint(view, view.shown);
+        if (view.own) {
+          view.typed = undefined;
+          view.stored = storedValue;
+          view.reason.hidden = true;
+          view.own.value = typeof storedValue === 'number' ? String(storedValue) : '';
+        }
       } else {
         view.initial = toggles(record, view.mode);
         paint(view, view.initial);
@@ -121,6 +152,10 @@ export const storyEditorScript = `
       }
       var selected = view.buttons.map(function (item) { return item.getAttribute('aria-pressed') === 'true'; });
       if (view.mode === 'single') {
+        if (view.typed !== undefined) {
+          if (view.typed !== view.stored) writePath(scratch, view.config.path, view.typed);
+          return;
+        }
         var at = selected.indexOf(true);
         if (at === -1 || at === view.initial) return;
         var config = view.config;

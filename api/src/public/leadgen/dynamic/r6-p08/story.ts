@@ -1,8 +1,9 @@
+import { TEXT_SIZE_PX } from "../../components/typography";
 import { SLIDE_CHANGE_TIMES } from "../l3/options";
 import { registerDynOptionGroup, type DynIssue } from "../registry";
 
 export interface StorySettings {
-  text_size?: "large" | "extra_large";
+  text_size?: "large" | "extra_large" | number;
   last_slide?: "stop" | "loop";
   transition_s?: number;
 }
@@ -19,8 +20,8 @@ export function readStorySettings(value: unknown, issues?: DynIssue[]): StorySet
   for (const [key, v] of Object.entries(value)) {
     switch (key) {
       case "text_size":
-        if (v === "large" || v === "extra_large") result.text_size = v;
-        else invalid(key, "Choose Large or Extra large for the Story text.");
+        if (v === "large" || v === "extra_large" || (typeof v === "number" && v >= TEXT_SIZE_PX.min && v <= TEXT_SIZE_PX.max)) result.text_size = v;
+        else invalid(key, `Choose Large or Extra large for the Story text, or enter ${TEXT_SIZE_PX.min} to ${TEXT_SIZE_PX.max} pixels.`);
         break;
       case "last_slide":
         if (v === "stop" || v === "loop") result.last_slide = v;

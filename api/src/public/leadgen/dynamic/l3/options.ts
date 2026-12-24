@@ -919,7 +919,7 @@ type TextLook = {
   look?: "band" | "small_caps" | "strong"; weight?: keyof typeof TEXT_WEIGHTS;
   // The original box setting enables both the inherited soft tint and the optional solid fill.
   background?: "none" | "soft_box_theme_colour"; box_shape?: "pill";
-  box_colour?: FunnelColour; box_strength?: "solid"; box_width?: "fit_content";
+  box_colour?: FunnelColour | "none"; box_strength?: "solid"; box_width?: "fit_content";
   size?: TextSize; size_px?: number; line_height_pct?: number; font?: "system_sans"; align?: TextAlign;
 };
 
@@ -961,8 +961,8 @@ const textLook = optionGroup<TextLook>(
       else if (box_shape === "pill" && projected.background) projected.box_shape = box_shape;
     }
     if (projected.background === "soft_box_theme_colour") {
-      if (isFunnelColour(box_colour)) projected.box_colour = box_colour;
-      else if (box_colour !== undefined) report("box_colour", "Choose a theme colour or enter a six-digit hex colour.");
+      if (isFunnelColour(box_colour) || box_colour === "none") projected.box_colour = box_colour;
+      else if (box_colour !== undefined) report("box_colour", "Choose a theme colour, None, or enter a six-digit hex colour.");
       if (box_strength === "solid") projected.box_strength = box_strength;
       else if (box_strength !== undefined) report("box_strength", "For Box strength, choose Light tint or Solid.");
       if (box_width === "fit_content") projected.box_width = box_width;
@@ -1020,9 +1020,10 @@ const textLookOption: DynOptionGroupDef = {
     }
     // Preserve the Card's original tint and base unless the author picked a colour or solid fill.
     if (options?.background === "soft_box_theme_colour") {
-      const colour = options.box_colour ? funnelColourCss(options.box_colour)
+      const none = options.box_colour === "none";
+      const colour = options.box_colour && options.box_colour !== "none" ? funnelColourCss(options.box_colour)
         : "var(--lg-text-box-tint,var(--lg-dyn-role-brand_primary,transparent))";
-      const fill = options.box_strength === "solid" ? colour
+      const fill = none ? "transparent" : options.box_strength === "solid" ? colour
         : `color-mix(in srgb,${colour} ${CARD_TINT_FILL}%,var(--lg-text-box-base,var(--lg-dyn-role-card_background,#fff)))`;
       const fit = options.box_width === "fit_content";
       const padding = fit ? "var(--lg-space-xs) calc(var(--lg-space-sm) + var(--lg-space-xs))" : "var(--lg-space-sm) var(--lg-space-md)";

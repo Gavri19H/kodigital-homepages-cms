@@ -13,7 +13,7 @@ export const KEYS_R6_P08: readonly KeyDef[] = [
   },
   {
     id: "KR6-P08-11", record: "part-type:Story", path: "props.dyn.story_settings.text_size",
-    type: "enum: large / extra_large", owner: "7a", status: "new", backs: ["part-story/style/text-size"],
+    type: "enum: large / extra_large, or own size in px (8–144)", owner: "7a", status: "new", backs: ["part-story/style/text-size"],
   },
   {
     id: "KR6-P08-12", record: "part-type:Story", path: "props.dyn.story_settings.last_slide",

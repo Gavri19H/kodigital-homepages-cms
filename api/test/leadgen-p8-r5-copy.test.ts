@@ -1147,7 +1147,7 @@ describe("P8-6 Q10-A — a container-prop save error speaks the words the Studio
       what: "CardPanel radius",
       node: { type: "CardPanel", props: { radius: "spiky" } },
       path: ".props.radius",
-      list: "Small, Medium, Large or Extra large",
+      list: "None, Small, Medium, Large or Extra large", // None since R7-175 #8
     },
     {
       what: "CardPanel padding",

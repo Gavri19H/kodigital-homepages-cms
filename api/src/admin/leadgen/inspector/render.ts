@@ -52,6 +52,7 @@ const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new 
   ["part-picture-answers/action/only-after-these-answers", []],
   ["part-multi-select/action/only-after-these-answers", []],
   ["part-yes-no/action/only-after-these-answers", []],
+  ["part-card/style/corners", []],
   ["part-dropdown/action/only-after-these-answers", ["Any answer"]],
   ["part-car/action/only-after-these-answers", ["Any make"]],
   ["part-plan-cards/content/picked-first", []],
@@ -160,6 +161,7 @@ function selectOptions(control: CatalogueControl, source: Binding | undefined, c
     }
   } else if (control.t === "color") {
     for (const role of FUNNEL_TOKEN_ROLES) options.set(role, { label: FUNNEL_TOKEN_ROLE_LABELS[role], colour: role });
+    if (binding?.noneColour) options.set("none", { label: "None" });
   } else {
     for (const option of control.options ?? []) options.set(option.label, { label: option.label });
   }
@@ -445,7 +447,7 @@ const displayScript = `
       }
       var roleColour = Object.prototype.hasOwnProperty.call(palette, colour) ? palette[colour] : '';
       var literal = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(colour) ? colour : '';
-      swatch.style.backgroundColor = roleColour || literal || (/^own_[a-f0-9]{6}$/i.test(colour) ? '#' + colour.slice(4) : '');
+      swatch.style.backgroundColor = roleColour || literal || (/^own_(?:[a-f0-9]{6}|[a-f0-9]{8})$/i.test(colour) ? '#' + colour.slice(4) : '');
     }
     function populateUnmapped(select, record) {
       var value = recordValue(record, select.getAttribute('data-insp-unmapped-path'));
@@ -457,7 +459,7 @@ const displayScript = `
         return;
       }
       var stored = typeof value === 'string' ? value : JSON.stringify(value);
-      if (/^own_[a-f0-9]{6}$/i.test(stored)) { inspector.setColour(select, stored); return; }
+      if (/^own_(?:[a-f0-9]{6}|[a-f0-9]{8})$/i.test(stored)) { inspector.setColour(select, stored); return; }
       var known = Array.prototype.some.call(select.querySelectorAll('option'), function (option) { return option.value === stored; });
       if (!known) {
         var option = document.createElement('option');

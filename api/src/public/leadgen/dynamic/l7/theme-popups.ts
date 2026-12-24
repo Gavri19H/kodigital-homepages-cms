@@ -13,6 +13,9 @@ const defaults = {
   toast_seconds: 4,
 } as const;
 
+// R7-175 #10: a desktop pop-up may be narrower or wider than the first 280 to 720; the drawing never passes the window.
+export const POPUP_WIDTH_PX = { min: 200, max: 1600 } as const;
+
 const durationMessage = "Enter a whole duration from 0 to 5000 ms.";
 const messages = {
   font: "Choose Lexend, Roboto or Poppins for the sheet font.",
@@ -29,7 +32,7 @@ const messages = {
   page_behind: "Choose Dims or Dims and blurs for the page behind the pop-up.",
   close_button: "Choose None or × top right for the close button.",
   tap_outside_closes: "Choose whether tapping outside closes the pop-up.",
-  width_desktop: "Enter a whole number between 280 and 720 pixels for the desktop width.",
+  width_desktop: `Enter a whole number between ${POPUP_WIDTH_PX.min} and ${POPUP_WIDTH_PX.max} pixels for the desktop width.`,
 };
 
 export function popupThemeValues(value: Record<string, unknown> = {}) {
@@ -54,7 +57,7 @@ export function popupThemeValues(value: Record<string, unknown> = {}) {
     ...((close_button === "none" || close_button === "top_right") && { close_button }),
     ...(typeof tap_outside_closes === "boolean" && { tap_outside_closes }),
     ...(typeof width_desktop === "number" && Number.isInteger(width_desktop) &&
-      width_desktop >= 280 && width_desktop <= 720 && { width_desktop }),
+      width_desktop >= POPUP_WIDTH_PX.min && width_desktop <= POPUP_WIDTH_PX.max && { width_desktop }),
   };
 }
 

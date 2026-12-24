@@ -1,5 +1,5 @@
 import { L3_CONTAINER_TYPES } from "../l3/options";
-import { funnelColourCss, isFunnelColour } from "../../designs/colour";
+import { funnelColourCss, isFunnelColour, ownColourWithOpacity } from "../../designs/colour";
 import { registerDynOptionGroup, type DynIssue, type DynOptionGroupDef } from "../registry";
 
 const borderColours = {
@@ -44,10 +44,11 @@ function cardDetails(value: unknown, node: Record<string, unknown>, issues?: Dyn
   const edge = typeof fields.edge === "string" && EDGES.includes(fields.edge) ? fields.edge : undefined;
   if (fields.edge !== undefined && !edge) reject("edge", "Choose All or one card edge.");
   const colour = fields.border_colour;
-  if (colour !== undefined && !isFunnelColour(colour)) reject("border_colour", "Choose a border colour.");
-  if (dyn?.card_border !== "none" && (stroke || edge || isFunnelColour(colour))) {
+  const own = isFunnelColour(colour) ? funnelColourCss(colour) : ownColourWithOpacity(colour);
+  if (colour !== undefined && !own) reject("border_colour", "Choose a border colour, or enter six hex digits, or eight with opacity.");
+  if (dyn?.card_border !== "none" && (stroke || edge || own)) {
     const preset = dyn?.card_border;
-    const ink = isFunnelColour(colour) ? funnelColourCss(colour)
+    const ink = own ? own
       : preset === "brand" || preset === "accent" || preset === "neutral" ? borderColours[preset]
       : isFunnelColour(base) ? funnelColourCss(base) : borderColours.neutral;
     const line = (stroke ?? 1) + "px solid " + ink;
