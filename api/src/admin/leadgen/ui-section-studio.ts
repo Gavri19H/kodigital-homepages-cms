@@ -86,6 +86,7 @@
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
+import { valuesNotStored } from "./inspector/not-stored";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
@@ -5491,6 +5492,32 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
+  // The names of what the last save sent, or the panel showed, and the answer does not hold.
+  var notStored = [];
+  var valuesNotStored = ${embedFn(valuesNotStored)};
+  var sentNames = { section_name: 'Section name', headline_text: 'Headline', subheadline_text: 'Subheadline', activity: 'Activity', vertical: 'Vertical', continue_mode: 'Continue' };
+  function noteNotStored(body, openedJson, shown, saved) {
+    notStored = [];
+    if (!inspectorApi.fieldName || !saved) { return; }
+    Object.keys(sentNames).forEach(function (key) {
+      if (typeof body[key] === 'string' && hasOwn(saved, key) && trimStr(body[key]) !== trimStr(String(saved[key] === null ? '' : saved[key]))) { notStored.push(sentNames[key]); }
+    });
+    var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+    if (!stored) { return; }
+    if (body.content_json) {
+      notStored = notStored.concat(valuesNotStored(JSON.parse(body.content_json), openedJson ? JSON.parse(openedJson) : null, stored, inspectorApi.fieldName));
+    }
+    if (shown) {
+      (function visit(nodes) {
+        (nodes || []).forEach(function (node) {
+          if (node.question_id === shown.part) {
+            inspectorApi.shownNotStored(shown, node).forEach(function (name) { if (notStored.indexOf(name) === -1) { notStored.push(name); } });
+          }
+          visit(node.children);
+        });
+      }(stored.components));
+    }
+  }
   var saveInFlight = false;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
@@ -5507,6 +5534,8 @@ ${ENGINE_WAY_SCRIPT}
       if (!savedSectionBody) { return fetch(url, options); }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
+      var openedJson = savedSectionBody.content_json, shown = inspectorApi.shownNow && inspectorApi.shownNow();
+      notStored = [];
       Object.keys(body).forEach(function (key) {
         if ((mapPath(key) && !mapsEdited) ||
             (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
@@ -5518,7 +5547,10 @@ ${ENGINE_WAY_SCRIPT}
         // differ from the section as opened. An untouched column could overwrite another
         // operator's newer edit, and the opened revision makes the server refuse a save made
         // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
-        if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
+        if (!Object.keys(body).length) {
+          noteNotStored(body, openedJson, shown, savedSectionBody);
+          return Promise.resolve(unchangedSectionReply());
+        }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
         if (body.content_json !== undefined) {
@@ -5527,6 +5559,9 @@ ${ENGINE_WAY_SCRIPT}
       }
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
+        if (!reply.ok || !reply.clone) { return reply; }
+        return reply.clone().json().then(function (saved) { noteNotStored(body, openedJson, shown, saved); }, function () {}).then(function () { return reply; });
+      }).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
@@ -22417,7 +22452,13 @@ ${inspector ? "" : `
         // silently discarding them). A NEW Section additionally gets an
         // explicit "Continue to the Section →" affordance (never an
         // automatic/silent redirect) since its URL still reads /new.
-        var problems = (res.body && res.body.problems) ? res.body.problems : [];
+        var problems = (res.body && res.body.problems) ? res.body.problems : [];${inspector ? `
+        // The page stays open and says what is missing: loading again would show the old value without a word.
+        if (notStored.length) {
+          if (errEl) { errEl.hidden = false; errEl.textContent = 'Not stored: ' + notStored.join(', ') + '. Everything else is saved. Set it again and press Save.'; }
+          if (problems.length) { renderSaveProblems(problems); }
+          return;
+        }` : ""}
         if (problems.length > 0) {
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }

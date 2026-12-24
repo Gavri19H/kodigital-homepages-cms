@@ -1535,8 +1535,42 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     touch(session.state, pair.name);
   }
+  // What was set in the open panel, by the part it was set on. Save compares what these controls show with what came back.
+  var given = null;
+  function shownNow() {
+    if (!given || !activeRecord || primaryOwner !== 'part' || given.part !== activeRecord.question_id) return null;
+    var values = Object.create(null);
+    given.ids.forEach(function (id) {
+      var binding = data.bindings[id], value = readControl(id);
+      if (!binding || binding.kind !== 'scalar' || recordOwner(binding) !== 'part' || binding.path.indexOf('$row') !== -1) return;
+      if (value !== undefined && value !== '' && value !== binding.absentOption) values[id] = value;
+    });
+    return { part: given.part, values: values };
+  }
+  function fieldName(node, path) {
+    var entry = data.entries[resolveEntry(data.typeMap, node)], label = typeof typeLabel === 'function' ? typeLabel(node.type) : node.type;
+    var control = entry && entry.controls.find(function (one) {
+      var binding = data.bindings[one.id];
+      return binding && binding.kind === 'scalar' && (binding.path === path ||
+        (binding.valueMap || []).some(function (item) { return item.path === path; }));
+    });
+    return { id: control && control.id, label: label + ': ' + (control ? control.label : path.split('.').pop().replace(/[._@]/g, ' ')) };
+  }
+  // The controls of shownNow that show another value than the part that came back.
+  function shownNotStored(shown, node) {
+    function plain(value) { return String(value).trim().toLowerCase().replace(/^own_(?=[0-9a-f]{6}$)/, '#'); }
+    return Object.keys(shown.values).filter(function (id) {
+      var binding = data.bindings[id], is = scalarValue(binding, node, binding.path);
+      var value = inputValue(fields[id].getAttribute('data-insp-type'), is.value === undefined ? is.stored : is.value, binding);
+      return !unmatchedPreset(node, id) && plain(value) !== plain(shown.values[id]);
+    }).map(function (id) { return fieldName(node, data.bindings[id].path).label.split(': ')[0] + ': ' + labels[id]; });
+  }
   function onInput(id) {
     if (!state || populating) return;
+    if (activeRecord) {
+      if (!given || given.part !== activeRecord.question_id) given = { part: activeRecord.question_id, ids: new Set() };
+      given.ids.add(id);
+    }
     if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
     var session = inputSessions[id];
@@ -2258,7 +2292,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
-    seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
+    seedNewPart: seedNewPart, shownNow: shownNow, shownNotStored: shownNotStored, fieldName: fieldName, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
