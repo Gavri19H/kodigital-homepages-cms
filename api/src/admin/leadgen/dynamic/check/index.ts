@@ -1,4 +1,5 @@
 import type { Env } from "../../../../env";
+import { isHiddenPart } from "../../../../public/leadgen/dynamic/f/hidden-option";
 import type { LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { funnelImagePixels, sectionLogoUrls } from "../../../../public/leadgen/components/presets";
 import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
