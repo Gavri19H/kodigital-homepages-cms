@@ -76,3 +76,30 @@ it.each([[1, "a person"], [6, "a person"], [1, "the script of the two-windows ca
   expect(presses).toBeGreaterThan(3);
   expect(missed).toEqual([]);
 }, 120_000);
+
+it.each(["Move to funnel layout", "Keep as-is"])("the offers arrive while “%s” is held down: the press counts, and the canvas is up to date after it", async name => {
+  const { page } = editor;
+  let release = () => {}, asked = false;
+  const held = new Promise<void>(done => { release = done; }), offers = (url: URL) => url.pathname.endsWith(`/sections/${id}/offers`);
+  await page.route(offers, async route => { asked = true; await held; await route.fallback(); });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(`${ORIGIN}/sections/${id}/edit`, { waitUntil: "commit" });
+  const canvas = page.frameLocator("#lg-studio-canvas-frame"), button = canvas.locator(".studio-frame-badge button", { hasText: name });
+  await button.waitFor();
+  await expect.poll(() => asked).toBe(true);
+  await page.waitForTimeout(2500); // the first drawings are over
+  const at = (await button.boundingBox())!, before = await page.evaluate(() => (globalThis as any).asked as number);
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  const came = page.waitForResponse(r => offers(new URL(r.url())));
+  release();
+  await came;
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  if (name === "Keep as-is") await expect.poll(() => canvas.locator(".studio-frame-badge").count()).toBe(0);
+  else {
+    await expect.poll(() => page.evaluate(() => (globalThis as any).asked as number)).toBe(before + 1);
+    expect(await canvas.locator(".studio-frame-badge").count()).toBe(1);
+  }
+  await page.unroute(offers);
+}, 60_000);
