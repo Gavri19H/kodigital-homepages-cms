@@ -1,9 +1,84 @@
 // Own saves of the settings on an Animation tab.
-import type { OwnFamily } from "../dyn-look-p05-asold";
+import type { Page } from "playwright";
+import type { Obj, OwnFamily } from "../dyn-look-p05-asold";
+
+/** How a movement is started and how long it is watched. The clock of the page is stopped: `wait` is page time, not real time. */
+export interface Play { act?: (page: Page, root: string) => Promise<void>; wait?: number }
+
+/** The page with a recorder in it: every 50 ms of the page's own clock it writes down what a visitor sees of the part (words, shapes, inline
+ *  styles, what is hidden). Names and data attributes are left out: they are not seen. Movements of the browser itself are written down by WATCH. */
+export function recorded(html: string, root: string): string {
+  const read = `() => { let out = "";
+    for (const own of document.querySelectorAll(${JSON.stringify(root)})) { const box = own.closest("[data-lg-node],.lg-field") || own;
+      for (const el of [box, ...box.querySelectorAll("*")]) { if (/^(SCRIPT|STYLE)$/.test(el.tagName)) continue;
+        for (const a of el.attributes) if (/^(d|x|y|x1|x2|y1|y2|cx|cy|r|rx|width|height|points|transform|opacity|visibility|fill|stroke|offset|hidden|stroke-(dasharray|dashoffset|width|opacity)|fill-opacity)$/.test(a.name)) out += a.name + "=" + a.value + ";";
+        for (const n of el.style || []) if (!n.startsWith("--")) out += n + ":" + el.style.getPropertyValue(n) + ";";
+        for (const t of el.childNodes) if (t.nodeType === 3 && t.data.trim()) out += t.data;
+        out += "|"; } }
+    return out; }`;
+  const script = `<script>{ const read = ${read}, list = window.__p05moments = []; let last = "", t = 0;
+    const digest = s => { let a = 7, b = 11; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2654435761) ^ (b >>> 13); } return a + "." + b; };
+    setInterval(() => { t += 50; const now = digest(read()); if (now !== last) list.push([t, last = now]); }, 50); }</script>`;
+  if (!html.includes("<head>")) throw new Error("the page has no head to put the recorder in");
+  return html.replace("<head>", () => "<head>" + script);
+}
+
+const inside = (root: string, what: string) => `:is(${root}) :is(${what}), :is(${root}):is(${what})`;
+const look = (page: Page) => page.evaluate("window.__p05look()");
+const press = (what: string): Play => ({ act: async (page, root) => { await page.locator(inside(root, what)).locator("visible=true").first().click({ timeout: 5_000 }); await look(page); } });
+/** Continue is pressed with nothing answered. */
+const unanswered: Play = { act: async page => { await page.locator("[data-lg-continue]").locator("visible=true").first().click({ timeout: 5_000 }); await look(page); } };
+const typed = (value: string): Play => ({ act: async (page, root) => { const box = page.locator(inside(root, "input")).locator("visible=true").first();
+  await box.fill(value, { timeout: 5_000 }); await box.press("Tab"); await look(page); } });
+
+const QUESTION = /Question$|FieldsGroup$|Grid$|Group$|^TwoButton/;
+const mustAnswer = (part: Obj): void => {
+  for (const n of [part, ...(part.children ?? []) as Obj[]]) if (n === part || QUESTION.test(n.type)) { if (QUESTION.test(n.type)) n.required = true; if (n.props) delete n.props.defaultValue; }
+};
+const chart = (part: Obj, props: Obj) => { for (const [k, v] of Object.entries(props)) part.props[k] = v && typeof v === "object" && !Array.isArray(v) && part.props[k] ? { ...part.props[k], ...v } : v; };
+const dyn = (part: Obj, add: Obj) => { part.props = { ...part.props, dyn: { ...part.props?.dyn, ...structuredClone(add) } }; };
+const BARS = [25, 50, 100].map((n, i) => ({ label: `Bar ${i + 1}`, value: { num: n } }));
+const onOff = (path: string) => ({ on: [{ path, value: {} }], off: [{ path, value: null }], "sample true": [{ path, value: {} }], "sample false": [{ path, value: null }] });
 
 export const animation: OwnFamily = {
   controls: /\/animation\//,
   content: [
     [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "It is noted" } } } }],
+  ],
+  prepare: [
+    [/\/when-the-answer-is-wrong$/, mustAnswer],
+    [/^part-tick-box\//, part => { dyn(part, { tick_box: { must_tick: true } }); delete part.props.defaultValue; }],
+    [/^part-bars-chart\//, part => chart(part, { bars: { items: BARS }, fill: { show: "number" } })],
+    [/^part-highlight\/animation\/(count-up-(from|time)|several-numbers|speed)$/, part => dyn(part, { count_up: {} })],
+    [/^part-highlight\/animation\/gap-between-tiles$/, part => dyn(part, { highlight_style: { tiles_appear: "one_by_one" } })],
+    [/^part-iconlist\/animation\/gap-between-items$/, part => dyn(part, { icon_list_style: { ...part.props?.dyn?.icon_list_style, items_appear: "one_by_one" } })],
+    [/^part-card\/animation\/gap-between-them$/, part => dyn(part, { limit: { reveal: "one_by_one" } })],
+    [/^part-cycle\/animation\/(gap-between-words|lines|lit-words)$/, part => chart(part, { cycle: { reveal: "one_by_one", arrows: true } })],
+    [/^part-line-chart\/animation\/hide-running-value-after$/, part => chart(part, { line: { running_value: true } })],
+    [/^part-line-chart\/animation\/callout$/, part => chart(part, { line: { callout: { point: "end", text: "Goal" } } })],
+    [/^part-rating\/animation\/score-counts-up$/, part => { part.props.score = "4.8"; }],
+    [/^part-rating\/animation\/takes$/, part => { part.props.stars_fill = "one_by_one"; }],
+    [/^part-reviews\/animation\/more-motion\//, part => { part.props.layout = "carousel"; dyn(part, { show_as: { mode: "slides" } }); }],
+    [/^part-subheadline\/animation\//, part => { part.props = { ...part.props, text: "Join 1,250 people" }; }],
+    [/^part-subheadline\/animation\/count-up-time$/, part => dyn(part, { count_up: {} })],
+    [/^part-ring-loader\/animation\/at-100$/, part => chart(part, { end: { num: 100 }, max: { num: 100 }, fill: { show: "number" } })],
+    [/^part-timer\/animation\/bar-that-empties$/, part => { part.props.digits_look = "bar_empties"; }],
+  ],
+  values: [
+    [/\/(count-up-when-shown|numbers-count-up-with-the-bars|number-counts-up-with-the-marker|score-counts-up)$/, onOff("props.dyn.count_up")],
+  ],
+  set: [[/^part-highlight\/animation\/count-up-when-shown$/, async (at, option) => { const box = at.locator("input[type=checkbox]").first(), want = option === "on";
+    if (await box.isChecked() === want) return null;
+    await box.setChecked(want, { force: true });
+    return async () => await box.isChecked() === want ? null : "the switch shows the other value"; }]],
+  plays: [
+    [/\/when-the-answer-is-wrong$/, unanswered],
+    [/^part-number\/.*live-line/, typed("50")],
+    [/^part-car\/animation\/when-an-answer-is-picked$/, press("[data-lg-choice]")],
+    [/^part-tick-box\/animation\/when-ticked$/, press("[data-l2-tick],[data-lg-choice],label,input")],
+    [/^part-plan-cards\/animation\/when-a-plan-is-picked$/, press('[data-l9-plan][aria-checked="false"]')],
+    [/^part-timer\/animation\/last-minute$/, { wait: 70_000 }], // the sample counts 125 seconds
+    [/^part-line-chart\/animation\/hide-running-value-after$/, { wait: 121_000 }],
+    [/./, {}],
   ],
 };
