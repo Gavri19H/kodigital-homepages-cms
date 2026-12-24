@@ -1971,13 +1971,14 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   // --- atomic write (offer row + replace-set collections) ----------------
   const statements: D1PreparedStatement[] = [];
   // Two people at once: one empties the price, the other starts the offer, and each check is right on the row it read.
-  // So the whole batch fails ("malformed JSON") when that row's price has changed since.
+  // So the whole batch fails ("malformed JSON") when that row's price has changed since, except to what this save writes
+  // (Save pressed twice).
   const priced = (["status", "bid_source", "send_only_json", "static_bid_value", "static_bid_currency"] as const).filter((column) => column in existing);
   if (priced.some((column) => updates.has(column))) {
     statements.push(
       c.env.DB.prepare(
-        `SELECT CASE WHEN ${priced.map((column) => `${column} IS ?`).join(" AND ")} THEN 1 ELSE json('changed ' || id) END FROM leadgen_offers WHERE id = ?`,
-      ).bind(...priced.map((column) => existing[column] ?? null), existing.id),
+        `SELECT CASE WHEN ${priced.map((column) => `(${column} IS ? OR ${column} IS ?)`).join(" AND ")} THEN 1 ELSE json('changed ' || id) END FROM leadgen_offers WHERE id = ?`,
+      ).bind(...priced.flatMap((column) => [existing[column] ?? null, next[column] ?? null]), existing.id),
     );
   }
   if (updates.size > 0) {

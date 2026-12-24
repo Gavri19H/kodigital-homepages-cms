@@ -116,6 +116,12 @@ describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
         .toEqual(lost === 1 ? { status: "paused", static_bid_value: null } : { status: "active", static_bid_value: 5 });
       expect(db.prepare("SELECT header_name FROM leadgen_offer_headers").all()).toEqual([{ header_name: lost === 1 ? "X-A" : "X-B" }]);
     });
+    it("one person alone is never refused: Save pressed twice, and price, currency and start right after each other", async () => {
+      const o = await offer("Local loan", { static_bid_value: 5, status: "paused" }), all = { static_bid_value: 7, static_bid_currency: "USD", status: "active" };
+      expect((await together(o.id, all, all)).map(res => res.status)).toEqual([200, 200]);
+      for (const one of [{ status: "paused" }, { static_bid_value: 8 }, { static_bid_currency: null }, { status: "active" }]) expect((await call("PATCH", `/offers/${o.id}`, one)).status, JSON.stringify(one)).toBe(200);
+      expect(db.prepare("SELECT status, static_bid_value, static_bid_currency FROM leadgen_offers").get()).toEqual({ status: "active", static_bid_value: 8, static_bid_currency: null });
+    });
     it("a name and a price don't stand in each other's way", async () => {
       const o = await offer("Local loan", { static_bid_value: 5 });
       const both = await together(o.id, { static_bid_value: 7 }, { offer_name: "New name" });
