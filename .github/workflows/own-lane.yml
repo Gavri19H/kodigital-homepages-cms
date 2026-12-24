@@ -1,0 +1,60 @@
+name: Own lane canvas-as-saved-c31cb442
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/canvas-as-saved-c31cb442']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-f-copy.test.ts test/dyn-i-f3-hidden-buttons.test.ts test/dyn-look-b3-field-width.test.ts test/dyn-look-b5-canvas-space.test.ts test/dyn-look-b5-width-cap.test.ts test/dyn-look-l1-engine-admin.test.ts test/dyn-look-p01-layout-look.test.ts test/dyn-look-preview-smoke.test.ts test/dyn-look-v2-markup-preview.test.ts test/dyn-r7-livefix-14.test.ts test/fbc-10-08-harness.test.ts test/fbc-2-07-recent-copy-shared.test.ts test/fbc-6b-04-ai-first.test.ts test/fbc-8b-19-bind-theme-b.test.ts test/int-name-embedded-scripts-keep-names.test.ts test/leadgen-p2-fixfirst-r2.test.ts test/leadgen-parity.test.ts test/leadgen-section-preview-frame.test.ts test/leadgen-u12-rhythm.test.ts test/r5-b3-studio-preview-theme.test.ts test/r6-P02-binary.test.ts test/r6-P08-containers.test.ts
+          - part: 2
+            files: test/dyn-f-studio.test.ts test/dyn-l1-studio.test.ts test/dyn-look-b3-preview-frame.test.ts test/dyn-look-b5-canvas-width.test.ts test/dyn-look-editor-extension-points.test.ts test/dyn-look-l1-extras.test.ts test/dyn-look-p01-none-gutters.test.ts test/dyn-look-r6-canvas-frame.test.ts test/dyn-look-v2-placement.test.ts test/dyn-r7-x1-classic.test.ts test/fbc-10-38-preview-match-live.test.ts test/fbc-2-12-rename-answers-mode.test.ts test/fbc-6b-31-crop-library.test.ts test/fbc-8b-22-templates-preview-live.test.ts test/leadgen-attempt-kickoff.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/leadgen-preview-modes.test.ts test/leadgen-section-studio-ui.test.ts test/leadgen-v31-themes-integration.test.ts test/r5-rev-b.test.ts test/r6-P02-multi.test.ts test/r6-P10-canvas.test.ts
+          - part: 3
+            files: test/dyn-g-f4-review4.test.ts test/dyn-l6-studio-preview.test.ts test/dyn-look-b4-read-back.test.ts test/dyn-look-b5-no-logo-strip.test.ts test/dyn-look-engine-marker.test.ts test/dyn-look-p01-canvas-motion.test.ts test/dyn-look-p01-save-where-edited.test.ts test/dyn-look-s6-copy.test.ts test/dyn-r5a-media-label.test.ts test/dyn-r7-x1-preview.test.ts test/fbc-2-03-insert-delete.test.ts test/fbc-2-13-play-timing.test.ts test/fbc-8a-14b-preview-counter.test.ts test/full-fe-play-samples.test.ts test/leadgen-board-defects-r2.test.ts test/leadgen-p8-b4-themes-canvas.test.ts test/leadgen-quote-builder-seam.test.ts test/leadgen-sections-api.test.ts test/leadgen-v31-themes-size-parity.test.ts test/r5-rev-d.test.ts test/r6-P03-drawing.test.ts test/r7-k7.test.ts
+          - part: 4
+            files: test/dyn-g-k-media-place.test.ts test/dyn-look-b1-header-rows.test.ts test/dyn-look-b5-apply-undo.test.ts test/dyn-look-b5-pull-up.test.ts test/dyn-look-hydrate-play.test.ts test/dyn-look-p01-canvas-teardown.test.ts test/dyn-look-p01-small-rows.test.ts test/dyn-look-s9-picture-slot.test.ts test/dyn-r7-k3-buttons.test.ts test/dyn-r7-x4-play.test.ts test/fbc-2-04-chips.test.ts test/fbc-2-14-theme-picker.test.ts test/fbc-8b-01-live-apply.test.ts test/inspector-engine-catalogue.test.ts test/leadgen-endpoint-parity.test.ts test/leadgen-p8-b5-board.test.ts test/leadgen-r6-seams.test.ts test/leadgen-sections-ui.test.ts test/listicles-section-save.test.ts test/r5c-trust-pills-preview.test.ts test/r6-P05-iconlist.test.ts test/r7-k8-editor.test.ts
+          - part: 5
+            files: test/dyn-g-t8-label.test.ts test/dyn-look-b1-preview-keeps-looks.test.ts test/dyn-look-b5-canvas-as-saved.test.ts test/dyn-look-b5-screen-background.test.ts test/dyn-look-i2-engine.test.ts test/dyn-look-p01-cards-fix.test.ts test/dyn-look-p05-reference.test.ts test/dyn-look-sc14-frame.test.ts test/dyn-r7-k5-routes.test.ts test/dyn-w2i-preview-progress.test.ts test/fbc-2-05-preview-live.test.ts test/fbc-2-15-tiles-samples.test.ts test/fbc-8b-09-pick-live-apply.test.ts test/inspector-engine-studio-hook.test.ts test/leadgen-f11-templates.test.ts test/leadgen-p8-f8-frame-overrides.test.ts test/leadgen-rework-handlers.test.ts test/leadgen-templates-canvas-r2.test.ts test/p07-developer-page.test.ts test/r6-M04-height.test.ts test/r6-P06-storage-roundtrip.test.ts test/x6-studio-row-forwarders.test.ts
+          - part: 6
+            files: test/dyn-g-w2-checkout-preview.test.ts test/dyn-look-b3-country-picker.test.ts test/dyn-look-b5-canvas-refused.test.ts test/dyn-look-b5-typed-title.test.ts test/dyn-look-i4-four-places.test.ts test/dyn-look-p01-cards-reset.test.ts test/dyn-look-play-regions.test.ts test/dyn-look-sc4-header-places.test.ts test/dyn-r7-k9-frame.test.ts test/fbc-1-w0f-1-flag-wiring.test.ts test/fbc-2-06-library-in-add-part.test.ts test/fbc-3-15-preview-values.test.ts test/fbc-8b-16-used-by.test.ts test/inspector-engine-studio-modules.test.ts test/leadgen-frame-legacy-pin.test.ts test/leadgen-p8-m6-canvas-parity.test.ts test/leadgen-rework-studio.test.ts test/leadgen-themes-threepane-r2.test.ts test/r1-order-section-settings.test.ts test/r6-P01-units.test.ts test/r6-P06-values-preview.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
