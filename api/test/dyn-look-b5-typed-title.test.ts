@@ -117,6 +117,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(await page.locator('[data-insp-control="part-headline/content/headline"] textarea').first().inputValue(), "opened again").toBe("Get your\ngift cards");
   }, 120_000);
 
+  it("a title with quotes, an ampersand and a closing tag comes back exactly as typed", async () => {
+    const words = `5 "best" cards & </textarea> 'more' &amp; <b>`;
+    await typeTitle(words);
+    await save();
+    expect.soft((db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).headline_text, "stored").toBe(words);
+    await page.reload();
+    await page.locator("[data-outline-path]").first().waitFor();
+    await page.waitForTimeout(1_500);
+    expect.soft(await page.locator("#lg-section-headline").inputValue(), "the section's own box").toBe(words);
+    await pick("q_title");
+    expect.soft(await page.locator('[data-insp-control="part-headline/content/headline"] textarea').first().inputValue(), "the panel").toBe(words);
+    await soon("the canvas", () => canvasTitle().innerText(), words);
+  }, 120_000);
+
   it("a title typed into a new section shows on the canvas and in the list before Save", async () => {
     await typeTitle("Pick your card");
     await soon("the canvas", () => canvasTitle().innerText(), "Pick your card");
