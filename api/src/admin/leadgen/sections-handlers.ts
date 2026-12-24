@@ -1619,12 +1619,17 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if (raw === existing.content_json && !resets) return;
   const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(after)) return;
+  const next = await contentAsSaved(c, existing, after, resets);
+  if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+}
+
+/** `after`, the editor's view of `existing`, as a save stores it; the same object where a save changes nothing or an older funnel uses it. */
+async function contentAsSaved(c: AdminContext, existing: LeadgenSectionRow, after: Record<string, unknown>, resets: boolean) {
   const before = parseJsonColumn(existing.content_json);
   const edits = partLookEdits(before, after, undefined, resets);
   const kept = partWithoutEchoes(before, after);
-  if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return;
-  const next = writePartEdits(kept, edits);
-  if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+  if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return after;
+  return writePartEdits(kept, edits);
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
@@ -2933,6 +2938,12 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // The V2 canvas and Play can render a draft with no ImageBlock at all.
   const studioRequest = body.studio_preview === true || body.studio_canvas === true || body.studio_play === true;
   const inspector = studioRequest || body.picture_editor === true || body.match_live === true || isRecord(body.theme_from);
+  // The editor's view holds the old field beside the look it was stored as (partReadBack). Draw the section as a save stores it, or the
+  // old field draws over the look: address and amount ran past a phone's edge in the canvas and Preview, not on the page.
+  const drawnId = inspector && body["section_public_id"];
+  const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
+  // A half-made edit the save would refuse is drawn as the editor sent it.
+  if (drawnRow) content = await contentAsSaved(c, drawnRow, content as unknown as Record<string, unknown>, false).catch(() => content) as unknown as LeadgenSectionContent;
   const sectionCtx: LeadgenSectionRenderCtx = {
     classic_studio: !inspector,
     headline_text: typeof ctxHeadlineRaw === "string" ? ctxHeadlineRaw : "",
