@@ -163,6 +163,7 @@ import { carriedThemeProblems, readThemeForDisplay } from "../../public/leadgen/
 import {
   contrastRatioAA,
   editorThemeJson,
+  followTheme,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -6131,6 +6132,7 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
+  pageMargin?: true;
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6413,6 +6415,8 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
+      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
+      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
     };
   }
 
@@ -6856,6 +6860,7 @@ async function composedVariantPreviewResponse(
     if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
+    if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can

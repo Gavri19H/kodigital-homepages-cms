@@ -33,16 +33,19 @@ const read = () => {
     const slot = name === "section_slot" || name === "background";
     areas.push({ name, words: slot ? "" : el.innerText.trim().replace(/\s+/g, " "), left: n(r.left), top: n(r.top + w.scrollY), width: n(r.width),
       ...(!slot && { height: n(r.height) }), colour: css.color, behind: css.backgroundColor,
-      ...(name === "progress" && { filled: n(el.querySelector("[data-lg-progress-bar]").getBoundingClientRect().width) }) });
+      ...(name === "progress" && { step: ["current", "total"].map(what => el.querySelector("[data-lg-progress]").getAttribute("data-lg-progress-" + what)).join(" of "), filled: n(el.querySelector("[data-lg-progress-bar]").getBoundingClientRect().width) }) });
   }
   return areas;
 };
 type Area = Obj;
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 describe.each(["newer", "older"])("the areas of the page frame, a plain header, the %s engine", engine => {
   let both: Both;
   beforeAll(async () => {
     both = await startBoth();
+    // Pictures load in every place, so none is measured as a broken one.
+    await both.page.context().route("**/media/**", route => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     await both.show([text("q_words", "Some words"), next()]);
     for (const [id, name] of [[SEC.b, "b"], [SEC.c, "c"]] as const) {
       const res = await call(both.db, "PATCH", "/api/admin/leadgen/sections/" + id, { content_json: { components: [text("q_" + name, "Screen " + name), next("q_on_" + name)] } });
@@ -63,7 +66,7 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
       const b = drawn[i];
       if (!b || b.name !== a.name) return;
       const name = `${where}, ${a.name} "${a.words}"`;
-      expect.soft([b.words, b.colour, b.behind], name).toEqual([a.words, a.colour, a.behind]);
+      expect.soft([b.words, b.step, b.colour, b.behind], name).toEqual([a.words, a.step, a.colour, a.behind]);
       for (const what of ["left", "top", "width", "height", "filled"].filter(what => a[what] !== undefined)) {
         expect.soft(Math.abs(a[what] - b[what]), `${name}, ${what}: page ${a[what]}, here ${b[what]}`).toBeLessThanOrEqual(2);
       }
@@ -87,7 +90,7 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
     await both.page.addStyleTag({ content: ".lg-runtime-notice{display:none!important}" });
     const page = (await both.page.evaluate(read))! as Area[];
     expect(page.filter(a => a.name === "free_text").map(a => a.words)).toEqual(["Words top", "Words two", "Words late", "Words low"]);
-    expect(page.find(a => a.name === "progress")!.words).toMatch(/2 of 4/);
+    expect(page.find(a => a.name === "progress")!.step).toBe("2 of 4");
     for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.b), where);
   }, 180_000);
 });

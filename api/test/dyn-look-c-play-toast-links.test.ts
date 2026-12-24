@@ -14,7 +14,7 @@ const question = (toast: Obj): Obj => ({ type: "ButtonAnswerGroup", question_id:
   props: { label: "Pick one", dyn: { after_answer: { then: "message_stay", messages: { first: { text: MESSAGE }, second: { text: "Fine." } } }, answer_toast: toast } } });
 const links = (words: string) => ({ linked_words: { links: [{ words, url: "https://example.com/" + words }] } });
 const consent: Obj = { type: "TwoButtonYesNo", question_id: "q_consent", internal_field: "consent", required: false, answer_type: "boolean",
-  props: { label: "I agree to the terms", yesLabel: "Yes", noLabel: "No", dyn: { tick_box: { must_tick: false }, ...links("terms") } } };
+  props: { label: "Your consent", yesLabel: "I agree to the terms", noLabel: "No", dyn: { tick_box: { must_tick: false }, ...links("terms") } } };
 const legal = text("q_legal", "See our privacy page", { dyn: links("privacy") });
 const TOASTS: Record<string, Obj> = {
   "a full bar of its own": { look: "solid", corners: "rounded", position: "bottom", width: "full", height: "custom", height_px: 46, bar_colour: "own_0f1f3d", icon_colour: "own_369fff", text_size_px: 13, stays_s: 10 },

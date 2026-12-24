@@ -251,9 +251,12 @@ const sampleTable = `
 // The runtime names an answer ref ("answer:<key>", calculations) only from the played screens' questions
 // (l1/client/resolve.ts indexQuestions), so a question on an unplayed screen of the funnel (`others`, from the
 // funnel preview) is also recorded under each of its ref names (l1/answer-key.ts answerRefNames).
+// A question on a played screen starts with its sample as its default answer (`filled`, prefillPlayed). The engine shows a picked
+// choice itself; a box, a list and a slider are written here, once, when their screen first opens.
 export type PlayRefQuestion = { question_key?: string; question_id?: string; internal_field: string };
-export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = []): void {
+export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRefQuestion[] = [], filled: string[] = []): void {
   type Node = { internal_field?: string; question_id?: string; children?: Node[] };
+  type Box = Element & { value: string; type: string; dispatchEvent(event: Event): boolean };
   type Api = { config: { sections: { components: Node[] }[] }; answers(): Record<string, unknown>;
     recordAnswer?(field: string, value: unknown, questionId: string, host: Element): void };
   // The played document runs this source: its global object is the window.
@@ -262,9 +265,24 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
   if (!runtime) return;
   let api: Api | undefined;
   let seeded = false;
+  let opened: Record<number, true> = {};
   runtime.register("play-samples", {
-    boot(engine: Api) { api = engine; seeded = false; },
-    screenEnter(_index: number, _section: unknown, el: Element) {
+    boot(engine: Api) { api = engine; seeded = false; opened = {}; },
+    screenEnter(index: number, _section: unknown, el: Element) {
+      if (api && filled.length && !opened[index]) {
+        opened[index] = true;
+        const now = api.answers();
+        const boxes = (el as unknown as { querySelectorAll(q: string): ArrayLike<Box> }).querySelectorAll("[data-lg-question] [data-lg-input]");
+        Array.from(boxes).forEach(box => {
+          const host = (box as unknown as { closest(q: string): Element }).closest("[data-lg-question]");
+          const field = filled.find(name => host.getAttribute("data-lg-question") === name.slice(0, name.indexOf("\n")));
+          const value = field && now[field.slice(field.indexOf("\n") + 1)];
+          if (value === undefined || value === null || typeof value === "object" || box.type === "radio" || box.type === "checkbox") return;
+          box.value = String(value);
+          // A slider's number and track follow its event; that is no answer of its own that could move on.
+          if (box.type === "range") box.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
       if (seeded || !api || typeof api.recordAnswer !== "function") return;
       seeded = true;
       const played: Record<string, true> = Object.create(null);
@@ -296,9 +314,40 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
   });
 }
 
+/** Play with sample answers: each question on a played screen starts with its sample, so what reads it on that screen is filled. Returns
+ *  "<question id>\n<answer name>" for each. Runs in the Studio; only the played document's own copy of the settings changes. */
+export function prefillPlayed(sections: any[], answers: Record<string, unknown>, chartAnswers: (Record<string, unknown> | undefined)[]): string[] {
+  const filled: string[] = [];
+  const has = (from: object | undefined, name: string) => !!from && Object.prototype.hasOwnProperty.call(from, name);
+  sections.forEach((section, at) => {
+    const charts = chartAnswers[at];
+    const visit = (node: any) => {
+      (node.children || []).forEach(visit);
+      const field = node.internal_field, dyn = node.dyn || {};
+      if (!field || dyn.secret || dyn.hidden_typing || (node.props && node.props.choice_source === "vehicle")) return;
+      // Its own sample, else the example the editor's canvas draws the chart with.
+      const name = [field, node.question_key, "q_" + node.question_id].find(name => has(charts, name));
+      let value = has(answers, field) ? answers[field] : name && charts![name];
+      if (value === undefined || value === null || value === "") return;
+      if (node.type === "MultiChoiceCardGroup" && !Array.isArray(value)) value = [value];
+      if (typeof value === "object" && !Array.isArray(value)) return;
+      const offered = (node.choices || []).concat((node.props && node.props.other && node.props.other.choices) || []);
+      if (offered.length) {
+        const picked = ([] as unknown[]).concat(value).map(one => offered.find((choice: any) => String(choice.value) === String(one)));
+        if (picked.some(choice => !choice)) return;
+        value = Array.isArray(value) ? picked.map(choice => choice.value) : picked[0].value;
+      }
+      node.default_answer = { value, answer_source: "default_applied" };
+      filled.push(node.question_id + "\n" + field);
+    };
+    (section.components || []).forEach(visit);
+  });
+  return filled;
+}
+
 /** The played screens' place among all the funnel's screens decides the progress row and Back, as for a visitor who walked there:
- *  one screen shown alone (Preview), and on the older engine also Play from a later screen (the newer one's progress pack counts those itself). */
-export function placeAloneScreen(before: number, after: number): void {
+ *  one screen shown alone (Preview), or Play from a later screen. */
+export function placeAloneScreen(before: number, after: number, alone = true): void {
   // The played document runs this source: its global object is the window.
   // Element here is the worker's own type, not a browser's: it knows attributes only.
   type Row = Element & { hidden: boolean; style: { width: string }; textContent: string | null; querySelector(q: string): Row | null; querySelectorAll(q: string): ArrayLike<Row> };
@@ -336,9 +385,10 @@ export function placeAloneScreen(before: number, after: number): void {
   }
   runtime.register("play-alone", {
     // The engine writes Back and then the progress rows after every change; it calls this for each row it wrote.
-    progress(_index: number, _total: number, el: Row) {
-      if (before) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
-      paint(el, before + 1, before + 1 + after);
+    progress(index: number, total: number, el: Row) {
+      // In Play a still picture of Back stands there until the person has a screen to go back to (assemble).
+      if (before && alone) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
+      paint(el, index + 1 + before, total + before + after);
       return true;
     },
   });
@@ -509,6 +559,7 @@ export const module: StudioModule = {
     if (inMemory) { root = document.createElement('div'); root.innerHTML = ${jsonForScriptTag(playTools)}; }
     var buildBody = ${embedFn(previewRequestBody)};
     var continueRule = ${embedFn(parseSectionContinueVisibleWhen)};
+    var prefillPlayed = ${embedFn(prefillPlayed)};
     var host = document.querySelector('.studio-cell-canvas');
     var preview = document.querySelector('[data-studio-module="preview"]');
     var picker = preview && preview.querySelector('[data-preview-in]');
@@ -674,7 +725,7 @@ export const module: StudioModule = {
         var rule = continueRule(body.content_json);
         if (rule && !section.continue_visible_when) section.continue_visible_when = rule;
         var unit = { doc: doc, config: config, section: section, el: shell.querySelector('[data-lg-section]'),
-          offers: reply.preview.studio_offers, version: reply.preview.studio_version };
+          offers: reply.preview.studio_offers, version: reply.preview.studio_version, chartAnswers: reply.preview.chart_answers };
         var inspector = window.__LG_INSPECTOR__;
         var layout = inspector && inspector.layoutPreview && inspector.layoutPreview(section.components, id, true);
         if (!layout) return unit;
@@ -798,10 +849,10 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
-    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss) {
+    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
-      doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:0;overflow-wrap:anywhere}' + (screenCss || '');
+      doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:' + (pageMargin ? '8px' : '0') + ';overflow-wrap:anywhere}' + (screenCss || '');
       var banners = mount.querySelector('[data-lg-banners]');
       var dynamicEngine, packs = new Map(), styles = new Set(), offers = Object.create(null);
       function addPack(name) {
@@ -902,9 +953,9 @@ export const module: StudioModule = {
           ['l3-prefetch', 'l12'].forEach(addPack);
         }
       }
-      function placeScreens(later) {
+      function placeScreens() {
         var place = doc.createElement('script');
-        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + later + ');';
+        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + (after ? after.length : 0) + ',' + !!after + ');';
         doc.body.appendChild(place);
       }
       if (dynamicEngine) {
@@ -912,21 +963,22 @@ export const module: StudioModule = {
         Array.prototype.forEach.call(doc.querySelectorAll('script[data-lg-runtime-version],script[data-lg-dyn-engine],script[data-lg-dyn-pack]'),
           function (tag) { tag.parentNode.removeChild(tag); });
         doc.body.appendChild(dynamicEngine);
-        if (answers) {
+        var filled = prefill ? prefillPlayed(first.config.sections, answers || {}, units.map(function (unit) { return unit.chartAnswers; })) : [];
+        // The engine opens the first screen itself. Closed until then, a sample there is no tap: no message, no move to the next screen.
+        if (filled.some(function (one) { return first.el.querySelector('[data-lg-question="' + CSS.escape(one.slice(0, one.indexOf('\\n'))) + '"]'); })) first.el.hidden = true;
+        if (answers || filled.length) {
           // Before the packs, so the answers stand when a part starts, as they do for a visitor. An answer that
           // comes after a filling chart has started jumps it to its end.
           var samples = doc.createElement('script');
           samples.textContent = '(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
-            JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
+            [answers || {}, others || [], filled].map(function (value) { return JSON.stringify(value).replace(/</g, '\\\\u003c'); }).join(',') + ');';
           doc.body.appendChild(samples);
         }
-        if (after) {
-          first.config.preview_progress_after = after;
-          // Also before the packs: a header counter with numbers of its own writes over it.
-          placeScreens(after.length);
-        }
+        if (after) first.config.preview_progress_after = after;
+        // Also before the packs: a header counter with numbers of its own writes over it.
+        if (after || (framePreview && before.length)) placeScreens();
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
-      } else if (framePreview && (before.length || after)) placeScreens(after ? after.length : 0);
+      } else if (framePreview && (before.length || after)) placeScreens();
       doc.getElementById('lg-config').textContent = JSON.stringify(first.config).replace(/</g, '\\\\u003c');
       var bridge = doc.createElement('script');
       bridge.textContent = ${jsonForScriptTag(freezeScreen)};
@@ -1077,7 +1129,7 @@ export const module: StudioModule = {
             var current = loaded[0], quote = {};
             // FULL-FD (step 16): a pop-up played on its own opens with its own rule (Shape, Panel colour, …).
             if (loaded[1]) quote.popups = { rules: [loaded[1]] };
-            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers);
+            return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers, [], [], null, false, undefined, '', mode === 'sample');
           });
       } else {
         result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
@@ -1149,23 +1201,42 @@ export const module: StudioModule = {
               ids.forEach(function (id) { popups.delete(id); });
               ids = ids.concat(Array.from(popups));
               // Questions on the funnel's screens that are not played: sample answers stand in for them.
-              var others = [];
-              (function walk(nodes) {
-                (nodes || []).forEach(function (node) {
-                  if (node && node.internal_field && !(node.dyn && (node.dyn.secret || node.dyn.hidden_typing))) others.push({ question_key: node.question_key, question_id: node.question_id, internal_field: node.internal_field });
-                  if (node && node.children) walk(node.children);
-                });
-              })([].concat.apply([], sections.filter(function (s) { return ids.indexOf(s.section_public_id) === -1; })
-                .map(function (s) { return s.components || []; })));
+              var others = [], asked = [];
+              function questionsOf(into, played) {
+                (function walk(nodes) {
+                  (nodes || []).forEach(function (node) {
+                    if (node && node.internal_field && !(node.dyn && (node.dyn.secret || node.dyn.hidden_typing))) into.push({ question_key: node.question_key, question_id: node.question_id, internal_field: node.internal_field });
+                    if (node && node.children) walk(node.children);
+                  });
+                })([].concat.apply([], sections.filter(function (s) { return (ids.indexOf(s.section_public_id) !== -1) === played; })
+                  .map(function (s) { return s.components || []; })));
+              }
+              questionsOf(others, false);
+              questionsOf(asked, true);
               if (mode === 'sample') {
-                var samples = settings[1].settings.samples || {};
-                others.forEach(function (question) {
-                  var sample = samples['answer:' + question.question_key] ?? samples['answer:q_' + question.question_id]
-                    ?? samples['answer:' + question.internal_field];
+                var samples = settings[1].settings.samples || {}, examples = settings[1].answers || [];
+                // What the played screens hold, and the calculations they read.
+                var read = JSON.stringify([draft, sections.filter(function (s) { return s.section_public_id !== editedId && ids.indexOf(s.section_public_id) !== -1; })]);
+                var calcs = (settings[1].settings.calcs || []).slice();
+                for (var c = 0; c < calcs.length; c++) {
+                  if (read.indexOf('"calc:' + calcs[c].id + '"') === -1) continue;
+                  read += JSON.stringify(calcs.splice(c, 1)[0].tree);
+                  c = -1;
+                }
+                var stand = function (question, played) {
+                  var names = ['answer:' + question.question_key, 'answer:q_' + question.question_id, 'answer:' + question.internal_field];
+                  var sample = samples[names[0]] ?? samples[names[1]] ?? samples[names[2]];
+                  if (sample === undefined && !played && names.some(function (name) { return read.indexOf('"' + name + '"') !== -1; })) {
+                    // No sample saved: the example the editor's canvas draws the same text or chart with.
+                    var example = examples.find(function (row) { return names.indexOf(row.id) !== -1; });
+                    if (example && !example.readOnly) sample = example.defaultSample;
+                  }
                   if (sample === undefined) return;
                   if (!answers) answers = {};
                   if (!Object.prototype.hasOwnProperty.call(answers, question.internal_field)) answers[question.internal_field] = sample;
-                });
+                };
+                others.forEach(function (question) { stand(question); });
+                if (!options.alone) asked.forEach(function (question) { stand(question, true); });
               }
               var units = [], cursor = 0;
               var frameToggle = preview && preview.querySelector('[data-preview-frame]');
@@ -1180,7 +1251,8 @@ export const module: StudioModule = {
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
-                  reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css);
+                  reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css, mode === 'sample' && !options.alone,
+                  reply.page_margin && (!frameToggle || frameToggle.checked));
               });
             });
           });
