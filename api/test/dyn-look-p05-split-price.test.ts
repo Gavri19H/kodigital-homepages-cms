@@ -69,6 +69,18 @@ describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
       const res = await put(at(await offer("Local loan", holds), here, on));
       expect(res.status, JSON.stringify(res.body)).toBe(200);
     });
+    it("priced by the partner, a 0 typed here: refused; empty and a 0 that stood there are saved", async () => {
+      const o = await offer("Local loan", { calls_provider_api: 1, bid_source: "response" });
+      const no = { status: 400, body: { fields: { "offers.0.static_bid_override": `"Local loan" can't have a price of 0 here. Type a price above 0, or leave it empty.` } } };
+      expect(await put(at(o, 0))).toMatchObject(no);
+      expect((await put(at(o, 0, false))).status, "switched off").toBe(200);
+      expect(await put(at(o, 0)), "switched on").toMatchObject(no);
+      expect((await put(at(o, null))).status).toBe(200);
+      db.prepare("UPDATE leadgen_auction_offers SET static_bid_override = 0").run();
+      expect((await put(at(o, 0))).status, "it stood there").toBe(200);
+      const lead = await offer("Lead", { calls_provider_api: 1, offer_type: "cpa", send_only_json: SEND_ONLY });
+      expect((await put(at(lead, 0))).status, "only sends the lead").toBe(200);
+    });
     it("one that stood there without a price before stays, also when another one is added or moved", async () => {
       const old = await offer("Old one"), next = await offer("Next one", { static_bid_value: 5 });
       before(old, null);
@@ -93,6 +105,9 @@ describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
     it("with a rate it is saved; so are USD, no currency, and one that stood there before", async () => {
       const old = await offer("Old euro", { static_bid_value: 9, static_bid_currency: "EUR" }), o = await offer("Dollar", { static_bid_value: 9 });
       expect((await call("PATCH", `/offers/${old.id}`, { offer_name: "Old euro, new name" })).status).toBe(200);
+      db.prepare("UPDATE leadgen_offers SET static_bid_currency = NULL WHERE offer_name = 'Dollar'").run();
+      const same = await call("PATCH", `/offers/${o.id}`, { offer_name: "Dollar, new name" });
+      expect(same.status, "none stored, another field: " + JSON.stringify(same.body)).toBe(200);
       for (const cur of ["USD", null]) expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: cur })).status, String(cur)).toBe(200);
       rate();
       expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: "EUR" })).status).toBe(200);

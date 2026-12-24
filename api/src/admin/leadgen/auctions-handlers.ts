@@ -1318,12 +1318,15 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
         continue;
       }
     }
-    // A fixed-price offer that is on here without a price competes at 0. One that already stood here so saves on.
+    // A fixed-price offer that is on here without a price competes at 0. So would one its partner prices, with a 0 typed
+    // here, once it is changed to a fixed price. One that already stood here so saves on.
+    const fixed = competesAtFixedPrice({ ...ref, status: ref.offer_status });
     const priceless = (row: Pick<PreparedPlacement, "static_bid_override" | "enabled"> | undefined) =>
-      row?.enabled === 1 && !((row.static_bid_override ?? ref.static_bid_value ?? 0) > 0);
-    if (competesAtFixedPrice({ ...ref, status: ref.offer_status }) && priceless(p) && !priceless(saved.get(p.offer_placement_id))) {
-      errors[`offers.${i}.static_bid_override`] =
-        `"${ref.offer_name}" needs a price above 0 here. Type its price for this split, or give the offer a price.`;
+      row?.enabled === 1 && (fixed ? !((row.static_bid_override ?? ref.static_bid_value ?? 0) > 0) : row.static_bid_override === 0);
+    if ((ref.send_only_json ?? null) === null && priceless(p) && !priceless(saved.get(p.offer_placement_id))) {
+      errors[`offers.${i}.static_bid_override`] = fixed
+        ? `"${ref.offer_name}" needs a price above 0 here. Type its price for this split, or give the offer a price.`
+        : `"${ref.offer_name}" can't have a price of 0 here. Type a price above 0, or leave it empty.`;
     }
   }
 
