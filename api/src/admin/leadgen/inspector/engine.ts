@@ -2135,19 +2135,30 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,
   // before anything reads it. A box emptied on purpose stays empty.
-  var numberBox, numberWas;
+  var numberBox, numberWas, numberSession, numberMarks;
   root.addEventListener('focusin', function (event) {
     if (event.target.type !== 'number') return;
     numberBox = event.target;
     numberWas = numberBox.value;
+    var field = numberBox.closest('[data-insp-control]'), id = field && (field.getAttribute('data-insp-covered-by') || field.getAttribute('data-insp-control'));
+    numberSession = inputSessions[id];
+    numberMarks = numberSession && { touched: new Set(numberSession.state.touched), paired: Object.assign({}, numberSession.paired) };
   });
   function finishNumber(event) {
     if (event.target !== numberBox || !unfinished(numberBox)) return;
+    if (event.type === 'change') event.stopPropagation();
     numberBox.value = numberWas;
     numberBox.dispatchEvent(new Event('input', { bubbles: true }));
+    // The box is as it was, so nothing in it counts as edited by this visit.
+    if (!numberMarks || !numberSession.state) return;
+    var touched = numberSession.state.touched;
+    touched.forEach(function (id) { if (!numberMarks.touched.has(id)) { touched.delete(id); if (numberSession === primary && lastCollected) lastCollected.touched.delete(id); } });
+    numberSession.paired = numberMarks.paired;
+    numberSession.draft = null;
+    afterTouch(numberSession);
   }
   root.addEventListener('change', finishNumber, true);
-  root.addEventListener('focusout', finishNumber);
+  root.addEventListener('blur', finishNumber, true); // before the box's own blur: the look panel ends its typing there
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
   var studioSave = document.getElementById('lg-section-save');
