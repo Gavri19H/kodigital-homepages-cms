@@ -1,13 +1,53 @@
 {
+ "part-addon-offer/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "e0cadb1aef77c698c382fb74296661e9149bda11599caaae393491ce4ac5a77f",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-addon-offer/style/more-placement/height": {
+  "hash": "de61eaff3912e32785a7cdce5dc8993b162fd8ab8f05e6901421986911db33f5",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
+ "part-addon-offer/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "a54e4f0ad1a3b8f03ff42ddc363ddb3c40a4f4eda3d5a6c1c5f8423517c1ccc3",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-addon-offer/style/more-placement/space-above-and-below-overrides-the-section-gap": {
+  "hash": "617ce1f139b413abbe298bb0f5db868d19a81f57692be767b7e41e23ae2536e0",
+  "run": "github-51586039091",
+  "why": "it also clears the margins of the parts around it, which a look of one element does not"
+ },
+ "part-addon-offer/style/more-placement/width-in-its-row": {
+  "hash": "94a5f2dd3d20f9392a7dc488156f83c74a7e9db92739fa453a45657e11d6098d",
+  "run": "github-51586039091",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-address/style/look": {
   "hash": "63a7e6a5e42596bf0b9743cc8660d123ebf4fc37bd17e6ba0b90c3ecebdb1a32",
   "run": "github-51572600651",
   "why": "it moves the label and changes the box in one choice, which no single value of an element does"
  },
+ "part-address/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "78d738cf23026e1cd5203c2b96cba105cee5d2305e5f635b90b2d6d5b7e0cd4c",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
  "part-address/style/more-style/icon-colour": {
   "hash": "fbf484b18e9b357fe437777465d3d748da2a93b1f263822401dd0cd827be9073",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-address/style/more-style/side-by-side-with-the-next-part": {
+  "hash": "906a2464d4df696a27a3ea99f794f9a9e8218c38dd82c2e8d3e5bf97b5114666",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-address/style/more-style/when-it-sits-in-a-row-with-other-parts": {
+  "hash": "d59fbdc0ded6caad2a15bd5b4950e0a34d183bff6bfa7bbfe6f82e5688f93467",
+  "run": "github-51586039091",
+  "why": "it takes the part out of a row that is stored on its neighbours too"
  },
  "part-address/style/more-style/width-in-its-row": {
   "hash": "fb7d0fd1707204df19d800ffb03ce743bb2caa27a1286513a8c5d367616cd3f0",
@@ -34,10 +74,35 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-bars-chart/animation/each-bar-takes": {
+  "hash": "15ffadb494088f08f1b136b99f1dd4a3a08d0d42dd965fbdd2b4af98586e4b35",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/style/direction": {
+  "hash": "47e1da83ba47069bd993400c72a1bf44f234a192a04e487dbbbfc03e27c3f941",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "34f2ebf32fab3955212dfbd7f3ac74452a0bc40546493c0960593cfc663d1a9c",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-bars-chart/style/more-placement/height": {
+  "hash": "664de088f273e5bc66e8154504f6cda2146af3d914aad4ab851ceb3e1676eb46",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-bars-chart/style/more-placement/pull-up-over-the-part-above": {
   "hash": "f721fda090dd4c1505e661fe2e05631224fe4b1f4268d0fc4cec9cf8eba044f6",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-bars-chart/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "9726a92f829d3d413f5cc30a58a9f40ca0e440367cd36f75145a3d1b8018f485",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-bars-chart/style/more-placement/space-above-and-below-overrides-the-section-gap": {
   "hash": "43e8836a585230c994dd7bd129fe065bb08a58ec5e5db0e66a44e9a63026d523",
@@ -48,6 +113,11 @@
   "hash": "e4408b54c554298a8e8252e89a4c2c519e80ca6a3c561057447a8e34785dbf6d",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-bars-chart/style/tick-when-a-bar-is-full": {
+  "hash": "781263b825e1903cc9f6a15b96d8827879338b865312d740922b976e66daa963",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-beforeafter/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "e753993e89d53d6294bb1b762a8c756a5422b8ec3fde47285af7839c27ff4fcb",
@@ -73,6 +143,26 @@
   "hash": "73f321c0b56962f409500ce6976dd80c84346f23d26ebec8f028d8876f71aaeb",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-button/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "9eb4b21c217e945acf2dec5af2759f47fbfd0d3962fa94d99a98664e8e2c7531",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-button/style/more-style/side-by-side-with-the-next-part": {
+  "hash": "6f19f9ba6b725a143351b4b0833546e2259b11cdd0a046de3cccfdcd0c7eb356",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-button/style/more-style/width-in-its-row": {
+  "hash": "641fb64cc7109912e7e266105c8fe6c45fa5710d81a8987781cbc817d530eca7",
+  "run": "github-51586039091",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-car/animation/answers-come-in": {
+  "hash": "1d4e85d75f15360e314d26766348f013a603a0d0c57e4f0f0a1d293e51ad2a01",
+  "run": "github-51587088967",
+  "why": "it says in which order the things inside the part come, which no single element holds"
  },
  "part-car/style/more-style/answer-text-colour": {
   "hash": "c3b3ea7da2bb45ca74ddc62f4f0a30011bbd28cb7fb4d80f41c7ea591710d509",
@@ -132,6 +222,16 @@
  "part-card/style/more-placement/width-in-its-row": {
   "hash": "4f8792ec018953951f3591d0df034a9ad2e900b2bc5290b0eabf52fb4616ae74",
   "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-checkout/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "9343c858e3cd31ef563efb8c51a92f70d2a537fa7acaf4e765bd2a506b4df72f",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-checkout/style/more-placement/width-in-its-row": {
+  "hash": "1c7cbaac90087e34ba9cfa1ef6842b9926c2e08d2bc9a583f480134ca1973b14",
+  "run": "github-51586039091",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-choice/style/more-style/fine-tune-position-up-to-48-px-each-way": {
@@ -229,10 +329,50 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-cycle/animation/repeat": {
+  "hash": "827b60e00c935637bf913823b4da8b593bb9ad056bbc2b58cc6d8a2a1b051701",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/arrows": {
+  "hash": "eb3b84e9d2787160d43885dd88ebec17bc237644627687f7ac650fe7b673758e",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/line-colour": {
+  "hash": "19ed756524dbda2c2e49d9f8e52223d2c6c2f9e865560a1200ccb44c52d85ce2",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/lines": {
+  "hash": "2ea66a6836612aa2b5adae1856e80dbfff22b34c35d72ac2c0a9da010225ae38",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/lit-words": {
+  "hash": "0f4dfa29c00a8d39b671d78cbd11178ac63ecd65517fbdb7e17efb42c4a45126",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "c77c50fb2dc6d5d9885de01734696eb89a3fa184f77d0cdeed99422d8a6b365f",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-cycle/style/more-placement/height": {
+  "hash": "6dbce44a52ed4ee8217d767a563a111bd998c49e5d2562565591d6a30aa0c2cf",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-cycle/style/more-placement/pull-up-over-the-part-above": {
   "hash": "d12c49cd827b2178bc250dd61a1019318d9909b93a275dc7265976af2c34007e",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-cycle/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "a066a0c7c617cda8dea7c4a9a3df32cf02215808f3661f0316fd984cba0fc7b7",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-cycle/style/more-placement/space-above-and-below-overrides-the-section-gap": {
   "hash": "3b0c3032c59828359257053155c689b4519357796675dd20eb8b98fb8066b7dc",
@@ -244,10 +384,35 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-cycle/style/pill-fill": {
+  "hash": "215ba4fc5ed6f988a88013b5bad9e15384c6f3f07d707925192109ae6527dae6",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/shape": {
+  "hash": "ce00183b0a97e8137f55aefe2c6b7bb8aa35cffafe993fc1e7d75a0b28be89fd",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-cycle/style/words-sit-in": {
+  "hash": "020d9a78193e8ed42775ccbe8eb4cdee3fdeca70cb2212934d92e354aebbce0e",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-date/style/more-style/icon-colour": {
   "hash": "ec9e8f5b47fa27156c283ce660662da3b26f173da83a9ef50089f7ea06331bd8",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-divider/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "d64bd653ac8b9ff219b4ebe13c4b03b08f91fae1da92cc355aba2e39ed062866",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-divider/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "c99c543671a40bf40dcc29b0dc9553d77c86ad07a47445e11b92f35566baee38",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-divider/style/more-placement/space-above-and-below-overrides-the-section-gap": {
   "hash": "6a2ef48e23804b788905aa7deea8899bccf2f9ad9d8aef70c1834c52b5197ec7",
@@ -303,6 +468,21 @@
   "hash": "a4b5ca9e13caea1750a53dc37f831fd277a89aac4d264b6a7b9b7ea99f344634",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-email/style/more-style/side-by-side-with-the-next-part": {
+  "hash": "895e4f3398325b0f82b5028cfa65520563797d8b58446efce80c9ce72201f705",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-email/style/more-style/when-it-sits-in-a-row-with-other-parts": {
+  "hash": "1b74da57163f86504e95ae9aff5be700c4648f77c8381d0a1e55fea20c8874ca",
+  "run": "github-51586039091",
+  "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-email/style/more-style/width-in-its-row": {
+  "hash": "b102d5e8b67bffebca29075f6af9afa427e4098fd09a58cdf9497d601d942fd5",
+  "run": "github-51586039091",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-foldout/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "59619ffff200eb0c99e7115f7799afe0d392f2afdad917e6a0d634d43dac07cb",
@@ -374,6 +554,11 @@
   "run": "github-51586039091",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-get-app/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "c1059aaec081f3ea306526800b2df176e3f5bb9668a1227cbc69f12d89db63d9",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
  "part-get-app/style/more-placement/pull-up-over-the-part-above": {
   "hash": "22b11e0311957dc7ec80c586c862cdd817a17ef5a7c3e508a6a110a08d4ae9e8",
   "run": "github-51579539181",
@@ -384,10 +569,25 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-grid/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "5154d72e3d9eeef966b518a680ce04176d7b6a64ff9c3cefdb5a653596897c77",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-grid/style/more-placement/height": {
+  "hash": "af9c8a318a7a63bcaf10b5b19f5104f27aad5265f3917ddd58c9adcc8d266bd9",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-grid/style/more-placement/pull-up-over-the-part-above": {
   "hash": "d04e4119474c6b196ce5e704a0802bdde8f3ec83bd91047bd2383cccb9e8ee9e",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-grid/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "090fb6de96a116a7ade443f4f1890953d2d9e803f7079b2241d870a46cb466f2",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-grid/style/more-placement/space-above-and-below-overrides-the-section-gap": {
   "hash": "965ce690c81e46168c731b4d9e3ecf3603854e97bfcd416bcb895d4c733389b2",
@@ -428,6 +628,11 @@
   "hash": "ed2833cf713b64a2ab974f65de416598e73096f8bc75481ab24c14f18e647171",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-highlight/animation/tiles-appear": {
+  "hash": "c6376d8087386c0cff33075357c3049c6253342e3e2147aaa46bad87dc29900c",
+  "run": "github-51587088967",
+  "why": "it says in which order the things inside the part come, which no single element holds"
  },
  "part-highlight/style/inside-a-tile": {
   "hash": "a3473e144cc8296c51e2bd021c647ccb443dc82240be79d51200f9e411506d5b",
@@ -483,6 +688,11 @@
   "hash": "b6a8652848af352cb24503a193416f12958437e98cab56a57427d316a3869beb",
   "run": "github-51572196208",
   "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-iconlist/animation/items-appear": {
+  "hash": "5db0338cb10803ac48c6574982a3172dc0278a538da5f209304386490cc6aa13",
+  "run": "github-51587088967",
+  "why": "it says in which order the things inside the part come, which no single element holds"
  },
  "part-iconlist/style/columns-on-phones": {
   "hash": "c1cca7a4ebabcd8fe3becb05a64cc5c527dd72ac8b945ba2d41ef795ee6e9908",
@@ -574,6 +784,56 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-line-chart/animation/a-dot-travels-along-the-line": {
+  "hash": "4bec455cba715da1d3b0346d352cd94661de5e7290fbdfa63b500f729ec391d4",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/animation/points-and-labels": {
+  "hash": "938519e274cd9fde62d74c03174ce04f4c61f6cb1dda19a90702177bb28e0a62",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/animation/running-value-label": {
+  "hash": "31b71369effdac11795250e9658d3559a5f85d68e8f7f1017929b882bbc2b831",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/colour-changes-from-start-to-end": {
+  "hash": "3b9b61b32913d0691a3625eb32cfdd30df9ccb142a60593cc5cabd4d72082ba5",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/end-marker-colour": {
+  "hash": "79f162706c288cfc5b7bfd3c8f430e44603a0471714a9fa4e38f7c01467ea937",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/fill-end-colour": {
+  "hash": "d8d587f4abf866fb40b728fbac9de5b9835353b8eb2e2cb90337f2a8e639d389",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/fill-under-the-line": {
+  "hash": "425eaf604628c007d588feb09bedb317a0e4cbb501599451272840c67ccf611b",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/grid-lines": {
+  "hash": "fd1c0e15b24671d52de5a2f288433211843033feabb9b3628de666fb8fc284c9",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/line-shape": {
+  "hash": "dfe3da1e814ef083ed09529245bcaa6da10b716a692b56c9fdafed4537cf9bfb",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/middle-colour": {
+  "hash": "628b90df89fcd63156e93d13827580fd2c16cfe5ca84f118d17c7930f7ffb0a4",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-line-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "54924014381e05b5a832bcf6ff769f2bb580ed0893360b0cfbf483c7f3c7e96b",
   "run": "github-51586039091",
@@ -599,10 +859,50 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-line-chart/style/point-labels": {
+  "hash": "9e289148af823d47742ab74fb29c3435027e33f01eadb9b1ff9f0e2870c4efa5",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/point-markers": {
+  "hash": "6bbe34aac5d61d7c7345742aa75f084e1fc2b13cd7ff7c67f42e6ae5d98f623c",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/style/running-value-position": {
+  "hash": "c14a059bffd866170f311b9fe55ab1f9a47a2dd72a363f760564cc8562dff3d6",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-loading-steps/animation/bars-fill": {
+  "hash": "5febd88eb05bbfefc6b69bb509a1600911ae9a949b0508580a01ee35f91f2530",
+  "run": "github-51587088967",
+  "why": "it follows the steps as they are done, and no element has such a state"
+ },
+ "part-loading-steps/animation/tick-appears": {
+  "hash": "73c50c1e0d7dce577d19a2038d76292c292f3fcc65c2cdad712126eb627ca734",
+  "run": "github-51587088967",
+  "why": "it follows the steps as they are done, and no element has such a state"
+ },
+ "part-loading-steps/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "8fa2093e0ea1eda2bf9fea397f38afe958f39e877e8961e2d4c62925f41b8d2d",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-loading-steps/style/more-style/height": {
+  "hash": "1ed99e979f72b911af551b451d2cfa3049a421843d66378232add0bb5af4c69a",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-loading-steps/style/more-style/pull-up-over-the-part-above": {
   "hash": "587206e715a019d3c1900b9c4f3a4bf9c89042ea35a5da82e73836768f9aaf4b",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-loading-steps/style/more-style/side-by-side-with-the-next-part": {
+  "hash": "dfac58ca75f907d87aef4f2640efd429ae2da3bad8194f922ed7c1325e028620",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-loading-steps/style/more-style/space-above-and-below-overrides-the-section-gap": {
   "hash": "437a620ccc20d27f8b1da078df0bed2ef6baa3a06baf0478f824aaf950836d1a",
@@ -844,6 +1144,21 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-plan-stages/animation/next-stage-peeks-in": {
+  "hash": "296b26c87432c14fd139b7434a7474bc07eb9225fe5f1e4ced34092687a0e2cd",
+  "run": "github-51587088967",
+  "why": "it is how one stage or slide follows the other, which takes two of them"
+ },
+ "part-plan-stages/animation/stage-change": {
+  "hash": "6e2658eec3ab9e99606c4e98e101fb18938ccad038b24f34b7277fe63e9e4f12",
+  "run": "github-51587088967",
+  "why": "it is how one stage or slide follows the other, which takes two of them"
+ },
+ "part-plan-stages/animation/stage-change-takes": {
+  "hash": "c9893a69ab4c45f1bc1799bfe59dc6a921b62a52d7ff71cfe58c8ae42078ba89",
+  "run": "github-51587088967",
+  "why": "it is how one stage or slide follows the other, which takes two of them"
+ },
  "part-plan-stages/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "c5d5eda7ef8a9beb69cd7c024432ae9bba5a178411d535b6a3d6ecccc5630743",
   "run": "github-51586039091",
@@ -904,6 +1219,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-rating/animation/stars-fill": {
+  "hash": "7b7c96809c08326c36aaba4ea93ef11fdaee5def15765f12ad8c44b8e4fcec4a",
+  "run": "github-51587088967",
+  "why": "it plays on the stars and the score as they are filled, which no element of its own holds"
+ },
  "part-rating/style/alignment": {
   "hash": "f7ba36ec0a9f60f1b7bd60bff25b5551705afc3d4b19b13fb92bd89190251fc8",
   "run": "github-51575509479",
@@ -954,10 +1274,25 @@
   "run": "github-51572196208",
   "why": "one choice colours the tile, the half tile, the laurel and a readable star"
  },
+ "part-reviews/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "9b6a2b308bf2afae1614a800b629ca3317cb0fe6804faa46be1b7caeaf9e1ac4",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-reviews/style/more-style/height": {
+  "hash": "c5d12b1d5d16c236c9240f178899d788dd74c1d034b2f805e17591540f0776ff",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-reviews/style/more-style/pull-up-over-the-part-above": {
   "hash": "353d53f884949a4481c332ffb68dce772cf64aeee301bd4b177fb70234a81f04",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-reviews/style/more-style/side-by-side-with-the-next-part": {
+  "hash": "fdc4a3ca223ddbc49140cbcbf00613cc6c2be3a2e7c482a9161ece248452949a",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-reviews/style/more-style/space-above-and-below-overrides-the-section-gap": {
   "hash": "f900d93458871df4ccf41e8d7539207d3e3c163d5e7d9711d57a1145c0fca1ed",
@@ -969,10 +1304,35 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-ring-loader/animation/number-counts": {
+  "hash": "5086ef06b40e0cd447f8e171cc90a9c1f14effa75c8c9ede9f2c56a023d57f9f",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-ring-loader/animation/ring": {
+  "hash": "2052589c8a8357109e87558a5cc38be041b90b8881dc284ee6ca52ce8c5df815",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-ring-loader/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "d694fb8aea118612f4c6a18945a5f34eafdbf1ae3ff0c7c0ac74f87abad08de4",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-ring-loader/style/more-placement/height": {
+  "hash": "0cdf558948ee659f76b4bd3a3a716f17b4429c1498687f8194a493c5e8846aa0",
+  "run": "github-51586039091",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
  "part-ring-loader/style/more-placement/pull-up-over-the-part-above": {
   "hash": "e577c2b5e661a51f19064d00b84854c152fdc0f8d74a7473392cb805e1e034af",
   "run": "github-51579539181",
   "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-ring-loader/style/more-placement/side-by-side-with-the-next-part": {
+  "hash": "883c3ccf9187295c03f09e5ddef82fbbef3ca3f75e49c92690c1c5b6a262b413",
+  "run": "github-51586039091",
+  "why": "it joins two parts in one row and is stored on both"
  },
  "part-ring-loader/style/more-placement/space-above-and-below-overrides-the-section-gap": {
   "hash": "4a37837dc823e32e73269bd25b13ae23f00e125b006e9c2c2f70e0d4a2975222",
@@ -983,6 +1343,36 @@
   "hash": "3fdfff1ef7f18a67429549677688c521ad31a14bd81e3592b7ef2023fd9643d4",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-ring-loader/style/ring-ends": {
+  "hash": "a93995a21c76476161493567ff021f9c653f6b9a6663f04fcb8a810b7d6b6539",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-ring-loader/style/size": {
+  "hash": "82e689b4da5d0c3c90225aa9a1034f60e16dc8fd1e53e5ee036e4bc8bb8d554a",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-ring-loader/style/track-colour": {
+  "hash": "bcbb446596e1911d251145e4765a52f710ac9bd6b5665b524762bb6ba1d6c9f2",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-scale/animation/bubble": {
+  "hash": "3967223daa259483636d2989825467dcc0bfcb5391614903f8d0e78fe9871c70",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-scale/animation/takes": {
+  "hash": "d8da033dc6681ec585d2697254def94bc9ed1450dbcd0feb9b443dfd482cf33b",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-scale/style/marker": {
+  "hash": "81091d08e393ba8c9bd9b1ab5a69728afda3c36ee081fade6b095d2368be2144",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-scale/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "54ae2d05ce43d0dd92740f9cb4efc1427c1ed4752bb79ff8293f4c8212609a8b",
@@ -1013,6 +1403,11 @@
   "hash": "8db6743a0061875e62e40549e2a2abd558f9c1cbcb580e3a0758b2158aba447f",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-scale/style/thickness": {
+  "hash": "74e2a344d0d424717d2e0c50a9346e3d2e095c89ee200a852ac550bada722201",
+  "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-scratch/style/more-placement/pull-up-over-the-part-above": {
   "hash": "faac8db0f4fa9615eb811825c92ca1edcb96d4c9cf534ebacc5d9f8f666ec984",
@@ -1079,6 +1474,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-sticky/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
+  "hash": "c4ce0910ec563a496cb1f9a3a378d33a2c22d514f72840ec40bbd2b5a6c1d8fc",
+  "run": "github-51586039091",
+  "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
  "part-sticky/style/more-placement/pull-up-over-the-part-above": {
   "hash": "ccf2f36052f364c70561a6c3477a77607df4023aee1bf755338f968dc38a3169",
   "run": "github-51579539181",
@@ -1133,6 +1533,16 @@
   "hash": "8a41ce0ee6b0afacc02dacaff910c00779960e609fc0aa4735dd5f8e7dd124db",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-table/animation/rows-appear": {
+  "hash": "d48621414d855fc871814342ed52791ccba7e56d053d8d98d657614641e03380",
+  "run": "github-51587088967",
+  "why": "it says in which order the things inside the part come, which no single element holds"
+ },
+ "part-table/style/look": {
+  "hash": "02162664727ab1b83c58ebbcf93236e01f2b5f70a4e0d81ecf0fc60d0082357d",
+  "run": "github-51587088967",
+  "why": "it decides how the table is built: its frame, its lines and its rows"
  },
  "part-table/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "dcdbe1abd9d8590128efd24e120089bba458fb6b5de6a321ad477ff2b2e14760",
@@ -1198,6 +1608,11 @@
   "hash": "75f7279caee6eac03f9ff8a9e5c1310f00e38b30f3205dac115557e9f5aafa7b",
   "run": "github-51572196208",
   "why": "the words beside the box belong to no element, so no answer look can reach a consent text"
+ },
+ "part-timer/animation/digits-change": {
+  "hash": "9920553a318614550c1d7e6193f413f4297403a673f692fa46c9e77490be3c1b",
+  "run": "github-51587088967",
+  "why": "it follows the clock of the part, and no element has such a state"
  },
  "part-timer/style/more-placement/pull-up-over-the-part-above": {
   "hash": "ba21a2e7a9393b4828241d37107920de79a156bccca0f8d2cb85f4dc79690bff",
@@ -1293,5 +1708,30 @@
   "hash": "32db129810f1213e529e7a8292234787ae8d2eff3d88f8ec5556fdc75072cc33",
   "run": "github-51586039091",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "theme-charts/charts/bad": {
+  "hash": "20e2ac8424a632b8d513c9f96ec33fc0465ae7d425f6026f148f4e254b385f6a",
+  "run": "github-51588283343",
+  "why": "it is a colour every chart of the theme takes, and a chart is drawn, not made of elements"
+ },
+ "theme-charts/charts/good": {
+  "hash": "474cce449e14a67911279f7fe696b785b73acb18a608dc9f720fb27f4ab2860a",
+  "run": "github-51588283343",
+  "why": "it is a colour every chart of the theme takes, and a chart is drawn, not made of elements"
+ },
+ "theme-charts/charts/highlight": {
+  "hash": "293d9d3f11cc463d3a62757f9a45b0c11caa3fe409fc460558a9ac936c712534",
+  "run": "github-51588283343",
+  "why": "it is a colour every chart of the theme takes, and a chart is drawn, not made of elements"
+ },
+ "theme-charts/charts/middle": {
+  "hash": "1e44fcb7a650876be5de48259368a4b0ea0892ae615750c9d1e9f46b4ab2fd9f",
+  "run": "github-51588283343",
+  "why": "it is a colour every chart of the theme takes, and a chart is drawn, not made of elements"
+ },
+ "theme-charts/charts/track": {
+  "hash": "672f931903804544b1b8d39608ac8ea7fda3b36b852224d09daa81d45358f9b5",
+  "run": "github-51588283343",
+  "why": "it is a colour every chart of the theme takes, and a chart is drawn, not made of elements"
  }
 }

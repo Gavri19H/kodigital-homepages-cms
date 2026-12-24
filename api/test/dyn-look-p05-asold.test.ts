@@ -123,7 +123,7 @@ describe.runIf(OWN)("an own save is stored, shown again and drawn", () => {
     for (const r of results) console.log(`own-save ${r.control} | ${r.option} | changes the page: ${r.effect.join(", ") || "no"} | other places differ in ${r.apart.length}${r.cleared ? " | the default: nothing is stored" : ""}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`);
     expect(results.flatMap(r => r.faults.map(f => `${r.option}: ${f}`))).toEqual([]);
     // A value may change nothing only when it is what the part shows with nothing stored: one per form of the part.
-    const still = results.filter(r => !r.effect.length && !r.cleared).map(r => r.option), forms = new Set(results.map(r => / \((\w+)\)$/.exec(r.option)?.[1]));
+    const still = results.filter(r => !r.effect.length).map(r => r.option), forms = new Set(results.map(r => / \((\w+)\)$/.exec(r.option)?.[1]));
     if (!ON_EVENT.test(row.control)) expect(still.slice(forms.size), "values that change nothing").toEqual([]);
   }, TIMEOUT);
 });
