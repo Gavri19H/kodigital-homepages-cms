@@ -644,7 +644,8 @@ const pictureLibraryScript = String.raw`
         var fits = result.ok && (result.item.mime_type || kind + '/').indexOf(kind + '/') === 0;
         if (result.ok && !receive && target) {
           if (!fits) lines[index].textContent += '. It stays in the library: this setting needs a ' + (kind === 'video' ? 'video.' : 'picture.');
-          else if (list.length > 1) lines[index].textContent += '. Choose one of them below.';
+          // The list below shows pictures only.
+          else if (list.length > 1) lines[index].textContent += kind === 'video' ? '. Add one video at a time.' : '. Choose one of them below.';
         }
         // Upload on an answer row, or Upload my own on one AI tile, already names
         // a destination. A single explicit pick retains Studio's applyMediaPick semantics.
@@ -663,7 +664,7 @@ const pictureLibraryScript = String.raw`
         // The library shows it first; then it is picked, which closes the window.
         if (added && current === session && target === mediaPickTarget) inspector.studio.applyMediaPick(added);
       }).catch(function () {
-        if (current === session) status.textContent = 'The file is in the library, but it could not be put into the setting. Choose it below.';
+        if (current === session) status.textContent = 'The file is in the library, but it could not be put into the setting. ' + (kind === 'video' ? 'Add it again.' : 'Choose it below.');
       }).then(function () {
         // Not earlier: a second upload would take the first one's place without a word.
         if (current === session) current.uploading = upload.disabled = drop.disabled = false;

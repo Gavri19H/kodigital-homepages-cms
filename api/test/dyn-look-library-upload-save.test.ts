@@ -179,7 +179,7 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       const setting = SETTINGS[0]!, name = `slow-${width}.png`, second = `second-try-${width}.png`;
       await setting.open(width);
       await setting.library();
-      expect(await picker().innerText()).toContain("One file you add here goes straight into the setting you came from.");
+      expect.soft(await picker().innerText()).toContain("One file you add here goes straight into the setting you came from.");
       await poll(async () => await picker().locator("[data-media-pick]").count() > 0 || (await picker().innerText()).includes("No pictures in the library."), { message: "the list of the opened window is there" }).toBe(true);
       const waiting: Route[] = [], list = (url: URL) => url.pathname === "/api/admin/media";
       await media.page.route(list, route => { waiting.push(route); });
@@ -195,6 +195,24 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       expect(media.rows(second)).toEqual([]);
       await save();
       await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
+    }, WIDE);
+
+    it("holds two videos added together out of the video field, and says what to do", async () => {
+      await reset();
+      const page = media.page, names = [`film-a-${width}.mp4`, `film-b-${width}.mp4`];
+      await studio(width);
+      await pick("q_pic", "part-picture");
+      await press(page.locator('[data-insp-entry="part-picture"] [data-insp-control="part-picture/content/show"]').getByRole("button", { name: "Video", exact: true, includeHidden: true }));
+      await press(page.locator('[data-insp-entry="part-picture"]').getByRole("button", { name: "Choose video", exact: true, includeHidden: true }));
+      await picker().waitFor();
+      await press(picker().getByRole("tab", { name: "Upload and library" }));
+      const asked = page.waitForEvent("filechooser");
+      await picker().locator("[data-ai-upload]:visible").first().click();
+      await (await asked).setFiles(names.map(name => ({ name, mimeType: "video/mp4", buffer: Buffer.from("made-up film") })));
+      await poll(() => names.map(name => media.rows(name).length)).toEqual([1, 1]);
+      await poll(async () => (await picker().locator("[data-library-uploads]").innerText()).match(/Add one video at a time\./g)?.length).toBe(2);
+      expect(await picker().locator("[data-library-uploads]").innerText()).not.toContain("below");
+      expect(await picker().isVisible()).toBe(true);
     }, WIDE);
 
     it("holds a video in the video field: the file box asks for a video, and it is stored", async () => {
@@ -213,6 +231,19 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       await picker().waitFor({ state: "hidden" });
       await save();
       await poll(() => section()[0]!.props.dyn?.media).toMatchObject({ kind: "video", video: media.rows(name)[0]!.storage_key });
+    }, WIDE);
+
+    it("a refused file says why, and the setting and the record keep the picture", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `heavy-${width}.png`;
+      await setting.open(width);
+      await setting.library();
+      await upload(name, png(600, 400, 9, 10 * 1024 * 1024 + 1));
+      await poll(() => picker().innerText()).toMatch(/heavy-\d+\.png — .*too large.*10 ?MB/i);
+      expect(await picker().innerText()).not.toContain("Uploaded");
+      await close();
+      expect(await media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue()).toBe(OLD);
+      expect([setting.stored(), media.rows(name)]).toEqual([OLD, []]);
     }, WIDE);
 
     it("only the picture changes: everything else stored on the part stays; Undo brings the old one back, and it can be uploaded again", async () => {
