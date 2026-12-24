@@ -3,6 +3,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { branding, leadgenPageShell, renderLeadgenTabs, useInspectorV2, type UiContext } from "../../ui";
 import { jsonForScriptTag } from "../../ui-payload-builder";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
+import { confirmCss, confirmEs5 } from "../../studio/messages";
 import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, checkoutsUsingSplit, readAuction, type AuctionMember, type PriceListGap, type SplitCheckout } from "./auction-handlers";
 
 const offersPath = "/admin/leadgen/dyn/l8/offers/";
@@ -26,6 +27,7 @@ const styles = `
 #l8-auction [data-l8-rule-action][aria-pressed="true"]{background:#1b3a5c;border-color:#1b3a5c;color:#fff}
 #l8-auction ul{padding-inline-start:1.5em}
 #l8-auction li{margin-block:8px}
+${confirmCss}
 `;
 
 function option(id: string, label: string): string {
@@ -152,6 +154,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   var actions = ${JSON.stringify(actions)};
   var priceListWarning = ${embedFn(priceListWarning)};
   var shareSegments = ${embedFn(shareSegments)};
+  var confirmStep = ${confirmEs5};
   var pending = false;
 
   function mountBuilder() {
@@ -166,22 +169,23 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     pending = value;
     all(root, '[data-l8-controls]').forEach(function (el) { el.disabled = value; });
   }
-  function request(path, method, body, done) {
+  // "noAnswer": what to say when the server doesn't answer in time.
+  function request(path, method, body, done, noAnswer) {
     if (pending) { return; }
     busy(true);
     message.textContent = '';
     result.textContent = '';
     fetch(root.getAttribute('data-api') + path, {
       method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body), signal: noAnswer && window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
     }).then(function (res) {
       if (res.status === 204) { return null; }
       return res.json().then(function (data) {
-        if (!res.ok) { throw new Error(data.error || 'The request could not be completed.'); }
+        if (!res.ok) { noAnswer = null; throw new Error(data.error || 'The request could not be completed.'); }
         return data;
       });
     }).then(done).catch(function (error) {
-      message.textContent = error.message || 'The request could not be completed.';
+      message.textContent = noAnswer || error.message || 'The request could not be completed.';
     }).then(function () { busy(false); });
   }
 
@@ -270,7 +274,18 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
       items.push({ offer: id, share: Number(input.value) });
     }
     if (add) { items.push({ offer: add, share: items.length ? 0 : 100 }); }
-    request('/members', 'PUT', { members: items }, showMembers);
+    function send(noAnswer) { request('/members', 'PUT', { members: items }, showMembers, noAnswer); }
+    if (!remove) { send(); return; }
+    var name = '\u201c' + all(members, '[data-l8-member]').filter(function (row) { return row.getAttribute('data-l8-member') === remove; })[0]
+      .querySelector('a').textContent + '\u201d';
+    confirmStep({
+      title: 'Remove ' + name + ' from this split?',
+      body: 'Visitors no longer get it from this split, from now on. Its share and its rules here are gone; the offer itself stays in Product offers.'
+        + (items.length ? ' The other shares are saved as they are on this page.' : ' It is the last one: visitors then get no offer here.'),
+      confirm: 'Remove', cancel: 'Cancel'
+    }).then(function (yes) {
+      if (yes) { send('No answer from the server. Reload the page to see whether ' + name + ' is still in this split.'); }
+    });
   }
   members.addEventListener('input', updateTotal);
   byId('l8-equal-shares').addEventListener('click', function () {

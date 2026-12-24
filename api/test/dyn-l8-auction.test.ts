@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dialogs } from "./helpers/answer-dialog";
 import admin from "../src/admin/router";
 import { LG_CLIP_REVEAL_SCRIPT } from "../src/admin/leadgen/clip-reveal";
 import type { LeadgenRuleConditions } from "../src/admin/leadgen/db-types";
@@ -352,7 +353,17 @@ describe("product offers in an auction", () => {
     expect(doc.querySelectorAll("[data-l8-rule]")).toHaveLength(0);
     expect(el("l8-no-rules").hidden).toBe(false);
     shareInputs();
-    await run(() => doc.querySelector("[data-l8-remove-member]")!.click());
+    const asked = dialogs(doc);
+    const before = fetch.mock.calls.length;
+    doc.querySelector("[data-l8-remove-member]")!.click();
+    expect(await asked.answer(false)).toEqual([`Remove “${stripe.name}” from this split?`, expect.stringContaining("The other shares are saved as they are on this page.")]);
+    expect(fetch.mock.calls).toHaveLength(before);
+    doc.querySelector("[data-l8-remove-member]")!.click();
+    doc.querySelector("[data-l8-remove-member]")!.click();
+    await asked.answer(true);
+    await asked.answer(true);
+    await vi.waitFor(() => expect(doc.querySelectorAll("[data-l8-member]")).toHaveLength(1));
+    expect(fetch.mock.calls).toHaveLength(before + 1);
     expect(doc.querySelectorAll("[data-l8-member]").map(row => row.getAttribute("data-l8-member"))).toEqual([paypro.offer]);
     expect(el("l8-product-offer").querySelectorAll("option").map(o => [o.value, o.textContent])).toEqual([
       ...spareChoices, [stripe.offer, `${stripe.name} · lgpo_…stripe`],

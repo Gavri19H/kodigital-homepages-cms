@@ -200,6 +200,37 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(await key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
   });
 
+  it("an offer of a split: Enter and Esc keep it, Remove sends one request, a silent server is said", async () => {
+    db.prepare("INSERT INTO leadgen_auctions (public_id, auction_name, auction_type) VALUES ('lga_x', 'Walk checkout', 'static')").run();
+    for (const id of ["one", "two"]) db.prepare("INSERT INTO leadgen_dyn_product_offers (public_id, name, provider, mode, status) VALUES (?, ?, 'stripe', 'test', 'active')").run(`lgpo_${id}`, `Plan ${id}`);
+    await ok("PUT", "/dyn/l8/auctions/lga_x/members", { members: [{ offer: "lgpo_one", share: 40 }, { offer: "lgpo_two", share: 60 }] });
+    await ok("POST", "/dyn/l8/auctions/lga_x/rules", { offer: "lgpo_one", action: "exclude", conditions: { groups: [{ field: "country", op: "eq", value: "US" }] } });
+    const kept = async () => { const now = await ok("GET", "/dyn/l8/auctions/lga_x/members"); return [now.members.map((m: Obj) => m.name), now.rules.length]; };
+    await open("/admin/leadgen/dyn/l8/auctions/lga_x?inspector=1");
+    const box = page.locator("dialog.studio-confirm"), press = () => page.locator('[data-l8-member="lgpo_one"] [data-l8-remove-member]').evaluate((el: any) => el.click());
+    for (const key of ["Enter", "Escape"]) {
+      await press();
+      await box.waitFor();
+      expect(await box.innerText()).toContain("Remove “Plan one” from this split?");
+      const place = (await box.boundingBox())!;
+      expect([place.x >= 0, place.x + place.width <= width]).toEqual([true, true]);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/split-${width}.png` });
+      await page.keyboard.press(key);
+      await box.waitFor({ state: "hidden" });
+    }
+    expect([sent, await kept()]).toEqual([[], [["Plan one", "Plan two"], 1]]);
+    const silent = (route: any) => route.request().method() === "PUT" ? route.abort() : route.fallback();
+    await context.route("**/lga_x/members", silent);
+    await press();
+    await box.getByRole("button", { name: "Remove" }).click();
+    await page.getByText("No answer from the server. Reload the page to see whether “Plan one” is still in this split.").waitFor();
+    await context.unroute("**/lga_x/members", silent);
+    await press();
+    await box.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(kept).toEqual([["Plan two"], 0]);
+    expect(sent).toEqual(["PUT /dyn/l8/auctions/lga_x/members"]);
+  });
+
   it("Deactivate for a site: Enter, Esc and Cancel leave it on, Turn off sends one request, a silent server is said", async () => {
     for (const [id, name] of [["site_x", "Harbour site"], ["site_y", "Lake site"]]) {
       db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, activity, status) VALUES (?, ?, ?, 'finance', 'quote_funnel', 'active')").run(id, name, `${id}.test`);

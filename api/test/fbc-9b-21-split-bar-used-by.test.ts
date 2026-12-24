@@ -1,5 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { dialogs } from "./helpers/answer-dialog";
 import { LG_CLIP_REVEAL_SCRIPT } from "../src/admin/leadgen/clip-reveal";
 import { checkoutsUsingSplit } from "../src/admin/leadgen/dynamic/l8/auction-handlers";
 import admin from "../src/admin/router";
@@ -155,6 +156,8 @@ it("renders the empty states and refreshes the bar after adding and removing an 
   mount(doc);
   doc.getElementById("l8-add")!.click();
   await vi.waitFor(() => expect(bar.children.map(span => [span.textContent, span.style.width])).toEqual([["Single plan · 100 %", "100%"]]));
+  const asked = dialogs(doc);
   doc.querySelector("[data-l8-remove-member]")!.click();
+  expect((await asked.answer(true))[1]).toContain("It is the last one: visitors then get no offer here.");
   await vi.waitFor(() => expect(bar.children).toHaveLength(0));
 });
