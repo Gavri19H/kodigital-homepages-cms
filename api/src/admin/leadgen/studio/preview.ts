@@ -262,7 +262,7 @@ export const module = {
             if (node.type === 'BigNumber' && !doc.getElementById('lg-dyn-highlight-looks')) {
               var rules = doc.createElement('style');
               rules.id = 'lg-dyn-highlight-looks';
-              rules.textContent = ${JSON.stringify(highlightCss()).replace(/</g, "\u003c")};
+              rules.textContent = ${JSON.stringify(highlightCss()).replace(/</g, "\\u003c")};
               doc.head.appendChild(rules);
             }
             // So has an Amount.
