@@ -623,3 +623,13 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([81, 93]);
   expect(status.textContent).toBe("Saved");
 });
+
+it.each([
+  [500, "Internal Server Error", "Could not load variables."], [502, undefined, "Could not load variables."],
+  [503, "The stored values can't be read right now.", "The stored values can't be read right now."], [409, "They can't be understood.", "They can't be understood."], [404, "Funnel not found", "Funnel not found"],
+])("a failed opening (%i): the tab shows a sentence written for a person, never a bare code word", async (status, error, says) => {
+  const document = miniDocument(await render());
+  const fetch = async () => error === undefined ? new Response("<h1>Bad gateway</h1>", { status }) : Response.json({ error }, { status });
+  runInContext(L1_TAB_SCRIPT, createContext({ window: {}, document, fetch, Date, setTimeout, clearTimeout }));
+  await vi.waitFor(() => expect(document.querySelector('[role="status"]')!.textContent).toBe(says));
+});
