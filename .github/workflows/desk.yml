@@ -1,0 +1,62 @@
+name: Desk pieces
+
+# Throwaway branches ci/desk-** only, never merged: w1-p05-desk's waiting pieces, in seven parts beside each other.
+on:
+  push:
+    branches: ['ci/desk-**']
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "types-tables", "workers": 2, "run": "npx tsc --noEmit; echo \"TYPES EXIT $?\"; npx vitest run test/dyn-look-sc19-offers.test.ts test/dyn-look-p01-save-entry.test.ts test/dyn-look-l1-shape.test.ts test/dyn-look-l1-offered.test.ts test/dyn-look-p01-column-gap.test.ts test/dyn-look-p01-nested-layout.test.ts test/dyn-look-n4-client-stick.test.ts test/dyn-look-n4-draw4-cards.test.ts test/dyn-look-l1-css.test.ts test/dyn-look-s3-map.test.ts test/dyn-look-s4-map.test.ts test/dyn-look-s5-map.test.ts test/dyn-look-p01-cards-own.test.ts test/dyn-look-i1-identity.test.ts"}
+          - {"name": "fields-a", "workers": 1, "run": "npx vitest run test/dyn-look-b3-field-box.test.ts -t \"old setting put it (?:address|amount|car|car with its list|car as buttons|car as buttons with its list|date|email|email with an icon)$\""}
+          - {"name": "fields-b", "workers": 1, "run": "npx vitest run test/dyn-look-b3-field-box.test.ts -t \"old setting put it (?:free-text|name|name side by side|name stacked|number|number without a unit switch|phone|phone with a country picker|phone with a country picker and an icon|zip)$\""}
+          - {"name": "pictures", "workers": 1, "run": "npx vitest run test/dyn-look-b5-picture-width-bar.test.ts test/dyn-look-b5-picture-fit.test.ts test/dyn-look-b5-picture-corners.test.ts test/dyn-look-b3-edge-picture-space.test.ts"}
+          - {"name": "held-0", "workers": 1, "run": "P05_RUN_HELD=1 node scripts/ci/held-part.mjs 0; true"}
+          - {"name": "held-1", "workers": 1, "run": "P05_RUN_HELD=1 node scripts/ci/held-part.mjs 1; true"}
+          - {"name": "held-2", "workers": 1, "run": "P05_RUN_HELD=1 node scripts/ci/held-part.mjs 2; true"}
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run
+        env:
+          LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+          PART: ${{ matrix.part.run }}
+          WORKERS: ${{ matrix.part.workers }}
+        run: |
+          set +e
+          case "$PART" in *held-part*) bash -c "$PART";; *) bash -c "$PART --maxWorkers=$WORKERS --reporter=verbose";; esac
+      - name: Red without each rule
+        if: ${{ !cancelled() && matrix.part.name == 'pictures' }}
+        run: |
+          set +e
+          red() { npx vitest run "test/$1.test.ts" --maxWorkers=1 --reporter=verbose > red.txt 2>&1; echo "RED $1 exit $?"; grep -E "×|Tests " red.txt | head -30; git checkout -q -- src; }
+          sed -i 's/^        if (plain) out.push/        if (false) out.push/' src/public/leadgen/look/css.ts; git diff --stat; red dyn-look-b5-border-plain
+          sed -i '/def.id === "picture" \&\& el.sel.*overflow/d' src/public/leadgen/look/css.ts; git diff --stat; red dyn-look-b5-picture-corners
+          sed -i 's/box.fit")) ? "" : "!important"/box.fit")) ? "!important" : "!important"/' src/public/leadgen/components/presets.ts; git diff --stat; red dyn-look-b5-picture-fit
+          python3 - <<'E'
+          p='src/public/leadgen/look/css.ts'; t=open(p).read(); a='p === "width" ? "100%" : v'; assert t.count(a)==1; open(p,'w').write(t.replace(a,'v'))
+          E
+          git diff --stat; red dyn-look-b5-picture-width-bar
