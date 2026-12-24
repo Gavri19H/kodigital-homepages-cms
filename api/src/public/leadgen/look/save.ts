@@ -390,6 +390,17 @@ function designShadow(role: RoleId): LookValues {
   return Object.fromEntries(SHADOW_NUMBERS.map((key, i) => [key, [Number(x), Number(y), Number(blur), 0, "#" + ink][i]!]));
 }
 
+/** X66 for an old choice of a shadow alone: it stays stored, under the numbers, while one of them is still its own; Reset of what was typed
+ *  gives it back. A whole shadow chosen in this save, or five numbers that are all others, take its place. */
+function shadowStays(row: MapRow, record: Obj | undefined, changes: LookChanges, stored: Obj, chosen: LookChanges) {
+  const old = oldFieldOf(row, record)?.look;
+  if (!old || SHADOW_NUMBERS.every(name => chosen[name] != null) || chosen[SHADOW + "step"] != null) return false;
+  const lends: LookValues = unseen(old) ? designShadow(row.role) : { ...designShadow(row.role), ...old };
+  return SHADOW_NUMBERS.some(name => (stored[name] ?? changes[name]) === lends[name]);
+}
+const unseen = (shadow: LookValues) => /^#[0-9a-f]{6}00$/i.test(String(shadow[SHADOW + "colour"] ?? "#00000000"))
+  && SHADOW_NUMBERS.slice(0, 4).every(name => !shadow[name]);
+
 /** A shadow is one thing: a number typed alone moves the shadow in effect, so the save stores the other numbers of that shadow with it, or
  *  those of a soft one where there is none. Reset of the typed number takes them all back, unless another one was typed too. Without the
  *  levels below only the level's own old choice is known. The page draws a stored shadow as before. */
@@ -402,7 +413,6 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
     ?? Object.fromEntries(names.flatMap(name => from[name + end] === undefined ? [] : [[name, from[name + end]!]]));
   const put = (key: LookKey, value: LookValue | null) => { changes[key] = value; if (value === null) delete own[key]; else own[key] = value; };
   const whole = (shadow: LookValues) => names.every(name => shadow[name] !== undefined);
-  const unseen = (shadow: LookValues) => /^#[0-9a-f]{6}00$/i.test(String(shadow[SHADOW + "colour"] ?? "#00000000")) && names.slice(0, 4).every(name => !shadow[name]);
   for (const end of ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix]) {
     const touched = names.filter(name => changes[name + end] !== undefined), typed = touched.some(name => changes[name + end] !== null);
     const mine = line(own, ""), before = line(stored as LookValues, ""), held = names.filter(name => own[name + end] !== undefined);
@@ -420,13 +430,10 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
       continue;
     }
     if (!below && resets) continue;
-    // The old Shadow choice of a card went when the number was typed; its other four numbers still say which one it was.
-    const was = !resets ? undefined : Object.values(SHADOWS).find(shadow => held.length === 4
-      && names.every(name => held.includes(name) ? own[name + end] === shadow[name] : stored[name + end] !== shadow[name]));
     const none = !resets && whole(line(stored as LookValues, end)) && unseen(line(stored as LookValues, end))
       && touched.some(name => changes[name + end] !== null && changes[name + end] !== under[name]);
     for (const name of names) {
-      const value = (was ?? under)[name];
+      const value = under[name];
       if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null
         || resets && alone && lent && own[name + end] === before[name])) put(name + end, value);
     }
@@ -435,7 +442,7 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
 
 /** Clears each source field a change replaces. All roles it supplied may lose values. */
 function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
-  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, reset: (role: RoleId, key: LookKey) => boolean = () => false) {
+  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, reset: (role: RoleId, key: LookKey) => boolean = () => false, stays: (row: MapRow) => boolean = () => false) {
   const clear: LookClear[] = [];
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
@@ -455,6 +462,7 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
       && destinations.some(t => t.role === row.role && t.key === parseLookKey(key)?.base));
     const others = alsoDraws(row, record).some(({ role, keys }) => keys.flatMap(coveredBy).some(key => touched({ role, key })));
     if (!oneWidth && !others && !destinations.some(touched)) continue;
+    if (row !== edited && !row.look.some(key => reset(row.role, key)) && stays(row)) continue;
     if (row !== edited && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
     let leaves: string[] | undefined;
     if (row.binding.fields && !isRowMembership(row.binding)) {
@@ -647,7 +655,9 @@ export function lookSavePlanner(deps: {
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, reset);
+      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, reset, old => !!input.below && "changes" in input
+        && old.look.every(key => key.startsWith(SHADOW)) && !old.binding.fields && !old.companions
+        && shadowStays(old, records[OWNERS[scope][old.binding.owner]!], looks[old.role] ?? {}, parseObj(stored[old.role]), old.role === role ? input.changes : {}));
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };

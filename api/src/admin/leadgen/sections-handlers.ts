@@ -122,7 +122,7 @@ import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partCountsInField, partKeptBack, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -1675,14 +1675,14 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   // A save from the read-back view that only takes a shown field away is byte-equal to the stored record (the view
   // added that field): it is still a reset to look at.
   if (raw === existing.content_json && !resets) return;
-  const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
-  if (!isRecord(after)) return;
-  const before = parseJsonColumn(existing.content_json);
+  const sent = typeof raw === "string" ? parseJsonColumn(raw) : raw;
+  if (!isRecord(sent)) return;
+  const before = parseJsonColumn(existing.content_json), after = partKeptBack(before, sent);
   const edits = partLookEdits(before, after, undefined, resets);
   const kept = partWithoutEchoes(before, after);
-  if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
+  if ((!edits.length && kept === sent && partCountsInField(before, sent) === sent) || !(await sectionOnNewerEngine(c, existing))) return;
   const next = partCountsInField(before, writePartEdits(kept, edits));
-  if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
+  if (next !== sent) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
 }
 
 /** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
@@ -1694,7 +1694,8 @@ export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow,
 
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
  *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
-function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {
+function partsAsStored(stored: unknown, sent: Record<string, unknown>, resets: boolean): Record<string, unknown> {
+  const draft = partKeptBack(stored, sent);
   const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
     let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
     for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }

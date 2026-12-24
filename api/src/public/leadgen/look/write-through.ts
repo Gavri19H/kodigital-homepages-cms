@@ -261,16 +261,18 @@ export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undef
  *  the view shows none and holds the choice's other values as looks: `paths` its fields, `keys` the typed looks, `carry` the others. */
 function overridden(row: MapRow, record: Obj) {
   if (row.binding.owner !== "part" || row.look_kind !== "preset" || row.binding.fields || row.companions || row.look.length < 2
-    || isPartSpacing(row) || row.look.every(key => key.startsWith("box.shadow."))) return;
+    || isPartSpacing(row)) return;
   const values = roleLooks(record.look, row.role), own = values && oldFieldOf(row, record);
-  if (!own) return;
+  // A choice of a shadow alone still counts beside numbers for one width.
+  const shadow = row.look.every(key => key.startsWith("box.shadow."));
+  if (!own || shadow && !row.look.some(key => values[key] !== undefined)) return;
   // A transparent card draws no line either, unless a border was picked for it.
   const lineless = own.look["box.border.style"] === "none" || (own.stored === "transparent" && row.look.includes("box.border.style")
     && at(record, ["props", "dyn", "card_border"]) == null);
   const supplied: LookValues = lineless ? { ...own.look, "box.border.width": 0 } : own.look;
   const keys = Object.keys(values).filter(key => {
     const base = parseLookKey(key)?.base;
-    return base && [base, ...exclusivePartners(base)].some(k => Object.hasOwn(supplied, k));
+    return base && !(shadow && base !== key) && [base, ...exclusivePartners(base)].some(k => Object.hasOwn(supplied, k));
   });
   if (!keys.length) return;
   // The line a typed width brought is one thing: its colour goes with it when the choice is pressed again.
@@ -283,6 +285,49 @@ function overridden(row: MapRow, record: Obj) {
   // "Outline only" is the card's own line, and the design draws that without a look; the map's name for its colour is a darker grey.
   if (row.binding.path === "props.background" && own.stored === "outline") delete carry["box.border.colour"];
   return { control: row.control, role: row.role, stored: own.stored, paths, keys, values, carry };
+}
+
+/** The old choices that stay stored under the looks of `node` and that its view leaves out: the plan route's reply names them on the part,
+ *  so the save of a part whose stored record has no look yet still finds them. */
+export function keptPresets(node: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj | undefined {
+  if (!isObj(node) || !isObj(node.look)) return;
+  const kept = partLookRows(node, rows).flatMap(row => {
+    const mixed = overridden(row, node);
+    return mixed ? [[row.control, { fields: Object.fromEntries([...mixed.paths].map(path => [path, at(node, path.split("."))])), carry: mixed.carry }]] : [];
+  });
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** `content` (`before` as stored) with those choices back under every control nobody picked an option of since, and without the list and the
+ *  fields the view added on such a part; the same object when there is none. */
+export function partKeptBack(before: unknown, content: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  const listed = [...walk(componentsOf(content))].filter(([node]) => Object.hasOwn(node, "kept_presets"));
+  if (!listed.length) return content;
+  const out = structuredClone(content), opened = byQuestion(before);
+  for (const [, nodePath] of listed) {
+    const list = siblingsAt(out, nodePath) as Obj[], node = list[nodePath.at(-1)!]!, kept = node.kept_presets, local = partLookRows(node, rows);
+    const stored: Obj = structuredClone(opened.get(node.question_id as string) ?? { type: node.type });
+    delete node.kept_presets;
+    let back = false;
+    for (const row of local) {
+      const own = isObj(kept) && kept[row.control];
+      if (!isObj(own) || !isObj(own.fields)) continue;
+      const fields = Object.entries(own.fields), looks = roleLooks(node.look, row.role);
+      if (Array.isArray(node.unmatched_presets) && node.unmatched_presets.includes(row.control)) {
+        if (fields.some(([path]) => at(node, path.split(".")) !== undefined)) continue;
+        for (const [path, value] of fields) setPath(node, path, value);
+        back = true;
+      } else if (!fields.every(([path, value]) => same(at(node, path.split(".")), value))) continue;
+      // The same option pressed again takes back what was typed over it.
+      else for (const key of overridden(row, node)?.keys ?? []) delete looks?.[key];
+      for (const [path, value] of fields) setPath(stored, path, value);
+      for (const [key, value] of Object.entries(isObj(own.carry) ? own.carry : {})) if (looks && same(looks[key], value)) delete looks[key];
+      if (looks && !Object.keys(looks).length) delete (node.look as Obj)[row.role];
+      if (isObj(node.look) && !Object.keys(node.look).length) delete node.look;
+    }
+    if (back) list[nodePath.at(-1)!] = withoutEchoes({ ...stored, look: node.look }, node, local.filter(row => !staysInField(row)), node.look) as typeof node;
+  }
+  return out;
 }
 
 /** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
