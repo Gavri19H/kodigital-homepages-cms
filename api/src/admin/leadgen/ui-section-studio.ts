@@ -5646,6 +5646,8 @@ ${ENGINE_WAY_SCRIPT}
       return true;
     },
     swapType: function (node, target) {
+      // C1 (S0-0067): the Car look. Each look is one of the question's own kinds, so a press makes it that kind.
+      if (target && typeof target.car === 'string') { return setCarLook(node, target.car); }
       // WC-1b: Choice Look. Buttons <-> Icon cards through setCardStyle (choices carry over unchanged), plus the
       // K5a-13 choice_look.look a Buttons look names (absent = plain Buttons / Icon cards).
       if (target && target.format === undefined && (target.type === 'ButtonAnswerGroup' || target.type === 'IconCardAnswerGrid')) {
@@ -12729,7 +12731,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   var VEHICLE_SETTING_KEYS = ['vehicle_asks', 'vehicle_make_field', 'vehicle_year_field', 'vehicle_featured_makes', 'vehicle_year_cards', 'vehicle_other_label'];
   var VEHICLE_FEATURED_LIMIT = ${VEHICLE_FEATURED_MAKES_MAX};
   var VEHICLE_YEAR_CARDS_RANGE = { min: ${VEHICLE_YEAR_CARDS_MIN}, max: ${VEHICLE_YEAR_CARDS_MAX}, fallback: 6 };
-  var vehicleUi = { live: null, liveLoading: false, liveWaiters: [], links: null, linksFor: null, linksLoading: false, lookupMake: '', lookupData: null, lookupYear: '', lookupLoading: false, lookupError: '', stash: {} };
+  var vehicleUi = { cardStash: {}, live: null, liveLoading: false, liveWaiters: [], links: null, linksFor: null, linksLoading: false, lookupMake: '', lookupData: null, lookupYear: '', lookupLoading: false, lookupError: '', stash: {} };
   function vehicleKindOf(node) {
     return node && typeof node.type === 'string' && VEHICLE_SOURCE_KINDS[node.type] ? VEHICLE_SOURCE_KINDS[node.type] : null;
   }
@@ -12814,6 +12816,61 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     afterModelChange();
     populateInspector();
     if (value === 'vehicle' && vehicleNeedsFeatured(node) && vehicleFeaturedOf(node).length === 0) { prefillFeaturedWhenLoaded(node); }
+  }
+  // C1 (S0-0067): the Car look is the kind that draws it: Logo tiles = Image cards, Buttons, Dropdown, and List with
+  // circles = answer cards with the circle look. The answers and the car settings stay. A dropdown has no answer cards to
+  // style and the save check refuses their settings there: they are parked and come back with the next look that has cards.
+  var CAR_CARD_SETTINGS = ['choice_look.phone_cols', 'choice_look.subtitles', 'choice_look.card_width', 'choice_look.card_height',
+    'choice_look.card_colour', 'limit', 'answer_motion.picked'];
+  function setCarLook(node, look) {
+    if (!isVehicleSourceNode(node) || ['logo_tiles', 'buttons', 'dropdown', 'list_circles'].indexOf(look) === -1) { return false; }
+    var kind = vehicleKindOf(node), qid = node.question_id || '';
+    var type = look === 'dropdown' ? (kind === 'list' ? node.type : 'DropdownQuestion') :
+      look === 'buttons' ? 'ButtonAnswerGroup' :
+      look === 'logo_tiles' ? (kind === 'logo' ? node.type : 'ImageCardAnswerGrid') :
+      kind === 'list' ? 'ButtonAnswerGroup' : node.type;
+    if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+    var props = node.props, parked, i, path, group;
+    function take(from, key) {
+      if (!from || from[key] === undefined) { return undefined; }
+      var value = from[key];
+      delete from[key];
+      return value;
+    }
+    if (props.dyn && props.dyn.choice_look) { delete props.dyn.choice_look.car_look; }
+    if (type === 'DropdownQuestion' && kind !== 'list') {
+      parked = { selected_marker: take(props, 'selected_marker'), choice_text: take(props, 'choice_text'), dyn: {} };
+      for (i = 0; props.dyn && i < CAR_CARD_SETTINGS.length; i++) {
+        path = CAR_CARD_SETTINGS[i].split('.');
+        group = path.length > 1 ? props.dyn[path[0]] : props.dyn;
+        parked.dyn[CAR_CARD_SETTINGS[i]] = take(group, path[path.length - 1]);
+      }
+      vehicleUi.cardStash[qid] = parked;
+    } else if (type !== 'DropdownQuestion' && kind === 'list' && vehicleUi.cardStash[qid]) {
+      parked = vehicleUi.cardStash[qid];
+      delete vehicleUi.cardStash[qid];
+      if (parked.selected_marker !== undefined) { props.selected_marker = parked.selected_marker; }
+      if (parked.choice_text !== undefined) { props.choice_text = parked.choice_text; }
+      for (path in parked.dyn) {
+        if (!Object.prototype.hasOwnProperty.call(parked.dyn, path) || parked.dyn[path] === undefined) { continue; }
+        group = ensureObj(props, 'dyn');
+        if (path.indexOf('.') !== -1) { group = ensureObj(group, path.split('.')[0]); }
+        group[path.split('.').pop()] = parked.dyn[path];
+      }
+    }
+    // Only plain answer buttons show the small line this way.
+    if (type !== 'ButtonAnswerGroup' && props.dyn && props.dyn.choice_look) { delete props.dyn.choice_look.subtitles; }
+    if (look === 'list_circles') { ensureObj(ensureObj(props, 'dyn'), 'choice_look').car_look = look; }
+    if (props.dyn) {
+      ['choice_look', 'answer_motion'].forEach(function (key) { if (props.dyn[key]) { cleanupEmpty(props.dyn, key); } });
+      cleanupEmpty(props, 'dyn');
+    }
+    node.type = type;
+    prefillFeaturedMakes(node);
+    afterModelChange();
+    selectComponent(qid);
+    if (vehicleNeedsFeatured(node) && vehicleFeaturedOf(node).length === 0) { prefillFeaturedWhenLoaded(node); }
+    return true;
   }
   // What a question asks for changes what its settings mean, so the settings
   // of the other two kinds are dropped (the "Other" label default differs too).

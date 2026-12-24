@@ -17,7 +17,7 @@ import { startUnitEs5, takeLookMarkEs5, unitLabelsEs5 } from "./units-es5";
 // C-12: On phones is the catalogue's chips row (not the older drop-down), on both entries.
 const PICS_CONTROLS = ["part-choice/style/look", "part-picture-answers/style/look",
   "part-choice/style/picked-answer-looks", "part-picture-answers/style/picked-answer-looks",
-  "part-choice/style/on-phones", "part-picture-answers/style/on-phones", "part-choice/content/answer-type"];
+  "part-choice/style/on-phones", "part-picture-answers/style/on-phones", "part-choice/content/answer-type", "part-car/style/look"];
 function findControl(controls: readonly CatalogueControl[], id: string): CatalogueControl | undefined {
   for (const control of controls) {
     if (control.id === id) return control;
@@ -58,16 +58,21 @@ const CHOICE_LOOKS: Record<string, { type: string; look?: string; tall?: true }>
   "Picture on the right": { type: "ButtonAnswerGroup", look: "picture_right" },
   Pills: { type: "ButtonAnswerGroup", look: "pills" },
 };
+// C1 (S0-0067): the Car look names what draws the question: its own kind, or the circle list on answer cards.
+const CAR_LOOKS: Record<string, string> = { "Logo tiles": "logo_tiles", Buttons: "buttons", Dropdown: "dropdown", "List with circles": "list_circles" };
+const CAR_LOOK_NOTES = { model: "The model is always chosen from a list.", year: "Logos are for the make only." };
 const PICKED_VALUES: Record<string, string> = { Filled: "wash", Outline: "outline", "Tick mark": "mark", "Funnel default": "" };
 const PHONE_COLS: Record<string, number> = { "1 per row": 1, "2 per row": 2 };
 
 const looks = String.raw`
   var LOOK_PICS = ${JSON.stringify(PICS)};
   var CHOICE_LOOKS = ${JSON.stringify(CHOICE_LOOKS)};
+  var CAR_LOOKS = ${JSON.stringify(CAR_LOOKS)};
+  var CAR_LOOK_NOTES = ${JSON.stringify(CAR_LOOK_NOTES)};
   var PICTURE_LOOKS = ${JSON.stringify(PICTURE_LOOK_VALUES)};
   var PICKED_LOOKS = ${JSON.stringify(PICKED_VALUES)};
   var PHONE_COLS = ${JSON.stringify(PHONE_COLS)};
-  var LOOK_USES = ['choice-look', 'choice-type', 'picture-look', 'picked-look', 'phone-cols'];
+  var LOOK_USES = ['choice-look', 'choice-type', 'picture-look', 'picked-look', 'phone-cols', 'car-look'];
   function dynGroup(record, key) {
     var dyn = record && record.props && record.props.dyn;
     return dyn && dyn[key] && typeof dyn[key] === 'object' ? dyn[key] : {};
@@ -97,6 +102,13 @@ const looks = String.raw`
       var item = CHOICE_LOOKS[name];
       return !item.tall && item.look === look && (look !== undefined || item.type === record.type);
     });
+  }
+  // What the page draws now. An old stored Logo tiles, Buttons or Dropdown never changed the drawing, so the kind answers.
+  function carLookOf(record) {
+    var asks = record.props && record.props.vehicle_asks;
+    if (asks === 'model' || record.type === 'DropdownQuestion' || record.type === 'SearchableDropdownQuestion') return 'Dropdown';
+    if (dynGroup(record, 'choice_look').car_look === 'list_circles') return 'List with circles';
+    return record.type === 'ButtonAnswerGroup' || asks === 'year' ? 'Buttons' : 'Logo tiles';
   }
   function pictureLookOf(record) {
     var look = dynGroup(record, 'answer_style').look || dynGroup(record, 'choice_look').look;
@@ -154,6 +166,11 @@ const looks = String.raw`
       button.addEventListener('click', function (event) {
         event.stopPropagation();
         var name = button.value;
+        if (use === 'car-look') {
+          var car = api.studio && api.studio.selected && api.studio.selected();
+          if (car && name !== slot.shown && typeof api.studio.swapType === 'function') api.studio.swapType(car, { car: CAR_LOOKS[name] });
+          return;
+        }
         if (use === 'choice-look' || (use === 'choice-type' && name !== slot.shown)) { swapChoiceLook(slot, ctx, name, use === 'choice-type'); return; }
         // X9 (C-33): the picture Look is a toggle. The pressed look clicked again is cleared: a look picked here goes
         // back to what is stored (original bytes); the stored look itself is removed ('' = no look, the plain tile).
@@ -181,10 +198,17 @@ const looks = String.raw`
   function populateLook(record, slot, use) {
     slot.pick = undefined;
     slot.lookPick = undefined;
-    slot.shown = use === 'choice-look' ? choiceLookOf(record) :
+    slot.shown = use === 'car-look' ? carLookOf(record) : use === 'choice-look' ? choiceLookOf(record) :
       use === 'choice-type' ? (record.type === 'IconCardAnswerGrid' ? 'Icon cards' : 'Buttons') : use === 'picture-look' ? pictureLookOf(record) :
       use === 'phone-cols' ? phoneColsOf(record) : pickedLookOf(record);
     press(slot.buttons, slot.shown);
+    if (use === 'car-look') {
+      var asks = record.props && record.props.vehicle_asks;
+      slot.buttons.forEach(function (button) {
+        button.disabled = asks === 'model' ? button.value !== 'Dropdown' : asks === 'year' && button.value === 'Logo tiles';
+        if (button.disabled) button.setAttribute('title', CAR_LOOK_NOTES[asks]); else button.removeAttribute('title');
+      });
+    }
   }
   function collectLook(scratch, slot, use) {
     if (use === 'choice-look') {

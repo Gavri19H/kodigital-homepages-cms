@@ -70,10 +70,8 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [source]: { ...vehicle, covers: [source, ...Object.keys(vehicleRows)], config: { ...vehicle.config, rows: vehicleRows } },
 
-  [control("style/look")]: {
-    kind: "scalar", owner: "part", path: "props.dyn.choice_look.car_look", key: "K5a-22", seed: "drawn",
-    valueMap: choices({ "Logo tiles": "logo_tiles", Buttons: "buttons", Dropdown: "dropdown", "List with circles": "list_circles" }),
-  },
+  // C1 (S0-0067): a press makes the question the kind that draws the look (Studio setCarLook); only the circle list is stored (K5a-22).
+  [control("style/look")]: { kind: "widget", widget: "r6-p01", covers: [control("style/look")], owns: ["props.dyn.choice_look.car_look"], config: { use: "car-look" } },
   [control("answers-per-row")]: existing("design_overrides.columns", "components/content-schema.ts:2371", {
     valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 }), forTypes: L2_CHOICE_TYPES,
   }),
