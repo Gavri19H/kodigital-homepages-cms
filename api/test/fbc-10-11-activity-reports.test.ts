@@ -91,7 +91,7 @@ describe("Activity in the funnel header", () => {
     const before = otherHeaderText();
     const libraryNames = () => ui.doc.querySelectorAll("[data-lib-card]").map(card => card.getAttribute("data-section-name"));
     expect(libraryNames()).toEqual([current + " eligibility"]);
-    expect(ui.fetch.mock.calls.some(([url]) => url === api + "/activities")).toBe(false);
+    expect(ui.fetch.mock.calls.some(([url]) => url.startsWith(api + "/activities"))).toBe(false);
 
     const picker = await ui.openPicker();
     expect(ui.fetch.mock.calls.filter(([url, init]) => url === api + "/activities" && init?.method === "GET")).toHaveLength(1);
@@ -141,6 +141,27 @@ describe("Activity in the funnel header", () => {
     ui.doc.querySelector("[data-add-shared-section]")!.click();
     expect(ui.doc.querySelectorAll('[data-template-menu] [role="menuitem"]').map(el => el.textContent))
       .toEqual(["+ New section", ...expected]);
+  });
+
+  // R8-179 "Activity comes from those its offers and sections use": the name of another quote's activity was offered too.
+  it("offers no activity that only another quote carries, in the new-funnel form", async () => {
+    await bootEditor(db);
+    const other = await call(db, "POST", api + "/quotes", { quote_name: "Old trial", activity: "Old trial name", verticals: ["Health"] });
+    expect(other.status).toBe(201);
+    const form = miniDocument(await page(db, "/admin/leadgen/quotes/new"));
+    const offered = form.querySelectorAll("#lg-q-activity option").map(o => o.getAttribute("value"));
+    expect(offered).toEqual(["", existing, current, "__new__"]);
+    const list = miniDocument(await page(db, "/admin/leadgen/quotes"));
+    expect(list.querySelectorAll('select[name="activity"] option').map(o => o.textContent)).toContain("Old trial name");
+  });
+
+  it("lets a person name the activity of the first funnel when there are no offers and sections yet", async () => {
+    const form = miniDocument(await page(db, "/admin/leadgen/quotes/new"));
+    expect(form.querySelectorAll("#lg-q-activity option").map(o => o.getAttribute("value"))).toEqual(["", "__new__"]);
+    expect(form.getElementById("lg-q-activity-new")).not.toBeNull();
+    const first = await call(db, "POST", api + "/quotes", { quote_name: "First", activity: "Weight loss", verticals: ["Health"] });
+    expect(first.status).toBe(201);
+    expect((await call(db, "GET", api + "/quotes/" + first.json.public_id)).json.activity).toBe("Weight loss");
   });
 
   it("saves the current selection without a write and discards a cancelled or declined change", async () => {
