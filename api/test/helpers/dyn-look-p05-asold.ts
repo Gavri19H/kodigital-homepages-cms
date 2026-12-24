@@ -537,6 +537,17 @@ export interface EditorResult { control: string; faults: string[]; drawn: "" | "
 export interface OwnSaveResult { control: string; option: string; faults: string[]; effect: string[]; apart: Change[];
   /** The value is what the part shows with nothing stored: the editor stores nothing for it, and the page draws what the stored value draws. */
   cleared?: boolean }
+/** Content an input needs before the setting can be seen: a label, an icon, units, a readout. It is added to the part as Studio adds it. */
+const OWN_CONTENT: [RegExp, Obj][] = [
+  [/^part-(number|date|email|phone|zip|address|free-text|amount)\/style\/look$/, { label: "Your answer" }],
+  [/^part-(number|date|email|phone|zip|address|free-text)\/style\/more-style\/icon-colour$/, { icon: "user" }],
+  [/^part-name\/style\/more-style\/icon-colour$/, { firstIcon: "user", lastIcon: "user" }],
+  [/^part-number\/style\/(unit-|switch-|selected-unit)/, { dyn: { units: { pair: "custom", start: "a", custom: { a: "m", b: "cm", factor: 100 }, switch_label_b: "cm" } } }],
+  [/^part-number\/style\/(live-value-|space-(above|below)-live-value)/, { dyn: { live_value: true } }],
+  [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "It is noted" } } } }],
+];
+/** These play on an event the drawing does not cause (after an answer, when a lookup fills the boxes): here only what is stored is proven. */
+export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-line-appears|lookup-fills-the-boxes)$/;
 /** Content or a form of the part without which a setting that keeps its own save is not offered or draws nothing. The settings themselves never
  *  stand here. `values`: what this form stores, where it differs from the captured save. */
 const VEHICLE = { choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [1, 2] };
@@ -930,14 +941,19 @@ export async function openAsold() {
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
     const forms = OWN_FORMS[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
-      : [plainPart(row.entry, node), node].map((n, i) => ({ ...formFor(row, n, i > 0), question_id: qid }) as Obj);
+      : [plainPart(row.entry, node), node].map((n, i) => {
+        const part = structuredClone({ ...formFor(row, n, i > 0), question_id: qid }) as Obj;
+        for (const [control, add] of OWN_CONTENT) if (control.test(row.control)) part.props = { ...part.props, ...structuredClone(add), ...add.dyn && { dyn: { ...part.props?.dyn, ...structuredClone(add.dyn) } } };
+        return part;
+      });
     /** The value as this form of the part stores it. */
     const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
     const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
     const look = (s: Stored) => { const n = nodes(parse(s.section.content_json).components).find(x => String(x.question_id) === qid); return Object.keys(n?.look ?? {}).length > 0; };
     const save = async (from: Stored, v: Value, r: OwnSaveResult): Promise<Stored | null> => {
-      const page = await openControl(row, from, qid), shows = await setValue(page, row, v);
+      const page = await openControl(row, from, qid);
+      const shows = await setValue(page, row, "value" in v ? v : { ...v, value: v.writes.find(w => w.value !== null)?.value });
       if (!shows) return null;
       const button = page.locator("#lg-section-save").first();
       if (await button.isDisabled()) { r.faults.push("the editor sees nothing to save"); return null; }
@@ -980,7 +996,11 @@ export async function openAsold() {
           if (!after) { if (!r.faults.length) r.faults.push("the value could not be pressed"); break; }
           const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, withNode(sides.bare)), said = r.cleared ? await w.draw(row.entry, withNode(sides.old)) : null, roots = [rootOf(qid)], leave = leaves(row.entry);
           for (const width of WIDTHS) {
-            const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page); return cam.read(page, roots); };
+            const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page);
+              // The page puts the cursor in its first field, and some settings are for a field at rest.
+              await page.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
+              await page.waitForTimeout(400);
+              return cam.read(page, roots); };
             try {
               const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
               if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}`); continue; }

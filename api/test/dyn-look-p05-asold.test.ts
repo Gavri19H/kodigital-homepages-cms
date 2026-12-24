@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { rowHash } from "../scripts/dyn-look/map-gen/spec";
-import { asoldFiles, isMapped, judge, landedFrom, openAsold, WIDTHS, type Baseline, type EditorResult, type OwnSaveResult, type RowResult } from "./helpers/dyn-look-p05-asold";
+import { ON_EVENT, asoldFiles, isMapped, judge, landedFrom, openAsold, WIDTHS, type Baseline, type EditorResult, type OwnSaveResult, type RowResult } from "./helpers/dyn-look-p05-asold";
 import { PLACES } from "./helpers/dyn-look-check7-pages";
 
 const STATE = process.env.P05_STATE ?? "", FINAL = process.env.P05_FINAL === "1", TIMEOUT = 5_400_000;
@@ -124,7 +124,7 @@ describe.runIf(OWN)("an own save is stored, shown again and drawn", () => {
     expect(results.flatMap(r => r.faults.map(f => `${r.option}: ${f}`))).toEqual([]);
     // A value may change nothing only when it is what the part shows with nothing stored: one per form of the part.
     const still = results.filter(r => !r.effect.length && !r.cleared).map(r => r.option), forms = new Set(results.map(r => / \((\w+)\)$/.exec(r.option)?.[1]));
-    expect(still.slice(forms.size), "values that change nothing").toEqual([]);
+    if (!ON_EVENT.test(row.control)) expect(still.slice(forms.size), "values that change nothing").toEqual([]);
   }, TIMEOUT);
 });
 
