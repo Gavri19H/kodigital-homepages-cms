@@ -2,7 +2,7 @@ import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key
 import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
-import { flowArea, L12_AREA, readL12Settings, readL12SettingsRow, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
+import { flowArea, L12_AREA, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { OPENED_WITH_BACK_FIELD } from "../../../../public/leadgen/dynamic/l12/rules";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
@@ -26,6 +26,25 @@ async function resolveQuote(c: AdminContext) {
     : "SELECT id, public_id FROM leadgen_quotes WHERE public_id = ?"
   ).bind(selector.value).first<{ id: number; public_id: string }>();
 }
+
+// The public page takes Flow for switched off when it can't be read. The editor must not: it would show the defaults, and
+// a Save would write them over the stored settings. An older database has no table and so nothing stored.
+class FlowUnread extends Error {}
+async function readStoredFlow(db: D1Database, quoteId: number): Promise<{ settings: L12Settings; json: string } | undefined> {
+  const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(quoteId, L12_AREA).first<{ json: string }>().catch((error: unknown) => {
+      if (/no such table/i.test(String(error))) return null;
+      throw new FlowUnread(String(error));
+    });
+  const settings = row && parseJsonColumn(row.json);
+  return row && !flowArea.validate(settings).length ? { settings: settings as L12Settings, json: row.json } : undefined;
+}
+
+// Both routes answer a failed read in words the Flow tab and the panels can show.
+const orUnread = (handler: (c: AdminContext) => Promise<Response>) => (c: AdminContext): Promise<Response> => handler(c).catch((error: unknown) => {
+  if (!(error instanceof FlowUnread)) throw error;
+  return c.json({ error: "The stored flow settings couldn't be read. Nothing was changed. Reload the page and try again." }, 503);
+});
 
 async function enabledActivations(db: D1Database, quoteId: number): Promise<Activation[]> {
   const rows = await db.prepare(`
@@ -211,8 +230,8 @@ async function getFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
   if (!quote) return c.json({ error: "Funnel not found" }, 404);
   const db = c.env.DB;
-  const [settings, screens, activations, secret, versions, questions, ruleFields] = await Promise.all([
-    readL12Settings(db, quote.id),
+  const [stored, screens, activations, secret, versions, questions, ruleFields] = await Promise.all([
+    readStoredFlow(db, quote.id),
     quoteScreens(db, quote.id),
     enabledActivations(db, quote.id),
     testVisitSecret(c.env),
@@ -221,7 +240,7 @@ async function getFlow(c: AdminContext): Promise<Response> {
     screenRuleFields(db, quote.id),
   ]);
   return c.json({
-    settings, screens, activations, has_signing_key: secret !== null, questions: questions.fillable,
+    settings: stored?.settings ?? { v: 1 }, screens, activations, has_signing_key: secret !== null, questions: questions.fillable,
     versions: versions.filter(version => version.status === "active")
       .map(({ public_id, label, funnel }) => ({ public_id, label, funnel })),
     rule_fields: ruleFields,
@@ -318,7 +337,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
     }
     // The Flow tab sends back stored rows for screens it no longer lists.
     // Keep exact matches on every save, including a repeat save.
-    const storedRow = await readL12SettingsRow(c.env.DB, quote.id);
+    const storedRow = await readStoredFlow(c.env.DB, quote.id);
     const kept = new Set<string>();
     if (storedRow) {
       const offBoard = (id: string | undefined) => id !== undefined && !screenIds.has(id);
@@ -374,9 +393,9 @@ async function putFlow(c: AdminContext): Promise<Response> {
 }
 
 export function registerL12AdminRoutes(): void {
-  registerDynAdminRoute({ lane: "l12", method: "GET", path: "l12/flow", handler: getFlow });
+  registerDynAdminRoute({ lane: "l12", method: "GET", path: "l12/flow", handler: orUnread(getFlow) });
   registerDynAdminRoute({
-    lane: "l12", method: "PUT", path: "l12/flow", handler: putFlow,
+    lane: "l12", method: "PUT", path: "l12/flow", handler: orUnread(putFlow),
     publicChange: { quoteId: async c => c.get("l12SavedQuoteId") ?? null },
   });
 }

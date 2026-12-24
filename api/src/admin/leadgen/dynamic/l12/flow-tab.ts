@@ -16,6 +16,7 @@ const FLOW_SCRIPT = `(function () {
   var mark = field('mark');
   var testLink = field('test_link');
   var testWarning = find('#l12-test-warning');
+  var moreTestLinks = find('[data-l12-test-links]');
   var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
   var nextId = 1;
   var SETTING_NAMES = { remember: 'Remember progress', links: 'Links to a screen', ads: 'Keep ad details',
@@ -74,22 +75,29 @@ const FLOW_SCRIPT = `(function () {
     });
   }
 
+  function copyLink(input, note) {
+    function byHand() { note.textContent = 'Could not copy; select the link and copy it.'; }
+    if (!navigator.clipboard) return byHand();
+    var copied = input.value;
+    navigator.clipboard.writeText(copied).then(function () {
+      if (input.value === copied) note.textContent = 'Copied';
+    }, byHand);
+  }
+
   function addSiteLink(row, screen, site) {
     var group = document.importNode(find('[data-l12-site-template]').content, true);
     var input = group.querySelector('input');
     var copy = group.querySelector('button');
+    var note = group.querySelector('[data-l12-copied]');
     var path = site.slug ? '/lg/' + encodeURIComponent(site.slug) : '/lg';
     function update() {
       input.value = screen.value ? 'https://' + site.domain + path + '?lg_screen=' + encodeURIComponent(screen.value) : '';
       copy.disabled = !input.value;
+      note.textContent = '';
     }
     update();
     screen.addEventListener('change', update);
-    copy.addEventListener('click', function () {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(input.value).catch(function () { /* The link can still be copied by hand. */ });
-      }
-    });
+    copy.addEventListener('click', function () { copyLink(input, note); });
     row.querySelector('[data-l12-site-links]').appendChild(group);
   }
 
@@ -428,6 +436,7 @@ const FLOW_SCRIPT = `(function () {
   function clearTestLink() {
     testLink.value = '';
     testWarning.textContent = '';
+    moreTestLinks.textContent = '';
   }
 
   function onAction(selector, action) {
@@ -440,12 +449,17 @@ const FLOW_SCRIPT = `(function () {
     });
   }
 
+  // The number of days counts only while progress is remembered.
+  function syncDays() { field('days').disabled = !field('remember').checked; }
+
   function showFlow(result) {
     var settings = result.settings;
     var screens = result.screens;
     var activations = result.activations;
     field('remember').checked = Boolean(settings.remember);
     if (settings.remember) field('days').value = settings.remember.days;
+    syncDays();
+    field('remember').addEventListener('change', syncDays);
     field('ads').checked = Boolean(settings.ads);
     if (settings.ads && settings.ads.extra_click_ids) field('extra_click_ids').value = settings.ads.extra_click_ids.join(', ');
     field('codes').checked = Boolean(settings.codes);
@@ -481,6 +495,16 @@ const FLOW_SCRIPT = `(function () {
       return request('/api/admin/leadgen/dyn/l8/test-link', 'POST', body).then(function (link) {
         testLink.value = link.url;
         if (link.warning) testWarning.textContent = ' ' + link.warning;
+        // The first site's link stands above. Each other active site gets its own.
+        (link.links || []).slice(1).forEach(function (other) {
+          var group = document.importNode(find('[data-l12-site-template]').content, true);
+          var input = group.querySelector('input');
+          var note = group.querySelector('[data-l12-copied]');
+          input.value = other.url;
+          input.setAttribute('aria-label', 'Test link for ' + other.site);
+          group.querySelector('button').addEventListener('click', function () { copyLink(input, note); });
+          moreTestLinks.appendChild(group);
+        });
       });
     });
     // Save stays off until the operator changes something: opening and saving
@@ -556,6 +580,7 @@ export function registerL12FlowTab(): void {
   <style>
     [data-l12-flow] > fieldset{border:0;margin:0;padding:0;min-width:0}
     [data-l12-flow] .l12-add-icon::before{content:"+";margin-inline-end:.25em}
+    [data-l12-flow] [data-l12-test]{display:block;margin-block:.75rem}
     [data-insp-entry] [data-l12-flow] [data-l12-part="progress"],
     [data-insp-entry] [data-l12-flow] [data-l12-part="screens"],
     [data-insp-entry] [data-l12-flow] [data-l12-part="test-link"],
@@ -618,6 +643,7 @@ export function registerL12FlowTab(): void {
       <label class="form-label" for="l12-test-link">Test link</label>
       <input class="form-input" id="l12-test-link" name="test_link" type="url" readonly aria-describedby="l12-test-validity">
       <p class="form-help" id="l12-test-validity">Valid for 7 days.<span id="l12-test-warning" role="status"></span></p>
+      <div data-l12-test-links></div>
     </section>
     <button type="button" class="btn btn-primary" data-l12-save>Save flow settings</button>
   </fieldset>
@@ -669,6 +695,7 @@ export function registerL12FlowTab(): void {
     <div class="form-group">
       <label class="form-label">Link<input class="form-input" type="url" readonly></label>
       <button type="button" class="btn btn-sm btn-secondary">Copy link</button>
+      <span class="form-help" role="status" data-l12-copied></span>
     </div>
   </template>
 </section>`,

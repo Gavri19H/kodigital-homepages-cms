@@ -271,9 +271,12 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
         }
         var i, v, r, li;
         var sharedPages = [];
+        var inSettings = [];
         var funnelVariants = [];
         for (i = 0; i < variants.length; i++) {
-          if (variants[i] && !variants[i].funnel_public_id) { sharedPages.push(variants[i]); }
+          // No funnel and no position: only the quote's settings name the section, such as a rule that opens it as a pop-up.
+          if (variants[i] && !variants[i].funnel_public_id && variants[i].position === null) { inSettings.push(variants[i]); }
+          else if (variants[i] && !variants[i].funnel_public_id) { sharedPages.push(variants[i]); }
           else { funnelVariants.push(variants[i]); }
         }
         if (sharedPages.length > 0) {
@@ -288,6 +291,19 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
             slist.appendChild(li);
           }
           panel.appendChild(slist);
+        }
+        if (inSettings.length > 0) {
+          var qhead = document.createElement('p');
+          qhead.appendChild(document.createTextNode('Used by ' + inSettings.length + (body.popup ? ' quote(s) as a pop-up:' : ' quote(s) in their settings:')));
+          panel.appendChild(qhead);
+          var qlist = document.createElement('ul');
+          for (i = 0; i < inSettings.length; i++) {
+            v = inSettings[i];
+            li = document.createElement('li');
+            li.appendChild(document.createTextNode((body.popup ? 'Pop-up of quote ' : 'Settings of quote ') + (v.quote_name || v.quote_public_id)));
+            qlist.appendChild(li);
+          }
+          panel.appendChild(qlist);
         }
         if (funnelVariants.length > 0) {
           var vhead = document.createElement('p');
