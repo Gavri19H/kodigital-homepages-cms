@@ -12,7 +12,13 @@ let browser: Browser, editor: QuoteEditor;
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("name, Activity and Verticals in the panel, at %i", width => {
   beforeAll(async () => { browser = await launch(); });
   afterAll(async () => { await browser?.close(); });
-  beforeEach(async () => { editor = await quoteEditor(browser, width); await panel(); });
+  beforeEach(async () => {
+    editor = await quoteEditor(browser, width);
+    // The CMS lists the verticals that something uses: without a second one there is nothing to change to.
+    await editor.send("POST", "/sections", { section_name: "Harbour tour", activity: "quote_funnel", vertical: "travel", headline_text: "Harbour tour", status: "active",
+      content_json: { components: [{ type: "ContinueButton", question_id: "q_go", props: { label: "Go" } }] } });
+    await panel();
+  });
   afterEach(async () => { await editor?.stop(); });
 
   const panel = async () => {
@@ -40,7 +46,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await vertical(word).click();
     expect(stored(), "nothing before Save").toMatchObject({ quote_name: "Harbour quote", activity: "quote_funnel" });
     expect(await editor.save()).toEqual({ ok: "Saved.", error: "" });
-    expect(stored()).toEqual({ quote_name: "Lagoon quote", activity: "harbour_walk", verticals_json: ["finance", word], status: "active" });
+    expect(stored()).toEqual({ quote_name: "Lagoon quote", activity: "harbour_walk", verticals_json: ["finance", word], status: "draft" });
     expect(await editor.page.locator("#lg-quote-title").innerText(), "the top bar follows").toBe("Lagoon quote");
     expect(await editor.asksToStay()).toBe(false);
 
@@ -49,7 +55,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(await editor.save()).toEqual({ ok: "Saved.", error: "" });
     await panel();
     expect([await name().inputValue(), await activity().inputValue(), await picked()]).toEqual(["Lagoon quote, spring", "harbour_walk", [word]]);
-    expect(stored()).toEqual({ quote_name: "Lagoon quote, spring", activity: "harbour_walk", verticals_json: [word], status: "active" });
+    expect(stored()).toEqual({ quote_name: "Lagoon quote, spring", activity: "harbour_walk", verticals_json: [word], status: "draft" });
     const before = editor.writes.length;
     await editor.save();
     expect(editor.writes.length, "nothing changed, nothing sent").toBe(before);
@@ -83,7 +89,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await editor.send("PATCH", `/quotes/${editor.quote.public_id}`, { activity: "harbour_walk" });
     await name().fill("Mine");
     expect(await editor.save()).toEqual({ ok: "Saved.", error: "" });
-    expect(stored()).toEqual({ quote_name: "Mine", activity: "harbour_walk", verticals_json: ["finance"], status: "active" });
+    expect(stored()).toEqual({ quote_name: "Mine", activity: "harbour_walk", verticals_json: ["finance"], status: "draft" });
   }, 90_000);
 
   it("no answer from the server: never Saved, the typed name stays and the next press stores it", async () => {
