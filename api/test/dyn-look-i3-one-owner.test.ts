@@ -488,13 +488,15 @@ async function apply(h: Harness, l: Loaded, c: Case, op: Op): Promise<string[]> 
     return [`${where}: ${(e as Error).message}`];
   }
   const after = readStored(h, c);
-  const field = c.scope === "part" ? COUNT_FIELDS[c.key] : undefined;
+  const field = countField(c);
   return field ? checkCount(after, c, field, op) : checkOneOwner(after, l.rows, c.role, c.key, c.scope, op);
 }
 
 /** S0-0075 (1eb2f73a): how a headline counts has one place too, the part's own count_up, which is also the switch; the look keeps none.
  *  Here the save gets seconds in place of the look's milliseconds. */
 const COUNT_FIELDS: Readonly<Record<string, string>> = { "motion.count.from": "from", "motion.count.duration_ms": "seconds", "motion.count.in_turn": "in_turn" };
+/** The headline alone: every other role keeps its count in the look. */
+const countField = (c: Case) => c.scope === "part" && c.role === "headline" ? COUNT_FIELDS[c.key] : undefined;
 function checkCount(s: StoredRecords, c: Case, field: string, op: Op): string[] {
   const node = s.part!.node, own = valuesAt(node, `props.dyn.count_up.${field}`);
   const want = op === "reset" ? [] : [field === "seconds" ? Number(c.value) / 1000 : c.value];
@@ -621,7 +623,7 @@ describe("real save plans on the fixture", async () => {
             for (const op of order) {
               n.ops++;
               const found = await apply(h, l, c, op);
-              if (!found.length && op !== "control") found.push(...seedsLeft(readStored(h, c), c.scope, seeds, `${c.scope} ${c.role} ${c.key} after ${op}`));
+              if (!found.length && op !== "control") found.push(...seedsLeft(readStored(h, c), c.scope, countField(c) ? seeds.filter(x => !x.path.startsWith("props.dyn.count_up.")) : seeds, `${c.scope} ${c.role} ${c.key} after ${op}`));
               problems.push(...found.map(p => `${p} (order ${order.join(">")})`));
               if (found.length) break;
             }
