@@ -23,7 +23,7 @@ import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
-import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -276,8 +276,9 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
       const parent = at(out, segs.slice(0, n - 1)), leaf = segs[n - 1]!;
       const had = at(stored, segs.slice(0, n));
       // A group below props.dyn that held a setting of its own, cleared in this save, goes too: the part check refuses
-      // an empty one (as save.ts dropEmptiedGroups). A group stored empty stays as stored.
-      const cleared = n > 2 && segs[0] === "props" && segs[1] === "dyn" && isObj(had) && Object.keys(had).length > 0;
+      // an empty one (as save.ts dropEmptiedGroups). A group stored empty stays as stored, and so does one that makes the kind.
+      const cleared = n > 2 && segs[0] === "props" && segs[1] === "dyn" && isObj(had) && Object.keys(had).length > 0
+        && !groupsOfKind(stored).includes(segs.slice(0, n).join("."));
       if (!isObj(parent) || (n < segs.length && (!isObj(parent[leaf]) || Object.keys(parent[leaf] as Obj).length
         || (had !== undefined && !cleared)))) break;
       delete parent[leaf];
