@@ -249,23 +249,29 @@ export const LOOK_CSS_TABLE: {
       },
     },
     {
-      // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
-      // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
-      keys: ["size.height"],
+      keys: ["size.height", "size.min_height"],
       write: c => {
-        const height = String(c.get("size.height"));
-        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
-          ...(c.role === "unit_switch" ? [["min-height", height === "auto" ? "auto" : "0"] as const] : [])];
-      },
-    },
-    {
-      keys: ["size.min_height"],
-      write: c => {
-        const height = c.get("size.min_height");
-        if (typeof height === "number") return [["min-height", px(height)]];
-        const minimum = isObj(height) ? px(snapHeightPx(height.custom_px as number))
-          : PART_HEIGHT[height as keyof typeof PART_HEIGHT];
-        const out: Decl[] = [["min-height", minimum]];
+        const height = c.get("size.height");
+        const min = c.get("size.min_height");
+        const minimum = typeof min === "number" ? px(min) : isObj(min) ? px(snapHeightPx(min.custom_px as number))
+          : PART_HEIGHT[min as keyof typeof PART_HEIGHT];
+        const out: Decl[] = [];
+        // Groups and cards with a saved minimum must grow with their children. A group
+        // height alone is also a minimum. Keep both floors across responsive overrides.
+        if (typeof height === "string" && (c.role === "group_box" || (c.role === "info_card" && minimum))) {
+          const floor = !minimum || height === minimum ? height : height === "auto" ? minimum : `max(${height},${minimum})`;
+          out.push(["height", "auto"], ["min-height", floor]);
+        } else {
+          if (c.has("size.height")) {
+            out.push(["height", String(height)]);
+            // Lift the design's answer picture cap only for a saved height.
+            if (c.role === "answer_picture" && height !== "auto") out.push(["max-height", "none"]);
+            // A set size beats the lowest size of the unit buttons (see size.width).
+            if (c.role === "unit_switch") out.push(["min-height", height === "auto" ? "auto" : "0"]);
+          }
+          if (c.has("size.min_height")) out.push(["min-height", minimum]);
+        }
+        if (!c.has("size.min_height") || typeof min === "number") return out;
         // Classic fields and choice items already size their own boxes (presets.ts sizeStyleEntries).
         if (c.role !== "input" && c.role !== "answer_card" && c.get("size.box_sizing") === undefined) {
           out.push(["box-sizing", "border-box"]);
