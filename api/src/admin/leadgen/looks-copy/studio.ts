@@ -66,7 +66,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   older: string, noFunnel: string, drawn: typeof drawnByKind, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
-  let generation = 0;
+  let generation = 0, editing: any;
   let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {};
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
    *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
@@ -93,6 +93,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (!res.ok) throw new Error(data?.error || "Request failed (HTTP " + res.status + ").");
     return data;
   }
+  /** The field being typed in is left, so its value is taken; also when it lost its place without anyone leaving it. */
+  function leave() {
+    const field = editing, active = root.ownerDocument.activeElement;
+    if (!typing) return;
+    if (field && field !== active) field.dispatchEvent(new win.Event("change", { bubbles: true })); else active?.blur();
+  }
+  root.addEventListener?.("input", (event: any) => { editing = event.target; }, true);
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
   function unsettled() {
     const left = live();
@@ -251,7 +258,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       picker.disabled = tabs.hidden = false;
       status.textContent = still && reasons[id(still)] || "";
     }
-    function fail(error: Error) { status.textContent = error.message; }
+    function fail(error: Error) { status.textContent = error.message === SLOW ? SLOW.replace("press Save again", "pick this part again") : error.message; }
     reload = () => { if (turn === generation && !tabs.hidden && !own && lookNow() !== shown) load().catch(fail); };
     picker.addEventListener("change", () => { load().catch(fail); });
     picker.disabled = tabs.hidden = true;
@@ -264,10 +271,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // Every way to store the section comes past here. It waits for what was typed last, and tries once more what was refused or
   // could not be worked out. What stays is said, with its part, and the page goes to it: never dropped in silence.
   studio.on("before-save", (event: any) => {
-    if (typing) root.ownerDocument.activeElement?.blur();
+    leave();
+    if (typing) { event.cancel("Different here: a value is still being typed. Leave its field, then press again."); return; }
     const left = live();
-    const answered = left.every(h => reasons[id(h)] !== undefined);
-    if (left.length && answered && !tried) { left.forEach(h => { delete reasons[id(h)]; }); tried = true; }
+    // Once per press: what fails during this press is not asked for again.
+    if (left.length && !tried) { left.forEach(h => { delete reasons[id(h)]; }); tried = true; }
     if (left.some(h => reasons[id(h)] === undefined)) {
       start();
       event.wait(working, "Waiting for Different here: " + left.map(h => h.name).filter((name, i, names) => names.indexOf(name) === i).join(", ") + "…");
@@ -288,7 +296,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     reload();
   });
   studio.on("select", select);
-  studio.on("saved", select);
+  // What is being typed while the section is saved belongs to the next Save.
+  studio.on("saved", () => { leave(); select(); });
   select();
 }
 

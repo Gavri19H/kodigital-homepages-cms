@@ -410,4 +410,104 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await editor.save();
     expect(stored()).toBe(28);
   }, 90_000);
+
+  // S0 4228: the crossings with the neighbours. (panel above changed / Save running / an answer arriving) x (typing / Undo / Save).
+  describe("crossing with its neighbours", () => {
+    // Each case starts from the alignment of the fixture, not from the one the case before it stored.
+    const fresh = async () => { const part = editor.part(PART); part.layout = { ...part.layout, align: "center" }; editor.setPart(PART, part); await open(); };
+    const align = () => editor.page.locator(`[data-insp-control="${PART}/style/alignment"]:visible [data-insp-option]`).last().click();
+    const aligned = () => /"(right|end)"/.test(JSON.stringify(editor.part(PART)));
+    const status = () => editor.page.locator("[data-insp-save-status]").textContent();
+    /** Holds back the answers to values typed here, or the section's own save, until let go. */
+    const hold = async (what: "answer" | "save") => {
+      let go = () => {}; const gate = new Promise<void>(done => { go = done; }), url = what === "answer" ? "**/looks/plan" : "**/sections/lgs_*";
+      let held = 0;
+      await editor.page.route(url, async route => {
+        const req = route.request();
+        if (what === "save" ? req.method() === "PATCH" : JSON.parse(req.postData() ?? "{}").changes) { held++; await gate; }
+        return route.fallback();
+      });
+      return { held: () => held, go: async () => { go(); await editor.page.waitForTimeout(600); await editor.page.unroute(url); } };
+    };
+    const startSave = async () => {
+      const save = await hold("save");
+      await press();
+      const all = editor.page.locator("[data-insp-save-all]");
+      await expect.poll(async () => { if (await all.isVisible()) await all.click(); return save.held(); }).toBe(1);
+      return save;
+    };
+
+    it("alignment above, then 999, then 28, Undo: 999 is back, the alignment stays and is stored", async () => {
+      await fresh();
+      await align();
+      await type("999");
+      await panel().locator("[data-look-status]").filter({ hasText: /size/i }).waitFor();
+      await type("28");
+      await expect.poll(() => panel().locator("[data-look-status]").textContent()).toBe("");
+      await act("undo");
+      await expect.poll(() => box().inputValue()).toBe("999");
+      await type("27");
+      await editor.save();
+      expect([stored(), aligned()]).toEqual([27, true]);
+    }, 90_000);
+
+    it.each(["before", "after"])("a value on its way, the alignment above, Undo %s the answer: only the alignment goes", async when => {
+      await fresh();
+      const answer = await hold("answer");
+      await type("28");
+      await align();
+      if (when === "after") await answer.go();
+      await act("undo");
+      if (when === "before") await answer.go();
+      await expect.poll(() => box().inputValue()).toBe("28");
+      await editor.save();
+      expect([stored(), aligned()]).toEqual([28, false]);
+    }, 90_000);
+
+    it.each([["the alignment", "still in the field"], ["the alignment", "the field left"], ["only words", "still in the field"], ["only words", "the field left"]])(
+      "typed while a Save of %s runs, %s when it ends: the page stays, the value stays, the next Save stores it", async (saved, how) => {
+      await fresh();
+      const text = saved + ", " + how, there = () => saved === "only words" ? headline() === text : aligned();
+      if (saved === "only words") {
+        await editor.tab("Content");
+        const words = editor.page.locator(`[data-insp-entry="${PART}"]:visible`).locator("textarea:visible, input[type=text]:visible").first();
+        await words.fill(text); await words.blur();
+        await editor.tab("Style"); await ready();
+      } else await align();
+      const save = await startSave();
+      await type("28", how !== "still in the field");
+      await save.go();
+      await expect.poll(there).toBe(true);
+      await expect.poll(saveOn).toBe(true);
+      expect([await box().inputValue(), stored(), await status()]).toEqual(["28", undefined, expect.not.stringMatching(/^Saved/)]);
+      await editor.save();
+      expect([stored(), there()]).toEqual([28, true]);
+    }, 90_000);
+
+    it("typed and taken back while a Save runs: saved, and nothing of the value", async () => {
+      await fresh();
+      await align();
+      const save = await startSave(), loaded = editor.page.waitForEvent("load");
+      await type("28");
+      await act("undo");
+      await save.go();
+      await loaded;
+      expect([stored(), aligned()]).toEqual([undefined, true]);
+    }, 90_000);
+
+    it("the answer for one field arrives while the person types in the next: focus and digits stay, both are stored", async () => {
+      await fresh();
+      const answer = await hold("answer");
+      await type("28");
+      const key = "text.weight"; // not the scale: it and the size exclude each other
+      const field = box(key);
+      await field.click(); await field.press("ControlOrMeta+a"); await editor.page.keyboard.type("7");
+      await answer.go();
+      await editor.page.keyboard.type("00");
+      expect([await field.inputValue(), await field.evaluate((el: any) => el.ownerDocument.activeElement === el), await box().inputValue()], key).toEqual(["700", true, "28"]);
+      await press(); // straight from the field
+      await expect.poll(stored).toBe(28);
+      expect(String(editor.part(PART).look[ROLE][key])).toBe("700");
+    }, 90_000);
+  });
 });

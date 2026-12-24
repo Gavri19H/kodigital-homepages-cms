@@ -180,9 +180,9 @@ const other = async (p: Awaited<ReturnType<typeof mount>>) => { await p.go("seco
 it("names a refused value, keeps it on screen, tries it again and stops every Save until it is put right", async () => {
   const p = await mount("refused");
   p.edit();
-  for (const tries of [2, 3]) {
+  for (const tries of [1, 2]) {
     expect(await p.save()).toBe("Different here: ButtonAnswerGroup: Corners: Too large.");
-    expect(p.calls.filter(c => c.body.changes)).toHaveLength(tries); // when made, then once more at each Save
+    expect(p.calls.filter(c => c.body.changes)).toHaveLength(tries); // once per press: not again what fails during it
   }
   expect(one(p.root, "data-look-status").textContent).toContain("Too large.");
   expect([p.field().value, p.inDraft().look, p.unsettled.at(-1)]).toEqual(["12", undefined, true]);

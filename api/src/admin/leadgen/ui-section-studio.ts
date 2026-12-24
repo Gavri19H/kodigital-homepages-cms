@@ -4893,7 +4893,8 @@ ${ENGINE_WAY_SCRIPT}
         if (saveWaits) { return; }
         saveWaits = true;
         sayWaiting(message);
-        work.then(function () { saveWaits = false; sayWaiting(''); studioSaveButton.click(); });
+        function go() { saveWaits = false; sayWaiting(''); studioSaveButton.click(); }
+        work.then(go, go);
       } });
     }, true);
   }
@@ -5097,7 +5098,8 @@ ${ENGINE_WAY_SCRIPT}
           if (copyWaits) { return; }
           copyWaits = true;
           feedback(message);
-          work.then(function () { copyWaits = false; feedback(''); editCopy(row); });
+          function go() { copyWaits = false; feedback(''); editCopy(row); }
+          work.then(go, go);
         } });
       if (!ready) { return; }
       copying = true;
@@ -5643,10 +5645,10 @@ ${ENGINE_WAY_SCRIPT}
     waiting: function () { return hereWaiting; },
     hold: function (list, join) {
       hereWaiting = list;
-      if (join) { historyAbsorb(); return; }
+      if (join) { inspectorApi.draftInPlace(historyAbsorb, true); return; }
       hideUndoToast(); // its Undo would take this value back, not the deleted part
       lastPushFocus = null; // a finished value is a step, also in the box used before
-      historyPush();
+      inspectorApi.draftInPlace(historyPush, true);
     },
     // A part as the panel worked it out from draftSection (its pending edits included), and what still waits after it.
     settle: function (list, qid, part) {
@@ -5657,7 +5659,7 @@ ${ENGINE_WAY_SCRIPT}
         Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
         if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
       }
-      historyAbsorb();
+      inspectorApi.draftInPlace(historyAbsorb, true);
       markDirty();
       renderIssues();
       scheduleCanvasRender();

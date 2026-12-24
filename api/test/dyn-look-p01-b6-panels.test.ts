@@ -244,6 +244,26 @@ it.each(widths)("B6 · %i px · Different here keeps the headline size for corre
   expect(panel.writes).toEqual([{ path: api + "/sections/" + SEC.a, status: 200, values: { ...colour, "text.size": 28 } }]);
 }, 60_000);
 
+it.each(widths)("B6 · %i px · Different here, colour and 999 in one request: the colour is taken, the size is named and kept", async width => {
+  const panel = await openPanel("part", width), colour = { "text.colour": "#7A2E9B" };
+  let go = () => {}, first = true;
+  const gate = new Promise<void>(done => { go = done; });
+  await panel.page.route("**/looks/plan", async route => { if (route.request().postDataJSON().changes && first) { first = false; await gate; } return route.fallback(); });
+  await panel.edit({ ...colour, "text.size": 999 });
+  go();
+  await panel.status.filter({ hasText: /^Not saved: .*size/i }).waitFor({ state: "visible" });
+  const both = panel.plans.at(-1)!, names = new Map([["text.size", "Text size"]]);
+  expect([both.sent.changes, both.status, both.reply.refused?.map(r => r.key)]).toEqual([{ ...colour, "text.size": 999 }, 200, ["text.size"]]);
+  expect(await panel.status.innerText()).toBe("Not saved: " + panel.expectedStatus(both.reply, names, false) + " Your other changes are in the section.");
+  await panel.page.locator("#lg-section-save").click();
+  await panel.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor({ state: "visible" });
+  expect([panel.plans.at(-1)!.sent.changes, panel.writes]).toEqual([{ "text.size": 999 }, []]);
+  await panel.retained({ "text.size": 999 }, panel.page.locator("#lg-section-save"));
+  await panel.edit({ "text.size": 28 });
+  await saveSection(panel.page);
+  expect(await panel.stored()).toEqual({ ...colour, "text.size": 28 });
+}, 60_000);
+
 it.each(widths)("B6 · %i px · Button shows both reasons in reply order and an unchanged retry sends both refused settings only", async width => {
   const panel = await openPanel("theme", width);
   const bad = { ...wide, "box.shadow.blur": 999 };

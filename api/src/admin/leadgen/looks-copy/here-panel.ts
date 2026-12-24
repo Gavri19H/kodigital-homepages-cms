@@ -35,7 +35,7 @@ export function hereTabs(host: any, o: {
     const hex = hexOf(row), key = (row.getAttribute("data-look-editing") || row.getAttribute("data-look-key")).split(" ")[0]!;
     if (!hex) return;
     const kept = values[key];
-    if (typeof kept === "string" && kept[0] === "#" && !whole(kept) && hex.value === "") hex.value = kept;
+    if (typeof kept === "string" && kept[0] === "#" && !whole(kept) && hex !== host.ownerDocument.activeElement) hex.value = kept;
     if (hex.halfColours) return;
     hex.halfColours = true;
     hex.addEventListener("input", function () { o.onTyping?.(true); });
