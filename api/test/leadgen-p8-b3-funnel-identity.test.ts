@@ -1916,7 +1916,7 @@ describe("P8-1 F6 (contract R6-1) — every funnel-scoped URL in the three quote
 
     const exprs = funnelUrlExpressions(editor!);
     expect(exprs.length, "the editor island builds at least the one-Save base + the preset apply").toBeGreaterThanOrEqual(2);
-    expect([...new Set(exprs)], "every one of them resolves the target").toEqual(["saveTargetFunnelPublicId()"]);
+    expect([...new Set(exprs)].sort(), "every one of them resolves the target, or names the funnel the A/B tab is drawn for").toEqual(["abTabFunnelPublicId()", "saveTargetFunnelPublicId()"]);
     // The exact shape of rounds 3 and 5: the frozen editor-selected funnel
     // interpolated straight into a URL.
     expect(editor!.includes("encodeURIComponent(funnelPublicId)"), "the editor-default funnel id must never build a URL").toBe(false);
@@ -2994,7 +2994,7 @@ function funnelOf(funnels: StructureFunnel[], publicId: string): StructureFunnel
   return f!;
 }
 
-describeDb("P8-1 F7 (contract R6-1) — DRIVEN: 'A/B this theme' forks the TARGET funnel's arm and cycles the TARGET funnel's experiment", () => {
+describeDb("P8-1 F7 (contract R6-1) — DRIVEN: 'A/B this theme' forks the TARGET funnel's arm and starts the TARGET funnel's experiment", () => {
   it("with another funnel targeted, every write lands on THAT funnel and the editor funnel's arm + experiment are untouched", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThreeFunnelBoard(env);
@@ -3028,14 +3028,8 @@ describeDb("P8-1 F7 (contract R6-1) — DRIVEN: 'A/B this theme' forks the TARGE
     const newArm = cAfter.variants.find((v) => v.public_id !== fx.variantC);
     expect(newArm, "the target funnel gained the forked arm").toBeDefined();
 
-    expect(writes, "create+start the TARGET's test, fork the TARGET's arm, then the §16.2 stop -> edit -> start split cycle on THAT test").toEqual([
-      `POST ${API}/funnels/${fx.funnelC}/experiments`,
-      `POST ${API}/experiments/${cTest!.public_id}/start`,
+    expect(writes, "ONE request on the TARGET's arm: version, theme, shares and running test come together").toEqual([
       `POST ${API}/variants/${fx.variantC}/fork`,
-      `POST ${API}/experiments/${cTest!.public_id}/stop`,
-      `PUT ${API}/variants/${newArm!.public_id}`,
-      `PUT ${API}/variants/${fx.variantC}`,
-      `POST ${API}/experiments/${cTest!.public_id}/start`,
     ]);
     // Nothing in the whole click mentions the editor funnel or its arm.
     for (const w of writes) {
