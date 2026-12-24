@@ -42,6 +42,12 @@ it("confirms only with the confirm button and leaves no dialog behind", async ()
     expect(await asked).toBe(answer);
     expect(document.querySelector("dialog")).toBeNull();
   }
+  // A double click on the button that asked lands on "Save" with its second half: that is no answer.
+  const twice = messages.confirmStep(words);
+  document.querySelectorAll("dialog button")[1]!.fire("click", { detail: 2 });
+  expect(document.querySelector("dialog")).not.toBeNull();
+  document.querySelector("dialog")!.fire("close");
+  expect(await twice).toBe(false);
   const escaped = messages.confirmStep(words);
   document.querySelector("dialog")!.fire("close");
   expect(await escaped).toBe(false);

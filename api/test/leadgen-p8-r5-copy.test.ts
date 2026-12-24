@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 
 import { describe, expect, it } from "vitest";
+import { dialogs } from "./helpers/answer-dialog";
 
 import { validateMappingReferences, validateSection } from "../src/leadgen/sections";
 import type { LeadgenAnswerMapEdge, OfferSchemaInfo } from "../src/leadgen/sections";
@@ -880,6 +881,7 @@ interface Q2Boot {
   ok: Q2Node;
   err: Q2Node;
   store: Record<string, string>;
+  answer: (yes: boolean) => Promise<string[]>;
   reloads: () => number;
   flush: () => Promise<void>;
 }
@@ -942,6 +944,7 @@ function q2Boot(reply: Q2Reply): Q2Boot {
     removeEventListener: (): void => {},
     dispatchEvent: (): boolean => true,
   };
+  const asked = dialogs(doc);
 
   const win = {
     sessionStorage: {
@@ -1000,6 +1003,7 @@ function q2Boot(reply: Q2Reply): Q2Boot {
     ok,
     err,
     store,
+    answer: asked.answer,
     reloads: () => reloads,
     flush: async () => {
       for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -1011,6 +1015,7 @@ describe("P8-6 Q2 — the Activation tab confirmations name the site the operato
   it("DEACTIVATE success parks the site's real name, never the raw site_id (widened predicate catches it)", async () => {
     const b = q2Boot({ ok: true, status: 204, body: undefined });
     b.activationList.fire("click", { target: b.deactivateBtn });
+    await b.answer(true);
     await b.flush();
     expect(b.reloads(), "a successful deactivate reloads").toBe(1);
     const parked = b.store[Q2_FLASH_KEY] ?? "";
@@ -1024,6 +1029,7 @@ describe("P8-6 Q2 — the Activation tab confirmations name the site the operato
   it("DEACTIVATE refusal (no server reason) names the site, never the raw site_id", async () => {
     const b = q2Boot({ ok: false, status: 500, body: {} });
     b.activationList.fire("click", { target: b.deactivateBtn });
+    await b.answer(true);
     await b.flush();
     expect(b.reloads(), "a refusal must not reload").toBe(0);
     expect(b.err.textContent).toBe("Could not deactivate " + Q2_SITE_NAME + ".");
@@ -1033,9 +1039,10 @@ describe("P8-6 Q2 — the Activation tab confirmations name the site the operato
   it("DEACTIVATE network error (no error message) names the site, never the raw site_id", async () => {
     const b = q2Boot({ ok: true, status: 200, body: {}, reject: true });
     b.activationList.fire("click", { target: b.deactivateBtn });
+    await b.answer(true);
     await b.flush();
     expect(b.reloads(), "a network error must not reload").toBe(0);
-    expect(b.err.textContent).toBe("Network error while deactivating " + Q2_SITE_NAME + ".");
+    expect(b.err.textContent).toBe("No answer from the server. Reload the page to see whether this funnel is still on at " + Q2_SITE_NAME + ".");
     assertOperatorCopy([b.err.textContent], "Q2 deactivate network error");
   });
 

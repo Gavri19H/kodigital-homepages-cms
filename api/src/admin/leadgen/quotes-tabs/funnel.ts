@@ -22,7 +22,7 @@ import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { embedFn } from "../embed-fn";
-import { reasonLine } from "../studio/messages";
+import { confirmCss, confirmEs5, reasonLine } from "../studio/messages";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -827,6 +827,7 @@ export function renderBuilderPanel(
   const pageSections = available.filter(section => section.display_mode !== "popup");
   return `<div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
+  <style data-confirm-step>${confirmCss}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
     ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
     <div class="lg-board-center">
@@ -5143,14 +5144,29 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });${publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();\n        publishBusy = true;" : ""}
+      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();" : ""}
+        // The page reloads afterwards, which would cut off a Save that still runs.
+        var saveWaits = function () {
+          if (!saveBtn || !saveBtn.disabled) { return false; }
+          showMsg('lg-quote-error', 'Your edits are being saved. Press Deactivate again after that.');
+          return true;
+        };
+        if (saveWaits()) { return; }
+        var address = ${publish ? "publishSites[siteId].link" : "row.querySelector('[data-preview-url]')"};
+        (${confirmEs5})({
+          title: 'Turn this funnel off on ' + siteName + '?',
+          body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\\u2019t change.',
+          confirm: 'Turn off', cancel: 'Cancel'
+        }).then(function (yes) {
+        if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
         // money path (the site keeps serving the Quote).
         el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
+          signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
           // a 204/empty body is a SUCCESS, not a parse failure.
           return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
@@ -5160,11 +5176,20 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
             ${publish ? "publishBusy = false;\n            " : ""}showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
             return;
           }
+          // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
+          el.disabled = false;${publish ? `
+          publishBusy = false;
+          publishSites[siteId].toggle.checked = false;
+          acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
+          publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);` : ""}
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
-        }).catch(function (err) {
+        }).catch(function () {
           el.disabled = false;
-          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
+          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', 'No answer from the server. Reload the page to see whether this funnel is still on at ' + siteName + '.');
+        });
         });
       }
     });

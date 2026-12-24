@@ -511,6 +511,12 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
 </nav>
   <div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
+  <style data-confirm-step>    .studio-reason,.studio-confirm{font-family:"Inter",ui-sans-serif,system-ui,sans-serif}
+    .studio-confirm{box-sizing:border-box;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
+    .studio-confirm::backdrop{background:rgba(26,31,54,.35)}
+    .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
+    :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+    :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
     <div class="lg-board-left" data-pin="8.2-left-library">
     <div class="lg-lib-head">
@@ -10676,6 +10682,49 @@ if (!document.getElementById('toast-animations')) {
       if (el.hasAttribute('data-deactivate')) {
         if (publishBusy || !publishSites[siteId].enabled) return;
         closePublishReview();
+        // The page reloads afterwards, which would cut off a Save that still runs.
+        var saveWaits = function () {
+          if (!saveBtn || !saveBtn.disabled) { return false; }
+          showMsg('lg-quote-error', 'Your edits are being saved. Press Deactivate again after that.');
+          return true;
+        };
+        if (saveWaits()) { return; }
+        var address = publishSites[siteId].link;
+        ((function(){var __name=typeof __name==="function"?__name:function(f){return f};return (function confirmStep(step) {
+	return new Promise(function(resolve) {
+		var dialog = document.createElement("dialog");
+		dialog.className = "studio-confirm";
+		dialog.setAttribute("aria-label", step.title);
+		var title = document.createElement("b");
+		title.textContent = step.title;
+		dialog.appendChild(title);
+		var body = document.createElement("p");
+		body.textContent = step.body;
+		dialog.appendChild(body);
+		[false, true].forEach(function(yes) {
+			var button = document.createElement("button");
+			button.type = "button";
+			button.className = "studio-message-button" + (yes ? " is-main" : "");
+			button.textContent = yes ? step.confirm : step.cancel;
+			// The second half of a double click on the button that asked is not an answer.
+			button.addEventListener("click", function(event) {
+				if (!yes || !(event.detail > 1)) dialog.close(yes ? "yes" : "");
+			});
+			dialog.appendChild(button);
+		});
+		dialog.addEventListener("close", function() {
+			dialog.remove();
+			resolve(dialog.returnValue === "yes");
+		});
+		document.body.appendChild(dialog);
+		dialog.showModal();
+	});
+});})())({
+          title: 'Turn this funnel off on ' + siteName + '?',
+          body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\u2019t change.',
+          confirm: 'Turn off', cancel: 'Cancel'
+        }).then(function (yes) {
+        if (!yes || publishBusy || saveWaits()) { return; }
         publishBusy = true;
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
@@ -10683,7 +10732,8 @@ if (!document.getElementById('toast-animations')) {
         // money path (the site keeps serving the Quote).
         el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
+          signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
           // a 204/empty body is a SUCCESS, not a parse failure.
           return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
@@ -10694,12 +10744,21 @@ if (!document.getElementById('toast-animations')) {
             showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
             return;
           }
-          flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
-          window.location.reload();
-        }).catch(function (err) {
+          // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
           el.disabled = false;
           publishBusy = false;
-          showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
+          publishSites[siteId].toggle.checked = false;
+          acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
+          publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          if (saveBtn && saveBtn.disabled) { return; }
+          flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          window.location.reload();
+        }).catch(function () {
+          el.disabled = false;
+          publishBusy = false;
+          showMsg('lg-quote-error', 'No answer from the server. Reload the page to see whether this funnel is still on at ' + siteName + '.');
+        });
         });
       }
     });

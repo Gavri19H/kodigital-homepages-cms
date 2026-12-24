@@ -200,6 +200,67 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(await key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
   });
 
+  it("Deactivate for a site: Enter, Esc and Cancel leave it on, Turn off sends one request, a silent server is said", async () => {
+    for (const [id, name] of [["site_x", "Harbour site"], ["site_y", "Lake site"]]) {
+      db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, activity, status) VALUES (?, ?, ?, 'finance', 'quote_funnel', 'active')").run(id, name, `${id}.test`);
+      db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES (?, ?, 'harbour', 1)").run(id, quote.id);
+    }
+    const on = () => (db.prepare("SELECT enabled FROM leadgen_site_quotes ORDER BY site_id").all() as { enabled: number }[]).map(row => row.enabled);
+    const sentOff = () => sent.filter(line => line.startsWith("DELETE"));
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=activation`);
+    const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), box = page.locator("dialog.studio-confirm");
+    const press = () => off.evaluate((el: any) => el.click());
+    await off.waitFor({ state: "attached" });
+    await press();
+    await box.waitFor();
+    const words = (await box.innerText()).replace(/\s+/g, " ");
+    for (const part of ["Turn this funnel off on Harbour site?", "site_x.test", "/lg/harbour, from now on.", "Its address, settings and numbers stay", "Other sites don’t change."]) expect(words).toContain(part);
+    expect(await box.locator("button").allInnerTexts()).toEqual(["Cancel", "Turn off"]);
+    const place = (await box.boundingBox())!;
+    expect([place.x >= 0, place.x + place.width <= width]).toEqual([true, true]);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/deactivate-${width}.png` });
+    await page.keyboard.press("Enter");
+    await box.waitFor({ state: "hidden" });
+    await press();
+    await page.keyboard.press("Escape");
+    await box.waitFor({ state: "hidden" });
+    expect([sentOff(), on()]).toEqual([[], [1, 1]]);
+
+    const silent = (route: any) => route.request().method() === "DELETE" ? route.abort() : route.fallback();
+    await context.route("**/activation/*", silent);
+    await press();
+    await box.getByRole("button", { name: "Turn off" }).click();
+    await page.getByText("No answer from the server. Reload the page to see whether this funnel is still on at Harbour site.").waitFor();
+    await context.unroute("**/activation/*", silent);
+
+    await press();
+    await press();
+    await box.last().getByRole("button", { name: "Turn off" }).click();
+    await box.first().getByRole("button", { name: "Turn off" }).click().catch(() => {}); // the page may have reloaded by now
+    await expect.poll(on).toEqual([0, 1]);
+    await page.getByText("Deactivated for Harbour site.").first().waitFor();
+    expect(sentOff()).toEqual([`DELETE /quotes/${quote.public_id}/activation/site_x`]);
+  });
+
+  it("Deactivate while edits wait: staying on the page keeps them, and the page shows the site as off", async () => {
+    db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, activity, status) VALUES ('site_x', 'Harbour site', 'site_x.test', 'finance', 'quote_funnel', 'active')").run();
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES ('site_x', ?, 'harbour', 1)").run(quote.id);
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=activation`);
+    const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), id = page.locator("[data-site-analytics]").first();
+    await off.waitFor({ state: "attached" });
+    page.removeAllListeners("dialog");
+    page.on("dialog", d => { d.dismiss().catch(() => {}); }); // stay on this page
+    await page.evaluate(() => { (globalThis as any).same = true; });
+    await id.evaluate((el: any) => { el.value = "G-TYPED"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.mouse.click(5, 5); // the browser asks only after a press on the page
+    await off.evaluate((el: any) => el.click());
+    await page.locator("dialog.studio-confirm").getByRole("button", { name: "Turn off" }).click();
+    await page.getByText("Deactivated for Harbour site.").first().waitFor();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (globalThis as any).same)).toBe(true);
+    expect([await id.inputValue(), await page.locator("#lg-publish-status").getAttribute("data-effective-status"), await off.isEnabled()]).toEqual(["G-TYPED", "draft", true]);
+  });
+
   it("the Funnels list has one way to put a funnel away: Archive, with its name", async () => {
     await open("/admin/leadgen/quotes");
     const words = await page.locator(`tr[data-entity-id="${quote.public_id}"] [role="menuitem"]`).allTextContents();

@@ -29,6 +29,7 @@
 //     mini-preview mount wired to the real preview endpoint.
 
 import { describe, expect, it } from "vitest";
+import { dialogs } from "./helpers/answer-dialog";
 import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -1537,6 +1538,7 @@ interface Boot {
   activationList: FakeEl;
   siteRow: FakeEl;
   deactivateBtn: FakeEl;
+  answer: (yes: boolean) => Promise<string[]>;
   reloads: () => number;
   hrefs: () => string[];
   calls: () => FetchCall[];
@@ -1614,6 +1616,7 @@ function bootQuoteEditor(store: Record<string, string>, opts?: { siteName?: stri
     removeEventListener: (): void => {},
     dispatchEvent: (): boolean => true,
   };
+  const asked = dialogs(doc);
 
   const win = {
     sessionStorage: {
@@ -1681,6 +1684,7 @@ function bootQuoteEditor(store: Record<string, string>, opts?: { siteName?: stri
     activationList,
     siteRow,
     deactivateBtn,
+    answer: asked.answer,
     reloads: () => reloads,
     hrefs: () => hrefs,
     calls: () => calls,
@@ -1894,6 +1898,7 @@ describeDb("P8-6 N8 class sweep — the five siblings park a confirmation too", 
     const b = bootQuoteEditor(store);
     b.reply({ ok: true, status: 204, body: undefined }); // a 204 has no JSON body
     b.deactivateBtn.parentNode!.parentNode!.fire("click", { target: b.deactivateBtn });
+    await b.answer(true);
     await b.flush();
     expect(b.calls().filter((c) => c.method !== "GET")).toEqual([
       { method: "DELETE", url: "/api/admin/leadgen/quotes/lgq_flash/activation/site-1" },
@@ -1909,6 +1914,7 @@ describeDb("P8-6 N8 class sweep — the five siblings park a confirmation too", 
     const b2 = bootQuoteEditor({});
     b2.reply({ ok: false, status: 409, body: { error: "This site is still serving the Quote." } });
     b2.deactivateBtn.parentNode!.parentNode!.fire("click", { target: b2.deactivateBtn });
+    await b2.answer(true);
     await b2.flush();
     expect(b2.reloads(), "a refused deactivation must NOT reload").toBe(0);
     expect(b2.err.textContent).toBe("This site is still serving the Quote.");
@@ -1929,6 +1935,7 @@ describeDb("P8-6 N8 class sweep — the five siblings park a confirmation too", 
     const b = bootQuoteEditor(store, { siteName: null });
     b.reply({ ok: true, status: 204, body: undefined });
     b.deactivateBtn.parentNode!.parentNode!.fire("click", { target: b.deactivateBtn });
+    await b.answer(true);
     await b.flush();
     expect(store[FLASH_KEY]).toBe("lg-quote-ok|Deactivated for site-1.");
     const after = bootQuoteEditor(store, { siteName: null });
