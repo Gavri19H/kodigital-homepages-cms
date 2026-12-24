@@ -1,4 +1,5 @@
-// S0-0013 · A shadow pick now stores the theme's step. Saves made before that hold five numbers (the pick's own, or typed
+// S0-0013 · A shadow pick in the pop-up and the button stores the theme's step; a Card part and a pinned bar store five
+// numbers, as their old Shadow draws fixed sizes (S0 row 3356). Saves made before that hold five numbers (the pick's own, or typed
 // ones). They stay as stored: the page draws them as before, the editor shows them, and saving another setting keeps them.
 // The theme and the funnel's own look: dyn-look-panel.test.ts, "stored before as five numbers".
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -20,9 +21,9 @@ const css = (node: Card) => lookCss(".x", node.look, { phone: 767, desktop: 1024
 const CONTROL = "part-card/style/shadow";
 
 it.each([
-  ["Large's own numbers", shadow(0, 8, 24, 0, "#1B3A5C14"), /box-shadow:0(px)? 8px 24px/],
-  ["typed numbers", shadow(1, 6, 20, 2, "#112233"), /box-shadow:1px 6px 20px 2px/],
-])("a card's %s, stored before as five numbers: drawn, shown and kept", async (_, numbers, drawn) => {
+  ["Large's own numbers", shadow(0, 8, 24, 0, "#1B3A5C14"), /box-shadow:0(px)? 8px 24px/, "lg"],
+  ["typed numbers", shadow(1, 6, 20, 2, "#112233"), /box-shadow:1px 6px 20px 2px/, undefined],
+])("a card's %s, stored before as five numbers: drawn, shown and kept", async (_, numbers, drawn, chip) => {
   const db = seed();
   onTestFinished(() => db.close());
   await markNewerEngine(db, FUNNEL);
@@ -36,11 +37,12 @@ it.each([
   expect(css(page!)).toMatch(drawn);
   expect(css(page!)).not.toContain("--lg-shadow");
 
-  // Shown: the editor's chips read "none of these", never None; the numbers are still in the look it opens.
+  // Shown: the chip whose numbers they are, or "none of these", never None; the numbers are still in the look it opens.
   const rows = rowsFor("part-card");
   const view = partReadBack(stored(), rows) as { components: [Card] };
-  expect(view.components[0].props?.shadow).not.toBe("none");
-  expect(view.components[0].unmatched_presets).toContain(CONTROL);
+  if (chip) expect(view.components[0].props?.shadow).toBe(chip);
+  else expect(view.components[0].props?.shadow).not.toBe("none");
+  expect((view.components[0].unmatched_presets ?? []).includes(CONTROL)).toBe(!chip);
   expect(view.components[0].look.info_card).toEqual(numbers);
   // An editor save that changes nothing sends nothing new for the shadow.
   expect((partWithoutEchoes(stored(), structuredClone(view), rows) as typeof view).components[0].look.info_card).toEqual(numbers);
