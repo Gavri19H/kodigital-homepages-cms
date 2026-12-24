@@ -5507,15 +5507,12 @@ ${ENGINE_WAY_SCRIPT}
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
         }
       }
-      var stored = JSON.stringify(body);
-      if (options.method === 'PATCH' && body.content_json !== undefined && Object.keys(partCopies).length) {
-        options.body = JSON.stringify(Object.assign({}, body, { part_copies: partCopies }));
-      } else { options.body = stored; }
+      options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
-          Object.assign(savedSectionBody, JSON.parse(stored));
+          Object.assign(savedSectionBody, JSON.parse(options.body));
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
           return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
@@ -8196,13 +8193,9 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     afterModelChange();
     return true;
   }
-${inspector ? `  // Duplicated part -> the part it was made from (the first of a chain): the save compares the copy with that part's stored record.
-  var partCopies = {};
-` : ""}  function regenerateIds(node) {
-${inspector ? `    var madeFrom = node.question_id;
-` : ""}    node.question_id = newQuestionId();
-${inspector ? `    partCopies[node.question_id] = partCopies[madeFrom] || madeFrom;
-` : ""}    if (node.question_key !== undefined) { delete node.question_key; }
+  function regenerateIds(node) {
+    node.question_id = newQuestionId();
+    if (node.question_key !== undefined) { delete node.question_key; }
     if (node.internal_field) { node.internal_field = uniqueFieldName(node.internal_field); }
     // §5.2/§3.4: at most one node per bind value — a duplicated subtree DETACHES
     // any bound node into a plain text snapshot of the current canonical value
