@@ -115,7 +115,7 @@ describe("check 7 ordinary and state CSS additions", () => {
       }
     }
     // The step names' own weights are drawn on progress_label only (dyn-look-check7), not on this row.
-    expect(additions).toHaveLength(20);
+    expect(additions).toHaveLength(21);
     expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step", "state.picked.text_weight", "state.upcoming.text_weight"].sort());
     for (const key of additions) expect(checkOf(key), `check 7 knows what ${key} draws`).toBeDefined();
     const phase = phaseKeys(role).keys;
