@@ -5,7 +5,7 @@ export function write(c: LookCssContext, phase: string): LookCssDecl[] {
   const out: LookCssDecl[] = [];
   const add = (field: string, unit = "") => {
     const key = `motion.${phase}.${field}`;
-    if (c.has(key)) out.push([`--lg-look-motion-${phase}-${field}`, `${c.get(key)}${unit}`]);
+    if (c.has(key)) out.push([`--lg-look-play-${phase}-${field}`, `${c.get(key)}${unit}`]);
   };
   if (phase === "in") {
     add("start");

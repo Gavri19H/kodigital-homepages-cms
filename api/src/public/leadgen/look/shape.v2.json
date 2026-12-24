@@ -962,7 +962,7 @@
         "v2": "several numbers count one after another"
       }
     },
-    "reader": "the clients read --lg-look-motion-<phase>-<value> (written by lookCss) on the element and keep today's timing when absent (draw-api §10, CR-S5-6)"
+    "reader": "the clients read --lg-look-play-<phase>-<value> (written by lookCss; RQ-P04-31) on the element and keep today's timing when absent (draw-api §10, CR-S5-6)"
   },
   "curve": {
     "oneOf": [
