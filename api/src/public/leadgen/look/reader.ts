@@ -2,7 +2,7 @@ import { isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
 import { frameDrawn, validateLook, type Looks } from "./shape";
-import { controls, countValue, holdsField, inverseField, same, shownField } from "./write-through";
+import { controls, holdsField, inverseField, same, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -45,12 +45,13 @@ export function withoutReplaced<T>(record: T, looks: Looks | undefined, rows: re
   return (copy ?? record) as T;
 }
 
-/** A counting look writes into a part that counts already: on a headline that does not, the look must not start it. */
+/** A counting look writes into a part that counts already: on a headline that does not, the look must not start it. Its time stays
+ *  inside what the count-up field takes (dynamic/l3/options.ts), or the whole field would be dropped. */
 function counting(record: Obj, path: string, stored: unknown): { stored: unknown } | undefined {
   if (!path.startsWith("props.dyn.count_up.")) return { stored };
   const props = record.props, dyn = isObj(props) ? props.dyn : undefined;
   if (!isObj(dyn) || !isObj(dyn.count_up)) return;
-  return { stored: countValue(path, stored) };
+  return { stored: path.endsWith(".seconds") && typeof stored === "number" ? Math.min(10, Math.max(0.3, stored)) : stored };
 }
 
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
