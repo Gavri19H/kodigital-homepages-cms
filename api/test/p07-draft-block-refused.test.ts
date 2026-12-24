@@ -173,3 +173,11 @@ it.each([
   await place(made);
   expect(row((await check()).problems, "raw_code").map(p => p.severity)).toEqual(["warning"]);
 });
+
+it.each([["rules", "leadgen_quote_routing_rules"], ["shared page", "leadgen_funnel_pages"]])("keeps its block when an older check couldn't read (%s)", async (_name, text) => {
+  await place(await section("Broken", noWayForward));
+  const failed = failReads(text);
+  await json("PUT", enable, turnOn, 409);
+  expect(failed()).toBeGreaterThan(0);
+  expect(await isOn()).toBe(false);
+});

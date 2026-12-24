@@ -8143,7 +8143,7 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
       }
     }
   } catch {
-    return [];
+    return await checkRows; // An older check that couldn't run doesn't take this check's block with it.
   }
 
   // A10 uses the same fixed-on-both rule as the page saves. The flat ids
