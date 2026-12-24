@@ -138,9 +138,7 @@ import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML, type RenderQuoteFrameInput } from "./designs/frame";
 import { headerScreenFor } from "./dynamic/l6/progress-types";
 import { effectiveFrame, registeredFrameProgressStyle, validateFrameConfig, type EffectiveFrameConfig, type FrameOverrides, type StoredFrameConfig } from "./designs/frames";
-import {
-  followTheme, hasInlinePicks, readThemeForDisplay, resolveTokens, winningThemeId, withFunnelOwnValues, withoutFunnelOwnValues,
-} from "./designs/theme";
+import { followTheme, resolveTokens, winningThemeId, withFunnelOwnValues, withoutFunnelOwnValues } from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
   EffectiveTokens,
@@ -149,6 +147,8 @@ import type {
   ThemeRecordControls,
   VariantThemeOverrides,
 } from "./designs/theme";
+import { hasInlinePicks, readThemeForDisplay } from "./designs/theme-display";
+
 // v3.1 §10.1/§12 (fix round): the live runtime path resolves a funnel/
 // variant's {theme_id} exactly like the admin preview paths do — ONE KV read
 // per cold render, hoisted here (the nearest async caller) since

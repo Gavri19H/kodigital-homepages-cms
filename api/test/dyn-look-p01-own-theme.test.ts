@@ -4,12 +4,16 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
+import { LOOK_VERSION } from "../src/admin/leadgen/record-etag";
+import admin from "../src/admin/router";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { resolveFrameComposition } from "../src/public/leadgen/serve";
 import app from "../src/index";
 import { mintPublicId } from "../src/leadgen/ids";
 import { winningThemeId } from "../src/public/leadgen/designs/theme";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { todayRenderer } from "./helpers/dyn-look-base";
-import { adminCall, b3Setup, openQuoteEditor, THEMES_KEY, type Row } from "./helpers/dyn-look-b3";
+import { API, adminCall, b3Setup, openQuoteEditor, THEMES_KEY, type Row } from "./helpers/dyn-look-b3";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { addSite, createDb, env as makeEnv } from "./helpers/x06-a2-sqlite";
@@ -247,6 +251,8 @@ for (const route of ["dyn", "looks", "frame", "funnel copy", "quote copy"]) {
         : await request("PUT", `/funnels/${funnel}/theme`, { [route]: {} }, 400);
     expect(r.problems.filter((p: Obj) => p.severity === "error").map((p: Obj) => p.message).sort())
       .toEqual(cases.map(c => message(c[3])).sort());
+    if (route.endsWith("copy")) expect(r.error).toBe(r.problems.filter((p: Obj) => p.severity === "error")
+      .map((p: Obj) => p.message).join(" "));
     expect(stored()).toBe(JSON.stringify(theme));
   });
 }
@@ -394,4 +400,127 @@ it("a small base_px keeps the saved theme's field font floor", async () => {
   const expected = read(await page(reference));
   expect(expected.length).toBeGreaterThan(0);
   expect(read(await page({ ...own, typography: { ...own.typography, base_px: 12 } }))).toEqual(expected);
+});
+
+async function inlineEditor(initial: Obj) {
+  const h = await b3Setup();
+  function reset() {
+    h.reset();
+    h.db.prepare("UPDATE leadgen_funnels SET theme_json=? WHERE id=?").run(JSON.stringify(initial), h.a.id);
+  }
+  reset();
+  const editor = await openQuoteEditor({ ...h, reset });
+  editor.inspector.screens.open("theme-fonts");
+  await editor.settle();
+  return { h, editor };
+}
+
+for (const paired of [false, true]) {
+  it(`editor clears heading weight${paired ? " and can retry after clearing the remaining heading size" : ""}`, async () => {
+    const initial = { ...own, typography: { ...own.typography, headline_weight: 500, ...(paired && { headline_px: 48 }) } };
+    const { h, editor } = await inlineEditor(initial);
+    const weight = editor.document.querySelector('[data-insp-control="theme-fonts/fonts/heading-weight"]')!;
+    weight.querySelector('[data-insp-option="Theme default"]')!.click();
+    expect(weight.textContent).not.toContain(message("Heading weight"));
+    await editor.inspector.saveOwners();
+    await editor.settle();
+    if (paired) {
+      expect(editor.writes().map(w => w.status)).toEqual([400]);
+      expect(JSON.parse(editor.writes()[0]!.reply).problems.filter((p: Obj) => p.severity === "error").map((p: Obj) => p.message))
+        .toEqual([message("Heading size, exact")]);
+      expect(h.themeJson(h.a)).toEqual(initial);
+      const size = editor.document.querySelector('[data-insp-control="theme-fonts/sizes/heading-size-exact"]')!.querySelector("[data-insp-input]")!;
+      size.value = "Theme default";
+      size.fire("change");
+      await editor.inspector.saveOwners();
+      await editor.settle();
+    }
+    expect(editor.writes().at(-1)).toMatchObject({ method: "PUT", status: 200 });
+    expect(h.themeJson(h.a)).toEqual(own);
+  });
+}
+
+it("the quote editor can remove even settings whose choices have no default", async () => {
+  const { h, editor } = await inlineEditor(all);
+  const row = editor.document.querySelector('[data-insp-control="theme-fonts/sizes/body-text-size"]')!;
+  row.querySelectorAll("[data-insp-option]").find(n => !n.disabled && n.getAttribute("aria-pressed") !== "true")!.click();
+  const panel = editor.document.querySelector('[data-insp-entry="theme-fonts"]')!;
+  panel.querySelectorAll("button").find(n => n.textContent === "Remove settings that need a saved theme")!.click();
+  await editor.settle();
+  expect(editor.writes().map(w => w.status)).toEqual([200]);
+  expect(h.themeJson(h.a)).toEqual(own);
+  expect(editor.inspector.collectOwners().flatMap(o => o.paths)).toEqual(["typography.size"]);
+});
+
+it("the theme provider removes all nine without leaving an empty controls group", async () => {
+  const { h, editor } = await inlineEditor(all);
+  const provider = editor.providers.get("theme")!;
+  await provider.write(own, cases.map(([group, key]) => group + "." + key));
+  expect(editor.writes().map(w => w.status)).toEqual([200]);
+  expect(h.themeJson(h.a)).toEqual(own);
+});
+
+for (const [name, theme] of [["unknown key", { ...own, future: true }], ["wrong value", { version: 2 }], ["null", null]] as const) {
+  for (const route of ["quote", "funnel"]) {
+    it(`${route} copy preserves old theme text with ${name}`, async () => {
+      seed(theme);
+      const path = route === "quote" ? "/quotes/" + quote : "/funnels/" + funnel;
+      const copy = await request("POST", path + "/duplicate", {}, 201);
+      const id = route === "quote" ? copy.funnels[0].public_id : copy.public_id;
+      const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id=?").get(id) as Row;
+      expect(row.theme_json).toBe(JSON.stringify(theme));
+    });
+  }
+  it(`frame look saves over an old theme with ${name}`, async () => {
+    const update = db.prepare("UPDATE leadgen_funnels SET frame_config_json=? WHERE public_id=?");
+    const dynamic = { ...frame, progress: { style: "dyn_sections" } };
+    update.run(JSON.stringify(dynamic), funnel);
+    try {
+      seed(theme);
+      await request("PUT", `/funnels/${funnel}/frame`, { frame_config_json: {
+        ...dynamic, progress: { ...dynamic.progress, color_role: "own_123456" },
+      } });
+      expect(JSON.parse(String(stored()))).toMatchObject({ ...theme, looks: { progress_fill: { "box.fill.colour": "#123456" } } });
+    } finally { update.run(JSON.stringify(frame), funnel); }
+  });
+}
+
+it("frame undo refuses a stored heading weight even with a matching revision", async () => {
+  seed(own);
+  const url = API + `/funnels/${funnel}/frame`;
+  const opened = await admin.request(url, { headers: LOOK_VERSION }, env);
+  expect(opened.status).toBe(200);
+  const restore = { frame_config_json: JSON.stringify(frame), theme_json: JSON.stringify({ typography: { headline_weight: 500 } }) };
+  const reply = await admin.request(url, { method: "PUT", body: JSON.stringify({ restore }),
+    headers: { ...LOOK_VERSION, "If-Match": opened.headers.get("ETag")!, "Content-Type": "application/json" } }, env);
+  expect(reply.status).toBe(400);
+  expect(await reply.json()).toMatchObject({ problems: [{ message: message("Heading weight") }] });
+  expect(stored()).toBe(JSON.stringify(own));
+});
+
+it("a field with its own width inherits the theme height", async () => {
+  const update = db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?");
+  const field = { type: "FreeTextQuestion", question_id: "field", question_key: "field_key", internal_field: "field_text",
+    design_overrides: { size: { width: { custom_px: 384 } } } };
+  update.run(JSON.stringify({ components: [field] }), section);
+  try {
+    const height = (html: string) => html.match(/style="width:384px;min-height:(\d+px)/)?.[1];
+    const expected = height(await page(await saved("controls", "field_height", "large")));
+    expect(expected).toBeDefined();
+    expect(height(await page(own))).not.toBe(expected);
+    expect(height(await page({ ...own, controls: { field_height: "large" } }))).toBe(expected);
+  } finally { update.run(JSON.stringify(content), section); }
+});
+
+it("button_defaults.min_height beats controls.button_size on the page and for parts", async () => {
+  const defaults = { button_defaults: { min_height: "l" } };
+  const controls = { controls: { button_size: "s" } };
+  const both = { ...defaults, ...controls };
+  const read = (html: string) => declarations(html, ".lg-btn", "min-height");
+  const expected = read(await page(defaults));
+  expect(read(await page(controls))).not.toEqual(expected);
+  expect(read(await page(both))).toEqual(expected);
+  const composition = resolveFrameComposition({ frame_config_json: JSON.stringify(frame), theme_json: String(stored()),
+    frame_overrides_json: null }, getFunnelDesign());
+  expect(composition?.effectiveTokens.theme_controls?.button_size).toBe("l");
 });

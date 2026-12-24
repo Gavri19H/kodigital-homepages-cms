@@ -33,10 +33,10 @@ import {
   type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import {
-  editorThemeJson, funnelOwnThemeValues, isThemeIdRef, readThemeForDisplay, resolveTokens, THEME_OWN_VALUE_KEYS,
-  themeJsonKind, validateThemeForSave, withFunnelOwnValues,
+  editorThemeJson, funnelOwnThemeValues, isThemeIdRef, resolveTokens, THEME_OWN_VALUE_KEYS,
+  themeJsonKind, withFunnelOwnValues, type Problem, type ThemeIdRef, type ThemeJson,
 } from "../../public/leadgen/designs/theme";
-import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
+import { carriedThemeProblems, readThemeForDisplay, validateThemeForSave } from "../../public/leadgen/designs/theme-display";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { resolveEffectiveFrameOnly, resolveSavedFrameTemplateDefaultsFor } from "../../public/leadgen/resolver";
 import { resolveSiteBranding } from "../../leadgen/branding";
@@ -236,8 +236,8 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
 
   const themeJson = await frameLooksThrough(c, funnel, raw);
   if (themeJson !== undefined) {
-    const checked = validateThemeForSave(parsedJsonRecord(themeJson));
-    if (!checked.theme) return c.json({ error: "Validation failed", problems: checked.problems }, 400);
+    const problems = carriedThemeProblems(parsedJsonRecord(themeJson));
+    if (problems.length) return c.json({ error: "Validation failed", problems }, 400);
   }
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 

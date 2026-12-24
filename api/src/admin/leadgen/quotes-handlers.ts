@@ -155,13 +155,12 @@ import {
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
+import { carriedThemeProblems, readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
 import {
   contrastRatioAA,
   editorThemeJson,
-  readThemeForDisplay,
   resolveTokens,
   validateTheme,
-  validateThemeForSave,
   winnerCardAccentVerdict,
   winningThemeId,
   withFunnelOwnValues,
@@ -2195,8 +2194,9 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
 // Duplication inserts the source theme_json verbatim. Check every copy before starting the batch.
 function checkCopiedTheme(c: AdminContext, funnel: LeadgenFunnelRow): Response | undefined {
   if (funnel.theme_json == null) return;
-  const checked = validateThemeForSave(parseJsonColumn(funnel.theme_json));
-  if (!checked.theme) return c.json({ error: "Validation failed", problems: checked.problems }, 400);
+  const problems = carriedThemeProblems(parseJsonColumn(funnel.theme_json));
+  // Both duplicate actions display error without reading problems.
+  if (problems.length) return c.json({ error: problems.map(p => p.message).join(" "), problems }, 400);
 }
 
 async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {

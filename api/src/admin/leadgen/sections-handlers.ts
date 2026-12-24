@@ -60,9 +60,9 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import {
-  readThemeForDisplay, resolveTokens, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
-} from "../../public/leadgen/designs/theme";
+import { resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
+import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
+import { readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
