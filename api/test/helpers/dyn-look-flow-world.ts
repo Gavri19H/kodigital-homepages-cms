@@ -1,7 +1,7 @@
 // One admin with its own database for the action table (dyn-look-flow-table.ts): the admin router over an in-memory
 // database with every migration, a small funnel loaded through the product's own routes, and Chromium. Several windows can
 // be open at once. Every request is answered here, so nothing leaves this machine; one request can be answered badly.
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
 import today from "../../src/admin/router";
 import { markOlderEngine } from "./dyn-look-engine-marker";
 import { fixture } from "./dyn-look-p05-editor";
@@ -41,6 +41,8 @@ export interface World {
   try(method: string, path: string, body?: unknown): Promise<{ status: number; text: string }>;
   sql(text: string, ...args: (string | number)[]): Obj[];
   open(address: string, width?: number): Promise<Win>;
+  /** Requests under way. */
+  busy(): number;
   /** Every stored value, one line per field: "table/row/field" → value. */
   stored(): Map<string, string>;
   stop(): Promise<void>;
@@ -74,34 +76,35 @@ export async function startWorld(router: Router = today): Promise<World> {
   if (token) await api("POST", `/dyn/looks-move/${made.public_id}`, { token });
   await api("PUT", `/variants/${made.variants[0].public_id}`, { pages: [{ name: "one", slots: [{ kind: "fixed", section_id: ids.sections["part-text"] }] }] });
 
-  let browser: Browser | undefined, context: BrowserContext | undefined;
+  let browser: Browser | undefined, context: BrowserContext | undefined, under = 0;
+  const answer = async (route: Route): Promise<void> => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32"/>' });
+      if (url.origin !== ORIGIN || !url.pathname.includes("/admin/")) return route.abort();
+      const method = req.method(), path = url.pathname.replace(API, ""), name = `${method} ${path}`;
+      const write: Write | null = method === "GET" ? null : { method, path, body: req.postData() ?? "", status: "none" };
+      if (write) world.writes.push(write);
+      if (world.hold?.on.test(name)) await world.hold.until;
+      if (world.fault?.on.test(name)) {
+        if (world.fault.how === "silent") return route.abort("connectionreset");
+        const refused = world.fault.how === "refused";
+        if (write) write.status = refused ? 409 : 500;
+        return refused ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: REASON }) })
+          : route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
+      }
+      const res = await request(url.pathname + url.search, { method, headers: req.headers(), body: req.postData() ?? undefined });
+      if (write) write.status = res.status;
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+  };
   const world: World = {
     db, ids: { ...ids, second: made.public_id, secondVariant: made.variants[0].public_id }, writes: [], fault: null, hold: null, api, try: call,
-    sql: (text, ...args) => db.prepare(text).all(...args) as Obj[],
+    sql: (text, ...args) => db.prepare(text).all(...args) as Obj[], busy: () => under,
     async open(address, width = 1280) {
       browser ??= await chromium.launch();
       if (!context) {
         context = await browser.newContext();
         context.setDefaultTimeout(10_000);
-        await context.route("**/*", async route => {
-          const req = route.request(), url = new URL(req.url());
-          if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32"/>' });
-          if (url.origin !== ORIGIN || !url.pathname.includes("/admin/")) return route.abort();
-          const method = req.method(), path = url.pathname.replace(API, ""), name = `${method} ${path}`;
-          const write: Write | null = method === "GET" ? null : { method, path, body: req.postData() ?? "", status: "none" };
-          if (write) world.writes.push(write);
-          if (world.hold?.on.test(name)) await world.hold.until;
-          if (world.fault?.on.test(name)) {
-            if (world.fault.how === "silent") return route.abort("connectionreset");
-            const refused = world.fault.how === "refused";
-            if (write) write.status = refused ? 409 : 500;
-            return refused ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: REASON }) })
-              : route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
-          }
-          const res = await request(url.pathname + url.search, { method, headers: req.headers(), body: req.postData() ?? undefined });
-          if (write) write.status = res.status;
-          await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
-        });
+        await context.route("**/*", async route => { under++; try { await answer(route); } finally { under--; } });
       }
       const page = await context.newPage(), win: Win = { page, asked: [], yes: true };
       await page.setViewportSize({ width, height: 1000 });
