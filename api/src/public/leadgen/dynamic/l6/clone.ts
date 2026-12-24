@@ -1,4 +1,4 @@
-import type { DynCloneStep } from "../registry";
+import { copyNotUnderstood, type DynCloneStep } from "../registry";
 import { progressArea } from "./progress-area";
 
 // Use the row that the batch actually copied when its references need a
@@ -67,6 +67,7 @@ export const progressCloneStep: DynCloneStep = {
     const source = await readSourceProgress(db, fromQuoteId);
     if (source === undefined) return [];
     const settings = projectSourceProgress(source?.json);
+    if (source && !settings) throw copyNotUnderstood("progress settings", "its steps");
 
     const segments = settings?.sections?.segments ?? [];
     const publicIds = [...new Set([

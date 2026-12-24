@@ -1,4 +1,4 @@
-import { DynCopyRefused, registerDynCloneStep } from "../registry";
+import { copyNotUnderstood, DynCopyRefused, registerDynCloneStep } from "../registry";
 import { L1_AREA, L1ReadFailed, readStoredL1 } from "./area";
 
 const MAX_SECTION_BINDS = 80;
@@ -61,7 +61,7 @@ export function registerL1Clone(): void {
         if (!(error instanceof L1ReadFailed)) throw error;
         throw new DynCopyRefused("Nothing was copied: the stored values of this funnel can't be read right now. Try again in a moment.", 503);
       });
-      if (!settings) throw new DynCopyRefused("Nothing was copied: the stored values of this funnel can't be understood, so its timers can't be moved to the copy's screens.", 409);
+      if (!settings) throw copyNotUnderstood("values", "its timers");
       const starts = [...new Set(settings.timers.map(timer => timer.start))];
       const statements: D1PreparedStatement[] = [];
       for (let offset = 0; offset < starts.length; offset += MAX_SECTION_BINDS) {

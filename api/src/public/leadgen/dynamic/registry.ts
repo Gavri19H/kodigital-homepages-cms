@@ -135,6 +135,9 @@ export interface DynServerRuleEvaluator {
 export class DynCopyRefused extends Error {
   constructor(message: string, readonly status: 409 | 503) { super(message); }
 }
+/** A stored record nobody can understand: its screens can't be moved to the copy's own. A copy that keeps the same screens moves nothing. */
+export const copyNotUnderstood = (what: string, moved: string) => new DynCopyRefused(`Nothing was copied: the stored ${what} of this funnel can't be understood, so ${moved} `
+  + "can't be moved to the copy's screens. A copy without its own screens still works.", 409);
 
 export interface DynCloneStep {
   lane: DynLane;
