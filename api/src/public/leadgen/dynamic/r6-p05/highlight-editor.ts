@@ -117,11 +117,13 @@ export const highlightWidget: InspectorWidgetDef = {
     var count = readPath(view.record, 'props.dyn.count_up');
     var enabled = !speed || !!count;
     var current = readPath(view.record, cfg.path);
-    var label = Object.keys(cfg.choices).find(function(key) { return cfg.choices[key] === current; }) || cfg.fallback;
     // Number size: a typed exact size beside the named one, see the binding.
-    var exact = cfg.exact;
+    var exact = cfg.exact, typed = exact && readPath(view.record, exact.path);
     var looks = exact && view.record.look && view.record.look[exact.look[0]];
     var looked = !!looks && looks[exact.look[1]] !== undefined;
+    var label = Object.keys(cfg.choices).find(function(key) {
+      return looked && typed !== undefined ? exact.px[cfg.choices[key]] === typed : cfg.choices[key] === current;
+    }) || cfg.fallback;
     function exactBox() {
       var field = exact && slot.closest('[data-insp-entry]')
         .querySelector('[data-insp-control="' + ctx.controlId.split('/')[0] + '/' + exact.control + '"]');
@@ -135,9 +137,13 @@ export const highlightWidget: InspectorWidgetDef = {
       if (box) box.value = given;
       view.change = function(record) {
         if (!speed || readPath(record, 'props.dyn.count_up')) {
-          writePath(record, cfg.path, current === undefined && pick === cfg.fallback && !looked ? undefined : stored);
-          // A size typed after the press stays.
-          if (exact && (!box || box.value === given)) writePath(record, exact.path, looked ? exact.px[stored] : undefined);
+          var last = !box || box.value === given;
+          // One value as a look: the press only types its size. A second changed field would win over a size typed back.
+          if (looked) { if (last) writePath(record, exact.path, exact.px[stored]); return; }
+          // The opened exact size typed back: the name goes back too, so the part is as it was opened.
+          if (exact && !last && box.value === String(typed)) return;
+          writePath(record, cfg.path, current === undefined && pick === cfg.fallback ? undefined : stored);
+          if (exact && last) writePath(record, exact.path, undefined);
         }
       };
       show(label, enabled);

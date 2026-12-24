@@ -30,8 +30,8 @@ export const bindings: Record<ControlId, Binding> = {
   "part-highlight/content/tiles-under-the-number": widget("content/tiles-under-the-number", ["props.tiles_under_number"],
     ["action/show-a-tile-only-when"]),
   // A typed exact size is drawn before the named one, so a press on a named size takes it away: the last size given wins.
-  // Stored as a look the two are one value, shown by both: the press then gives the box the size in px (an emptied box
-  // would reset the look).
+  // Stored as a look the two are one value, shown by both: the press then only types its size into the box (an emptied
+  // box would reset the look).
   "part-highlight/style/number-size": widget("style/number-size", [partKey("KR6-P05-01", "BigNumber").path, exactSize.path], [], {
     path: partKey("KR6-P05-01", "BigNumber").path, exact: { path: exactSize.path, control: "style/exact-number-size", look: ["big_number", "text.size"], px: NUMBER_SIZE_PX },
     choices: { Large: "large", "Extra large": "extra_large", Huge: "huge" }, fallback: "Huge",
