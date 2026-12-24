@@ -56,7 +56,9 @@ export interface LookSavePlan {
   current: unknown;
 }
 
-export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[] } &
+export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[]
+  /** Settings with their own save behind a value shown here (precedence.ts cardsBehind): resetting the value clears them. */
+  behind?: Readonly<Record<LookKey, readonly LookClear[]>> } &
   ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown; path?: string; row?: number } }
   /** CR-S9-10(1): the theme's or funnel's custom styling, null removes it; never on a part. */
   | { customStyling: string | null });
@@ -497,6 +499,14 @@ export function lookSavePlanner(deps: {
       }
       if (!carried) break;
     }
+    // A reset takes the setting that supplies the value as a whole, nothing of it is carried over. A key that only makes
+    // way for another choice of the same save is no reset.
+    if ("changes" in input) for (const [key, value] of Object.entries(input.changes)) {
+      if (value !== null || exclusivePartners(key).some(other => input.changes[other] != null)) continue;
+      for (const c of input.behind?.[key] ?? []) {
+        if (holds(records[OWNERS[scope][c.owner]!], c.path) && !clear.some(x => x.path === c.path)) clear.push(c);
+      }
+    }
     if (scope === "part") {
       const elements = entry ? deps.declareElements(entry) : [];
       for (const dest of Object.keys(looks)) {
@@ -650,7 +660,7 @@ type BatchOptions = SaveLooksOptions & {
   onResponse?(request: ReadRequest | SaveRequest, status: number, undo: boolean): void;
 };
 type KeysOnly = { scope: LookScope; dryRun: true; fetch?: never };
-type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] };
+type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] } & Pick<LookSaveInput, "behind">;
 type StylingChange = Pick<LookChange, "scope" | "targetId"> & { customStyling: string | null };
 type SavePreview = { requests: LookSaveRequest[]; refused: SaveLooksResult["refused"] };
 type Edit = { change: LookChange; index: number };
@@ -767,7 +777,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
     const change = edits[0]?.change;
     if (!change) return { requests: [], refused };
     const { scope, targetId, role, changes: values, control } = change;
-    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS };
+    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS, behind: o.behind };
     if (control) return { requests: lookSaveRequests(planLookSave({ ...target, control })), refused };
     const preview = (changes: LookChanges) => lookSaveRequests(planLookSave({ ...target, role, changes }));
     try {

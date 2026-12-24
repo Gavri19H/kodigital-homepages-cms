@@ -5,11 +5,12 @@
 // included) and frame_config_json with its saved theme (scope "funnel", D9/B3: the funnel's own looks beside theme_id);
 // or (scope "part", CR-S6-11) the section (targetId) and its part `part: { partType, partIndex }` (the partIndex-th
 // node of that type, document order), with the funnel it is edited in (funnelId; absent = the one funnel placing the
-// section) — and answers { scope, targetId, engine, part?, funnelId?, role?, model?, values?, grey?, sources?, requests? }.
+// section) — and answers { scope, targetId, engine, part?, funnelId?, role?, model?, values?, grey?, sources?, notes?, requests? }.
 // engine = the funnel's page engine (null for a saved theme or a section no funnel places); with `role`: the panel model,
 // values = effectiveLook at that scope (part: the part's own keys and old fields only), grey (part only) = what the part
 // draws without its own values (funnel's own > saved theme), sources = lookSources over every level; with `changes`:
-// requests from saveLooks and any refused settings. The browser sends them in order (a part save carries the revision
+// requests from saveLooks and any refused settings. notes = a sentence per value the funnel's Cards settings supply.
+// The browser sends them in order (a part save carries the revision
 // as If-Match). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
 import { resolveTokens, withFunnelOwnValues, type ThemeJson } from "../../../public/leadgen/designs/theme";
@@ -22,6 +23,7 @@ import {
 } from "../../../public/leadgen/look/index";
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
+import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
 import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, dropEmptiedGroups, removeLeaf, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
@@ -41,6 +43,8 @@ const TARGET: Readonly<Record<LookScope, string>> = { theme: "saved theme", funn
 
 /** Plain-English refusal of an edit on an older-engine funnel (the panel shows the same words, panel.ts). */
 export const OLDER_ENGINE_REFUSAL = "This funnel runs on the older page engine, which does not draw looks, so its looks can't be changed here.";
+/** Beside a Column value that a Cards setting of the funnel supplies: what Reset does, said before the press. */
+export const CARDS_NOTE = "From this funnel's Cards setting. Reset removes it there too.";
 /** Part scope: no funnel uses the section, so the section save writes no part look (sectionOnNewerEngine). */
 export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
@@ -72,7 +76,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
     shadow: resolveTokens(getFunnelDesign(null), theme as ThemeJson, null, saved).design.shadow,
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
-      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: MAP_ROWS,
+      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks),
     },
     below: { savedTheme: looksOf(under), ...(under && { old: { theme: { theme: under } } }), rows: MAP_ROWS },
   };
@@ -131,6 +135,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   let partRows: readonly MapRow[] = MAP_ROWS;
   /** Every row, each on the element this part draws. */
   let rows: readonly MapRow[] = MAP_ROWS;
+  /** Funnel scope: the Cards settings behind the shown values. */
+  let behind: ReturnType<typeof cardsBehind> = {};
   let id = targetId.trim();
   /** The shadows of the theme edited (a part: of its funnel). */
   let shadow: Shadows | undefined;
@@ -151,6 +157,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       own: { funnelTheme: src.funnelTheme, old: { funnel: src.old?.funnel }, rows: MAP_ROWS },
       below: funnel.below,
     };
+    if (typeof role === "string") behind = cardsBehind(role, src);
   } else {
     const row = await resolveSectionRow(c.env.DB, id);
     if (row === null) return c.json({ error: "There is no section with this id (targetId)." }, 404);
@@ -206,6 +213,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     Object.assign(reply, {
       role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { drawn: shadowNumbers(shadow) }), ...(levels && { levels: { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below) } }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
+      ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });
   }
   if (changes !== undefined) {
@@ -214,7 +222,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       const { requests, refused } = saveLooks([{
         scope, targetId: id, role: role as string, changes: changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, rows, dryRun: true });
+      }], { scope, current, rows, behind, dryRun: true });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);

@@ -20,6 +20,8 @@ export interface LookTabsOptions {
   model: LookPanelRole;
   values: Record<string, unknown>;
   grey?: Record<string, unknown>;
+  /** key -> a sentence under a stored value, shown while that value stands in the row. */
+  notes?: Record<string, string>;
   onChange(key: string, value: unknown): void;
   /** Save must be a press target before leaving a number commits it. */
   onTyping?(active: boolean): void;
@@ -642,6 +644,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         // A minimum that no chip means and no exact value replaces would else be stored and not seen.
         var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
         if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
+        var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
+        if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }

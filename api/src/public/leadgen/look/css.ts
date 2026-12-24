@@ -54,6 +54,8 @@ export interface LookCssOptions {
   roles?: readonly RoleDef[];
   /** The same resolved design as the chrome sheet. */
   design?: EffectiveFunnelDesign;
+  /** X41 only removes the design's default question-card fill. */
+  hasCardBackground?: boolean;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -76,7 +78,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext;
+type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground">;
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -684,6 +686,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
@@ -1172,8 +1175,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     inside(me, side, true);
   }
-  // X41 round 5: a column with a stored fill is the box; the design's question card inside it draws no fill of its own.
-  if (fills) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
+  // X41: show the column through the default card. A part's own panel has its own selector.
+  if (fills && !c.hasCardBackground) out.push(rule([`${scope ? `${scope} ` : ""}:where(${me} ${BLEED})`], [["background", "none"]]));
 }
 
 // --- part tag --------------------------------------------------------------------------------------------------------
@@ -1261,10 +1264,13 @@ function withLocalProperties(css: string): string {
 }
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
-export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: Looks } | undefined,
+export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
-  const theme = { roles: opts.roles, design: opts.design };
+  const own = looks?.funnelTheme;
+  const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
+    || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
+  const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
