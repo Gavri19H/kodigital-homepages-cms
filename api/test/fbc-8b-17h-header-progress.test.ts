@@ -415,6 +415,35 @@ it("under Width, says which fixed width is in force until the person picks a cho
   expect((ui.client.collect(frame).record as StoredFrameConfig).progress).toMatchObject({ width: "content" });
 });
 
+it("one save, the last pick counts: Content or Full empties the number typed before it, a number typed after it stays", () => {
+  const ui = inspector(), frame = { template: "centered", progress: { style: "bar" } } as StoredFrameConfig;
+  const number = () => ui.input(look + "width-on-desktop"), pick = (option: string) =>
+    ui.document.querySelector(`[data-insp-control="${look}width"] [data-insp-option="${option}"]`)!.click();
+  const type = (value: string) => { const box = number(); box.value = value; box.fire("input"); };
+  const progress = () => (ui.client.collect(frame).record as StoredFrameConfig).progress;
+  ui.open("theme-progress", frame);
+  type("500"); pick("Content width");
+  expect.soft(number().value).toBe("");
+  expect.soft(progress()).toEqual({ style: "bar", width: "content" });
+  type("500");
+  expect.soft(progress()).toEqual({ style: "bar", width: "content", width_desktop_px: 500 });
+  pick("Full width");
+  expect.soft(progress()).toEqual({ style: "bar", width: "full" });
+});
+
+it("a click beside the choices leaves the line about the width in force", () => {
+  const ui = inspector(), id = look + "width";
+  const frame = { template: "centered", progress: { style: "bar", width_desktop_px: 430 } } as StoredFrameConfig;
+  const boot = ui.document.createElement("script");
+  boot.setAttribute("id", "lg-quote-data");
+  boot.textContent = JSON.stringify({ frame: { frame_config: frame, effective_frame: effectiveFrame(frame).frame, unmatched_presets: [id], unmatched_notes: { [id]: "In force" } } });
+  ui.document.body!.appendChild(boot);
+  ui.open("theme-progress", frame);
+  const row = ui.document.querySelector(`[data-insp-control="${id}"]`)!;
+  row.click();
+  expect(row.querySelector("[data-insp-in-force]")!.hidden).toBe(false);
+});
+
 it("sends null for a setting put back to the theme, and shows the theme's own colour as the theme", async () => {
   const id = header + "header-background";
   const ui = inspector(), frame = { template: "centered", header: { background_role: "success" } } as StoredFrameConfig, write = vi.fn();

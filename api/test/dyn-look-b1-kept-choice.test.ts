@@ -282,6 +282,40 @@ describe("a fixed width typed for the computer", () => {
     expect.soft(stored().looks?.progress_row).toEqual({ "size.row_width": "full" });
     expect.soft(after.progress).toEqual({ style: "bar", width: "full" });
   });
+  // The template's number is part of the same setting: any width of the funnel's own takes its place.
+  describe.each(["leadgen_funnels", "leadgen_funnel_variants"] as const)("the page template holds 430 (template on %s)", on => {
+    const plain = async (progress: Obj, looks?: Obj) => { // the same funnel on the same template without the number
+      db.prepare("UPDATE leadgen_frame_templates SET frame_json = ?").run(JSON.stringify(frameOf()));
+      const now = db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+      store(frameOf(progress), { engine: "dyn", ...(looks && { looks }) });
+      const html = await page();
+      store(JSON.parse(now.frame_config_json), JSON.parse(now.theme_json));
+      db.prepare("UPDATE leadgen_frame_templates SET frame_json = ?").run(JSON.stringify(frameOf({ width_desktop_px: 430 })));
+      return html;
+    };
+    it("nothing of its own: the template's number is drawn", async () => {
+      template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn" });
+      expect(await page()).toContain('[data-frame-region="progress"]{width:430px}');
+    });
+    it.each(["content", "full"])("%s picked, or stored in the older field", async width => {
+      template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn" });
+      await save(frameOf({ width }));
+      expect.soft(await page() === await plain({}, stored().looks), "picked now").toBe(true);
+      const shown = await read();
+      expect.soft([shown.frame_config.progress.width, shown.effective_frame.progress.width_desktop_px ?? null]).toEqual([width, null]);
+      store(frameOf({ width }), { engine: "dyn" });
+      expect.soft(await page() === await plain({ width }), "older field").toBe(true);
+    });
+    it.each([[{ "size.width@desktop": "500px" }], [{ "size.width": "500px" }], [{ "size.width@desktop": "500px", "size.row_width": "content" }]])("own %j", async row => {
+      template(on, { width_desktop_px: 430 }); store(frameOf(), { engine: "dyn", looks: { progress_row: row } });
+      expect(await page() === await plain({}, { progress_row: row })).toBe(true);
+    });
+  });
+  it("a number in the funnel's older field stays beside Content of the saved theme", async () => {
+    await savedTheme({ progress_row: { "size.row_width": "content" } });
+    store(frameOf({ width_desktop_px: 430 }), { theme_id: THEME, engine: "dyn" });
+    expect(await page()).toMatch(/width: ?430px/);
+  });
 });
 
 describe("Follow the template", () => {

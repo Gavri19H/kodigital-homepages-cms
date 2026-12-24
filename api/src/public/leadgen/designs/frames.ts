@@ -312,7 +312,7 @@ export interface FrameProgressConfig {
   // every stored config renders byte-identically; frame.ts emits its rule
   // only when it is true.
   sticky?: boolean;
-  width_desktop_px?: number;
+  width_desktop_px?: number | null; // null: none, also where the page template has one
   row_height_px?: number;
   row_margin_top_px?: number;
   row_padding_px?: number;
@@ -949,6 +949,12 @@ export function hasQuestionCardChoice(frame: EffectiveFrameConfig): boolean {
   return Object.hasOwn(frame, QUESTION_CARD_CHOICE);
 }
 
+/** Content, Full and the number for the computer are one setting: a level that picks a width without a number of its
+ *  own takes the number of the level below away. */
+function replaceWidth(frame: EffectiveFrameConfig, level: StoredFrameConfig | FrameOverrides): void {
+  if (level.progress?.width && level.progress.width_desktop_px == null) delete frame.progress.width_desktop_px;
+}
+
 // First argument: a template id (e.g. §13.4 `draft_frame_config` template
 // preview-before-apply, where the id wins over the stored one) OR the stored
 // funnel config itself (its `.template` selects the template). The funnel
@@ -1086,12 +1092,14 @@ export function effectiveFrame(
 
   if (funnel !== null) {
     const { template: _template, version: _version, ...groups } = funnel;
+    replaceWidth(frame, funnel);
     mergeInto(frame as unknown as Record<string, unknown>, groups as Record<string, unknown>);
   }
   if (frame_overrides_json !== null && frame_overrides_json !== undefined) {
     // `theme` belongs to resolveTokens layer 3; template/version are
     // funnel-level — none of them merge into the frame (§4.5).
     const { theme: _theme, template: _template, version: _version, ...groups } = frame_overrides_json;
+    replaceWidth(frame, frame_overrides_json);
     mergeInto(frame as unknown as Record<string, unknown>, groups as Record<string, unknown>);
   }
   frame.template = templateId;
@@ -1208,7 +1216,7 @@ const SAFE_TEL_RE = /^(tel:)?\+?[0-9(). -]{3,}$/i;
 
 type FrameScalarFieldSpec =
   | { kind: "boolean" }
-  | { kind: "pixels"; minimum: 0 | 1 | typeof HEADER_ROW_MIN_PX; label: string }
+  | { kind: "pixels"; minimum: 0 | 1 | typeof HEADER_ROW_MIN_PX; label: string; nullable?: true }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "text"; maxLength?: number } // plain text; may be empty (escaped at render)
   | { kind: "text_or_null" }
@@ -1285,7 +1293,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       position: oneOf(FRAME_PROGRESS_POSITIONS),
       thickness: oneOf(FRAME_SIZES),
       width: oneOf(FRAME_PROGRESS_WIDTHS),
-      width_desktop_px: { kind: "pixels", minimum: 1, label: "Progress width on desktop" },
+      width_desktop_px: { kind: "pixels", minimum: 1, label: "Progress width on desktop", nullable: true },
       color_role: role,
       label_active: role,
       label_upcoming: role,
@@ -2376,7 +2384,7 @@ function validateField(
       if (typeof value !== "boolean") push("error", path, `The ${label} setting must be true or false.`);
       return;
     case "pixels":
-      if (!isFramePixelCount(value, spec.minimum)) {
+      if (!(value === null && spec.nullable) && !isFramePixelCount(value, spec.minimum)) {
         push("error", path, `${spec.label} must be a whole number of pixels, ${spec.minimum} or more.`);
       }
       return;

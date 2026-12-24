@@ -1,6 +1,6 @@
 import { isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
-import { bindingHomes, lookSpecOf, oldFieldOf } from "./project";
+import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
 import { frameDrawn, validateLook, type Looks } from "./shape";
 import { controls, holdsField, inverseField, same, shownField } from "./write-through";
 
@@ -30,9 +30,23 @@ function setField(copy: Obj, path: string, value: unknown, expected?: unknown): 
   else if (expected === undefined || same(at[leaf], expected)) delete at[leaf];
 }
 
+/** null in the frame for every value whose place a look takes (project.ts replacedBy): it also covers the page
+ *  template's value, which merges under this record. The same record when there is none. */
+export function withoutReplaced<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
+  if (!looks || !isObj(record)) return record;
+  let copy: Obj | undefined;
+  for (const row of rows) {
+    const held = row.kind === "look" && row.binding.owner === "frame" ? looks[row.role] : undefined;
+    if (!held || !row.look.some(key => replacedBy(rowLookKey(row, key)).some(other => held[other] != null))) continue;
+    for (const home of bindingHomes(row, record)) setField(copy ??= structuredClone(record), home, null);
+  }
+  return (copy ?? record) as T;
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
+  record = withoutReplaced(record, looks, rows);
   if (!looks || !isObj(record)) return record;
   let copy: Obj | undefined;
   for (const row of rows) {

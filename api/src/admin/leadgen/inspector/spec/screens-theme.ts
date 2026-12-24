@@ -2467,7 +2467,15 @@ function headerProgressClientScript(): string {
       function remember(event) {
         var row = event.target.closest('[data-insp-control]');
         edited.add(row);
-        if (row) note(row, '');
+        if (!row || event.type !== 'click' || !event.target.closest('[data-insp-option]')) return;
+        note(row, '');
+        // Content, Full and the number for the computer are one setting: the pick empties the number typed before it.
+        if (row.getAttribute('data-insp-control') !== ${jsonForScriptTag(look + "width")}) return;
+        var number = field(${jsonForScriptTag(look + "width-on-desktop")}), input = number.querySelector('[data-insp-input]');
+        edited.add(number);
+        if (!input.value) return;
+        input.value = '';
+        inspector.onInput(${jsonForScriptTag(look + "width-on-desktop")});
       }
       // What the page draws while the setting is out of force ("In force: 430px on desktop. ...").
       function note(row, text) {

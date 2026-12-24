@@ -9,7 +9,7 @@ import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
-import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, rowRoles, type StoredLooks } from "./project";
+import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
 import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { looklessChoice, partLookRows, shownField } from "./write-through";
@@ -24,7 +24,7 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
   src: Omit<StoredLooks, "rows">, rows: readonly MapRow[]): Looks | undefined {
   let out = own;
   const competes = (role: string, key: string) => {
-    const keys = [key, ...exclusivePartners(key)];
+    const keys = [key, ...exclusivePartners(key), ...replacedBy(key)];
     return !keys.some(k => stores(own, role, k) && !validateLook({ [role]: { [k]: own![role]![k] } }, level).length)
       && others.some(o => keys.some(k => stores(o, role, k)));
   };
