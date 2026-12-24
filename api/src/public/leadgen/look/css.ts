@@ -234,10 +234,11 @@ export const LOOK_CSS_TABLE: {
     },
     {
       // A field's own width never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
+      // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.
       keys: ["size.width"],
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
-        return [["width", width], ...(c.role === "input" && width.endsWith("px") ? [["max-width", "100%"] as const] : [])];
+        return [["width", width], ...(c.role === "input" && width.endsWith("px") && c.get("size.max_width") === undefined ? [["max-width", "100%"] as const] : [])];
       },
     },
     {
