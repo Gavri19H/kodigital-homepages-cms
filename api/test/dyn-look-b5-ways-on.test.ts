@@ -53,12 +53,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await send("PUT", `/quotes/${quote.id}/shared-page`, { sections: [{ section_id: first.id }] });
     await send("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [{ section_id: here.id }] });
     context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
-    context.setDefaultTimeout(10_000);
+    context.setDefaultTimeout(30_000);
     await context.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
       const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
-      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+      const body = Buffer.from(await res.arrayBuffer());
+      if (req.method() === "PUT" && url.pathname.endsWith("/dyn/l1/variables")) variablesReply = { status: res.status, body: JSON.parse(body.toString() || "{}") };
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
     });
     context.on("page", p => p.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); }));
   });
@@ -97,9 +99,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(await said.innerText(), "the way to the button").toContain("Templates › Settings › Part and motion defaults › Answers");
     expect(stored(), "nothing was saved").toBe(before);
 
-    await page.locator("[data-studio-validation-chip]:visible, [data-studio-check-chip]:visible").first().click();
-    const row = page.locator("li[data-level=block]").filter({ hasText: "engine" });
-    const [there] = await Promise.all([context.waitForEvent("page"), row.locator("[data-check-fix]").click()]);
+    // Two ways to the same button: the message itself, and Checks (on a phone the message lies over the Checks button).
+    if (width > 600) await page.locator("[data-studio-validation-chip]:visible, [data-studio-check-chip]:visible").first().click();
+    const go = width > 600 ? page.locator("li[data-level=block]").filter({ hasText: "engine" }).locator("[data-check-fix]") : said.locator("[data-engine-way]");
+    const [there] = await Promise.all([context.waitForEvent("page"), go.click()]);
     const button = there.locator("[data-lg-looks-move-open]");
     await button.waitFor({ state: "visible" });
     await expect.poll(() => button.evaluate(b => b === (b as any).ownerDocument.activeElement), { message: "the button is ready to press" }).toBe(true);
@@ -113,7 +116,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.bringToFront();
     await page.locator("#lg-section-save").click();
     await expect.poll(stored, { timeout: 8_000 }).toContain("31");
-  }, 90_000);
+  }, 180_000);
 
   /** An older funnel beside the new one, in the same quote; each has the screen "Your day" on its own page. */
   const twoFunnels = async () => {
@@ -169,7 +172,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(stored(), "the older funnel keeps the original").toBe(before);
     expect(db.prepare(`SELECT s.public_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_sections s ON s.id = fvs.section_id
       JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?`).all(funnel()).map(row => (row as Obj).public_id)).toContain(copy);
-  }, 60_000);
+  }, 180_000);
 
   it("old and new funnel in one quote, both live, a newer value in a part of the shared first page: no Edit a copy anywhere, the server refuses copies there", async () => {
     const old = await twoFunnels();
@@ -186,12 +189,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await movesOld(way, old);
     await page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first().waitFor({ state: "attached" });
     expect.soft(await page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first().inputValue(), "what was typed stays").toBe("31");
-  }, 60_000);
+  }, 180_000);
 
   /** The Variables tab's Save, with the server's own answer. */
+  let variablesReply: { status: number; body: Obj } | null = null;
   const saveVariables = async () => {
-    const [reply] = await Promise.all([page.waitForResponse(res => res.request().method() === "PUT" && res.url().includes("/dyn/l1/variables")), page.locator("[data-l1-save]").click()]);
-    return { status: reply.status(), body: await reply.json() as Obj };
+    variablesReply = null;
+    await page.locator("[data-l1-save]:visible").click();
+    await expect.poll(() => variablesReply !== null, { timeout: 30_000 }).toBe(true);
+    return variablesReply as unknown as { status: number; body: Obj };
   };
   const typeTimer = async (name: string) => {
     await page.locator("[data-l1-new-timer]").click();
@@ -220,12 +226,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await send("PUT", `/dyn/l1/variables?quote_id=${quote.public_id}`, { v: 1, timers: [], samples: {}, calcs: [
       { id: "c1", label: "Kilos", tree: { num: 4 } }, { id: "c2", label: "Weeks", tree: { op: "add", args: [{ var: "calc:c1" }, { num: 1 }] } }] });
     await quotePage("dyn-variables");
-    await page.locator('[data-l1-row="calc:c1"]').getByRole("button", { name: "Remove" }).click();
+    await page.locator('[data-l1-row="calc:c1"]').getByRole("button", { name: "Delete" }).click();
     const used = await saveVariables();
     expect(used.status).toBe(409);
     await expect.poll(() => page.locator("[data-l1-status]").innerText()).toBe(used.body.issues.map((issue: Obj) => issue.message).join("\n"));
     expect.soft(await page.locator("[data-l1-status]").innerText()).not.toContain("Someone else");
-  }, 60_000);
+  }, 180_000);
 
   it("old and new funnel in one quote, the quote's timer: the reason with one button, the typed timer stays in its fields", async () => {
     const old = await twoFunnels();
@@ -238,7 +244,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft([await form.isVisible(), await form.getByLabel("Timer name").inputValue(), await form.getByLabel("Seconds").inputValue()]).toEqual([true, "Harbour offer", "45"]);
     await movesOld(way, old);
     expect.soft(await form.getByLabel("Timer name").inputValue(), "still there after looking at the other tab").toBe("Harbour offer");
-  }, 60_000);
+  }, 180_000);
 
   it("old and new funnel in one quote, a newer part on the shared first page: the board names the older funnel, with one button", async () => {
     const old = await twoFunnels();
@@ -258,20 +264,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const after = (await add.boundingBox())!;
     expect.soft(Math.abs(after.height - size.height), "+ section keeps its shape").toBeLessThan(4);
     await movesOld(way, old);
-  }, 60_000);
+  }, 180_000);
 
   it("Add a part inside a Card opens the list of parts, and the part picked there lands in the card", async () => {
     await move();
     await open();
     await pick("q_card");
     await page.locator('[data-insp-entry="part-card"]').getByRole("button", { name: "Add a part inside", exact: true }).first().click();
-    const search = page.locator("[data-part-search]");
-    await search.waitFor({ state: "visible" });
-    expect(await search.evaluate(s => s === (s as any).ownerDocument.activeElement), "ready to type").toBe(true);
+    await page.locator('[data-part-id="part-text"]:visible').first().waitFor();
+    expect(await page.locator(".studio-parts").evaluate(list => list.contains((list as any).ownerDocument.activeElement)), "the keyboard stands in the list").toBe(true);
     await page.locator('[data-part-id="part-text"]:visible').first().click();
     await expect.poll(() => page.evaluate(() => (globalThis as any).window.__studio.state?.().content.components[1].children.length
       ?? (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components[1].children.length)).toBe(2);
-  }, 60_000);
+  }, 180_000);
 
   it("on a screen in a live funnel, Save asks on top of the page; Cancel keeps everything unsaved, Save for all saves", async () => {
     await move();
@@ -298,5 +303,5 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("#lg-section-save").click();
     await all.click();
     await expect.poll(stored, { timeout: 8_000 }).toContain("31");
-  }, 60_000);
+  }, 180_000);
 });

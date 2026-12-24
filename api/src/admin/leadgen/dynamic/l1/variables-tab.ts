@@ -594,7 +594,8 @@ ${ENGINE_WAY_SCRIPT}
     var calc = calcEditor.hidden ? null : readCalcFields();
     if (!calcEditor.hidden && !calc) return;
     // A timer typed and sent with this Save: its form opens again when the save is refused.
-    var typedTimer = null;
+    var typedTimer = vars.typedTimer || null;
+    vars.typedTimer = null;
     if (hasTimerEdits()) {
       typedTimer = editingTimer;
       if (!applyTimer()) return;
@@ -629,7 +630,11 @@ ${ENGINE_WAY_SCRIPT}
       saving = false;
       syncSave();
       if (revision !== savingRevision) return;
-      if (typedTimer && timerEditor.hidden) openTimer(typedTimer);
+      if (typedTimer && timerEditor.hidden) {
+        // Its own Edit button, so the page's other timer fields open with it.
+        var edit = find('[data-l1-row="timer:' + typedTimer.id + '"] .table-actions button');
+        if (edit) edit.click();
+      }
       status.textContent = '';
       messages.forEach(function (message, index) {
         if (index) status.appendChild(element('br'));

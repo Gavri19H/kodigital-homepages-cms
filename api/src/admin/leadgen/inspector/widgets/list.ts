@@ -1208,6 +1208,11 @@ registerInspectorWidget({
         search.value = '';
         search.dispatchEvent(new Event('input', { bubbles: true }));
         search.focus();
+        // The Studio's own list has no search field: its first part is ready instead.
+        if (document.activeElement !== search) {
+          var first = Array.prototype.filter.call(document.querySelectorAll('.studio-parts [data-part-id]'), function (part) { return part.offsetParent; })[0];
+          if (first) first.focus();
+        }
       });
     }
   }
