@@ -1,5 +1,5 @@
 // S0, 24 December: a phone field with a country picker. The picker and the field together are as wide as the Width a person chose, wherever that
-// is stored (on the field itself or as a look), and never wider than the place. The visitor's page lost the width when it was a look.
+// is stored (on the field itself or as a look), and never wider than the place; only a plain field with the older stored width may be, as live. The visitor's page lost the width when it was a look.
 // Page, canvas, Preview and the drawing of another screen show the same number. With no width the pair fills the place, as today.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { next, startBoth, WIDTHS, type Both, type Obj, type Where } from "./helpers/dyn-look-editor-page";
@@ -37,7 +37,12 @@ describe("a phone field with a country picker", () => {
     console.log("B3 country page", width, JSON.stringify(page));
     expect(page.q_none_picker!.field, "the picker is there, or this case says nothing").toBeLessThan(page.q_none_picker!.box);
     expect.soft(Math.abs(page.q_none_picker!.box - place), "no width: the whole place").toBeLessThanOrEqual(1);
-    for (const { id, px } of CASES) expect.soft(Math.abs(page[id]!.box - Math.min(px, place)), `${id}: ${page[id]!.box}, wanted ${Math.min(px, place)}`).toBeLessThanOrEqual(1);
+    for (const { id, px, stored, picker } of CASES) {
+      // S0, row 3861 (5): a plain field with the older stored width stays as live, past the place too. Release 1 (adc461aa), measured 24 December
+      // 13:44 with this file: 300, 384 and 480 at 390 and at 1280.
+      const wanted = stored === "field" && !picker ? px : Math.min(px, place);
+      expect.soft(Math.abs(page[id]!.box - wanted), `${id}: ${page[id]!.box}, wanted ${wanted}`).toBeLessThanOrEqual(1);
+    }
   }, 120_000);
   for (const width of WIDTHS) it.each(["canvas", "preview", "other screen"] as readonly Where[])(`%s, ${width}: the field is as wide as on the page`, async where => {
     const page = await both.measure("page", width, read, IDS), editor = await both.measure(where, width, read, IDS);
