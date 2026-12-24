@@ -801,7 +801,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       reading.unmatched = true;
     }
     // After a press and another part in between: the number tells which name is on.
-    var pair = data.pairs.find(function (one) { return one.name === id; });
+    var pair = (data.pairs || []).find(function (one) { return one.name === id; });
     var number = pair && pairStored(pair, record) ? readPath(record, data.bindings[pair.exact].path) : undefined;
     if (number !== undefined) value = pairName(pair, number);
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
@@ -928,6 +928,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
   }
+  function unfinished(input) {
+    return !!input && !!input.validity && input.validity.badInput;
+  }
   function readControl(id) {
     var field = fields[id];
     if (!field) return undefined;
@@ -938,6 +941,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     var input = field.querySelector('[data-insp-input]');
     if (id === '${screenControlIds.name}' && input) return input.value.trim();
+    // "-" or "1e" is no number yet: it changes nothing. Its value reads like an emptied box.
+    if (type === 'num' && unfinished(input)) return undefined;
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
   // Reassurance and Secure badge draw their role's badge by default. Only those roles need
@@ -1474,12 +1479,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     return Object.keys(pair.px).find(function (option) { return String(pair.px[option]) === String(value); });
   }
   function syncPair(id, session) {
-    var pair = data.pairs.find(function (one) { return one.name === id || one.exact === id; });
+    var pair = (data.pairs || []).find(function (one) { return one.name === id || one.exact === id; });
     if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
     var box = fields[pair.exact].querySelector('[data-insp-input]');
     var binding = session.bindings[pair.name], opened = session.owner.snapshot;
     var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value;
     delete session.paired[pair.name];
+    // Without a number to carry the value the name marked counts again.
+    if (id === pair.exact && unfinished(box)) return;
     if (id === pair.name) {
       box.value = stored && number !== undefined ? String(number) : '';
       touch(session.state, pair.exact);
@@ -2116,6 +2123,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     onInput(id);
   }
+  // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,
+  // before anything reads it. A box emptied on purpose stays empty.
+  var numberBox, numberWas;
+  root.addEventListener('focusin', function (event) {
+    if (event.target.type !== 'number') return;
+    numberBox = event.target;
+    numberWas = numberBox.value;
+  });
+  function finishNumber(event) {
+    if (event.target !== numberBox || !unfinished(numberBox)) return;
+    numberBox.value = numberWas;
+    numberBox.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  root.addEventListener('change', finishNumber, true);
+  root.addEventListener('focusout', finishNumber);
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
   var studioSave = document.getElementById('lg-section-save');
