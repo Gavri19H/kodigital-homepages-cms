@@ -800,6 +800,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       value = undefined;
       reading.unmatched = true;
     }
+    // After a press and another part in between: the number tells which name is on.
+    var pair = data.pairs.find(function (one) { return one.name === id; });
+    var number = pair && pairStored(pair, record) ? readPath(record, data.bindings[pair.exact].path) : undefined;
+    if (number !== undefined) value = pairName(pair, number);
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -919,8 +923,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var match = binding.valueMap.find(function (item) { return item.stored === value; });
       return match ? match.option : binding.absentOption;
     }
-    // WC-3: a blank box on a binding whose absent option is blank removes the saved number (Studio deletes a blank limit).
-    if (type === 'num' && value === '' && binding && binding.absentOption === '') return '';
+    // An emptied number box removes the saved number (binder.ts), whatever the field shows when it holds none.
+    if (type === 'num' && value === '' && binding && binding.number && !binding.valueMap) return '';
     if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
     return value;
   }
@@ -1039,7 +1043,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var binder = load(owner.record, { live: live });
     if (!owner.snapshot) owner.snapshot = binder.snapshot;
     return { owner: owner, state: binder, bindings: Object.create(null), rowPaths: Object.create(null),
-      selectionWrites: owner.paths, draft: null };
+      selectionWrites: owner.paths, paired: Object.create(null), draft: null };
   }
   function availability(field, reason) {
     if (!reason && !field.hasAttribute('data-insp-unavailable')) return;
@@ -1459,6 +1463,37 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     lastCollected = null;
   }
+  // A named choice and an exact number that are one stored value (Size and Exact size): the one given last wins. Stored
+  // as a look both show it, and the save would take a number typed back to the opened one for no change and the name for
+  // the change. So the number alone carries the value there, and the name goes back as it was opened.
+  function pairStored(pair, record) {
+    var look = record && record.look && record.look[pair.role];
+    return !!look && look[pair.key] != null;
+  }
+  function pairName(pair, value) {
+    return Object.keys(pair.px).find(function (option) { return String(pair.px[option]) === String(value); });
+  }
+  function syncPair(id, session) {
+    var pair = data.pairs.find(function (one) { return one.name === id || one.exact === id; });
+    if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
+    var box = fields[pair.exact].querySelector('[data-insp-input]');
+    var binding = session.bindings[pair.name], opened = session.owner.snapshot;
+    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value;
+    delete session.paired[pair.name];
+    if (id === pair.name) {
+      box.value = stored && number !== undefined ? String(number) : '';
+      touch(session.state, pair.exact);
+    }
+    if (number === undefined || number === '') {
+      if (id === pair.exact && stored) press(fields[pair.name], binding.absentOption);
+      else if (id === pair.exact) return;
+    } else {
+      if (id === pair.name && !stored) return;
+      session.paired[pair.name] = scalarValue(binding, opened, binding.path).value || binding.absentOption;
+      if (stored) press(fields[pair.name], pairName(pair, number));
+    }
+    touch(session.state, pair.name);
+  }
   function onInput(id) {
     if (!state || populating) return;
     if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
@@ -1487,6 +1522,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!allowScreenHide(id, session.owner.record)) return;
     touch(session.state, id);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
+    syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
     session.draft = null;
@@ -1591,7 +1627,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       bindings = Object.assign(Object.create(null), bindings);
       bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
     }
-    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+    var result = binderCollect(session.state, bindings, function (id) {
+      return own(session.paired, id) ? session.paired[id] : readControl(id);
+    }, function (id, scratch) {
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
       if (session.clears && session.clears[id]) {
         session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
@@ -1857,8 +1895,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
-  function acceptSavedParts(components) {
+  // "taken": the Studio has put the parts as the server stored them in its tree, with what was typed meanwhile on top;
+  // the open panel starts from there.
+  function acceptSavedParts(components, taken) {
     acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    if (taken && primary && primary.owner.name === 'part') {
+      state = primary.state = load(primary.owner.record, { live: live });
+      primary.draft = null;
+    }
     function visit(nodes) {
       nodes.forEach(function (node) {
         var owner = opened.get('part:' + node.question_id);
@@ -2259,6 +2303,21 @@ function presetLooks(): Record<string, Record<string, string[]>> {
   return out;
 }
 
+/** The named choices of a part whose options are one number each, with the exact number beside them: one stored value. */
+function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number> }[] {
+  const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
+  return part.filter(row => row.look_kind === "value" && row.factor === undefined).flatMap(exact => part.flatMap(name => {
+    const key = name.look[0]!, px: Record<string, number> = {};
+    if (name.look_kind !== "preset" || name.entry !== exact.entry || name.role !== exact.role || key !== exact.look[0]) return [];
+    for (const { option, stored } of name.binding.valueMap) {
+      const value = name.options[String(stored)]?.[key];
+      if (typeof value !== "number") return [];
+      px[option] = value;
+    }
+    return [{ name: name.control, exact: exact.control, role: name.role, key, px }];
+  }));
+}
+
 // CR-S8-4: resolved for one design, so the JSON (which drops functions) carries each byDesign label as a string.
 function bootstrapJsonFor(design: EffectiveDesign): string {
   const specBindings = bindingsForDesign(mergedBindings(), design);
@@ -2276,7 +2335,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
-    presetLooks: presetLooks() });
+    presetLooks: presetLooks(), pairs: pairs() });
 }
 
 export function entryForNode(
