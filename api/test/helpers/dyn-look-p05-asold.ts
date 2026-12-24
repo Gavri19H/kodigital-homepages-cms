@@ -831,11 +831,17 @@ export async function openAsold() {
     if (typeof values === "string") return { ...r, faults: [`not driven: ${values}`] };
     // Picking the editor's own default clears the old field and stores nothing, which is right; the next value is driven then.
     const drive = async (s: Stored): Promise<EditorResult> => {
+      const unready: string[] = [];
       for (const v of values) {
-        const one = await editorValue(row, r, s, v, v === values.at(-1) ? values[0]! : values.at(-1)!);
-        if (one) return one;
+        try {
+          const one = await editorValue(row, r, s, v, v === values.at(-1) ? values[0]! : values.at(-1)!);
+          if (one) return one;
+        } catch (e) { // The proof can't prepare this value: the row's own reason, never the end of its whole part.
+          if (!(e instanceof CannotDraw || e instanceof Refused)) throw e;
+          unready.push(`not driven: ${v.option}: ${e.message.slice(0, 200)}`);
+        }
       }
-      return { ...r, faults: ["no look was stored for any of its values"] };
+      return { ...r, faults: unready.length ? unready : ["no look was stored for any of its values"] };
     };
     // The panel hides a control the chosen progress style does not use: another style is stored then.
     let out = await drive(full);
@@ -850,7 +856,11 @@ export async function openAsold() {
     const node = at?.list[at.index], qid = node ? String(node.question_id) : null;
     const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...formFor(row, plainPart(row.entry, node)), question_id: qid } as Obj : node;
     const withNode = (n: Obj): Stored => { at!.list[at!.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
-    const start = structuredClone(onPart ? withNode(other === v ? partSides(row, v, plain!).bare : partSides(row, other, plain!).old) : full);
+    const { bare } = onPart ? partSides(row, v, plain!) : { bare: null };
+    let from = bare;
+    // When only the other value can't be prepared, the row starts from the part without the setting.
+    if (bare && other !== v) try { from = partSides(row, other, plain!).old; } catch (e) { if (!(e instanceof CannotDraw || e instanceof Refused)) throw e; }
+    const start = structuredClone(from ? withNode(from) : full);
     return stored(row.entry, start, async () => {
       try {
         const page = await openControl(row, start, qid), shows = await setValue(page, row, v);
@@ -861,7 +871,7 @@ export async function openAsold() {
         const loaded = page.waitForEvent("load");
         loaded.catch(() => {});
         const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
-        if (reply.status() !== 200) return { ...r, faults: [`Save answered ${reply.status()}`] };
+        if (reply.status() !== 200) return { ...r, faults: [`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`] };
         if (inStudio) await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
         else await page.waitForTimeout(300);
         const after = w.read(row.entry), saved = onPart ? find(parse(after.section.content_json).components, row.entry)!.list : null;
