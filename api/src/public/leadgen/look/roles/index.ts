@@ -58,6 +58,7 @@ import { role as brand_strip } from "./brand_strip";
 import { role as header_logo } from "./header_logo";
 import { role as header_name } from "./header_name";
 import { role as header_badge } from "./header_badge";
+import { role as list_icon } from "./list_icon";
 
 export const ROLE_FILES: readonly RoleDef[] = [
   page,
@@ -113,4 +114,5 @@ export const ROLE_FILES: readonly RoleDef[] = [
   header_logo,
   header_name,
   header_badge,
+  list_icon,
 ];
