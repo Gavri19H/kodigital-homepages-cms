@@ -1276,7 +1276,7 @@ export const module: StudioModule = {
       });
     }
     function canOrderHistory(funnel, action) {
-      if (!funnel) return false;
+      if (!funnel || studio.screenStep) return false; // the page keeps one order for all steps and calls runScreenStep
       if (screenWrite) return screenWrite.variant === funnel.active_variant_public_id && screenWrite.remaining[action] > 0;
       var history = screenHistory[funnel.active_variant_public_id];
       return history && history[action].length > 0;
@@ -1285,8 +1285,32 @@ export const module: StudioModule = {
       write.remaining[action]--;
       write.remaining[action === 'undo' ? 'redo' : 'undo']++;
     }
+    if (studio.screenStep) {
+      // One screen step back or forward, written to the funnel like the step itself: the same question before a screen
+      // goes, the same check that nobody changed the screens since, the same refusals.
+      studio.runScreenStep = function (variant, action, done) {
+        var funnel = structure && structure.funnels.find(function (f) { return f.active_variant_public_id === variant; });
+        var steps = screenHistory[variant] && screenHistory[variant][action], step = steps && steps[steps.length - 1];
+        if (screenWrite) { done({ message: 'The screens are still being saved. Try again in a moment.' }); return; }
+        if (!structure) { done({ message: 'The screens of the funnel could not be read. Try again in a moment.' }); return; }
+        if (!funnel || !step) { done({ gone: true }); return; }
+        var goes = step.kind === 'delete' && action === 'redo' ? step.index : step.kind === 'duplicate' && action === 'undo' ? step.index + 1 : -1;
+        var page = funnel.active_variant_pages[goes];
+        if (page && !window.confirm('Delete “' + (page.name || 'Screen ' + (goes + 1)) + '” from this funnel version?')) { done({}); return; }
+        saveScreenStep(funnel, step, action, undefined, done);
+      };
+      // What a reload after a save takes along: the steps, and the screens they belong to.
+      studio.screenSteps = function () {
+        var kept = {};
+        if (structure) structure.funnels.forEach(function (f) {
+          var id = f.active_variant_public_id;
+          if (screenHistory[id]) kept[id] = { undo: screenHistory[id].undo, redo: screenHistory[id].redo, pages: pageVersion(f.active_variant_pages) };
+        });
+        return kept;
+      };
+    }
     function runOrderHistory(funnel, action) {
-      if (!funnel) return false;
+      if (!funnel || studio.screenStep) return false;
       if (screenWrite && screenWrite.variant === funnel.active_variant_public_id) {
         if (canOrderHistory(funnel, action)) {
           screenWrite.pending.push(action);
@@ -1303,7 +1327,7 @@ export const module: StudioModule = {
       var steps = screenHistory[funnel.active_variant_public_id][action], last = steps[steps.length - 1];
       saveScreenStep(funnel, last, action, write);
     }
-    function saveScreenStep(funnel, step, action, write) {
+    function saveScreenStep(funnel, step, action, write, done) {
       if (screenWrite) return;
       var variant = funnel.active_variant_public_id;
       var stored = funnel.active_variant_pages, plan;
@@ -1345,12 +1369,14 @@ export const module: StudioModule = {
           history.undo.push(step);
           history.redo.length = 0;
           if (step.kind === 'duplicate') retryCopy = null;
+          if (studio.screenStep) studio.screenStep(variant);
         }
         return loadStructure(newPageIds, funnel, body.pages, focus).then(function () {
           screenWrite = null;
           var fresh = structure && structure.funnels.find(function (f) { return f.active_variant_public_id === variant; });
           if (fresh && screenHistory[variant] === history && write.pending.length) applyOrderHistory(fresh, write.pending.shift(), write);
           else { syncScreenControls(); syncHistory(); }
+          if (done) done({ done: true });
         });
       }).catch(function (error) {
         orderError.textContent = error.message || 'Could not save the screen.';
@@ -1362,7 +1388,7 @@ export const module: StudioModule = {
         write.pending.length = 0;
         write.remaining = { undo: 0, redo: 0 };
         syncHistory();
-        loadStructure().then(function () { screenWrite = null; syncScreenControls(); syncHistory(); });
+        loadStructure().then(function () { screenWrite = null; syncScreenControls(); syncHistory(); if (done) done({ message: orderError.textContent }); });
       });
     }
 
@@ -2055,6 +2081,15 @@ export const module: StudioModule = {
           if (!expected || pageVersion(expected) !== pageVersion(f.active_variant_pages)) delete screenHistory[id];
         });
         structure = tree;
+        // The page loaded again after a save: its screen steps go on, unless the screens are no longer the ones they left.
+        var carried = studio.carriedScreens;
+        if (carried) {
+          studio.carriedScreens = null;
+          tree.funnels.forEach(function (f) {
+            var kept = own(carried, f.active_variant_public_id) && carried[f.active_variant_public_id];
+            if (kept && kept.pages === pageVersion(f.active_variant_pages)) screenHistory[f.active_variant_public_id] = { undo: kept.undo, redo: kept.redo };
+          });
+        }
         root.querySelector('[data-outline-load-error]').hidden = true;
       }).catch(function () {
         // A confirmed PUT remains undoable even if the following structure read fails.

@@ -2067,6 +2067,37 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function afterTouch(session) {
     publishChanges(true);
     if (session === primary && primary.draft && typeof historyPush === 'function') draftInPlace(historyPush);
+    // The section's settings wait here for Save and are steps too. The other records are not in the Studio's steps yet.
+    var name = session && session.owner.name;
+    if (name === 'section' && typeof historySoon === 'function') historySoon();
+    else if (name && name !== 'part' && name !== 'section' && typeof historyMark === 'function') {
+      historyMark('#other:' + ((session.owner.provider && session.owner.provider.label) || name));
+    }
+  }
+  // The Studio's Undo and Redo put a record back. What waited in its panels goes; of "held", which the page sends only
+  // as an edit of this record, what differs from the stored value waits for Save.
+  function putBack(name, record, held) {
+    var owner = providers[name];
+    if (!owner) return;
+    if (!owner.record) {
+      var read = owner.provider.read && owner.provider.read();
+      if (!read) return;
+      owner.record = cloneRecord(read);
+      owner.snapshot = cloneRecord(read);
+    }
+    var next = cloneRecord(owner.record), stored = cloneRecord(owner.snapshot), paths = new Map();
+    held.forEach(function (key) { writePath(next, key, readPath(stored, key)); });
+    Object.keys(record).forEach(function (key) {
+      writePath(next, key, record[key] === null ? undefined : cloneRecord(record[key]));
+      if (held.indexOf(key) === -1) writePath(stored, key, readPath(next, key));
+      else if (JSON.stringify(readPath(next, key)) !== JSON.stringify(readPath(stored, key))) paths.set(key, { control: name + '/' + key });
+    });
+    owner.record = next;
+    owner.snapshot = stored;
+    owner.paths = paths;
+    rebaseProvider(owner);
+    var session = sessions[name];
+    if (session && session.owner === owner) showOwner(name, startSession(owner));
   }
   /** Takes a snapshot of the Studio's tree with the open part as it stands in the panel, also what is not collected yet. */
   function draftInPlace(snapshot, always) {
@@ -2296,7 +2327,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
+    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake, putBack: putBack,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
