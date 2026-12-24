@@ -19,6 +19,9 @@ type Obj = Record<string, any>;
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("typing in the editor, at %i", width => {
   let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, variant = "", screen = "";
   let ask: (path: string, init: RequestInit) => Promise<Response>;
+  /** Everything the page complained about. A listener that answers itself without end only ends up here: the page catches it and,
+   *  on a fast Mac, goes on after a minute as if nothing had been. */
+  const said: string[] = [], endless = () => said.filter(line => /Maximum call stack/i.test(line)).map(line => line.slice(0, 200));
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
     const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
@@ -59,12 +62,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
     });
     context.on("page", p => p.on("dialog", d => { d.accept().catch(() => {}); }));
+    said.length = 0;
     page = await context.newPage();
+    const heard = (line: string) => { said.push(line); if (endless().length) browser.close().catch(() => {}); }; // the case ends there
+    page.on("console", m => { heard(m.text()); });
+    page.on("pageerror", e => { heard(String(e.stack ?? e)); });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${screen}/edit?quote_id=${quote.public_id}`);
     await page.locator("[data-outline-path]").first().waitFor();
     await page.waitForTimeout(1_500); // the panels read their records first
   }, 60_000);
-  afterEach(async () => { await browser?.close(); db?.close(); });
+  afterEach(async () => {
+    await browser?.close(); db?.close();
+    expect(endless(), "a listener that answers itself without end").toEqual([]);
+  });
 
   const pick = (qid: string) => page.locator(`[data-outline-qid="${qid}"] [data-outline-row="part"]`).first().click();
   const typeTitle = async (...lines: string[]) => {
@@ -171,8 +181,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     }
   }, 120_000);
 
-  it("Different here on a part that is not saved yet says to save first; a saved part keeps its own values", async () => {
+  it("Different here on a part that is not saved yet shows its own values and takes one before Save; a saved part keeps its own", async () => {
     const here = page.locator('[data-studio-module="different-here"]'), says = here.locator("[data-look-status]");
+    const size = here.locator('[data-look-key="text.size"] input').first();
+    const texts = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[])
+      .filter(part => part.type === "TextBlock").map(part => [part.question_id === "q_text" ? "saved" : "new", part.look?.body_text?.["text.size"]]);
     await pick("q_text");
     await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').click();
     const element = here.locator("[data-here-role]");
@@ -185,9 +198,116 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await pick("q_title");
     await page.locator("[data-part-palette]").evaluate(d => { (d as any).open = true; });
     await page.locator('[data-part-id="part-text"]:visible').first().click();
-    await expect.poll(() => says.innerText()).toBe("This part is new, or has moved, since the last save. Press Save at the top of the page, then it can look different here.");
-    expect.soft(await here.locator("[data-look-key]:visible").count(), "no other part's values").toBe(0);
+    // The new part opens on its own element with its own values: none, and never the saved one's 23.
+    await expect.poll(() => element.isEnabled()).toBe(true);
+    if (await element.inputValue() !== "body_text") await element.selectOption("body_text");
+    await size.waitFor({ state: "attached" });
+    await expect.poll(() => says.innerText()).toBe("");
+    expect.soft(await here.locator("[data-look-key] input[type=number]").evaluateAll(els => els.map(el => (el as any).value).filter(Boolean)), "no other part's values").toEqual([]);
+    expect.soft(await here.locator("[data-here-dot]").count(), "nothing is marked as its own yet").toBe(0);
+    if (!await size.isVisible()) await here.locator('[data-look-tab-toggle="text"]').click();
+    await size.fill("31");
+    await size.blur();
+    const loaded = page.waitForEvent("load"); // a good Save loads the editor again
     await save();
-    await expect.poll(() => here.locator('[data-look-key="text.size"] input').first().inputValue(), { message: "after Save, its own (none)" }).toBe("");
+    await expect.poll(texts, { message: "stored: the new one above with its own, the saved one below as it was" }).toEqual([["new", 31], ["saved", 23]]);
+    await loaded;
+    await page.locator("[data-outline-path]").first().waitFor();
+    for (const [path, value] of [["components[1]", "31"], ["components[2]", "23"]] as const) {
+      await page.locator(`[data-outline-path="${path}"] [data-outline-row="part"]`).first().click();
+      await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').click();
+      await expect.poll(() => element.isEnabled()).toBe(true);
+      await element.selectOption("body_text"); // the saved text has no kind, so its panel opens on Headline
+      await expect.poll(() => size.inputValue().catch(() => ""), { message: `after Save, the text at ${path}` }).toBe(value);
+    }
   }, 120_000);
+
+  // The page reports a change while the panel reads an answer question. With a value of the panel still waiting, every letter reads it.
+  describe("answers beside a value of Different here", () => {
+    const here = () => page.locator('[data-studio-module="different-here"]'), KEY = "text.size", ROLE = "answer_text";
+    const size = () => here().locator(`[data-look-key="${KEY}"] input`).first();
+    const tab = (name: string) => page.locator(`[data-insp-entry="part-choice"] [data-insp-tab-btn="${name}"]`).click();
+    const labels = () => page.locator('[data-insp-entry]:visible input[data-choice-field="label"]:visible'); // not "Question label"
+    const shown = async () => [await labels().nth(0).inputValue(), await labels().nth(1).inputValue()];
+    const part = () => (JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[]).find(p => p.question_id === "q_pick")!;
+    const stored = () => ({ labels: part().choices.map((c: Obj) => c.label), size: part().look?.[ROLE]?.[KEY] });
+    const act = (name: string) => page.locator(`[data-studio-act="${name}"]`).first().evaluate((el: any) => el.click());
+    /** Holds back what `mine` names until let go. */
+    const hold = async (url: string, mine: (method: string, body: Obj) => boolean) => {
+      let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
+      await page.route(url, async route => {
+        if (mine(route.request().method(), JSON.parse(route.request().postData() || "{}"))) { held++; await gate; }
+        return route.fallback();
+      });
+      return { go, held: () => held };
+    };
+    /** The panel on the answers' text; after Undo it opens on the answer card again. */
+    const open = async () => {
+      await tab("Style");
+      const element = here().locator("[data-here-role]");
+      await expect.poll(() => element.isEnabled()).toBe(true);
+      await element.selectOption(ROLE);
+      await expect.poll(() => element.isEnabled()).toBe(true);
+      await size().waitFor({ state: "attached" });
+    };
+    const value = async (text: string) => {
+      await pick("q_pick"); await open();
+      if (!await size().isVisible()) await here().locator('[data-look-tab-toggle="text"]').click();
+      await size().fill(text); await size().blur();
+    };
+    const label = async (i: number, word: string) => {
+      await labels().nth(i).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type(word, { delay: 30 });
+      expect(await labels().nth(i).inputValue(), "every letter").toBe(word);
+      await page.keyboard.press("Tab");
+    };
+
+    it("a value still waiting, then two labels typed one after the other: Save stores all three", async () => {
+      const answer = await hold("**/looks/plan", (_method, body) => !!body.changes);
+      await value("27");
+      await expect.poll(answer.held).toBe(1);
+      await tab("Content");
+      await label(0, "Orange juice"); await label(1, "Apple juice");
+      expect([await shown(), stored()]).toEqual([["Orange juice", "Apple juice"], { labels: ["One", "Two"], size: undefined }]);
+      answer.go();
+      await save();
+      await expect.poll(stored).toEqual({ labels: ["Orange juice", "Apple juice"], size: 27 });
+    }, 120_000);
+
+    it("Undo once takes back the last label only, not a letter and not the waiting value; Redo brings it back", async () => {
+      const answer = await hold("**/looks/plan", (_method, body) => !!body.changes);
+      await value("27");
+      await expect.poll(answer.held).toBe(1);
+      await tab("Content");
+      await label(0, "Orange juice"); await label(1, "Apple juice");
+      const there = async () => { await open(); const now = await size().inputValue(); await tab("Content"); return now; };
+      await act("undo");
+      await expect.poll(shown).toEqual(["Orange juice", "Two"]);
+      expect(await there(), "the value after Undo").toBe("27");
+      await act("redo");
+      await expect.poll(shown).toEqual(["Orange juice", "Apple juice"]);
+      expect(await there(), "the value after Redo").toBe("27");
+      await act("undo");
+      await expect.poll(shown).toEqual(["Orange juice", "Two"]);
+      answer.go();
+      await save();
+      await expect.poll(stored).toEqual({ labels: ["Orange juice", "Two"], size: 27 });
+    }, 120_000);
+
+    it("labels typed while a Save runs stay and belong to the next Save", async () => {
+      await value("27");
+      await tab("Content");
+      const first = await hold("**/sections/lgs_*", method => method === "PATCH");
+      await page.locator("#lg-section-save").click();
+      await expect.poll(first.held).toBe(1);
+      await label(0, "Orange juice"); await label(1, "Apple juice");
+      first.go();
+      await expect.poll(stored, { message: "the running Save holds what was there when it was pressed" }).toEqual({ labels: ["One", "Two"], size: 27 });
+      await expect.poll(() => page.locator("#lg-section-save").isEnabled()).toBe(true);
+      expect(await shown()).toEqual(["Orange juice", "Apple juice"]);
+      await save();
+      await expect.poll(stored).toEqual({ labels: ["Orange juice", "Apple juice"], size: 27 });
+    }, 120_000);
+  });
 });

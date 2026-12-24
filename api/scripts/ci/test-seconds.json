@@ -474,7 +474,7 @@
 "test/dyn-look-b5-sticky-row-panel.test.ts": 0.0,
 "test/dyn-look-b5-text-kind-exact-size.test.ts": 219.3,
 "test/dyn-look-b5-theme-then-colour.test.ts": 58.5,
-"test/dyn-look-b5-typed-title.test.ts": 236.8,
+"test/dyn-look-b5-typed-title.test.ts": 380,
 "test/dyn-look-b5-ways-on.test.ts": 79.9,
 "test/dyn-look-b5-width-cap.test.ts": 0.1,
 "test/dyn-look-b6-ab-tab.test.ts": 239.4,

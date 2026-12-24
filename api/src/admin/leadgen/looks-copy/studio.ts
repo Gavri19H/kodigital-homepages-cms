@@ -77,7 +77,15 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const reasons: Record<string, string> = {}, models: Record<string, LookPanelRole> = {};
   const id = (h: Waiting) => JSON.stringify([h.qid, h.role, h.edits]);
   const same = (h: Waiting) => (other: Waiting) => other.qid === h.qid && other.role === h.role;
-  const live = () => { const content = studio.draftSection().content; return all().filter(h => partOf(h.qid, content).node); };
+  // Reading the section collects the open part, and a part with rules reports that as a change of its own (ui-section-studio.ts,
+  // INT-M19). Answered by reading again, it would never end.
+  let reading = false;
+  function drafted() {
+    const outer = reading;
+    reading = true;
+    try { return studio.draftSection().content; } finally { reading = outer; }
+  }
+  const live = () => { if (!all().length) return []; const content = drafted(); return all().filter(h => partOf(h.qid, content).node); };
   const SLOW = "The server gives no answer. Check your connection, then press Save again.";
   function add(parent: any, tag: string, text = "") {
     const node = root.ownerDocument.createElement(tag);
@@ -109,7 +117,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (said && /^Different here: /.test(said.textContent)) { said.textContent = ""; said.hidden = true; }
   }
   /** A part of the open section, and its place among the parts of its type: the same pre-order as locatePart, hidden parts too. */
-  function partOf(qid: string, content = studio.draftSection().content): { node?: any; index: number } {
+  function partOf(qid: string, content = drafted()): { node?: any; index: number } {
     const seen: Record<string, number> = {};
     let found: { node?: any; index: number } = { index: -1 };
     (function visit(nodes: any[]) {
@@ -122,7 +130,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     return found;
   }
   async function plan(qid: string, type: string, funnelId: string | undefined, role: string, edits?: Record<string, unknown>) {
-    const draft = studio.draftSection().content;
+    const draft = drafted();
     const data = await call(api + "/looks/plan", "POST", {
       scope: "part", targetId: studio.state().public_id, part: { partType: type, partIndex: partOf(qid, draft).index, questionId: qid }, funnelId, role, changes: edits, draft,
     });
@@ -292,7 +300,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   });
   // Undo and Redo change the part under the panel, and can bring back a value that still has to go into the section.
   studio.on("change", () => {
-    if (own) return;
+    if (own || reading) return;
     unsettled();
     if (live().some(h => reasons[id(h)] === undefined)) start();
     reload();
