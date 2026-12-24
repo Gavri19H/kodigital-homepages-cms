@@ -94,7 +94,8 @@ it("limits both writer inputs to the actual entry and resolved type path, includ
     "admin/leadgen/frame-handlers": "frameLookEdits frameWithoutEchoes writeFrameEdits frameReadBack",
     "admin/leadgen/quotes-handlers": "",
     "admin/leadgen/sections-handlers": "partReadBack partLookEdits partWithoutEchoes writePartEdits",
-    "admin/leadgen/look-panel/plan-route": "saveLooks",
+    // "Different here" works on the unsaved part (0adfe7583): the plan answers with it as the editor is shown a part. Nothing is written there.
+    "admin/leadgen/look-panel/plan-route": "saveLooks partReadBack",
     "admin/leadgen/looks-copy/here": "saveLooks",
     "admin/leadgen/looks-copy/save-plan": "",
     "public/leadgen/look/save": "lookSaveRequests planLookSave saveLooks",

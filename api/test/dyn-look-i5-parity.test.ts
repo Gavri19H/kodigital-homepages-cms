@@ -318,7 +318,8 @@ describe("planted", () => {
   });
 
   it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
-    const own = MAP_ROWS.find(r => r.control === "part-choice/style/more-style/width-in-its-row") as unknown as MapRow;
+    // Any row whose own save is proven (own-saves.json) does as the example; Width in its row waits for its proof again.
+    const own = MAP_ROWS.find(r => r.control === "part-choice/style/more-style/side-by-side-with-the-next-part") as unknown as MapRow;
     const problems = (at: string, row: MapRow) => checkParity(universe, full().map(r => r.control === at ? row : r), shapeKeys, "G2").problems;
     expect(problems(own.control, own)).toEqual([]);
     expect(problems(own.control, { ...own, binding: { ...own.binding, path: "props.dyn.another" } as MapRow["binding"] })).toEqual([`not mapped (G2): ${own.control}`]);
