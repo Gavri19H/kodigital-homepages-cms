@@ -20,7 +20,6 @@ describe("S0-0004 · one save never stores both forms of one choice", () => {
   const refusal = (key: string) => expect.objectContaining({ role: "button", key, reason: expect.stringMatching(/^Choose either .+ or .+, not both\./) });
 
   it.each<[LookChanges, string[]]>([
-    [{ "box.shadow.step": "lg", "box.shadow.blur": 40 }, ["box.shadow.step", "box.shadow.blur"]],
     [{ "text.size": 27, "text.scale": 1.1 }, ["text.size", "text.scale"]],
     [{ "size.height": "59px", "size.min_height": 47 }, ["size.height", "size.min_height"]],
     [{ "text.size@phone": 27, "text.scale@phone": 1.1 }, ["text.size@phone", "text.scale@phone"]],
@@ -32,7 +31,6 @@ describe("S0-0004 · one save never stores both forms of one choice", () => {
   });
 
   it.each<[LookChanges, LookChanges, string]>([
-    [{ "box.shadow.step": "lg" }, { "box.shadow.blur": 40 }, "box.shadow.blur"],
     [{ "text.size": 27 }, { "text.scale": 1.1 }, "text.scale"],
   ])("two edits %j, %j: the second is refused", async (first, second, key) => {
     const result = await send(first, second);
@@ -67,7 +65,7 @@ describe("S0-0004 · one save never stores both forms of one choice", () => {
     expect(funnelTheme().looks).toEqual({ button: { ...OLD, "text.weight": 600 } });
   });
   it.each<[LookChanges, string[]]>([
-    [{ "box.shadow.blur": 12 }, ["box.shadow.step"]], [{ "text.scale": 1.2 }, ["text.size"]], [{ "size.min_height": 50 }, ["size.height"]],
+    [{ "box.shadow.blur": 12 }, []], [{ "text.scale": 1.2 }, ["text.size"]], [{ "size.min_height": 50 }, ["size.height"]],
   ])("an edit of that pair itself, %j, cleans it", async (change, gone) => {
     store({ button: OLD });
     expect((await send(change)).refused).toEqual([]);

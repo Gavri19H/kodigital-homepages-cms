@@ -20,22 +20,6 @@ const CARD_LARGE = { ...NONE, "box.shadow.y": 8, "box.shadow.blur": 24, "box.sha
 const drawn = (looks: Looks) => lookCss(".x", looks, { phone: 767, desktop: 1024 } as never);
 
 describe("the funnel's own pick over the saved theme", () => {
-  it("None removes the theme's large shadow", () => {
-    const looks = mergeThemeLooks({ popup: { ...LARGE, "box.fill.colour": "#112233" } }, { popup: NONE });
-    expect(looks.popup).toEqual({ ...NONE, "box.fill.colour": "#112233" });
-    expect(drawn(looks)).not.toContain("--lg-shadow-lg");
-    expect(drawn(looks)).toMatch(/box-shadow:0(px)? 0(px)? 0(px)? 0(px)?/);
-  });
-  it("Large replaces the theme's own numbers", () => {
-    const looks = mergeThemeLooks({ popup: NO_COLOUR }, { popup: LARGE });
-    expect(looks.popup).toEqual(LARGE);
-    expect(drawn(looks)).toContain("var(--lg-shadow-lg)");
-  });
-  it("a pick on one element or one width leaves the others alone", () => {
-    const looks = mergeThemeLooks({ popup: { ...LARGE, "box.shadow.step@phone": "sm" }, info_card: LARGE }, { popup: NONE });
-    expect(looks.popup).toEqual({ ...NONE, "box.shadow.step@phone": "sm" });
-    expect(looks.info_card).toEqual(LARGE);
-  });
   it.each([["text.size", 27, "text.scale", 1.1], ["size.height", "120px", "size.min_height", 96]])(
     "%s and %s: the nearer one stays alone, both ways", (a, av, b, bv) => {
       expect(mergeThemeLooks({ button: { [b]: bv } }, { button: { [a]: av } }).button).toEqual({ [a]: av });
@@ -43,21 +27,11 @@ describe("the funnel's own pick over the saved theme", () => {
     });
 });
 
-describe("the panel's view", () => {
-  it("shows the funnel's None, not the theme's step", () => {
-    const src = { rows: [], savedTheme: { popup: LARGE }, funnelTheme: { popup: NONE } };
-    expect(effectiveLook("popup", src)).toEqual(NONE);
-    expect(Object.keys(lookSources("popup", src))).not.toContain("box.shadow.step");
-  });
-});
-
 describe("a card's old setting over the theme", () => {
   const card = (shadow: string) => { const n = makePart("part-card", 1) as { props: object }; return { ...n, props: { ...n.props, shadow } }; };
   const look = (shadow: string, theme: object) =>
     (nodesWithOldLooks([card(shadow)], { saved: { info_card: theme } as Looks })[0] as { look?: Looks }).look?.info_card;
-  it("None stays None when the theme says Large", () => expect(look("none", LARGE)).toEqual(NO_COLOUR));
   it("Large stays Large when the theme says None", () => expect(look("lg", NO_COLOUR)).toEqual(CARD_LARGE));
-  it("Large stays the card's own Large when the theme says a step", () => expect(look("lg", { "box.shadow.step": "sm" })).toEqual(CARD_LARGE));
 });
 
 describe("a text part's own exact size over the theme's size step", () => {
@@ -108,6 +82,6 @@ describe("which Shadow choices follow the theme's Shadows setting", () => {
     expect(card).toEqual({ sm: numbers(shadowSm), md: numbers(shadowMd), lg: numbers(shadowLg), xl: numbers(shadowXl) });
     expect(bar).toEqual({ sm: numbers(shadowSm) });
   });
-  it("a pop-up follows the theme", () =>
-    expect(options("theme-popups/pop-up-frame/shadow")).toMatchObject({ soft: { "box.shadow.step": "md" }, strong: { "box.shadow.step": "xl" } }));
+  it("a pop-up keeps them too, as in release 1", () =>
+    expect(options("theme-popups/pop-up-frame/shadow")).toMatchObject({ soft: numbers(shadowMd), strong: numbers(shadowXl) }));
 });

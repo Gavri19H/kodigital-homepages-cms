@@ -36,27 +36,10 @@ export interface LookPanelRole {
   role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[];
   /** Key → the keys that are the same choice in another form (shape.v2.json exclusive_pairs), without "@desktop". */
   rivals: Record<string, readonly string[]>;
-  /** What a step draws in the edited theme: step key → step → its numbers (shadowNumbers). Sent by the plan route. */
+  /** @deprecated Older callers may still supply step values. The panel ignores them. */
   drawn?: Record<string, Record<string, LookValues>>;
   /** Funnel scope, whose values hold every level: what the funnel itself stores, and what the levels below draw. */
   levels?: { own: LookValues; below: LookValues };
-}
-
-/** The numbers each shadow step draws in a theme, from its design's own shadows ("0 8px 24px rgba(27,58,92,.08)"). A
- *  shadow in another form (several layers, inset) is left out: it has no five numbers. */
-export function shadowNumbers(shadow: Readonly<Record<string, string>>): Record<string, Record<string, LookValues>> {
-  const steps: Record<string, LookValues> = {};
-  const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0").toUpperCase();
-  for (const step of ["sm", "md", "lg", "xl"]) {
-    const text = shadow[step]?.trim() ?? "";
-    const m = /^(-?[\d.]+)(?:px)? (-?[\d.]+)(?:px)? ([\d.]+)(?:px)?(?: (-?[\d.]+)(?:px)?)? rgba\((\d+), ?(\d+), ?(\d+), ?([\d.]+)\)$/.exec(text);
-    if (text !== "none" && !m) continue;
-    steps[step] = {
-      "box.shadow.x": Number(m?.[1] ?? 0), "box.shadow.y": Number(m?.[2] ?? 0), "box.shadow.blur": Number(m?.[3] ?? 0), "box.shadow.spread": Number(m?.[4] ?? 0),
-      "box.shadow.colour": m ? `#${[m[5], m[6], m[7]].map(c => hex(Number(c))).join("")}${hex(Number(m[8]) * 255)}` : "#00000000",
-    };
-  }
-  return { "box.shadow.step": steps };
 }
 
 export const LOOK_TABS: readonly { group: LookGroup; label: string }[] = [
