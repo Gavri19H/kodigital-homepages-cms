@@ -52,7 +52,7 @@ const press = (node: Node, label: string) =>
   node.querySelectorAll("button[data-insp-option]").find(button => button.getAttribute("data-insp-option") === label)!.click();
 
 const chips = [
-  { part: () => paywall, id: "part-plan-cards/style/picked-plan", shown: "Outline", label: "Filled", path: "props.plan_cards_look.selected", stored: "filled" },
+  { part: () => paywall, id: "part-plan-cards/style/picked-plan", shown: undefined, label: "Filled", path: "props.plan_cards_look.selected", stored: "filled" },
   { part: () => paywall, id: "part-plan-cards/style/old-price", shown: "Struck and muted", label: "Struck in a colour", path: "props.plan_cards_look.crossed", stored: "strike_colour" },
   { part: () => paywall, id: "part-plan-cards/animation/plans-come-in", shown: "All together", label: "One after another", path: "props.plan_cards_look.plans_in", stored: "one_by_one" },
   { part: () => coaching, id: "part-addon-offer/style/price-lines-look", shown: "Boxed", label: "Plain lines", path: "props.addon_look.lines_look", stored: "plain" },

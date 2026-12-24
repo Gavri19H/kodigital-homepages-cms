@@ -1,0 +1,116 @@
+// P01-DEFAULTS (S0-0125, S0-0160): what the panel shows for a part that stores nothing must be what the page draws.
+// These settings showed the catalogue's default as picked, stored nothing when it was picked, and the page drew
+// something else. Now no option stands picked until one is (catalogue-defaults.ts SHOWN_WITH_NOTHING_STORED).
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "../src/admin/leadgen/inspector/catalogue-defaults";
+import * as engine from "../src/admin/leadgen/inspector/engine";
+import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { renderComponent } from "../src/public/leadgen/components/presets";
+import { toPublicComponent } from "../src/public/leadgen/config-dto";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { miniDocument } from "./helpers/mini-dom";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => vi.unstubAllGlobals());
+ensureDynamicRegistered();
+
+type Node = Record<string, any>;
+const live = { live_line: { live_line_under: { title: "Your result", line: "Day 120 of 200" } } };
+const number: Node = { type: "NumberInputQuestion", question_id: "q_number", internal_field: "weight", props: { label: "Weight", dyn: live } };
+const date: Node = { type: "DateQuestion", question_id: "q_date", internal_field: "day", props: { label: "Day", dyn: live } };
+const tick: Node = { type: "TwoButtonYesNo", question_id: "q_tick", internal_field: "terms", design_overrides: { size: { width: "m" } },
+  props: { label: "I agree", dyn: { tick_box: { must_tick: true } } } };
+const bars: Node = { type: "Visual", question_id: "q_bars", props: { kind: "bars", bars: { items: [25, 50].map(num => ({ label: "Bar", value: { num } })) }, fill: { show: "number" } } };
+const line: Node = { type: "Spacer", question_id: "q_line", props: { variant: "line" } };
+// The plan cards alone: the payment form stands on the next screen.
+const plans: Node = { type: "Checkout", question_id: "q_plans", props: { mode: "full", source: { kind: "offer", offer_id: 1 }, products: ["plan_a", "plan_b"],
+  show: { plans: true, summary: false, payment: false, guarantee: false } } };
+const text = { type: "TextBlock", question_id: "q_text", props: { role: "body", text: "One" } };
+const box = (show_as: object): Node => ({ type: "Stack", question_id: "q_box", props: { dyn: { show_as } }, children: [text, { ...text, question_id: "q_text2" }] });
+const scratch: Node = { ...box({}), props: { dyn: { scratch: { cover: "brand_primary" } } } };
+
+// [setting, its default's name, stored as, the part, the visitor's line that draws nothing stored another way]. The
+// line is named where a script draws it: the page's own markup is then the same with and without the value.
+const ROWS: [id: string, option: string, stored: string, part: Node, code?: [file: string, line: string]][] = [
+  ["part-number/animation/when-the-live-line-appears", "Count up", "count_up", number,
+    ["dynamic/l1/client/inputs-stepper.ts", 'const paint = appears === "count_up" ? countLiveLine(host, write) : write;']],
+  ["part-number/style/live-line-look", "Banner", "banner", number,
+    ["dynamic/l1/client/inputs-stepper.ts", 'host.setAttribute("data-l1-live-look", look);']],
+  ["part-date/animation/when-the-live-line-appears", "Fade up", "fade_up", date,
+    ["dynamic/l1/client/inputs-stepper.ts", 'if (appears === "fade_up" || appears === "slide_down") {']],
+  ["part-tick-box/animation/when-the-answer-is-wrong", "Shake", "shake", tick],
+  ["part-tick-box/animation/when-ticked", "Tick draws in", "tick_draws", tick],
+  ["part-tick-box/style/alignment", "Left", "start", tick],
+  ["part-bars-chart/style/bar-thickness", "Medium", "medium", bars,
+    ["dynamic/r6-p10/client/bars.ts", "if (!opts.bar_thickness) return;"]],
+  ["part-bars-chart/animation/bars-grow", "One after another", "one_by_one", bars,
+    ["dynamic/r6-p10/client/bars.ts", "opts.bar_grow === undefined && opts.bar_seconds === undefined && opts.bar_gap === undefined)) return;"]],
+  ["part-divider/style/line", "Thin", "thin", line],
+  ["part-divider/style/line-width", "Full", "full", line],
+  ["part-foldout/style/title-size", "Medium", "medium", box({ mode: "collapsible" })],
+  ["part-slides/style/space-between-slides", "Small", "small", box({ mode: "slides" }),
+    ["dynamic/l3/client/slides.ts", 'if (space || colour || options.transition === "across") {']],
+  ["part-scratch/animation/gift-appears", "Pops", "pops", scratch, ["dynamic/l3/client/scratch.ts", "if (options.gift_appears) giftAppears(card);"]],
+  ["part-beforeafter/style/shape", "Square", "square", { type: "ImageBlock", question_id: "q_ba", props: { logoMediaId: "a/left.webp", alt: "Before", dyn: { compare: { right: "a/right.webp" } } } },
+    ["dynamic/l3/client/compare.ts", "} else if (options.shape) {"]],
+  ["part-plan-stages/style/tabs-look", "Pills", "pills",
+    { type: "PlanStages", question_id: "q_stages", props: { stages: ["Week 1", "Week 2"].map(tab => ({ tab, title: tab, text: "Start" })) } }],
+  ["part-plan-cards/style/picked-plan", "Outline", "outline", plans,
+    // Nothing stored follows the theme's own Selected plan.
+    ["dynamic/l9/client/plans.ts", '(own ?? document.documentElement.getAttribute("data-l9-selected")) === "circle_left"']],
+];
+
+const bootstrap = JSON.parse(engine.inspectorBootstrapJson().replace(/\\u003c/g, "<")) as { bindings: Record<string, { path: string; absentOption?: string }> };
+const pathOf = (id: string) => bootstrap.bindings[id]!.path;
+function at(node: Node, path: string): unknown { return path.split(".").reduce<any>((o, key) => o?.[key], node); }
+function written(node: Node, path: string, value: unknown): Node {
+  const out = structuredClone(node), keys = path.split("."), leaf = keys.pop()!;
+  let to = out;
+  for (const key of keys) to = to[key] ??= {};
+  to[leaf] = value;
+  return out;
+}
+const page = (node: Node) => ({ html: renderComponent(node as never, getFunnelDesign("default")), data: JSON.stringify(toPublicComponent(node as never)) });
+function open(node: Node, entry: string) {
+  const document = miniDocument(engine.renderInspectorV2({ sectionPublicId: null, quoteId: null, live: false }, { entries: [entry] }));
+  const inspector = runInNewContext(engine.inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} }) as {
+    select(node: Node): void; collect(node: Node): { changed: boolean; record: Node };
+  };
+  inspector.select(node);
+  const options = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!.querySelectorAll("[data-insp-option]");
+  return { inspector,
+    picked: (id: string) => options(id).filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-insp-option")),
+    pick: (id: string, option: string) => options(id).find(b => b.getAttribute("data-insp-option") === option)!.click() };
+}
+
+it("the list and these cases name the same settings", () => {
+  expect(Object.keys(SHOWN_WITH_NOTHING_STORED).sort()).toEqual(ROWS.map(row => row[0]).sort());
+  expect(Object.keys(SHOWN_WITH_NOTHING_STORED).filter(id => ABSENT_IS_DEFAULT.has(id))).toEqual([]);
+});
+
+describe.each(ROWS)("%s: %s", (id, option, stored, part, code) => {
+  it("the page draws the option another way than nothing stored", () => {
+    const [nothing, chosen] = [page(part), page(written(part, pathOf(id), stored))];
+    expect(validateSectionContent({ components: [written(part, pathOf(id), stored)] } as never).errors.filter(e => JSON.stringify(e).includes(pathOf(id).split(".").at(-1)!))).toEqual([]);
+    if (!code) return expect(chosen.html).not.toBe(nothing.html);
+    expect(chosen.data).not.toBe(nothing.data);
+    expect(readFileSync("src/public/leadgen/" + code[0], "utf8")).toContain(code[1]);
+  });
+  it("nothing stored: the panel shows no option as picked, and an untouched part is not changed", () => {
+    const panel = open(part, id.split("/")[0]!);
+    expect(panel.picked(id)).toEqual(SHOWN_WITH_NOTHING_STORED[id] === undefined ? [] : [SHOWN_WITH_NOTHING_STORED[id]]);
+    expect(panel.inspector.collect(part)).toMatchObject({ changed: false, record: part });
+  });
+  it("picked: it is stored, nothing else changes, and opened again it stands picked", () => {
+    const panel = open(part, id.split("/")[0]!);
+    panel.pick(id, option);
+    const saved = JSON.parse(JSON.stringify(panel.inspector.collect(part))) as { changed: boolean; record: Node };
+    expect(saved.changed).toBe(true);
+    expect(at(saved.record, pathOf(id))).toBe(stored);
+    expect(saved.record).toEqual(written(part, pathOf(id), stored));
+    expect(open(saved.record, id.split("/")[0]!).picked(id)).toEqual([option]);
+  });
+});

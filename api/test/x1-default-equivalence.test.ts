@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, expect, it, vi } from "vitest";
 import { ABSENT_IS_DEFAULT } from "../src/admin/leadgen/inspector/catalogue-defaults";
 import * as engine from "../src/admin/leadgen/inspector/engine";
-import { renderComponent } from "../src/public/leadgen/components/presets";
+import { renderComponent, renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { highlightCss } from "../src/public/leadgen/dynamic/highlight/client/css";
@@ -24,6 +24,19 @@ type Node = Record<string, unknown>;
 const samples = (JSON.parse(readFileSync(new URL("./fixtures/x1-default-samples.json", import.meta.url), "utf8")) as {
   types: Record<string, { node: Node }[]>;
 }).types;
+// A sample without the thing a setting is about compares nothing with nothing: both sides look alike whatever the option
+// (S0-0125: Count up on a number without a live line, Shake on a Yes / No that is no tick box). These parts have the thing.
+const TEXTS = ["One", "Two"].map(text => ({ type: "TextBlock", question_id: "q_x1_" + text, props: { role: "body", text } }));
+const LIVE = { live_line: { live_line_under: { title: "Your result", line: "Day 120 of 200" } } };
+const HAS_THE_THING: Record<string, Node[]> = {
+  "part-number": [{ type: "NumberInputQuestion", question_id: "q_x1_live", internal_field: "weight", props: { label: "Weight", dyn: LIVE } }],
+  "part-date": [{ type: "DateQuestion", question_id: "q_x1_live", internal_field: "day", props: { label: "Day", dyn: LIVE } }],
+  "part-tick-box": [{ type: "TwoButtonYesNo", question_id: "q_x1_tick", internal_field: "terms", props: { label: "I agree", dyn: { tick_box: { must_tick: true } } } }],
+  "part-beforeafter": [{ type: "ImageBlock", question_id: "q_x1_compare", props: { logoMediaId: "a/left.webp", alt: "Before", dyn: { compare: { right: "a/right.webp" } } } }],
+  "part-foldout": [{ type: "Stack", question_id: "q_x1_fold", props: { dyn: { show_as: { mode: "collapsible" } } }, children: TEXTS }],
+  "part-scratch": [{ type: "Stack", question_id: "q_x1_scratch", props: { dyn: { scratch: { cover: "brand_primary" } } }, children: TEXTS }],
+  "part-plan-stages": [{ type: "PlanStages", question_id: "q_x1_stages", props: { stages: ["Week 1", "Week 2"].map(tab => ({ tab, title: tab, text: "Start" })) } }],
+};
 // These two draw something of their own only when filled: a bare or plain-text sample compares nothing with nothing.
 const FILLED: Record<string, Node[]> = {
   BigNumber: [{ type: "BigNumber", question_id: "q_x1_big", props: { number: { num: 500 }, label: "Saved", tiles_under_number: [{ value: "1", label: "One" }, { value: "2", label: "Two" }] } }],
@@ -38,6 +51,16 @@ for (const [key, entry] of Object.entries(typeMap)) {
   typesOf.set(entry, set);
 }
 const design = getFunnelDesign("default");
+/** Is this node a part of the entry, and not another entry's part of the same type (a Yes / No that is no tick box)? */
+function isPartOf(entry: string, node: Node): boolean {
+  return Object.entries(typeMap).some(([key, of]) => {
+    const [type, query] = key.split("?");
+    return of === entry && type === node.type && (query ?? "").split("&").filter(Boolean).every(term => {
+      const [path, value] = term.split("="), stored = path!.split(".").reduce<any>((at, name) => at?.[name], node);
+      return value === undefined ? stored !== undefined : String(stored) === value;
+    });
+  });
+}
 
 function setPath(node: Node, path: string, value: unknown): void {
   const keys = path.split(".");
@@ -54,7 +77,8 @@ function setPath(node: Node, path: string, value: unknown): void {
   else at[keys.at(-1)!] = structuredClone(value);
 }
 function visitor(node: Node): [string, string] {
-  return [renderComponent(node as never, design), JSON.stringify(toPublicComponent(node as never))];
+  // On a screen of its own: a part's place (layout.align, layout.width) is drawn around it.
+  return [renderComponent(node as never, design) + renderSectionComponents([node] as never, design), JSON.stringify(toPublicComponent(node as never))];
 }
 
 export function verdicts() {
@@ -62,6 +86,8 @@ export function verdicts() {
   const different: string[] = [];
   const unverifiable: string[] = [];
   const htmlAndData = new Set<string>();
+  // Rows with a sample on which another option than the default changes something.
+  const shows = new Set<string>();
   // Same html on every sample, but the public part data the visitor runtime reads differs (reported, not applied).
   const htmlOnly: string[] = [];
   for (const candidate of engine.catalogueDefaultCandidates()) {
@@ -75,7 +101,11 @@ export function verdicts() {
       const path = binding.typePaths?.[type] ?? binding.path;
       if (path.includes("$row")) continue;
       const nodes = [...samples[type]?.map(sample => sample.node) ?? [{ type, question_id: "q_x1_" + type.toLowerCase(), props: {} }],
-        ...candidate.entry === "part-highlight" || candidate.entry === "part-iconlist" ? FILLED[type] ?? [] : []];
+        ...candidate.entry === "part-highlight" || candidate.entry === "part-iconlist" ? FILLED[type] ?? [] : [],
+        ...(HAS_THE_THING[candidate.entry] ?? []).filter(node => node.type === type),
+        // Alignment shows on a part narrower than its screen alone: once by its own width, once by its place's.
+        ...path === "layout.align" ? [{ design_overrides: { size: { width: "m" } } }, { layout: { width: "m" } }].map(narrow =>
+          ({ ...structuredClone(samples[type]?.find(sample => isPartOf(candidate.entry, sample.node))?.node ?? { type, question_id: "q_x1_narrow", props: {} }), ...narrow })) : []];
       for (const live of nodes) {
         const absent = structuredClone(live);
         setPath(absent, path, undefined);
@@ -84,6 +114,12 @@ export function verdicts() {
         let va: [string, string], vb: [string, string];
         try { va = visitor(absent); vb = visitor(written); } catch { continue; }
         compared++;
+        if (isPartOf(candidate.entry, live) && binding.valueMap!.some(({ option, stored }) => {
+          if (option === candidate.drawn || stored === undefined) return false;
+          const other = structuredClone(absent);
+          setPath(other, path, stored);
+          try { return visitor(other).join("\n") !== va.join("\n"); } catch { return false; }
+        })) shows.add(candidate.id);
         if (va[0] !== vb[0]) htmlSame = false;
         if (va[0] !== vb[0] && va[1] !== vb[1]) htmlAndData.add(candidate.id);
         const a = va.join("\n"), b = vb.join("\n");
@@ -102,7 +138,7 @@ export function verdicts() {
     (compared === 0 ? unverifiable : same ? equal : different).push(candidate.id);
     if (compared && !same && htmlSame) htmlOnly.push(candidate.id);
   }
-  return { equal, different, unverifiable, htmlOnly, htmlAndData };
+  return { equal, different, unverifiable, htmlOnly, htmlAndData, shows };
 }
 
 // X9 (conductor item 2): the rows whose html is equal but whose public part data differs. For each, the visitor
@@ -145,7 +181,16 @@ const PART_DATA_ROWS: PartDataRow[] = [
   // Get app buttons: only "visitor_store" filters; absent = Both.
   ["part-get-app/content/buttons-shown", "equal", "dynamic/get-app/client/pack.ts", 'part.props.buttons_shown === "visitor_store"'],
 
+  // Fold-out opening: only "instant" opens at once; absent = Smooth.
+  ["part-foldout/animation/opening", "equal", "dynamic/l3/client/collapsible.ts", 'const animate = visitor && opening !== "instant"'],
+
   // Absent takes another branch than the default value:
+  // S0-0125: nothing stored = no counting, no look of its own, no entrance, the picture's own shape, a plain show.
+  ["part-number/animation/when-the-live-line-appears", "differs", "dynamic/l1/client/inputs-stepper.ts", 'appears === "count_up" ? countLiveLine(host, write) : write'],
+  ["part-number/style/live-line-look", "differs", "dynamic/l1/client/inputs-stepper.ts", 'host.setAttribute("data-l1-live-look", look);'],
+  ["part-date/animation/when-the-live-line-appears", "differs", "dynamic/l1/client/inputs-stepper.ts", 'if (appears === "fade_up" || appears === "slide_down") {'],
+  ["part-beforeafter/style/shape", "differs", "dynamic/l3/client/compare.ts", "} else if (options.shape) {"],
+  ["part-scratch/animation/gift-appears", "differs", "dynamic/l3/client/scratch.ts", "if (options.gift_appears) giftAppears(card);"],
   // Big number is drawn big only when it is stored (or the theme says so): absent is a plain box.
   ["part-number/style/look", "differs", "dynamic/l2/client/units.ts", '?.look === "big" || (!comp.dyn?.field_appearance?.look && themeBig(input))'],
   // Absent falls back to the section gap (design_overrides.gapDefault) before the design's 0.5rem.
@@ -173,6 +218,10 @@ const BUTTON_STYLE_ROWS: PartDataRow[] = [
 ];
 const runtimeEqual = PART_DATA_ROWS.filter(row => row[1] === "equal").map(row => row[0]);
 const result = verdicts();
+
+it("every row that applies was compared on a part where the setting shows", () => {
+  expect([...ABSENT_IS_DEFAULT].filter(id => !result.shows.has(id)).sort()).toEqual([]);
+});
 
 it("the catalogue-default rows that apply are exactly the rows whose absent key draws the default", () => {
   const { equal, different, unverifiable, htmlOnly } = result;
