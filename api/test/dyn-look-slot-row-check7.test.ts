@@ -3,6 +3,7 @@ import { afterAll, expect, it } from "vitest";
 import { checkOf } from "../scripts/dyn-look/check7";
 import type { LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { drawPlace, saveLook, setup, teardown } from "./helpers/dyn-look-check7-pages";
+import { call } from "./helpers/dyn-look-editor-save";
 import { parseHtml } from "./helpers/mini-dom";
 
 afterAll(teardown);
