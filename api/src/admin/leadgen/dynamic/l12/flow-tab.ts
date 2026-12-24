@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../../templates/layout";
-import { joinTopSave, registerDynQuoteTab } from "../slots";
+import { registerDynQuoteTab } from "../slots";
 
 const FLOW_SCRIPT = `(function () {
   var root = document.querySelector('[data-l12-flow]');
@@ -543,7 +543,6 @@ const FLOW_SCRIPT = `(function () {
     });
     clean = signature();
     syncSave();
-    ${joinTopSave("dyn-flow", "Flow")} { dirty: unsaved, save: saveFlow });
     controls.removeAttribute('disabled');
   }
 
