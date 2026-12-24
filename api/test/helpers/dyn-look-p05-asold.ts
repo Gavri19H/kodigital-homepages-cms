@@ -939,6 +939,8 @@ export async function openAsold() {
     if (onPart && !at) return { ...r, faults: [`not driven: its screen holds no ${row.entry}`] };
     const node = at?.list[at.index], qid = node ? String(node.question_id) : null;
     const plain = node && Object.hasOwn(ADD_PART_TYPES, row.entry) ? { ...formFor(row, plainPart(row.entry, node)), question_id: qid } as Obj : node;
+    // Studio adds a checkout without an offer, and the server refuses to save one: the person has chosen an offer here.
+    if (plain?.type === "Checkout") plain.props = { source: { offer: "lgpo_00000000000000000000000000" }, ...plain.props };
     const withNode = (n: Obj): Stored => { at!.list[at!.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const start = structuredClone(onPart ? withNode(other === v ? partSides(row, v, plain!).bare : partSides(row, other, plain!).old) : full);
     return stored(row.entry, start, async () => {

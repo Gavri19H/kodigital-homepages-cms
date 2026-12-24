@@ -682,7 +682,8 @@ interface PreviewPricing {
   deferMedia?: boolean;
 }
 
-function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): string {
+// ownButton: the part holds look values of its button, which need the real button to draw on.
+function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing, ownButton = false): string {
   const texts = props.texts ?? {};
   const items = new Map(Object.entries(props.items ?? {}));
   const knownKeys = [props.picked_first, ...items.keys(), props.most_popular].filter((key): key is string => key !== undefined);
@@ -736,11 +737,11 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
     ? `<small data-l9-preview-renewal class="lg-legal" style="text-align:center">${escapeHtml(renewal)}</small>` : "";
   const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>${escapeHtml(priced.get(picked)?.total ?? "—")}</span></div>`;
   const actions = addonActionStyles(props.addon_look);
-  const customActions = actions.add || actions.skip || actions.above;
+  const customActions = ownButton || actions.add || actions.skip || actions.above;
   function previewActions() {
     const style = (css: string) => css ? ` style="${escapeHtml(css)}"` : "";
     const under = customActions && props.addon_look?.under_button;
-    const button = `<button type="button" class="lg-btn" data-l9-add${style(actions.add)}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
+    const button = `<button type="button" class="lg-btn" data-l9-add${style(actions.add || (ownButton ? "display:block;box-sizing:border-box" : ""))}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
       (under ? `<p data-l9-under-button>${escapeHtml(under)}</p>` : "");
     const skip = `<button type="button" data-l9-skip${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
     return actions.above ? skip + button : button + skip;
@@ -780,5 +781,6 @@ export function renderCheckoutSkeleton(node: Record<string, unknown>): string {
   const spacers = PARTS.filter(part => props.show[part.key]).map(part =>
     `<div data-l9-spacer aria-hidden="true" style="height:var(${part.height})"></div>`,
   ).join("");
-  return `${spacers}<style>${PREVIEW_CSS}</style><div data-l9-preview hidden>${renderCheckoutPreview(props)}</div>`;
+  const ownButton = isRecord(node.look) && isRecord(node.look.button) && Object.keys(node.look.button).length > 0;
+  return `${spacers}<style>${PREVIEW_CSS}</style><div data-l9-preview hidden>${renderCheckoutPreview(props, undefined, ownButton)}</div>`;
 }

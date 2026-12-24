@@ -19,10 +19,11 @@ it("shares loading step width only on the label", () => {
   ]);
 });
 
+// The words' colour comes by the chart's variable: their fill reads it.
 it("limits line chart SVG text to visibility, glyph styles and offsets", () => {
   expect(roleById("chart_label")?.elements).toContainEqual({
     part: "part-line-chart", selector: "div.lg-dyn-visual--line svg > text",
-    only: ["box.visible", "text.font", "text.size", "text.scale", "text.weight", "text.colour", "text.letter_spacing",
+    only: ["box.visible", "text.font", "text.size", "text.scale", "text.weight", "text.letter_spacing",
       "text.case", "text.italic", "text.decoration", "text.smoothing", "place.offset_x", "place.offset_y"],
   });
 });

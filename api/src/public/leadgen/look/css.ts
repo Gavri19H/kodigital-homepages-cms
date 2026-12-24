@@ -151,7 +151,12 @@ export const LOOK_CSS_TABLE: {
         const out: Decl[] = [];
         if (c.has("box.fill.colour")) {
           const fill = colour(c.get("box.fill.colour"), "transparent", CARD_BASE);
-          out.push(["background-color", fill], ...visual(c, "chart_drawing", "--lg-dyn-visuals-fill", fill));
+          // A chart's drawers fill, not its box; the scale's bubble takes the fill and its words' ink from the same place.
+          if (c.role === "chart_drawing") {
+            const name = c.get("box.fill.colour"), ink = ownColourInk(fill.replace(/^#/, "own_")) ?? `contrast-color(${fill})`;
+            out.push(["--lg-dyn-visuals-fill", fill], ["--lg-dyn-ink-scale-fill", fill],
+              ["--lg-dyn-ink-on-scale-fill", isFunnelColour(name) ? `var(--lg-dyn-ink-on-${name},${ink})` : ink]);
+          } else out.push(["background-color", fill]);
         }
         if (c.get("box.fill.type") === "gradient") {
           out.push(["background-image", `linear-gradient(${Number(c.get("box.fill.angle") ?? 180)}deg, `

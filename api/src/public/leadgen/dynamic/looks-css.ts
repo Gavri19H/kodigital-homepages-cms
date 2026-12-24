@@ -8,7 +8,10 @@
 import { LOOK_SCOPE } from "../look/css";
 import { registerLookRoleExtra, registerLookSheetExtra, type LookSheetExtra } from "../look/extras";
 import { cardTitleBoxExtra, cardTitleExtra } from "./looks-css/card-title";
+import { chartLabelExtra } from "./looks-css/chart-label";
 import { pinFadeExtra } from "./looks-css/pin-fade";
+import { planBadgeExtra } from "./looks-css/plan-badge";
+import { planColumnsExtra } from "./looks-css/plan-columns";
 import { sanitizeCustomCss } from "./looks-css/sanitize";
 import { customStylingPanelMount } from "../../../admin/leadgen/looks-css/box";
 import { registerLookPanelMount } from "../../../admin/leadgen/look-panel/panel";
@@ -35,6 +38,9 @@ export function register(): void {
   registerLookRoleExtra(pinFadeExtra);
   registerLookRoleExtra(cardTitleExtra);
   registerLookRoleExtra(cardTitleBoxExtra);
+  registerLookRoleExtra(chartLabelExtra);
+  registerLookRoleExtra(planBadgeExtra);
+  registerLookRoleExtra(planColumnsExtra);
   // S9-c3: the editor's "Advanced · Custom styling" box at the end of the theme look panel (CR-S9-7 mount).
   registerLookPanelMount(customStylingPanelMount);
   realm.__lgCustomStylingExtra = true;

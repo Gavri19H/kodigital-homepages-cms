@@ -23,6 +23,10 @@
 // - part-loading-steps: `span[data-lg-step-label]` and `span[data-lg-step-status]` (loading-steps/render.ts:49-50). A
 //   finished step has no state name in the shape (its tick is coloured inline, client/pack.ts:80), so no state.
 import type { RoleDef } from "../roles";
+import { LOOK_SHAPE, lookKeyOffered } from "../shape";
+
+// The scale's bubble keeps the ink that reads on its own fill, so a label colour stops at the words around it.
+const BUBBLE = Object.keys(LOOK_SHAPE.values).filter(key => key !== "text.colour" && lookKeyOffered("chart_label", key));
 
 const count = (kind: string) => `div.lg-dyn-visual--${kind} > div[data-lg-dyn-count]`;
 
@@ -30,7 +34,7 @@ export const role: RoleDef = {
   id: "chart_label", label: "Chart label", owner: "S3",
   elements: [
     { part: "part-line-chart", selector: "div.lg-dyn-visual--line svg > text",
-      only: ["box.visible", "text.font", "text.size", "text.scale", "text.weight", "text.colour", "text.letter_spacing",
+      only: ["box.visible", "text.font", "text.size", "text.scale", "text.weight", "text.letter_spacing",
         "text.case", "text.italic", "text.decoration", "text.smoothing", "place.offset_x", "place.offset_y"] },
     { part: "part-line-chart", selector: "div[data-lg-dyn-line-note]" },
     { part: "part-line-chart", selector: "div[data-lg-dyn-line-running]" },
@@ -46,9 +50,9 @@ export const role: RoleDef = {
         "text.line_height", "text.align", "text.case", "text.italic", "text.decoration", "text.smoothing",
         "place.offset_x", "place.offset_y"] },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-zone]", list: "div[data-lg-dyn-scale-labels]" },
-    { part: "part-scale", selector: "div[data-lg-dyn-scale-pill]" },
+    { part: "part-scale", selector: "div[data-lg-dyn-scale-pill]", only: BUBBLE },
     // renderCardPanel (components/presets.ts) can hold a scale whose marker label is drawn by drawMarker (l6/client/scale.ts).
-    { part: "part-card", selector: "div[data-lg-dyn-scale-pill]", within: "info_card" },
+    { part: "part-card", selector: "div[data-lg-dyn-scale-pill]", within: "info_card", only: BUBBLE },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-title]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-reference-mark]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-zone-message]" },

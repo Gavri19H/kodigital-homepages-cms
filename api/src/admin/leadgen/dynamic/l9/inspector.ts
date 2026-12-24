@@ -264,7 +264,8 @@ const scriptFor = (v2: boolean) => `(function () {
   function previewRow(doc, product, props, picked) {
     var item = props.items && Object.prototype.hasOwnProperty.call(props.items, product.key) ? props.items[product.key] : {};
     var row = doc.createElement('div');
-    row.setAttribute('data-l9-preview-plan', '');
+    row.setAttribute('data-l9-preview-plan', '');${v2 ? `
+    row.setAttribute('data-l9-plan', '');` : ""}
     if (product.key === picked) row.setAttribute('data-picked', '');
     var copy = row.appendChild(doc.createElement('span'));
     if (item.heading) copy.appendChild(doc.createElement('small')).textContent = item.heading;
@@ -275,6 +276,8 @@ const scriptFor = (v2: boolean) => `(function () {
     return row;
   }
   function paintPreview(doc, preview) {${v2 ? `
+    // The look of a plan card is written for data-l9-plan; the server's row without a price list has only the preview's mark.
+    Array.prototype.forEach.call(preview.querySelectorAll('[data-l9-preview-plan]:not([data-l9-plan])'), function (row) { row.setAttribute('data-l9-plan', ''); });
     if (preview.hasAttribute('data-l9-priced')) return;` : ""}
     var host = preview.closest('[data-lg-dyn]');
     var node = canvasNode(host && host.getAttribute('data-lg-dyn-id'));
