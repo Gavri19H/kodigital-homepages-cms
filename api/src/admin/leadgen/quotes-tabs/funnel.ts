@@ -7751,13 +7751,34 @@ ${ENGINE_WAY_SCRIPT}
       var vErr = document.querySelector('[data-delete-variant-err="' + vpub + '"]');
       hide(vErr);
       if (!window.confirm('Delete variant ' + vlabel + '?')) { return; }
+      var vsay = function (text) {
+        dv.disabled = false;
+        if (vErr) { while (vErr.firstChild) { vErr.removeChild(vErr.firstChild); } vErr.appendChild(document.createTextNode(text)); show(vErr); }
+      };
+      // This tab still draws the version, so the page opens again, and never on the version that is gone.
+      var vgone = function () {
+        try { window.sessionStorage.setItem('lg-quote-flash', 'lg-quote-ok|Variant ' + vlabel + ' is deleted.'); } catch (eFlash) {}
+        var query = new URLSearchParams(window.location.search || '');
+        if (query.get('variant') !== vpub) { window.location.reload(); return; }
+        query.delete('variant');
+        window.location.href = window.location.pathname + '?' + query.toString() + window.location.hash;
+      };
+      // Without an answer nobody knows whether it was deleted: look at what is there.
+      var vlook = function () {
+        var funnelPub = document.getElementById('lg-quote-editor').getAttribute('data-funnel-public-id');
+        return req('GET', API + '/funnels/' + encodeURIComponent(funnelPub) + '/variants').then(function (now) {
+          var items = now.ok && now.body && now.body.items;
+          if (!items) { throw new Error('no list'); }
+          if (items.some(function (v) { return v.public_id === vpub; })) { vsay('The server did not answer, and variant ' + vlabel + ' is still here. Try again.'); }
+          else { vgone(); }
+        }).catch(function () { vsay('The server did not answer. Reload the page to see whether variant ' + vlabel + ' is still here.'); });
+      };
+      dv.disabled = true;
       req('DELETE', API + '/variants/' + encodeURIComponent(vpub)).then(function (res) {
-        if (!res.ok) {
-          if (vErr) { while (vErr.firstChild) { vErr.removeChild(vErr.firstChild); } vErr.appendChild(document.createTextNode(firstFieldError(res.body))); show(vErr); }
-          return;
-        }
-        reloadPage();
-      });
+        if (res.ok) { vgone(); return; }
+        if (res.status === 404 || !res.body) { return vlook(); }
+        vsay(firstFieldError(res.body));
+      }, vlook);
       return;
     }
 

@@ -626,26 +626,10 @@ export function studioRecordsScript(): string {
     return openReads[url].then(function (reply) { return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag }; });
   }
   function ofSteps(path) { return path.indexOf('sections.segments') === 0; }
-  // before = the list both sides started from, here = the panel's, there = saved from Templates meanwhile.
-  function joinSteps(before, here, there) {
-    var clash = new Error('The same steps were changed on Templates, and those are saved. Reload the page to see them, then make this change again.');
-    if (here.length !== before.length || there.length < before.length) throw clash;
-    return there.map(function (step, index) {
-      if (index >= before.length) return step;
-      var was = before[index], mine = here[index], result = {};
-      Object.keys(Object.assign({}, was, mine, step)).forEach(function (key) {
-        var old = JSON.stringify(was[key]), own = JSON.stringify(mine[key]), other = JSON.stringify(step[key]);
-        if (own !== old && other !== old && own !== other) throw clash;
-        var value = own !== old ? mine[key] : step[key];
-        if (value !== undefined) result[key] = value;
-      });
-      return result;
-    });
-  }
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
-    var confirmedProgress, unansweredFrame, failedFramePaths, stepsBase;
+    var confirmedProgress, unansweredFrame, failedFramePaths, stepsSaved;
     function remember(record, saved, paths) {
       unansweredFrame = null;
       failedFramePaths = null;
@@ -718,10 +702,10 @@ export function studioRecordsScript(): string {
         // frame PUT leaves those paths unconfirmed even alongside a new edit.
         if (failedFramePaths) paths = Array.from(new Set(paths.concat(failedFramePaths)));
         var next = JSON.parse(snapshot);
-        var joined = stepsBase && paths.some(ofSteps);
-        if (joined) {
-          record = JSON.parse(JSON.stringify(record));
-          record.sections.segments = joinSteps(stepsBase, record.sections.segments || [], (next.sections || {}).segments || []);
+        if (stepsSaved && paths.some(ofSteps)) {
+          // One list, changed on both sides: never put together by guess. Everything else of this record is still saved.
+          var clash = new Error('The steps were changed on Templates and here. Those on Templates are saved. Take the change here back, then make it again.');
+          return Promise.resolve(write(record, paths.filter(function (path) { return !ofSteps(path); }))).then(function () { throw clash; });
         }
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
         var through = def.through && def.through(next, paths);
@@ -828,12 +812,7 @@ export function studioRecordsScript(): string {
             return send(undefined, true);
           });
         }
-        var sending = flow || renewTag ? renew() : send();
-        return !joined ? sending : sending.then(function () {
-          stepsBase = null;
-          // The panel's own list lacks what Templates had changed. It is shown again once the inspector has let go of its draft.
-          setTimeout(function () { inspector.records(owner, provider, cached); }, 0);
-        });
+        return flow || renewTag ? renew() : send();
       });
     }
     // Reads again on next use (after another owner changed what this record points at).
@@ -869,17 +848,31 @@ export function studioRecordsScript(): string {
       remember(def.read(saved));
       inspector.records(owner, provider, cached);
     };
+    function stepsWait() {
+      return inspector.collectOwners().some(function (change) { return change.owner === owner && change.paths.some(ofSteps); });
+    }
+    // The change was taken back: now the list from Templates is shown.
+    if (progress && inspector.on) inspector.on('changes', function () {
+      if (stepsSaved) setTimeout(function () {
+        if (!stepsSaved || stepsWait()) return;
+        var record = JSON.parse(snapshot);
+        record.sections.segments = stepsSaved;
+        stepsSaved = null;
+        remember(record, record, []);
+        inspector.records(owner, provider, cached);
+      }, 0);
+    });
     // The step names on Templates were saved on this page: go on from what is stored now, with the changes made here on top.
     if (progress) (window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} }).progressSaved = function (key, saved) {
       if (snapshot === undefined) return;
       var record = JSON.parse(snapshot);
-      // The step list is one value here. A change of it that waits stands on the list as it was: it is laid over the new one step by step.
-      var waits = key === 'sections' && inspector.collectOwners().some(function (change) {
-        return change.owner === owner && change.paths.some(ofSteps);
-      });
-      if (!waits) stepsBase = null;
-      else if (!stepsBase) stepsBase = (record.sections || {}).segments || [];
+      var steps = (record.sections || {}).segments;
       record[key] = saved[key];
+      // A change of the step list waits here: it keeps the list it was made on, so that taking it back is no change any more.
+      if (key === 'sections' && stepsWait() && JSON.stringify(steps) !== JSON.stringify(saved.sections.segments)) {
+        stepsSaved = saved.sections.segments;
+        record.sections = Object.assign({}, saved.sections, { segments: steps });
+      }
       remember(record, saved, [key]);
       renewTag = true;
       inspector.records(owner, provider, cached);
