@@ -8,6 +8,25 @@ export function wantsLookVersion(c: AdminContext): boolean {
   return c.req.header(header) === LOOK_VERSION[header];
 }
 
+const undoHeader = "X-Look-Undo";
+export const lookUndo = async (read: object) => ({ [undoHeader]: await snapshotVersion(read) });
+
+/** Is this write a batch taking its own save back, and is `result` what the batch read before it? */
+export async function undoesTo(c: AdminContext, result: object): Promise<boolean> {
+  const mark = c.req.header(undoHeader);
+  return mark !== undefined && mark === await snapshotVersion(result);
+}
+
+export function snapshotJson(body: object): string {
+  return JSON.stringify(body, (_, v: unknown) => v !== null && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v);
+}
+
+/** The revision of a record as it was read, whatever the order of its keys. */
+export async function snapshotVersion(body: object): Promise<string> {
+  return `"look-${await sha256Hex(snapshotJson(body))}"`;
+}
+
 type StoredRecord = string | null | object;
 
 // Like a section revision, a frame revision covers both columns its PUT can change.
