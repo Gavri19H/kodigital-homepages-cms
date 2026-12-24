@@ -69,6 +69,7 @@ async function seed(db: SqliteDb) {
           { label: "Individual", value: "one", analytics_id: "individual" },
           { label: "Family", value: "many", analytics_id: "family" },
         ] },
+      { type: "ContinueButton", question_id: "continue" },
     ] },
     selected_offers: [offer.id],
     answer_maps: fields.map(field => ({
@@ -79,7 +80,7 @@ async function seed(db: SqliteDb) {
   }, 201);
   const entry = await request<{ id: number }>(db, "POST", "sections", {
     ...sectionFields, section_name: "Entry", headline_text: "Ready?",
-    content_json: { components: [{ type: "TwoButtonYesNo", question_id: "ready_q", internal_field: "ready", answer_type: "boolean" }] },
+    content_json: { components: [{ type: "TwoButtonYesNo", question_id: "ready_q", internal_field: "ready", answer_type: "boolean" }, { type: "ContinueButton", question_id: "continue" }] },
   }, 201);
   const quote = await request<{ id: number; funnels: { variants: { id: number; status: string }[] }[] }>(
     db, "POST", "quotes", { quote_name: "Coverage", activity: "quote_funnel", verticals: ["finance"] }, 201,

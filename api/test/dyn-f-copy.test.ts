@@ -7,6 +7,7 @@ import {
 } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { loadSharedPages, loadVariantPages, resolveActivatedFunnel, sectionsFromPages } from "../src/public/leadgen/resolver";
+import { alreadyLive } from "./helpers/already-live";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
@@ -299,8 +300,10 @@ describe("dynamic section storage and copy actions", () => {
     const { quote, shared } = await quoteWithPages();
     const siteId = "copy-site";
     addSite(sqlite, siteId, "Copy site", "finance");
+    alreadyLive(sqlite, siteId, quote.public_id);
     await json("PUT", `/quotes/${quote.public_id}/activation/${siteId}`, { enabled: true, slug: "original" });
     const copy = await json<Quote>("POST", `/quotes/${quote.public_id}/duplicate`, { copy_sections: true }, 201);
+    alreadyLive(sqlite, siteId, copy.public_id);
     const activation = await json("PUT", `/quotes/${copy.public_id}/activation/${siteId}`, { enabled: true, slug: "own-screens" });
     expect(activation).toMatchObject({ enabled: true, slug: "own-screens", activation_preflight: { ok: true, blocks: [] } });
 

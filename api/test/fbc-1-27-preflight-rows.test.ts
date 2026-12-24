@@ -71,7 +71,9 @@ describe("L1-27 publish rows through the admin activation routes", () => {
     enable = activation + "/" + (await site.json<{ resource: { id: string } }>()).resource.id;
   });
 
-  it("lists five warnings without overlap candidates on save, fresh and stored GET, first enable and re-enable", async () => {
+  // Design: catalogue/specs/50-funnel.js:726, "Publish is off while the check has a block"; S0, REQUESTS line 1791's answer:
+  // a draft with a blocking finding cannot be published, a live funnel keeps the same finding as a warning.
+  it("lists five blocks without overlap candidates on a draft and refuses it, then five warnings on save, fresh and stored GET and re-enable once live", async () => {
     await markNewerEngine(db, funnel.public_id); // CR-S2-8: Flow rules (opened with Back, Show when) and pop-ups are newer-engine features
     const dead = await section("Coverage", [{ type: "TwoButtonYesNo", question_id: "coverage", internal_field: "covered", answer_type: "boolean" }]);
     const back = await section("Previous answers");
@@ -80,32 +82,40 @@ describe("L1-27 publish rows through the admin activation routes", () => {
     const popup = await section("Help", [copy("Help")], { display_mode: "popup" });
     await shared([fixed(await section("Welcome"))]);
     await place(dead, back, hidden, code);
-    await json("PUT", "/dyn/l12/flow?quote_id=" + quote.public_id, { v: 1, screens: [
+    const flow = (screens: unknown[]) => json("PUT", "/dyn/l12/flow?quote_id=" + quote.public_id, { v: 1, screens });
+    const popups = (rules: unknown[]) => json("PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules });
+    const traps = () => flow([
       { section: back.public_id, show_when: { match: "all", conditions: [{ when: "dyn:l12:opened_with_back", op: "eq", value: "yes" }] } },
       { section: hidden.public_id, show_when: { match: "all", conditions: [true, false].map(value => ({ when: "covered", op: "eq", value })) } },
-    ] });
-    await json("PUT", "/dyn/l7/settings?quote=" + quote.public_id, {
-      rules: [{ id: "help", popup: popup.public_id, trigger: { kind: "manual" }, where: [], once: true }],
-    });
+    ]).then(() => popups([{ id: "help", popup: popup.public_id, trigger: { kind: "manual" }, where: [], once: true }]));
+    await traps();
     const advisory = (await place(dead, back, hidden, code)).activation_preflight;
     const draft = await get();
     const keys = [
       `dead_end.${dead.public_id}.${funnel.public_id}.${variant.public_id}`, "back_only." + back.public_id,
       "hidden_screen." + hidden.public_id, "popup_never_opens." + popup.public_id, `raw_code.${code.public_id}.copy.0`,
     ];
-    expect(draft.problems.map(p => [p.path, p.severity])).toEqual(keys.map(key => ["activation.check." + key, "warning"]));
+    expect(draft.problems.map(p => [p.path, p.severity])).toEqual(keys.map(key => ["activation.check." + key, "error"]));
     expect(advisory.problems).toEqual(draft.problems);
-    expect(renderPublishBadge(draft)).toContain(">Ready (5 warnings)<");
+    expect(renderPublishBadge(draft)).toContain(">Blocked (5 errors)<");
     const panel = renderActivationPanel({ quote_id: quote.public_id, sites: [], activation_preflight: draft });
     for (const row of draft.problems) {
-      expect(panel).toContain(`data-problem-severity="warning" data-problem-path="${row.path}"`);
+      expect(panel).toContain(`data-problem-severity="error" data-problem-path="${row.path}"`);
     }
     expect(panel).toContain(`href="/admin/leadgen/sections/${code.public_id}/edit?q=copy&amp;tab=content">Edit Section</a>`);
-    expect((await json<Verdict>("PUT", enable, turnOn)).activation_preflight.problems).toEqual(draft.problems);
+    expect((await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409)).problems).toEqual(draft.problems);
+    expect((await json<{ sites: { enabled: boolean }[] }>("GET", activation)).sites.some(site => site.enabled)).toBe(false);
 
+    // Publish it clean, then bring the same five findings back on the live funnel.
+    await flow([]);
+    await popups([]);
+    await place(await section("Fine"));
+    await json("PUT", enable, turnOn);
+    await place(dead, back, hidden, code);
+    await traps();
     const live = await get();
     const liveWarnings = draft.problems.map(row => row.path === "activation.check.popup_never_opens." + popup.public_id
-      ? row : { ...row, message: "Old finding on a live funnel: " + row.message });
+      ? { ...row, severity: "warning" } : { ...row, severity: "warning", message: "Old finding on a live funnel: " + row.message });
     expect(live.problems).toEqual([...liveWarnings, expect.objectContaining({ path: "activation.check.live_change.engine", severity: "warning" })]);
     expect((await place(dead, back, hidden, code)).activation_preflight.problems).toEqual(live.problems);
     expect((await json<Verdict>("PUT", enable, turnOn)).activation_preflight.problems).toEqual(live.problems);
@@ -161,7 +171,7 @@ describe("L1-27 publish rows through the admin activation routes", () => {
     expect(db.prepare("SELECT quote_id, variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ? ORDER BY id").all(repeated.id))
       .toEqual([{ quote_id: quote.id, variant_id: null }, { quote_id: null, variant_id: variant.id }]);
     const verdict = await get();
-    expect(verdict.problems).toEqual([expect.objectContaining({ path: `activation.check.raw_code.${repeated.public_id}.copy.0`, severity: "warning" })]);
+    expect(verdict.problems).toEqual([expect.objectContaining({ path: `activation.check.raw_code.${repeated.public_id}.copy.0`, severity: "error" })]);
     expect(advisory.activation_preflight.problems).toEqual(verdict.problems);
   });
 
@@ -170,14 +180,16 @@ describe("L1-27 publish rows through the admin activation routes", () => {
     const before = await get();
     const original = before.problems[0]!;
     expect(original).toMatchObject({ path: "activation.shared_page", severity: "error" });
-    expect(before.problems.map(p => p.severity)).toEqual(["error", "warning"]);
+    expect(before.problems.map(p => p.severity)).toEqual(["error", "error"]);
     const prepare = env.DB.prepare.bind(env.DB);
     vi.spyOn(env.DB, "prepare").mockImplementation(sql => {
       if (sql.includes("SELECT area, json FROM leadgen_dyn_quote_settings")) throw new Error("Checker read unavailable");
       return prepare(sql);
     });
-    expect((await get()).problems).toEqual([original]);
-    expect((await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409)).problems).toEqual([original]);
+    // S0, REQUESTS 3950: the original row stays first and unchanged, after it exactly one more block that says the check couldn't run.
+    const failed = expect.objectContaining({ path: "activation.check.unavailable", severity: "error", message: "The check couldn't run. Try again." });
+    expect((await get()).problems).toEqual([original, failed]);
+    expect((await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409)).problems).toEqual([original, failed]);
   });
 
   it("keeps the clean verdict byte-identical, including field order", async () => {

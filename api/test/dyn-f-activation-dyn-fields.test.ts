@@ -3,6 +3,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynRuleFieldProvider, registerDynServerRuleEvaluator,
 } from "../src/public/leadgen/dynamic/registry";
+import { alreadyLive } from "./helpers/already-live";
 import { addSite, call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const timer = "dyn:l1:timer_t1_ended";
@@ -52,6 +53,7 @@ describe("dynamic fields in quote activation dependencies", () => {
   }
 
   function activate(quoteId: number, status = 200) {
+    alreadyLive(sqlite, site, quoteId);
     return request("PUT", `/quotes/${quoteId}/activation/${site}`, { enabled: true, slug: `quote-${quoteId}` }, status);
   }
 

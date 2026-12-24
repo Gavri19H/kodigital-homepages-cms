@@ -50,7 +50,7 @@ const liveAssets = {
   "l9.81e3ecc2.js": "l9.540fc791.js",
   "timer.70450ab3.js": "timer.456bef4c.js",
   "highlight.5b7a116d.js": "highlight.c2d56779.js",
-  "iconlist.775ebf08.js": "iconlist.327d81fc.js",
+  "iconlist.00c78c7f.js": "iconlist.327d81fc.js",
   "l1-slider.bfb6f9fb.js": "l1-slider.a6411cc7.js",
   "l1.b1592b52.js": "l1.6caa1ef8.js",
   "l11-account.69215867.js": "l11-account.420fa1c2.js",
@@ -59,13 +59,17 @@ const liveAssets = {
   "l6-bars.59f391c5.js": "l6-bars.cd892ee5.js",
   "l6-charts.a4a88512.js": "l6-charts.752922c2.js",
   "l6-cycle.8b5fa737.js": "l6-cycle.5b39a588.js",
-  "l6-progress.83acd9c1.js": "l6-progress.a88a3096.js",
+  "l6-progress.2559b91a.js": "l6-progress.a88a3096.js",
   "l6-text.50d6625f.js": "l6-text.92081353.js",
   "l6.9defb8af.js": "l6.8c734910.js",
   "l9.bb5bc3a9.js": "l9.541baca0.js",
-  "legal.8bf9f96f.js": "legal.6dc3d5d0.js",
+  "legal.ad779fd2.js": "legal.6dc3d5d0.js",
   "r6-p14.5e128f50.js": "r6-p14.0a830eaf.js",
   "timer.41c23ad7.js": "timer.39fb92e4.js",
+  "l1-phone.d5812590.js": "l1-phone.199d65da.js",
+  "l3-compare.c416f229.js": "l3-compare.f77816ec.js",
+  "l3-scratch.b44edb24.js": "l3-scratch.d0b2b14c.js",
+  "story.94208c92.js": "story.8935c182.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private

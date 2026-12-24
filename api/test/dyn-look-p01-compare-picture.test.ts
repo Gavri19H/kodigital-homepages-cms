@@ -24,6 +24,13 @@ it.each(["jpg", "jpeg", "png", "webp", "svg", "gif", "avif", "JPG"])("Compare sa
   expect(toPublicComponent(node)).toMatchObject({ dyn: { compare: { right } } });
 });
 
+it.each(["after.jfif", "after"])("Compare keeps a picture uploaded as %s", file => {
+  const right = "2026/01/02/" + file;
+  const node = picture(right);
+  expect(validateSectionContent({ components: [node] })).toMatchObject({ ok: true, errors: [] });
+  expect(toPublicComponent(node)).toMatchObject({ dyn: { compare: { right } } });
+});
+
 it.each(["clip.mp4", "clip.webm", "clip.MOV", "font.woff2", "../photo.png", undefined])(
   "Compare refuses %s at the right picture", file => {
     const result = validateSectionContent({ components: [picture(file && "2026/01/02/" + file)] });

@@ -126,7 +126,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 function createSection(key: string) {
   return request<Entity>("POST", "/sections", { section_name: key, headline_text: key, activity: "quote_funnel", vertical: "finance",
-    content_json: { components: [{ type: "TwoButtonYesNo", question_id: key, internal_field: key, answer_type: "boolean" }] } });
+    content_json: { components: [{ type: "TwoButtonYesNo", question_id: key, internal_field: key, answer_type: "boolean" }, { type: "ContinueButton", question_id: "continue" }] } });
 }
 async function makeLive(shared: Entity, current: Entity) {
   const quote = await request<Quote>("POST", "/quotes", { quote_name: "Sample tools", activity: "quote_funnel", verticals: ["finance"] });

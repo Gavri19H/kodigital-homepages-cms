@@ -54,3 +54,19 @@ describe.each([["the text box without a catalogue", false], ["the car list", tru
     }, 120_000);
   }
 });
+
+// S0 (row 3776): what separates "the save stores a wrong width" from "the page draws a stored width wrongly".
+describe("a car list from an older version, never saved again", () => {
+  const OLD = SIZES.filter(([name]) => name.includes("older field")), ids = OLD.map((_, i) => "q_old_" + i);
+  let both: Both;
+  beforeAll(async () => { both = await startBoth({ cars: true }); await both.stored([...OLD.map(([, , more], i) => car(ids[i]!, more)), next()]); }, 120_000);
+  afterAll(async () => { await both?.stop(); });
+  it.each(WIDTHS)("the page draws it as wide as set, %i", async width => {
+    const page = await both.measure("page", width, read, ids);
+    console.log("B3 car never saved page", width, JSON.stringify(page));
+    OLD.forEach(([size, px], i) => {
+      expect(page[ids[i]!]!.field).toBe("SELECT");
+      expect.soft(Math.abs(page[ids[i]!]!.width - px), `${size}: ${page[ids[i]!]!.width}, wanted ${px}`).toBeLessThanOrEqual(1);
+    });
+  }, 120_000);
+});

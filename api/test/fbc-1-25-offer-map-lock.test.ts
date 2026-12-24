@@ -48,7 +48,7 @@ async function savedMapping(name: string, qid: string, offer: Id) {
       type: "ButtonAnswerGroup", question_id: qid, question_key: "coverage_report", internal_field: "coverage", answer_type: "enum",
       choices: [{ label: "Individual", value: 0, analytics_id: "individual" },
         { label: "Family", value: "family & friends", analytics_id: "family" }],
-    }] },
+    }, { type: "ContinueButton", question_id: "continue" }] },
     selected_offers: [offer.id], answer_maps: [{
       offer_id: offer.id, offer_payload_field_path: "data.coverage", question_id: qid,
       provider_expected_type: "string", output_value_map: { "0": "I", "family & friends": "F" },
@@ -139,7 +139,7 @@ describe.skipIf(!hasSqlite)("L1-25 read-only offer-map locks", () => {
     const intro = await request<Section>("POST", "sections", {
       section_name: "Introduction", headline_text: "Ready?", activity: "quote_funnel", vertical: "finance",
       content_json: { components: [{ type: "ButtonAnswerGroup", question_id: placed.question_id, internal_field: "ready", answer_type: "enum",
-        choices: [{ label: "Later", value: 0, analytics_id: "later" }, { label: "Ready", value: 1, analytics_id: "ready" }] }] },
+        choices: [{ label: "Later", value: 0, analytics_id: "later" }, { label: "Ready", value: 1, analytics_id: "ready" }] }, { type: "ContinueButton", question_id: "continue" }] },
     });
     shared = { ...intro.content_json.components[0]!, section_public_id: intro.public_id, output_value_map: {} };
     const quoteBody = { quote_name: "Coverage", activity: "quote_funnel", verticals: ["finance"] };
