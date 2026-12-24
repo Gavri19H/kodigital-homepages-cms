@@ -14,7 +14,7 @@ import type { AccountSettings } from "../src/public/leadgen/dynamic/r6-p14/setti
 import { registrationParts } from "../src/public/leadgen/dynamic/r6-p14/form";
 import { partLookEdits, partReadBack, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { todayRenderer, type Renderer } from "./helpers/dyn-look-base";
-import { makePart } from "./helpers/dyn-look-check7-inputs";
+import { makePart as newPart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { parseHtml, type MiniNode } from "./helpers/mini-dom";
@@ -40,6 +40,12 @@ const theme = {
   typography: { headline_font: "Inter", body_font: "Inter", base_px: 16, size: "l" },
   controls: { field_height: "large", button_size: "s", corners: "pill" },
 };
+
+/** A new part, with a chosen picture where it shows one: a visitor's page draws nothing for an empty one (O28), so it has no space either. */
+function makePart(...args: Parameters<typeof newPart>): ReturnType<typeof newPart> {
+  const part = newPart(...args);
+  return part.type === "ImageBlock" ? { ...part, props: { ...(part.props as object), logoMediaId: "sample.webp" } } : part;
+}
 
 let visitor: Renderer, input: Parameters<Renderer["page"]>[0];
 beforeAll(async () => {
