@@ -40,6 +40,7 @@
   "exclusive_pairs": [
     ["text.size", "text.scale"],
     ["size.height", "size.min_height"],
+    ["size.row_width", "size.width", "size.max_width"],
     ["box.shadow.step", "box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"]
   ],
   "values": {

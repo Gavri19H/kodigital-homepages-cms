@@ -155,6 +155,38 @@ describe("newer engine", () => {
   });
 });
 
+// S0, 24 Dec: the same rule for the row's width. The theme's value stands under another key, so the two exclude each other.
+describe("a width chosen on the funnel takes the saved theme's fixed row width away", () => {
+  const theme = { theme_id: THEME, engine: "dyn" };
+  for (const fixed of [{ "size.width": "430px" }, { "size.max_width": 430 }]) for (const width of ["full", "content"]) {
+    it(`${JSON.stringify(fixed)}, ${width}`, async () => {
+      await savedTheme();
+      store(frameOf({ width }), theme);
+      const plain = await page();
+      await savedTheme({ progress_row: fixed });
+      store(frameOf(), theme);
+      const fromTheme = await page();
+      expect(fromTheme, "nothing chosen: the theme's width stays").toContain("width:430px");
+      expect.soft(await page() === fromTheme).toBe(true);
+      store(frameOf({ width }), theme);
+      expect.soft(await page() === plain, "a width stored before this release").toBe(true);
+      store(frameOf(), theme);
+      const shown = await save(frameOf({ width }));
+      expect.soft(shown.progress.width).toBe(width);
+      expect.soft(await page() === plain, "a width saved now").toBe(true);
+      await save(shown);
+      expect.soft(await page() === plain, "saved again").toBe(true);
+    });
+  }
+
+  it("another value of the theme's row stays", async () => {
+    await savedTheme({ progress_row: { "size.width": "430px", "box.pad.top": 17 } });
+    store(frameOf({ width: "full" }), theme);
+    const html = await page();
+    expect([html.includes("width:430px"), html.includes("17px")]).toEqual([false, true]);
+  });
+});
+
 describe("Follow the template", () => {
   it.each(CASES)("$control: takes back every pick, also one stored as a look", async ({ key, empty, template: below, other }) => {
     template("leadgen_funnels", { [key]: below });
