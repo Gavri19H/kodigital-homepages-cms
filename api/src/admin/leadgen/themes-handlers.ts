@@ -45,6 +45,7 @@ import {
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { validateLook, type Looks } from "../../public/leadgen/look";
+import { ROW } from "../../public/leadgen/look/binding-fields";
 import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
 import {
   LEADGEN_THEMES_KV_KEY,
@@ -270,6 +271,18 @@ export function mergeLooks(
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
 }
 
+// Standing beside the next part is a choice of ONE part, so a theme or a funnel never takes it. A value already
+// stored may be sent back unchanged, and null removes it. The put-back routes don't ask this: they restore what was.
+export function refuseRowJoin(patch: unknown, current: unknown, errors: FieldErrors): void {
+  const slot = isRecord(patch) && isRecord(patch["slot"]) ? patch["slot"] : {};
+  const stored = isRecord(current) && isRecord(current["slot"]) ? current["slot"] : {};
+  for (const [key, value] of Object.entries(slot)) {
+    if (key.split("@")[0] === ROW && value !== null && value !== stored[key]) {
+      errors[`looks.slot.${key}`] = "Set row placement on the part itself.";
+    }
+  }
+}
+
 // Validate a create/update BODY (id is assigned/kept separately — never part
 // of the body). On update, validate the merged base theme and only the dynamic
 // groups supplied by this caller. Other groups keep their stored values. Looks
@@ -285,6 +298,7 @@ export function validateThemeBody(
   const raw = current ? mergeThemeBody(current, body) : body;
   const dyn = mergeThemeDyn(body.dyn, current, errors);
   const looks = mergeLooks(body.looks, current?.looks, "theme", errors);
+  refuseRowJoin(body.looks, current?.looks, errors);
 
   const name = raw["name"];
   if (typeof name !== "string" || name.trim() === "") {

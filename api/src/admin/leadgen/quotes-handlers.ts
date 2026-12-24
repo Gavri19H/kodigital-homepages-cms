@@ -87,6 +87,7 @@ import {
   type FunnelBuilderSection,
   type FunnelRuleInput,
 } from "../../leadgen/funnel";
+import { staleOpened } from "./record-etag";
 import { sha256Hex } from "../../public/leadgen/auction/parse";
 // Rework §4.3-3: the ONE shared checkpoint-plane derivation (imported read-only;
 // the runtime resolver imports the SAME module — the admin advisory cache can
@@ -2777,6 +2778,8 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
     return c.json({ error: "Validation failed", fields: { order: "order must be an array of funnel ids" } }, 400);
   }
   const funnels = await readQuoteFunnels(c.env.DB, quote.id);
+  const stale = staleOpened(c, body["opened"], [...funnels].sort((a, b) => (a.display_order ?? a.id) - (b.display_order ?? b.id)).map(f => f.public_id));
+  if (stale) return stale;
   const byId = new Map<number, LeadgenFunnelRow>();
   const byPublic = new Map<string, LeadgenFunnelRow>();
   for (const f of funnels) {
@@ -3108,7 +3111,7 @@ async function sharedPageJson(db: D1Database, quote: LeadgenQuoteRow): Promise<R
   // pages), so the shared chips carry a real mapping status on first paint.
   const wrap = [{ slots }];
   attachMappingStatusToPages(wrap, await sectionMappingStatusMap(db, collectCandidateSectionIds(wrap)));
-  return { page_id: page.public_id, position: page.position, name: page.name, sections, slots };
+  return { page_id: page.public_id, position: page.position, name: page.name, sections, slots, pages_tag: resolvedPagesTag(resolvedShared) };
 }
 
 // §3.1 cache coherence (S5.3): the shared page is part of EVERY active funnel-
@@ -3270,6 +3273,11 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     return c.json({ error: "Validation failed", fields: { slots: "slots and sections cannot both be provided in the same save" } }, 400);
   }
   const existing = await readSharedPageRow(c.env.DB, quote.id);
+  // The board sends the page it shows. Another window's newer page is never replaced.
+  const ifMatch = c.req.header("If-Match");
+  if (ifMatch !== undefined && !pageTagMatches(ifMatch, await loadSharedPages(c.env.DB, quote.id))) {
+    return c.json({ error: "The pages changed. Reload the board and try again." }, 412);
+  }
   const name = submittedPageName(body["name"], existing?.name ?? null);
   const pagePublicId = existing?.public_id ?? mintPublicId("funnel_page");
 
@@ -4782,6 +4790,10 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   // error-severity row (14 §14.3 — an invalid overrides patch is never
   // persisted); warnings persist WITH the save.
   const overridesProvided = body["frame_overrides_json"] !== undefined;
+  if (overridesProvided) {
+    const stale = staleOpened(c, body["opened_frame_overrides"], parseJsonColumn(variant.frame_overrides_json ?? null));
+    if (stale) return stale;
+  }
   let overridesJson: string | null = null;
   const overridesProblems: Problem[] = [];
   if (overridesProvided) {
@@ -9254,6 +9266,10 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // §17.1 validation via the Stage-A engine: at most ONE enabled root (NULL
   // slug) per site; UNIQUE(site_id, quote_id) (self = the row being updated);
   // UNIQUE(site_id, slug). A second enabled root while one is enabled errors.
+  const stale = existingForQuote && staleOpened(c, body["opened"], {
+    enabled: !!existingForQuote.enabled, slug: existingForQuote.slug || null, settings: parseJsonColumn(existingForQuote.settings_overrides_json ?? null),
+  });
+  if (stale) return stale;
   const existingRows: ActivationRowInput[] = siteRows.map((r) => ({
     id: r.id, site_id: r.site_id, quote_id: r.quote_id, enabled: r.enabled, slug: r.slug,
   }));

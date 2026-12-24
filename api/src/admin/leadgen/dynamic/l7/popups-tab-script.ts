@@ -518,6 +518,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     });
   }
 
+  var tag; // the rules as this tab shows them
   save.addEventListener('click', function () {
     if (save.disabled) return;
     readCondition();
@@ -526,11 +527,13 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
     fetch(url, {
-      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
       if (response.ok) {
         cleanRules = sent;
+        tag = response.headers.get('ETag');
+        if (typeof CustomEvent === 'function') root.dispatchEvent(new CustomEvent('lg:popup-rules-saved', { bubbles: true }));
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
@@ -540,19 +543,35 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     }).then(function () { setBusy(false); });
   });
 
+  // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.
+  document.addEventListener('lg:popup-panel-saved', function (event) {
+    // A server on the way may mark a version as weak (W/ in front): it is the same version.
+    function strong(version) { return String(version || '').replace(/^W\//, ''); }
+    if (!data || !tag || strong(event.detail.before) !== strong(tag)) return;
+    var clean = JSON.parse(cleanRules);
+    event.detail.rules.forEach(function (now) {
+      function mine(rule) { return rule.id === now.id; }
+      var was = clean.find(mine), rule = data.rules.find(mine);
+      if (was) Object.keys(Object.assign({}, was, now)).forEach(function (key) {
+        if (JSON.stringify(now[key]) === JSON.stringify(was[key])) return;
+        [was, rule].forEach(function (one) { if (one) { if (now[key] === undefined) delete one[key]; else one[key] = now[key]; } });
+      });
+    });
+    cleanRules = JSON.stringify(clean);
+    tag = event.detail.tag;
+    syncSave();
+  });
+
   setBusy(true);
   fetch(url).then(function (response) {
     if (!response.ok) throw new Error();
+    tag = response.headers.get('ETag');
     return response.json();
   }).then(function (settings) {
     data = settings;
-    function warnPlaced(name) {
-      append(warnings, 'p', name + ' is also placed on a page. Remove it from the page; pop-ups open from these rules.').className = 'alert alert-warning';
-    }
-    data.popups.forEach(function (p) {
-      if (p.placed) warnPlaced(p.name);
+    data.placed_popups.forEach(function (p) {
+      append(warnings, 'p', p.name + ' is also placed on ' + p.where + '. Remove it from there; pop-ups open from these rules.').className = 'alert alert-warning';
     });
-    (data.otherPlacedPopupNames || []).forEach(warnPlaced);
     renderPartPopups(data.part_popups);
     data.rules.forEach(renderRule);
     data.rules.forEach(markRuleSaved);

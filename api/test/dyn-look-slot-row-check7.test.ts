@@ -51,7 +51,8 @@ it("saves each slot row choice on the part and draws width and bleed outside the
   const id = children(card)[0]!.question_id;
   const read = (html: string) => drawing(html, id);
 
-  // Plant both old conditions on an isolated visitor input and use the actual theme PATCH.
+  // Plant both old conditions on an isolated visitor input. The theme PATCH took this value once and refuses it now
+  // (row placement is a choice of one part), so a theme that still holds it is written straight into the store.
   const old = structuredClone(stage.input);
   const section = old.sections.find(s => s.section.id === card.id)!.section;
   const content = JSON.parse(section.content_json) as LeadgenSectionContent;
@@ -59,9 +60,9 @@ it("saves each slot row choice on the part and draws width and bleed outside the
   section.content_json = JSON.stringify(content);
   const look = { "place.row": "with_next" };
   const response = await call(h, "PATCH", `/themes/${encodeURIComponent(h.themeId)}`, { looks: { slot: look } });
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(400);
   const theme = JSON.parse(h.store.get("lg-funnel-themes")!)[h.themeId];
-  expect(theme.looks.slot).toEqual(look);
+  theme.looks = { ...theme.looks, slot: look };
   expect(read(h.today.page(old, theme)).kind).toBe("slots kept side by side");
 
   const baseline = read(await drawPlace(h, "page", h.record, "slot"));

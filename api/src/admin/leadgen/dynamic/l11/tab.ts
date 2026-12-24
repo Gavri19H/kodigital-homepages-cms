@@ -7,7 +7,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
 import { dynLibraryTiles } from "../slots";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
-import { popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
+import { connectorsEtag, popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
 
 export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
@@ -73,7 +73,7 @@ export async function renderConnectorsPanel(
     for (const { id, name } of results) popupNames.set(id, name);
   }
   const popups = Array.from(popupNames, ([id, name]) => ({ id, name }));
-  return `<section data-l11-connectors data-quote-public-id="${escapeHtml(quote.public_id)}">
+  return `<section data-l11-connectors data-quote-public-id="${escapeHtml(quote.public_id)}" data-l11-tag="${escapeHtml(connectorsEtag(area))}">
   <style>
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
     [data-l11-grid] thead th { position: sticky; top: 0; z-index: 1; background: var(--c-bg-alt); }

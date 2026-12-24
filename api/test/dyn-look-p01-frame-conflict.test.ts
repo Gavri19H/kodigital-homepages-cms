@@ -421,23 +421,28 @@ async function tab(between?: () => Promise<void>) {
     request: scope.fetch, writes, press, saved, phone: () => field(phone).value,
     async margin(px: number) { await open("theme-frame"); edit(phone, String(px)); },
     title(value: string) { edit('[data-frame-key="header.tagline"]', value); },
+    type(value: string) { edit('[data-theme-key="palette.brand_primary"]', value); },
     async colour(value: string) { edit('[data-theme-key="palette.brand_primary"]', value); await saved(); },
     async pick(value: string) {
       await window.__LG_INSPECTOR__!.assignFunnelTheme(FUNNEL, { version: 1, palette: { brand_primary: value } });
     },
-    async look(radius: number) {
+    async openLook() {
       await open("part-defaults");
       const kind = field('[data-look-kind="headline"]');
       if (kind.querySelector("[data-look-kind-toggle]")!.getAttribute("aria-expanded") !== "true") {
         kind.querySelector("[data-look-kind-toggle]")!.click();
         await settle();
       }
+      return kind;
+    },
+    async look(radius: number, says = "Saved.") {
+      const kind = await this.openLook();
       const input = kind.querySelector('[data-look-key="box.corners.all"]')!.querySelector('[data-look-input] input[type="number"]')!;
       input.value = String(radius);
       input.fire("change");
       kind.querySelector("[data-look-save]")!.click();
       for (const end = performance.now() + 5000; performance.now() < end && kind.querySelector("[data-look-status]")!.textContent === "Saving…";) await settle();
-      expect(kind.querySelector("[data-look-status]")!.textContent).toBe("Saved.");
+      expect(kind.querySelector("[data-look-status]")!.textContent).toBe(says);
     },
   };
 }
@@ -583,6 +588,49 @@ it("one tab: frame first, then theme, both drafts open in either order", async (
   await ui.saved();
   expect((await read()).body.frame_config).toMatchObject({ header: { tagline: "Reversed" }, mobile: margin.mobile });
   expect(ui.writes).toEqual([200, 200, 200, 200, 200]);
+});
+
+// T-TWO: the same theme setting in two windows. The second person is told once; the first value stays until they save again.
+const CLASH = "Someone else changed this setting. Save again to use yours.";
+it("theme look: the second window is told, keeps its draft, and its next Save is a decision", async () => {
+  const a = await tab(), b = await tab();
+  const radius = async () => JSON.parse((await read()).body.frame_record.theme_json!).looks.headline["box.corners.all"];
+  await b.openLook();
+  await a.look(2);
+  await a.look(4); // one person, twice in a row
+  await b.look(9, CLASH);
+  expect(await radius()).toBe(4);
+  await b.look(9);
+  expect(await radius()).toBe(9);
+  await b.look(12);
+  expect(await radius()).toBe(12);
+  // The other way round, and a warning already answered is given again when the same value comes back.
+  await a.look(5, CLASH);
+  expect(await radius()).toBe(12);
+  await a.look(5);
+  await a.look(4);
+  await b.look(13, CLASH);
+  expect(await radius()).toBe(4);
+});
+
+it("theme colour: the second window is told, and its next Save is a decision", async () => {
+  const a = await tab(), b = await tab();
+  const colour = async () => JSON.parse((await read()).body.frame_record.theme_json!).palette.brand_primary;
+  await a.colour("#111111");
+  await a.colour("#222222");
+  b.type("#333333");
+  expect(await b.press()).toContain(CLASH);
+  expect(await colour()).toBe("#222222");
+  await b.saved();
+  expect(await colour()).toBe("#333333");
+  await b.colour("#444444");
+  expect(await colour()).toBe("#444444");
+  // The other way round.
+  a.type("#555555");
+  expect(await a.press()).toContain(CLASH);
+  expect(await colour()).toBe("#444444");
+  await a.saved();
+  expect(await colour()).toBe("#555555");
 });
 
 it("another tab saves a frame between our theme write and its re-read", async () => {

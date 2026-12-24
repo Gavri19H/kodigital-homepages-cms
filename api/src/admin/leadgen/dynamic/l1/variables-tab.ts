@@ -228,7 +228,7 @@ ${ENGINE_WAY_SCRIPT}
     function showSample() {
       var value = sampleValue();
       if (variable.example !== undefined && (readOnly || samples[id] === variable.sample)) {
-        output.textContent = variable.example;
+        output.textContent = variable.example + (variable.standIn && samples[id] === undefined ? ' (stand-in: type a real example)' : '');
         return;
       }
       var text = String(value);
@@ -246,6 +246,7 @@ ${ENGINE_WAY_SCRIPT}
     if (readOnly) {
       output.setAttribute('data-l1-sample', '');
       output.setAttribute('aria-label', 'Sample value for ' + variable.label);
+      if (id === 'ready:today') parts.item.appendChild(element('span', 'UTC date here. Visitors see their own date.'));
       return;
     }
     var numeric = valueType === 'number' || valueType === 'money';

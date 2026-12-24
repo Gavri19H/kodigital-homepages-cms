@@ -47,19 +47,21 @@ export function studioDynEditsButtons(): boolean {
 
 // The three Section condition editors share refFieldInfo and buildConditional.
 // Keep the provider's display labels and its typed comparison values together.
-export const STUDIO_DYN_RULE_FIELDS = `
-  var dynRuleQuote = document.querySelector('#lg-section-editor[data-lg-quote-id]');
-  var dynRuleQuoteParam = dynRuleQuote ? 'quote_id=' + encodeURIComponent(dynRuleQuote.getAttribute('data-lg-quote-id')) : '';
-  var dynRuleInfo = Object.create(null);
-  studioMeta.dyn_rule_fields.forEach(function (field) {
-    var choices = field.choices || [];
+const DYN_RULE_INFO = `    var choices = field.choices || [];
     if (field.stored_choices && field.stored_choices.length) {
       choices = field.stored_choices.map(function (choice) { return { value: choice.stored, label: choice.label }; });
     }
     var numeric = choices.length ? choices.every(function (choice) { return typeof choice.value === 'number'; })
       : field.input === 'date' || field.input === 'time' || field.value_type === 'number';
     dynRuleInfo[field.internal_field] = { label: field.label, type: numeric ? 'number' : 'string', choices: choices.length ? choices : null };
-  });
+`;
+
+export const STUDIO_DYN_RULE_FIELDS = `
+  var dynRuleQuote = document.querySelector('#lg-section-editor[data-lg-quote-id]');
+  var dynRuleQuoteParam = dynRuleQuote ? 'quote_id=' + encodeURIComponent(dynRuleQuote.getAttribute('data-lg-quote-id')) : '';
+  var dynRuleInfo = Object.create(null);
+  studioMeta.dyn_rule_fields.forEach(function (field) {
+${DYN_RULE_INFO}  });
 
   function appendDynRuleFields(select, emptyHint) {
     var group = document.createElement('optgroup');
@@ -84,6 +86,50 @@ export const STUDIO_DYN_RULE_FIELDS = `
     else if ('value' in cond) { cond.value = storedValue(cond.value); }
     return cond;
   }`;
+
+// The section editor's own Funnel list: the rules follow the funnel chosen there. A rule the section already has stays
+// named and offered, whichever funnel is chosen.
+export const STUDIO_DYN_RULE_FUNNEL = `
+  var dynRuleEditor = document.getElementById('lg-section-editor');
+  var dynRulePage = { quote_id: dynRuleQuote && dynRuleQuote.getAttribute('data-lg-quote-id'), fields: studioMeta.dyn_rule_fields, fill_fields: studioMeta.maps_fill_fields };
+  var dynRuleShown = String(dynRulePage.quote_id || '');
+  var dynRuleTicket = 0;
+  function showDynRules(reply) {
+    var before = dynRuleInfo, used = JSON.stringify(state.content);
+    dynRuleShown = String(reply.quote_id || '');
+    dynRuleInfo = Object.create(null);
+    reply.fields.forEach(function (field) {
+${DYN_RULE_INFO}    });
+    var kept = Object.keys(before).filter(function (id) { return !dynRuleInfo[id] && used.indexOf(JSON.stringify(id)) !== -1; });
+    kept.forEach(function (id) { dynRuleInfo[id] = before[id]; });
+    studioMeta.dyn_rule_fields = reply.fields.concat(studioMeta.dyn_rule_fields.filter(function (field) { return kept.indexOf(field.internal_field) !== -1; }));
+    studioMeta.maps_fill_fields = reply.fill_fields;
+    window.__LG_INSPECTOR__.ruleFields = studioMeta.dyn_rule_fields;
+    // An editor opened from a funnel keeps that funnel for everything else.
+    if (!document.querySelector('[data-insp-root][data-insp-quote-id]')) {
+      if (reply.quote_id) { dynRuleEditor.setAttribute('data-lg-quote-id', String(reply.quote_id)); }
+      else { dynRuleEditor.removeAttribute('data-lg-quote-id'); }
+    }
+    populateInspector(false);
+  }
+  window.__LG_INSPECTOR__.studio.ruleFunnel = function (quote) {
+    var ticket = ++dynRuleTicket, id = quote ? String(quote.id) : '';
+    if (!id || id === String(dynRulePage.quote_id || '')) {
+      if (dynRuleShown !== String(dynRulePage.quote_id || '')) { showDynRules(dynRulePage); }
+      return;
+    }
+    if (id === dynRuleShown) { return; }
+    fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(id) + '/show-when-fields', { credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) { throw new Error('HTTP ' + reply.status); }
+      return reply.json();
+    }).then(function (body) { if (ticket === dynRuleTicket) { showDynRules(body); } })
+      .catch(function () {
+        var error = document.getElementById('lg-section-error');
+        if (ticket !== dynRuleTicket || !error) { return; }
+        error.textContent = 'Could not load the rule choices of this funnel. Reload the page to try again.';
+        error.hidden = false;
+      });
+  };`;
 
 // The public part wrapper identifies its mount by id. The Studio canvas
 // selects by authored question_id, including when a part supplies its own id.

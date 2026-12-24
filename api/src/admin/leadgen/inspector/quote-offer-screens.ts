@@ -524,6 +524,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       if (popupRules.length && popupRule === null) { popupRule = 0; select.value = '0'; openPopupRule(); }
     }, function () { popupRules = null; });
   }
+  // The table on this tab saved: its rules may be others now, or in another order.
+  document.addEventListener('lg:popup-rules-saved', function () {
+    popupRules = popupRule = null;
+    if (current() === 'fn-popups') loadPopupRules();
+  });
   var popupNav = document.querySelector('[data-insp-screens]');
   if (popupNav) popupNav.addEventListener('click', function (event) {
     var button = event.target.closest && event.target.closest('[data-insp-screen="fn-popups"]');
