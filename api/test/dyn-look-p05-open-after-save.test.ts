@@ -161,4 +161,90 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
     await save();
     expect(look(editor.part("part-text"))).toEqual({ "text.align": "right", "text.line_height": "1.7x" });
   }));
+
+  // S0's list, REQUESTS 3364.
+  const outline = async (qid: string) => {
+    await editor.page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().evaluate(el => (el as any).click());
+    await editor.page.waitForTimeout(150);
+  };
+  const act = async (name: string) => {
+    await editor.page.locator(`[data-studio-act="${name}"]`).first().evaluate(el => (el as any).click());
+    await editor.page.waitForTimeout(150);
+  };
+  const all = (entry: string) => (JSON.parse(row(entry).content_json as string) as Obj).components as Obj[];
+
+  it("three saves in a row, each with one more setting", { timeout: TIMEOUT }, () => warned("part-text", async () => {
+    await editor.open("part-text", 1280);
+    await press(T + "alignment", "Right");
+    await save();
+    await type(T + "line-height", "170");
+    await save();
+    await press(T + "size", "Small");
+    await save();
+    expect(look(editor.part("part-text"))).toEqual({ "text.align": "right", "text.line_height": "1.7x" });
+    expect(editor.part("part-text").props.dyn.text_look).toMatchObject({ size: "small" });
+  }));
+
+  it("a part inside Columns", { timeout: TIMEOUT }, () => warned("part-columns", async () => {
+    await editor.open("part-columns", 1280);
+    const inside = () => editor.part("part-columns").children.find((c: Obj) => /_body$/.test(c.question_id)) as Obj;
+    await outline(inside().question_id);
+    await press(T + "alignment", "Right");
+    await save();
+    await type(T + "line-height", "170");
+    await save();
+    expect(look(inside())).toMatchObject({ "text.align": "right", "text.line_height": "1.7x" });
+  }));
+
+  it.each(["move-up", "duplicate"])("%s between two saves: every copy keeps the setting", { timeout: TIMEOUT }, how => warned("part-text", async () => {
+    await editor.open("part-text", 1280);
+    await press(T + "alignment", "Right");
+    await save();
+    await act(how);
+    await save();
+    await type(T + "line-height", "170");
+    await save();
+    const texts = all("part-text").filter(part => part.type === "TextBlock");
+    expect(texts.length).toBe(how === "duplicate" ? 2 : 1);
+    for (const part of texts) expect(look(part)).toMatchObject({ "text.align": "right" });
+    expect(texts.filter(part => look(part)["text.line_height"] === "1.7x").length).toBe(1);
+    if (how === "move-up") expect(all("part-text")[0]!.type).toBe("TextBlock");
+  }));
+
+  it("two parts changed in one save, one of them with a look", { timeout: TIMEOUT }, () => warned("part-card", async () => {
+    await editor.open("part-card", 1280);
+    const child = (end: string) => editor.part("part-card").children.find((c: Obj) => c.question_id.endsWith(end)) as Obj;
+    await outline(child("_body").question_id);
+    await press(T + "alignment", "Right");
+    await outline(child("_heading").question_id);
+    await editor.page.locator('[data-insp-control$="/content/text"]:visible [data-insp-input], [data-insp-control$="/content/text"] [data-insp-input]').first().evaluate((el: any) => {
+      el.value = "Another heading"; for (const n of ["input", "change"]) el.dispatchEvent(new (globalThis as any).Event(n, { bubbles: true }));
+    });
+    await save();
+    const heading = child("_heading"), body = child("_body");
+    expect(look(body)).toMatchObject({ "text.align": "right" });
+    await outline(editor.part("part-card").question_id);
+    await press("part-card/style/shadow", "Large");
+    await save();
+    expect(child("_heading")).toEqual(heading);
+    expect(child("_body")).toEqual(body);
+  }));
+
+  it("the warning stays to be read, the part stays picked and the page stays where it was", { timeout: TIMEOUT }, () => warned("part-text", async () => {
+    await editor.open("part-text", 1280);
+    await press(T + "alignment", "Right");
+    const where = () => editor.page.evaluate(() => {
+      const d = (globalThis as any).document;
+      return { picked: d.querySelector('[data-outline-qid][aria-selected="true"], [data-outline-qid].is-selected, [data-outline-qid] [aria-current="true"]')?.closest("[data-outline-qid]")?.getAttribute("data-outline-qid") ?? null,
+        entry: d.querySelector('[data-insp-entry]:not([hidden])')?.getAttribute("data-insp-entry"), tab: d.querySelector('[data-insp-entry]:not([hidden]) [data-insp-tab-btn][aria-selected="true"]')?.textContent,
+        y: (globalThis as any).scrollY };
+    });
+    await editor.page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').first().evaluate(el => (el as any).click());
+    const before = await where();
+    await save();
+    await editor.page.waitForTimeout(500);
+    expect(await where()).toEqual(before);
+    expect(await editor.page.getByText("more than one Continue button").first().isVisible()).toBe(true);
+    console.log("WHERE", JSON.stringify(before));
+  }));
 });
