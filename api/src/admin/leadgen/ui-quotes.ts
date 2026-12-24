@@ -810,8 +810,6 @@ function renderTabAreas(buttons: string, keys: readonly string[]): string {
       color:var(--a-muted);font:600 13px/1.45 var(--a-font);cursor:pointer;outline-offset:-2px}
     [data-builder] .lg-qareas button[aria-current=true]{color:var(--a-navy);border-bottom-color:var(--a-navy)}
     [data-builder] nav.lg-qtabs[hidden],[data-builder] .lg-qtabs .lg-qtab[hidden],[data-studio-embed] [data-builder] nav.lg-qareas{display:none}
-    [data-builder] :is(.lg-qareas button,.lg-qtab)[data-mark]::after{content:"";display:inline-block;width:7px;height:7px;margin-left:5px;border-radius:50%;background:#B26B00;vertical-align:middle}
-    [data-builder] :is(.lg-qareas button,.lg-qtab)[data-mark=error]::after{background:#B23A2C;border-radius:1px}
     @media (max-width:420px){[data-builder] nav.lg-qareas{padding:0 4px}[data-builder] .lg-qareas button{padding:8px}}
   </style>
   <nav class="lg-qareas" aria-label="Funnel editor areas">${areas.map(area =>
@@ -821,7 +819,7 @@ ${areas.flatMap(area => area.tabs.map(key => button.get(key) ?? "")).join("\n")}
 </nav>`;
 }
 
-// Shows the area of the open tab, however it was opened, and marks what waits or went wrong on both levels.
+// Shows the area of the open tab, however it was opened.
 const TAB_AREAS_SCRIPT = `
 (function () {
   var editor = document.getElementById('lg-quote-editor'), areas = editor && editor.querySelector('.lg-qareas');
@@ -829,18 +827,21 @@ const TAB_AREAS_SCRIPT = `
   var row = editor.querySelector('.lg-qtabs');
   var tabs = Array.prototype.slice.call(row.querySelectorAll('.lg-qtab'));
   var buttons = Array.prototype.slice.call(areas.querySelectorAll('[data-tab-area]'));
-  var last = {}, typed = {}, waiting = null;
+  var last = {};
   function keyOf(tab) { return tab.getAttribute('data-tab'); }
   function areaOf(key) { return buttons.filter(function (b) { return b.getAttribute('data-tabs').split(' ').indexOf(key) >= 0; })[0]; }
   function set(el, name, value) {
     if (value === null) { if (el.hasAttribute(name)) { el.removeAttribute(name); } }
     else if (el.getAttribute(name) !== value) { el.setAttribute(name, value); }
   }
-  function showArea() {
-    var open = tabs.filter(function (tab) { return tab.classList.contains('active'); })[0];
+  function openTab() { return tabs.filter(function (tab) { return tab.classList.contains('active'); })[0]; }
+  // pressed = an area whose tab did not open (A/B asks to load the page with another funnel, and the person stays): its
+  // tabs are shown all the same, so the others can be reached.
+  function showArea(pressed) {
+    var open = openTab();
     if (!open) { return; }
-    var area = areaOf(keyOf(open)), inside = 0;
-    last[area.getAttribute('data-tab-area')] = open;
+    var area = pressed || areaOf(keyOf(open)), inside = 0;
+    if (!pressed) { last[area.getAttribute('data-tab-area')] = open; }
     buttons.forEach(function (b) { set(b, 'aria-current', b === area ? 'true' : null); });
     tabs.forEach(function (tab) {
       var shown = areaOf(keyOf(tab)) === area;
@@ -848,103 +849,30 @@ const TAB_AREAS_SCRIPT = `
       set(tab, 'hidden', shown ? null : '');
       set(tab, 'aria-current', tab === open ? 'page' : null);
     });
-    set(row, 'hidden', inside > 1 ? null : '');
+    set(row, 'hidden', inside > 1 || pressed ? null : '');
   }
   areas.addEventListener('click', function (event) {
     var button = event.target.closest('[data-tab-area]');
-    if (!button || button.getAttribute('aria-current') === 'true') { return; }
+    if (!button) { return; }
+    if (areaOf(keyOf(openTab())) === button) { showArea(); return; }
     var first = button.getAttribute('data-tabs').split(' ')[0];
     (last[button.getAttribute('data-tab-area')] || tabs.filter(function (tab) { return keyOf(tab) === first; })[0]).click();
+    if (areaOf(keyOf(openTab())) !== button) { showArea(button); }
   });
 
-  // --- what waits -----------------------------------------------------------
-  // The settings panel's changed records, by the tab they belong to.
-  var RECORDS = { frame: 'templates', theme: 'themes', 'funnel-theme': 'themes', 'quote-area:progress': 'templates', 'quote-area:flow': 'dyn-flow',
-    'quote-area:popups': 'dyn-popups', 'quote-area:connectors': 'dyn-connectors', 'quote-area:check_preferences': 'activation',
-    'quote-area:p15-board': 'builder', 'quote-area:p15-lander': 'builder', 'quote-area:p15-test-kind': 'ab', 'quote-area:p15-arm': 'ab' };
-  var SAVES = { 'dyn-variables': '[data-l1-save]', 'dyn-popups': '[data-l7-save]', 'dyn-flow': '[data-l12-save]' };
-  function changedRecords() {
-    var inspector = window.__LG_INSPECTOR__;
-    try { return inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return RECORDS[change.owner]; }) : []; }
-    catch (error) { return []; }
-  }
-  function differs(selector) {
-    return Array.prototype.some.call(editor.querySelectorAll(selector), function (field) {
-      return field.type === 'checkbox' ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
-    });
-  }
-  function waits(key, records) {
-    var known = (window.__LG_TOP_SAVE__ || {}).tabs;
-    if (records.indexOf(key) >= 0) { return true; }
-    // Tabs that put themselves on the top Save's list say it themselves.
-    if (known && Object.keys(known).some(function (name) { return name === key || name.indexOf(key + '/') === 0; })) {
-      return Object.keys(known).some(function (name) {
-        if (name !== key && name.indexOf(key + '/') !== 0) { return false; }
-        try { return !!known[name].dirty(); } catch (error) { return true; }
-      });
-    }
-    if (typed[key]) { return true; }
-    if (key === 'ab') { return differs('[data-alloc-input]'); }
-    if (key === 'activation') { return differs('[data-site-enabled],[data-site-slug],[data-site-analytics]'); }
-    var save = SAVES[key] && editor.querySelector(SAVES[key]);
-    if (save && !save.disabled && !save.closest('fieldset[disabled]')) { return true; }
-    var status = key === 'dyn-connectors' && editor.querySelector('[data-l11-status]');
-    return !!status && status.textContent.indexOf('Unsaved') === 0;
-  }
-  function wrong(key) {
-    var panel = editor.querySelector('.lg-qpanel[data-panel="' + key + '"]');
-    return !!panel && Array.prototype.some.call(panel.querySelectorAll('[role="alert"],.alert-error,.form-error'), function (el) {
-      return el.textContent.trim() !== '' && !el.closest('[hidden],.lg-hidden,template');
-    });
-  }
-  var WORDS = { error: 'has an error', unsaved: 'has unsaved changes' };
-  function mark(el, state) {
-    set(el, 'data-mark', state);
-    set(el, 'aria-label', state ? el.textContent.trim() + ', ' + WORDS[state] : null);
-    set(el, 'title', state ? el.textContent.trim() + ' ' + WORDS[state] : null);
-  }
-  function showMarks() {
-    var records = changedRecords(), states = {};
-    tabs.forEach(function (tab) {
-      var key = keyOf(tab), state = wrong(key) ? 'error' : waits(key, records) ? 'unsaved' : null;
-      states[key] = state;
-      mark(tab, state);
-    });
-    buttons.forEach(function (b) {
-      var inside = b.getAttribute('data-tabs').split(' ').map(function (key) { return states[key]; });
-      mark(b, inside.indexOf('error') >= 0 ? 'error' : inside.indexOf('unsaved') >= 0 ? 'unsaved' : null);
-    });
-  }
-  function look() {
-    if (waiting === null) { waiting = setTimeout(function () { waiting = null; showMarks(); }, 100); }
-  }
-  // Templates and Themes keep their own changes to themselves until the top Save says it took them.
-  ['input', 'change'].forEach(function (type) {
-    editor.addEventListener(type, function (event) {
-      if (event.target.closest('[data-frame-key]')) { typed.templates = true; }
-      if (event.target.closest('[data-theme-key]')) { typed.themes = true; }
-      look();
+  // At once, for whoever moves the focus to the tab it just pressed. Pressed again in a row that is shown for a tab that
+  // did not open, that row stays.
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var area = areaOf(keyOf(tab)), stays = area.getAttribute('aria-current') === 'true' && areaOf(keyOf(openTab())) !== area;
+      showArea(stays ? area : undefined);
     });
   });
-  document.addEventListener('lg:theme-autosaved', function () { delete typed.themes; look(); });
-  var saved = document.getElementById('lg-quote-ok');
-  if (saved && typeof MutationObserver !== 'undefined') {
-    new MutationObserver(function () {
-      if (!saved.hidden && /^Saved[.,]/.test(saved.textContent)) { typed = {}; }
-    }).observe(saved, { attributes: true, attributeFilter: ['hidden'], childList: true });
-  }
   if (typeof MutationObserver !== 'undefined') {
-    var opened = new MutationObserver(showArea);
+    var opened = new MutationObserver(function () { showArea(); });
     tabs.forEach(function (tab) { opened.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
-    // Saves, refusals and the settings panel change the page itself.
-    new MutationObserver(function (changes) {
-      if (changes.some(function (change) { return !areas.contains(change.target) && !row.contains(change.target); })) { look(); }
-    }).observe(editor, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'class', 'value'] });
   }
-  var inspector = window.__LG_INSPECTOR__;
-  if (inspector && inspector.on) { inspector.on('changes', look); }
   showArea();
-  look();
 }());
 `;
 

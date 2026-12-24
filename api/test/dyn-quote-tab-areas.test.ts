@@ -35,7 +35,6 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     };
   });
   const expected = (name: string, key: string) => ({ area: [name], tabs: AREAS[name]!.length > 1 ? AREAS[name]!.map(([, words]) => words) : [], panel: [key] });
-  const mark = (selector: string) => editor.page.locator(selector).getAttribute("data-mark");
   const noSideways = async () => expect(await editor.page.evaluate(() => {
     const d = (globalThis as any).document;
     return [...d.querySelectorAll(".lg-qareas,.lg-qtabs")].filter((nav: any) => nav.scrollWidth > nav.clientWidth + 1 || nav.getBoundingClientRect().right > (globalThis as any).innerWidth + 1).map((nav: any) => nav.className);
@@ -55,7 +54,6 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await area("Look").click();
     await area("Launch").click();
     expect(await seen()).toEqual(expected("Launch", "analytics"));
-    expect(await areas().evaluateAll(all => all.map((b: any) => b.getAttribute("data-mark"))), "opening marks nothing").toEqual([null, null, null, null, null]);
     expect(editor.errors).toEqual([]);
   }, 90_000);
 
@@ -94,54 +92,40 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(await seen()).toEqual(expected("Look", "themes"));
   }, 90_000);
 
-  it("a tab with unsaved changes is marked on both levels, also when another area is open; saved, the mark goes", async () => {
-    await editor.open("#tab=dyn-flow");
-    const name = editor.page.locator('[data-l12-screen] [name="report_name"]').first();
-    await name.fill("Day one");
-    await area("Screens").click();
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="logic"]')).toBe("unsaved");
-    expect(await area("Logic").getAttribute("aria-label")).toBe("Logic, has unsaved changes");
-    expect(await mark('.lg-qareas [data-tab-area="look"]')).toBeNull();
-    await area("Logic").click();
-    expect([await mark('.lg-qtab[data-tab="dyn-flow"]'), await mark('.lg-qtab[data-tab="dyn-variables"]')]).toEqual(["unsaved", null]);
+  it("A/B asks to load the page with another funnel and the person stays: Launch still shows its tabs, and they open", async () => {
+    const other = await editor.send("POST", `/quotes/${editor.quote.public_id}/funnels`, { funnel_name: "Lagoon funnel" });
+    await editor.open("#tab=dyn-flow&funnel=" + other.public_id);
+    await editor.page.locator('[data-l12-screen] [name="report_name"]').first().fill("Day one"); // something to lose
+    const asked: string[] = [];
+    editor.page.removeAllListeners("dialog");
+    editor.page.on("dialog", dialog => { asked.push(dialog.type()); void dialog.dismiss(); });
+    // The page always asks here, whatever today's editor counts as unsaved.
+    await editor.page.evaluate(() => (globalThis as any).addEventListener("beforeunload", (event: any) => { event.preventDefault(); event.returnValue = ""; }));
+    const launch = { area: ["Launch"], tabs: AREAS.Launch!.map(([, words]) => words), panel: ["dyn-flow"] };
+    await area("Launch").click();
+    await expect.poll(() => asked).toEqual(["beforeunload"]);
+    expect(await seen()).toEqual(launch);
+    await editor.page.locator('.lg-qtab[data-tab="ab"]').click();
+    await expect.poll(() => asked.length).toBe(2);
+    expect(await seen(), "asked again, the row stays").toEqual(launch);
     await noSideways();
-    await editor.page.locator("[data-l12-save]").click();
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="logic"]')).toBeNull();
-    // A change taken back is no change.
-    await name.fill("Day two");
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="logic"]')).toBe("unsaved");
-    await name.fill("Day one");
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="logic"]')).toBeNull();
+    await editor.page.locator('.lg-qtab[data-tab="activation"]').click();
+    expect(await seen()).toEqual(expected("Launch", "activation"));
+    await area("Logic").click();
+    expect(await seen()).toEqual(expected("Logic", "dyn-flow"));
+    expect(await editor.page.locator('[data-l12-screen] [name="report_name"]').first().inputValue(), "nothing typed is lost").toBe("Day one");
   }, 90_000);
 
-  it("a change in the settings panel and one on Templates are marked until the top Save took them", async () => {
+  it("the board's A/B badge of another funnel, and the person stays: the Board and its area stay", async () => {
+    const other = await editor.send("POST", `/quotes/${editor.quote.public_id}/funnels`, { funnel_name: "Lagoon funnel" });
     await editor.open();
-    await editor.page.locator('[data-insp-entry="fn-board"] [data-insp-tab-btn="Name and activity"]').click();
-    const name = editor.page.locator('[data-insp-control="fn-board/name-and-activity/name"] input').first();
-    await expect.poll(() => name.inputValue()).toBe("Harbour quote");
-    await name.fill("Lagoon quote");
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="screens"]')).toBe("unsaved");
-    await editor.page.locator('[data-frame-key="header.tagline"]').first().evaluate((field: any) => {
-      field.value = "Open all day";
-      for (const kind of ["input", "change"]) field.dispatchEvent(new field.ownerDocument.defaultView.Event(kind, { bubbles: true }));
-    });
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="look"]')).toBe("unsaved");
-    expect(await editor.save()).toEqual({ ok: "Saved.", error: "" });
-    await expect.poll(() => areas().evaluateAll(all => all.map((b: any) => b.getAttribute("data-mark")))).toEqual([null, null, null, null, null]);
-  }, 90_000);
-
-  it("an error on a tab is marked on both levels, before unsaved changes", async () => {
-    await editor.open("#tab=dyn-popups");
-    await editor.page.locator('[data-panel="dyn-popups"]').evaluate((panel: any) => {
-      const line = panel.ownerDocument.createElement("div");
-      line.setAttribute("role", "alert");
-      line.textContent = "Rule 1: Choose a pop-up section.";
-      panel.appendChild(line);
-    });
-    await area("Screens").click();
-    await expect.poll(() => mark('.lg-qareas [data-tab-area="logic"]')).toBe("error");
-    expect(await mark('.lg-qtab[data-tab="dyn-popups"]')).toBe("error");
-    expect(await area("Logic").getAttribute("aria-label")).toBe("Logic, has an error");
+    editor.page.removeAllListeners("dialog");
+    const asked: string[] = [];
+    editor.page.on("dialog", dialog => { asked.push(dialog.type()); void dialog.dismiss(); });
+    await editor.page.evaluate(() => (globalThis as any).addEventListener("beforeunload", (event: any) => { event.preventDefault(); event.returnValue = ""; }));
+    await editor.page.locator(`[data-funnel-col][data-funnel-public-id="${other.public_id}"] [data-ab-badge]`).click();
+    await expect.poll(() => asked).toEqual(["beforeunload"]);
+    expect(await seen()).toEqual(expected("Screens", "builder"));
   }, 90_000);
 });
 
