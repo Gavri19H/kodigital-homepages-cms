@@ -165,10 +165,13 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("V2 
     expect(original.internal_field).toBe("field_mrugobc6_4oyj");
     expect(clone.question_id).toBeTruthy();
     expect(clone.question_id).not.toBe(slider);
-    expect(clone.internal_field).toBe("field_mrugobc6_4oyj_copy");
+    const copiedField = /^field_mrugobc6_4oyj_c(?=[a-z]*[0-9])[0-9a-z]{6}(?:_[1-9][0-9]*)?$/;
+    expect(clone.internal_field).toMatch(copiedField);
     expect(ui.state.content.components[4]).toBe(clone);
     expect(clone.props).toEqual(original.props);
-    expect(ui.studio.duplicate(slider).internal_field).toBe("field_mrugobc6_4oyj_copy2");
+    const second = ui.studio.duplicate(slider).internal_field;
+    expect(second).toMatch(copiedField);
+    expect(second).not.toBe(clone.internal_field);
     const before = JSON.stringify(ui.state);
     expect(ui.studio.duplicate("missing")).toBeNull();
     expect(JSON.stringify(ui.state)).toBe(before);

@@ -12,8 +12,8 @@ export interface AccountPart {
 
 // build-p14-es5 carries local __ helpers into the standalone Studio function, but drops imports.
 const __originalName = function (name: string): string {
-  // Ordinary names such as city_current can look like copies. Prefer protecting a possible contact.
-  var COPY_SUFFIX = /_c[0-9a-z]{6}(?:_[1-9][0-9]*)?$/;
+  // The digit distinguishes a generated id from words such as "company".
+  var COPY_SUFFIX = /_c(?=[a-z]*[0-9])[0-9a-z]{6}(?:_[1-9][0-9]*)?$/;
   return name.replace(COPY_SUFFIX, "") || name;
 };
 export { __originalName as originalName };

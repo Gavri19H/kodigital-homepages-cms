@@ -84,6 +84,8 @@
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
 import { escapeHtml } from "../templates/layout";
+import { copiedName, originalName } from "../../leadgen/copy-name";
+import { embedFn } from "./embed-fn";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
@@ -7557,10 +7559,14 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     });
     return found;
   }
-  function uniqueFieldName(base) {
+  function uniqueFieldName(base) {${inspector ? `
+    var originalName = ${embedFn(originalName)};
+    var copiedName = ${embedFn(copiedName)};
+    var id = (Math.random().toString(36) + '0000000').slice(2, 8);
+    return copiedName(originalName(base), id, fieldExists, 55);` : `
     var name = base + '_copy', n = 2;
     while (fieldExists(name)) { name = base + '_copy' + n; n += 1; }
-    return name;
+    return name;`}
   }
   function internalFieldsOf() {
     var fields = [];

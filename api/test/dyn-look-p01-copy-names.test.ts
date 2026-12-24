@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
+import { module as addPart } from "../src/admin/leadgen/studio/add-part";
+import { originalName } from "../src/leadgen/copy-name";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyNames, renamedColumns } from "../src/admin/leadgen/section-copy-identity";
 import { P14_ES5 } from "../src/admin/leadgen/inspector/widgets/r6/p14-es5.generated";
@@ -11,7 +14,7 @@ import { buildPayload } from "../src/leadgen/payload";
 import { redactPii } from "../src/leadgen/redact";
 import { metaMatchFieldMap } from "../src/public/leadgen/serve";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
-import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 const section = (question: object) => ({
@@ -135,12 +138,12 @@ function copyBatch<T extends object>(questions: T[], id: string): T[] {
 const first = ask("first_name");
 const sources = [first, duplicate(first, "aaaaaa"), duplicate(first, "bbbbbb")];
 const batch = copyBatch(sources, "cccccc");
-const recopied = duplicate(batch[2]!, "dddddd");
+const recopied = duplicate(batch[2]!, "ddddd4");
 
 it("three questions with the same base keep distinct save names and lose only the copy ending on recopy", () => {
   expect(new Set([...sources, ...batch, recopied].map(q => q.internal_field)).size).toBe(7);
   expect(batch.every(q => q.internal_field.startsWith("first_name_c"))).toBe(true);
-  expect(recopied.internal_field).toBe("first_name_cdddddd");
+  expect(recopied.internal_field).toBe("first_name_cddddd4");
 });
 
 it("a repeated copy id cannot reuse a stored name from the same page", () => {
@@ -208,7 +211,7 @@ for (const [type, endings, props] of [
       const [part] = renamedColumns(row, copy)!.content.components;
       const field = part!.internal_field!;
       expect(field.startsWith(base + "_c")).toBe(true);
-      expect(duplicate(part!, "ffffff").internal_field).toBe(base + "_cffffff");
+      expect(duplicate(part!, "fffff6").internal_field).toBe(base + "_cfffff6");
       const recorded = collectKnownAnswerFields([part]);
       for (const ending of endings) {
         const derived = field + "_" + ending;
@@ -249,3 +252,190 @@ for (const [where, find] of [
     expect.soft(find(copied)?.fullName).toBe(copied[1]);
   });
 }
+
+// Exercise the model functions from the default editor, including its real collision check.
+type Part = ReturnType<typeof ask>;
+let partScript: string;
+async function editor(...components: Part[]): Promise<(id: string) => Part> {
+  if (!partScript) {
+    const html = await page(db, "/admin/leadgen/sections/new");
+    const names = ["cloneJson", "newQuestionId", "typeMeta", "isContainerType", "walkTree", "findRefIn", "findRef",
+      "fieldExists", "uniqueFieldName", "regenerateIds", "nodeRowId", "duplicateNode"];
+    partScript = names.map(name => {
+      const start = html.indexOf("  function " + name + "(");
+      if (start < 0) throw new Error(name);
+      return html.slice(start, html.indexOf("\n  function ", start + 1));
+    }).join("\n");
+  }
+  return runInNewContext(partScript + "\nduplicateNode", {
+    state: { content: { components } }, studioMeta: { types: {} }, afterModelChange() {},
+  });
+}
+
+const copyEnding = /_c(?=[a-z]*[0-9])[0-9a-z]{6}(?:_[1-9][0-9]*)?$/;
+let eventNumber = 0;
+async function recorded(question: Part, value: string) {
+  const public_id = "lgs_record_" + ++eventNumber;
+  const row = section(question);
+  db.prepare("INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json) VALUES (?, ?, 'quote_funnel', 'finance', ?, ?)")
+    .run(public_id, row.section_name, row.headline_text, row.content_json);
+  const event = blankLeadgenEvent("answer_change", 0);
+  Object.assign(event, { section_id: public_id, question_id: question.question_id, answer_value_raw: value, answer_value_normalized: value });
+  await enrichTrackEvents(env(db), [{ event, internal_field: question.internal_field }], { hostname: "", cookieHeader: null, now: 0 });
+  return event;
+}
+
+function browserMap(question: Part) {
+  const resolved = makeResolved([{ public_id: "lgs_match", content_version: 1 }]);
+  resolved.sections[0]!.section.content_json = section(question).content_json;
+  return metaMatchFieldMap(resolved);
+}
+
+function gaEvent(field: string, value: string) {
+  return PRESETS.ga4_server.envelope({
+    envelope: { event_id: "e", moment: "answer", quote_id: "q", variant_id: "v", visitor_id: "device", ts: 0, test: false, props: {} },
+    page: {}, values: {},
+  }, {
+    event: { [field]: value, profile: { [field]: value, plan: "A" } },
+    custom: {}, contact: {}, user: {}, user_data: {}, set: {}, set_once: {}, unset: {},
+  }, { event: "answer", key: "a", connector_id: "ga", rules: {}, fields: [] });
+}
+
+// For a group with an arbitrary key the greeting reads its first box. Only a
+// recognised last-name key should ever select its second box.
+async function greeting(key: string) {
+  const client = "../src/public/leadgen/dynamic/l1/client/";
+  const { createResolver } = await import(client + "resolve");
+  const { fillText } = await import(client + "fill");
+  const group = { type: "NameFieldsGroup", question_id: "pair", question_key: key, props: { fields: ["given", "family"] } };
+  const engine = { config: { sections: [{ components: [group] }] }, answers: () => ({ given: "Sam", family: "Lee" }) };
+  return fillText("Hello {{v:s1}}", { s1: { var: "answer:" + key } }, createResolver(engine, () => undefined), engine.config);
+}
+
+const studioForm = new Function("return " + P14_ES5.registrationParts)() as typeof registrationParts;
+function checkAccount(field: string, isName: boolean) {
+  const candidate = ask(field);
+  const secret = (name: string, hidden_typing: object) => ({ ...ask(name), props: { dyn: { secret: true, hidden_typing } } });
+  const form = [candidate, secret("password", {}), secret("confirm", { must_match: "password" })];
+  for (const find of [registrationParts, studioForm]) expect.soft(find(form)?.fullName).toBe(isName ? candidate : undefined);
+
+  // When adding an account to an incomplete form, does Studio insert its own name box?
+  const script = addPart.script!;
+  const insert = vi.fn();
+  runInNewContext(script.slice(script.indexOf("    var accountForm ="), script.indexOf("    var buttons =", script.indexOf("    var accountForm ="))) +
+    "\naddAccount({getAttribute: function () { return ''; }});", {
+    studio: { state: () => ({ content: { components: [candidate] } }), selected: () => null, insert },
+    count: {}, groupType() {}, placementFor() {},
+  });
+  expect.soft(insert.mock.calls[0]![2].filter((type: string) => type === "FreeTextQuestion")).toHaveLength(isName ? 2 : 3);
+}
+
+const personal = [
+  ["first_name", "fn", "Sam", "sam"], ["last_name", "ln", "Lee", "lee"], ["full_name", null, "Sam Lee", "sam lee"],
+  ["email", "em", "Alex@local", "alex@local"], ["phone", "ph", "555-0142", "5550142"],
+  ["date_of_birth", "db", "1990-03-24", "19900324"],
+] as const;
+for (const [name, kind, value, normalized] of personal) {
+  for (const version of ["original", "part", "part twice", "_copy", "_copy2", "_copy_copy", "copied legacy"] as const) {
+    it(`F1 ${name} ${version} protects the answer and uses only unambiguous names`, async ({ onTestFinished }) => {
+      vi.stubGlobal("window", {});
+      onTestFinished(() => { vi.unstubAllGlobals(); });
+      let question = ask(name);
+      const legacy = version.startsWith("_") || version === "copied legacy";
+      if (version.startsWith("part")) {
+        const duplicatePart = await editor(question);
+        question = duplicatePart(question.question_id);
+        if (version === "part twice") question = duplicatePart(question.question_id);
+        expect.soft(question.internal_field).toMatch(copyEnding);
+        expect.soft(originalName(question.internal_field)).toBe(name);
+      } else if (version === "copied legacy") question = duplicate(ask(name + "_copy2"), "a12345");
+      else if (legacy) question = ask(name + version);
+      const field = question.internal_field;
+      expect.soft(await recorded(question, value)).toMatchObject({
+        question_key: field, answer_hashed: true, answer_value_raw: "", answer_value_normalized: sha(normalized), answer_label: "",
+      });
+      const answers = { [field]: value };
+      expect.soft(redactPii(answers)).toEqual({ [field]: "sha256:" + sha(value.toLowerCase()) });
+      const params = gaEvent(field, value);
+      // GA's existing contact list covers names and contact details, not dates.
+      if (kind === "db") expect.soft(params).toMatchObject({ ["ep." + field]: value });
+      else {
+        expect.soft(Object.keys(params)).not.toContain("ep." + field);
+        expect.soft(params).toMatchObject({ "ep.profile": JSON.stringify({ plan: "A" }) });
+      }
+      const match = !legacy && kind;
+      expect.soft(browserMap(question)).toEqual(match ? { [field]: match } : {});
+      expect.soft(await buildAuctionMetaUserData([section(question)], answers)).toEqual(match ? { [match]: sha(normalized), country: sha("us") } : {});
+      expect.soft(await greeting(field)).toBe(match === "ln" ? "Hello Lee" : "Hello Sam");
+      checkAccount(field, !legacy && (kind === "fn" || kind === null));
+    });
+  }
+}
+
+const lookalikes = [
+  ["phone_company", "Verizon"], ["phone_carrier", "Carrier"], ["phone_contact", "Office"],
+  ["phone_consent", "yes"], ["phone_country", "US"], ["email_consent", "yes"], ["email_capture", "later"],
+  ["state_current", "Texas"], ["city_council", "Boston"], ["zip_current", "10001"], ["dob_confirm", "yes"],
+  ["first_name_correct", "yes"],
+] as const;
+for (const [name, value] of lookalikes) {
+  it(`F2 ${name} stays an ordinary question at every destination`, async ({ onTestFinished }) => {
+    vi.stubGlobal("window", {});
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    for (const question of [ask(name), duplicate(ask(name), "1abcde")]) {
+      const field = question.internal_field;
+      expect.soft(originalName(field)).toBe(name);
+      expect.soft(await recorded(question, value)).toMatchObject({
+        question_key: field, answer_hashed: false, answer_value_normalized: value, answer_label: value,
+      });
+      const answers = { [field]: value };
+      expect.soft(redactPii(answers)).toEqual(answers);
+      const params = gaEvent(field, value) as Record<string, string>;
+      expect.soft(params["ep." + field]).toBe(value);
+      expect.soft(JSON.parse(params["ep.profile"]!)).toEqual({ [field]: value, plan: "A" });
+      expect.soft(browserMap(question)).toEqual({});
+      expect.soft(await buildAuctionMetaUserData([section(question)], answers)).toEqual({});
+      expect.soft(await greeting(field)).toBe("Hello Sam");
+      checkAccount(field, false);
+    }
+  });
+}
+
+it("F2 a company listed first cannot suppress a real phone match", async () => {
+  expect(await buildAuctionMetaUserData([section(ask("phone_company")), section(ask("phone"))],
+    { phone_company: "Verizon", phone: "2125550142" })).toEqual({ ph: sha("12125550142"), country: sha("us") });
+});
+
+it("F2 30 rounds of page copies preserve 403 distinct names, including all-letter action ids", () => {
+  let questions = [ask("first_name"), ...lookalikes.map(([name]) => ask(name))];
+  const all = [...questions];
+  for (let i = 0; i < 30; i++) {
+    const id = String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26).padStart(6, "a");
+    questions = copyBatch(questions, id);
+    all.push(...questions);
+  }
+  for (const key of ["internal_field", "question_id"] as const) {
+    const names = all.map(question => question[key]);
+    expect.soft(new Set(names).size).toBe(403);
+    expect.soft(names.every(name => name.length <= 64)).toBe(true);
+    expect.soft(names.slice(13).every(name => copyEnding.test(name))).toBe(true);
+  }
+});
+
+it("F2 a manually entered digit-bearing suffix is reserved even when the base is ordinary", () => {
+  expect(originalName("code_c123456")).toBe("code");
+  expect(browserMap(ask("code_c123456"))).toEqual({});
+  expect(browserMap(ask("email_c123456"))).toEqual({ email_c123456: "em" });
+});
+
+it("F3 a birth hint beyond character 44 survives section and part duplication", async () => {
+  const date = { ...ask("a".repeat(45) + "_birth_date"), type: "DateQuestion", question_id: "date" };
+  const duplicatePart = await editor(date);
+  for (const question of [date, duplicate(date, "a12345"), duplicatePart(date.question_id)]) {
+    const field = question.internal_field;
+    expect.soft(field.length).toBeLessThanOrEqual(64);
+    expect.soft(await recorded(question, "1990-03-24")).toMatchObject({ answer_hashed: true, answer_label: "", answer_value_normalized: sha("19900324") });
+    expect.soft(browserMap(question)).toEqual({ [field]: "db" });
+    expect.soft(await buildAuctionMetaUserData([section(question)], { [field]: "1990-03-24" })).toEqual({ db: sha("19900324"), country: sha("us") });
+  }
+});

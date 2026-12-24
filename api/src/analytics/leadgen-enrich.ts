@@ -25,7 +25,7 @@ import type { Env } from "../env";
 import type { LeadgenEvent } from "./leadgen-events";
 import { resolveSiteByHostname } from "../site/site-context";
 import { fieldsOf } from "../leadgen/answers";
-import { originalName } from "../leadgen/copy-name";
+import { protectedName } from "../leadgen/copy-name";
 import { deriveFbc } from "../leadgen/s2s-dispatch";
 import {
   LEADGEN_ADDRESS_FIELD_KINDS,
@@ -415,8 +415,9 @@ function contactKindOf(node: LeadgenComponentNode, role: string | null, key: str
       // what it holds ("email", "phone_number", "first_name" … — the ONE list
       // in meta-hash.ts the browser map and the auction use too).
       if (node.props?.["pii"] === true) return "text";
-      if (/^full_?name$/i.test(originalName(key.trim()).trim())) return "text";
-      return metaKeyForFieldName(key);
+      const name = protectedName(key.trim());
+      if (/^full_?name$/i.test(name)) return "text";
+      return metaKeyForFieldName(name);
     default:
       return null;
   }
@@ -815,6 +816,8 @@ export async function buildAuctionMetaUserData(
       });
       for (const f of facts.by_field.values()) {
         if (f.contact === null || f.contact === "street" || f.contact === "text") continue;
+        // A legacy _copy name warrants hashing, but cannot identify a Meta field.
+        if (f.component_type === "FreeTextQuestion" && metaKeyForFieldName(f.field) !== f.contact) continue;
         if (f.contact === "db" && !f.dob_hint) continue; // a date that is not a birth date
         take(f.contact, answers[f.field]);
       }

@@ -22,7 +22,7 @@
 // "[REDACTED]" instead of throwing.
 
 import { sha256Hex } from "../public/leadgen/auction/parse";
-import { originalName } from "./copy-name";
+import { protectedName } from "./copy-name";
 
 export const REDACTED_VALUE = "[REDACTED]";
 
@@ -63,7 +63,7 @@ function normalizeKey(key: string): string {
 
 // True when `key` names PII per the §30.3-derived list above.
 export function isPiiKey(key: string): boolean {
-  return PII_KEYS_NORMALIZED.has(normalizeKey(key)) || PII_KEYS_NORMALIZED.has(normalizeKey(originalName(key.trim())));
+  return PII_KEYS_NORMALIZED.has(normalizeKey(key)) || PII_KEYS_NORMALIZED.has(normalizeKey(protectedName(key.trim())));
 }
 
 // The §30.3 hash: lowercased, trimmed, SHA-256 — "sha256:"-prefixed so a

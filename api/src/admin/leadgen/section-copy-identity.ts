@@ -2,7 +2,7 @@ import {
   isDualRangeSlider, type LeadgenComponentNode, type LeadgenSectionContent,
 } from "../../public/leadgen/components/content-schema";
 import { answerRefNames } from "../../public/leadgen/dynamic/l1/answer-key";
-import { originalName } from "../../leadgen/copy-name";
+import { copiedName, originalName } from "../../leadgen/copy-name";
 import { readVehicleSource, vehicleSnapshotFieldOf } from "../../leadgen/vehicles/props";
 import { isRecord, walkContent } from "./dynamic/check/traps";
 
@@ -11,8 +11,6 @@ import { isRecord, walkContent } from "./dynamic/check/traps";
 
 /** One copy action. All sections of a duplicated page carry the same one, so they can name each other's questions. */
 export { isCopyId } from "../../leadgen/copy-name";
-// References are limited to 64 characters (l2/units.ts, l2/hidden-typing.ts), including derived endings.
-const MAX_BASE = 44;
 
 // Not offers-handlers' parseJsonColumn: importing that file from here changes the order the editor's own files load in.
 const parseJsonColumn = (stored: string): unknown => { try { return JSON.parse(stored); } catch { return null; } };
@@ -82,14 +80,11 @@ export function copyNames(contents: readonly string[], copyId: string): CopyName
     for (const ending of endings) used.add(own + ending);
   }
   for (const name of originals) {
-    const base = originalName(name).slice(0, MAX_BASE);
     const endings = derived.get(name) ?? [];
+    // References are limited to 64 characters, including derived endings.
     const limit = 64 - Math.max(0, ...endings.map(ending => ending.length));
-    let next = `${base}_c${copyId}`;
-    for (let n = 2; used.has(next) || endings.some(ending => used.has(next + ending)); n++) {
-      const suffix = `_c${copyId}_${n}`;
-      next = base.slice(0, limit - suffix.length) + suffix;
-    }
+    const next = copiedName(originalName(name), copyId,
+      candidate => used.has(candidate) || endings.some(ending => used.has(candidate + ending)), limit);
     used.add(next);
     names.set(name, next);
   }
