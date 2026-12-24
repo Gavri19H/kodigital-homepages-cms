@@ -13,7 +13,7 @@ import { closeBrowser, startSide, type Trace } from "./helpers/dyn-look-live-wal
 let code: Code;
 beforeAll(async () => { code = await codeOf(null); }, 120_000);
 afterAll(async () => { await closeBrowser(); code?.free(); });
-const tell = (t: Trace) => `${t.screens} screens, ${t.steps.length} looks (${t.steps.map(s => s.name.replace("screen ", "")).join(" | ")}), ${t.steps.reduce((n, s) => n + s.drawn.length, 0)} elements, ${t.steps.reduce((n, s) => n + s.moves.length, 0)} movements, sent ${t.sent.map(s => s.name).join(" | ")}; ends: ${t.end}`;
+const tell = (t: Trace) => `${t.screens} screens, ${t.steps.length} looks (${t.steps.map(s => s.name.replace("screen ", "")).join(" | ")}), ${t.steps.reduce((n, s) => n + s.drawn.length, 0)} elements, ${t.steps.reduce((n, s) => n + s.moves.length, 0)} movements, sent ${t.sent.map(s => s.name).join(" | ")}; errors: ${t.sent.filter(s => s.from === "script").map(s => s.body.message).join(" | ") || "none"}; ends: ${t.end}`;
 
 describe.each([["older engine", older], ["newer engine", newer]] as [string, () => Promise<Funnels>][])("%s", (_, make) => {
   it.each([390, 1280])("the same code three times at %i: no difference", async width => {

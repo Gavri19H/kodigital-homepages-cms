@@ -17,9 +17,12 @@ export interface Trace { props: string[]; steps: Step[]; sent: Sent[]; screens: 
 export interface Side { db: SqliteDb; walk(entry: Entry, width: number): Promise<Trace>; stop(): Promise<void> }
 
 const NOW = new Date("2026-12-14T13:00:00Z"), PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#ccc"/></svg>';
-/** Ids and times, which are new on every visit. */
+const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?<![0-9A-Z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Z])/gi;
+/** Ids that stand in the funnel's own rows: they stay, so that a wrong screen or answer is seen. */
+const known = new Set<string>();
+/** Ids and times that are new on every visit. */
 export const plain = (text: string) => text
-  .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>").replace(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g, "<id>")
+  .replace(ID, id => known.has(id) ? id : "<id>")
   .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, "<time>").replace(/\b1[789]\d{8}(\d{3})?\b/g, "<time>").replace(/\.[0-9a-f]{8}\.js/g, ".js").replace(/\b[0-9a-f]{16,}\b/g, "<id>");
 /** A value as "path.to.field" → text, so that a difference has a name. */
 export function flat(value: unknown, path = "", out: Record<string, string> = {}): Record<string, string> {
@@ -103,6 +106,7 @@ export const closeBrowser = async () => { await (await browser)?.close(); browse
 
 export function startSide(code: Code, funnels: Funnels): Side {
   holdServerCalls();
+  for (const rows of funnels.tables.values()) for (const id of JSON.stringify(rows).match(ID) ?? []) known.add(id);
   const db = load(funnels), { kv, store } = makeKvStub();
   Object.assign(kv, { getWithMetadata: async () => ({ value: null, metadata: null, cacheStatus: null }), list: async () => ({ keys: [], list_complete: true, cacheStatus: null }) });
   for (const [key, value] of funnels.kv) store.set(key, value);
@@ -196,9 +200,9 @@ export function startSide(code: Code, funnels: Funnels): Side {
               await go(0);
               await snap(`${name}, answered ${i + 1}`);
             } else if (kind === "field") {
-              const fields = await page.evaluate(`${q}.querySelectorAll('[data-lg-input], input, select, textarea').length`) as number;
+              const all = `[${q}, ...${q}.querySelectorAll('*')].filter(e => e.matches('input, select, textarea'))`, fields = await page.evaluate(`${all}.length`) as number;
               for (let f = 0; f < fields; f++) {
-                const field = await page.evaluateHandle(`${q}.querySelectorAll('[data-lg-input], input, select, textarea')[${f}]`), e = field.asElement();
+                const field = await page.evaluateHandle(`${all}[${f}]`), e = field.asElement();
                 if (!e || !await e.isVisible() || !await e.isEnabled()) continue;
                 const about = await e.evaluate(n => { const i = n as unknown as { localName: string; type: string; min: string; max: string; maxLength: number; inputMode: string; autocomplete: string; options?: { value: string; disabled: boolean }[]; name: string };
                   return { tag: i.localName, type: i.type, min: i.min, max: i.max, long: i.maxLength, mode: i.inputMode, auto: i.autocomplete ?? "", options: i.options ? [...i.options].filter(o => o.value && !o.disabled).map(o => o.value) : [] }; });
@@ -206,7 +210,7 @@ export function startSide(code: Code, funnels: Funnels): Side {
                 else if (about.type === "checkbox" || about.type === "radio") await e.click();
                 else if (about.type === "range") { await e.focus(); await page.keyboard.press("ArrowRight"); }
                 else {
-                  const value = about.type === "email" || /email/.test(about.auto) ? "visitor@example.com" : about.type === "tel" || /tel/.test(about.auto) ? "2015550123" : about.type === "date" ? "1980-05-17"
+                  const value = about.type === "email" || about.mode === "email" || /email/.test(about.auto) ? "visitor@example.com" : about.type === "tel" || about.mode === "tel" || /tel/.test(about.auto) ? "2015550123" : about.type === "date" ? "1980-05-17"
                     : /postal/.test(about.auto) || about.long === 5 ? "10001" : about.type === "number" || /numeric|decimal/.test(about.mode) ? String(about.min && Number(about.min) > 0 ? Number(about.min) + 1 : 40) : "Sample";
                   await e.click().catch(() => {});
                   await e.fill(value).catch(async () => { await page.keyboard.type(value); });

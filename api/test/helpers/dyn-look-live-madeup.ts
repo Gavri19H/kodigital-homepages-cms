@@ -46,7 +46,7 @@ export const older = () => made("older.example", async (send, db) => {
     subheadline_text: `Line under ${name}`, status: "active", continue_mode: "button", content_json: { components }, ...more })).public_id as string;
   const first = await section("screen one", [title, sub, { type: "ButtonAnswerGroup", question_id: "q_kind", internal_field: "kind", answer_type: "enum", required: true, choices: choices("First kind", "Second kind", "Third kind") }, next()]);
   const rest = [
-    await section("screen two", [title, { type: "IconCardAnswerGrid", question_id: "q_size", internal_field: "size", answer_type: "enum", required: true, choices: choices("Small", "Middle", "Large", "Larger") }, next()], { continue_mode: "auto" }),
+    await section("screen two", [title, { type: "IconCardAnswerGrid", question_id: "q_size", internal_field: "size", answer_type: "enum", required: true, choices: choices("Small", "Middle", "Large", "Larger").map(c => ({ ...c, icon: "shield" })) }, next()], { continue_mode: "auto_advance" }),
     await section("screen three", [title, { type: "TextBlock", question_id: "q_text", props: { role: "body", text: "Some words between the questions." } }, { type: "ZIPInputQuestion", question_id: "q_zip", internal_field: "zip", answer_type: "string", required: true, props: { label: "ZIP code" } }, next()]),
     await section("screen four", [title, { type: "TwoButtonYesNo", question_id: "q_owner", internal_field: "owner", answer_type: "boolean", required: true }, { type: "NumberRangeQuestion", question_id: "q_amount", internal_field: "amount", answer_type: "number", props: { min: 0, max: 100, step: 5, default: 50 } }, next()]),
     await section("screen five", [title, { type: "NameFieldsGroup", question_id: "q_name", internal_field: "name", answer_type: "object", required: true }, { type: "EmailInputQuestion", question_id: "q_mail", internal_field: "email", answer_type: "string", required: true, props: { label: "Email" } },
@@ -78,3 +78,42 @@ export const LOOKS: Obj = {
   answer_card: { "motion.in.type": "pop", "motion.in.stagger_ms": 120, "box.border.width": 2 },
   button: { "motion.loop.effect": "pulse", "motion.loop.duration_ms": 1200 },
 };
+
+/** A newer funnel made of screens written straight into the tables: the parts, their looks and the funnel's own looks. */
+const screens = (host: string, list: { components: unknown[]; name?: string }[], theme: Obj, savedDyn?: Obj) => made(host, async (send, db) => {
+  const ids: string[] = [];
+  for (const [i, { components, name }] of list.entries()) {
+    const id = (await send("POST", "/sections", { section_name: name ?? `screen ${i + 1}`, activity: "Sample", vertical: "Sample", headline_text: `Title ${i + 1}`, subheadline_text: "A line", status: "active", continue_mode: "button",
+      content_json: { components: [title, next()] } })).public_id as string;
+    db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components }), id);
+    ids.push(id);
+  }
+  const quote = await send("POST", "/quotes", { quote_name: "Movements", funnel_name: "Movements", activity: "Sample", verticals: ["Sample"], status: "active" }), funnel = quote.funnels[0];
+  await send("PUT", `/quotes/${quote.public_id}/shared-page`, { slots: [{ kind: "fixed", section_id: ids[0] }] });
+  if (ids.length > 1) await send("PUT", `/variants/${funnel.variants[0].public_id}`, { pages: ids.slice(1).map((id, i) => ({ name: `p${i + 2}`, slots: [{ kind: "fixed", section_id: id }] })) });
+  if (savedDyn) {
+    const saved = (await send("POST", "/themes", { ...(JSON.parse(readFileSync(new URL("../fixtures/dyn-look-p05-allparts.json", import.meta.url), "utf8")) as Fixture).theme, name: "Saved", dyn: savedDyn })).item.id;
+    theme = { ...theme, theme_id: saved };
+  }
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify(theme), funnel.public_id);
+  return quote.public_id;
+});
+const text = (id: string, words: string, more: Obj = {}) => ({ type: "TextBlock", question_id: id, props: { role: "body", text: words, ...(more.dyn && { dyn: more.dyn }) }, ...(more.look && { look: more.look }), ...(more.layout && { layout: more.layout }) });
+const ask = (id: string, field: string) => ({ type: "TwoButtonYesNo", question_id: id, internal_field: field, answer_type: "boolean", required: true });
+
+/** Every movement of the newer engine that was once wrong, each on a part of its own. */
+export const movements = () => screens("moves.example", [
+  { components: [title, text("q_loop_time", "A loop's time alone", { look: { body_text: { "motion.loop.duration_ms": 3000 } } }), text("q_loop_none", "Loop none alone", { look: { body_text: { "motion.loop.effect": "none" } } }),
+    { type: "TextBlock", question_id: "q_number", props: { role: "heading", text: "You keep 120 a year" } }, { type: "TextBlock", question_id: "q_counts", props: { role: "heading", text: "You keep 450 a year", dyn: { count_up: { seconds: 1.5 } } } }, next()] },
+  { components: [title, text("q_before", "Beside the running line"), text("q_line", "The running line", { look: { body_text: { "motion.loop.effect": "marquee", "motion.loop.duration_ms": 8000 } }, layout: { nudge_x: 12, nudge_y: 6 } }), ask("q_glow", "glow"),
+    { ...next(), props: { label: "Continue", dyn: { motion: { turns: "glow", loop: "pulse" } } }, look: { button: { "motion.loop.duration_ms": 5000, "motion.loop.repeat": "until_touch" } } }] },
+  { components: [title, { type: "Stack", question_id: "q_group", props: {}, look: { group_box: { "motion.in.type": "fade_up", "motion.in.duration_ms": 900 } }, children: [text("q_in_group", "Inside the group")] }, next()] },
+  { components: [title, text("q_only", "Seen by nobody", {}), next()].map((c: Obj) => ({ ...c, ...(c.question_id === "q_only" || c.question_id === "q_title" || c.question_id === "q_next" ? { conditional: { when: "glow", op: "eq", value: "nobody" } } : {}) }))
+    .concat([{ type: "Stack", question_id: "q_empty", props: {}, look: { group_box: { "motion.in.type": "fade" } }, children: [] }] as never) },
+  { components: [title, { type: "Stack", question_id: "q_pinned", props: { dyn: { stick: { to: "bottom", leave_room: true, arrives: "slides" }, motion: { loop: "pulse" } } }, look: { pinned_bar: { "motion.in.type": "grow", "motion.in.duration_ms": 600, "motion.loop.duration_ms": 4000, "motion.loop.repeat": "forever" } },
+    children: [text("q_bar", "In the pinned bar")] }, next("End")] },
+], { engine: "dyn", looks: { headline: { "motion.count.duration_ms": 9000 }, body_text: { "text.size": 18 }, page: { "motion.in.duration_ms": 700, "motion.in.type": "fade" } } });
+/** One screen whose only movement is a part's look. */
+export const onlyMove = () => screens("only.example", [{ components: [title, text("q_one", "The only thing that moves", { look: { body_text: { "motion.in.type": "fade_down" } } }), next()] }], { engine: "dyn", looks: {} });
+/** Newer only by its saved theme: nothing in the funnel itself asks for the newer engine. */
+export const byTheme = () => screens("theme.example", [{ components: [title, { type: "Stack", question_id: "q_group", props: {}, look: { group_box: { "motion.in.type": "fade_up" } }, children: [text("q_in", "Inside")] }, next()] }], {}, { card_look: { label: "pill" } });
