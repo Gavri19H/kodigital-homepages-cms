@@ -122,7 +122,7 @@ import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partCountsInField, partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits, type PartCopies } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -1657,7 +1657,7 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
   // An undo (look/save.ts) puts the opened content back exactly, old fields included. Only with the version it goes back from.
   if (!guardParts || c.req.header("X-Lg-Look-Undo") !== "1") {
-    await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
+    await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", partCopies(body["part_copies"]));
   }
 
   const prepared = await prepareSave(c, merged, stored);
@@ -1692,6 +1692,10 @@ async function prepareSectionPatch(c: AdminContext) {
   return { existing, body, stored, merged, prepared, guardParts };
 }
 
+/** `part_copies` of the Studio: parts duplicated since the last save, each with the part it was made from and the look it had then. Never stored. */
+const partCopies = (raw: unknown): PartCopies => Object.fromEntries(Object.entries(isRecord(raw) ? raw : {})
+  .flatMap(([id, made]) => isRecord(made) && typeof made["from"] === "string" ? [[id, { from: made["from"], look: made["look"] }] as const] : []));
+
 // S2-B3a (spec-fix1 R-a; CONTRACT §6 rule 2 "Each value is stored once."): on a section every funnel using it runs on
 // the newer engine, an existing mapped control the save changed is stored as the part's new key through its row, its
 // old fields cleared (look/write-through.ts → saveLooks). A section no funnel uses, or one any older-engine funnel
@@ -1700,7 +1704,7 @@ async function prepareSectionPatch(c: AdminContext) {
 // `resets`: the Studio's part save, made from the read-back record (header X-Lg-Look-Read-Back: 1): a shown field it
 // removes is the control put back to its default.
 async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>,
-  resets: boolean): Promise<void> {
+  resets: boolean, copies: PartCopies): Promise<void> {
   const raw = merged["content_json"];
   // A save from the read-back view that only takes a shown field away is byte-equal to the stored record (the view
   // added that field): it is still a reset to look at.
@@ -1708,8 +1712,8 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(after)) return;
   const before = parseJsonColumn(existing.content_json);
-  const edits = partLookEdits(before, after, undefined, resets);
-  const kept = partWithoutEchoes(before, after);
+  const edits = partLookEdits(before, after, undefined, resets, copies);
+  const kept = partWithoutEchoes(before, after, undefined, copies);
   if ((!edits.length && kept === after && partCountsInField(before, after) === after) || !(await sectionOnNewerEngine(c, existing))) return;
   const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
@@ -1718,19 +1722,19 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
 /** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
 export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
   const merged: Record<string, unknown> = { content_json: content };
-  await writeLooksThrough(c, section, merged, true);
+  await writeLooksThrough(c, section, merged, true, {});
   return merged["content_json"] as Record<string, unknown>;
 }
 
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
  *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
-function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {
-  const edits = partLookEdits(stored, draft, undefined, resets).filter(({ nodePath }) => {
+function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean, copies: PartCopies): Record<string, unknown> {
+  const edits = partLookEdits(stored, draft, undefined, resets, copies).filter(({ nodePath }) => {
     let nodes: unknown = draft["components"], node: Record<string, unknown> | undefined;
     for (const i of nodePath ?? []) { node = (nodes as Record<string, unknown>[])[i]; nodes = node?.["children"]; }
     return isRecord(node?.["look"]);
   });
-  return writePartEdits(partWithoutEchoes(stored, draft), edits);
+  return writePartEdits(partWithoutEchoes(stored, draft, undefined, copies), edits);
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
@@ -3054,7 +3058,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const draft = content as unknown as Record<string, unknown>;
     let own = draft;
     // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
-    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
+    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true, partCopies(body["part_copies"])); } catch { /* as sent */ }
     if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
   }
   const sectionCtx: LeadgenSectionRenderCtx = {
