@@ -232,14 +232,22 @@ export const LOOK_CSS_TABLE: {
         ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
-    one("size.width", "width", pick({ fill: "100%", fit: "fit-content" })),
+    {
+      // A set size beats the lowest size of the unit buttons (r6-p03 appearance.ts: 5rem wide, 36px high).
+      keys: ["size.width"],
+      write: c => {
+        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
+        return [["width", width], ...(c.role === "unit_switch" && width !== "auto" ? [["min-width", "0"] as const] : [])];
+      },
+    },
     {
       // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
       // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
       keys: ["size.height"],
       write: c => {
         const height = String(c.get("size.height"));
-        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : [])];
+        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
+          ...(c.role === "unit_switch" && height !== "auto" ? [["min-height", "0"] as const] : [])];
       },
     },
     {

@@ -49,6 +49,14 @@ describe.skipIf(!hasSqlite)("what is set under Different here is drawn in the ed
       expect(await drawn(number({ unit_switch: { "box.fill.colour": "#123456", "text.colour": "#fedcba" } }), /^BUTTON /, ["background-color", "color"]))
         .toEqual(same(["rgb(18, 52, 86) rgb(254, 220, 186)", "rgb(18, 52, 86) rgb(254, 220, 186)"]));
     }, TIMEOUT);
+    it("a unit button without a set size keeps the lowest size it has today", async () => {
+      const lowest = _name === "without a look" ? "auto auto" : "80px 36px";
+      expect(await drawn(number({ unit_switch: { "text.colour": "#fedcba" } }), /^BUTTON /, ["min-width", "min-height"])).toEqual(same([lowest, lowest]));
+    }, TIMEOUT);
+    it("a unit button narrower and lower than the look's lowest size: the set value counts", async () => {
+      expect(await drawn(number({ unit_switch: { "size.width": "76px", "size.height": "30px" } }), /^BUTTON /, ["width", "height", "min-width", "min-height"]))
+        .toEqual(same(Array(2).fill("76px 30px 0px 0px"))); // the helper reads the set size, so the lowest one is read beside it
+    }, TIMEOUT);
   });
 
   it.each(["above_answers", "under_headline"])("the switch of an answer question with units, %s: fill and text colour", async switch_place => {
