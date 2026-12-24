@@ -32,10 +32,10 @@ function draw(engine: "dyn" | undefined, position: string, phone?: string, style
 async function regions(html: string, width: number) {
   await page.setViewportSize({ width, height: 900 });
   await page.setContent(html, { waitUntil: "domcontentloaded" });
-  return await page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-frame-region]")]
-    .map(el => { const b = el.getBoundingClientRect(); return [el.dataset.frameRegion!, [b.x, b.y, b.width, b.height].map(Math.round)]; })
+  return await page.evaluate<Record<string, number[]>>(`Object.fromEntries([...document.querySelectorAll("[data-frame-region]")]
+    .map(el => { const b = el.getBoundingClientRect(); return [el.dataset.frameRegion, [b.x, b.y, b.width, b.height].map(Math.round)]; })
     .concat([["track", [Math.round(document.querySelector(".lg-progress-track")?.getBoundingClientRect().width ?? -1)]],
-      ["overflow", [document.documentElement.scrollWidth - innerWidth]]]))) as Record<string, number[]>;
+      ["overflow", [document.documentElement.scrollWidth - innerWidth]]]))`);
 }
 const RULE = "#lg-funnel-root>.lg-frame-progress{width:100%;box-sizing:border-box}";
 

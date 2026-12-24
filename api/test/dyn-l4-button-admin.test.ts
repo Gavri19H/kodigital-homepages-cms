@@ -211,7 +211,7 @@ it("explains why another plain Continue is hidden and clears the notice when its
 
 it("says nothing about being hidden on the only or first button when the panel holds a copy of it", () => {
   const ui = studio("", true);
-  ui.state.content.components = [{ type: "ContinueButton", question_id: "one" }, { type: "ContinueButton", question_id: "two" }] as Button[];
+  ui.state.content.components = [{ type: "ContinueButton", question_id: "one" }, { type: "ContinueButton", question_id: "two" }] as unknown as Button[];
   const note = ui.root.querySelector("[data-l4-extra-continue]")!;
   ui.populate({ type: "ContinueButton", question_id: "one" } as Button);
   expect(note.hidden).toBe(true);
