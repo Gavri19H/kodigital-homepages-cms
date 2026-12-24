@@ -152,11 +152,12 @@ describe("S6-a6b apply-proposal: one save plan, real save handlers", () => {
       const u = new URL(url);
       if (u.pathname.endsWith("/theme") && (init?.method ?? "GET") === "GET") {
         // S2 M3b: the plain read never shows looks; ?looks=1 adds them at the top level ({} when none)
-        const body = (await (await base(ADMIN + u.pathname, init)).json()) as { theme?: Record<string, unknown> | null };
+        const reply = await base(ADMIN + u.pathname, init);
+        const body = (await reply.json()) as { theme?: Record<string, unknown> | null };
         const row = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = 61").get() as { theme_json: string | null };
         const theme = body.theme ? { ...body.theme } : body.theme; if (theme) delete theme["looks"];
         const looks = u.searchParams.get("looks") === "1" ? { looks: (row.theme_json ? JSON.parse(row.theme_json).looks : undefined) ?? {} } : {};
-        return new Response(JSON.stringify({ ...body, theme, ...looks }), { status: 200, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ...body, theme, ...looks }), { status: 200, headers: reply.headers });
       }
       if (u.pathname.endsWith("/theme") && init?.method === "PUT" && ++themePuts === 2) return new Response("{}", { status: 500 });
       return base(url, init);
