@@ -4,15 +4,23 @@
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
-import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
+import { fixture, startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 
 const EDIT = "https://studio.test/admin/leadgen/sections";
-let editor: Editor, section: string, part: string;
+const part = "q_ruled";
+type Kind = "without an input" | "with an input";
+let editor: Editor;
+const sections = {} as Record<Kind, string>;
 beforeAll(async () => {
   editor = await startEditor();
-  const copy = await editor.call("POST", `/sections/${Object.values(editor.ids.sections)[0]!}/duplicate`, {});
-  section = JSON.parse(copy.text).public_id;
-  part = JSON.parse((await editor.call("GET", `/sections/${section}`)).text).content_json.components[1].question_id;
+  const { activity, verticals } = fixture().quote as { activity: string; verticals: string[] };
+  for (const kind of ["without an input", "with an input"] as const) {
+    const made = await editor.call("POST", "/sections", { activity, vertical: verticals[0], section_name: kind, headline_text: "A headline", content_json: { components: [
+      kind === "with an input" ? { type: "EmailInputQuestion", question_id: "q_email", internal_field: "quiet_email", answer_type: "string" } : { type: "TextBlock", question_id: "q_first", props: { text: "First" } },
+      { type: "TextBlock", question_id: part, props: { text: "Shown by a rule" } }, { type: "TextBlock", question_id: "q_other", props: { text: "Beside it" } }] } });
+    expect(made.status, made.text).toBeLessThan(300);
+    sections[kind] = JSON.parse(made.text).public_id;
+  }
 }, 200_000);
 afterAll(async () => { await editor?.stop(); await closePages(); });
 
@@ -22,7 +30,7 @@ const ask = <T>(what: string, read: () => T) => answer(editor.page.evaluate(read
 const NOTE = "A note that has to stay.";
 
 /** The section with its second part open; counts what the Studio reports and what it draws from then on. */
-async function open(developer = false) {
+async function open(kind: Kind, developer = false) {
   const { page } = editor, seen = { drawn: 0, complaints: [] as string[] };
   const count = (r: { url(): string }) => { if (new URL(r.url()).pathname.endsWith("/sections/preview")) seen.drawn++; };
   const complain = (m: { type(): string; text(): string }) => { if (m.type() === "error" && m.text().includes("Studio event")) seen.complaints.push(m.text().slice(0, 200)); };
@@ -30,7 +38,7 @@ async function open(developer = false) {
   page.on("console", complain);
   onTestFinished(() => { page.off("request", count); page.off("console", complain); });
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await page.goto(developer ? `https://studio.test/admin/leadgen/developer?section=${section}&quote_id=${editor.ids.quote}` : `${EDIT}/${section}/edit?q=${part}&quote_id=${editor.ids.quote}`);
+  await page.goto(developer ? `https://studio.test/admin/leadgen/developer?section=${sections[kind]}&quote_id=${editor.ids.quote}` : `${EDIT}/${sections[kind]}/edit?q=${part}&quote_id=${editor.ids.quote}`);
   await page.waitForFunction(() => !!(globalThis as any).__LG_INSPECTOR__?.studio);
   if (developer) await answer(page.evaluate(id => (globalThis as any).__LG_INSPECTOR__.studio.select(id), part), "picking the part");
   await expect.poll(() => page.locator('[data-inspector-cond="when"] optgroup option').count()).toBeGreaterThan(0);
@@ -48,8 +56,10 @@ async function rule() { await set("when", null); await set("op", "gt"); await se
 const changes = () => ask("counting", () => (globalThis as any).changes as number);
 const stands = () => ask("reading the part", () => (globalThis as any).__LG_INSPECTOR__.studio.draftSection().content.components[1].conditional);
 
-it.each([[true, false], [false, false], [true, true], [false, true]])("with a rule: %s, on the developer page with the Test tools open: %s: at rest nothing changes and nothing is drawn again", async (ruled, developer) => {
-  const { page } = editor, seen = await open(developer);
+const PLACES = ["the editor", "the developer page with the Test tools open"] as const;
+it.each((["without an input", "with an input"] as const).flatMap(kind => PLACES.flatMap(place => (["a rule", "no rule"] as const).map(rules => [kind, place, rules] as const))))("a section %s, in %s, %s just made: at rest nothing changes and nothing is drawn again", async (kind, place, rules) => {
+  const developer = place !== "the editor", ruled = rules === "a rule";
+  const { page } = editor, seen = await open(kind, developer);
   if (developer) await answer(page.locator("#lg-test-tools-tab").evaluate(el => (el as unknown as { click(): void }).click()), "opening the Test tools");
   await page.waitForTimeout(1500);
   const opened = seen.drawn;
@@ -66,7 +76,7 @@ it.each([[true, false], [false, false], [true, true], [false, true]])("with a ru
 
 it("with an unsaved rule open, a note stays on the screen, each edit is one change of its own, and Undo and Redo go through them", async () => {
   const { page } = editor;
-  await open();
+  await open("without an input");
   await rule();
   const made = await stands();
   expect(made).toMatchObject({ op: "gt" });
@@ -92,3 +102,82 @@ it("with an unsaved rule open, a note stays on the screen, each edit is one chan
   await page.waitForTimeout(2000);
   expect(await changes()).toBe(before);
 }, 60_000);
+
+it.each(["without an input", "with an input"] as const)("a real edit of a rule in a section %s marks the section unsaved and is saved, also a second time and emptied", async kind => {
+  const { page } = editor, save = page.locator("#lg-section-save");
+  const stored = async () => JSON.parse((await editor.call("GET", `/sections/${sections[kind]}`)).text).content_json.components[1].conditional;
+  await open(kind);
+  await page.waitForTimeout(1500);
+  expect(await save.isDisabled(), "nothing is changed yet").toBe(true);
+  await rule();
+  await expect.poll(() => save.isDisabled()).toBe(false);
+  await editor.save();
+  const first = await stored();
+  expect(first).toMatchObject({ op: "gt" });
+  // Opened again it stands as stored, and reading it is no change.
+  await open(kind);
+  await page.waitForTimeout(1500);
+  expect(await save.isDisabled(), "a stored rule is no change").toBe(true);
+  await set("value", "4");
+  await expect.poll(() => save.isDisabled()).toBe(false);
+  await editor.save();
+  expect(await stored()).toEqual({ ...first, value: 4 });
+  await open(kind);
+  await set("when", "");
+  await expect.poll(() => save.isDisabled()).toBe(false);
+  await editor.save();
+  expect(await stored()).toBeUndefined();
+}, 90_000);
+
+it("a value changed and set back by hand counts each time: as a change, in Undo, and what is stored in the end is the old rule", async () => {
+  const { page } = editor, save = page.locator("#lg-section-save");
+  const undo = () => ask("Undo", () => (globalThis as any).__LG_INSPECTOR__.studio.undo());
+  await open("without an input");
+  await rule();
+  await editor.save();
+  await open("without an input");
+  await page.waitForTimeout(1500);
+  const old = await stands(), from = await changes();
+  await set("value", "4");
+  await expect.poll(() => save.isDisabled()).toBe(false);
+  await page.waitForTimeout(1500);
+  const once = await changes();
+  expect(once).toBeGreaterThan(from);
+  await set("value", "3");
+  expect(await changes(), "set back is an edit too").toBeGreaterThan(once);
+  expect(await stands()).toEqual(old);
+  await page.waitForTimeout(1500);
+  await undo();
+  await page.waitForTimeout(500);
+  expect(await stands(), "Undo goes back to 4, or behind both edits of the same field").not.toBeUndefined();
+  await set("value", "3");
+  if (!(await save.isDisabled())) await editor.save();
+  expect(JSON.parse((await editor.call("GET", `/sections/${sections["without an input"]}`)).text).content_json.components[1].conditional).toEqual(old);
+}, 90_000);
+
+it("two parts opened one after the other: the same rule on the second is a change of its own, and each keeps its own", async () => {
+  const { page } = editor;
+  const pick = (id: string) => answer(page.evaluate(name => (globalThis as any).__LG_INSPECTOR__.studio.select(name), id), "picking " + id);
+  const rules = () => ask("reading the parts", () => (globalThis as any).__LG_INSPECTOR__.studio.draftSection().content.components.slice(1).map((c: any) => c.conditional ?? null)) as Promise<any[]>;
+  await open("with an input");
+  await rule();
+  await page.waitForTimeout(1500);
+  const [first] = await rules();
+  await pick("q_other");
+  await page.waitForTimeout(1000);
+  expect(await rules(), "opening the second part takes no rule along").toEqual([first, null]);
+  const before = await changes();
+  await rule();
+  expect(await changes(), "the same rule on the second part is a change").toBeGreaterThan(before);
+  await page.waitForTimeout(1500);
+  expect(await rules()).toEqual([first, first]);
+  await set("value", "5");
+  await pick(part);
+  await page.waitForTimeout(1000);
+  expect(await rules()).toEqual([first, { ...first, value: 5 }]);
+  const rest = await changes();
+  await page.waitForTimeout(2000);
+  expect(await changes(), "back on the first part the editor rests").toBe(rest);
+  await editor.save();
+  expect(JSON.parse((await editor.call("GET", `/sections/${sections["with an input"]}`)).text).content_json.components.slice(1).map((c: any) => c.conditional)).toEqual([first, { ...first, value: 5 }]);
+}, 90_000);
