@@ -2,6 +2,8 @@
 //   base-rows.json   what no family spec says: kind, element, owner and reason of every control that has no rule
 //   families/*.json  the rules (spec.ts)
 //   landed.json      the rows a proof run passed: { "<control>": { "hash", "run" } }; a missing file = none
+//   own-saves.json   the controls that keep their old field, each proven by a run that pressed, saved, loaded and drew it:
+//                    { "<control>": { "hash", "run", "why" } }; the hash is that of the row as written here
 //   failed.json      the rows a proof run refused: { "<control>": { "hash", "run", "difference", "owner" } }; may be missing
 //
 //   npx tsx scripts/dyn-look/map-gen/generate.ts                the map files: a new rule is mapped only with a passing hash
@@ -31,15 +33,16 @@ const listed = (base: BaseRow, row: MapRow, why: string): MapRow => ({
 
 export const passes = (row: MapRow, landed: Record<string, Proof>) => landed[row.control]?.hash === rowHash(row);
 export const landedRows = () => json<Record<string, Proof>>(join(HERE, "landed.json"), {});
+const ownSaves = () => json<Record<string, Proof & { why: string }>>(join(HERE, "own-saves.json"), {});
 /** S0: a proven own save is complete even though it has no look destination. */
-export const keepsOwnSave = (r: MapRow) => r.control.startsWith("part-defaults/cards/")
+export const keepsOwnSave = (r: MapRow, own = ownSaves()) => own[r.control]?.hash === rowHash(r) || r.control.startsWith("part-defaults/cards/")
   && r.kind === "" && r.role === "" && r.look_kind === "" && !r.look.length && !Object.keys(r.options).length
   && r.why === "Keeps its own save: the old setting already draws on the question card, below the frame's own choices. Own save, proven.";
 
 export function generate(candidates: boolean) {
   const base = json<Record<string, BaseRow>>(join(HERE, "base-rows.json"));
   const specs = readdirSync(join(HERE, "families")).filter(f => f.endsWith(".json")).sort().map(f => json<FamilySpec>(join(HERE, "families", f)));
-  const landed = landedRows(), failed = json<Record<string, Proof>>(join(HERE, "failed.json"), {});
+  const own = ownSaves(), landed = landedRows(), failed = json<Record<string, Proof>>(join(HERE, "failed.json"), {});
   const faults = validateFamilySpec(specs), report: string[] = [], rows: MapRow[] = [];
   let count = 0;
   const rules = new Map<string, FamilyRule>(), carry = new Map<string, FamilyRule>();
@@ -52,6 +55,13 @@ export function generate(candidates: boolean) {
     // What the control has until a rule of a sender lands: its carried row, or its row in base-rows.json.
     let today: MapRow = { control: u.control, entry: u.entry, binding: codeBinding(u), kind: was.kind, look_kind: "", role: was.role ?? "",
       look: [], options: {}, desktop: false, why: was.why ?? "", owner: was.owner };
+    const kept = own[u.control];
+    if (kept) {
+      const row = listed(was, today, `Keeps its own save: ${kept.why}. Own save, proven.`);
+      if (rule || was.kind) faults.push(`${u.control}: own-saves.json names a control that has a rule or another kind`);
+      if (keepsOwnSave(row, own)) { rows.push(row); continue; }
+      report.push(`own save ${u.control}: the proof is of another row: hash ${rowHash(row)}`);
+    }
     const old = carry.get(u.control);
     if (old && !carried) { faults.push(`${u.control}: the carry spec holds a row that was not mapped`); continue; }
     if (old) today = compile(old, u, was).row;
@@ -78,12 +88,13 @@ export function generate(candidates: boolean) {
       rows.push(carried || guarded || (was.kind === "" && was.role) ? today : listed(was, row, why));
     }
   }
+  for (const control of Object.keys(own)) if (!base[control]) faults.push(`${control}: own-saves.json names no control of the catalogue`);
   for (const control of Object.keys(base)) if (!controls().some(u => u.control === control)) faults.push(`${control}: base-rows.json names no control of the catalogue`);
   const files = new Map<string, string>();
   for (const entry of new Set(controls().map(u => u.entry))) files.set(join(LOOK, "map", `${entry}.json`), text(rows.filter(r => r.entry === entry)));
   // W20: an element kind saves for the whole funnel once every row of every entry that draws it has landed.
   // A row ruled behaviour or content blocks nothing; one of the misfiled rows does until it lands.
-  const open = new Set(rows.filter(r => r.kind === "" ? !keepsOwnSave(r)
+  const open = new Set(rows.filter(r => r.kind === "" ? !keepsOwnSave(r, own)
     : r.kind === "look" ? !passes(r, landed) : base[r.control]?.misfiled).map(r => r.entry));
   const kinds = (entry: (e: string) => boolean) => new Set(rows.filter(r => entry(r.entry)).flatMap(r => r.kind === "look" ? rowRoles(r) : r.role ? [r.role] : []));
   const blocked = kinds(e => open.has(e));

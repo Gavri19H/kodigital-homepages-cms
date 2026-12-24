@@ -1,0 +1,267 @@
+{
+ "part-address/style/look": {
+  "hash": "63a7e6a5e42596bf0b9743cc8660d123ebf4fc37bd17e6ba0b90c3ecebdb1a32",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-address/style/more-style/icon-colour": {
+  "hash": "fbf484b18e9b357fe437777465d3d748da2a93b1f263822401dd0cd827be9073",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-amount/animation/when-the-answer-is-valid": {
+  "hash": "149d515bc709f41fed0e7380661412239be0181a3305d1915829d6e259f4aed1",
+  "run": "github-51572600651",
+  "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-amount/style/look": {
+  "hash": "21d34cdd6e1eccbb95cb0c3e794c6c2e7658efa5efae5542c5814d55fe3d47c9",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-amount/style/more-style/icon-colour": {
+  "hash": "da2af49466c0a3cee89fa0be628fecf79cb2968421d8317b66fb102cfcb48258",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-contact/style/direction": {
+  "hash": "7278844c09eaa7bdef68178ae8c3245a7d4b4599907aae9bea675c09281dbf65",
+  "run": "github-51572196208",
+  "why": "side by side always stacks on phones, so a computer has no value of its own"
+ },
+ "part-contact/style/look": {
+  "hash": "6040e08df8c865f926e35ca2e340b5a2f6d00dd6d6841209d267dc3ef068c37b",
+  "run": "github-51572196208",
+  "why": "it decides how each row is built and where its label stands"
+ },
+ "part-date/style/more-style/icon-colour": {
+  "hash": "ec9e8f5b47fa27156c283ce660662da3b26f173da83a9ef50089f7ea06331bd8",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-email/animation/when-the-answer-is-valid": {
+  "hash": "b607905c4365f862c495bb0cfb405fd3aad216322f3820785be031fbb59c901e",
+  "run": "github-51572600651",
+  "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-email/style/border-opacity": {
+  "hash": "2621dece192f9f7444ac525a4e341a8755ed21d1ead31ff50b505f2eea8bc951",
+  "run": "github-51572600651",
+  "why": "it thins the border colour the field has at that moment, and an element stores a whole colour"
+ },
+ "part-email/style/look": {
+  "hash": "5b9e874687364a2f0b17b69f4600d8aefdfe8fa18b623e1e815e1052822214ed",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-email/style/more-style/icon-colour": {
+  "hash": "a4b5ca9e13caea1750a53dc37f831fd277a89aac4d264b6a7b9b7ea99f344634",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-free-text/animation/when-the-answer-is-valid": {
+  "hash": "2ef75e97f7ac83959e8fe8e1b7d896e4923517292583cf7e18b068cb80ccfbe4",
+  "run": "github-51572600651",
+  "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-free-text/style/border-opacity": {
+  "hash": "77ab9ea7a3275bc8014d00fe7120d043b9606da5426d73323eee7d1dfaa79693",
+  "run": "github-51572600651",
+  "why": "it thins the border colour the field has at that moment, and an element stores a whole colour"
+ },
+ "part-free-text/style/look": {
+  "hash": "50c25a9dadcce873bbee4c44b74865b5440d126b9495a89473070ea42eb9a5e1",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-free-text/style/more-style/icon-colour": {
+  "hash": "f9ab089b4c0ec11690d5900afeedb333da9e5d44ca8b2bc8234bb89c8948190b",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-highlight/style/inside-a-tile": {
+  "hash": "a3473e144cc8296c51e2bd021c647ccb443dc82240be79d51200f9e411506d5b",
+  "run": "github-51572196208",
+  "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-highlight/style/label-position": {
+  "hash": "bf7c8e061dcaf2cee8d9bd6d401eee0b36f3615ab7343b50ce27d732095e9778",
+  "run": "github-51572196208",
+  "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-highlight/style/panel-colour": {
+  "hash": "19bc2b010221248b930e4e9ec432362e3d8e37d37f6b158398c57e16a8f493e7",
+  "run": "github-51572196208",
+  "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-highlight/style/tile-labels": {
+  "hash": "8e5974721df59a8d36ab3964d87a83f5f628142b7c7b9d80334db4654cffd21c",
+  "run": "github-51572196208",
+  "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-highlight/style/tiles-per-row": {
+  "hash": "b6a8652848af352cb24503a193416f12958437e98cab56a57427d316a3869beb",
+  "run": "github-51572196208",
+  "why": "the label, the tiles and the panel of the figure have no element of their own"
+ },
+ "part-iconlist/style/look": {
+  "hash": "c416b31bbc66d68a17aff20d6aa459ee10635c852aeb87357383b7ae40881fdf",
+  "run": "github-51572196208",
+  "why": "it decides how the list is built: a list, tiles, cards or lined rows"
+ },
+ "part-name/animation/when-the-answer-is-valid": {
+  "hash": "d3812908f0125a2e9977ecb6e2920b8156faeeac08dba58222910480b8a12425",
+  "run": "github-51572600651",
+  "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-name/style/layout": {
+  "hash": "7fe88939b1ff30ef1bea162f2455486a49c973b60f38cc47373be7bbdb647ebd",
+  "run": "github-51572600651",
+  "why": "it decides how the two boxes stand beside each other"
+ },
+ "part-name/style/look": {
+  "hash": "9328e67b4cbf08f586ebf1b6750f58a3854ec846e52c6a2fb88d14ac89803e92",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-name/style/more-style/icon-colour": {
+  "hash": "20e3cdd6d5772319dc3558efa4ea0dbfeab09058e75b543f9068dc3ffca8dc32",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-number/style/live-value-colour": {
+  "hash": "4b5acbf7ea76acb7d04ee5b2fb4fe0fbe2062b3b09b186a29cd47851e11f8c01",
+  "run": "github-51572600651",
+  "why": "the live value and the live line have no element of their own"
+ },
+ "part-number/style/live-value-size": {
+  "hash": "9b5a32e3fd38ed1baeccdc33974743155018ee259386ce7dd6971b1d7e204e5d",
+  "run": "github-51572600651",
+  "why": "the live value and the live line have no element of their own"
+ },
+ "part-number/style/more-style/icon-colour": {
+  "hash": "43ef57bbe91d5c6de1ba009b07bfe9d10db8ab72609f4c10cd8a91d8adc823a9",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-number/style/selected-unit-background": {
+  "hash": "6a2b017750c7dd6e394c24329e3ebea44f105d1ee66bba76ba871e6eb6b0e242",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/space-above-live-value": {
+  "hash": "47fe4aa2bf62c91cdcd51b9a4ca312c614b546165900f58e03a62628a9a996fe",
+  "run": "github-51572600651",
+  "why": "the live value has no element of its own"
+ },
+ "part-number/style/space-below-live-value": {
+  "hash": "8a23c85648d5ff4cc62cac44c0b2d6d3f0428589e8235c3eb64db33953aa0801",
+  "run": "github-51572600651",
+  "why": "the live value has no element of its own"
+ },
+ "part-number/style/switch-background": {
+  "hash": "48fed8d1954231aa8fa0e8fba540ff887436fd8aefc55b51f36e5a49b2210f8c",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/switch-order": {
+  "hash": "141ef9e61ce29b5ba0b318b5290b8cbc6a0c3ff7377f44775f054745b29fd69f",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/switch-text-size": {
+  "hash": "a6eed86e1e6b3e324a824f4bbeaf02af5e274f7f5bca3310e90a4c8271be7cbd",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/switch-text-weight": {
+  "hash": "858fa4894cbd43f902e2b1ba999675481590ebbe6631aa225814e79939cc6b1b",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/unit-label-colour": {
+  "hash": "a9ffcf94a2bfc9603e391c9dfcce100d850b5237c695dc29641118ef712cec00",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/unit-label-position": {
+  "hash": "51ff80158d6b3ade2381982bb575d78e78860c01a49e6dcb21c268ddd7586914",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/unit-label-size": {
+  "hash": "7f2a83f345af33e829adc5c2d9f990086cb2f28004021bcc92832a672a8014db",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-number/style/unit-switch": {
+  "hash": "d37a4753db92ae57667ff2c1da0802628fefb0a479c265503f5a976e2c1a2be1",
+  "run": "github-51572600651",
+  "why": "the unit and its switch are drawn by the field, and this value has no element of its own"
+ },
+ "part-phone/animation/when-the-answer-is-valid": {
+  "hash": "d4514185b71279d9078a7b49c5c32725f0eafa5193d23736824456643286472d",
+  "run": "github-51572600651",
+  "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-phone/style/look": {
+  "hash": "31b5aea73d6e532ce4d0ed94e97f318782843d73939b6954c15909a489bfaf31",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-phone/style/more-style/icon-colour": {
+  "hash": "176ec84b3216238094b8cff65815eec98eb024923e74d6dc112b7395b3be994e",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-question-group/style/line-between-questions": {
+  "hash": "6359896eafb7dc12b0230e908505a02e27eea595413e903915318b89e747ad82",
+  "run": "github-51572196208",
+  "why": "the line is drawn between the questions visible at that moment"
+ },
+ "part-question-group/style/look": {
+  "hash": "48e417a4d69344fb5267f9645504847ce845abfebd9eb72745ee57f176b3d607",
+  "run": "github-51572196208",
+  "why": "it decides how each row is built and where its label stands"
+ },
+ "part-rating/style/look": {
+  "hash": "07d745f025ebaa5de6fb505850a3579561716a2810b4229b99ce759fd8f78621",
+  "run": "github-51572196208",
+  "why": "it adds an avatar, a laurel or store badges to the part"
+ },
+ "part-rating/style/size": {
+  "hash": "b94516cef2ecfd11683f036f3c7cdfa5cfd27766eb72f149063c709414200d51",
+  "run": "github-51572196208",
+  "why": "one choice sizes the stars, the score and the avatar together"
+ },
+ "part-rating/style/star-colour": {
+  "hash": "4739bfd5298293b170a658d70d532ad0844863c5521209b8d6650fc32863edc4",
+  "run": "github-51572196208",
+  "why": "one choice colours the tile, the half tile, the laurel and a readable star"
+ },
+ "part-subheadline/style/look": {
+  "hash": "40a99b024bd94a7952b1f030f2fcc6422b77942483fde7bfdab1e65965cc94f4",
+  "run": "github-51572196208",
+  "why": "one choice sets colour, letters and weight together from the theme"
+ },
+ "part-tick-box/style/text-size": {
+  "hash": "75f7279caee6eac03f9ff8a9e5c1310f00e38b30f3205dac115557e9f5aafa7b",
+  "run": "github-51572196208",
+  "why": "the words beside the box belong to no element, so no answer look can reach a consent text"
+ },
+ "part-zip/animation/when-the-answer-is-valid": {
+  "hash": "f0f81abf32685fbae86ded8efe12b6abc43cc316ac221ef8a87285a9cfa5aea6",
+  "run": "github-51572600651",
+  "why": "it plays when an answer becomes valid, and no element has such a state"
+ },
+ "part-zip/style/look": {
+  "hash": "2c39cff6483cce217631b9ac999bb5d995923e6e85c87685258d61fd6ab3b0b2",
+  "run": "github-51572600651",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
+ },
+ "part-zip/style/more-style/icon-colour": {
+  "hash": "5aef95af623992d7e0d04e59da7113a18de6f9ea122bc5a3ffa88059dce4a78b",
+  "run": "github-51572600651",
+  "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ }
+}
