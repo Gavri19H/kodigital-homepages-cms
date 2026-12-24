@@ -230,7 +230,6 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     await reload();
     expect.soft(await rows()).toEqual({ look: "Soft", corners: "Rounded", place: "Under the answers" });
     await show((await editor.page.locator(rowOf("message-look")).first().getAttribute("data-insp-control"))!);
-    await editor.tab("Action");
     expect(await back.count(), "one button").toBe(1);
     const note = editor.page.locator('[data-insp-toast-theme]:visible [role="status"]');
     expect.soft(await note.textContent()).toBe(SAID);
