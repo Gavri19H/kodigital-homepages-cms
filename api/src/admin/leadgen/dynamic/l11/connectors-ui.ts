@@ -105,6 +105,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var pixelPresets = ${jsonForScriptTag(PIXEL_PRESETS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
   var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
+  var pixelProblems = JSON.parse(find('[data-l11-pixel-problems]').textContent);
   var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
   var editor = find('[data-l11-editor]');
@@ -697,6 +698,19 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       var initVerb = field(custom, 'Init verb', 'pixel_init', 'text', call.init || '');
       var trackVerb = field(custom, 'Track verb', 'pixel_track', 'text', call.track);
       var initial = { platform: platform.value, script: script.value, id: pixelId.value };
+      // A stored value that never works keeps saving; the warning stays while it is there.
+      [['script_url', script], ['global', globalName], ['name_var', globalName], ['init', initVerb]].forEach(function (entry) {
+        pixelProblems.forEach(function (problem) {
+          if (problem.id !== draft.id || problem.key !== entry[0]) return;
+          var control = entry[1];
+          var warning = element(control.parentNode, 'p', 'form-help', problem.message);
+          warning.setAttribute('id', control.id + '-' + problem.key);
+          control.setAttribute('aria-describedby', ((control.getAttribute('aria-describedby') || '') + ' ' + warning.id).trim());
+          function show() { warning.hidden = problem.key !== 'name_var' && control.value !== problem.value; }
+          control.addEventListener('input', show);
+          show();
+        });
+      });
       var shown = platform.value;
       var showPlatform = function () {
         var preset = pixelPresets[platform.value];
