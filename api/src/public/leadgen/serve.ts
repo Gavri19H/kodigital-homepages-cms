@@ -402,70 +402,42 @@ function jsStringLiteral(value: string): string {
 // Both values become JS string literals in the inline script. The shell sets no CSP, so
 // no host allowlist is required; if one is ever added it MUST allow
 // www.googletagmanager.com.
-//   (e) no personal data in the address Google gets (S0-0189). The shell is shared by all visitors, so the browser cleans its
-//       own address before the first gtag call. An address without personal data changes nothing. An address that cannot be
-//       read sends nothing at all. gtag("set") gives the clean address and referrer to every later event of every ID on the page:
+//   (e) Google is given the address and the referrer without personal data, and no visit is silenced for it (S0-0189, contract
+//       X96 (23), X106 (24)). The shell is shared by all visitors, so the browser cleans its own address before the first gtag
+//       call. An address without personal data changes nothing. gtag("set") holds for every later event of every ID on the page:
 //       https://developers.google.com/tag-platform/gtagjs/reference
-//       Google also reports by itself after a history change, and its pages do not say that a set page_location holds there:
+//       KNOWN LIMIT: Google also sends a page view by itself after a history change, as each later screen makes one. Its pages
+//       do not say whether that one takes the address set here or reads the address bar; then the raw address goes out:
 //       https://developers.google.com/analytics/devguides/collection/ga4/views
-//       So window["ga-disable-<id>"] keeps the tag from sending while the old or the new address carries personal data, also
-//       when a push repeats the same address, as the move to each later screen does. The cost: a visit that landed with
-//       personal data in its link sends Google nothing from its second screen on, conversions included.
-//       ASSUMPTION: Google asks for that switch "before any calls to gtag()" and says it is checked at each send; this relies
-//       on the check, because the switch turns during the visit:
-//       https://developers.google.com/tag-platform/security/guides/privacy
-/** Runs in the page's head; true = Google's script may load. `loading`: whether it was asked for already. */
-function ga4WithoutPersonalData(w: any, id: string, clean: (address: string) => string, gtag: (...args: unknown[]) => void, loading: () => boolean): boolean {
-  var off = "ga-disable-" + id, stopped = false, watched = false, choice: unknown, given = false, personal = false;
-  // The visitor's own choice is kept beside this stop, so that neither ends the other.
-  function stop(on: boolean): void {
-    if (on === stopped) return;
-    if (!watched) {
-      choice = w[off];
-      Object.defineProperty(w, off, { configurable: true, enumerable: true, get: function () { return stopped || choice; }, set: function (value) { choice = value; } });
-      watched = true;
-    }
-    stopped = on;
+/** Runs in the page's head, before Google's script. */
+function ga4WithoutPersonalData(w: any, id: string, rule: (address: string) => string, gtag: (...args: unknown[]) => void): void {
+  var given = false;
+  // An address that cannot be read keeps its host only.
+  function clean(address: string): string {
+    try { return rule(address); } catch (error) { return (/^[a-z]+:\/\/[^/?#@]+(?=[/?#]|$)/i.exec(address) || [""])[0] + "/"; }
   }
-  function read(): { page: string; from: string; dirty: boolean } {
-    var address = String(new URL(w.location.href)), referrer = String(w.document.referrer || ""), page = clean(address), from = clean(referrer);
-    personal = page !== address;
-    // Google leaves the # part out of the address by itself.
-    return { page: page.split("#")[0]!, from: from, dirty: personal || from !== referrer };
-  }
-  function give(now: { page: string; from: string; dirty: boolean }): void {
-    if (!now.dirty && !given) return;
+  function give(): void {
+    try { var address = String(w.location.href), referrer = String(w.document.referrer || ""); } catch (error) { return; }
+    var page = clean(address), from = referrer && clean(referrer);
+    if (page === address && from === referrer && !given) return;
     given = true;
-    gtag("set", { page_location: now.page, page_referrer: now.from });
-  }
-  function changed(): void {
-    var before = personal, on = true;
-    try {
-      give(read());
-      // Google listens from the moment its script runs; before that, a change only sets the address it starts with.
-      on = loading() && (before || personal);
-    } catch (error) { personal = true; }
-    stop(on);
-  }
-  try { var first = read(); } catch (error) {
-    w[off] = true;
-    return false;
+    // Google leaves the # part out of the address by itself.
+    gtag("set", { page_location: page.split("#")[0], page_referrer: from });
   }
   gtag("js", new Date());
-  give(first);
+  give();
   gtag("config", id);
   ["pushState", "replaceState"].forEach(function (name) {
     var original = w.history && w.history[name];
     if (typeof original !== "function") return;
     w.history[name] = function () {
       var result = original.apply(this, arguments);
-      changed();
+      give();
       return result;
     };
   });
-  w.addEventListener("popstate", changed, true);
-  w.addEventListener("hashchange", changed, true);
-  return true;
+  w.addEventListener("popstate", give, true);
+  w.addEventListener("hashchange", give, true);
 }
 export function ga4HeadSnippet(measurementId: string | null, filled: readonly string[] = []): string {
   if (measurementId === null) return "";
@@ -476,8 +448,7 @@ export function ga4HeadSnippet(measurementId: string | null, filled: readonly st
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
     "(function(w,d){var script;" +
-    `if(!${embedFn(ga4WithoutPersonalData)}(w,${jsStringLiteral(id)},${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,` +
-    "gtag,function(){return !!script}))return;" +
+    `(${embedFn(ga4WithoutPersonalData)})(w,${jsStringLiteral(id)},${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,gtag);` +
     "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +
     `script.src=${jsStringLiteral(src)};d.head.appendChild(script);}` +
