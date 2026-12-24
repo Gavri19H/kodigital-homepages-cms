@@ -503,6 +503,68 @@ it("a size typed over while its save is under way stays a change and is stored b
   expect(heldPaths(editor)).toEqual(["typography.headline_weight"]);
 });
 
+type QuoteEditor = Awaited<ReturnType<typeof inlineEditor>>["editor"];
+async function corners(editor: QuoteEditor, option: string) {
+  editor.inspector.screens.open("theme-popups");
+  await editor.settle();
+  editor.document.querySelector('[data-insp-control="theme-popups/pop-up-frame/corners"]')!
+    .querySelector(`[data-insp-option="${option}"]`)!.click();
+}
+const storedCorner = (h: { themeJson(f: Row): Obj | null; a: Row }) => (h.themeJson(h.a) as { dyn: { popups: Obj } }).dyn.popups.corner;
+
+for (const during of ["Square", "Small"]) {
+  it(`pop-up corners: ${during} pressed while a half-stored save runs, then Square, is stored by the next save`, async () => {
+    const { h, editor } = await inlineEditor({ ...own, dyn: { popups: { corner: "none" } } });
+    press(editor, "fonts/heading-weight");
+    await corners(editor, "Large");
+    const saving = editor.inspector.saveOwners();
+    while (!editor.writes().length) await new Promise(done => setTimeout(done, 1));
+    await corners(editor, during);
+    const { failed } = await saving;
+    await editor.settle();
+    expect(failed.map(f => f.message)).toEqual([expect.stringMatching(/^Saved: Corners\. Not saved: Heading weight\. To set/)]);
+    expect(storedCorner(h)).toBe("large");
+    if (during === "Small") await corners(editor, "Square");
+    expect(heldPaths(editor)).toEqual(["dyn.popups.corner", "typography.headline_weight"]);
+    await editor.inspector.saveOwners();
+    await editor.settle();
+    expect(storedCorner(h)).toBe("none");
+    expect(heldPaths(editor)).toEqual(["typography.headline_weight"]);
+  });
+}
+
+it("a theme name put back after only the shared theme was stored is a change again", async () => {
+  const h = await b3Setup();
+  h.reset();
+  const editor = await openQuoteEditor(h);
+  const name = () => (JSON.parse(h.themesNow()) as Record<string, Obj>)[h.themeId]!.name;
+  const before = String(name());
+  async function rename(to: string) {
+    editor.inspector.screens.open("theme-library");
+    await editor.settle();
+    const field = editor.document.querySelector('[data-insp-control="theme-library/library/theme-name"]')!.querySelector("[data-insp-input]")!;
+    field.value = to;
+    field.fire("input");
+    field.fire("change");
+  }
+  await rename("Renamed");
+  await corners(editor, "Square");
+  h.db.prepare("CREATE TRIGGER lost BEFORE UPDATE ON leadgen_funnels BEGIN SELECT RAISE(ABORT, 'lost'); END").run();
+  try {
+    const { failed } = await editor.inspector.saveOwners();
+    expect(failed.map(f => f.message)).toEqual([expect.stringMatching(/^The shared theme is saved\. The settings of this funnel only are not saved: /)]);
+  } finally { h.db.prepare("DROP TRIGGER lost").run(); }
+  await editor.settle();
+  expect(name()).toBe("Renamed");
+  expect(heldPaths(editor)).toEqual(["dyn.popups.corner"]);
+  await rename(before);
+  expect(heldPaths(editor)).toEqual(["dyn.popups.corner", "name"]);
+  await editor.inspector.saveOwners();
+  await editor.settle();
+  expect(name()).toBe(before);
+  expect(storedCorner(h)).toBe("none");
+});
+
 it("the quote editor can remove even settings whose choices have no default", async () => {
   const { h, editor } = await inlineEditor(all);
   const row = editor.document.querySelector('[data-insp-control="theme-fonts/sizes/body-text-size"]')!;

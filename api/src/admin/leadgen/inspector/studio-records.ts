@@ -919,7 +919,7 @@ export function studioRecordsScript(): string {
     });
   }
   // What needs a saved theme stays pending and says why; everything else in the same Save is stored.
-  var inlineStored = null;
+  var inlineStored = [];
   function showInlineRefusals(changes) {
     var messages = [];
     var previous = root.querySelectorAll('[data-insp-inline-refusal]');
@@ -954,24 +954,19 @@ export function studioRecordsScript(): string {
       var before = inspector.changes();
       var refusals = showInlineRefusals(before);
       if (!refusals.length) return saveOwners(options);
-      inlineStored = null;
+      inlineStored = [];
       return saveOwners(options).then(function (report) {
-        var theme = inspector.collectOwners().find(function (item) { return item.owner === 'theme'; });
-        // The refusal keeps the owner's whole draft. The settings stored beside it are no change any more, unless typed over since.
-        if (inlineStored && theme) inlineStored.paths.forEach(function (path) {
-          var value = pathValue(inlineStored.record, path.split('.'));
-          if (JSON.stringify(pathValue(theme.record, path.split('.'))) === JSON.stringify(value)) inspector.overtake('theme', path, value);
-        });
-        inlineStored = null;
         inspector.refreshChanges(true);
         var left = inspector.changes();
         function names(list) {
           return list.map(function (change) { return change.label; }).filter(function (label, i, all) { return all.indexOf(label) === i; }).join(', ');
         }
-        var stored = names(before.filter(function (change) {
-          return !left.some(function (item) { return item.control === change.control && item.path === change.path && item.part === change.part; });
-        }));
-        var kept = names(left);
+        function isLeft(change) {
+          return inlineStored.indexOf(change.path) === -1 &&
+            left.some(function (item) { return item.control === change.control && item.path === change.path && item.part === change.part; });
+        }
+        // Of what was there at the press: a value typed since is a new change, not a refused one.
+        var stored = names(before.filter(function (change) { return !isLeft(change); })), kept = names(before.filter(isLeft));
         // The quote editor's Save knows a changed assignment by its exact words.
         var first = report.failed.find(function (failure) { return failure.message !== assignmentChanged; });
         if (first && kept && before.length > refusals.length) {
@@ -1098,7 +1093,8 @@ export function studioRecordsScript(): string {
             var rest = JSON.parse(JSON.stringify(record));
             blocked.forEach(function (path) { copyPath(rest, loaded || {}, path.split('.'), 0); });
             return Promise.resolve(write(rest, allowed)).then(function () {
-              inlineStored = { record: rest, paths: allowed };
+              inlineStored = allowed;
+              refusal.stored = { record: rest, paths: allowed };
               throw refusal;
             });
           }
@@ -1107,7 +1103,9 @@ export function studioRecordsScript(): string {
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {
           return Promise.resolve(write(record, kept)).catch(function (error) {
-            throw new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+            var half = new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+            half.stored = { record: record, paths: shared };
+            throw half;
           });
         });
       });
