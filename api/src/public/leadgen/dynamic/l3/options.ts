@@ -1138,6 +1138,15 @@ export function iconListTextUnused(node: { props?: unknown }): boolean {
   return props.role === "body" && isRecord(list) && (Object.hasOwn(list, "items") || props.text === ICON_LIST_SAMPLE_TEXT);
 }
 
+/** True when a setting of the group is stored as a look instead (role list_icon, or the gap of body_text): it counts as
+ *  if it still lay here, or a new size would take the colour off the tick, dot or number in front of the lines. A value
+ *  for one width only never had an old field and changes nothing at the others. */
+function holdsMovedOption(node: Fields): boolean {
+  const { list_icon, body_text } = isRecord(node.look) ? node.look : {} as Fields;
+  return (isRecord(list_icon) && Object.keys(list_icon).some(key => !key.includes("@"))) ||
+    (isRecord(body_text) && body_text["place.gap"] !== undefined);
+}
+
 const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
   "icon_list", null, ["TextBlock"], ["colour", "icon_size", "icon_gap_px", "columns_phones", "ticks", "items"], (fields, report, node) => {
     if (!isRecord(node.props) || node.props.role !== "body") {
@@ -1160,7 +1169,7 @@ const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
 
     if (isFunnelColour(colour)) {
       // presets.ts iconListText already draws these colours. Preserve their server-only path.
-      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length) return undefined;
+      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length && !holdsMovedOption(node)) return undefined;
       projected.colour = colour;
     } else if (colour !== undefined) report("colour", "Pick a theme colour for the icons.");
     return Object.keys(projected).length ? projected : undefined;
