@@ -118,6 +118,7 @@ export const questionCanvasScript = `
     var line = dyn.live_line && dyn.live_line.live_line_under;
     if (line && (line.title || line.line) && !region.querySelector('[data-l1-live-line]')) {
       var feedback = element('div');feedback.setAttribute('data-l1-live-line','');feedback.setAttribute('role','status');
+      if (dyn.live_line.live_line_look) feedback.setAttribute('data-l1-live-look',dyn.live_line.live_line_look);
       [line.title,line.line].forEach(function (text) {
         if (typeof text !== 'string' || !text) return;
         var row=element('div');

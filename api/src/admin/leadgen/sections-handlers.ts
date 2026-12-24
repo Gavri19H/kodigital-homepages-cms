@@ -3272,8 +3272,11 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   sectionCtx.preview = {
     runtime: frame === null && body["runtime"] === true,
     studio: inspector,
+    ...(inspector && body["runtime"] !== true && { sheets: new Set<string>() }),
     theme: effectiveThemeDyn(pickedThemeRecord ?? frame?.themeRecord, pickedFunnelDyn ?? frame?.funnelDyn),
   };
+  // Last, as on the page: its scripts put these rules behind every other sheet.
+  const standInCss = () => [...sectionCtx.preview?.sheets ?? []].join("");
   let rendered: string;
   let componentCount: number;
   // Still previews may prune parts against sample answers. In Play the next answer can reveal them.
@@ -3468,7 +3471,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
         (inspector && body.display_mode !== "popup" && (composition === null || renderFrame)
           ? screenBackgroundCss(frame.liveConfig?.dyn?.quote?.flow as L12PublicSettings | undefined) : "") +
-        (inspector && frame.composition !== null ? logoHintCss : ""),
+        (inspector && frame.composition !== null ? logoHintCss : "") + standInCss(),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,
@@ -3520,7 +3523,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         : undefined) +
       // Edit on canvas has no frame sheet to supply the offer's badge and contrast colours.
       (drawing && body.runtime !== true && rendered.includes("data-l9-priced")
-        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : ""),
+        ? dynThemeCss(pickedThemeRecord as ThemeRecord | null, themeTokens?.roles ?? resolveTokens(design).roles, pickedFunnelDyn) : "") + standInCss(),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,

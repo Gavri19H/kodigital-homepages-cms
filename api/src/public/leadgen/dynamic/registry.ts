@@ -33,6 +33,9 @@ export interface DynPreviewContext {
   runtime: boolean;
   studio?: boolean;
   theme?: Record<string, Record<string, unknown>>;
+  /** Collects the rules a stand-in writes behind its part. Left there, a <style> would be the part's next neighbour, and a rule for
+   *  what follows an answer list ("the button after it") would hit nothing. */
+  sheets?: Set<string>;
 }
 
 export interface DynOptionGroupDef {

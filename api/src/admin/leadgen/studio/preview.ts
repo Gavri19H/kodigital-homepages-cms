@@ -1,5 +1,6 @@
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
+import { highlightCss } from "../../../public/leadgen/dynamic/highlight/client/css";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
 import { compareDrawerScript } from "../../../public/leadgen/dynamic/r6-p06/preview-values";
@@ -14,7 +15,7 @@ const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{m
 
 // "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
 // scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.
-const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
+const packSource = (name: "l3-place" | "l3-stick" | "l1-inputs" | "l1-stepper" | "l2-units") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
 // The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
 const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
 
@@ -224,6 +225,72 @@ export const module = {
       hooks.screenEnter(0, { section_public_id: '' }, section);
       doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
     }
+    // Settings the visitor page's script draws after the page has come: it adds the rules, a mark, or whole elements (a stepper's two
+    // buttons, a contact group's labels). The canvas gets them from that same script, part by part, once per drawing. It asks nobody,
+    // keeps nothing and hears no event; what it adds takes no press, so a press picks the part.
+    var drawers = {
+      'l1-inputs': function (window, document, getComputedStyle, crypto) { ${packSource("l1-inputs")} },
+      'l1-stepper': function (window, document, getComputedStyle, crypto) { ${packSource("l1-stepper")} },
+      'l2-units': function (window, document, getComputedStyle, crypto) { ${packSource("l2-units")} }
+    };
+    function drawerOf(doc, name) {
+      var kept = doc.lgDrawers = doc.lgDrawers || {};
+      if (!Object.prototype.hasOwnProperty.call(kept, name)) {
+        var view = doc.defaultView, none = function () {}, hooks = null;
+        var page = { __LG_DYN__: { vars: none, c: none, emit: none, actions: {}, register: function (lane, own) { hooks = own; } },
+          addEventListener: none, removeEventListener: none, dispatchEvent: none, matchMedia: function () { return { matches: true, addEventListener: none }; } };
+        drawers[name](page, doc, view.getComputedStyle.bind(view), window.crypto);
+        if (hooks && hooks.boot) hooks.boot({ config: { sections: [] }, answers: function () { return {}; }, sectionEl: none, current: function () { return 0; }, goTo: none });
+        kept[name] = hooks;
+      }
+      return kept[name];
+    }
+    function drawParts(doc) {
+      if (!doc.defaultView || !doc.head) return;
+      function hostOf(node) { return doc.querySelector('[data-question-id="' + node.question_id + '"],[data-lg-dyn-id="' + node.question_id + '"]'); }
+      function draw(name, node, only) {
+        var hooks = drawerOf(doc, name), host = hostOf(node);
+        if (hooks && host) hooks.decorateComponent({ type: node.type, question_id: node.question_id, internal_field: node.internal_field, props: node.props || {}, dyn: only }, host);
+      }
+      (function walk(nodes) {
+        (nodes || []).forEach(function (node) {
+          var dyn = node.props && node.props.dyn || {}, host = node.question_id && hostOf(node);
+          if (host && !host.lgDrawn) {
+            // A Highlight has its marks from the server; the script only brings their rules.
+            if (node.type === 'BigNumber' && !doc.getElementById('lg-dyn-highlight-looks')) {
+              var rules = doc.createElement('style');
+              rules.id = 'lg-dyn-highlight-looks';
+              rules.textContent = ${JSON.stringify(highlightCss()).replace(/</g, "\u003c")};
+              doc.head.appendChild(rules);
+            }
+            // So has an Amount.
+            if (node.type === 'CurrencyInputQuestion' && dyn.number_look) drawerOf(doc, 'l2-units');
+            if ((node.type === 'QuestionGrid' || node.type === 'Stack') && dyn.group_look) draw('l1-inputs', node, { group_look: dyn.group_look });
+            if (node.type === 'NumberInputQuestion') {
+              var line = dyn.live_line && dyn.live_line.live_line_look, stepper = drawerOf(doc, 'l1-stepper');
+              if (line && stepper) {
+                // The canvas writes its own sample line (r6-p03/canvas.ts). The rules for its look come with a line nobody sees.
+                var unseen = doc.createElement('div');
+                unseen.innerHTML = '<input data-lg-input>';
+                stepper.decorateComponent({ type: node.type, internal_field: 'unseen', props: {},
+                  dyn: { live_line: { live_line_look: line, live_line_under: { title: '-', spans: {} } } } }, unseen);
+              }
+              // A question with a unit switch is drawn whole by the server's stand-in (l2/units.ts).
+              if (!host.matches('[data-l2-source]') && !host.querySelector('[data-l2-source]')) draw('l2-units', node, { number_look: dyn.number_look, field_appearance: dyn.field_appearance });
+              if (dyn.number_look && dyn.number_look.look === 'stepper') {
+                draw('l1-stepper', node, { number_look: dyn.number_look });
+                Array.prototype.forEach.call(hostOf(node).querySelectorAll('[data-lg-step]'), function (button) {
+                  button.setAttribute('tabindex', '-1');
+                  button.style.pointerEvents = 'none';
+                });
+              }
+            }
+            host.lgDrawn = hostOf(node).lgDrawn = true;
+          }
+          walk(node.children);
+        });
+      })(studio.state().content.components);
+    }
     function editImages(doc) {
       if (editor.hidden) return;
       Array.prototype.forEach.call(doc.querySelectorAll('[data-l9-priced] img[data-l9-src]'), function (image) {
@@ -273,6 +340,7 @@ export const module = {
         editorScale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
         frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
       }
+      drawParts(doc);
       layoutPins(doc);
       spaceParts(doc);
       stickParts(doc);
@@ -301,7 +369,7 @@ export const module = {
       doc.head.appendChild(style);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {
-          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
+          if (!editor.hidden) { editImages(doc); drawParts(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);

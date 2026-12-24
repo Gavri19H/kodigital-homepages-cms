@@ -6097,7 +6097,11 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
     if (value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
     // A script-free admin preview also draws what the visitor pack adds after boot.
-    if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, ctx?.preview);
+    if (preview && group.previewMarkup) {
+      html = group.previewMarkup(value, node, html, ctx?.preview);
+      const sheets = ctx?.preview?.sheets;
+      if (sheets) html = html.replace(/<style>([^<]*)<\/style>$/, (_all, rules: string) => { sheets.add(rules); return ""; });
+    }
     if (!group.serverAttrs) continue;
     for (const [key, raw] of Object.entries(group.serverAttrs(value, node, classicStudio))) {
       const name = key.toLowerCase();

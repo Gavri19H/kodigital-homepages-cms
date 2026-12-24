@@ -131,14 +131,15 @@ function unitAlignment(node: Record<string, unknown>): Record<string, string> {
 }
 
 // Script-free previews use the same labels, proxy structure and sizing as the visitor's unit switch.
-function previewUnits(value: unknown, node: Record<string, unknown>, html: string): string {
+function previewUnits(value: unknown, node: Record<string, unknown>, html: string, studio: boolean): string {
   const units = readUnits(value, node);
   if ("code" in units || !isRecord(node.props) || !isRecord(node.props.dyn)) return html;
   const dyn = node.props.dyn;
   const appearance = fieldAppearanceP03.project(dyn.field_appearance, node) as Appearance | undefined;
-  if (dyn.live_value !== true && !appearance && !Object.keys(unitAlignment(node)).length &&
-      !units.switch_label_b && !units.switch_order && !units.height_input) return html;
   const big = isRecord(dyn.number_look) && dyn.number_look.look === "big";
+  // The classic Studio keeps its own drawing of a plain unit switch.
+  if (!studio && dyn.live_value !== true && !appearance && !Object.keys(unitAlignment(node)).length &&
+      !units.switch_label_b && !units.switch_order && !units.height_input) return html;
   const active = units.start === "b" ? "b" : "a";
   const names = unitLabels(units);
   const split = splitHeight(units) && active === "b";
@@ -179,7 +180,7 @@ export const groups: DynOptionGroupDef[] = [
     serverAttrs: (value, node) => "code" in readUnits(value, node) ? {} : unitAlignment(node),
     previewMarkup(value, node, html, preview) {
       // Play mounts its own switch and proxies next to the original field.
-      return preview?.studio && preview.runtime ? html : previewUnits(value, node, html);
+      return preview?.studio && preview.runtime ? html : previewUnits(value, node, html, preview?.studio === true);
     },
     validate(value, node) {
       // The unit-switch preference can precede a unit pair; the projector waits for the pair.

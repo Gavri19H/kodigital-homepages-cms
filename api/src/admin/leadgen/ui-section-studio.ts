@@ -1378,13 +1378,14 @@ export function studioCanvasDocument(
   // W3: the first paint matches every later canvas re-render (POST
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
-  const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
+  const sheets = new Set<string>();
+  const canvasContext = classic ? ctx && { ...ctx, classic_studio: true } : { ...ctx, preview: { runtime: false, studio: true, sheets } };
   const dynCss = classic ? undefined : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
     theme?.design ?? design, theme?.engine);
   const drawNodes = dynCss === undefined ? nodes : canvasMarkupNodes(nodes, theme?.looks);
   const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, drawNodes, design, canvasContext));
   const css = funnelChromeCss(theme?.design ?? design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) +
-    answerMediaPreviewCss(drawNodes, classic, theme?.design ?? design) + (dynCss ?? "");
+    answerMediaPreviewCss(drawNodes, classic, theme?.design ?? design) + (dynCss ?? "") + [...sheets].join("");
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`
