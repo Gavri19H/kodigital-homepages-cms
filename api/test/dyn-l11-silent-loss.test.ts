@@ -12,6 +12,7 @@ import { readConnectorsArea, ROUTES } from "../src/admin/leadgen/dynamic/l11/rou
 import { renderConnectorsPanel } from "../src/admin/leadgen/dynamic/l11/tab";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { PIXEL_PRESET_KEYS, type Cell, type CellField, type Connector, type ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
+import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import { PIXEL_PRESETS } from "../src/public/leadgen/dynamic/l11/shared/pixel-presets";
 import { validateConnectorsArea, validateConnectorsForSave } from "../src/public/leadgen/dynamic/l11/shared/validate";
 import { __resetDynamicRegistryForTests, dynAdminRoutes, registerDynAdminRoute } from "../src/public/leadgen/dynamic/registry";
@@ -435,5 +436,38 @@ describe("R6B-30 the save message says where", () => {
     expect(lines[0]).toMatch(/^One: Enter an HTTPS address\./);
     expect(lines).toHaveLength(6);
     expect(lines[5]).toBe("And 2 more.");
+  });
+});
+
+// R7-078 "Set up GA4 from nothing: fill a whole plan, find the id field"
+describe("R7-078 a whole column at once", () => {
+  const google = (): Connector => ({ id: randomUUID(), name: "Google", kind: "web", preset: "ga4_server",
+    web: { ...structuredClone(PRESETS.ga4_server.defaults), url: "https://partner.example/g/collect" } });
+  const fill = (ui: Awaited<ReturnType<typeof mount>>, connector: Connector) => ui.document.querySelectorAll("table[data-l11-grid] input")
+    .find(node => node.getAttribute("aria-label") === "Add the usual events · " + connector.name);
+  it("adds the usual Google events in one press, with the measurement ID and without another funnel's answers and labels, and they save", async () => {
+    const ga = google(), partner = { ...hook(), name: "Partner" };
+    const other = cell(partner, "lead", [answer("goal", "your_goal")]);
+    store({ v: 1, connectors: [ga, partner], plan: [{ moment: "purchase", cells: [other] }] });
+    const ui = await mount();
+    expect(ui.document.querySelector("[data-l11-measurement-ids]")!.content!.textContent).toContain("Measurement ID");
+    expect(fill(ui, partner), "no ready-made events for a plain web address").toBeUndefined();
+    fill(ui, ga)!.click();
+    const cells = ui.access.get().plan.flatMap(row => row.cells.filter(item => item.connector_id === ga.id).map(item => ({ ...item, moment: row.moment })));
+    expect(cells.map(item => item.moment + " " + item.event)).toEqual(expect.arrayContaining(["checkout_opened begin_checkout", "purchase purchase"]));
+    expect(new Set(cells.map(item => item.key)).size).toBe(cells.length);
+    for (const item of cells) {
+      expect(item.fields.find(entry => entry.name === "tid")!.source).toEqual({ template: "{{v:x}}", spans: { x: { var: "ready:ga4_measurement_id" } } });
+      expect(item.rules.screens).toBeUndefined();
+    }
+    expect(JSON.stringify(cells)).not.toMatch(/funnel_version|join_b_flat|predicted_value|answer:last_name/);
+    const bought = cells.find(item => item.event === "purchase")!.fields;
+    expect(bought.find(entry => entry.name === "value")!.source).toEqual(bought.find(entry => entry.name === "amount")!.source);
+    expect(ui.access.get().plan.find(row => row.moment === "purchase")!.cells[0]).toEqual(other);
+    expect(ui.document.querySelector("[data-l11-grid-status]")!.textContent).toBe(cells.length + " cells added for Google. Check them, then choose Save.");
+    expect(fill(ui, ga), "only an empty column offers it").toBeUndefined();
+    ui.document.querySelector("[data-l11-save]")!.click();
+    await vi.waitFor(() => expect(ui.document.querySelector("[data-l11-status]")!.textContent).toBe("Saved"));
+    expect((await mount()).access.get().plan).toEqual(ui.access.get().plan);
   });
 });
