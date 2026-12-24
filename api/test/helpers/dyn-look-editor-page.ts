@@ -9,6 +9,7 @@ import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { markNewerEngine } from "./dyn-look-engine-marker";
 import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../../src/leadgen/vehicles/format";
 import { FUNNEL, SEC, seed } from "./dyn-look-s6-apply";
+import { themesThere } from "./dyn-look-theme-there";
 import { ctxCapture, makeKvStub } from "./leadgen-analytics-harness";
 import { addSite, call, env } from "./x06-a2-sqlite";
 
@@ -39,6 +40,7 @@ export async function startBoth({ cars = false } = {}) {
   const bindings = { ...env(db), CACHE: saved, ...(cars && { MEDIA }) };
   /** The page and the editor read the same saved themes; nothing else is kept from one request to the next. */
   const visits = async () => {
+    await themesThere(db, bindings.CACHE);
     const { kv } = makeKvStub(), themes = await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY);
     if (themes) await kv.put(LEADGEN_THEMES_KV_KEY, themes);
     return kv;
@@ -90,6 +92,11 @@ export async function startBoth({ cars = false } = {}) {
     async show(parts: Obj[]) {
       const res = await call(db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { content_json: { components: parts } });
       if (res.status !== 200) throw new Error(`the save was refused (${res.status}): ${JSON.stringify(res.json).slice(0, 600)}`);
+    },
+    /** The same parts as an older version left them: written into the database, never saved by today's editor. */
+    async stored(parts: Obj[]) {
+      const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string };
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ ...JSON.parse(row.content_json), components: parts }), SEC.a);
     },
     /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
      *  `open`: the screen the editor has open, the first one when not given. */
