@@ -599,7 +599,7 @@ const pictureLibraryScript = String.raw`
       var current = session, site = pictureSiteQuery(current.site);
       status.textContent = 'Loading…';
       var request = current.loading = readPictureJson('/api/admin/media' + (site ? '?' + site : ''));
-      request.then(function (body) {
+      return request.then(function (body) {
         if (current !== session || current.loading !== request) return;
         current.items = body.media.filter(function (item) {
           return item && item.storage_key && (!item.mime_type || item.mime_type.indexOf('image/') === 0);
@@ -615,11 +615,14 @@ const pictureLibraryScript = String.raw`
       // A hidden tab loads the fresh list when it becomes visible again.
       session.items = session.loading = null;
       page = 0;
-      load();
+      return load();
     };
-    function addFiles(files, target) {
+    // One picture added inside the window, by Upload or by a drop, is for the setting the window was opened from, as a
+    // pick from the library is. Kept for the library only, Save would store nothing. named: the button already named it.
+    function addFiles(files, named) {
       if (!session || session.uploading || !files || !files.length) return;
-      var current = session, list = Array.prototype.slice.call(files);
+      var current = session, list = Array.prototype.slice.call(files), added;
+      var target = named || (typeof mediaPickTarget !== 'undefined' && mediaPickTarget);
       var receive = slot.reviewLibraryFiles(list);
       current.uploading = upload.disabled = drop.disabled = true;
       results.textContent = '';
@@ -634,9 +637,11 @@ const pictureLibraryScript = String.raw`
         var bytes = result.ok && Number.isFinite(result.item.size_bytes) ? ' · ' + result.item.size_bytes + ' bytes' : '';
         lines[index].textContent = list[index].name + ' — ' + (result.ok ? 'Uploaded' + bytes : result.error);
         if (receive) receive(result, index);
+        else if (result.ok && list.length > 1 && target) lines[index].textContent += '. Choose one of them below.';
         // Upload on an answer row, or Upload my own on one AI tile, already names
         // a destination. A single explicit pick retains Studio's applyMediaPick semantics.
-        if (result.ok && list.length === 1 && target && target === mediaPickTarget) {
+        if (result.ok && list.length === 1 && target && !named) added = result.item.storage_key;
+        if (result.ok && list.length === 1 && named && named === mediaPickTarget) {
           inspector.studio.applyMediaPick(result.item.storage_key);
           // FIX-X8 (C-30 "Sizes are checked and pictures are cropped to their box"): the uploaded picture is now the
           // row's picture. Show its stored size against its box and its crop, as for a picture already in place.
@@ -644,7 +649,10 @@ const pictureLibraryScript = String.raw`
         }
       }).then(function () {
         if (current === session) current.uploading = upload.disabled = drop.disabled = false;
-        slot.refreshPictureLibrary(current === session);
+        return slot.refreshPictureLibrary(current === session);
+      }).then(function () {
+        // The library shows it first; then it is picked, which closes the window.
+        if (added && current === session && target === mediaPickTarget) inspector.studio.applyMediaPick(added);
       });
     }
     slot.chooseLibraryFiles = function (forTarget) {
