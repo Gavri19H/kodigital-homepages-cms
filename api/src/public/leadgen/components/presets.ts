@@ -6869,7 +6869,9 @@ function renderContainerWrapper(
   state?: SectionRenderState,
 ): string {
   if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
-  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state), state?.partMarkers?.get(node));
+  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth, state), state?.partMarkers?.get(node),
+    // The classic Studio's canvas keeps its bytes.
+    state?.ctx?.classic_studio === false ? state.ctx : undefined);
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
   if (!empty.endsWith(closer)) return empty; // defensive: unexpected shape

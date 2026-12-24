@@ -5,6 +5,10 @@ import { ROOT, closePages, measure, part, real, type Drawing } from "./helpers/d
 import { next, startBoth, text, type Both } from "./helpers/dyn-look-editor-page";
 import { lookFixture } from "./helpers/dyn-look-places";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { studioCanvasDocument } from "../src/admin/leadgen/ui-section-studio";
+import { renderSectionComponents } from "../src/public/leadgen/components/presets";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { lookKeyOffered } from "../src/public/leadgen/look/shape";
 
 type Obj = Record<string, any>;
@@ -42,6 +46,16 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 1;
 it("both are offered", () => {
   expect(lookKeyOffered("picture", "size.width")).toBe(true);
   for (const key of ["place.layout", "place.columns"]) expect(lookKeyOffered("pinned_bar", key), key).toBe(true);
+});
+
+it("the full editor's drawings carry a pinned group's mark, the first one and every redraw; the page and the classic Studio do not", () => {
+  ensureDynamicRegistered();
+  const bar = { type: "Stack", question_id: "q_bar", props: { dyn: { stick: { to: "top" } } }, children: [text("q_a", "One")] } as never;
+  const design = getFunnelDesign(null), words = { headline_text: "", subheadline_text: null }, mark = 'data-lg-stick="top"';
+  expect(studioCanvasDocument({ components: [bar] }, design, words as never)).toContain(mark);
+  expect(renderSectionComponents([bar], design, { ...words, classic_studio: false } as never)).toContain(mark);
+  expect(studioCanvasDocument({ components: [bar] }, design, words as never, undefined, true)).not.toContain(mark);
+  expect(renderSectionComponents([bar], design, words as never)).not.toContain(mark);
 });
 
 describe.skipIf(!hasSqlite)("a picture's width", () => {

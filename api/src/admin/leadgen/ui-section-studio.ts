@@ -1374,7 +1374,8 @@ export function studioCanvasDocument(
   // W3: the first paint matches every later canvas re-render (POST
   // /sections/preview): plain /media/ pictures and the answer-media rules.
   // R5-REV-D: with the Preview theme (theme_id) the endpoint draws that theme's design and colour roles; so does this.
-  const canvasContext = classic && ctx ? { ...ctx, classic_studio: true } : ctx;
+  // The full editor's first paint says so too, as its later drawings do (sections-handlers.ts previewSectionHandler).
+  const canvasContext = ctx && { ...ctx, classic_studio: classic };
   const dynCss = classic ? undefined : canvasDynRoleCss(nodes, theme?.roles ?? resolveTokens(design).roles, theme?.looks,
     theme?.design ?? design, theme?.engine);
   const drawNodes = dynCss === undefined ? nodes : canvasMarkupNodes(nodes, theme?.looks);
