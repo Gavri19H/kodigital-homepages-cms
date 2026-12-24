@@ -99,6 +99,11 @@
   "run": "github-51587088967",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
+ "part-bars-chart/animation/gap-between-bars": {
+  "hash": "6975e0cffdf2dcebb7f953e8f6a73ab000305b83f06b329fabfdd1b1e5d9c1e7",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
  "part-bars-chart/animation/numbers-count-up-with-the-bars": {
   "hash": "c2c86beba51961cddc9eb36b04271516d781cff61fcfb3d95047c8525391c1e5",
   "run": "github-51595126316",
@@ -107,6 +112,21 @@
  "part-bars-chart/style/direction": {
   "hash": "47e1da83ba47069bd993400c72a1bf44f234a192a04e487dbbbfc03e27c3f941",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/style/first-last": {
+  "hash": "11a658e3645dcecb9b558d6d86486de594993bc65dd7d619d7aacb9a0fd975c1",
+  "run": "github-51598663730",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/style/gradient-inside-each-bar": {
+  "hash": "cbc6a1b90ce99e4d5d6f8e3d90d9d572dd1718522f9129afa08af3884ad549ed",
+  "run": "github-51598663730",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/style/icon": {
+  "hash": "ba442c18da7960c69da4fa27a9840d72ad43a45b5197f263791facde98a5f71e",
+  "run": "github-51598663730",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-bars-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
@@ -142,6 +162,11 @@
  "part-bars-chart/style/tick-when-a-bar-is-full": {
   "hash": "781263b825e1903cc9f6a15b96d8827879338b865312d740922b976e66daa963",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-bars-chart/style/value-position": {
+  "hash": "0fcee6d01ad628f8dbe8edccbe5d81bbdccc003b8dbffefdcd29b1eace6352cd",
+  "run": "github-51598663730",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-beforeafter/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
@@ -233,6 +258,11 @@
   "hash": "07fd97e251f59e25732ddb090750327687e19a337ad5ca66bb533f725fe4d772",
   "run": "github-51579251149",
   "why": "the cards and the dropdowns store it in two fields"
+ },
+ "part-card/animation/parts-inside-appear": {
+  "hash": "74c91b304a0c50b20a9303f0616f26e6492aac069a73df5e2b731c0d64544130",
+  "run": "github-51598663730",
+  "why": "it says in which order the things inside the part come, which no single element holds"
  },
  "part-card/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "859f96a4fc6dc46ca6d5135530b3bab512e69fc8e93a96acb407facf80ef6266",
@@ -714,6 +744,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-highlight/animation/count-up-from": {
+  "hash": "47869057f70b8f1022965effb720a429d41b8c72f6c4557bda9458cdb0a56182",
+  "run": "github-51595126316",
+  "why": "the figure counts and its tiles come in by the clock of the part, and no element of a look holds that"
+ },
  "part-highlight/animation/count-up-time": {
   "hash": "77ed7ec86950108f7336141156ecbd6b6ceb3b4a44bc24d2c339f85f46ce52e7",
   "run": "github-51595126316",
@@ -906,6 +941,11 @@
  },
  "part-line-chart/animation/hide-running-value-after": {
   "hash": "95360d9fc37bea7a83de7278dae98249a8cf13fd48a9cfe1b9b191a675d5bf3f",
+  "run": "github-51595126316",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-line-chart/animation/line-draws": {
+  "hash": "8b051670d4dc26fe5210dacfcb1e9a5e2900125325e9a8ac73a7888e81e25635",
   "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
@@ -1314,6 +1354,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-plan-cards/animation/most-popular-ribbon": {
+  "hash": "4f1da57bebedcc6a459c9d4b258affec8d4062a610b808a721903aecbde7d73c",
+  "run": "github-51598663730",
+  "why": "it plays on a plan or its ribbon, and no element of a look has that state"
+ },
  "part-plan-cards/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "ec0cdb20fb0cc136fa8a3e95c62ccafa8932ce6576b33451f217ce55e255543d",
   "run": "github-51586039091",
@@ -1474,6 +1519,21 @@
   "run": "github-51572196208",
   "why": "one choice colours the tile, the half tile, the laurel and a readable star"
  },
+ "part-reviews/animation/more-motion/next-card-peeks-in": {
+  "hash": "4e49dc53cebc4cedaf5ed2f583d5628b238ee0bdda6d58d1c862d63a7a8eecf3",
+  "run": "github-51598663730",
+  "why": "it is how one stage or slide follows the other, which takes two of them"
+ },
+ "part-reviews/animation/more-motion/slide-change": {
+  "hash": "8b6c5ad50114ed3c68b3bcf7d95f6de1962eee810f888b71ce80bb0d981da595",
+  "run": "github-51598663730",
+  "why": "it is how one stage or slide follows the other, which takes two of them"
+ },
+ "part-reviews/animation/more-motion/slide-change-takes": {
+  "hash": "6d50104759ea4618e5328219fd1c05c6a2d39ee9db62b60d63767ec863670495",
+  "run": "github-51598663730",
+  "why": "it is how one stage or slide follows the other, which takes two of them"
+ },
  "part-reviews/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "9b6a2b308bf2afae1614a800b629ca3317cb0fe6804faa46be1b7caeaf9e1ac4",
   "run": "github-51586039091",
@@ -1503,6 +1563,11 @@
   "hash": "aefeda69986fb163e7afb6533446647dfc6518f5603704183fe8413eade33276",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-ring-loader/animation/at-100": {
+  "hash": "6a9bcf18d7d85d65a4e9e62710eed55cf7c53f318891b9bc005f02c993c7620c",
+  "run": "github-51598663730",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-ring-loader/animation/number-counts": {
   "hash": "5086ef06b40e0cd447f8e171cc90a9c1f14effa75c8c9ede9f2c56a023d57f9f",
@@ -1577,6 +1642,11 @@
  "part-scale/animation/bubble": {
   "hash": "3967223daa259483636d2989825467dcc0bfcb5391614903f8d0e78fe9871c70",
   "run": "github-51587088967",
+  "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
+ },
+ "part-scale/animation/marker": {
+  "hash": "905a3b632dfa365656e3904d79f6179a70ce8051769ca49d197bc4a51304b305",
+  "run": "github-51595126316",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
  "part-scale/animation/number-counts-up-with-the-marker": {
@@ -1764,6 +1834,16 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-subheadline/animation/count-up-time": {
+  "hash": "15a7c6b9d76099f696b0ff08512c7ce640acc80c17ce84c3c6e4063b88a4565a",
+  "run": "github-51598663730",
+  "why": "the number counts by a script of the part that reads its own field"
+ },
+ "part-subheadline/animation/count-up-when-shown": {
+  "hash": "e1ff10cb13e48ce90dee5bdf80a170653cc37caafb4b917fcf2f6c74bc15e3c0",
+  "run": "github-51598663730",
+  "why": "the number counts by a script of the part that reads its own field"
+ },
  "part-subheadline/style/look": {
   "hash": "40a99b024bd94a7952b1f030f2fcc6422b77942483fde7bfdab1e65965cc94f4",
   "run": "github-51572196208",
@@ -1834,6 +1914,11 @@
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-table/style/text-size": {
+  "hash": "227513f76b78f467656733255d2691e250e1f06869d3658be6b8f159f9fbce3d",
+  "run": "github-51595126316",
+  "why": "Small is 0.875 of the text, and the scale of a look goes in steps of 0.01"
+ },
  "part-text/style/more-placement/width-in-its-row": {
   "hash": "7f916791b3e857c8ee9f785912f8d02b4b72ad6d397e8cb7e252dabd51e6080e",
   "run": "github-51579539181",
@@ -1882,6 +1967,11 @@
  "part-timer/animation/digits-change": {
   "hash": "9920553a318614550c1d7e6193f413f4297403a673f692fa46c9e77490be3c1b",
   "run": "github-51587088967",
+  "why": "it follows the clock of the part, and no element has such a state"
+ },
+ "part-timer/animation/last-minute": {
+  "hash": "08294c538a174cb46133cfa231cf8a10613ae036d557f3ec1d90c821b8131c5c",
+  "run": "github-51595126316",
   "why": "it follows the clock of the part, and no element has such a state"
  },
  "part-timer/style/more-placement/fine-tune-position-up-to-48-px-each-way": {

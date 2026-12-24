@@ -10,7 +10,7 @@ export interface Play { act?: (page: Page, root: string) => Promise<void>; wait?
  *  they change after the first 200 ms (a script marks a part that comes in): what stands from the start only says what was set. Movements of the browser itself are written down by WATCH. */
 export function recorded(html: string, root: string): string {
   const read = `() => { let out = "";
-    for (const own of document.querySelectorAll(${JSON.stringify(root)})) { const box = own.closest("[data-lg-node],.lg-field") || own;
+    for (const own of document.querySelectorAll(${JSON.stringify(root)})) { const box = own.matches("input,select,textarea") && own.closest(".lg-field-boxed,.lg-field") || own;
       for (const el of [box, ...box.querySelectorAll("*")]) { if (/^(SCRIPT|STYLE)$/.test(el.tagName)) continue;
         for (const a of el.attributes) if (/^(d|x|y|x1|x2|y1|y2|cx|cy|r|rx|width|height|points|transform|opacity|visibility|fill|stroke|offset|hidden|stroke-(dasharray|dashoffset|width|opacity)|fill-opacity)$/.test(a.name)) out += a.name + "=" + a.value + ";";
           else if (/^(class|data-)/.test(a.name)) { const k = a.name; let was = first.get(el); const fresh = !was; if (fresh) first.set(el, was = {}); if (fresh || t <= 200) was[k] = a.value; else if (was[k] !== a.value) out += "~" + k + "=" + a.value + ";"; }
@@ -59,6 +59,9 @@ export const animation: OwnFamily = {
   content: [
     [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "Day 120 of 200" } } } }],
   ],
+  forms: {
+    "part-trust/animation/logos": [{ type: "LogoStrip", props: { logos: ["One", "Two", "Three"].map(alt => ({ mediaId: "allparts/right.webp", alt })) } }], // offered on a row of logos only
+  },
   prepare: [
     [/^part-(?!tick-box).*\/when-the-answer-is-wrong$/, mustAnswer],
     [/^part-tick-box\//, part => { dyn(part, { tick_box: { must_tick: true } }); delete part.props.defaultValue; }],
