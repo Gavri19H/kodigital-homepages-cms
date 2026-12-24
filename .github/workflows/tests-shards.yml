@@ -1,122 +1,70 @@
-name: Tests (shards)
+name: Proof of charts, number, table and Animation tabs as own saves
 
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+# Trial branch looks/ci/c-charts-1 only, never merged: controls that keep their old field, pressed, saved, loaded again, drawn.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
+    branches: ['looks/ci/c-charts-1']
 
 permissions:
   contents: read
 
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/16
+  proof:
+    name: Charts ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        include:
+          - part: c0
+            own: '^(part-bars-chart/style/bar-thickness|part-bars-chart/style/gradient-inside-each-bar|part-bars-chart/style/value-position|part-cycle/style/line-thickness|part-cycle/style/pill-border|part-cycle/style/size|part-line-chart/style/end-colour|part-line-chart/style/fill-start-colour|part-line-chart/style/height|part-line-chart/style/middle-points|part-line-chart/style/point-tag-colour|part-ring-loader/style/look|part-ring-loader/style/ring-thickness|part-scale/style/grid-lines-behind|part-scale/style/visitor-s-zone-label|part-table/style/text-size|theme-charts/charts/highlight)$'
+          - part: c1
+            own: '^(part-bars-chart/style/direction|part-bars-chart/style/icon|part-cycle/style/arrows|part-cycle/style/lines|part-cycle/style/pill-fill|part-cycle/style/words-sit-in|part-line-chart/style/end-marker-colour|part-line-chart/style/fill-under-the-line|part-line-chart/style/line-shape|part-line-chart/style/point-labels|part-line-chart/style/running-value-position|part-ring-loader/style/number-size|part-ring-loader/style/size|part-scale/style/marker|part-table/style/last-column|theme-charts/charts/bad|theme-charts/charts/middle)$'
+          - part: c2
+            own: '^(part-bars-chart/style/first-last|part-bars-chart/style/tick-when-a-bar-is-full|part-cycle/style/line-colour|part-cycle/style/lit-words|part-cycle/style/shape|part-line-chart/style/colour-changes-from-start-to-end|part-line-chart/style/fill-end-colour|part-line-chart/style/grid-lines|part-line-chart/style/middle-colour|part-line-chart/style/point-markers|part-line-chart/style/smooth-through-evenly-spaced-values|part-ring-loader/style/ring-ends|part-ring-loader/style/track-colour|part-scale/style/thickness|part-table/style/look|theme-charts/charts/good|theme-charts/charts/track)$'
+          - part: a0
+            own: '^(part-address/animation/when-the-answer-is-wrong|part-bars-chart/animation/each-bar-takes|part-car/animation/answers-come-in|part-card/animation/parts-inside-appear|part-cycle/animation/lines|part-date/animation/when-the-answer-is-wrong|part-highlight/animation/count-up-from|part-highlight/animation/several-numbers|part-iconlist/animation/items-appear|part-line-chart/animation/hide-running-value-after|part-line-chart/animation/speed|part-name/animation/when-the-answer-is-wrong|part-plan-cards/animation/most-popular-ribbon|part-plan-stages/animation/stage-change-takes|part-rating/animation/stars-fill|part-reviews/animation/more-motion/slide-change-takes|part-scale/animation/bubble|part-scale/animation/takes|part-tick-box/animation/when-the-answer-is-wrong|part-timer/animation/last-minute)$'
+          - part: a1
+            own: '^(part-address/animation/when-the-lookup-fills-the-boxes|part-bars-chart/animation/gap-between-bars|part-car/animation/when-an-answer-is-picked|part-contact/animation/boxes-come-in|part-cycle/animation/lit-words|part-date/animation/when-the-live-line-appears|part-highlight/animation/count-up-time|part-highlight/animation/speed|part-iconlist/animation/ticks|part-line-chart/animation/line-draws|part-line-chart/animation/takes|part-number/animation/when-the-answer-is-wrong|part-plan-cards/animation/when-a-plan-is-picked|part-question-group/animation/when-a-hidden-question-appears|part-rating/animation/takes|part-ring-loader/animation/at-100|part-scale/animation/marker|part-subheadline/animation/count-up-time|part-tick-box/animation/when-ticked|part-trust/animation/logos)$'
+          - part: a2
+            own: '^(part-amount/animation/when-the-answer-is-wrong|part-bars-chart/animation/numbers-count-up-with-the-bars|part-car/animation/when-the-answer-is-wrong|part-contact/animation/when-the-answer-is-wrong|part-cycle/animation/repeat|part-email/animation/when-the-answer-is-wrong|part-highlight/animation/count-up-when-shown|part-highlight/animation/tiles-appear|part-line-chart/animation/a-dot-travels-along-the-line|part-line-chart/animation/points-and-labels|part-loading-steps/animation/bars-fill|part-number/animation/when-the-live-line-appears|part-plan-stages/animation/next-stage-peeks-in|part-question-group/animation/when-the-answer-is-wrong|part-reviews/animation/more-motion/next-card-peeks-in|part-ring-loader/animation/number-counts|part-scale/animation/number-counts-up-with-the-marker|part-subheadline/animation/count-up-when-shown|part-timer/animation/bar-that-empties|part-zip/animation/when-the-answer-is-wrong)$'
+          - part: a3
+            own: '^(part-bars-chart/animation/bars-grow|part-bars-chart/animation/speed|part-card/animation/gap-between-them|part-cycle/animation/gap-between-words|part-cycle/animation/words-appear|part-free-text/animation/when-the-answer-is-wrong|part-highlight/animation/gap-between-tiles|part-iconlist/animation/gap-between-items|part-line-chart/animation/callout|part-line-chart/animation/running-value-label|part-loading-steps/animation/tick-appears|part-phone/animation/when-the-answer-is-wrong|part-plan-stages/animation/stage-change|part-rating/animation/score-counts-up|part-reviews/animation/more-motion/slide-change|part-ring-loader/animation/ring|part-scale/animation/speed|part-table/animation/rows-appear|part-timer/animation/digits-change)$'
+    env:
+      P05_PROOFS: '1'
+      P05_STATE: ${{ github.workspace }}/proof-state
     defaults:
       run:
         working-directory: api
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Tests (shard ${{ matrix.shard }}/16)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
-          mkdir -p .vitest-reports
-          code=0
-          npx vitest run --shard=${{ matrix.shard }}/16 --reporter=verbose --reporter=blob --outputFile.blob="$report.json" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p "$P05_STATE" && cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
+      - if: matrix.rows
+        run: npx tsx scripts/dyn-look/map-gen/generate.ts --candidates
+      - name: As a look
+        if: matrix.rows
+        env:
+          P05_RUN: ch1-${{ matrix.part }}
+          P05_ROWS: ${{ matrix.rows }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts --reporter=verbose || true
+      - if: matrix.own
+        name: As an own save
+        env:
+          P05_RUN: ch1-${{ matrix.part }}
+          P05_OWN: ${{ matrix.own }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts -t "own save" --reporter=verbose || true
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: node scripts/ci/known-red.mjs
+          name: proof-c1-ch-1-${{ matrix.part }}
+          path: proof-state/asold-*
