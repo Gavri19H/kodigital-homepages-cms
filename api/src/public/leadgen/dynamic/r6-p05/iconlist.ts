@@ -66,7 +66,7 @@ export function previewIconList(node: Fields, html: string): string {
   const gap = style?.gap_s ?? 0.3;
   const contents = rows.slice(0, style?.max ?? 50).map((row, i) => reveal ? row.replace('style="', `style="--lg-p05-item:${i};--lg-p05-gap:${gap}s;`) : row).join("");
   const attrs = reveal ? "data-p05-list-preview data-p05-item-reveal data-p05-reveal-active" : "data-p05-list-preview";
-  const list = html.replace(rows.join(""), contents).replace('<p class="lg-text-body lg-text-list"', `<p ${attrs} class="lg-text-body lg-text-list"`);
+  const list = html.replace(rows.join(""), () => contents).replace('<p class="lg-text-body lg-text-list"', `<p ${attrs} class="lg-text-body lg-text-list"`);
   return '<style>' + iconListCss() + iconlistStyleCss + '</style>' + list;
 }
 

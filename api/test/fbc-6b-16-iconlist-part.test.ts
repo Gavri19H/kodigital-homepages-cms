@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { previewIconList } from "../src/public/leadgen/dynamic/r6-p05/iconlist";
 import { ICON_LIST_SAMPLE_TEXT } from "../src/public/leadgen/dynamic/l3/options";
 import { studioDynLibraryGroups } from "../src/admin/leadgen/dynamic/studio-slots";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
@@ -126,6 +127,13 @@ it.each<[string, Record<string, unknown>, boolean]>([
 ])("items %s: no sample word goes out, a good row does", (_name, settings, drawn) => {
   for (const word of SAMPLE) expect.soft(sent(settings), word).not.toContain(word);
   expect(sent(settings).includes("Own title")).toBe(drawn);
+});
+it.each(["Save $50", "Save $$ now", "$& and $1"])("the title %s keeps its dollar signs in the editor's preview", title => {
+  const node = part({ items: [{ title }] });
+  (node.props as { dyn: Record<string, unknown> }).dyn.icon_list_style = { items_appear: "one_by_one" };
+  const html = renderSectionComponents([node], defaultFunnelDesign), shown = title.replaceAll("&", "&amp;");
+  expect(html).toContain(shown);
+  expect(previewIconList(node as never, html)).toContain(shown);
 });
 it("typed lines without items stay, also with one of our words among them", () => {
   const html = sent({ columns_phones: 2 }, "Rewards\nMy own line");
