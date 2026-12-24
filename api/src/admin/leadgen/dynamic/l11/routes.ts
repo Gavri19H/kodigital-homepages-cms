@@ -148,11 +148,11 @@ function storedAnswerNames(node: Question): string[] {
 
 // R7-246: the stored field of a hidden answer names it too, unless a question has that name of its own. Only a save asks
 // for these: the visitor page never hands out such a field, so the stored list keeps the names above.
-function hiddenAnswersForSave(sections: ConnectorSections, secretAnswerKeys: readonly string[]): string[] {
+export function hiddenAnswersForSave(sections: ConnectorSections): string[] {
   const questions = connectorQuestions(sections);
   const ownNames = new Set(questions.flatMap(node => answerRefNames(node)));
   const stored = questions.filter(node => hiddenAnswerOptions(node.props?.dyn)).flatMap(storedAnswerNames);
-  return [...new Set([...secretAnswerKeys, ...stored.filter(name => !ownNames.has(name))])];
+  return [...new Set([...secretAnswersForSections(sections), ...stored.filter(name => !ownNames.has(name))])];
 }
 
 // R6B-28: every name under which an event field can read an answer of these screens.
@@ -195,16 +195,16 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   }
   const [input, sections] = await Promise.all([readJsonBody(c), readConnectorSections(db, quote.id)]);
   const secretAnswerKeys = secretAnswersForSections(sections);
-  const hiddenAnswers = hiddenAnswersForSave(sections, secretAnswerKeys);
+  const hiddenAnswers = hiddenAnswersForSave(sections);
   const popupIds = await popupIdsForSections(db, quote.id, sections);
   // A caller may have a server-side copy of the area. Check its input shape
   // too, but always derive the list being stored from this quote's own parts.
   if (input && "secret_answers" in input) {
-    const issues = validate(input, { secretAnswerKeys: hiddenAnswers, popupIds });
+    const issues = validate(input, { secretAnswerKeys: hiddenAnswers, popupIds, stored: snapshot?.area });
     if (issues.length) return c.json({ issues }, 400);
   }
   const body: unknown = input && { ...input, secret_answers: secretAnswerKeys };
-  const issues = validate(body, { secretAnswerKeys: hiddenAnswers, popupIds });
+  const issues = validate(body, { secretAnswerKeys: hiddenAnswers, popupIds, stored: snapshot?.area });
   if (issues.length) return c.json({ issues }, 400);
   const area = editableArea(body as ConnectorsArea);
   const json = JSON.stringify(body);
@@ -440,7 +440,7 @@ async function copyFrom(c: AdminContext): Promise<Response> {
   const popupIds = await popupIdsForSections(db, targetQuote.id, target.sections);
   const check = (plan: PlanRow[]) => validateConnectorsForSave({
     ...targetArea, plan: targetArea.plan.concat(plan), secret_answers: secretAnswerKeys,
-  }, { secretAnswerKeys: hiddenAnswersForSave(target.sections, secretAnswerKeys), popupIds });
+  }, { secretAnswerKeys: hiddenAnswersForSave(target.sections), popupIds, stored: targetArea });
   let plan = previewRows(rows);
   if (check(plan).length) {
     const issues = check([]);

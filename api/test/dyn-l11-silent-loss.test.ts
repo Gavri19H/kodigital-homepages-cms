@@ -176,7 +176,7 @@ describe("OL-07 a pixel name or address that can never work is refused", () => {
       expect(response.status).toBe(400);
       const { issues } = await response.json() as { issues: Array<{ path: string; message: string }> };
       expect(issues).toEqual([{ path: "connectors[0].pixel.call.global", code: "pixel_name_taken",
-        message: `My pixel: the browser or the page already uses the name "${global}", so this pixel would never send. Enter the name from the pixel's own code.` }]);
+        message: `My pixel: the browser or the page already uses the name "${global}", so this pixel never sends. Enter the name from the pixel's own code.` }]);
       expect(await readConnectorsArea(env(db).DB, 9)).toEqual({ v: 1, connectors: [], plan: [] });
     });
 
@@ -286,5 +286,90 @@ describe("R7-336 the cell error goes away once the field is filled", () => {
     set(row, "field_name", "value");
     pick(row, "ready:m_amount");
     expect(ui.status()).toBe("For AppLovin, choose a currency.");
+  });
+});
+
+// Coordinator, 24 December: what was stored that way before stays savable; only adding or changing it is refused.
+describe("OL-07 and R7-246 on data that is already stored", () => {
+  const bad = (call = {}, script_url = "https://px.example/tag.js"): Connector => ({
+    id: randomUUID(), name: "My pixel", kind: "pixel", pixel: { script_url, pixel_id: "PX-9", call: { global: "fetch", style: "fn", track: "track", ...call } },
+  });
+  const stored = async () => (await readConnectorsArea(env(db).DB, 9))!;
+  const codes = async (response: Response) => (await response.json() as { issues: Array<{ code: string }> }).issues.map(i => i.code);
+
+  it.each([["name", () => bad()], ["second name", () => bad({ global: "myq", name_var: "screen" })], ["queue class", () => bad({ global: "myq", style: "push", init: "Map" })],
+    ["address", () => bad({ global: "myq" }, "https://pixel")]] as const)("(a) saves another connection beside a stored bad %s, which stays byte for byte", async (_, make) => {
+    const pixel = make(), partner = hook();
+    store({ v: 1, connectors: [pixel, partner], plan: [] });
+    expect((await save({ v: 1, connectors: [pixel, { ...partner, name: "Renamed" }], plan: [] })).status).toBe(200);
+    const after = await stored();
+    expect(after.connectors[1]!.name).toBe("Renamed");
+    expect(JSON.stringify(after.connectors[0])).toBe(JSON.stringify(pixel));
+    // Its own other settings are unrelated too, and a second save still works.
+    expect((await save({ v: 1, connectors: [{ ...pixel, name: "Old pixel", pixel: { ...pixel.pixel!, pixel_id: "PX-10" } }, partner], plan: [] })).status).toBe(200);
+    expect((await stored()).connectors[0]!.pixel!.pixel_id).toBe("PX-10");
+  });
+
+  it("(b) saves another cell beside a stored hidden-answer cell, which stays byte for byte", async () => {
+    const partner = hook();
+    const old = cell(partner, "lead", [answer("pin", "stored_pin"), answer("code", "private_pin")]);
+    store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [old] }] });
+    const next = cell(partner, "signup", [answer("name", "your_name")]);
+    expect((await save({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [old, next] }] })).status).toBe(200);
+    expect((await stored()).plan[0]!.cells.map(c => JSON.stringify(c))).toEqual([old, next].map(c => JSON.stringify(c)));
+  });
+
+  it("(c) refuses another bad value, the bad value on a new connection, and a copy of the hidden answer", async () => {
+    const pixel = bad(), partner = hook();
+    const old = cell(partner, "lead", [answer("pin", "stored_pin")]);
+    const area: ConnectorsArea = { v: 1, connectors: [pixel, partner], plan: [{ moment: "email_given", cells: [old] }] };
+    store(area);
+    const pixels = (...list: Connector[]) => save({ ...area, connectors: [...list, partner] });
+    expect(await codes(await pixels({ ...pixel, pixel: { ...pixel.pixel!, call: { ...pixel.pixel!.call, global: "name" } } }))).toEqual(["pixel_name_taken"]);
+    expect(await codes(await pixels({ ...pixel, pixel: { ...pixel.pixel!, script_url: "https://pixel" } }))).toEqual(["unusable_address"]);
+    expect(await codes(await pixels(pixel, bad()))).toEqual(["pixel_name_taken"]);
+    const cells = (...list: Cell[]) => save({ ...area, plan: [{ moment: "email_given", cells: list }] });
+    expect(await codes(await cells({ ...old, fields: [answer("pin", "private_pin")] }))).toEqual(["secret_answer"]);
+    expect(await codes(await cells({ ...old, fields: [...old.fields, answer("again", "stored_pin")] }))).toEqual(["secret_answer"]);
+    expect(await codes(await cells(old, { ...old, key: randomUUID() }))).toEqual(["secret_answer"]);
+    expect(JSON.stringify(await stored())).toBe(JSON.stringify(area));
+  });
+
+  it("(c) does not take over a cell that was allowed before because it set a password", async () => {
+    const account: Connector = { id: randomUUID(), name: "Accounts", kind: "app_account", preset: "app_account", app_account: { base_url: "https://account.example" } };
+    const old: Cell = { ...cell(account, "", [answer("password", "private_pin")]), op: "set_password" };
+    store({ v: 1, connectors: [account], plan: [{ moment: "email_given", cells: [old] }] });
+    expect(await codes(await save({ v: 1, connectors: [account], plan: [{ moment: "email_given", cells: [{ ...old, op: "profile" }] }] }))).toEqual(["secret_answer"]);
+  });
+
+  it("(d) shows the warning at the pixel's field on opening, until the value is changed", async () => {
+    const pixel = bad({}, "https://pixel");
+    store({ v: 1, connectors: [pixel], plan: [] });
+    const ui = await mount();
+    ui.document.querySelector(`[data-l11-card="${pixel.id}"]`)!.querySelector("[data-l11-edit]")!.click();
+    const editor = ui.document.querySelector("dialog[data-l11-editor]")!;
+    const note = (name: string) => field(editor, name).parentNode!.querySelectorAll(".form-help").filter(n => !n.hidden).map(n => n.textContent).join("");
+    expect(note("pixel_global")).toBe('The browser or the page already uses the name "fetch", so this pixel never sends. Enter the name from the pixel\'s own code.');
+    expect(note("script_url")).toBe("Visitors' browsers can't load a script from this address, so this pixel never sends. Enter the public script address from the pixel's own code.");
+    expect(note("pixel_id")).toBe("");
+    set(editor, "pixel_global", "myq");
+    expect(note("pixel_global")).toBe("");
+    set(editor, "pixel_global", "fetch");
+    expect(note("pixel_global")).toContain('the name "fetch"');
+  });
+
+  it("(d) shows the warning in the plan and at the cell's field on opening, until another answer is picked", async () => {
+    const partner = hook();
+    store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [cell(partner, "lead", [answer("pin", "stored_pin"), answer("name", "your_name")])] }] });
+    const ui = await mount();
+    expect(ui.square("email_given", partner).textContent).toContain("Sends no value for pin: a hidden-typing answer never leaves the funnel.");
+    ui.open("email_given", partner, "lead");
+    const rows = ui.editor.querySelectorAll("[data-l11-cell-field]");
+    const note = (row: MiniNode) => { const n = row.querySelector("[data-l11-hidden-answer]"); return n && !n.hidden ? n.textContent : ""; };
+    expect(rows.map(note)).toEqual(["Always empty: a hidden-typing answer can only be used to set an app account password. Choose another answer.", ""]);
+    pick(rows[0]!, "answer:your_goal");
+    expect(rows.map(note)).toEqual(["", ""]);
+    click(ui.editor, "Save cell");
+    expect(ui.square("email_given", partner).textContent).not.toContain("hidden-typing");
   });
 });
