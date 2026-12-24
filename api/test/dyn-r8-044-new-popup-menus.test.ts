@@ -175,3 +175,55 @@ describe("the rest of the menu", () => {
     expect(left).toEqual([{ status: "archived" }]);
   }, 90_000);
 });
+
+// The pop-up made here is taken back only when nothing opens it: asked at the press, by the editor of its draft and by the
+// server of everything stored.
+describe.each([1280, 390])("Remove it, at %i", width => {
+  const status = async (id: string) => (await popup(id)).status;
+  /** Makes the card, then points the button elsewhere, so the line offers to remove it. */
+  const madeAndLeft = async () => {
+    await button(width);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    const id = (await rules()).at(-1)!.popup as string;
+    await pick("Go to the next screen");
+    await madeLine().getByRole("button", { name: "Remove it" }).waitFor();
+    return id;
+  };
+
+  it("a link that came back since the line was drawn keeps it", async () => {
+    const id = await madeAndLeft(), before = await rules();
+    // Undo puts the link back; the press comes from the line as it stood.
+    const held = await madeLine().getByRole("button", { name: "Remove it" }).elementHandle();
+    await editor.page.locator("#lg-studio-undo").evaluate((el: any) => el.click());
+    await editor.page.waitForFunction(sel => (globalThis as any).document.querySelector(sel)?.value === "popup_open", `${TAP} select`);
+    await held!.evaluate((el: any) => el.click());
+    await madeLine().getByText(/removed|stays|made/).waitFor();
+    expect([await status(id), await rules()]).toEqual(["active", before]);
+    await editor.save();
+    expect(editor.part("part-button").props.dyn.button_action).toMatchObject({ do: "popup_open", popup: id });
+    const page = await visitor(width);
+    await page.locator('[data-question-id="q_allparts_1"]').first().click();
+    await page.getByRole("dialog").waitFor();
+    await page.close();
+  }, 90_000);
+
+  it("a link that is stored keeps it, though the draft has none", async () => {
+    const id = await madeAndLeft(), before = await rules();
+    // Stored meanwhile, as by the same section open in a second tab.
+    const part = editor.part("part-button");
+    editor.setPart("part-button", { ...part, props: { ...part.props, dyn: { ...part.props.dyn, button_action: { do: "popup_open", popup: id } } } });
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText(/“Scratch card” stays\. The section ".+" opens it\./).waitFor();
+    expect([await status(id), await rules()]).toEqual(["active", before]);
+  }, 90_000);
+
+  it("a pop-up rule that opens it by itself keeps it", async () => {
+    const id = await madeAndLeft();
+    const list = (await rules()).map(rule => rule.popup === id ? { ...rule, trigger: { kind: "leave" } } : rule);
+    expect((await editor.call("PUT", `/dyn/l7/settings?quote=${editor.ids.quote}`, { rules: list })).status).toBe(200);
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText("“Scratch card” stays. A pop-up rule of this funnel opens it by itself.").waitFor();
+    expect([await status(id), await rules()]).toEqual(["active", list]);
+  }, 90_000);
+});

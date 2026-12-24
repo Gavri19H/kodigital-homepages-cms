@@ -34,6 +34,7 @@ export const newPopupScript = String.raw`
       return String(row.quote_id);
     });
   }
+  function inDraft(id) { return JSON.stringify(inspectorApi.studio.draftSection().content).indexOf(id) !== -1; }
   function say(host, text) { host.textContent = text; host.hidden = !text; }
   function add(host, tag, text) { var el = document.createElement(tag); el.textContent = text; host.appendChild(el); return el; }
 
@@ -147,18 +148,17 @@ export const newPopupScript = String.raw`
   // The part points elsewhere now. Left alone, the unused pop-up would stop the funnel's Checks before publishing.
   inspectorApi.studio.newPopupLeft = function (id, host) {
     var popup = byId[id];
-    if (!popup || JSON.stringify(inspectorApi.studio.draftSection().content).indexOf(id) !== -1) return;
+    if (!popup || inDraft(id)) return;
     say(host, popup.name + ' is still in this funnel. ');
     var remove = add(host, 'button', 'Remove it');
     remove.setAttribute('type', 'button');
     remove.className = 'btn btn-sm btn-outline';
     remove.addEventListener('click', function () {
+      // Asked at the press: since this line was drawn a part of the draft can point to it again. The server asks the same
+      // of everything that is stored, and refuses.
+      if (inDraft(id)) { say(host, popup.name + ' stays. This section opens it.'); return; }
       remove.disabled = true;
-      request(settings(popup.quote)).then(function (now) {
-        return request(settings(popup.quote), 'PUT', { rules: now.rules.filter(function (rule) { return rule.popup !== id; }) });
-      }).then(function () {
-        return request('sections/' + encodeURIComponent(id), 'PATCH', { status: 'archived' });
-      }).then(function () {
+      request('dyn/l7/new-popup/remove', 'POST', { quote: popup.quote, popup: id }).then(function () {
         delete made[popup.key];
         delete byId[id];
         say(host, popup.name + ' removed.');
