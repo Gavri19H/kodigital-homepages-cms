@@ -81,6 +81,29 @@ describe.skipIf(!hasSqlite)("a screen only a version without visitors holds", ()
     expect(await live(only)).toBe(1);
   });
 
+  // The screen was changed while it was open; from the start of a test visitors get it. Both places say so, neither refuses.
+  it("the check before publishing and the A/B tab say that the version's screens go out as they are", async () => {
+    const said = async () => {
+      const { problems } = (await send("GET", `quotes/${quote.id}/activation`)).activation_preflight;
+      return problems.filter((p: Obj) => p.path.includes("live_change.version.")).map((p: Obj) => [p.path.split(".").pop(), p.severity, p.message]);
+    };
+    const note = async () => (await page(db, `/admin/leadgen/quotes/${quote.public_id}/edit?tab=ab`)).match(/data-ab-waiting[^>]*>([^<]*)/)?.[1];
+    const message = `Version B of ${funnel.funnel_name} has no visitors now. When an A/B test starts or version A is deleted, they get it as it stands then, so look through its screens first.`;
+    const beside = "Version B has no visitors now. They get it as it is once the test starts, so look through its screens first.";
+    expect(await said()).toEqual([[b.public_id, "warning", message]]);
+    expect(await note()).toBe(beside);
+    // Made and not started: still nobody gets B.
+    const again = await send("POST", `funnels/${funnel.id}/experiments`, {}, 201);
+    expect((await said()).length).toBe(1);
+    expect(await note()).toBe(beside);
+    await send("POST", `experiments/${again.id}/start`, {});
+    expect([await said(), await note()]).toEqual([[], undefined]);
+    await send("POST", `experiments/${again.id}/stop`, {});
+    // The same screens as the first version: nothing in it that visitors don't get.
+    await place(b, first);
+    expect(await said()).toEqual([]);
+  });
+
   it("takes the first version by its label, as the page does, not by its age", async () => {
     db.prepare("UPDATE leadgen_funnel_variants SET variant_label = 'Z' WHERE id = ?").run(a.id);
     expect([await live(only), await live(first)]).toEqual([1, 0]);
