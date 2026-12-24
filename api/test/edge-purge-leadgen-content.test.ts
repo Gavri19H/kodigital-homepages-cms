@@ -87,8 +87,8 @@ function version(variant: number) {
 
 function addOffer(tracking = false) {
   const id = insert(`INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method,
-    offer_type, clickout_meta_conversion, clickout_meta_dataset_id)
-    VALUES (?, 'Life offer', 'quote_funnel', 'life', 's2s_postback', 'cpc', ?, ?)`,
+    offer_type, static_bid_value, clickout_meta_conversion, clickout_meta_dataset_id)
+    VALUES (?, 'Life offer', 'quote_funnel', 'life', 's2s_postback', 'cpc', 5, ?, ?)`,
     mintPublicId("offer"), Number(tracking), tracking ? "123456789" : null);
   const placement = insert(`INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, is_default)
     VALUES (?, ?, 'default', 1)`, mintPublicId("offer_placement"), id);

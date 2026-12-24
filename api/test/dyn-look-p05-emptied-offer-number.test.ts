@@ -214,6 +214,32 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
     } finally { await page.unroute("**" + to + "*", no); }
   });
 
+  it("the price an offer has in a split, emptied: refused in words, it stays to be saved", { timeout: TIMEOUT }, async () => {
+    const { page, db } = editor, save = page.locator("[data-insp-host-save]:visible").first(), said = page.locator("[data-insp-host-status]:visible").first();
+    // The split takes in only offers of its quote's kind.
+    const quote = db.prepare("SELECT activity, json_extract(verticals_json, '$[0]') AS vertical FROM leadgen_quotes WHERE public_id = ?").get(editor.ids.quote) as Obj;
+    set({ static_bid_value: null, ...quote });
+    db.prepare(`INSERT INTO leadgen_auction_offers (auction_id, offer_placement_id, offer_id, static_bid_override, enabled)
+      SELECT a.id, p.id, o.id, 5, 1 FROM leadgen_auctions a, leadgen_offers o JOIN leadgen_offer_placements p ON p.offer_id = o.id WHERE a.public_id = ? AND o.public_id = ?`).run(split, offer);
+    const price = () => (db.prepare("SELECT static_bid_override AS n FROM leadgen_auction_offers").get() as Obj).n;
+    const type = (value: string) => page.locator("[data-static-bid]").first().evaluate((el: any, v) => { el.value = v; el.dispatchEvent(new (globalThis as any).Event("input", { bubbles: true })); }, value);
+    try {
+      await page.goto("about:blank");
+      await page.goto(`https://studio.test/admin/leadgen/auction/${split}/edit?inspector=2`);
+      await page.locator("[data-static-bid]").first().waitFor({ state: "attached" });
+      await page.waitForTimeout(200);
+      await type("");
+      await expect.poll(() => save.isEnabled()).toBe(true);
+      await save.click();
+      await expect.poll(() => said.innerText().catch(() => "")).toMatch(/"Local offer[^"]*" needs a price above 0 here\. Type its price for this split, or give the offer a price\./);
+      expect(await save.isEnabled(), "still to be saved").toBe(true);
+      expect(price()).toBe(5);
+      await type("7");
+      await save.click();
+      await expect.poll(price).toBe(7);
+    } finally { db.prepare("DELETE FROM leadgen_auction_offers").run(); set({ activity: "quote_funnel", vertical: "auto" }); }
+  });
+
   describe("the server's rule for a fixed price", () => {
     const refused = { status: 400, price: PRICE }, saved = { status: 200, price: undefined };
     it.each([

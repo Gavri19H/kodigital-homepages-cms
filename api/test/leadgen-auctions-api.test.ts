@@ -192,7 +192,7 @@ function seedOfferWithPlacement(
   const offerPublic = mintPublicId("offer");
   sdb
     .prepare(
-      "INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status) VALUES (?, ?, ?, ?, 's2s_postback', ?, ?)",
+      "INSERT INTO leadgen_offers (public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type, status, static_bid_value) VALUES (?, ?, ?, ?, 's2s_postback', ?, ?, 5)", // a split takes no fixed-price offer without a price
     )
     .run(offerPublic, `Offer ${offerPublic.slice(-4)}`, opts.activity ?? "quote_funnel", opts.vertical ?? "life", opts.offer_type ?? "cpc", opts.status ?? "active");
   const offer = sdb.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(offerPublic) as { id: number };

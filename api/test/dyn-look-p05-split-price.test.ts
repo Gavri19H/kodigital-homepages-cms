@@ -1,0 +1,107 @@
+// A fixed-price offer that competes at 0 (REQUESTS 3297, S0): nobody sees it, it just never wins. Two ways led there besides
+// the offer's own empty price: the split that takes it in (without a price, or with 0 typed for this split), and a price in a
+// currency without a rate, which the auction counts as 0. The real routes, the real auction and a database of this test alone.
+import { beforeEach, describe, expect, it } from "vitest";
+import admin from "../src/admin/router";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+type Obj = Record<string, any>;
+const SEND_ONLY = '{"display":"send_only","accept":{"kind":"any_ok"}}';
+const NEEDS = (name: string) => `"${name}" needs a price above 0 here. Type its price for this split, or give the offer a price.`;
+const NO_RATE = "There is no exchange rate for EUR yet, so this price would count as 0. Choose USD, or a currency with a rate.";
+
+describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
+  let db: SqliteDb, split: string;
+  const call = async (method: string, path: string, body?: Obj) => {
+    const res = await admin.request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) },
+      { ...env(db), CACHE: makeKvStub().kv }, { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+    return { status: res.status, body: JSON.parse(await res.text()) as Obj };
+  };
+  const base = { activity: "quote_funnel", vertical: "auto", conversion_tracking_method: "s2s_postback", offer_type: "cpl", cap_enabled: false, calls_provider_api: false, bid_source: "static" };
+  /** A ready offer without a provider call; "holds" is written straight into its row. */
+  async function offer(name: string, holds: Obj = {}): Promise<{ id: string; placement: number }> {
+    const made = await call("POST", "/offers", { ...base, offer_name: name, placements: ["main"] });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const id = made.body.public_id as string, row = { status: "active", static_fallback_banner_url: "https://studio.test/go", static_logo_url: "https://studio.test/logo.png", static_headline: name, ...holds };
+    db.prepare(`UPDATE leadgen_offers SET ${Object.keys(row).map(k => `${k} = ?`).join(", ")} WHERE public_id = ?`).run(...Object.values(row), id);
+    return { id, placement: (db.prepare("SELECT p.id FROM leadgen_offer_placements p JOIN leadgen_offers o ON o.id = p.offer_id WHERE o.public_id = ?").get(id) as Obj).id };
+  }
+  const put = (...offers: Obj[]) => call("PUT", `/auctions/${split}/offers`, { offers });
+  const at = (o: { placement: number }, price: number | null = null, enabled = true) => ({ offer_placement_id: o.placement, static_bid_override: price, enabled });
+  /** Straight into the table, as saved before the rule. */
+  const before = (o: { id: string; placement: number }, price: number | null, enabled = 1) => db.prepare(`INSERT INTO leadgen_auction_offers (auction_id, offer_placement_id, offer_id, static_bid_override, enabled)
+    SELECT a.id, ?, o.id, ?, ? FROM leadgen_auctions a, leadgen_offers o WHERE a.public_id = ? AND o.public_id = ?`).run(o.placement, price, enabled, split, o.id);
+  const rate = () => db.prepare("INSERT INTO leadgen_fx_rates (date, currency, usd_rate) VALUES ('2026-01-01', 'EUR', 1.5)").run();
+
+  beforeEach(async () => {
+    db = createDb();
+    const quote = await call("POST", "/quotes", { quote_name: "Local quote", activity: "quote_funnel", verticals: ["auto"] });
+    expect(quote.status, JSON.stringify(quote.body)).toBe(201);
+    const made = await call("POST", "/auctions", { auction_name: "Local split", activity: "quote_funnel", vertical: "auto",
+      quote_id: (db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.body.public_id) as Obj).id });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    split = made.body.public_id;
+  });
+
+  describe("why: what the visitor is shown", () => {
+    it.each([[false, "only the 4 USD offer"], [true, "both, 9 EUR first"]])("9 EUR against 4 USD, a rate for EUR: %s (%s)", async known => {
+      const euro = await offer("Nine euros", { static_bid_value: 9, static_bid_currency: "EUR" }), dollar = await offer("Four dollars", { static_bid_value: 4, static_bid_currency: "USD" });
+      before(euro, null); before(dollar, null);
+      if (known) rate();
+      const run = await call("POST", `/auctions/${split}/simulate`, { sample_answers: {} });
+      expect(run.status, JSON.stringify(run.body)).toBe(200);
+      expect(run.body.carriers_shown.map((x: Obj) => [x.offer_id, x.bid])).toEqual(known ? [[euro.id, 13.5], [dollar.id, 4]] : [[dollar.id, 4]]);
+    });
+  });
+
+  describe("the split", () => {
+    it.each([["no price of its own, none here", null, null], ["a price of its own, 0 typed here", 5, 0], ["0 of its own, none here", 0, null]])("%s: refused, and the sentence names the offer", async (_name, own, here) => {
+      const o = await offer("Local loan", { static_bid_value: own });
+      expect(await put(at(o, here))).toEqual({ status: 400, body: { error: "Validation failed", fields: { "offers.0.static_bid_override": NEEDS("Local loan") } } });
+      expect(db.prepare("SELECT count(*) AS n FROM leadgen_auction_offers").get()).toEqual({ n: 0 });
+    });
+    it.each<[string, Obj, number | null, boolean]>([
+      ["its own price", { static_bid_value: 5 }, null, true], ["a price for this split", {}, 5, true], ["switched off here", {}, null, false],
+      ["priced by the partner", { calls_provider_api: 1, bid_source: "response" }, null, true],
+      ["a CPA offer that only sends the lead", { calls_provider_api: 1, offer_type: "cpa", send_only_json: SEND_ONLY }, null, true],
+    ])("%s: saved", async (_name, holds, here, on) => {
+      const res = await put(at(await offer("Local loan", holds), here, on));
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    });
+    it("one that stood there without a price before stays, also when another one is added or moved", async () => {
+      const old = await offer("Old one"), next = await offer("Next one", { static_bid_value: 5 });
+      before(old, null);
+      expect((await put(at(next), at(old))).status).toBe(200);
+      expect((await put({ ...at(old), static_order: 1 })).status).toBe(200);
+    });
+    it("but a change that takes its price away here, or switches it on, is refused", async () => {
+      const a = await offer("Had a price here"), b = await offer("Was off");
+      before(a, 5); before(b, null, 0);
+      expect((await put(at(a), at(b, null, false))).body.fields).toEqual({ "offers.0.static_bid_override": NEEDS("Had a price here") });
+      expect((await put(at(a, 5), at(b))).body.fields).toEqual({ "offers.1.static_bid_override": NEEDS("Was off") });
+    });
+  });
+
+  describe("the offer's currency", () => {
+    it("a price in a currency without a rate is refused, on a new offer and on a saved one", async () => {
+      const made = await call("POST", "/offers", { ...base, offer_name: "Euro", placements: ["main"], static_bid_value: 9, static_bid_currency: "EUR" });
+      expect(made).toMatchObject({ status: 400, body: { fields: { static_bid_currency: NO_RATE } } });
+      const o = await offer("Dollar", { static_bid_value: 9, static_bid_currency: "USD" });
+      expect(await call("PATCH", `/offers/${o.id}`, { static_bid_currency: "EUR" })).toMatchObject({ status: 400, body: { fields: { static_bid_currency: NO_RATE } } });
+    });
+    it("with a rate it is saved; so are USD, no currency, and one that stood there before", async () => {
+      const old = await offer("Old euro", { static_bid_value: 9, static_bid_currency: "EUR" }), o = await offer("Dollar", { static_bid_value: 9 });
+      expect((await call("PATCH", `/offers/${old.id}`, { offer_name: "Old euro, new name" })).status).toBe(200);
+      for (const cur of ["USD", null]) expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: cur })).status, String(cur)).toBe(200);
+      rate();
+      expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: "EUR" })).status).toBe(200);
+    });
+    it("an offer priced by the partner, or one that only sends the lead, may name any currency", async () => {
+      for (const holds of [{ calls_provider_api: 1, bid_source: "response" }, { calls_provider_api: 1, offer_type: "cpa", send_only_json: SEND_ONLY, static_bid_value: 9 }]) {
+        const o = await offer("Local", holds), res = await call("PATCH", `/offers/${o.id}`, { static_bid_currency: "EUR" });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+      }
+    });
+  });
+});
