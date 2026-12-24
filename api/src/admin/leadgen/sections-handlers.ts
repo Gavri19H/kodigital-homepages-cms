@@ -122,7 +122,7 @@ import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
-import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
+import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits, type PartCopies } from "../../public/leadgen/look/write-through";
 import { frameConfigWithLooks, funnelLooksWithOldFields, nodesWithOldLooks, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
@@ -1578,7 +1578,7 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
+  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", partCopies(body["part_copies"]));
 
   const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
@@ -1604,6 +1604,11 @@ async function prepareSectionPatch(c: AdminContext) {
   return { existing, body, stored, merged, prepared, guardParts };
 }
 
+/** `part_copies` of the Studio's save: parts duplicated since the last save, each with the part it was made from. Never stored. */
+function partCopies(raw: unknown): PartCopies {
+  return isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter((pair): pair is [string, string] => typeof pair[1] === "string")) : {};
+}
+
 // S2-B3a (spec-fix1 R-a; CONTRACT §6 rule 2 "Each value is stored once."): on a section every funnel using it runs on
 // the newer engine, an existing mapped control the save changed is stored as the part's new key through its row, its
 // old fields cleared (look/write-through.ts → saveLooks). A section no funnel uses, or one any older-engine funnel
@@ -1612,7 +1617,7 @@ async function prepareSectionPatch(c: AdminContext) {
 // `resets`: the Studio's part save, made from the read-back record (header X-Lg-Look-Read-Back: 1): a shown field it
 // removes is the control put back to its default.
 async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, merged: Record<string, unknown>,
-  resets: boolean): Promise<void> {
+  resets: boolean, copies: PartCopies): Promise<void> {
   const raw = merged["content_json"];
   // A save from the read-back view that only takes a shown field away is byte-equal to the stored record (the view
   // added that field): it is still a reset to look at.
@@ -1620,8 +1625,8 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   const after = typeof raw === "string" ? parseJsonColumn(raw) : raw;
   if (!isRecord(after)) return;
   const before = parseJsonColumn(existing.content_json);
-  const edits = partLookEdits(before, after, undefined, resets);
-  const kept = partWithoutEchoes(before, after);
+  const edits = partLookEdits(before, after, undefined, resets, copies);
+  const kept = partWithoutEchoes(before, after, undefined, copies);
   if ((!edits.length && kept === after) || !(await sectionOnNewerEngine(c, existing))) return;
   const next = writePartEdits(kept, edits);
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;

@@ -327,10 +327,19 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   return kept ? { value: null } : null;
 }
 
-const byQuestion = (content: unknown) => {
+/** New part id → the id of the part it was duplicated from, as the Studio tells it with the save. */
+export type PartCopies = Readonly<Record<string, string>>;
+/** `copies`: a duplicate has no stored record of its own yet. It was opened as the part it was made from: compared with that one, a
+ *  setting put back or a list item removed in the copy is a change, as it is in the original. */
+const byQuestion = (content: unknown, copies: PartCopies = {}, after?: unknown) => {
   const opened = new Map<string, Obj>();
   for (const [node] of walk(componentsOf(content))) {
     if (typeof node.question_id === "string" && !opened.has(node.question_id)) opened.set(node.question_id, node);
+  }
+  if (Object.keys(copies).length) for (const [node] of walk(componentsOf(after))) {
+    const id = node.question_id, source = typeof id === "string" && !opened.has(id) && Object.hasOwn(copies, id) ? opened.get(copies[id]!) : undefined;
+    // Duplicated while the original's own reset was being saved: only the copy still has the look it showed.
+    if (source) opened.set(id as string, source.look || !node.look ? source : { ...source, look: node.look });
   }
   return opened;
 };
@@ -386,8 +395,8 @@ function membershipEdits(before: unknown, after: unknown, rows: readonly MapRow[
 /** Part scope: the controls of `after` (a section content) whose old field changed from `before` (the stored
  *  content, as the editor was shown it). A node is matched by its question id; a node new in this save is compared
  *  with nothing. `resets`: the save was made from the read-back view. */
-export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false): LookEdit[] {
-  const opened = byQuestion(before);
+export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false, copies?: PartCopies): LookEdit[] {
+  const opened = byQuestion(before, copies, after);
   const out: LookEdit[] = resets && membershipRows(rows).length ? membershipEdits(before, after, rows) : [];
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
@@ -422,8 +431,8 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
 }
 
 /** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). */
-export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  const opened = byQuestion(before);
+export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS, copies?: PartCopies): Obj {
+  const opened = byQuestion(before, copies, after);
   const old = groups(before, rows), next = groups(after, rows, true);
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
