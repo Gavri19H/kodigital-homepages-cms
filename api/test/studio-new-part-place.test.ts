@@ -143,6 +143,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     ["two buttons in a row", [text("a"), next("one"), next("two")], "a NEW one two"],
     ["two buttons side by side", [text("a"), next("one", { layout: { row: "r1" } }), next("two", { layout: { row: "r1" } })], "a NEW one two"],
     ["small print under the button", [text("a"), next(), text("small", "legal")], "a NEW q_next small"],
+    ["a line of links under the button", [text("a"), next(), { type: "TextBlock", question_id: "links", props: { role: "body", text: "Privacy · Terms",
+      dyn: { linked_words: { links: [{ words: "Privacy", url: "/privacy" }, { words: "Terms", url: "/terms" }] } } } }], "a NEW q_next links"],
+    ["an ordinary text under the button", [text("a"), next(), text("b")], "a q_next b NEW"],
+    ["two cards, each with a button", [box("one", [text("a"), next("n1")], {}, "CardPanel"), box("two", [text("b"), next("n2")], {}, "CardPanel")], "one[a n1] two[b n2] NEW"],
+    ["a last card with a condition", [yes("ready"), { ...box("card", [text("a"), next()], {}, "CardPanel"), conditional: { when: "ready", op: "eq", value: "yes" } }], "ready card[a q_next] NEW"],
     ["a bar pinned to the lower edge", [text("a"), box("bar", [next()], { dyn: { stick: { to: "bottom" } } })], "a NEW bar[q_next]"],
     ["a button pinned to the lower edge, then a bar", [text("a"), next("q_next"), box("bar", [text("price")], { dyn: { stick: { to: "bottom" } } })], "a NEW q_next bar[price]"],
     ["one card that holds the whole screen", [box("card", [text("a"), next()], {}, "CardPanel")], "card[a NEW q_next]"],
@@ -212,19 +217,28 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(all(stored()), "only the places changed").toEqual(all(parts));
   }, 120_000);
 
-  it("a part dropped on the free canvas, and Undo and the same press again", async () => {
+  it("a part dropped beside the parts goes where the mouse points, below the button too; Undo and a press go before the button", async () => {
     await make([text("a"), next()]);
     await open();
     await nothing();
     await page.locator('[data-rail-tab="add"]').click();
     await search("divider", false);
-    await page.evaluate(() => {
+    const drop = (qid: string, below: boolean) => page.evaluate(([id, under]) => {
       const w = globalThis as any, d = w.document, data = new w.DataTransfer();
       const tile = d.querySelector('[data-part-results] [data-part-seed]'), to = d.querySelector("[data-studio-canvas]");
+      const frame = d.getElementById("lg-studio-canvas-frame"), f = frame.getBoundingClientRect(), scale = f.width / frame.offsetWidth;
+      const r = frame.contentDocument.querySelector(`[data-question-id="${id}"]`).getBoundingClientRect();
+      const clientY = f.top + (under ? r.bottom + 6 : r.top + 2) * scale;
       tile.dispatchEvent(new w.DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: data }));
-      for (const type of ["dragover", "drop"]) to.dispatchEvent(new w.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-    });
-    await expect.poll(async () => known().has((await picked()) ?? "a")).toBe(false);
+      for (const type of ["dragover", "drop"]) to.dispatchEvent(new w.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientY }));
+    }, [qid, below] as [string, boolean]);
+    const order = () => page.locator("[data-outline-qid]").evaluateAll(all => all.map(li => (li as any).getAttribute("data-outline-qid")));
+    await drop("q_next", true);
+    await expect.poll(async () => (await order()).map(id => known().has(id) ? id : "NEW").join(" ")).toBe("a q_next NEW");
+    await page.evaluate(() => { (globalThis as any).document.querySelector('[data-studio-topbar] [data-studio-act="undo"]').click(); });
+    await expect.poll(order).toEqual(["a", "q_next"]);
+    await drop("a", false);
+    await expect.poll(async () => (await order()).map(id => known().has(id) ? id : "NEW").join(" ")).toBe("NEW a q_next");
     await page.keyboard.press("Escape");
     await page.evaluate(() => { (globalThis as any).document.querySelector('[data-studio-topbar] [data-studio-act="undo"]').click(); });
     await expect.poll(() => page.locator("[data-outline-qid]").count()).toBe(2);
@@ -234,6 +248,38 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await save();
     expect(shape(stored(), known())).toBe("a NEW q_next");
     expect(added().map(n => n.type)).toEqual(["TextBlock"]);
+  }, 120_000);
+
+  it("two parts in a row with nothing picked; a Card beside the one card of the screen; the end of the section by name", async () => {
+    await make([text("a"), next()]);
+    await open();
+    await nothing();
+    await addPart("part-text");
+    await nothing();
+    await addPart("part-divider");
+    await save();
+    expect(shape(stored(), known())).toBe("a NEW NEW q_next");
+    expect(added().map(n => n.type)).toEqual(["TextBlock", "Spacer"]);
+
+    await make([text("a"), next()]);
+    await open();
+    await lands("end");
+    await nothing();
+    await addPart("part-text");
+    await nothing();
+    await addPart("part-divider");
+    await save();
+    expect(shape(stored(), known()), "asked for by name, with nothing picked").toBe("a q_next NEW NEW");
+    expect(added().map(n => n.type)).toEqual(["TextBlock", "Spacer"]);
+
+    await make([box("card", [text("a"), next()], {}, "CardPanel")]);
+    await open();
+    await lands("after");
+    await nothing();
+    await addPart("part-card");
+    await page.locator("[data-part-card-accept]:visible").click({ timeout: 3_000 }).catch(() => {}); // asked only where the plan has many screens with cards
+    await save();
+    expect(shape(stored(), known())).toBe("card[a q_next] NEW");
   }, 120_000);
 
   it("Questions on one screen, on a screen that has a question", async () => {

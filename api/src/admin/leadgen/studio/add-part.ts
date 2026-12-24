@@ -8,6 +8,7 @@ import { escapeHtml } from "../../templates/layout";
 import { groups as afterAnswerEditors } from "../dynamic/l2/after-answer";
 import { dynLibraryTiles } from "../dynamic/slots";
 import { CATALOGUE } from "../inspector/catalogue.generated";
+import { placeAtHeight } from "./end-slot";
 import type { InspectorContext, StudioModule } from "../inspector/types";
 import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 
@@ -497,7 +498,8 @@ export const module: StudioModule = {
         if (!has.ContinueButton) fields.push(['ContinueButton', null, { label: 'Create my account' }]);
         var selected = studio.selected();
         var where = placementFor(groupType(selected));
-        var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end', before_button: where !== 'end' };
+        var target = where === 'end' ? { where: 'end', very_end: true }
+          : selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end' };
         var group = studio.insert('Stack', target, fields.map(function (field) { return field[0]; }), {});
         if (!group || !group.children) { count.textContent = button.getAttribute('data-part-hint'); return; }
         var password = null;
@@ -598,7 +600,7 @@ export const module: StudioModule = {
       seed.where = selected ? where : 'end';
       if (seed.where !== 'end') seed.ref = selected.question_id;
       // The legacy starter appends to a selected question group, irrespective of a pointer hint.
-      if (id === 'part-question-group' && (!selected || (where === 'inside' && type.question_group))) {
+      if (id === 'part-question-group' && where !== 'end' && (!selected || (where === 'inside' && type.question_group))) {
         seed.starter = 'questions_one_screen';
       }
       return seed;
@@ -614,7 +616,8 @@ export const module: StudioModule = {
       }
       var target = { where: spec.where };
       if (spec.ref) target.ref = spec.ref;
-      if (spec.before_button) target.before_button = true;
+      // "At the end of the section" pressed in the panel is a place by name, with or without a part picked.
+      if (spec.where === 'end' && placementFor(groupType(studio.selected())) === 'end') target.very_end = true;
       var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
       if (node) { studio.select(node.question_id); remember(id); }
       if (node && node.type === 'CardPanel') count.textContent = 'Card added';
@@ -797,6 +800,26 @@ export const module: StudioModule = {
         if (child) return child;
       }
     }
+    var placeAtHeight = ${embedFn(placeAtHeight)};
+    function besideParts(event, attr) {
+      var doc = event.target.ownerDocument || document, shift = 0, scale = 1;
+      if (attr === 'data-question-id' && doc === document) {
+        // The desk around the canvas: its parts lie in the frame.
+        var frame = Array.prototype.filter.call(event.currentTarget.querySelectorAll('iframe'), function (one) { return one.getBoundingClientRect().height; })[0];
+        if (!frame || !frame.contentDocument) return null;
+        var box = frame.getBoundingClientRect();
+        doc = frame.contentDocument; shift = box.top; scale = box.height / frame.offsetHeight || 1;
+      }
+      var els = {}, tops = [];
+      studio.state().content.components.forEach(function (node) {
+        var el = doc.querySelector('[' + attr + '="' + node.question_id + '"]'), at = el && el.getBoundingClientRect();
+        if (!at || !at.height) return;
+        els[node.question_id] = el;
+        tops.push({ ref: node.question_id, row: node.layout && node.layout.row, middle: shift + (at.top + at.height / 2) * scale });
+      });
+      var place = placeAtHeight(tops, event.clientY);
+      return place && { where: place.where, ref: place.ref, el: els[place.ref] };
+    }
     // Transfers between the palette and an iframe can have an empty text/plain
     // payload. Only handle a drag started by this palette, once per document.
     var bound = new WeakSet();
@@ -814,7 +837,11 @@ export const module: StudioModule = {
         var el = event.target.closest && event.target.closest('[' + attr + ']');
         var ref = el && el.getAttribute(attr);
         var where = 'end';
-        if (el) {
+        if (!el) {
+          // Beside the parts: the height of the mouse says where, below the last one too.
+          var beside = besideParts(event, attr);
+          if (beside) { where = beside.where; ref = beside.ref; el = beside.el; }
+        } else {
           var node = findPart(studio.state().content.components, ref);
           if (!node) return;
           var type = groupType(node);
@@ -825,7 +852,6 @@ export const module: StudioModule = {
         if (event.type === 'drop') {
           dragged.spec.where = where;
           dragged.spec.ref = ref;
-          dragged.spec.before_button = !el;
           delete dragged.spec.starter;
           commitDrop();
         } else if (el) {

@@ -108,7 +108,7 @@ import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
-import { endSlot } from "./studio/end-slot";
+import { endSlot, placeAtHeight } from "./studio/end-slot";
 import { looseFoldParts } from "./studio/loose-fold-parts";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
@@ -5728,9 +5728,9 @@ ${ENGINE_WAY_SCRIPT}
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
       }
       if (target.where === 'inside' && target.ref) { return addComponentAt(type, target.ref, null, childTypes, defaultProps); }
-      // "At the end of the section", asked for with a part picked, is the very end. Without a pick: before the last button.
+      // "At the end of the section", asked for by name, is the very end. No place named at all: before the last button.
       if (target.where === 'end') {
-        return addComponentAt(type, null, selectedNode() && !target.before_button ? state.content.components.length : null, childTypes, defaultProps);
+        return addComponentAt(type, null, target.very_end ? state.content.components.length : null, childTypes, defaultProps);
       }
       return null;
     },
@@ -8079,7 +8079,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     if (typeof index !== 'number') {
       // No exact place was named: before the button that ends the screen (or the group), not behind it.
       var holds = isContainerType(type) || typeMeta(type).question_group === true;
-      var slot = endSlotOf(target, parentQid ? ref.node : null, parentQid ? 0 : holds ? MAX_DEPTH - depth : MAX_DEPTH);
+      // A new Card is a box beside the one that holds the screen, not inside it.
+      var slot = endSlotOf(target, parentQid ? ref.node : null, parentQid || type === 'CardPanel' ? 0 : holds ? MAX_DEPTH - depth : MAX_DEPTH);
       target = slot.list; at = slot.index;
     }` : ""}
     target.splice(at, 0, node);${inspector ? `
@@ -18811,7 +18812,17 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       ev.preventDefault();
       clearDropClasses();
       var el = ev.target && ev.target.closest ? ev.target.closest('[data-question-id]') : null;
-      if (!el || !canvasOwns(el)) { dropHint = { qid: null, mode: 'append' }; return; }
+      if (!el || !canvasOwns(el)) { dropHint = { qid: null, mode: 'append' }; ${inspector ? `
+        // Beside the parts the height of the mouse says where, below the last one too.
+        var root = ev.target && ev.target.ownerDocument, tops = [];
+        state.content.components.forEach(function (node) {
+          var drawn = root && root.querySelector && root.querySelector('[data-question-id="' + node.question_id + '"]');
+          var at = drawn && canvasOwns(drawn) && drawn.getBoundingClientRect();
+          if (at && at.height) { tops.push({ ref: node.question_id, row: node.layout && node.layout.row, middle: at.top + at.height / 2 }); }
+        });
+        var spot = (${embedFn(placeAtHeight)})(tops, ev.clientY);
+        if (spot) { dropHint = { qid: spot.ref, mode: spot.where }; }
+        ` : ""}return; }
       var qid = el.getAttribute('data-question-id');
       var type = el.getAttribute('data-component-type');
       var rect = el.getBoundingClientRect();
