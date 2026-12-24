@@ -1021,16 +1021,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (reading.stored === undefined && !fields[id].querySelector('[data-insp-custom-kept]') && !unmatchedPreset(session.owner.record, id)) press(fields[id], absent);
     });
   }
-  // A bar's own seconds or a gap make the bars grow one after another (r6-p10/client/bars.ts barTiming). Shown, not stored.
-  function syncBarsGrow() {
-    var id = 'part-bars-chart/animation/bars-grow', session = inputSessions[id];
-    if (!session || session.state.touched.has(id)) return;
-    var chart = readPath(draftRecord(session), session.bindings[id].path.replace(/\.bar_grow$/, '')) || {};
-    if (chart.bar_grow === undefined) press(fields[id], chart.bar_seconds === undefined && chart.bar_gap === undefined ? undefined : 'One after another');
+  // One of a chart's three bar times brings the others' defaults into play: the bars grow one after another, 0.8 s each and 0.15 s
+  // apart (r6-p10/client/bars.ts barTiming). With none of them stored the page uses none. Shown, not stored.
+  function syncBarTiming() {
+    var prefix = 'part-bars-chart/animation/', session = inputSessions[prefix + 'bars-grow'];
+    if (!session) return;
+    var chart = readPath(draftRecord(session), session.bindings[prefix + 'bars-grow'].path.replace(/\\.bar_grow$/, '')) || {};
+    var used = chart.bar_grow !== undefined || chart.bar_seconds !== undefined || chart.bar_gap !== undefined;
+    function show(name, key, applies, draw) {
+      var id = prefix + name;
+      if (fields[id] && !session.state.touched.has(id) && chart[key] === undefined) draw(fields[id], applies);
+    }
+    show('bars-grow', 'bar_grow', used, function (field, on) { press(field, on ? 'One after another' : undefined); });
+    function number(field, on) {
+      var input = field.querySelector('[data-insp-input]');
+      if (input) input.value = on ? data.bindings[field.getAttribute('data-insp-control')].absentOption : '';
+    }
+    show('each-bar-takes', 'bar_seconds', used, number);
+    show('gap-between-bars', 'bar_gap', used && chart.bar_grow !== 'together', number);
   }
   function updateVisibility() {
     syncTextBackground();
-    syncBarsGrow();
+    syncBarTiming();
     Object.keys(inputSessions).forEach(function (id) {
       var binding = inputSessions[id].bindings[id];
       var condition = binding && binding.showIf;

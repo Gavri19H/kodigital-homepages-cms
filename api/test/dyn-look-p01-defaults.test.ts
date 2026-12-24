@@ -83,6 +83,7 @@ function open(node: Node, entry: string) {
   const options = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!.querySelectorAll("[data-insp-option]");
   return { inspector,
     picked: (id: string) => options(id).filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-insp-option")),
+    value: (id: string) => String(document.querySelector(`[data-insp-control="${id}"]`)!.querySelector("[data-insp-input]")!.value ?? ""),
     type: (id: string, value: string) => {
       const input = document.querySelector(`[data-insp-control="${id}"]`)!.querySelector("[data-insp-input]")!;
       input.value = value;
@@ -174,5 +175,28 @@ describe("Bars chart: Bars grow, with a time of its own beside it", () => {
     panel.type(seconds, "");
     expect(panel.picked(id)).toEqual(["One after another"]);
     expect(at(JSON.parse(JSON.stringify(panel.inspector.collect(bars))).record, pathOf(id))).toBe("one_by_one");
+  });
+  const seconds = "part-bars-chart/animation/each-bar-takes", gap = "part-bars-chart/animation/gap-between-bars";
+  // [stored, what Each bar takes shows, what Gap between bars shows]: the page's own numbers only where it uses them.
+  it.each([
+    [{}, "", ""],
+    [{ bar_seconds: 2 }, "2", "0.15"],
+    [{ bar_gap: 0.5 }, "0.8", "0.5"],
+    [{ bar_grow: "one_by_one" }, "0.8", "0.15"],
+    [{ bar_grow: "together" }, "0.8", ""],
+  ] as const)("%j stored: the two times show what the page uses, and opening changes nothing", (chart, takes, apart) => {
+    const part = Object.entries(chart).reduce((node, [key, value]) => written(node, `${base}.${key}`, value), bars), panel = open(part, entry);
+    expect([panel.value(seconds), panel.value(gap)]).toEqual([takes, apart]);
+    expect(panel.inspector.collect(part)).toMatchObject({ changed: false, record: part });
+  });
+  it("the page's own number, typed, is stored; Bars grow, picked, brings the numbers in", () => {
+    const panel = open(bars, entry);
+    panel.type(seconds, "0.8");
+    expect(panel.value(gap)).toBe("0.15");
+    expect(JSON.parse(JSON.stringify(panel.inspector.collect(bars))).record).toEqual(written(bars, `${base}.bar_seconds`, 0.8));
+    const other = open(bars, entry);
+    other.pick(id, "All together");
+    expect([other.value(seconds), other.value(gap)]).toEqual(["0.8", ""]);
+    expect(JSON.parse(JSON.stringify(other.inspector.collect(bars))).record).toEqual(written(bars, pathOf(id), "together"));
   });
 });
