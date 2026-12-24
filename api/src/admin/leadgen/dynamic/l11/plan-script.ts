@@ -116,6 +116,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   }
 
   // S0-0145: the server leaves these fields out for Google Analytics (l11/server/personal.ts).
+  var notForGoogle = 'Not sent to Google Analytics: personal data';
   function personalProblem(connector, cell) {
     if (!isGoogleAnalytics(connector)) return '';
     function fieldsReading(test) {
@@ -128,9 +129,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var some = asksPerson ? fieldsReading(function (ref) { return ref === 'ready:m_answer' || ref === 'ready:m_answer_words'; })
       .filter(function (name) { return never.indexOf(name) < 0; }) : [];
     return [
-      never.length ? 'Sends no value for ' + never.join(', ') + ': Google forbids personal data in Google Analytics.' : '',
-      some.length ? 'Sends ' + some.join(', ') + ' only for questions that ask no personal data: Google forbids it in Google Analytics.' : ''
-    ].filter(Boolean).join(' ');
+      never.length ? never.join(', ') + ': ' + notForGoogle : '',
+      some.length ? some.join(', ') + ': ' + notForGoogle + '. Answers to other questions are sent.' : ''
+    ].filter(Boolean).join(some.length ? '. ' : '');
   }
 
   // A field that reads a hidden answer (R7-246), or one this funnel does not have (R6B-28), goes out without it.
@@ -630,7 +631,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
       return answersRead(variable.value, spans).some(function (name) { return hiddenAnswers.has(name); });
     }
-    var googleNote = append(find('[data-l11-variable]'), 'p', 'Google forbids personal data in Google Analytics, so this field is not sent.');
+    var googleNote = append(find('[data-l11-variable]'), 'p', notForGoogle);
     googleNote.className = 'form-help';
     googleNote.setAttribute('data-l11-google-personal', '');
     function showGoogle() {

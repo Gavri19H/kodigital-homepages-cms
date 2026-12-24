@@ -500,7 +500,7 @@ describe("S0-0145 a Google Analytics field that reads personal data says it is n
   const google = (): Connector => ({ id: randomUUID(), kind: "web", name: "Google", preset: "ga4_server",
     web: { ...structuredClone(PRESETS.ga4_server.defaults), url: "https://partner.example/g/collect" } });
   const note = (row: MiniNode) => { const n = row.querySelector("[data-l11-google-personal]"); return n && !n.hidden ? n.textContent : ""; };
-  const why = "Google forbids personal data in Google Analytics, so this field is not sent.";
+  const why = "Not sent to Google Analytics: personal data";
   const mail = { ...question("reach", "reach"), type: "EmailInputQuestion" };
   const variable = (name: string, ref: string, more = {}) => ({ name, source: { template: "{{v:s1}}", spans: { s1: { var: ref } } }, ...more });
   it("in the plan, at the field, and when the cell is saved", async () => {
@@ -510,7 +510,7 @@ describe("S0-0145 a Google Analytics field that reads personal data says it is n
       variable("visitor", "answer:reach"), variable("account", "ready:account_email"), variable("em", "answer:reach", { transforms: ["trim", "lower", "sha256"] }), answer("goal", "your_goal"),
     ])] }] });
     const ui = await mount();
-    expect(ui.square("purchase", ga).textContent).toContain("Sends no value for visitor, account: Google forbids personal data in Google Analytics.");
+    expect(ui.square("purchase", ga).textContent).toContain("visitor, account: Not sent to Google Analytics: personal data");
     ui.open("purchase", ga, "bought");
     const rows = ui.editor.querySelectorAll("[data-l11-cell-field]");
     expect(rows.map(note)).toEqual([why, why, "", ""]);
@@ -518,7 +518,7 @@ describe("S0-0145 a Google Analytics field that reads personal data says it is n
     pick(rows[3]!, "answer:reach");
     expect(rows.map(note)).toEqual(["", why, "", why]);
     click(ui.editor, "Save cell");
-    expect(ui.document.querySelector("[data-l11-grid-status]")!.textContent).toBe("Sends no value for account, goal: Google forbids personal data in Google Analytics.");
+    expect(ui.document.querySelector("[data-l11-grid-status]")!.textContent).toBe("account, goal: Not sent to Google Analytics: personal data");
   });
   it("and stays quiet for another partner", async () => {
     section(83, [mail]);
@@ -533,7 +533,7 @@ describe("S0-0145 a Google Analytics field that reads personal data says it is n
     section(83, [mail]);
     const ga = google();
     store({ v: 1, connectors: [ga], plan: [{ moment: "answer", cells: [cell(ga, "answered", [variable("said", "ready:m_answer")])] }] });
-    expect((await mount()).square("answer", ga).textContent).toContain("Sends said only for questions that ask no personal data: Google forbids it in Google Analytics.");
+    expect((await mount()).square("answer", ga).textContent).toContain("said: Not sent to Google Analytics: personal data. Answers to other questions are sent.");
   });
 });
 
