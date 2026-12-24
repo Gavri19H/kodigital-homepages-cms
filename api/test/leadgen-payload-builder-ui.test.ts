@@ -872,7 +872,7 @@ describeDb("payload builder §6.5–§6.7 — free text / date / boolean", () =>
     const { html } = await richEditorPage();
     expect(html).toContain('data-pb-field="free_text"');
     expect(html).toContain("Free text (no fixed answer list)");
-    expect(html).toContain("value-map table and valid-values chips are off");
+    expect(html).toContain("The value list and the allowed values are off.");
     expect(html).toContain("data-pb-freetext-note");
   });
 
@@ -2459,7 +2459,7 @@ describeDb("payload builder — retro-audit regressions (F-2/F-4/F-5)", () => {
       );
       return errors.map((e) => `${e.code}: ${e.message}`);
     };
-    const BOMB = "free_text_constraint_invalid: custom pattern risks catastrophic backtracking (nested quantifier)";
+    const BOMB = "free_text_constraint_invalid: This pattern can take very long to check some texts, because a repeat stands inside a repeat. Make it simpler, or pick another choice than Custom….";
     // the two evasion classes the flat mirror admitted (fail-before)
     expect(flagged("((a)+)+$")).toEqual([BOMB]);
     expect(flagged("(a|a)+$")).toEqual([BOMB]);

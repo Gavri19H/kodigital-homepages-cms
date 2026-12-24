@@ -477,7 +477,7 @@ function validateTransformSteps(
       step["kind"] === "formatDate" &&
       (typeof step["format"] !== "string" || step["format"].trim() === "")
     ) {
-      errors.push({ code: "transform_invalid", path, message: "formatDate requires a format string" });
+      errors.push({ code: "transform_invalid", path, message: "Date sent as has no format. Pick one." });
     }
   }
 }
@@ -671,7 +671,7 @@ function validateFreeTextConstraints(
     // (no fixed answer list)" checkbox; "Value map editor" / "Valid values
     // editor" per PAYLOAD_SCHEMA_ERROR_HINTS), not the raw prop keys.
     push(
-      `Max length and Pattern only apply to a plain free-text field. Turn on "Free text (no fixed answer list)" for this field, or clear its value map / valid values.`,
+      `Longest text accepted and My own pattern only work for free text. Turn on “Free text (no fixed answer list)”, or clear the field’s value list and allowed values.`,
     );
     return;
   }
@@ -680,16 +680,16 @@ function validateFreeTextConstraints(
     maxLength !== undefined &&
     (typeof maxLength !== "number" || !Number.isInteger(maxLength) || maxLength < 1)
   ) {
-    push("Max length must be a whole number of 1 or more.");
+    push("Longest text accepted must be a whole number, 1 or more.");
   }
   const pattern = node["free_text_pattern"];
   if (pattern !== undefined && (typeof pattern !== "string" || !FREE_TEXT_PATTERN_SET.has(pattern))) {
-    push(`Pattern must be one of: ${LEADGEN_FREE_TEXT_PATTERNS.join(", ")}. Pick one from the Pattern dropdown.`);
+    push("The pattern can’t be read. Pick one from the list again.");
   }
   const custom = node["free_text_pattern_custom"];
   if (pattern === "custom") {
     if (typeof custom !== "string" || custom.trim() === "") {
-      push("Pattern is set to Custom… — enter a pattern in the Custom pattern field, or pick a different Pattern option.");
+      push("My own pattern is set to Custom…, but no pattern is typed. Type one, or pick another choice.");
     } else if (custom.length > FREE_TEXT_CUSTOM_PATTERN_MAX_LENGTH) {
       // P8-5 G5 (M5 "the rules you build are using jargon, have no actions"):
       // confirmed operator-visible — this rides validatePayloadSchema's
@@ -707,19 +707,19 @@ function validateFreeTextConstraints(
       );
     } else if (isCatastrophicRegexShape(custom)) {
       push(
-        "This Custom pattern can hang the server on some inputs (nested repeats or piled-up alternation). Simplify it, or switch Pattern off Custom.",
+        "This pattern can take very long to check some texts, because a repeat stands inside a repeat. Make it simpler, or pick another choice than Custom….",
       );
     } else {
       try {
         // Compile check only — the runtime compiles its own instance.
         void new RegExp(custom);
       } catch {
-        push("This Custom pattern isn't a valid regular expression. Fix it, or switch Pattern off Custom.");
+        push("This pattern has a mistake and can’t be used. Correct it, or pick another choice than Custom….");
       }
     }
   } else if (custom !== undefined) {
     push(
-      `A Custom pattern is set, but Pattern isn't "Custom…". Clear the Custom pattern field, or switch Pattern to Custom….`,
+      "A pattern of your own is typed, but Custom… is not picked. Pick Custom…, or clear the pattern.",
     );
   }
 }
@@ -734,7 +734,7 @@ function validateConditional(
     return;
   }
   if (typeof raw["when"] !== "string" || raw["when"].trim() === "") {
-    errors.push({ code: "conditional_invalid", path, message: "conditional.when is required" });
+    errors.push({ code: "conditional_invalid", path, message: "The condition doesn’t say which answer or field it looks at. Pick one." });
   }
   const op = raw["op"];
   if (typeof op !== "string" || !CONDITION_OP_SET.has(op)) {
@@ -746,10 +746,10 @@ function validateConditional(
     return;
   }
   if (op === "range" && (typeof raw["from"] !== "number" || typeof raw["to"] !== "number")) {
-    errors.push({ code: "conditional_invalid", path, message: "range conditional requires from + to numbers" });
+    errors.push({ code: "conditional_invalid", path, message: "A condition with “between” needs both numbers, from and to." });
   }
   if ((op === "in" || op === "not_in") && !Array.isArray(raw["values"])) {
-    errors.push({ code: "conditional_invalid", path, message: `${op} conditional requires a values array` });
+    errors.push({ code: "conditional_invalid", path, message: "The condition compares with a list, but the list is empty. Add at least one value." });
   }
 }
 
@@ -798,7 +798,7 @@ export function validatePayloadSchema(raw: unknown): LeadgenPayloadSchemaValidat
       errors.push({
         code: "path_invalid",
         path,
-        message: "path may not contain __proto__, constructor, or prototype",
+        message: "A field can’t be named __proto__, constructor or prototype. Pick another name.",
       });
       continue;
     }
@@ -870,7 +870,7 @@ export function validatePayloadSchema(raw: unknown): LeadgenPayloadSchemaValidat
             errors.push({
               code: "enum_value_violation",
               path,
-              message: `${key} is not one of valid_values`,
+              message: `${{ default: "The value sent when there is no answer", fallback: "The value sent when the answer is not valid", value: "The fixed value" }[key]} (${JSON.stringify(v)}) is not one of the allowed values. Pick one of them, or add it to the list.`,
             });
           }
         }

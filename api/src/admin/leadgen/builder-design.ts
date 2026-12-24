@@ -667,7 +667,7 @@ const builderHints: ReadonlyArray<[string, string]> = [
   ["When set, every click", ""], ["To test: set the test event", ""],
   ["The link can use", ""],
   ["Split shared-page traffic", "Total · 100%"], ["Show a different section based", "First match wins"],
-  ["The name the partner receives.", ""], ["Free text: the value-map", ""], ["Text that is too long", ""],
+  ["The name the partner receives.", ""], ["The visitor’s text is sent as typed", ""], ["Text that is too long", ""],
   ["A value missing from the list", ""], ["Optional for text fields", ""], ["Typed by the field", ""],
   ["A change that sends a number", ""], ["A group of nested fields", ""], ["Calculated lists are not", ""],
   ["The multi-select answer", ""], ["Item objects ride", ""], ["The value is worked out", ""],

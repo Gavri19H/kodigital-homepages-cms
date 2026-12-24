@@ -243,7 +243,7 @@ describe("lead offer repair links and click-link values", () => {
     expect(list.querySelector('[data-response-macro="saved.slug"]')).toBeNull();
     const flags = find(document, "#lg-test-macro-flags").textContent;
     expect(flags).toContain("“missing”");
-    expect(flags).not.toContain("{response:optional?}");
+    expect(flags).not.toContain("optional");
     const testChip = find(find(document, "#lg-test-chips"), fresh);
     testChip.click();
     expect(input.value).toBe(template.replace("HERE", savedToken + "{response:offers.0.slug}"));

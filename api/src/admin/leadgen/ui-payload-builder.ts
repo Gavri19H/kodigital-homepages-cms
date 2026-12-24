@@ -369,7 +369,7 @@ export const PAYLOAD_SCHEMA_ERROR_HINTS: Readonly<Record<string, string>> = {
   computed_unknown_key: "That value doesn't exist. Pick one from the list.",
   macro_missing_name: "Pick which visit value fills this field.",
   macro_unknown: "That visit value doesn't exist. Pick one from the list.",
-  token_node_invalid: "The API token is sent as plain text. Remove the other settings of this field.",
+  token_node_invalid: "The API token field must be of type Text, without a value list or other settings.",
   token_node_duplicate: "Only one token field is allowed — delete the extra one.",
   conditional_invalid: "The condition is incomplete — pick a field, an operator and a value.",
   choice_display_invalid: "A main choice is missing from the value list. Check the Main choice column.",
@@ -602,8 +602,8 @@ function renderEditorTemplate(): string {
 
     <div data-pb-panel="freetext" hidden>
       <label class="form-label lg-pb-required"><input type="checkbox" data-pb-field="free_text" /> Free text (no fixed answer list)</label>
-      <p class="form-help">Free text: the value-map table and valid-values chips are off — the visitor's text is sent as typed (trimmed, control characters stripped, coerced to text). Required, default and fallback still apply.</p>
-      <p class="form-help" data-pb-freetext-note hidden>This field is in free-text mode — mapping is disabled.</p>
+      <p class="form-help">The visitor’s text is sent as typed. The value list and the allowed values are off.</p>
+      <p class="form-help" data-pb-freetext-note hidden>This field takes free text, so it has no value list.</p>
       <div data-pb-freetext-constraints hidden>
         <div class="lg-pb-grid-2">
           <div><label data-old-label="Max length (optional)" class="form-label">Longest text accepted</label>
@@ -1669,7 +1669,7 @@ function payloadBuilderScript(builder: boolean) {
     'value', 'computed', 'macro', 'conditional', 'choiceDisplay', 'notes',
     'free_text_max_length', 'free_text_pattern', 'free_text_pattern_custom'];
   var FREE_TEXT_KEYS = ['free_text_max_length', 'free_text_pattern', 'free_text_pattern_custom'];
-  var FREE_TEXT_PATTERNS = ['none', 'letters', 'digits', 'custom'];
+  var FREE_TEXT_PATTERNS = ['none', 'letters', 'letters_hyphen_apostrophe', 'digits', 'custom'];
   var FREE_TEXT_CUSTOM_MAX = 200;
   // §6.5 catastrophic-backtracking screen — ES5 mirror of the DEPTH-AWARE
   // server truth (payload.ts isCatastrophicRegexShape, DEV-38): per-group
@@ -1973,32 +1973,32 @@ function payloadBuilderScript(builder: boolean) {
     var ftOk = node.source === 'answer' && node.type === 'string' &&
       node.value_map === undefined && node.valid_values === undefined;
     if (!ftOk) {
-      pushFt('free-text limits need a free-text string answer field');
+      pushFt('Longest text accepted and My own pattern only work for free text. Turn on \\u201cFree text (no fixed answer list)\\u201d, or clear the field\\u2019s value list and allowed values.');
       return;
     }
     var ftMax = node.free_text_max_length;
     if (ftMax !== undefined && (typeof ftMax !== 'number' || ftMax % 1 !== 0 || ftMax < 1)) {
-      pushFt('max length must be a positive whole number');
+      pushFt('Longest text accepted must be a whole number, 1 or more.');
     }
     var ftPat = node.free_text_pattern;
     if (ftPat !== undefined && FREE_TEXT_PATTERNS.indexOf(ftPat) === -1) {
-      pushFt('unknown pattern preset');
+      pushFt('The pattern can\\u2019t be read. Pick one from the list again.');
     }
     var ftCustom = node.free_text_pattern_custom;
     if (ftPat === 'custom') {
       if (typeof ftCustom !== 'string' || trimStr(ftCustom) === '') {
-        pushFt('the Custom preset needs a pattern');
+        pushFt('My own pattern is set to Custom\\u2026, but no pattern is typed. Type one, or pick another choice.');
       } else if (ftCustom.length > FREE_TEXT_CUSTOM_MAX) {
-        pushFt('custom pattern is too long (max ' + FREE_TEXT_CUSTOM_MAX + ' characters)');
+        pushFt('A custom pattern must be at most ' + FREE_TEXT_CUSTOM_MAX + ' characters. Shorten it, or switch the pattern off.');
       } else if (isCatastrophicShape(ftCustom)) {
-        pushFt('custom pattern risks catastrophic backtracking (nested quantifier)');
+        pushFt('This pattern can take very long to check some texts, because a repeat stands inside a repeat. Make it simpler, or pick another choice than Custom\\u2026.');
       } else {
         var reOk = true;
         try { void new RegExp(ftCustom); } catch (reErr) { reOk = false; }
-        if (!reOk) { pushFt('custom pattern is not a valid regular expression'); }
+        if (!reOk) { pushFt('This pattern has a mistake and can\\u2019t be used. Correct it, or pick another choice than Custom\\u2026.'); }
       }
     } else if (ftCustom !== undefined) {
-      pushFt('a custom pattern requires the Custom preset');
+      pushFt('A pattern of your own is typed, but Custom\\u2026 is not picked. Pick Custom\\u2026, or clear the pattern.');
     }
   }
 
@@ -2022,7 +2022,7 @@ function payloadBuilderScript(builder: boolean) {
       segs = path.split('.');
       for (j = 0; j < segs.length; j++) {
         if (FORBIDDEN_SEGMENTS.indexOf(segs[j]) !== -1) {
-          errors.push({ code: 'path_invalid', path: path, message: 'reserved name ' + segs[j] + ' is not allowed' });
+          errors.push({ code: 'path_invalid', path: path, message: 'A field can\\u2019t be named ' + segs[j] + '. Pick another name.' });
         }
       }
       if (seen[path]) {
@@ -2075,11 +2075,11 @@ function payloadBuilderScript(builder: boolean) {
       cond = node.conditional;
       if (cond !== undefined) {
         if (!isRecordVal(cond) || trimStr(cond.when) === '' || KNOWN_COND_OPS.indexOf(cond.op) === -1) {
-          errors.push({ code: 'conditional_invalid', path: path, message: 'the condition is incomplete' });
+          errors.push({ code: 'conditional_invalid', path: path, message: 'The condition is not complete. Pick a field, how to compare, and a value.' });
         } else if (cond.op === 'range' && (typeof cond.from !== 'number' || typeof cond.to !== 'number')) {
-          errors.push({ code: 'conditional_invalid', path: path, message: 'between needs both bounds' });
+          errors.push({ code: 'conditional_invalid', path: path, message: 'A condition with \\u201cbetween\\u201d needs both numbers, from and to.' });
         } else if ((cond.op === 'in' || cond.op === 'not_in') && Object.prototype.toString.call(cond.values) !== '[object Array]') {
-          errors.push({ code: 'conditional_invalid', path: path, message: 'list operators need values' });
+          errors.push({ code: 'conditional_invalid', path: path, message: 'The condition compares with a list, but the list is empty. Add at least one value.' });
         }
       }
       // P5 F1 — validation must never say "no issues" about a configuration
@@ -2098,11 +2098,12 @@ function payloadBuilderScript(builder: boolean) {
           errors.push({
             code: 'transform_invalid',
             path: path,
-            message: 'the "' + ofKind + '" output format sends ' + (ofType === 'number' ? 'a number' : 'text') +
-              ', but the field Type is ' + String(node.type) +
-              ' \\u2014 the runtime re-coerces after the format, so the value would be ' +
-              (ofType === 'string' && node.type === 'number' ? 'dropped' : 'changed') +
-              '. Re-pick the Output format to fix both at once.'
+            // Only the Type disagrees; the change itself is right. Picking it anew writes both (applyOutputFormat).
+            message: 'Change before sending makes ' + (ofType === 'number' ? 'a number' : 'text') + ', but the Type is ' +
+              ({ string: 'Text', number: 'Number', boolean: 'Yes or no', date: 'Date' }[node.type] || 'another one') + ', so the partner would get ' +
+              (ofType === 'string' && node.type === 'number' ? 'nothing' : 'another value than you see') +
+              '. Keep the change: under Change before sending pick \\u201cAs entered\\u201d, then the same change again. That sets the Type to ' +
+              (ofType === 'number' ? 'Number' : 'Text') + '.'
           });
         }
       }
@@ -2145,6 +2146,12 @@ function payloadBuilderScript(builder: boolean) {
   }
 
   // --- validation panel (§6.11) ---------------------------------------------------
+  // A check that writes a whole sentence knows the facts (what doesn't fit, whether a version was written): that is what
+  // a person reads. Only a check that answers in code words gets the general sentence for its kind.
+  function issueSays(entry) {
+    var own = String(entry.message || '');
+    return /^[A-Z].*[.]$/.test(own) && !/[a-z]_[a-z]|JSON|schema/.test(own) || !errorHints[entry.code] ? own || String(entry.code || '') : errorHints[entry.code];
+  }
   function issueRow(entry, jumpHandler) {
     var row = el('div', 'lg-pb-issue');
     var pathText = entry.path ? entry.path : 'The whole list';
@@ -2152,9 +2159,8 @@ function payloadBuilderScript(builder: boolean) {
     var label = item && item.node.label ? String(item.node.label) : (item ? String(item.node.name || '') : '');
     row.appendChild(el('strong', null, pathText));
     if (label && label !== pathText) { row.appendChild(el('span', null, label)); }
-    // The plain sentence stands on the row; the check's own code and words stay reachable on hover.
-    row.title = (entry.code || '') + (entry.message ? ': ' + entry.message : '');
-    row.appendChild(el('span', 'lg-pb-issue-hint', errorHints[entry.code] || entry.message || ''));
+    row.setAttribute('data-code', entry.code || '');
+    row.appendChild(el('span', 'lg-pb-issue-hint', issueSays(entry)));
     if (entry.path && item) {
       var jump = el('button', 'btn btn-outline btn-sm', 'Jump');
       jump.type = 'button';
@@ -2259,8 +2265,7 @@ function payloadBuilderScript(builder: boolean) {
       var msg = body.querySelector('[data-pb-node-error]');
       if (msg) {
         msg.hidden = false;
-        var hint = errorHints[entry.code];
-        msg.textContent = hint || entry.message || '';
+        msg.textContent = issueSays(entry);
       }
       var sel = JUMP_CONTROL[entry.code];
       var control = null;
@@ -3083,6 +3088,7 @@ function payloadBuilderScript(builder: boolean) {
     if (sanitized.length > max) { return undefined; }
     var pattern = node.free_text_pattern;
     if (pattern === 'letters' && !/^[A-Za-z ]+$/.test(sanitized)) { return undefined; }
+    if (pattern === 'letters_hyphen_apostrophe' && !/^(?!.*['\u2019-]{2})[A-Za-z '\u2019-]+$/.test(sanitized)) { return undefined; }
     if (pattern === 'digits' && !/^[0-9]+$/.test(sanitized)) { return undefined; }
     if (pattern === 'custom') {
       var custom = node.free_text_pattern_custom;
@@ -3672,7 +3678,15 @@ function payloadBuilderScript(builder: boolean) {
     var pat = typeof node.free_text_pattern === 'string' && FREE_TEXT_PATTERNS.indexOf(node.free_text_pattern) !== -1
       ? node.free_text_pattern : 'none';
     var patSel = bodyEl.querySelector('[data-pb-field="free_text_pattern"]');
-    if (patSel) { patSel.value = pat; }
+    if (patSel) {
+      // Not offered for a new field, but a stored one keeps it: shown as None, the next save would throw it away.
+      if (pat === 'letters_hyphen_apostrophe' && !patSel.querySelector('[value="' + pat + '"]')) {
+        var kept = el('option', null, 'Letters, hyphens and apostrophes');
+        kept.value = pat;
+        patSel.appendChild(kept);
+      }
+      patSel.value = pat;
+    }
     var customIn = bodyEl.querySelector('[data-pb-field="free_text_pattern_custom"]');
     if (customIn) {
       customIn.hidden = pat !== 'custom';
@@ -4847,16 +4861,16 @@ function payloadBuilderScript(builder: boolean) {
         if (metaEl) { metaEl.textContent = 'Version in use: ' + landed; }
         serverErrors = [];
         refreshValidation();
-        if (window.showToast) { window.showToast('Saved as v' + landed + ' \\u2014 the response was slow, so this was verified against the server. Do NOT save again.', 'success'); }
+        if (window.showToast) { window.showToast('Saved as v' + landed + ', and in use. The answer was slow, so this was checked. Do NOT save again.', 'success'); }
         finish(true);
         return;
       }
-      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not come back in time AND no new version exists \\u2014 nothing was written. Your edits are still here; press Save again.' }];
+      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time. Checked: nothing was written. Your edits are still here; press Save again.' }];
       refreshValidation();
       if (window.showToast) { window.showToast('Not saved \\u2014 the server did not respond in time', 'error'); }
       finish(false);
     }).catch(function () {
-      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not come back in time and the check could not reach the server \\u2014 reload this page to see whether it landed before saving again.' }];
+      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time, and it can\\u2019t be checked whether a version was written. Copy your changes, then reload this page before you save again.' }];
       refreshValidation();
       finish(false);
     });
@@ -5323,7 +5337,7 @@ function payloadBuilderScript(builder: boolean) {
     testErrBox.hidden = (entries || []).length === 0;
     clearChildren(testErrBox);
     if ((entries || []).length === 0) { return; }
-    textP(testErrBox, 'form-error', 'Schema has ' + entries.length + ' issue' + (entries.length === 1 ? '' : 's') + ' \\u2014 fix them in the Payload tab before testing.');
+    textP(testErrBox, 'form-error', entries.length + ' problem' + (entries.length === 1 ? '' : 's') + ' to fix under What it sends before you can test.');
     var i;
     for (i = 0; i < entries.length; i++) {
       testErrBox.appendChild(issueRow(entries[i], jumpToIssue));
@@ -5693,7 +5707,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
     var i, e, label;
     for (i = 0; i < (entries || []).length; i++) {
       e = entries[i];
-      label = (e.path ? e.path + ': ' : '') + (e.message || e.code || '');
+      label = (e.path ? ({ schema_json: 'What it sends', carrier_parse_json: 'Reading the reply' }[e.path] || e.path) + ': ' : '') + issueSays(e);
       textP(parseErrorsBox, 'form-error', label);
     }
   }
@@ -5736,7 +5750,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
       }
       var built = buildParseConfig();
       if (built.mapped === 0) {
-        renderParserSaveErrors([{ message: 'Map at least one canonical Carrier field before saving (\\u00a711.7).' }]);
+        renderParserSaveErrors([{ message: 'Fill in at least one part of the card before you save.' }]);
         return;
       }
       parseSave.disabled = true;
@@ -5771,7 +5785,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
       }).catch(function () {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
-        renderParserSaveErrors([{ message: 'Network error \\u2014 the parser was not saved.' }]);
+        renderParserSaveErrors([{ message: 'The server did not answer. Reload the page to see whether it was saved.' }]);
       });
     });
   }

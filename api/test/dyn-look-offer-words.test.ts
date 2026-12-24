@@ -1,12 +1,13 @@
 // R3-03, second half. The lead offer's fields, its test and the reading of the reply speak the approved design's words (catalogue
 // scr-lead-offer): a person reads no JSON, schema, transform or check code. What is stored and what is sent stay byte for byte.
+import { runInNewContext } from "node:vm";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
 import { PAYLOAD_SCHEMA_ERROR_HINTS } from "../src/admin/leadgen/ui-payload-builder";
-import { buildPayload } from "../src/leadgen/payload";
+import { buildPayload, validatePayloadSchema } from "../src/leadgen/payload";
 import { mintPublicId } from "../src/leadgen/ids";
-import { call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { call, createDb, env, hasSqlite, page as adminPage, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
 const ORIGIN = "https://editor.invalid", OFFERS = "/api/admin/leadgen/offers", WIDE = 120_000;
@@ -17,15 +18,24 @@ const FIELDS = { version: 1, root: { type: "object", children: [
   { path: "contact.phone", name: "phone", label: "Phone", type: "string", source: "answer", transform: [{ kind: "formatPhoneE164" }], fallback: "none" },
   { path: "contact.homeowner", name: "homeowner", type: "string", source: "answer", value_map: { yes: "Y", no: "N" }, fallback: "N" },
   { path: "count", name: "count", type: "number", source: "static", value: 2 },
+  // Text with signs that code writes differently, empty and zero values, visit values, and an older field with a setting this screen doesn't know.
+  { path: "note", name: "note", type: "string", source: "static", value: 'He said "hi" \\ é <b>\n2' },
+  { path: "last", name: "last", type: "string", source: "answer", free_text_pattern: "letters_hyphen_apostrophe", fallback: "unknown" },
+  { path: "empty", name: "empty", type: "string", source: "static", value: "" },
+  { path: "zero", name: "zero", type: "number", source: "static", value: 0 },
+  { path: "never", name: "never", type: "boolean", source: "static", value: false },
+  { path: "from", name: "from", type: "string", source: "macro", macro: "utm_source" },
+  { path: "medium", name: "medium", type: "string", source: "macro", macro: "utm_medium", default: "none" },
+  { path: "old_kind", name: "old_kind", type: "enum", source: "answer", valid_values: ["A", "B"], transform: [{ kind: "mapEnum", map: { a: "A" } }], fallback: "B", x_older: { keep: [1, null, ""] } },
 ] } };
 /** Written by hand from the fields above and the answers below; never from what the code gives. */
-const SENT = '{"contact":{"phone":"+17078493710","homeowner":"Y"},"count":2}';
+const SENT = String.raw`{"contact":{"phone":"+17078493710","homeowner":"Y"},"count":2,"note":"He said \"hi\" \\ é <b>\n2","last":"O'Neil-Ray","zero":0,"never":false,"from":"a&b","medium":"none","old_kind":"A"}`;
 
 describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
   let db: SqliteDb, offer: string, browser: Browser, page: Page;
   const stored = () => (db.prepare("SELECT schema_json FROM leadgen_offer_payload_schemas ORDER BY id DESC LIMIT 1").get() as Obj).schema_json as string;
-  const send = (schema: unknown) => JSON.stringify(buildPayload(schema as never, { answers: { phone: "7078493710", home: "yes" },
-    answer_bindings: { "contact.phone": [{ internal_field: "phone" }], "contact.homeowner": [{ internal_field: "home" }] } } as never));
+  const send = (schema: unknown) => JSON.stringify(buildPayload(schema as never, { answers: { phone: "7078493710", home: "yes", kind: "a", last: "O'Neil-Ray" }, macros: { utm_source: "a&b" },
+    answer_bindings: { "old_kind": [{ internal_field: "kind" }], "last": [{ internal_field: "last" }], "contact.phone": [{ internal_field: "phone" }], "contact.homeowner": [{ internal_field: "home" }] } } as never));
   beforeAll(async () => {
     db = createDb();
     const made = await call(db, "POST", OFFERS, { offer_name: "Made-up partner", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback",
@@ -71,6 +81,29 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     expect(Object.entries(PAYLOAD_SCHEMA_ERROR_HINTS).filter(([, says]) => CODE.test(says))).toEqual([]);
   });
 
+  /** The editor's own function for the sentence of a problem, as the page carries it. */
+  const says = async (entry: Obj): Promise<string> => {
+    const html = await adminPage(db, `/admin/leadgen/offers/${offer}/edit`), from = html.indexOf("  function issueSays("), to = html.indexOf("\n  function ", from + 5);
+    expect(from).toBeGreaterThan(0);
+    return runInNewContext(`${html.slice(from, to)}; issueSays(entry)`, { entry, errorHints: PAYLOAD_SCHEMA_ERROR_HINTS }) as string;
+  };
+  const node = (more: Obj) => ({ version: 1, root: { type: "object", children: [{ path: "one", name: "one", type: "string", source: "answer", ...more }] } });
+  it.each([
+    ["a value outside the list", node({ type: "enum", valid_values: ["A"], fallback: "C" }), "The value sent when the answer is not valid (\"C\") is not one of the allowed values."],
+    ["a longest text of 0", node({ free_text_max_length: 0 }), "Longest text accepted must be a whole number, 1 or more."],
+    ["a pattern that is not typed", node({ free_text_pattern: "custom" }), "no pattern is typed"],
+    ["a pattern with a mistake", node({ free_text_pattern: "custom", free_text_pattern_custom: "(" }), "This pattern has a mistake"],
+    ["between without a number", node({ conditional: { when: "x", op: "range", from: 1 } }), "needs both numbers"],
+    ["a name that is kept for the code", node({ path: "constructor", name: "constructor" }), "A field can’t be named"],
+    ["a name with a dot too many", node({ path: "a..b", name: "b" }), "Field names may use letters, digits and underscores only"],
+    ["a change nobody knows", node({ transform: [{ kind: "nope" }] }), "Pick another one under Change before sending"],
+  ])("%s: the sentence holds the fact, in plain words", async (_name, list, fact) => {
+    const { errors } = validatePayloadSchema(list);
+    const read = await Promise.all(errors.map(says));
+    expect(read.join(" ")).toContain(fact);
+    expect(read.filter(text => CODE.test(text) || /[a-z]_[a-z]|\[A-Za-z/.test(text.replace(/\([^)]*\)|__proto__/g, "")))).toEqual([]);
+  });
+
   it("a stored list of fields sends the same bytes as before", () => {
     expect(JSON.parse(stored())).toEqual(FIELDS);
     expect(send(JSON.parse(stored()))).toBe(SENT);
@@ -84,6 +117,10 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     await expect.poll(() => type.count()).toBe(1);
     expect(await type.locator("option:not([data-legacy-only])").allInnerTexts()).toEqual(["Text", "Number", "Yes or no", "Date", "Group of fields", "List"]);
     expect(await type.inputValue()).toBe("object");
+    await field("last").first().evaluate((el: any) => el.click());
+    const pattern = page.locator('#lg-pb-editor [data-pb-field="free_text_pattern"]');
+    await expect.poll(async () => await pattern.count() ? pattern.inputValue() : "").toBe("letters_hyphen_apostrophe");
+    expect(await pattern.locator("option:checked").innerText()).toBe("Letters, hyphens and apostrophes");
     const read = await sentences();
     expect(read.length).toBeGreaterThan(60);
     expect(read.filter(text => CODE.test(text))).toEqual([]);
@@ -92,6 +129,57 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     expect((await saved).status()).toBe(201);
     expect(stored()).toBe(before);
     expect(send(JSON.parse(stored()))).toBe(SENT);
+  }, WIDE);
+
+  const issues = () => page.locator("#lg-pb-validation-list").innerText();
+  it.each([390, 1280])("a slow save says whether a version was written, on the row and after Jump, at %i", async width => {
+    const versions = () => (db.prepare("SELECT COUNT(*) AS n FROM leadgen_offer_payload_schemas").get() as Obj).n as number;
+    const post = (url: URL) => url.pathname.endsWith("/payload-schemas");
+    await open(width);
+    const before = versions();
+    await page.route(post, route => route.request().method() === "POST" ? route.abort() : route.fallback());
+    await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
+    await expect.poll(issues, { timeout: 15_000 }).toContain("Checked: nothing was written. Your edits are still here; press Save again.");
+    expect(versions()).toBe(before);
+    // The answer gets lost, the version doesn't.
+    await page.unroute(post);
+    await page.route(post, async route => {
+      const req = route.request();
+      if (req.method() !== "POST") return route.fallback();
+      const res = await admin.request(new URL(req.url()).pathname, { method: "POST", headers: req.headers(), body: req.postData() ?? undefined }, env(db),
+        { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } } as never);
+      expect(res.status).toBe(201);
+      await route.abort();
+    });
+    await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
+    await expect.poll(() => page.locator("#lg-payload-meta").innerText(), { timeout: 15_000 }).toBe(`Version in use: ${before + 1}`);
+    expect(await issues()).not.toContain("did not answer in time");
+    expect(versions()).toBe(before + 1);
+    await page.unroute(post);
+  }, WIDE);
+
+  it.each([390, 1280])("a change and a Type that disagree: the sentence names what doesn't fit, following it keeps the change, at %i", async width => {
+    const good = stored(), list = JSON.parse(good) as Obj, count = { path: "price", name: "price", type: "string", source: "static", value: "170000", transform: [{ kind: "toNumber" }] };
+    list.root.children.push(count);
+    db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ? WHERE id = (SELECT MAX(id) FROM leadgen_offer_payload_schemas)").run(JSON.stringify(list));
+    try {
+      await open(width);
+      const wrong = "Change before sending makes a number, but the Type is Text";
+      await expect.poll(issues, { timeout: 15_000 }).toContain(wrong);
+      expect(await issues()).toContain("That sets the Type to Number.");
+      // The same problem, read where a test is sent and where the reading of the reply is saved.
+      for (const [button, box] of [["#lg-test-run", "#lg-test-schema-errors"], ["#lg-parse-save", "#lg-parse-errors"]] as const) {
+        await page.locator(button).evaluate((el: any) => el.click());
+        await expect.poll(() => page.locator(box).textContent(), { timeout: 15_000 }).toContain(wrong);
+        expect((await page.locator(box).textContent())!).not.toMatch(CODE);
+      }
+      await page.locator('[data-pb-jump="price"]').first().evaluate((el: any) => el.click());
+      const change = page.locator('#lg-pb-editor [data-pb-field="output_format"]');
+      await expect.poll(() => change.inputValue()).toBe("toNumber");
+      for (const value of ["", "toNumber"]) await change.evaluate((el: any, v) => { el.value = v; el.dispatchEvent(new (globalThis as any).Event("change", { bubbles: true })); }, value);
+      await expect.poll(issues, { timeout: 15_000 }).not.toContain(wrong);
+      expect(await page.locator('#lg-pb-editor [data-pb-field="type"]').inputValue()).toBe("number");
+    } finally { db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ? WHERE id = (SELECT MAX(id) FROM leadgen_offer_payload_schemas)").run(good); }
   }, WIDE);
 
   it("an answer linked to a question that is gone: the refusal names the offer and says what to do", async () => {
