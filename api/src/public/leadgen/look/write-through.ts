@@ -94,6 +94,37 @@ function* walk(nodes: unknown, path: readonly number[] = []): Generator<[Obj, nu
     yield* walk(node.children, [...path, i]);
   }
 }
+/** S0-0075: how a headline counts stays in the part's own field until a page script reads motion.count.* (reader.ts: the players read
+ *  this field). The group is also the switch ({} counts), so a save that moved its values out switched the counting off. */
+const COUNT = "props.dyn.count_up";
+const staysInField = (row: MapRow) => row.binding?.owner === "part" && row.look.length === 1 && row.look[0]!.startsWith("motion.count.")
+  && bindingHomes(row).some(path => path.startsWith(COUNT + "."));
+const counts = (node: Obj | undefined) => isObj(at(node, COUNT.split(".")));
+/** The time stays inside what the field takes (dynamic/l3/options.ts), or the whole field would be dropped. */
+export const countValue = (path: string, stored: unknown) =>
+  path === COUNT + ".seconds" && typeof stored === "number" ? Math.min(10, Math.max(0.3, stored)) : stored;
+
+/** `node` with the counting values an earlier save, or the Looks panel, put into its look back in the field. The look's value is the one
+ *  that plays, so it wins, except over a field changed since `was`. The same object when there is none, and for a part that does not
+ *  count: its field would switch the counting on. */
+function countsInField(node: Obj, rows: readonly MapRow[], was?: Obj): Obj {
+  if (!counts(node)) return node;
+  let out = node;
+  for (const row of rows) {
+    const key = row.look[0]!;
+    if (!staysInField(row) || roleLooks(node.look, row.role)?.[key] == null) continue;
+    const field = shownField(row, { type: node.type }, node.look);
+    if (!field) continue;
+    if (out === node) out = structuredClone(node);
+    const segs = field.path.split("."), own = at(node, segs);
+    if (own == null || !was || same(own, at(was, segs))) setPath(out, field.path, countValue(field.path, field.stored));
+    const look = mergedLooks(out.look, { [row.role]: { [key]: null } });
+    if (look) out.look = look;
+    else delete out.look;
+  }
+  return out;
+}
+
 const componentsOf = (content: unknown) => isObj(content) ? content.components : undefined;
 
 /** The part-owner look rows of the node's catalogue entry (the editor's entry resolution, lookEntryOf), each on the element
@@ -394,7 +425,7 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
     const local = partLookRows(node, rows);
     if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
     for (const { row, source } of controls(local, node)) {
-      if (isRowMembership(row.binding)) continue;
+      if (isRowMembership(row.binding) || staysInField(row)) continue;
       const edit = editOf(row, was, node, was?.look, node.look, resets, source);
       if (edit) out.push({ row, nodePath, ...edit });
     }
@@ -407,7 +438,11 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
   let out: Obj | undefined;
   const runs = groups(content, rows);
   for (const [node, nodePath] of walk(componentsOf(content))) {
-    let shown = isObj(node.look) ? readBack(node, partLookRows(node, rows), node.look) : node;
+    let shown = node;
+    if (isObj(node.look)) {
+      const local = partLookRows(node, rows), whole = countsInField(node, local);
+      shown = readBack(whole, local.filter(row => !staysInField(row)), whole.look);
+    }
     const run = runs.get(node.question_id);
     if (run?.shown) {
       shown = setPath(structuredClone(shown), "layout.row", run.shown);
@@ -428,7 +463,7 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows), was.look) : node;
+    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows).filter(row => !staysInField(row)), was.look) : node;
     if (Object.hasOwn(kept, "unmatched_presets")) {
       kept = { ...kept };
       delete kept.unmatched_presets;
@@ -451,6 +486,20 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
   return out ?? after;
 }
 
+/** `after` with the counting values of every part back in its field (countsInField); the same object when there is none to put back. */
+export function partCountsInField(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  const opened = byQuestion(before);
+  let out: Obj | undefined;
+  for (const [node, nodePath] of walk(componentsOf(after))) {
+    const kept = isObj(node.look) ? countsInField(node, partLookRows(node, rows), opened.get(node.question_id as string)) : node;
+    if (kept === node) continue;
+    out ??= structuredClone(after);
+    const list = siblingsAt(out, nodePath) as Obj[], i = nodePath.at(-1)!;
+    list[i] = { ...kept, ...(node.children !== undefined && { children: list[i]!.children }) };
+  }
+  return out ?? after;
+}
+
 /** True for a number the part's own setting refuses, such as 61 where the box ends at 60. */
 function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): boolean {
   const [, key, field] = /^props\.dyn\.(\w+)\.(\w+)$/.exec(typeof value === "number" ? row.binding?.path ?? "" : "") ?? [];
@@ -459,6 +508,18 @@ function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): bo
   const node = setPath(structuredClone(stored), row.binding.path!, value) as Obj & { props: { dyn: Obj } };
   const group = dynOptionGroups().find(def => def.key === key && (def.forTypes === "*" || def.forTypes.includes(String(node.type))));
   return !!group?.validate(node.props.dyn[key], node).some(issue => issue.path === field);
+}
+
+/** The keys of the stored `looks` that are the last choice of `row` and nothing else: the key the choices are about (its first one), and
+ *  what that choice brought along. A value set by hand beside it stays (an inner space that is not the choice's own), and so does
+ *  one that says nothing about the choice and belongs to a setting of its own as well (Width writes auto margins, Alignment too). */
+function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]): string[] {
+  const main = row.look[0], options = Object.values(row.options);
+  if (!main || looks?.[main] === undefined) return [];
+  const choice = options.find(option => same(option[main], looks[main])), along = Object.keys(choice ?? {}).filter(key => key !== main);
+  if (!along.every(key => same(choice![key], looks[key]))) return [main];
+  return [main, ...along.filter(key => options.some(option => Object.hasOwn(option, key) && !same(option[key], choice![key]))
+    || !rows.some(other => other.control !== row.control && other.role === row.role && other.look.includes(key as never)))];
 }
 
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
@@ -480,6 +541,18 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
       { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
+    // A value no look can say (a height dragged to its own pixels, beside Small / Medium / Large) stays in its old field: the look
+    // of the last choice goes then, or that one would be drawn instead.
+    if (!requests && !selector && node && row.look_kind === "preset" && isObj(value)) {
+      const look = mergedLooks(node.look, Object.fromEntries(rowRoles(row).map(role =>
+        [role, Object.fromEntries(stepKeys(row, roleLooks(node.look, role), partLookRows(node, rows)).map(key => [key, null]))])));
+      if (same(look, node.look)) continue;
+      out = structuredClone(out);
+      const own = siblingsAt(out, nodePath!)[nodePath!.at(-1)!]!;
+      if (look) own.look = look;
+      else delete own.look;
+      continue;
+    }
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).

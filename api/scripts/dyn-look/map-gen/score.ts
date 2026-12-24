@@ -26,7 +26,7 @@ export function counts() {
     p05_proven: looks.filter(r => r.kind === "look" && passes(r, landed)).length,
     p05_listed: looks.filter(r => r.kind === "" && !misfiled.has(r.control)).length,
     p05_refiled: refiled,
-    p05_own_save: MAP_ROWS.filter(keepsOwnSave).length,
+    p05_own_save: MAP_ROWS.filter(r => keepsOwnSave(r)).length,
   };
 }
 

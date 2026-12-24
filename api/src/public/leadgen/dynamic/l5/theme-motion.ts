@@ -21,6 +21,10 @@ export const MOTION_SPEED_MS = { calm: 600, normal: 400, quick: 250 } satisfies 
 export const MOTION_ENTER_FROM = {
   fade_up: "translateY(16px)", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
 } satisfies Record<MotionOption<"enter">, string>;
+/** What a look of the page may hold besides (look/shape.v2.json motion.in.type). */
+const LOOK_ENTER_FROM: Record<string, string> = {
+  ...MOTION_ENTER_FROM, fade: "none", fade_down: "translateY(-16px)", scale: MOTION_ENTER_FROM.pop, grow: "scale(.5)",
+};
 export const MOTION_SCREEN_FROM = {
   fade: "none", slide: "translateX(32px)", none: "none",
 } satisfies Record<MotionOption<"screen">, string>;
@@ -53,13 +57,13 @@ export function validateMotionTheme(value: unknown): DynIssue[] {
 
 export function motionThemeCssVars(value: Record<string, unknown>): Record<string, string> {
   const speed = MOTION_THEME_OPTIONS.speed.find(option => option === value.speed) ?? MOTION_THEME_DEFAULTS.speed;
-  const enter = MOTION_THEME_OPTIONS.enter.find(option => option === value.enter) ?? MOTION_THEME_DEFAULTS.enter;
+  const enter = typeof value.enter === "string" && Object.hasOwn(LOOK_ENTER_FROM, value.enter) ? value.enter : MOTION_THEME_DEFAULTS.enter;
   const screen = MOTION_THEME_OPTIONS.screen.find(option => option === value.screen) ?? MOTION_THEME_DEFAULTS.screen;
-  const ms = `${MOTION_SPEED_MS[speed]}ms`;
+  const ms = `${typeof value.look_ms === "number" ? value.look_ms : MOTION_SPEED_MS[speed]}ms`;
   return {
     "--lg-dyn-motion-ms": ms,
     "--lg-dyn-motion-ease": "cubic-bezier(.22,1,.36,1)",
-    "--lg-dyn-motion-from": MOTION_ENTER_FROM[enter],
+    "--lg-dyn-motion-from": LOOK_ENTER_FROM[enter]!,
     "--lg-dyn-motion-from-opacity": enter === "none" ? "1" : "0",
     "--lg-dyn-motion-screen-from": MOTION_SCREEN_FROM[screen],
     "--lg-dyn-motion-screen-opacity": screen === "none" ? "1" : "0",

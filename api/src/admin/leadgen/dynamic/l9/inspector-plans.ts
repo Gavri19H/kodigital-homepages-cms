@@ -544,13 +544,16 @@ export const PLANS_SETTINGS_V2_SCRIPT = plansSettingsScript(true);
 // Used only by the V2 inspector. These actions also edit adjacent Studio nodes or need a measured canvas height.
 export const PLAN_PLACEMENT_SCRIPT = `(function () {
   var api = window.__LG_INSPECTOR__;
-  var panel = document.querySelector('[data-insp-entry="part-plan-cards"]');
-  if (!panel || !api || typeof api.action !== 'function' || typeof api.on !== 'function') return;
-  var prefix = 'part-plan-cards/style/more-placement/';
-  var heightId = prefix + 'height';
-  var heightField = panel.querySelector('[data-insp-control="' + heightId + '"]');
-  var rowField = panel.querySelector('[data-insp-control="' + prefix + 'side-by-side-with-the-next-part"]');
-  if (!heightField || !rowField) return;
+  if (!api || typeof api.action !== 'function' || typeof api.on !== 'function') return;
+  // Every panel with these two rows (Plan cards, Checkout, Get the app); the one on screen shows what its part stores.
+  function rowOf(action) {
+    var button = Array.prototype.find.call(document.querySelectorAll('[data-insp-action="' + action + '"]'), function (el) {
+      var panel = el.closest('[data-insp-entry]');
+      return panel && !panel.hidden;
+    });
+    return button ? button.closest('[data-insp-control]') : null;
+  }
+  if (!document.querySelector('[data-insp-action="plan-height"]')) return;
   var heights = { Small: 'small', Medium: 'medium', Large: 'large' };
   var custom = 'Custom (drag the edge)';
   var yes = 'Yes (up to 3 in a row)';
@@ -564,7 +567,9 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
   function refresh() {
     var node = selected();
     if (!node && typeof activeRecord !== 'undefined') node = activeRecord;
-    if (panel.hidden || !node || node.type !== 'Checkout') return;
+    var heightField = rowOf('plan-height'), rowField = rowOf('plan-side-by-side');
+    if (!node || !heightField || !rowField) return;
+    var heightId = heightField.getAttribute('data-insp-control');
     var height = node.design_overrides && node.design_overrides.size && node.design_overrides.size.height;
     var customPx = height && typeof height === 'object' && typeof height.custom_px === 'number';
     var caption = height === undefined ? 'Auto' : customPx ? custom
