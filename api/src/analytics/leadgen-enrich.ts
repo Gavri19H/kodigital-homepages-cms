@@ -25,6 +25,7 @@ import type { Env } from "../env";
 import type { LeadgenEvent } from "./leadgen-events";
 import { resolveSiteByHostname } from "../site/site-context";
 import { fieldsOf } from "../leadgen/answers";
+import { originalName } from "../leadgen/copy-name";
 import { deriveFbc } from "../leadgen/s2s-dispatch";
 import {
   LEADGEN_ADDRESS_FIELD_KINDS,
@@ -414,6 +415,7 @@ function contactKindOf(node: LeadgenComponentNode, role: string | null, key: str
       // what it holds ("email", "phone_number", "first_name" … — the ONE list
       // in meta-hash.ts the browser map and the auction use too).
       if (node.props?.["pii"] === true) return "text";
+      if (/^full_?name$/i.test(originalName(key.trim()).trim())) return "text";
       return metaKeyForFieldName(key);
     default:
       return null;
