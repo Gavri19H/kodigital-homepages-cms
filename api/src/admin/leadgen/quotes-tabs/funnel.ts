@@ -3061,7 +3061,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     frameDirty = false; frameDirtyPaths.clear();
     themeDirty = false;
     themeDirtyPaths = {};
-    dirty = variantDirty || allocDirty || overridesDirty;
+    dirty = variantDirty || overridesDirty;
     populateAllControls();
   });
 
@@ -3084,7 +3084,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         workingTheme = {};
         themeDirty = false;
         themeDirtyPaths = {};
-        dirty = variantDirty || allocDirty || overridesDirty || frameDirty;
+        dirty = variantDirty || overridesDirty || frameDirty;
       }
       populateAllControls();
       return;
@@ -3107,7 +3107,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       workingTheme = {};
       themeDirty = false;
       themeDirtyPaths = {};
-      dirty = variantDirty || allocDirty || overridesDirty || frameDirty;
+      dirty = variantDirty || overridesDirty || frameDirty;
     }
     if (detail.funnel_public_id !== saveTargetFunnelPublicId()) { return; }
     populateAllControls();
@@ -3129,7 +3129,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var k;
     for (k in themeDirtyPaths) { if (Object.prototype.hasOwnProperty.call(themeDirtyPaths, k)) { return; } }
     themeDirty = false;
-    dirty = variantDirty || allocDirty || overridesDirty || frameDirty;
+    dirty = variantDirty || overridesDirty || frameDirty;
   });
 
   // ==========================================================================
@@ -4764,35 +4764,40 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     recomputeAllocSum();
   }
 
+  // null = a field that holds no number.
+  function typedShares() {
+    var inputs = allocInputs(), shares = {}, i;
+    for (i = 0; i < inputs.length; i++) {
+      var pct = parseFloat(inputs[i].value);
+      if (!isFinite(pct)) { return null; }
+      shares[inputs[i].getAttribute('data-variant-id')] = Math.round(pct * 100);
+    }
+    return shares;
+  }
   var saveAllocBtn = byId('lg-save-allocations');
-  if (saveAllocBtn) {
-    saveAllocBtn.addEventListener('click', function () {
-      var inputs = allocInputs();
-      var shares = {};
-      var i;
-      for (i = 0; i < inputs.length; i++) {
-        var pct = parseFloat(inputs[i].value);
-        if (!isFinite(pct)) { showMsg('lg-quote-error', 'Enter a number between 0 and 100.'); return; }
-        shares[inputs[i].getAttribute('data-variant-id')] = Math.round(pct * 100);
-      }
-      hideMsg('lg-quote-error');
-      saveAllocBtn.disabled = true;
-      saveSharesReq(shares).then(function (res) {
-        saveAllocBtn.disabled = false;
-        if (!res.ok) { showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed')); return; }
-        // this side-save owns the allocation inputs' dirty contribution —
-        // a full success clears it (no spurious beforeunload afterwards)
-        allocDirty = false;
-        var status = root.querySelector('[data-ab-status="running"]');
-        if (status && res.body.running_revision) { status.textContent = 'Running · rev ' + res.body.running_revision; }
-        showMsg('lg-quote-ok', 'Allocations saved.');
-        recomputeAllocSum();
-      }).catch(function () {
-        saveAllocBtn.disabled = false;
-        showMsg('lg-quote-error', 'Network error while saving the shares. Reload the page to see what is stored.');
-      });
+  // Saves the shares on the A/B tab. Always a promise: true when what was typed at the press is stored.
+  function saveAllocations() {
+    var shares = typedShares();
+    if (!shares) { showMsg('lg-quote-error', 'Enter a number between 0 and 100.'); return Promise.resolve(false); }
+    hideMsg('lg-quote-error');
+    if (saveAllocBtn) { saveAllocBtn.disabled = true; }
+    return saveSharesReq(shares).then(function (res) {
+      if (saveAllocBtn) { saveAllocBtn.disabled = false; }
+      if (!res.ok) { showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed')); return false; }
+      // Shares typed while the save was on its way are not stored: the page still asks before they are lost.
+      allocDirty = JSON.stringify(typedShares()) !== JSON.stringify(shares);
+      var status = root.querySelector('[data-ab-status="running"]');
+      if (status && res.body.running_revision) { status.textContent = 'Running · rev ' + res.body.running_revision; }
+      showMsg('lg-quote-ok', allocDirty ? 'Allocations saved. What you typed since then is not saved yet.' : 'Allocations saved.');
+      recomputeAllocSum();
+      return true;
+    }).catch(function () {
+      if (saveAllocBtn) { saveAllocBtn.disabled = false; }
+      showMsg('lg-quote-error', 'Network error while saving the shares. Reload the page to see what is stored.');
+      return false;
     });
   }
+  if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { saveAllocations(); }); }
 
   var createExpBtn = byId('lg-create-experiment');
   if (createExpBtn) {
