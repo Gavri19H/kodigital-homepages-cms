@@ -469,3 +469,25 @@ it("uses the URL without a preview selection and ignores a response for a previo
   expect(options(popup)).toEqual([["", "Choose a pop-up"], ["new", "New"]]);
   expect(popup.value).toBe("new");
 });
+
+// R7-216 "A note shows when the answer list cannot load": without it only the list formats are missing.
+it("says so when the answer list can't load, and offers the list formats once it does", async () => {
+  const ui = editor();
+  ui.location.search = "?quote_id=walk";
+  const items = [{ id: "answer:goal", label: "Walking goal", valueType: "number" }];
+  let answers = () => new Response(null, { status: 503 });
+  ui.fetch.mockImplementation(async url => url.includes("answer_refs=1") ? answers() : Response.json({ groups: [{ group: "Answers", items }] }));
+  const node: Question = { type: "TwoButtonYesNo", props: { dyn: { after_answer: {
+    then: "message_stay", messages: { true: { text: "For {{v:s1}}", spans: { s1: { var: "answer:goal" } } } },
+  } } } };
+  const saved = JSON.stringify(node);
+  const note = "Could not load the answer list, so the list formats are missing here. Open this part again to retry.";
+  const row = () => field(ui.root, "message", "true").parentNode!;
+  ui.open(node);
+  await vi.waitFor(() => expect(row().textContent).toContain(note));
+  answers = () => Response.json({ groups: [{ group: "Answers", items: [{ ...items[0], multiChoice: true }] }] });
+  ui.open(node);
+  await vi.waitFor(() => expect(options(row().querySelector('[data-l2-message-format="s1"]')!).map(([id]) => id)).toContain("list"));
+  await vi.waitFor(() => expect(row().textContent).not.toContain(note));
+  expect(JSON.stringify(node)).toBe(saved);
+});
