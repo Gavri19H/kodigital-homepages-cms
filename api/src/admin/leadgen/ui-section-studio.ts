@@ -5507,15 +5507,12 @@ ${ENGINE_WAY_SCRIPT}
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
         }
       }
-      var stored = JSON.stringify(body);
-      if (options.method === 'PATCH' && body.content_json !== undefined && regenerateIds.copies) {
-        options.body = JSON.stringify(Object.assign({}, body, { part_copies: regenerateIds.copies }));
-      } else { options.body = stored; }
+      options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
-          Object.assign(savedSectionBody, JSON.parse(stored));
+          Object.assign(savedSectionBody, JSON.parse(options.body));
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
           return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
@@ -8197,12 +8194,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     return true;
   }
   function regenerateIds(node) {
-${inspector ? `    var madeFrom = node.question_id;
-` : ""}    node.question_id = newQuestionId();
-${inspector ? `    // Duplicated part -> the part it was made from (the first of a chain): the save compares the copy with that part's stored record.
-    var copies = regenerateIds.copies = regenerateIds.copies || {};
-    copies[node.question_id] = copies[madeFrom] || madeFrom;
-` : ""}    if (node.question_key !== undefined) { delete node.question_key; }
+    node.question_id = newQuestionId();
+    if (node.question_key !== undefined) { delete node.question_key; }
     if (node.internal_field) { node.internal_field = uniqueFieldName(node.internal_field); }
     // §5.2/§3.4: at most one node per bind value — a duplicated subtree DETACHES
     // any bound node into a plain text snapshot of the current canonical value
