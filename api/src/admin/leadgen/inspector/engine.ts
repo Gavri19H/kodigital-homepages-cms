@@ -1857,8 +1857,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
-  function acceptSavedParts(components) {
+  // "taken": the Studio has put the parts as the server stored them in its tree, with what was typed meanwhile on top;
+  // the open panel starts from there.
+  function acceptSavedParts(components, taken) {
     acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    if (taken && primary && primary.owner.name === 'part') {
+      state = primary.state = load(primary.owner.record, { live: live });
+      primary.draft = null;
+    }
     function visit(nodes) {
       nodes.forEach(function (node) {
         var owner = opened.get('part:' + node.question_id);

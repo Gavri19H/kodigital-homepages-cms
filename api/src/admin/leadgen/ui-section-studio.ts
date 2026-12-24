@@ -5386,6 +5386,57 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       json: function () { return Promise.resolve(body); }
     };
   }
+  // C-0028: the server files a saved setting where the page reads it (node.look) and hands the parts back as the editor
+  // shows them. An editor that stays open after a save takes them over: with its own copy, the next save would read the
+  // missing look as a reset. What was typed while the save ran is laid on top and stays to be saved.
+  function layOver(base, was, now) {
+    var plain = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
+    Object.keys(Object.assign({}, was, now)).forEach(function (key) {
+      if (JSON.stringify(was[key]) === JSON.stringify(now[key])) { return; }
+      if (plain(base[key]) && plain(was[key]) && plain(now[key])) { layOver(base[key], was[key], now[key]); return; }
+      if (now[key] === undefined) { delete base[key]; } else { base[key] = cloneJson(now[key]); }
+    });
+  }
+  function takeStoredParts(list, sent, stored) {
+    function byId(nodes, into) {
+      (nodes || []).forEach(function (node) { into[node.question_id] = node; byId(node.children, into); });
+      return into;
+    }
+    function alone(node) { var copy = cloneJson(node); delete copy.children; return copy; }
+    var was = byId(sent, {}), is = byId(stored, {});
+    (function visit(nodes) {
+      nodes.forEach(function (node) {
+        var id = node.question_id, children = node.children;
+        if (was[id] && is[id]) {
+          var next = alone(is[id]);
+          layOver(next, alone(was[id]), alone(node));
+          Object.keys(node).forEach(function (key) { delete node[key]; });
+          Object.assign(node, next);
+          if (children) { node.children = children; }
+        }
+        if (children) { visit(children); }
+      });
+    }(list));
+  }
+  function acceptStoredSection(sentJson, reply) {
+    return reply.clone().json().catch(function () { return {}; }).then(function (saved) {
+      var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+      var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
+      if (!inspectorApi.acceptSavedParts) { return; }
+      inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
+      if (!stored || JSON.stringify(stored) === sentJson) { return; }
+      var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
+      if (collected && collected.changed) {
+        var ref = findRef(node.question_id);
+        ref.list[ref.index] = collected.record;
+      }
+      takeStoredParts(state.content.components, sent.components, stored.components);
+      takeStoredParts(content.components, sent.components, stored.components);
+      savedSectionBody.content_json = JSON.stringify(content);
+      inspectorApi.acceptSavedParts(content.components, true);
+      if (selectedNode()) { inspectorApi.select(selectedNode()); }
+    });
+  }
   var saveInFlight = false;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
@@ -5416,7 +5467,10 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
-        if (body.content_json !== undefined) { options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' }); }
+        if (body.content_json !== undefined) {
+          options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
+          url += '?look_view=1';
+        }
       }
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
@@ -5424,10 +5478,12 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
           Object.assign(savedSectionBody, JSON.parse(options.body));
-          if (body.content_json && inspectorApi.acceptSavedParts) { inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components); }
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
-          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+          return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
+            if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+            return reply;
+          });
         }
         return reply;
       });
