@@ -1,5 +1,6 @@
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
+import { joinTopSave } from "../slots";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
 
 // Panel colour choices: the theme's card colour (as before), then the theme colours
@@ -90,9 +91,10 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   // without a change never writes (a stored area turns a live funnel dynamic).
   var cleanRules;
   var isBusy = true;
+  function unsaved() { return !!data && cleanRules !== undefined && JSON.stringify(data.rules) !== cleanRules; }
   function syncSave() {
     if (!data || isBusy) return;
-    save.disabled = JSON.stringify(data.rules) === cleanRules;
+    save.disabled = !unsaved();
   }
   ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
 
@@ -511,21 +513,27 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
 
   function showIssues(body) {
     status.textContent = body.error || 'Could not save the pop-up rules.';
+    var said = [status.textContent];
     (body.issues || []).forEach(function (issue) {
+      said.push(issue.message);
       var match = /^rules\[(\d+)\]/.exec(issue.path);
       var row = match && rows.children[Number(match[1])];
       append(row ? row.querySelector('[data-l7-issues]') : status, 'div', issue.message);
     });
+    return said.join(' ');
   }
 
-  save.addEventListener('click', function () {
-    if (save.disabled) return;
+  // Gives '' when the server took it, else the sentence that says why not.
+  var running = null;
+  function saveRules() {
+    if (running) return running;
+    if (isBusy || !unsaved()) return Promise.resolve('');
     readCondition();
     setBusy(true);
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
-    fetch(url, {
+    running = fetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {
@@ -534,11 +542,20 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
-      } else return response.json().then(showIssues);
+        return '';
+      }
+      return response.json().then(showIssues);
     }).catch(function () {
-      status.textContent = 'Could not save the pop-up rules. Try again.';
-    }).then(function () { setBusy(false); });
-  });
+      return status.textContent = 'Could not save the pop-up rules. Try again.';
+    }).then(function (said) {
+      running = null;
+      setBusy(false);
+      return said;
+    });
+    return running;
+  }
+  save.addEventListener('click', saveRules);
+  ${joinTopSave("dyn-popups", "Pop-ups")} { dirty: unsaved, save: saveRules });
 
   setBusy(true);
   fetch(url).then(function (response) {

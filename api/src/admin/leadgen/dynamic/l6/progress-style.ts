@@ -312,12 +312,19 @@ const editorScript = String.raw`
         });
       });
     }
+    function save() {
+      // Each PUT replaces both styles. Read the current sibling inside the queue.
+      if (!busy) run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
+      return pending.then(function () { return dirty ? status.textContent : ''; });
+    }
+    // The same list as dynamic/slots.ts joinTopSave: this block sits on the Templates tab.
+    var topSave = window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} };
+    topSave.tabs['templates/' + key] = { label: 'Progress', dirty: function () { return dirty; }, save: save };
     if (pageSave) pageSave.addEventListener('click', function () {
       if (busy) return;
       if (!ready && !block.hidden) { load(); return; }
-      if (!dirty) return;
-      // Each PUT replaces both styles. Read the current sibling inside the queue.
-      run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
+      // Where the top Save runs the changed tabs, it runs this one too, and waits for its answer.
+      if (dirty && !topSave.runs) save();
     });
     var wasHidden = true;
     function syncVisibility() {
