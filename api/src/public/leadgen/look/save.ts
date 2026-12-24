@@ -692,6 +692,23 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope, dire
     if (parseLookKey(key) && !validateLook({ [role]: {} }, scope).length) kept[key] = null;
     else checked.refused.push({ role, key, reason: "This setting is unavailable here." });
   }
+  // The save rebuilds the shadow at one width (it picks or resets a step, resets a number, or brings several numbers) and one
+  // of its numbers is refused: what is left would draw a hard edge, so the whole shadow stays as it was. One other number
+  // beside the refused one is a plain correction and is stored.
+  const isShadow = (key: LookKey) => key.startsWith("box.shadow.");
+  const stopped = !direct ? undefined : checked.refused.find(({ key }) => {
+    const end = key.slice(key.split("@")[0]!.length), step = `box.shadow.step${end}`;
+    const names = exclusivePartners("box.shadow.step").map(name => name + end);
+    const others = names.filter(name => name !== key && Object.hasOwn(changes, name));
+    return names.includes(key) && (Object.hasOwn(changes, step) || others.length > 1 || others.some(name => changes[name] === null));
+  });
+  if (stopped) {
+    stopped.reason += " The shadow stays as it was.";
+    for (const key of Object.keys(kept).filter(isShadow)) {
+      delete kept[key];
+      checked.refused.push({ role, key, reason: stopped.reason, held: true });
+    }
+  }
   // Two forms of one choice in one save: nobody can tell which one was meant, so neither is stored.
   if (direct) {
     const valid = { ...kept };

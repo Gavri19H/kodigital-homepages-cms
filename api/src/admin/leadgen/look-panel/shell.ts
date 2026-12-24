@@ -73,6 +73,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   var drawn: Record<string, Record<string, Record<string, unknown>>> = o.model.drawn || {};
   var own: Record<string, unknown> = {}, below: Record<string, unknown> = o.model.levels ? o.model.levels.below : grey;
   Object.keys(o.model.levels ? o.model.levels.own : values).forEach(function (k) { own[k] = (o.model.levels ? o.model.levels.own : values)[k]; });
+  // Numbers Save will refuse, by key: shown and sent, so that the person reads why, but no part of the shadow.
+  var refusable: Record<string, unknown> = {};
   // The own step that numbers took the place of in this visit, by its key: Reset brings it back.
   var replaced: Record<string, unknown> = {};
   function stepOf(base: string): string | undefined {
@@ -114,14 +116,17 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     var steps = drawn[step]!, like = steps[(replaced[step + end] ?? counts(step, end, true).step) as string] || steps[Object.keys(steps)[0]!];
     if (like) own[colour + end] = like[colour];
   }
-  /** A number past its field's limits. */
+  /** A number past its field's limits, or between its steps (12.5 where only whole numbers count). */
   function outside(name: string, value: unknown): boolean {
     return typeof value === "number" && o.model.tabs.some(function (tab) {
-      return tab.keys.some(function (k) { var c: any = k.control; return k.key === name && c.kind === "number" && (value < c.min || value > c.max); });
+      return tab.keys.some(function (k) {
+        var c: any = k.control;
+        return k.key === name && c.kind === "number" && (value < c.min || value > c.max || (value - c.min) % c.step !== 0);
+      });
     });
   }
   function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
-    var before = Object.assign({}, own), names = rivals[step]!, key = base + end;
+    var before = Object.assign({}, own, refusable), names = rivals[step]!, key = base + end;
     var whole = [!broken(step, ""), !broken(step, DESKTOP)];
     function clearNumbers(at: string): void { names.forEach(function (name) { delete own[name + at]; }); }
     function takeBack(): void {
@@ -129,7 +134,9 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       if (replaced[step + end] !== undefined) own[step + end] = replaced[step + end];
       delete replaced[step + end];
     }
-    if (value === null || value === undefined) {
+    delete refusable[key];
+    if (outside(base, value)) refusable[key] = value;
+    else if (value === null || value === undefined) {
       var under = counts(step, end, true), from: any = replaced[step + end] ?? under.step, draws = drawn[step]![from];
       var left = names.filter(function (name) { return name !== base && own[name + end] !== undefined; });
       var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
@@ -149,14 +156,9 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       if (!end && base0.step === undefined && !base0.numbers && names.some(function (name) { return own[name + DESKTOP] === undefined; })) clearNumbers(DESKTOP);
     } else if (base === step) {
       clearNumbers(end);
+      names.forEach(function (name) { delete refusable[name + end]; });
       own[key] = value;
       delete replaced[key];
-    } else if (outside(base, value)) {
-      // Save will refuse this number, so nothing else may change for it: the step stays and no colour is filled in.
-      own[key] = value;
-      values[key] = value;
-      o.onChange(key, value);
-      return;
     } else {
       var now = counts(step, end);
       if (own[step + end] !== undefined) replaced[step + end] = own[step + end];
@@ -165,15 +167,18 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       if (!chip && now.step !== undefined) Object.assign(own, Object.fromEntries(Object.entries(drawn[step]![now.step] || {}).map(function (e) { return [e[0] + end, e[1]]; })));
       own[key] = value;
     }
-    if (!chip || base === step) complete(step, "");
-    complete(step, DESKTOP);
+    if (refusable[key] === undefined) {
+      if (!chip || base === step) complete(step, "");
+      complete(step, DESKTOP);
+    }
     if (!end && whole[1] && broken(step, DESKTOP)) clearNumbers(DESKTOP);
     [""].concat(DESKTOP).forEach(function (at) {
       var shown = form(step, at);
       [step].concat(names).forEach(function (name) {
-        var full = name + at, now: any = o.model.levels ? (name === step ? shown.step : (shown.numbers || {})[name]) : own[full];
+        var full = name + at, mine = refusable[full] ?? own[full];
+        var now: any = refusable[full] ?? (o.model.levels ? (name === step ? shown.step : (shown.numbers || {})[name]) : own[full]);
         if (now === undefined) delete values[full]; else values[full] = now;
-        if (!same(own[full], before[full])) o.onChange(full, own[full] ?? null);
+        if (!same(mine, before[full])) o.onChange(full, mine ?? null);
       });
     });
   }

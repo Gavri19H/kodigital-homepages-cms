@@ -8,6 +8,7 @@
 // quote editor PUTs the funnel's own looks only (saved theme untouched, other stored looks kept); an older-engine funnel
 // shows one sentence and edits nothing; the plan route validates its input and writes nothing.
 // describe("planted"): a panel whose quote-editor Save PATCHes the saved theme → the quote-editor check goes red.
+import { saveLooks } from "../src/public/leadgen/look/save";
 import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
 import { parse } from "postcss";
@@ -529,7 +530,8 @@ describe("several picks, one save: only the last one is kept", () => {
   // Every short run of clicks on one shadow: each panel, phone and desktop mixed, each thing that can lie below or be stored
   // already (also by an older version), with and without a visit in between. The page's own merge and widths decide what is
   // drawn. Whatever is left must be a whole shadow, never a hard edge or one in the text colour that nobody chose.
-  it("no run of picks, numbers, Resets and visits, phone and desktop mixed, leaves a broken shadow", () => {
+  // With "refused" the runs that hold a number Save refuses; every save goes through the real check of the admin.
+  it.each(["valid", "refused"])("no run of picks, numbers, Resets and visits, phone and desktop mixed, leaves a broken shadow: %s numbers", kindOfRun => {
     const SIZES = ["x", "y", "blur", "spread"].map(name => `box.shadow.${name}`), COLOUR = "box.shadow.colour", KEYS = [...SIZES, COLOUR];
     const STEP = "box.shadow.step", DESK = "@desktop";
     const LARGE = { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.blur": 24, "box.shadow.spread": 0, [COLOUR]: "#1B3A5C14" };
@@ -542,6 +544,7 @@ describe("several picks, one save: only the last one is kept", () => {
     const BOTH = { ...FIVE, ...desk({ ...LARGE, "box.shadow.blur": 30 }) };
     const OWN: Values[] = [{}, { [STEP]: "xl" }, { ...FIVE, ["box.shadow.spread" + DESK]: 4 }, NONE, BOTH];
     const OPS = ["type blur", "type spread", "reset blur", "reset y", "visit", "chip None", "chip Soft", "type blur@desktop", "reset blur@desktop", "reset y@desktop"];
+    const FAR = ["far blur", "far blur@desktop"];
     const model = lookPanelRole("popup"), box = { ...model, tabs: model.tabs.filter(tab => tab.group === "box") };
     /** What the page draws at a width: a step, or the numbers with the base width's under them. */
     const drawnAt = (low: Values, own: Values, width: string): Values | string | undefined => {
@@ -556,15 +559,23 @@ describe("several picks, one save: only the last one is kept", () => {
     const problems: string[] = [];
     let runs = 0;
     const tryRun = (panel: "theme" | "funnel" | "part", low: Values, own: Values, ops: readonly string[]) => {
-      const stored: Values = { ...own };
+      let stored: Values = { ...own }, saved: Values = { ...own }, pending: Values = {};
       let host!: Node;
+      const save = () => {
+        const refused = Object.values(pending).includes(999)
+          ? saveLooks([{ scope: "theme", targetId: "t", role: "popup", changes: pending }], { scope: "theme", dryRun: true }).refused.map(r => r.key) : [];
+        for (const [key, value] of Object.entries(pending)) if (!refused.includes(key)) { if (value === null) delete saved[key]; else saved[key] = value; }
+      };
       const visit = () => {
+        save();
+        stored = { ...saved };
+        pending = {};
         host = new Node("DIV", fakeDocument());
         lookTabs(host, {
           role: "popup", model: { ...box, drawn, ...(panel === "funnel" && { levels: { own: { ...stored }, below: low } }) },
           values: panel === "funnel" ? { ...mergeThemeLooks({ popup: low }, { popup: stored })["popup"] as Values } : { ...stored },
           ...(panel === "part" && { grey: low }),
-          onChange: (key, value) => { if (value === null) delete stored[key]; else stored[key] = value; },
+          onChange: (key, value) => { pending[key] = value; if (value === null) delete stored[key]; else stored[key] = value; },
         });
       };
       const say = (what: string) => problems.push(`${panel} below ${JSON.stringify(low)} own ${JSON.stringify(own)}: ${ops.join(", ")} -> ${what} ${JSON.stringify(stored)}`);
@@ -576,12 +587,14 @@ describe("several picks, one save: only the last one is kept", () => {
         else {
           const row = one(host, "data-look-key", `box.shadow.${key}`), twin = one(row, "data-look-desktop"), reset = one(row, "data-look-reset");
           if (desktop) twin.fire("click");
-          if (what === "type") type(host, `box.shadow.${key}`, "40"); else if (!reset.hidden) reset.fire("click");
+          if (what !== "reset") type(host, `box.shadow.${key}`, what === "far" ? "999" : "40"); else if (!reset.hidden) reset.fire("click");
           if (desktop) twin.fire("click");
           if (what === "type" && (drawnAt(low, stored, desktop ? DESK : "") as Values)[`box.shadow.${key}`] !== 40) say(`lost ${op}`);
         }
       }
       runs++;
+      save();
+      stored = saved;
       if (own === BOTH && !ops.some(op => op.endsWith(DESK)) && KEYS.some(key => stored[key + DESK] !== own[key + DESK])) say("lost the desktop shadow");
       for (const width of ["", DESK]) {
         if (broken(drawnAt(low, stored, width))) say(`broken${width}`);
@@ -591,6 +604,11 @@ describe("several picks, one save: only the last one is kept", () => {
     };
     for (const panel of ["theme", "funnel", "part"] as const) for (const low of panel === "theme" ? [{}] : BELOW) for (const own of OWN) {
       if (!Object.keys({ ...low, ...own }).length) continue; // a number typed where there is no shadow at all: an own start
+      if (kindOfRun === "refused") {
+        const ALL = [...OPS, ...FAR];
+        for (const a of ALL) for (const b of ALL) for (const c of ALL) if ([a, b, c].some(op => FAR.includes(op))) tryRun(panel, low, own, [a, b, c]);
+        continue;
+      }
       for (const a of OPS) for (const b of OPS) for (const c of a === "visit" ? ["visit"] : OPS) tryRun(panel, low, own, [a, b, c]);
       // The only edit taken back in the same visit: what was there is there again.
       if (own !== NONE && !(own as Values)["box.shadow.x"]) for (const end of ["", DESK]) {
@@ -605,24 +623,96 @@ describe("several picks, one save: only the last one is kept", () => {
   }, 120_000);
 
   // GitHub run 51459092985, dyn-look-p01-b6-panels: a number that Save refuses brought a colour along, which was then stored.
-  it.each([
-    ["no shadow", {}, ""], ["a step", { "box.shadow.step": "lg" }, ""], ["a step, on desktop", { "box.shadow.step": "lg" }, "@desktop"],
-  ])("a number past its limits over %s: only that number is sent, nothing else is stored; corrected, the shadow is whole", async (_, own, end) => {
-    const f = await setup({ newer: true, themeLooks: { info_card: { "box.fill.colour": "accent", ...own } } });
-    const p = await bootPanel(f, "themes"), card = await openKind(p, "info_card");
-    const row = one(card, "data-look-key", "box.shadow.blur");
-    if (end) one(row, "data-look-desktop").fire("click");
-    type(card, "box.shadow.blur", "999");
-    await save(p, card);
-    expect(planBodies(p).at(-1)).toMatchObject({ changes: { [`box.shadow.blur${end}`]: 999 } });
-    expect(Object.keys((planBodies(p).at(-1) as { changes: object }).changes)).toEqual([`box.shadow.blur${end}`]);
-    expect(await looks(f, "info_card")).toEqual({ "box.fill.colour": "accent", ...own });
-    type(card, "box.shadow.blur", "30");
-    await save(p, card);
-    const stored = await looks(f, "info_card") as Record<string, unknown>;
-    expect(stored[`box.shadow.blur${end}`]).toBe(30);
-    expect(stored[`box.shadow.colour${end}`]).toMatch(/^#/);
-    expect("box.shadow.step" in stored).toBe(end !== "");
+  // What a refused number must never do: change the stored shadow, or let a later edit build on it.
+  describe.each(["themes", "editor"] as const)("%s: a shadow number that Save refuses", page => {
+    const LG = { "box.shadow.step": "lg" }, FILL = { "box.fill.colour": "accent" };
+    const FIVE = { "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 20, "box.shadow.spread": 2, "box.shadow.colour": "#112233" };
+    /** The funnel page: the theme's looks lie below. `own` is the edited level's. */
+    async function open(own: Record<string, unknown>, themeLooks: Record<string, unknown> = {}) {
+      const f = await setup({ newer: true, themeLooks: { info_card: page === "themes" ? { ...FILL, ...own } : { ...FILL, ...themeLooks } },
+        ...(page === "editor" && { funnelLooks: { info_card: { "text.weight": 600, ...own } } }) });
+      const p = await bootPanel(f, page), card = await openKind(p, "info_card"), row = (name: string) => one(card, "data-look-key", `box.shadow.${name}`);
+      const kept = page === "themes" ? FILL : { "text.weight": 600 };
+      return {
+        type: (name: string, value: string, desktop = false) => {
+          if (desktop) one(row(name), "data-look-desktop").fire("click");
+          type(card, `box.shadow.${name}`, value);
+          if (desktop) one(row(name), "data-look-desktop").fire("click");
+        },
+        reset: (name: string) => one(row(name), "data-look-reset").fire("click"),
+chip: (label: string) => chip(card, "part-card/style/shadow", label).fire("click"),
+        save: async () => { await save(p, card); return String(one(card, "data-look-status").textContent); },
+        sent: () => (planBodies(p).filter(b => (b as { changes?: object }).changes).at(-1) as { changes: Record<string, unknown> }).changes,
+        shadow: async () => {
+          const all = (page === "themes" ? await looks(f, "info_card") : storedFunnelTheme(f).looks.info_card) as Record<string, unknown>;
+          expect(all).toMatchObject(kept);
+          return Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith("box.shadow.")));
+        },
+      };
+    }
+
+    it.each([["999", {}], ["12.5", {}], ["999", LG], ["12.5", LG], ["999", FIVE]])("%s alone over %j: it alone is sent, nothing changes", async (value, own) => {
+      for (const desktop of [false, true]) {
+        const at = await open(own);
+        at.type("blur", value, desktop);
+        expect(await at.save()).toMatch(/blur/i);
+        expect(at.sent()).toEqual({ [`box.shadow.blur${desktop ? "@desktop" : ""}`]: Number(value) });
+        expect(await at.shadow()).toEqual(own);
+      }
+    });
+    it("corrected after the refusal: the whole shadow, as if typed right at once", async () => {
+      for (const own of [{}, LG]) for (const desktop of [false, true]) {
+        const wrong = await open(own), right = await open(own);
+        wrong.type("blur", "999", desktop);
+        await wrong.save();
+        wrong.type("blur", "30", desktop);
+        expect(await wrong.save()).toBe("Saved.");
+        right.type("blur", "30", desktop);
+        await right.save();
+        expect(await wrong.shadow()).toEqual(await right.shadow());
+        expect(await wrong.shadow()).toMatchObject({ [`box.shadow.blur${desktop ? "@desktop" : ""}`]: 30 });
+      }
+    });
+    it("a refused desktop number, then a phone chip: only the chip is stored", async () => {
+      const at = await open(LG);
+      at.type("blur", "999", true);
+      at.chip("Small");
+      await at.save();
+      expect(await at.shadow()).toEqual(await (async () => { const b = await open(LG); b.chip("Small"); await b.save(); return b.shadow(); })());
+    });
+    it("a refused number, then Reset of it: what was there", async () => {
+      const at = await open(LG);
+      at.type("blur", "999");
+      at.reset("blur");
+      await at.save();
+      expect(await at.shadow()).toEqual(LG);
+    });
+
+    // S0-0009 (2): numbers take the place of a step, and one of them is refused.
+    it.each([["spread, then blur", [["spread", "3"], ["blur", "999"]]], ["blur, then spread", [["blur", "999"], ["spread", "3"]]], ["blur twice", [["blur", "30"], ["blur", "999"]]]])(
+      "%s over a step, one Save: the step stays, the message says so once; corrected, the shadow is whole", async (_, edits) => {
+        for (const desktop of [false, true]) for (const below of page === "themes" ? [false] : [false, true]) {
+          const end = desktop ? "@desktop" : "", own = below ? {} : LG, at = await open(own, below ? LG : {});
+          for (const [name, value] of edits) at.type(name!, value!, desktop);
+          const message = await at.save();
+          expect(message.match(/The shadow stays as it was\./g), message).toHaveLength(1);
+          expect(message).toMatch(/blur/i);
+          expect(message).not.toMatch(/spread/i);
+          expect(await at.shadow()).toEqual(own);
+          at.type("blur", "30", desktop);
+          expect(await at.save()).toBe("Saved.");
+          const stored = await at.shadow();
+          expect(stored).toMatchObject({ [`box.shadow.y${end}`]: 8, [`box.shadow.blur${end}`]: 30, [`box.shadow.colour${end}`]: expect.stringMatching(/^#/) });
+          if (edits[0]![0] !== edits[1]![0]) expect(stored).toMatchObject({ [`box.shadow.spread${end}`]: 3 });
+        }
+      });
+    it("spread 3 and blur 999 on a shadow with its own five numbers: the spread is stored, the blur stays", async () => {
+      const at = await open(FIVE);
+      at.type("spread", "3");
+      at.type("blur", "999");
+      expect(await at.save()).not.toContain("stays as it was");
+      expect(await at.shadow()).toEqual({ ...FIVE, "box.shadow.spread": 3 });
+    });
   });
 
   it("a kind with an old stored pair still saves another setting", async () => {
