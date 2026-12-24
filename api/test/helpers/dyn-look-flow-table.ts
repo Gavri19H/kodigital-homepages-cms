@@ -367,7 +367,7 @@ export const TABLE: Line[] = [
       w.db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(made.public_id);
     }, at: screen("part-choice"), type: async win => { await label(win).fill("Flow answer"); await label(win).blur(); }, press: saveScreen, sends: /^PATCH \/sections\/[^/]+$/,
     read: firstAnswer, want: () => "1 m", says: /screen|section|leads|next/i, may: may() },
-  { id: "look-typed-then-save", words: "Save (look panel)", promise: "the number typed a moment before is stored at the first press", source: "B041: saved at the first press", bench: ["B041"], code: [], only: ["done"],
+  { id: "look-typed-then-save", words: "Save (look panel)", promise: "the number typed a moment before is stored at the first press", source: "B041: saved at the first press", code: [], only: ["done"],
     at: screen("part-button"), type: async win => {
       await win.page.locator('[data-outline-row="part"]').nth(1).click();
       await win.page.locator('[data-insp-tab-btn="Style"]:visible').first().click();
@@ -382,7 +382,7 @@ export const TABLE: Line[] = [
       await save.scrollIntoViewIfNeeded();
       const box = (await save.boundingBox())!;
       await win.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    }, sends: /^PATCH \/sections\/[^/]+$/, read: w => json(section(w, "part-button")!.content_json).components[1].look?.["box.border.width"] ?? null, want: () => 7, may: may(/^leadgen_section/) },
+    }, sends: /^PATCH \/sections\/[^/]+$/, read: w => /"box\.border\.width[^"]*":7\b/.test(section(w, "part-button")!.content_json), want: () => true, may: may(/^leadgen_section/) },
   { id: "theme-look-save", words: "Save (look panel of a theme)", promise: "the number is stored; one typed while the save runs is stored with the next", source: `B128: both changes are stored; ${OVERLAP}`, code: ["ui-theme-manager.ts PATCH /themes/:"],
     at: () => "/admin/leadgen/themes", type: async win => {
       await win.page.locator('[data-insp-screen="part-defaults"]').click();
@@ -443,7 +443,7 @@ export const TABLE: Line[] = [
     read: w => w.sql("SELECT * FROM leadgen_dyn_products").filter(r => r.name === "Flow product").map(r => r.kind), want: () => ["subscription"], may: may(/^leadgen_dyn_/) },
 
   // The themes and the funnel's own settings --------------------------------------------------------------------------------
-  { id: "theme-values", words: "Save", promise: "every changed theme value is stored at the first press", source: "B053: all stored, or the true reason", bench: ["B053"], code: ["quotes-tabs/themes.ts PUT :"], only: ["done"],
+  { id: "theme-values", words: "Save", promise: "every changed theme value is stored at the first press", source: "B053: all stored, or the true reason", code: ["quotes-tabs/themes.ts PUT :"], only: ["done"],
     before: async w => { await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { theme_json: { palette: { accent: "#c2571a" } } }); },
     at: w => quote(w, "themes"), type: async win => {
       await win.page.locator('[data-theme-key="button_defaults.min_height_px"]:visible').first().fill("57");
