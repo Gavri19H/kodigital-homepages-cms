@@ -761,6 +761,7 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
   }));
   const scripts = Array.from(new Set(tabs.map(tab => tab.script)), script => script ? `\n;\n${script}\n` : "").join("");
   return {
+    keys: tabs.map(tab => "dyn-" + tab.key),
     buttons: tabs.map(tab => `\n  <button type="button" class="lg-qtab" data-tab="dyn-${escapeHtml(tab.key)}">${escapeHtml(tab.label)}</button>`).join(""),
     panels: panels.join(""),
     // The tab scripts fetch their data as they start. Start them when a
@@ -785,6 +786,167 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
 }());\n` : "",
   };
 }
+
+// Two levels of tabs (design F23, proto-1280-quote.png): the areas in build order, and under them the tabs of the chosen one.
+// The tabs keep their keys, buttons and panels, so every #tab= link and every jump still opens them.
+const TAB_AREAS: ReadonlyArray<{ key: string; label: string; tabs: readonly string[] }> = [
+  { key: "screens", label: "Screens", tabs: ["builder"] },
+  { key: "look", label: "Look", tabs: ["templates", "themes"] },
+  { key: "logic", label: "Logic", tabs: ["dyn-variables", "dyn-flow", "dyn-popups"] },
+  { key: "data", label: "Data", tabs: ["dyn-connectors"] },
+  { key: "launch", label: "Launch", tabs: ["ab", "activation", "analytics"] },
+];
+
+/** `buttons`: today's tab buttons, one per line. A tab nobody placed stands under Launch, never nowhere. */
+function renderTabAreas(buttons: string, keys: readonly string[]): string {
+  const placed = new Set(TAB_AREAS.flatMap(area => area.tabs));
+  const areas = TAB_AREAS.map(area => ({ ...area,
+    tabs: [...area.tabs.filter(key => keys.includes(key)), ...(area.key === "launch" ? keys.filter(key => !placed.has(key)) : [])] }))
+    .filter(area => area.tabs.length > 0);
+  const button = new Map(buttons.split("\n").map(line => [/data-tab="([^"]+)"/.exec(line)?.[1] ?? "", line]));
+  return `<style>
+    [data-builder] nav.lg-qareas{display:flex;flex-wrap:wrap;gap:0;margin:0;padding:0 12px;background:#fff;border-bottom:1px solid var(--a-line)}
+    [data-builder] .lg-qareas button{flex:none;min-height:36px;padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;
+      color:var(--a-muted);font:600 13px/1.45 var(--a-font);cursor:pointer;outline-offset:-2px}
+    [data-builder] .lg-qareas button[aria-current=true]{color:var(--a-navy);border-bottom-color:var(--a-navy)}
+    [data-builder] nav.lg-qtabs[hidden],[data-builder] .lg-qtabs .lg-qtab[hidden],[data-studio-embed] [data-builder] nav.lg-qareas{display:none}
+    [data-builder] :is(.lg-qareas button,.lg-qtab)[data-mark]::after{content:"";display:inline-block;width:7px;height:7px;margin-left:5px;border-radius:50%;background:#B26B00;vertical-align:middle}
+    [data-builder] :is(.lg-qareas button,.lg-qtab)[data-mark=error]::after{background:#B23A2C;border-radius:1px}
+    @media (max-width:420px){[data-builder] nav.lg-qareas{padding:0 4px}[data-builder] .lg-qareas button{padding:8px}}
+  </style>
+  <nav class="lg-qareas" aria-label="Funnel editor areas">${areas.map(area =>
+    `<button type="button" data-tab-area="${area.key}" data-tabs="${escapeHtml(area.tabs.join(" "))}">${area.label}</button>`).join("")}</nav>
+  <nav class="lg-qtabs" aria-label="Funnel editor tabs">
+${areas.flatMap(area => area.tabs.map(key => button.get(key) ?? "")).join("\n")}
+</nav>`;
+}
+
+// Shows the area of the open tab, however it was opened, and marks what waits or went wrong on both levels.
+const TAB_AREAS_SCRIPT = `
+(function () {
+  var editor = document.getElementById('lg-quote-editor'), areas = editor && editor.querySelector('.lg-qareas');
+  if (!areas) { return; }
+  var row = editor.querySelector('.lg-qtabs');
+  var tabs = Array.prototype.slice.call(row.querySelectorAll('.lg-qtab'));
+  var buttons = Array.prototype.slice.call(areas.querySelectorAll('[data-tab-area]'));
+  var last = {}, typed = {}, waiting = null;
+  function keyOf(tab) { return tab.getAttribute('data-tab'); }
+  function areaOf(key) { return buttons.filter(function (b) { return b.getAttribute('data-tabs').split(' ').indexOf(key) >= 0; })[0]; }
+  function set(el, name, value) {
+    if (value === null) { if (el.hasAttribute(name)) { el.removeAttribute(name); } }
+    else if (el.getAttribute(name) !== value) { el.setAttribute(name, value); }
+  }
+  function showArea() {
+    var open = tabs.filter(function (tab) { return tab.classList.contains('active'); })[0];
+    if (!open) { return; }
+    var area = areaOf(keyOf(open)), inside = 0;
+    last[area.getAttribute('data-tab-area')] = open;
+    buttons.forEach(function (b) { set(b, 'aria-current', b === area ? 'true' : null); });
+    tabs.forEach(function (tab) {
+      var shown = areaOf(keyOf(tab)) === area;
+      if (shown) { inside++; }
+      set(tab, 'hidden', shown ? null : '');
+      set(tab, 'aria-current', tab === open ? 'page' : null);
+    });
+    set(row, 'hidden', inside > 1 ? null : '');
+  }
+  areas.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-tab-area]');
+    if (!button || button.getAttribute('aria-current') === 'true') { return; }
+    var first = button.getAttribute('data-tabs').split(' ')[0];
+    (last[button.getAttribute('data-tab-area')] || tabs.filter(function (tab) { return keyOf(tab) === first; })[0]).click();
+  });
+
+  // --- what waits -----------------------------------------------------------
+  // The settings panel's changed records, by the tab they belong to.
+  var RECORDS = { frame: 'templates', theme: 'themes', 'funnel-theme': 'themes', 'quote-area:progress': 'templates', 'quote-area:flow': 'dyn-flow',
+    'quote-area:popups': 'dyn-popups', 'quote-area:connectors': 'dyn-connectors', 'quote-area:check_preferences': 'activation',
+    'quote-area:p15-board': 'builder', 'quote-area:p15-lander': 'builder', 'quote-area:p15-test-kind': 'ab', 'quote-area:p15-arm': 'ab' };
+  var SAVES = { 'dyn-variables': '[data-l1-save]', 'dyn-popups': '[data-l7-save]', 'dyn-flow': '[data-l12-save]' };
+  function changedRecords() {
+    var inspector = window.__LG_INSPECTOR__;
+    try { return inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return RECORDS[change.owner]; }) : []; }
+    catch (error) { return []; }
+  }
+  function differs(selector) {
+    return Array.prototype.some.call(editor.querySelectorAll(selector), function (field) {
+      return field.type === 'checkbox' ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
+    });
+  }
+  function waits(key, records) {
+    var known = (window.__LG_TOP_SAVE__ || {}).tabs;
+    if (records.indexOf(key) >= 0) { return true; }
+    // Tabs that put themselves on the top Save's list say it themselves.
+    if (known && Object.keys(known).some(function (name) { return name === key || name.indexOf(key + '/') === 0; })) {
+      return Object.keys(known).some(function (name) {
+        if (name !== key && name.indexOf(key + '/') !== 0) { return false; }
+        try { return !!known[name].dirty(); } catch (error) { return true; }
+      });
+    }
+    if (typed[key]) { return true; }
+    if (key === 'ab') { return differs('[data-alloc-input]'); }
+    if (key === 'activation') { return differs('[data-site-enabled],[data-site-slug],[data-site-analytics]'); }
+    var save = SAVES[key] && editor.querySelector(SAVES[key]);
+    if (save && !save.disabled && !save.closest('fieldset[disabled]')) { return true; }
+    var status = key === 'dyn-connectors' && editor.querySelector('[data-l11-status]');
+    return !!status && status.textContent.indexOf('Unsaved') === 0;
+  }
+  function wrong(key) {
+    var panel = editor.querySelector('.lg-qpanel[data-panel="' + key + '"]');
+    return !!panel && Array.prototype.some.call(panel.querySelectorAll('[role="alert"],.alert-error,.form-error'), function (el) {
+      return el.textContent.trim() !== '' && !el.closest('[hidden],.lg-hidden,template');
+    });
+  }
+  var WORDS = { error: 'has an error', unsaved: 'has unsaved changes' };
+  function mark(el, state) {
+    set(el, 'data-mark', state);
+    set(el, 'aria-label', state ? el.textContent.trim() + ', ' + WORDS[state] : null);
+    set(el, 'title', state ? el.textContent.trim() + ' ' + WORDS[state] : null);
+  }
+  function showMarks() {
+    var records = changedRecords(), states = {};
+    tabs.forEach(function (tab) {
+      var key = keyOf(tab), state = wrong(key) ? 'error' : waits(key, records) ? 'unsaved' : null;
+      states[key] = state;
+      mark(tab, state);
+    });
+    buttons.forEach(function (b) {
+      var inside = b.getAttribute('data-tabs').split(' ').map(function (key) { return states[key]; });
+      mark(b, inside.indexOf('error') >= 0 ? 'error' : inside.indexOf('unsaved') >= 0 ? 'unsaved' : null);
+    });
+  }
+  function look() {
+    if (waiting === null) { waiting = setTimeout(function () { waiting = null; showMarks(); }, 100); }
+  }
+  // Templates and Themes keep their own changes to themselves until the top Save says it took them.
+  ['input', 'change'].forEach(function (type) {
+    editor.addEventListener(type, function (event) {
+      if (event.target.closest('[data-frame-key]')) { typed.templates = true; }
+      if (event.target.closest('[data-theme-key]')) { typed.themes = true; }
+      look();
+    });
+  });
+  document.addEventListener('lg:theme-autosaved', function () { delete typed.themes; look(); });
+  var saved = document.getElementById('lg-quote-ok');
+  if (saved && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(function () {
+      if (!saved.hidden && /^Saved[.,]/.test(saved.textContent)) { typed = {}; }
+    }).observe(saved, { attributes: true, attributeFilter: ['hidden'], childList: true });
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    var opened = new MutationObserver(showArea);
+    tabs.forEach(function (tab) { opened.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
+    // Saves, refusals and the settings panel change the page itself.
+    new MutationObserver(function (changes) {
+      if (changes.some(function (change) { return !areas.contains(change.target) && !row.contains(change.target); })) { look(); }
+    }).observe(editor, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'class', 'value'] });
+  }
+  var inspector = window.__LG_INSPECTOR__;
+  if (inspector && inspector.on) { inspector.on('changes', look); }
+  showArea();
+  look();
+}());
+`;
 
 // The activation GET parses JSON for the editor. Keep the occasional value
 // that cannot make a lossless round trip through JSON.parse / JSON.stringify.
@@ -958,14 +1120,16 @@ function quoteEditorHtml(
   // confirmed zero real callers anywhere; the board's own §8.2 M5 per-
   // funnel-column template picker is the current, live mechanism (quotes-
   // tabs/funnel.ts's `data-template-picker` pickchip).
-  const subtabs = `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
+  const tabButtons = `
   <button type="button" class="lg-qtab active" data-tab="builder">${inspectorV2 ? "Board" : "Funnel builder"}</button>
   <button type="button" class="lg-qtab" data-tab="templates">Templates</button>
   <button type="button" class="lg-qtab" data-tab="themes">Themes</button>
   <button type="button" class="lg-qtab" data-tab="ab">A/B</button>
   <button type="button" class="lg-qtab" data-tab="activation">Activation</button>
   <button type="button" class="lg-qtab" data-tab="analytics">Analytics</button>${dynamicTabs.buttons}
-</nav>`;
+`;
+  const subtabs = inspectorV2 ? renderTabAreas(tabButtons, ["builder", "templates", "themes", "ab", "activation", "analytics", ...dynamicTabs.keys])
+    : `<nav class="lg-qtabs" aria-label="Funnel editor tabs">${tabButtons}</nav>`;
 
   const content = `${inspectorV2 ? "" : renderLeadgenTabs("quotes")}
 <div id="lg-quote-editor" data-quote-id="${q.id}" data-quote-public-id="${escapeHtml(q.public_id)}" data-variant-public-id="${escapeHtml(selected.public_id)}" data-variant-funnel-id="${escapeHtml(selected.funnel_id)}" data-variant-funnel-variant-id="${escapeHtml(selected.funnel_variant_id)}" data-funnel-public-id="${escapeHtml(funnelPublicId)}">
@@ -1007,7 +1171,8 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false)
+        + "\n;\n" + TAB_AREAS_SCRIPT : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }
