@@ -133,7 +133,7 @@ registerInspectorWidget({
     view.pickLabel.hidden = !view.funnels || view.funnels.length < 2;
     m02Enable(view.use, !!m02Target(view), view.funnels ? m02Hint(view) : 'Loading the funnel…');
     m02Enable(view.reset, view.paths.length > 0, 'This part has no look settings yet.');
-    m02Note(view, view.said || m02Hint(view));
+    m02Note(view, (typeof view.said === 'function' ? view.said() : view.said) || m02Hint(view));
     view.note.title = view.error || '';
   }
   // FULL-INT: the funnel list is read once the row is on screen (IntersectionObserver), or at once where the page has
@@ -226,12 +226,27 @@ registerInspectorWidget({
     var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
     return m02ResetPathsOf(view.paths, plan.keeps, plan.items, record);
   }
+  // Order 95 (S0, REQUESTS row 2427): what a part without a look of its own follows. null: the funnel is not read.
+  function m02Follows(view) {
+    if (!view.funnels) return null;
+    var picked = m02Target(view), all = picked ? [picked] : view.funnels;
+    var styled = all.filter(function (funnel) { return Object.keys((funnel.looks || {})[view.entry] || {}).length; }).length;
+    return !styled ? 'the theme' : styled === all.length ? 'the whole funnel look' : 'the whole funnel look, or the theme in a funnel without one,';
+  }
   function m02Reset(slot) {
     var view = slot.m02;
     var current = view.record && m02CurrentPart(view);
     var paths = current ? m02Resets(view, current) : [];
     var own = paths.some(function (path) { return m02Read(current, path) !== undefined; });
-    if (!own) { m02Note(view, 'This part already follows the theme.'); return; }
+    // Both sentences are made when they are shown, so a funnel that arrives after the press is named too.
+    m02Load(slot);
+    if (!own) {
+      m02Show(slot, function () {
+        var follows = m02Follows(view);
+        return follows ? 'This part already follows ' + follows.replace(/,$/, '') + '.' : 'This part has no look of its own.';
+      });
+      return;
+    }
     var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
     window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
     var kept = view.units.filter(function (unit) {
@@ -239,7 +254,11 @@ registerInspectorWidget({
         unit.paths.some(function (path) { return m02Read(current, path) !== undefined; });
     }).map(function (unit) { return unit.label.toLowerCase(); });
     view.record = m02CurrentPart(view);
-    m02Show(slot, 'Follows the theme' + (kept.length ? ', except ' + (kept.length === 1 ? kept[0] : kept.length + ' settings it needs') : ' now') + '. Save to keep it.');
+    var except = kept.length ? ', except ' + (kept.length === 1 ? kept[0] : kept.length + ' settings it needs') : '';
+    m02Show(slot, function () {
+      var follows = m02Follows(view);
+      return (follows ? 'Follows ' + (except ? follows.replace(/,$/, '') + except : follows + ' now') : 'Reset' + except) + '. Save to keep it.';
+    });
   }
 
   window.__LG_INSPECTOR__.widget('${WIDGET_ID}', {

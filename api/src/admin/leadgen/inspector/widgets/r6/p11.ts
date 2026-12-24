@@ -643,8 +643,23 @@ registerInspectorWidget({
       Object.keys(toastColours).forEach(function (key) { delete view.toast[key]; });
       delete view.toast.text_size_px;
       toastShow(view);
-      tSay(view, 'Follows the theme now. Save to keep it.');
       toastEdit(view);
+      // Order 95: the funnel's own message look (on a saved theme it stands beside it, else in the funnel's theme) or the theme.
+      var said = 'Follows the theme now. Save to keep it.', find = window.__LG_INSPECTOR__.funnelContext;
+      if (!find) { tSay(view, said); return; }
+      tSay(view, 'Reset. Save to keep it.');
+      var shown = view.status.textContent;
+      find().then(function (funnel) {
+        if (!funnel) return said;
+        return libraryCall('funnels/' + encodeURIComponent(funnel.public_id) + '/theme', { credentials: 'same-origin' }).then(function (reply) {
+          var theme = reply.theme || {}, values = theme.theme_id ? reply.own : theme;
+          var toast = values && values.dyn && values.dyn.toast;
+          return toast && Object.keys(toast).length ? 'Follows the whole funnel look now. Save to keep it.' : said;
+        });
+      }).then(function (text) {
+        // Another press may have said something since.
+        if (view.status.textContent === shown) tSay(view, text);
+      }, function () {});
       return;
     }
     var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
