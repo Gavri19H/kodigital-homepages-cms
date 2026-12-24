@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VEHICLE_LIVE_KEY, vehicleMakeKey, vehicleMakesKey, vehicleMakeUrl } from "../src/leadgen/vehicles/format";
 import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
@@ -46,7 +47,7 @@ beforeAll(async () => {
   if (!existsSync(chromium.executablePath())) return;
   db = await openCatalogue();
   db.store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
-  browser = await chromium.launch({ args: ["--single-process"] });
+  browser = await chromium.launch({ args: browserArgs });
   const context = await browser.newContext();
   editor = await context.newPage();
   page = await context.newPage();

@@ -39,7 +39,8 @@
   },
   "exclusive_pairs": [
     ["text.size", "text.scale"],
-    ["size.height", "size.min_height"]
+    ["size.height", "size.min_height"],
+    ["box.shadow.step", "box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"]
   ],
   "values": {
     "box.fill.type": {

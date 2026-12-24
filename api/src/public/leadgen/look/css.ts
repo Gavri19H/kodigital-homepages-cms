@@ -30,7 +30,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  scaleCssLength, themeTextSize, type EffectiveFunnelDesign,
+  scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
@@ -38,6 +38,8 @@ import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
+import { rowsForKey } from "./map/index";
+import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, parseLookKey, validateLook,
@@ -122,7 +124,7 @@ const CORNERS = [
   ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
 ] as const;
-const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
+const SHADOW = exclusivePartners("box.shadow.step");
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
@@ -556,7 +558,7 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
 
 // `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
 function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,
-  write: typeof roleRules, extras = false): string {
+  write: typeof roleRules, extras = false, levels?: LookLevels): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
   const where = opts.partScope ? "part" : "theme";
@@ -665,6 +667,15 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
+        if (levels && c.has("size.height") !== c.has("size.min_height")) {
+          const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
+          const own = c.has("size.height") ? "size.height" : "size.min_height";
+          const [partner] = exclusivePartners(own);
+          if (partner && allows(partner) && hasHeightPartner(levels, role, own, partner, suffix)) {
+            const reset: Decl = partner === "size.height" ? ["height", "auto"] : ["min-height", "0"];
+            out.push(rule(els.flatMap(el => forms(scope, el, opts.partScope)), [reset]));
+          }
+        }
         if (layers.length) {
           const decls: Decl[] = [];
           if (c.has("box.overlay.height")) decls.push(["height", px(c.get("box.overlay.height"))]);
@@ -911,15 +922,27 @@ const DOWN = 2;
 /** Keys that make an element draw a box (fill, border, shadow): its inner space is then visible, never zeroed. */
 const DRAW_KEYS = ["box.fill.type", "box.fill.colour", "box.border.width", "box.border.colour", "box.shadow.colour",
   "box.shadow.blur", "box.shadow.spread", "box.shadow.step"];
-// ponytail: the one role drawn as a box around other roles at G1; S3–S5 add theirs (info cards, tiles) here.
-const BOX_ROLES: readonly RoleId[] = ["answer_card"];
-/** The box roles' elements, each known by its own (last) compound (shorter, and a superset of its elements: stopping
- *  early is safe): `box` lists them, `open` is "not one of them" ("" when there is none). */
-function boxesOf(registry: ReadonlyMap<string, RoleDef>): { box: string; open: string } {
-  const boxes = [...new Set(BOX_ROLES.flatMap(r => {
+// These roles can have padding on the element itself, even with no stored fill, border or shadow.
+const BOX_ROLES: readonly RoleId[] = [
+  "column", "header_row", "progress_row", "pinned_bar", "popup", "footer_row", "back_button",
+  "headline", "body_text", "helper_text", "legal_text", "big_number", "field_label", "chart_label",
+  "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "input", "unit_switch",
+  "info_card", "info_card_text", "group_box", "review_card",
+];
+// X30 (a): the column's own padding is structural and counts as part of a gap it sets, unless the look paints a box.
+// Every role stays protected as a descendant. Footer and progress rows can be painted by default, so they are not here.
+const DRAWN_BOX_ROLES = BOX_ROLES.filter(id => id !== "column");
+/** X32 stops at an answer card's own compound. For padding resets inside a wrapper keep the full selectors:
+ *  a bare last compound could be any button or span, and these selectors can themselves contain :has(). */
+function boxesOf(registry: ReadonlyMap<string, RoleDef>, padding = false): { box: string; open: string } {
+  const roles = padding ? BOX_ROLES : ["answer_card"];
+  const boxes = [...new Set(roles.flatMap(r => {
     const def = registry.get(r);
     return def ? drawnElements(def, registry, undefined) : [];
-  }).filter(e => !e.pseudo && !e.only).map(e => e.listItem ?? e.sel).map(sel => sel.slice(lastCompoundStart(sel))))];
+  }).filter(e => !e.pseudo && !e.only).map(e => {
+    const sel = e.listItem ?? self(e);
+    return padding ? sel : sel.slice(lastCompoundStart(sel));
+  }))];
   return boxes.length ? { box: `:is(${boxes.join(",")})`, open: `:not(${boxes.join(",")})` } : { box: "", open: "" };
 }
 
@@ -961,13 +984,18 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const paths = levels.map(k => `${path(k, FIRST, target)}:is(${BLEED} *)`);
     zero([`${from}:has(${paths.join(",")}) :is(${EMPTY_TITLE}):has(~ ${FIRST})`], ["margin-top", "margin-bottom"]);
   };
-  // The wrappers that open (close) `from` on `side`, k levels down: their margin, and their padding when they hold
-  // other elements; never into a box.
+  // A slot or column can reach a padded part through several wrappers. Exclude the part and everything inside it
+  // from the padding reset, without changing the path that finds the preceding role.
+  const innerPadding = (from: string, wrappers: string[], side: string) => {
+    const { box, open } = boxesOf(registry, true);
+    const outside = box ? `${open}:not(${from} ${box} *)` : "";
+    zero([`:is(${wrappers.join(",")})${outside}:has(> *)`], [`padding-${side}`]);
+  };
   const inside = (from: string, side: "top" | "bottom", withPadding: boolean) => {
     const edge = side === "top" ? FIRST : LAST;
     const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
     zero(levels.map(down), [`margin-${side}`]);
-    if (withPadding) zero(levels.map(k => `${down(k)}${open}:has(> *)`), [`padding-${side}`]);
+    if (withPadding) innerPadding(from, levels.map(down), side);
   };
   // mediaCss and hiddenMediaCss hide native media when a replacement is inserted.
   // It can still be the first child, so guard both paths to its immediate wrapper.
@@ -1005,7 +1033,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   };
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
-  const draws = DRAW_KEYS.some(k => c.get(k) !== undefined);
+  const draws = DRAWN_BOX_ROLES.includes(def.id) || DRAW_KEYS.some(k => c.get(k) !== undefined);
   if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
   if (above) {
     if (firstInFlow) zero([`*:has(> ${firstInFlow})${visible}`], ["padding-top"]);
@@ -1086,7 +1114,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   }
   for (const side of pads) {
     if (side === "left" || side === "right") {
-      zero(levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*${open}:has(> *)`), [`padding-${side}`]);
+      innerPadding(me, levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*`), side);
       // X41: the question card's side margins only cancel .lg-content's side padding (default-funnel styles.ts, "the
       // padding-cancellation"); that padding is zeroed above, so the card would stick out past the column by as much.
       zero([`${me} ${BLEED}`], [`margin-${side}`]);
@@ -1143,6 +1171,11 @@ export function funnelLooksOf(themeJson: unknown): Looks | undefined {
   return isObj(theme) && isObj(theme.looks) ? theme.looks as Looks : undefined;
 }
 
+export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Looks }): boolean {
+  return [saved, funnel].some(level => level && Object.entries<unknown>(level).some(([role, values]) =>
+    role === CUSTOM_STYLING ? typeof values === "string" && values.length > 0 : isObj(values) && Object.keys(values).length > 0));
+}
+
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
  *  custom_styling included. Inputs are not changed. */
 export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
@@ -1152,7 +1185,17 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
     for (const [role, values] of Object.entries(level)) {
       if (role === "__proto__") continue;
       if (role === CUSTOM_STYLING) { if (typeof values === "string") out[role] = values; continue; }
-      if (isObj(values)) out[role] = { ...(isObj(out[role]) ? out[role] : {}), ...values };
+      if (!isObj(values)) continue;
+      const inherited = out[role];
+      if (isObj(inherited)) {
+        for (const key of Object.keys(values)) {
+          const partners = exclusivePartners(key);
+          if (!partners.some(other => Object.hasOwn(inherited, other))) continue;
+          if (validateLook({ [role]: { [key]: values[key] } }, "funnel").length) continue;
+          for (const other of partners) delete inherited[other];
+        }
+      }
+      out[role] = { ...(isObj(inherited) ? inherited : {}), ...values };
     }
   }
   return out as Looks;
@@ -1175,10 +1218,25 @@ export function themeLookSheet(scope: string, looks: { saved?: Looks; funnel?: L
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
+export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
+
+/** A stored look competes only in its own pass. A mapped default applies at every width
+ *  until a stored height choice replaces it. The design's built-in size never competes. */
+function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, role: RoleId,
+  own: string, partner: string, suffix: string): boolean {
+  const page = effectiveLook(role, { savedTheme: saved, funnelTheme: funnel, rows: rowsForKey(role, partner),
+    old: { theme: { theme }, funnel: { theme: funnelTheme } } });
+  if (suffix && page[partner + suffix] !== undefined) return true;
+  const base = page[partner];
+  if (base === undefined) return false;
+  if (base === saved?.[role]?.[partner] || base === funnel?.[role]?.[partner]) return !suffix;
+  return page[own] === undefined && page[own + suffix] === undefined;
+}
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
-  opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
+  opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels } = {}): string {
   const seen = new Set<string>();
   let css = "";
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
@@ -1188,8 +1246,10 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined && !seen.has(id)) {
       seen.add(id);
-      const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design };
-      css += lookCss(scope, node.look as Looks, breakpoints, part) + lookSideCss(scope, node.look as Looks, breakpoints, part);
+      const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign() };
+      const levels = typeof node.type === "string" ? opts.levels : undefined;
+      css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
+        lookSideCss(scope, node.look as Looks, breakpoints, part);
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
