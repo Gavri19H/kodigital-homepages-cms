@@ -3813,6 +3813,7 @@ interface PreparedRule {
 function prepareOneRule(
   entry: unknown,
   allowlist: string[],
+  storedPriorities: readonly number[] = [],
 ): { rule: PreparedRule | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   if (!isRecord(entry)) {
@@ -3839,6 +3840,11 @@ function prepareOneRule(
   const redirectAllowlisted = asToggle(entry["redirect_url_allowlisted"]) ?? false;
   const priorityRaw = entry["priority"];
   const priority = typeof priorityRaw === "number" ? priorityRaw : 100;
+  // R8-120: the editor's own field starts at 1. A lower one stored from before is saved back untouched.
+  if (priority < 1 && !storedPriorities.includes(priority)) {
+    errors["priority"] = "Priority must be a whole number from 1 to 100.";
+    return { rule: null, errors };
+  }
 
   // --- v2 envelope (rule_name / status / match_mode) — every rule type ---
   const ruleName = trimmedString(entry["rule_name"]);
@@ -4011,18 +4017,18 @@ async function prepareRules(
   raw: unknown,
   allowlist: string[],
 ): Promise<{ rules: PreparedRule[]; errors: FieldErrors }> {
-  void variantId;
   void funnelId;
-  void db;
   const errors: FieldErrors = {};
   if (!Array.isArray(raw)) {
     errors["rules"] = "rules must be an array";
     return { rules: [], errors };
   }
   const rules: PreparedRule[] = [];
+  const storedPriorities = raw.some(rule => isRecord(rule) && typeof rule["priority"] === "number" && rule["priority"] < 1)
+    ? (await readVariantRules(db, variantId)).map(rule => rule.priority) : [];
 
   for (let i = 0; i < raw.length; i++) {
-    const { rule, errors: oneErrors } = prepareOneRule(raw[i], allowlist);
+    const { rule, errors: oneErrors } = prepareOneRule(raw[i], allowlist, storedPriorities);
     if (Object.keys(oneErrors).length > 0) {
       for (const [key, message] of Object.entries(oneErrors)) {
         // "rule" (whole-entry/whole-rule errors) -> `rules.${i}`; every other
@@ -5831,7 +5837,7 @@ async function saveVariantRule(c: AdminContext, body: Record<string, unknown> | 
   if (body["status"] !== undefined && body["enabled"] === undefined) {
     delete merged["enabled"];
   }
-  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env));
+  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env), [existing.priority]);
   if (rule === null) return c.json({ error: "Validation failed", fields: errors }, 400);
   // The own-URL check guards choosing a redirect target; a PATCH that does not
   // touch the target or type (Disable, a rename, a priority) must still work on
