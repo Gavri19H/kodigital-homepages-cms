@@ -19,6 +19,7 @@ import type { AdminContext } from "./offers-handlers";
 import { ruleFieldEntriesOfContent } from "./ui-quotes";
 import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../public/leadgen/components/content-schema";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { NO_DATE_PREFIX } from "../../public/leadgen/dynamic/l1/no-date";
 import { dynRuleFieldProviders, type DynRuleFieldProvider } from "../../public/leadgen/dynamic/registry";
 
 import { SERVER_VISITOR_RULE_FIELDS, VISITOR_RULE_FIELDS, type RuleBuilderField } from "./rule-fields-visitor";
@@ -178,7 +179,9 @@ export async function variantRuleFieldsHandler(c: AdminContext): Promise<Respons
   const variant = await ownerQuery(db, "variant", c.req.param("id") ?? "").first<{ id: number; quote_id: number | null }>();
   if (variant === null) return c.json({ error: "Not Found" }, 404);
   const fields = withVisitorFacts(questionRuleFields(await sectionsForVariants(db, [variant.id])));
-  return c.json({ fields: variant.quote_id === null ? fields : await appendProviderFields(fields, { db, quoteId: variant.quote_id }) });
+  if (variant.quote_id === null) return c.json({ fields });
+  // Judged on the server, which never sees the tick "No specific date".
+  return c.json({ fields: (await appendProviderFields(fields, { db, quoteId: variant.quote_id })).filter(field => !field.internal_field.startsWith(NO_DATE_PREFIX)) });
 }
 
 // GET /auctions/:id/rule-fields — the auction "Add a rule" form's fields: the

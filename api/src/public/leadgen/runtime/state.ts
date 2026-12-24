@@ -191,6 +191,8 @@ export interface LgPersistedSnapshot {
   back_stack: number[];
   answers: Record<string, LgAnswerEntry>;
   saved_at: number;
+  // Dynamic engine only: what a part keeps about this visit beside its answers. Kept, renewed and dropped with them; never sent.
+  notes?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +400,8 @@ export class LgStateStore {
   // Persistence (§3.2 state.ts row): sessionStorage["lg:{funnel_attempt_id}"]
   // -------------------------------------------------------------------------
 
+  /*LG_DYN*/ declare notes?: Record<string, unknown>; /*END_LG_DYN*/
+
   // Serialize EXCLUDING dependency-hidden answers (§3.5.3) — hidden entries
   // stay in memory only.
   serialize(hiddenFields: ReadonlySet<string>): string {
@@ -413,6 +417,7 @@ export class LgStateStore {
       answers,
       saved_at: this.adapters.now(),
     };
+    /*LG_DYN*/ if (this.notes) snapshot.notes = this.notes; /*END_LG_DYN*/
     return JSON.stringify(snapshot);
   }
 
@@ -436,6 +441,7 @@ export class LgStateStore {
     this.state.section_index = snapshot.section_index;
     this.state.back_stack = [...snapshot.back_stack];
     this.state.answers = { ...snapshot.answers };
+    /*LG_DYN*/ this.notes = snapshot.notes; /*END_LG_DYN*/
   }
 }
 
@@ -505,6 +511,7 @@ export function parseSnapshot(raw: string | null): LgPersistedSnapshot | null {
     back_stack: s["back_stack"] as number[],
     answers,
     saved_at: typeof s["saved_at"] === "number" ? s["saved_at"] : 0,
+    /*LG_DYN*/ ...(s["notes"] && typeof s["notes"] === "object" ? { notes: s["notes"] as Record<string, unknown> } : {}), /*END_LG_DYN*/
   };
 }
 

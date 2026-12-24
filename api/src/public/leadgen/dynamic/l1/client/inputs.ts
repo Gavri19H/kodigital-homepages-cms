@@ -2,6 +2,7 @@ import { parseMapsConfig } from "../../../runtime/maps";
 import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
+import { keepNoDate, noDateAsked, noDateBoot, noDateChanged, noDateValue, wasNoDate } from "./no-date";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import type { Units } from "../../l2/shared/types";
 import { EVENT_DYN_VARS } from "../../shared/actions";
@@ -339,7 +340,7 @@ const noDateCss = `
 .l1-date-with-option>label>input{flex:none;accent-color:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)))}
 `;
 
-function mountNoSpecificDate(input: HTMLInputElement, label: string): void {
+function mountNoSpecificDate(input: HTMLInputElement, label: string, field: string | undefined): void {
   const control = input.closest(".lg-field-box") ?? input;
   if (!control.parentNode || input.closest(".l1-date-with-option")) return;
   const style = document.getElementById("lg-dyn-l1-inputs");
@@ -364,18 +365,21 @@ function mountNoSpecificDate(input: HTMLInputElement, label: string): void {
     row.setAttribute("data-selected", String(checked));
     if (checked) wrap.setAttribute("data-l1-no-date", "");
     else wrap.removeAttribute("data-l1-no-date");
+    keepNoDate(field, checked, !!input.value);
   }
+  // Back on this screen after a reload: the tick stands as it was left, unless a date was given since.
+  if (wasNoDate(field)) sync(true);
   let clearing = false;
   checkbox.addEventListener("change", () => {
     sync(checkbox.checked);
-    if (!checkbox.checked) return;
+    if (!checkbox.checked) { noDateChanged(); return; }
     clearing = true;
     input.value = "";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     clearing = false;
   });
-  const editDate = () => { if (checkbox.checked && !clearing) sync(false); };
+  const editDate = () => { if (!clearing) sync(false); };
   input.addEventListener("input", editDate);
   input.addEventListener("change", editDate);
 }
@@ -850,8 +854,14 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { inputEngine = api; emailChecks.clear(); },
-  beforeNext: checkEmailEndings,
+  boot(api) { inputEngine = api; emailChecks.clear(); noDateBoot(api); },
+  beforeNext() {
+    const stop = checkEmailEndings();
+    if (stop !== false) noDateAsked();
+    return stop;
+  },
+  screenLeave(index) { noDateAsked(index); },
+  ruleValue: noDateValue,
   screenEnter(_index, section) {
     for (const part of section.components) inputRefresh.get(part)?.();
   },
@@ -906,7 +916,7 @@ export const hooks: Partial<LgDynHooks> = {
         inputRefresh.set(part, restore);
         restore();
       }
-      if (date?.add_no_specific) mountNoSpecificDate(input, date.no_date_label ?? "No specific date");
+      if (date?.add_no_specific) mountNoSpecificDate(input, date.no_date_label ?? "No specific date", part.internal_field);
       if (clear) decorateDate(input);
       if (date?.look && !inputRefresh.has(part)) mountDateLook(part, input, date.look);
     }
