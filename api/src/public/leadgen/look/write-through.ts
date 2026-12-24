@@ -23,7 +23,7 @@ import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
-import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { dropEmptiedGroups, groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -362,22 +362,18 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
 
 /** Id of a part duplicated since the last save → the part it was made from and the look it carried then, as the Studio tells it. */
 export type PartCopies = Readonly<Record<string, { from: string; look?: unknown }>>;
-/** A duplicate has no stored record yet. It was opened as its OWN look shows it (the part it was made from may have been saved otherwise
- *  since, or be gone), so whatever its fields say beyond that is a change, a setting put back among them. `source`: that part's record, or
- *  the nearest stored one before it: an old field both hold alike was stored like that and stays as it is. */
+/** A duplicate has no stored record yet. It is compared with the stored part it was made from (`source`, the nearest stored one before it),
+ *  wearing the look the COPY was made with: that part may have been saved otherwise since. So every rule of a save is the original's own.
+ *  Is there no such part, or is it another kind by now, the copy's fields count as set in this save: only its look shows how it was opened. */
 function copyAsOpened(node: Obj, look: unknown, source: Obj | undefined, rows: readonly MapRow[]): Obj {
-  const { children: _children, look: _look, ...own } = node, out = structuredClone(own) as Obj;
-  for (const { row, source: field } of controls(partLookRows(node, rows), node)) {
+  const alike = source && source.type === node.type && same(groupsOfKind(source), groupsOfKind(node));
+  const { children: _children, look: _look, ...own } = alike ? source : structuredClone(node), out = own as Obj;
+  if (!alike) for (const { row, source: field } of controls(partLookRows(node, rows), node)) {
     for (const path of field ? [field.path.replace("$row", String(field.row))] : [...bindingHomes(row, node), ...row.binding.valueMap.flatMap(e => e.path ?? [])]) {
-      const segs = path.split("."), mine = at(node, segs);
-      if (mine === undefined || (mine !== null && same(mine, at(source, segs)))) continue;
-      // The leaf, then each group it leaves empty: the panel made those too. As withoutEchoes does it, a container the
-      // source has stays (props, props.dyn), a setting's own group below props.dyn only when the source holds it empty: the save check refuses one.
-      for (let n = segs.length; n > 0; n--) {
-        const home = at(out, segs.slice(0, n - 1)), left = isObj(home) ? home[segs[n - 1]!] : undefined, theirs = at(source, segs.slice(0, n));
-        if (!home || typeof home !== "object" || (n < segs.length && (!isObj(left) || Object.keys(left).length || (isObj(theirs) && !(n > 2 && segs[1] === "dyn" && Object.keys(theirs).length))))) break;
-        delete (home as Obj)[segs[n - 1]!];
-      }
+      const segs = path.split("."), home = at(out, segs.slice(0, -1));
+      if (!home || typeof home !== "object" || !Object.hasOwn(home, segs.at(-1)!)) continue;
+      delete (home as Obj)[segs.at(-1)!];
+      dropEmptiedGroups(out, path, "part");
     }
   }
   return isObj(look) ? { ...out, look } : out;
