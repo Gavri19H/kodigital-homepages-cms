@@ -645,7 +645,10 @@ ${ENGINE_WAY_SCRIPT}
   });
 
   request('GET', '').then(function (response) {
-    if (!response.ok) return response.json().then(function (result) { throw { says: result.error }; });
+    if (!response.ok) return response.json().then(function (result) {
+      // Only these three carry a sentence written for a person; any other failure answers with a bare code word.
+      throw { says: [503, 409, 404].indexOf(response.status) !== -1 && result.error };
+    });
     savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}');
     return response.json();
   }).then(function (data) {
