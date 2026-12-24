@@ -104,7 +104,7 @@ describe("Card: Background and Border, every order", () => {
         expect(drawn(again.save()), `${label}, ${when}: saved again without a press`).toEqual(drawn(saved));
         return saved;
       };
-      ui.press(...first);
+      ui.press(first[0], first[1]);
       expect(ui.shows(first[0]), label).toBe(first[1]);
       if (way !== "same visit") {
         const pressed = ui.draft(), saved = check("first press");
@@ -113,7 +113,7 @@ describe("Card: Background and Border, every order", () => {
         if (way === "Undo and Redo") { check("undone"); ui = panel(stored, pressed); }
         if (way === "saved and loaded again") { stored = saved; ui = panel(stored); }
       }
-      ui.press(...second);
+      ui.press(second[0], second[1]);
       expect(ui.shows(second[0]), label).toBe(second[1]);
       check("second press");
     }
