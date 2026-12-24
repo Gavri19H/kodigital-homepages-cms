@@ -627,6 +627,28 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     expect({ settings: stored("progress"), writes: writesInDb() }).toEqual(before);
   });
 
+  // R7-341: the panel reads the Flow settings again just before it writes. The Studio's top Save and the panel's own both end in saveOwners.
+  it.each([["the database gives no answer", "D1_ERROR: Network connection lost."], ["the row can't be understood", ""]])("the read before the save fails (%s): nothing is written, it is said, and the choice can be saved later", async (_, message) => {
+    const ui = await open(), whole = environment, before = message ? stored("flow") : '{"v":1,"screens":[{"section"';
+    ui.option("header", "Hide on this screen").click();
+    let fails = 1; // just this one read: the write after it would go through
+    if (message) environment = { ...whole, DB: { ...whole.DB, prepare(sql: string) {
+      if (/^\s*SELECT json FROM leadgen_dyn_quote_settings/.test(sql) && fails-- > 0) throw new Error(message);
+      return whole.DB.prepare(sql);
+    } } as D1Database };
+    else db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = 1 AND area = 'flow'").run(before);
+    const report = await ui.client.saveOwners();
+    environment = whole;
+    expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:flow", message: message
+      ? "The Flow settings of this funnel could not be read just now. Nothing was changed. Try again."
+      : "The stored Flow settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." }] });
+    expect(ui.calls.filter(call => call.method === "PUT")).toEqual([]);
+    expect(stored("flow")).toBe(before);
+    if (!message) return;
+    await ui.save("flow");
+    expect(JSON.parse(stored("flow"))).toEqual({ ...flow, screens: [{ ...savedScreen, header: "hide" }] });
+  });
+
   it("leaves an unsaved section read-only and never writes either area", async () => {
     const ui = await open(null);
     for (const key of fields) expect(ui.field(key).textContent).toContain("Save the section first.");
