@@ -1,127 +1,50 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: Trial of one piece
+# Trial branch looks/ci/c-menus-save-2 only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
+    branches: ['looks/ci/c-menus-save-2']
 permissions:
   contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/16
+  types:
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+  trial:
+    name: Trial (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - part: new
+            run: 'test/quote-top-save.test.ts'
+          - part: old1
+            run: 'test/cms14-setting.test.ts test/dyn-g-f6-flow-rules.test.ts test/dyn-g-t11-shared-preflight.test.ts test/dyn-g-x1-board-guard.test.ts test/dyn-l1-tab.test.ts test/dyn-l6-progress-admin.test.ts test/dyn-l8-offers-ui.test.ts test/dyn-look-i2-writers.test.ts test/dyn-look-p01-save-where-edited.test.ts test/dyn-w2h-flow-offboard-rows.test.ts test/fbc-10-03-offer-errors.test.ts test/fbc-10-25-bind.test.ts test/fbc-10-43-values-round-fallback.test.ts test/fbc-10-16-popups-branding.test.ts test/fbc-4-16-trust-legal-bindings.test.ts test/fbc-5b-09-address-layout.test.ts test/fbc-8b-13-header-extras.test.ts test/fbc-9b-06-google-ids.test.ts test/fbc-9b-29-bind-connections.test.ts test/leadgen-board-defects-r2.test.ts test/leadgen-p3-saved-template-footer.test.ts test/leadgen-p8-n-theme-ui.test.ts test/r6-P15-values.test.ts test/wc-10b-flow-panel.test.ts'
+          - part: old2
+            run: 'test/dyn-f-quote-tabs.test.ts test/dyn-g-h-promo.test.ts test/dyn-g-t10-screen-rule.test.ts test/dyn-g-x4-flow.test.ts test/dyn-l11-admin-plan.test.ts test/dyn-l7-condition.test.ts test/dyn-l8-test-link.test.ts test/dyn-look-p01-b2b-2xx.test.ts test/dyn-look-p07-window-cursor.test.ts test/fbc-10-01-first-section.test.ts test/fbc-10-30-checklist-topbar.test.ts test/fbc-10-02-funnel-words.test.ts test/fbc-10-board-no-popups.test.ts test/fbc-10-45-publish-bind.test.ts test/fbc-4-13-text-highlight-bindings.test.ts test/fbc-5b-21-live-line-look.test.ts test/fbc-8b-12-frame-controls.test.ts test/fbc-9b-11-calls-and-double-count.test.ts test/fbc-9b-19-offer-id-check.test.ts test/leadgen-board-refused-save-rollback.test.ts test/leadgen-p3a-split-parity.test.ts test/leadgen-quotes-ui.test.ts test/r6-P03-drawing.test.ts test/wc-10-walk-flow-popups.test.ts'
+          - part: old3
+            run: 'test/dyn-g-b-event-fields.test.ts test/dyn-g-r1-studio.test.ts test/dyn-g-t5-popup-shape.test.ts test/dyn-i-variables-tab.test.ts test/dyn-l11-plan-editor.test.ts test/dyn-l7-tab.test.ts test/dyn-look-b1-card-unset.test.ts test/dyn-look-p01-b2b-r6.test.ts test/dyn-look-s7-custom-pixel-editor.test.ts test/fbc-10-11-activity-reports.test.ts test/fbc-10-18-values-picker.test.ts test/fbc-10-17-publish-routing.test.ts test/fbc-10-36-page-names.test.ts test/fbc-10-publish-confirm-status.test.ts test/fbc-5b-08-fallback-letters.test.ts test/fbc-5b-26-group-look.test.ts test/fbc-8b-15-apply-scope.test.ts test/fbc-9b-02-plan.test.ts test/fbc-9b-connectors-untouched.test.ts test/leadgen-element-j-r2.test.ts test/leadgen-p3-fixround-footer-picker-coupling.test.ts test/leadgen-quote-builder-seam.test.ts test/r6-P05-highlight.test.ts'
+          - part: old4
+            run: 'test/dyn-g-f-screens.test.ts test/dyn-g-r4-popup-show-when.test.ts test/dyn-g-t4-exit.test.ts test/dyn-l1-studio.test.ts test/dyn-l11-admin-connectors.test.ts test/dyn-l8-offer-settings-ui.test.ts test/dyn-look-b5-apply-undo.test.ts test/dyn-look-p01-b2b-r5.test.ts test/dyn-look-s7-send-log-editor.test.ts test/fbc-10-04-values-save.test.ts test/fbc-10-21b-row-reason.test.ts test/fbc-10-29-flow-settings.test.ts test/fbc-10-42-popup-rule-link.test.ts test/fbc-2-17-popup-never-page.test.ts test/fbc-5b-16-align-blocked.test.ts test/fbc-5b-round-plus-unit.test.ts test/fbc-8b-18-bind-frame.test.ts test/fbc-9b-10-build-checklist.test.ts test/fix-z3-release-blockers.test.ts test/leadgen-footer-spacing-dividers.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/leadgen-rework-board.test.ts test/r6-P06-values.test.ts'
+          - part: old5
+            run: 'test/dyn-g-f6-board-rebind.test.ts test/dyn-g-r6-unit-label.test.ts test/dyn-g-t4-flow.test.ts test/dyn-l1-calc-editor.test.ts test/dyn-l11-register.test.ts test/dyn-l7-theme.test.ts test/dyn-look-b5-list.test.ts test/dyn-look-p01-b2b-r7.test.ts test/dyn-r7-catalogue-studio.test.ts test/fbc-10-19-sample-visits.test.ts test/fbc-10-popup-receiver.test.ts test/fbc-10-37-picker-v2-fields.test.ts test/fbc-10-12-board-checks.test.ts test/fbc-3-09-values.test.ts test/fbc-5b-22-live-line.test.ts test/fbc-5b-int4-pack-split.test.ts test/fbc-8b-17h-header-progress.test.ts test/fbc-9b-12-grid-toggles.test.ts test/full-u4-sweep-parts.test.ts test/leadgen-p2-tail.test.ts test/leadgen-p8-r5-copy.test.ts test/leadgen-quote-builder-ui.test.ts test/r6-P14-registration.test.ts'
+          - part: old6
+            run: 'test/dyn-g-f2-ab-names.test.ts test/dyn-g-r9-list-formats.test.ts test/dyn-g-x1-prefill.test.ts test/dyn-l1-if-editor.test.ts test/dyn-l12-tab.test.ts test/dyn-l8-model.test.ts test/dyn-look-b5-ways-on.test.ts test/dyn-look-p01-frame-conflict.test.ts test/dyn-r7-k9-frame.test.ts test/fbc-10-10-ab-copy.test.ts test/fbc-10-13-board-words.test.ts test/fbc-10-28-funnel-board-widgets.test.ts test/fbc-10-46-funnel-theme-copy-ask.test.ts test/fbc-2-16-progress-showwhen.test.ts test/fbc-5b-20-name-boxes.test.ts test/fbc-8b-02-one-save.test.ts test/fbc-9a-offers-closer.test.ts test/fbc-9b-26-popup-rows-copy.test.ts test/full-v1-review-fixes.test.ts test/leadgen-p3-fixround-footer.test.ts test/leadgen-p8-b5-board.test.ts test/r1-prog-walk-named-steps.test.ts test/r7-k8-editor.test.ts'
+
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Tests (shard ${{ matrix.shard }}/16)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 15: packed by measured seconds, two files at a time. Part 16: files that touch the source folder, one by one.
-          if [ "${{ matrix.shard }}" = 16 ]; then part=alone; workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 15 > /tmp/files.txt
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          npx vitest run "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: node scripts/ci/known-red.mjs
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run ${{ matrix.run }} --reporter=verbose
