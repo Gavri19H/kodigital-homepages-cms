@@ -101,7 +101,7 @@ describe("dynamic section storage and copy actions", () => {
     // A real record with a spelling of its own: this fixture held a made-up one ({"items":[1]}) that the visitor's page can't read either, and
     // since 24 December a copy is refused when the stored values can't be understood. What is expected of the copy is unchanged.
     put.run(quote.id, "variables", '{ "v":1, "calcs":[], "timers":[], "samples":{"ready:visitor_city":"Lyon"} }', "2026-12-01");
-    put.run(quote.id, "flow", '{"enabled":false}', "2026-12-02");
+    put.run(quote.id, "flow", '{ "v":1, "remember":{"days":5} }', "2026-12-02"); // was {"enabled":false}: made up as well, same reason
     return { quote, variant, a, b, shared };
   }
 
