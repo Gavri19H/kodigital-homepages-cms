@@ -98,6 +98,27 @@ describe("every group the read-back fills", () => {
   });
 });
 
+// Settings without one fixed path, as Choice > Look: each option names its own path (found in w1-tests-3's review).
+const byOption = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "part" && !r.binding.path).flatMap(row => Object.entries(row.options).flatMap(([option, look]) => {
+  const node: Obj = { ...nodeOf(row.entry), question_id: "q1", look: { [row.role]: look } }, path = shownField(row, node, node.look)?.path;
+  return path && /^props\.dyn\.[^.]+\../.test(path) ? [{ name: `${row.control}: ${option}`, node, group: path.slice(0, path.lastIndexOf(".")) }] : [];
+}));
+describe("every group filled by a setting whose options name the path", () => {
+  it("Choice > Look is among them", () => {
+    console.log("b5 options", byOption.length);
+    expect(byOption.some(o => o.name.startsWith("part-choice/style/look: ") && o.group === "props.dyn.choice_look")).toBe(true);
+  });
+  for (const { name, node, group } of byOption) it(name, () => {
+    const with_ = (own: Obj) => { const before = { components: [setPath(structuredClone(node), group, own)] }; return { before, view: structuredClone(partReadBack(before)) as { components: Obj[] } }; };
+    const { before, view } = with_({ b5_own: 67 });
+    expect(JSON.stringify(partWithoutEchoes(before, structuredClone(view))), "nothing touched").toBe(JSON.stringify(before));
+    delete get(view.components[0], group).b5_own;
+    expect(get((partWithoutEchoes(before, view) as typeof view).components[0], group), "cleared").toBeUndefined();
+    const empty = with_({});
+    expect(JSON.stringify(partWithoutEchoes(empty.before, empty.view)), "stored empty").toBe(JSON.stringify(empty.before));
+  });
+});
+
 it("a group outside props.dyn stays, as before", () => {
   const row = looks.find(r => r.binding.owner === "part" && /^design_overrides\.[^.]+$/.test(pathOf(r, nodeOf(r.entry))) && newKeysOf(r, nodeOf(r.entry), "part"))!;
   const { before, group, view } = opened(row, { b5_own: 67 });
