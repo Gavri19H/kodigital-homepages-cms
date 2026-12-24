@@ -941,8 +941,8 @@ describe("several picks, one save: only the last one is kept", () => {
         if (!Object.keys(own).length) expect(tryRun(panel, low, own, [`type blur${end}`, "visit", `reset blur${end}`]), `${panel} later ${JSON.stringify([low, end])}`).toEqual({});
       }
     }
-    // Desktop numbers that leaned on a phone shadow go with it.
-    expect(tryRun("theme", {}, OWN[2]!, ["reset blur"])).toEqual({});
+    // P01: resetting the phone keeps the desktop spread and the numbers it leaned on.
+    expect(tryRun("theme", {}, OWN[2]!, ["reset blur"])).toEqual(desk({ ...FIVE, "box.shadow.spread": 4 }));
     expect(runs).toBeGreaterThan(10_000);
     expect(problems.slice(0, 12), `${problems.length} of ${runs}`).toEqual([]);
   }, 120_000);

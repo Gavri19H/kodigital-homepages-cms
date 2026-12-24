@@ -104,7 +104,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     function at(name: string): unknown { return (here.numbers || {})["box.shadow." + name] ?? (base.numbers || {})["box.shadow." + name]; }
     return (!at("colour") && Boolean(at("x") || at("y") || at("blur") || at("spread"))) || (Boolean(at("x") || at("y")) && !at("blur"));
   }
-  /** Fills what the numbers at one width leave open: from a base step, or a colour where there is none. */
+  /** Complete an edit from a base step, or supply a missing colour and blur for a new shadow. */
   function complete(step: string, end: string): void {
     var numbers = form(step, end).numbers, base: Form = end ? form(step, "") : {};
     if (!numbers) return;
@@ -112,9 +112,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     var missing = rivals[step]!.filter(function (name) { return numbers![name] === undefined; });
     if (base.step !== undefined) missing.forEach(function (name) { if (under[name] !== undefined) own[name + end] = under[name]; });
     var colour = missing.filter(function (name) { return under[name] === undefined && /\.colour$/.test(name); })[0];
-    if (!colour || !rivals[step]!.some(function (name) { return numbers![name] ?? under[name]; })) return; // None draws nothing
+    var blur = "box.shadow.blur";
+    var needsBlur = (numbers["box.shadow.x"] || numbers["box.shadow.y"]) && numbers[blur] === undefined && under[blur] === undefined;
+    if ((!colour && !needsBlur) || !rivals[step]!.some(function (name) { return numbers![name] ?? under[name]; })) return; // None draws nothing
     var steps = drawn[step]!, like = steps[(replaced[step + end] ?? counts(step, end, true).step) as string] || steps[Object.keys(steps)[0]!];
-    if (like) own[colour + end] = like[colour];
+    if (like && colour) own[colour + end] = like[colour];
+    if (like && needsBlur) own[blur + end] = like[blur];
   }
   /** A number past its field's limits, or between its steps (12.5 where only whole numbers count). */
   function outside(name: string, value: unknown): boolean {
@@ -127,7 +130,13 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   }
   function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
     var before = Object.assign({}, own, refusable), names = rivals[step]!, key = base + end;
-    var whole = [!broken(step, ""), !broken(step, DESKTOP)];
+    var whole = !broken(step, end);
+    // Only this level's desktop numbers can lean on the phone. Read their backing before changing it.
+    var desktop = !end && names.some(function (name) { return own[name + DESKTOP] !== undefined; }) ? form(step, DESKTOP).numbers : undefined;
+    var phone: Form = desktop ? form(step, "") : {};
+    var prior = phone.numbers || {};
+    // Older, incomplete desktop numbers need the original step to supply their missing values.
+    if (phone.step !== undefined && broken(step, DESKTOP)) prior = drawn[step]![phone.step] || {};
     function clearNumbers(at: string): void { names.forEach(function (name) { delete own[name + at]; }); }
     function takeBack(): void {
       clearNumbers(end);
@@ -150,10 +159,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       // Another number was changed too: this one takes the step's value. Otherwise the step itself is back.
       else if (draws && !none && left.length === names.length - 1 && left.some(function (name) { return !same(own[name + end], draws![name]); })) own[key] = draws[base];
       else takeBack();
-      if (whole[end ? 1 : 0] && broken(step, end)) takeBack();
-      // Nothing left at the base width: desktop numbers that leaned on it go too. A whole desktop shadow stays.
-      var base0 = form(step, "");
-      if (!end && base0.step === undefined && !base0.numbers && names.some(function (name) { return own[name + DESKTOP] === undefined; })) clearNumbers(DESKTOP);
+      if (whole && broken(step, end)) takeBack();
     } else if (base === step) {
       clearNumbers(end);
       names.forEach(function (name) { delete refusable[name + end]; });
@@ -168,10 +174,18 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       own[key] = value;
     }
     if (refusable[key] === undefined) {
-      if (!chip || base === step) complete(step, "");
-      complete(step, DESKTOP);
+      if (end || !chip || base === step) complete(step, end);
+      if (desktop) {
+        // A desktop box-shadow reads base numbers, not the base step. Missing lengths draw as zero.
+        var after = form(step, "").numbers || {};
+        names.forEach(function (name) {
+          if (desktop![name] !== undefined) return;
+          var fallback = /\.colour$/.test(name) ? undefined : 0;
+          var old = prior[name] ?? fallback;
+          if (old !== undefined && !same(old, after[name] ?? fallback)) own[name + DESKTOP] = old;
+        });
+      }
     }
-    if (!end && whole[1] && broken(step, DESKTOP)) clearNumbers(DESKTOP);
     [""].concat(DESKTOP).forEach(function (at) {
       var shown = form(step, at);
       [step].concat(names).forEach(function (name) {
