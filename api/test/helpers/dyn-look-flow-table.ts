@@ -54,6 +54,7 @@ const newTimer = async (win: Win, w: World) => {
   await win.page.locator("[data-l1-new-timer]").click();
   await win.page.locator('[data-l1-timer-editor] [aria-label="Timer name"]').fill("Other timer");
   await win.page.locator('[data-l1-timer-editor] [aria-label="Seconds"]').fill("30");
+  await win.page.locator('[data-l1-timer-editor] [aria-label="Starts when"]').selectOption({ index: 1 });
   await win.page.locator("[data-l1-save-timer]").click();
   await win.page.locator("[data-l1-save]").click();
   await quiet(win, w);
@@ -332,7 +333,7 @@ export const TABLE: Line[] = [
   { id: "switch-on-page-logo", words: "Publish anyway", promise: "the visitor page is live and shows no note meant for the editor", source: "B171: nothing where the logo would be", bench: ["B171"], code: ["quotes-tabs/funnel.ts PUT /quotes/:/activation/:", "quotes-tabs/activation.ts «Save»"],
     before: async w => {
       await ready(w);
-      await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { theme_json: null });
+      await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { theme_json: {} });
       await w.api("PUT", `/funnels/${w.ids.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", header: { enabled: true, logo_source: "site" } } });
     }, at: w => quote(w, "activation"),
     press: async win => {
