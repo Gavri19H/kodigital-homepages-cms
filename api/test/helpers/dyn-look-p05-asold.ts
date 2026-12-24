@@ -26,7 +26,7 @@ import { loadVehicleRenderData } from "../../src/leadgen/vehicles/store";
 import { validateSectionContent } from "../../src/public/leadgen/components/content-schema";
 import { effectiveLook, rowRoles } from "../../src/public/leadgen/look/project";
 import { roleById } from "../../src/public/leadgen/look/index";
-import { lookSaveRequests, planLookSave, rowKeys, type LookSaveInput } from "../../src/public/leadgen/look/save";
+import { dropEmptiedGroups, lookSaveRequests, planLookSave, rowKeys, type LookSaveInput } from "../../src/public/leadgen/look/save";
 import type { LookValue } from "../../src/public/leadgen/look/shape";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { ownedPaths, sameDrawing, writesOf } from "./dyn-look-behaviour-probe";
@@ -91,7 +91,7 @@ export function readCaptures(dir = process.env.P05_STATE): Captures {
 }
 
 export interface Value { option: string; writes: Write[]; value?: unknown }
-let offered: Record<string, { forTypes?: string[]; number?: { min?: number; max?: number } }> | undefined;
+let offered: Record<string, { forTypes?: string[]; overruledBy?: string[]; number?: { min?: number; max?: number } }> | undefined;
 /** What the editor itself says of a control: the part types that have it, and its number limits. */
 const binding = (control: string) => (offered ??= JSON.parse(inspectorBootstrapJson()).bindings as NonNullable<typeof offered>)[control] ?? {};
 /** The values to draw for a row: a captured Studio save, else its binding's own. A text = why there are none. */
@@ -317,9 +317,12 @@ function partSides(row: MapRow, v: Value, base: Obj, whole = false): Sides<Obj> 
   if (elsewhere) throw new CannotDraw(`it writes the ${elsewhere.owner} record from a part`);
   const typed = (path: string) => path === row.binding.path ? row.binding.typePaths?.[base.type] ?? path : path;
   const bare = structuredClone(base);
-  if (!whole) for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path))])) if (!path.includes("$row")) put(bare, path, null);
+  // A press also takes away the fields that overrule this setting (an exact size beside a named one). A group a cleared field leaves empty goes
+  // by the product's own rule: the save check refuses some of them.
+  const clear = (part: Obj, path: string) => { put(part, path, null); dropEmptiedGroups(part, path, "part"); };
+  if (!whole) for (const path of new Set([...ownedPaths(row), ...v.writes.map(w => typed(w.path)), ...binding(row.control).overruledBy ?? []])) if (!path.includes("$row")) clear(bare, path);
   const old = structuredClone(bare);
-  for (const w of v.writes) put(old, typed(w.path), w.value);
+  for (const w of v.writes) if (w.value === null) clear(old, typed(w.path)); else put(old, typed(w.path), w.value);
   const refusals = (part: Obj) => validateSectionContent({ components: [structuredClone(part)] } as never, "button").errors.map(e => JSON.stringify(e)), known = refusals(bare);
   const refused = refusals(old).find(e => !known.includes(e));
   if (refused) throw new CannotDraw(`the editor would not store this value: ${refused}`);
@@ -908,11 +911,50 @@ export async function openAsold() {
     await page.waitForTimeout(300);
     const at = await handle.boundingBox(), now = Number(await handle.getAttribute("aria-valuenow"));
     if (!at) throw new Error("the edge to drag is not in view");
-    const x = at.x + at.width / 2, y = at.y + at.height / 2, scale = at.width / 48; // 44 px and its two borders; the canvas may be drawn smaller
+    const x = at.x + at.width / 2, scale = at.width / 48; // 44 px and its two borders; the canvas may be drawn smaller
+    // What a person's press lands on there, asked of the page and, inside the canvas, of its own document.
+    const under = (py: number) => page.evaluate(([px, py]) => { const doc = (globalThis as any).document, top = doc.elementFromPoint(px, py); if (top?.tagName !== "IFRAME") return `outside the canvas: ${top?.outerHTML.slice(0, 120) ?? "nothing"}`;
+      const r = top.getBoundingClientRect(), k = r.width / top.offsetWidth || 1, hit = top.contentDocument.elementFromPoint((px! - r.x) / k, (py! - r.y) / k); return hit?.hasAttribute("data-m04-height-handle") ? "" : `${hit?.outerHTML.slice(0, 120) ?? "nothing"}`; }, [x, py]);
+    let y = at.y + at.height / 2;
+    const middle = await under(y);
+    if (middle) {
+      y = at.y + 1;
+      const edge = await under(y);
+      console.log(`the handle at ${JSON.stringify(at)}: its middle meets ${middle}; its upper edge ${edge || "is free"}`);
+      if (process.env.P05_STATE) for (const width of [390, 1280]) { // what a person sees of it
+        const size = page.viewportSize()!;
+        await page.setViewportSize({ width, height: size.height });
+        await page.screenshot({ path: join(process.env.P05_STATE, `asold-handle-${width}.png`) });
+        await page.setViewportSize(size);
+      }
+      if (edge) throw new Error(`nobody can grab the edge: its middle meets ${middle}, its upper edge ${edge}`);
+    }
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x, y + (px - now) * scale / 2, { steps: 4 });
+    if (middle) console.log(`after the first move the handle says ${await handle.getAttribute("aria-valuenow")}, it was ${now}`);
     await page.mouse.move(x, y + (px - now) * scale, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  }
+  /** Drags the right edge of the selected part on the canvas (ui-section-studio.ts buildHandle) until the part is `px` wide. */
+  async function dragSide(page: Page, px: number): Promise<void> {
+    const SIDE = '[data-field-resize-handle][data-handle-side="right"]';
+    let handle: ReturnType<Page["locator"]> | undefined;
+    for (let i = 0; i < 25 && !handle; i++) {
+      for (const f of page.frames()) if (await f.locator(SIDE).count()) handle = f.locator(SIDE).first();
+      if (!handle) await page.waitForTimeout(200);
+    }
+    if (!handle) throw new Error("the side to drag is not on the canvas");
+    await handle.scrollIntoViewIfNeeded();
+    const now = await handle.evaluate(h => { const el = h as any; return el.ownerDocument.querySelector(`[data-question-id="${el.getAttribute("data-field-resize-handle")}"]`).getBoundingClientRect().width as number; });
+    const at = await handle.boundingBox(), own = await handle.evaluate(h => (h as any).getBoundingClientRect().width as number);
+    if (!at) throw new Error("the side to drag is not in view");
+    const x = at.x + at.width / 2, y = at.y + at.height / 2, scale = at.width / own;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + (px - now) * scale / 2, y, { steps: 4 });
+    await page.mouse.move(x + (px - now) * scale, y, { steps: 4 });
     await page.mouse.up();
     await page.waitForTimeout(200);
   }
@@ -924,7 +966,7 @@ export async function openAsold() {
       if (await option.first().getAttribute("aria-pressed") === "true") return null;
       await option.first().click();
       const px = (v.value as { custom_px?: unknown } | undefined)?.custom_px;
-      if (/^Custom/.test(v.option) && typeof px === "number") await dragEdge(page, px);
+      if (/^Custom/.test(v.option) && typeof px === "number") await (/width/.test(row.control) ? dragSide : dragEdge)(page, px);
       return async () => await option.first().getAttribute("aria-pressed") === "true" ? null : `${v.option} is not the picked option`;
     }
     const inner = PHONE_SETTINGS[v.option];
