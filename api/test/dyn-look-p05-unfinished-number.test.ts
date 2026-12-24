@@ -61,6 +61,25 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
     } finally { editor.setPart("part-headline", kept); }
   });
 
+  // The panel marks the name that was pressed, so that is what Save has to store.
+  it.each([["-", "Extra large", 40], ["1e", null, 37]] as const)("a name pressed, then %s in the exact size: the name marked is %s", { timeout: TIMEOUT }, async (keys, marked, stored) => {
+    const kept = editor.part("part-headline"), part = structuredClone(kept);
+    delete part.props.dyn.title_appearance;
+    delete part.design_overrides;
+    part.look = { headline: { "text.size": 37 } };
+    editor.setPart("part-headline", part);
+    const size = editor.page.locator('[data-insp-control="part-headline/style/size"]').first();
+    try {
+      await editor.open("part-headline", 1280);
+      await type("part-headline/animation/count-up-from", "9");
+      await size.locator('[data-insp-option="Extra large"]').evaluate(el => (el as any).click());
+      await type("part-headline/style/exact-size", keys);
+      expect(await size.locator('[data-insp-option][aria-pressed="true"]').evaluateAll(all => all.map(el => (el as any).getAttribute("data-insp-option")))).toEqual(marked ? [marked] : []);
+      await editor.save();
+      expect(editor.part("part-headline").look.headline).toEqual({ "text.size": stored, "motion.count.from": 9 });
+    } finally { editor.setPart("part-headline", kept); }
+  });
+
   it.each(["1e", "-"])("%s on the Themes page", { timeout: TIMEOUT }, async keys => {
     const at = `/themes/${editor.ids.theme}`, popups = { width_desktop: 420, backdrop: 40 };
     expect((await editor.call("PATCH", at, { dyn: { popups } })).status).toBe(200);

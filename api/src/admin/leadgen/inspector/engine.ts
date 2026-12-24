@@ -1482,10 +1482,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var pair = data.pairs.find(function (one) { return one.name === id || one.exact === id; });
     if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
     var box = fields[pair.exact].querySelector('[data-insp-input]');
-    if (id === pair.exact && unfinished(box)) return;
     var binding = session.bindings[pair.name], opened = session.owner.snapshot;
     var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value;
     delete session.paired[pair.name];
+    // Without a number to carry the value the name marked counts again.
+    if (id === pair.exact && unfinished(box)) return;
     if (id === pair.name) {
       box.value = stored && number !== undefined ? String(number) : '';
       touch(session.state, pair.exact);
