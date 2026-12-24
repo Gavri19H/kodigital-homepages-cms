@@ -113,7 +113,7 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
     if (mine.saving) { return; }
     mine.saving = true;
     var sent = d.read(), body;
-    function here() { return true; }
+    function here() { return d.open() === mine; }
     function say(text) { if (here()) { d.say(text); } else { d.outside(text); } }
     Promise.resolve().then(function () {
       body = d.together(lgChangedOnly(sent, mine.body), sent);
