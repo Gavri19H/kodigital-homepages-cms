@@ -8,7 +8,7 @@ import { isTerminalPaidCheckout, projectCheckout } from "../../../../public/lead
 import { checkoutAccountEmailIssue, type CheckoutAccountEmailInput } from "../../../../public/leadgen/dynamic/l9/rules";
 import { dynProductOfferReader, type DynPaymentOffer } from "../../../../public/leadgen/dynamic/registry";
 import { offerIdVerdict, type OfferIdCheck } from "../l8/offers-handlers";
-import type { CheckModel, CheckFinding, CheckRule, CheckContext, CheckScreen } from "./traps";
+import type { CheckModel, CheckFinding, CheckNode, CheckRule, CheckContext, CheckScreen } from "./traps";
 import { isRecord, pagesOf, walkNodes } from "./traps";
 
 type IdRow = OfferIdCheck["rows"][number];
@@ -125,6 +125,43 @@ export const paymentKeys: CheckRule = async (model: CheckModel, ctx) => {
         rule: "payment_keys", level: "block", message, section, qid, tab: "content",
         key: `payment_keys.${section}.${qid || `#${index + 1}`}`,
       });
+    }
+  }
+  return findings;
+};
+
+// R7-051 "A new Checkout starts safe and warns when no offer or payment is connected". paymentKeys above reads only an
+// offer picked directly. A split without an active offer, one whose offer has no keys, and a Checkout stored without
+// any source passed in silence.
+export const checkoutNotConnected: CheckRule = async (model, ctx) => {
+  const findings: CheckFinding[] = [];
+  const splits = new Map<string, readonly string[]>();
+  async function problemsOf(source: unknown): Promise<readonly string[]> {
+    if (!isRecord(source)) return ["This checkout has no offer, so visitors cannot buy here. Pick one under “Offer from”."];
+    const id = source.auction;
+    if (typeof id !== "string" || !id) return [];
+    const known = splits.get(id);
+    if (known) return known;
+    const { readAuction } = await import("../l8/auction-handlers");
+    const split = await readAuction(ctx.db, id);
+    // l8/resolve.ts chooseAuctionOffer: an active split picks among its active offers.
+    const offers = split?.status === "active" ? split.members.filter(member => member.status === "active") : [];
+    // An offer with no share gets nobody unless a rule sends them, so its missing keys say nothing yet.
+    const keys = await Promise.all(offers.filter(member => member.share > 0).map(member => paymentKeyProblem(member.offer, ctx)));
+    const problems = !offers.length
+      ? [`No active offer in the split this checkout uses${split ? ` (${split.name})` : ""}, so visitors cannot buy here.`]
+      : keys.flatMap(problem => problem ? [`${problem}: visitors the split sends to it cannot pay.`] : []);
+    splits.set(id, problems);
+    return problems;
+  }
+  for (const [section, nodes] of new Map(model.screens.map(screen => [screen.section, screen.nodes]))) {
+    const checkouts: CheckNode[] = [];
+    walkNodes(nodes, node => { if (node.type === "Checkout") checkouts.push(node); });
+    for (const [index, node] of checkouts.entries()) {
+      for (const [n, message] of (await problemsOf(node.props?.source)).entries()) {
+        findings.push({ rule: "checkout_not_connected", level: "warning", message, section, qid: node.question_id, tab: "content",
+          key: `checkout_not_connected.${section}.${node.question_id || `#${index + 1}`}.${n}` });
+      }
     }
   }
   return findings;
@@ -400,4 +437,4 @@ export const nothingAfterPayment: CheckRule = async (model, { db }) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = [paymentKeys, providerIds, emailBeforeCheckout, emailIdentityBeforeCheckout, nothingAfterPayment, priceListCoupons]; // INT-M18 union
+export const RULES: readonly CheckRule[] = [paymentKeys, providerIds, emailBeforeCheckout, emailIdentityBeforeCheckout, nothingAfterPayment, priceListCoupons, checkoutNotConnected]; // INT-M18 union
