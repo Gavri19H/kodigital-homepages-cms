@@ -439,7 +439,7 @@
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1811)."
+    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1812)."
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
@@ -451,7 +451,7 @@
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1118)."
+    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1119)."
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
@@ -483,7 +483,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5859)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5872)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",

@@ -110,7 +110,10 @@ async function openPublish() {
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
       const [url, options] = fetch.mock.calls[0]!;
       expect([url, options?.method]).toEqual([api + quotePath + "/activation/" + site, "PUT"]);
-      expect(JSON.parse(String(options?.body))).toEqual({ enabled: true, slug: "enroll", settings_overrides: overrides });
+      // SAVE-ROUTES-24: the save now also says what this window opened with (dyn-look-p01-save-routes checks it).
+      const { opened, ...sent } = JSON.parse(String(options?.body));
+      expect(opened).toMatchObject({ enabled: true, slug: "enroll" });
+      expect(sent).toEqual({ enabled: true, slug: "enroll", settings_overrides: overrides });
       expect((await fetch.mock.results[0]!.value).status).toBe(200);
       await settleRequests();
       expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for " + site);

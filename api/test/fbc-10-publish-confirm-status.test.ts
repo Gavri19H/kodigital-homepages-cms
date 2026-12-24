@@ -116,7 +116,8 @@ async function openEditor(inspect = false) {
   const status = () => group.querySelector('[aria-pressed="true"]')!.textContent;
   const choose = (value: string) => group.querySelector('[data-publish-status="' + value + '"]')!.click();
   const mutations = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")
-    .map(([url, init]) => [init!.method, url, init!.body && JSON.parse(String(init!.body))]);
+    // SAVE-ROUTES-24: a site's save now also says what this window opened with; dyn-look-p01-save-routes checks it.
+    .map(([url, init]) => [init!.method, url, init!.body && JSON.parse(String(init!.body), (key, value) => key === "opened" ? undefined : value)]);
   return { document, get, ctx, fetch, inspector, confirm, east, west, group, card, check, status, choose, mutations,
     publish: () => card.querySelector("[data-publish-anyway]")!.click(),
     cancel: () => card.querySelector("[data-publish-cancel]")!.click() };

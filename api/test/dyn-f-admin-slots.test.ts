@@ -96,7 +96,8 @@ describe("empty admin registries", () => {
     // 093ab98f… before. Then the card look's save tells the settings panel whether the server said yes
     // (ui-auctions.ts saveBanner, that script only); e36fb48f… before. Then a refused offer list says why
     // (saveParticipating, that script only); 6bc6893d… before.
-    [auctionPath, "48307398523f52b3e50edbc3fee5d803105d229251a2bd65e03f52d5ffe10fae"],
+    // SAVE-ROUTES-24: the funnel rule window shared with this page sends only what was changed in it; 48307398… before.
+    [auctionPath, "efa4a4a364487834c6f0bf68d27f57f1588559eccf401a74015885169d10d7b4"],
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.
