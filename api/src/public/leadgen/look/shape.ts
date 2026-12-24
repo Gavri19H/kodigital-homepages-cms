@@ -160,6 +160,9 @@ const either = (items: readonly string[], sep = " or ") =>
 
 interface Resolved { info: LookKeyInfo; spec: LookSpec; label: string }
 
+/** Which parts share a row: only a part can say it, never a theme or a funnel. */
+const ROW = "place.row";
+
 /** @internal Key parsing and validation over a given shape. `validateLook` uses the shipped shape; the L1 test
  *  builds one over a mutated copy to prove its table catches a validator that skips a rule. */
 export function lookValidator(shape: LookShape): {
@@ -357,6 +360,10 @@ export function lookValidator(shape: LookShape): {
           add(path, `${hit.label} is not offered on the ${words(role)}.`);
           continue;
         }
+        if (role === "slot" && hit.info.base === ROW && where !== "part") {
+          add(path, "Set row placement on the part itself.");
+          continue;
+        }
         if (value === null || value === undefined) {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
@@ -450,7 +457,7 @@ export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; re
   const refused: Refused[] = [];
   if (!isObj(looks)) {
     const issue = validateLook(looks, scope)[0]!;
-    return { kept, refused: [{ role: "", key: "", reason: issue.message }] };
+    return { kept, refused: [{ role: "looks", key: "looks", reason: issue.message }] };
   }
   for (const [role, settings] of Object.entries(looks)) {
     // Validate the whole entry when it has no individual settings to check.

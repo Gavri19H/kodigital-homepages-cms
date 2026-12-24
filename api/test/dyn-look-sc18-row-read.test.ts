@@ -112,7 +112,8 @@ it("preserves explicit local sources, breaks both sides at own and never reads t
   const terminal: StoredLooks = { rows: joins, old: { part: { node: c, section: section(a, c) } },
     savedTheme: { slot: { [key]: "own" } } };
   const before = structuredClone(terminal);
-  expect(effectiveLook("slot", terminal)).toEqual({ [key]: "own" });
-  expect(lookSources("slot", terminal)).toEqual({ [key]: { from: "theme" } });
+  // OL-47, ST-220: row placement is a part's own. One a theme still stores from before is no source for a part.
+  expect(effectiveLook("slot", terminal)).toEqual({});
+  expect(lookSources("slot", terminal)).toEqual({});
   expect(terminal).toStrictEqual(before);
 });
