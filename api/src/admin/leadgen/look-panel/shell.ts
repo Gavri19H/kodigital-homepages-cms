@@ -62,17 +62,143 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (typeof value === "string") return HEX.test(value) ? value.toUpperCase() : words(value).replace(/(\d)px$/, "$1 px");
     return Array.isArray(value) ? "custom curve" : "custom";
   }
-  // Two values for one property (chips and an exact value): the one set last replaces the other. A minimum height goes
-  // to 0, not to "not set", or the default minimum would hold a smaller exact height.
+  // Two values for one property (a step or chips, and exact values): the one set last replaces the other. model.rivals
+  // names them; a chips row can add its own pair. A minimum height goes to 0, not to "not set", or the default minimum
+  // would hold a smaller exact height.
   var pairs: any[] = o.model.tabs.flatMap(function (tab) { return tab.presets.flatMap(function (p) { return p.pair ? [p.pair] : []; }); });
-  function set(key: string, value: unknown): void {
-    if (value === null || value === undefined) delete values[key];
-    else values[key] = value;
+  var rivals: Record<string, readonly string[]> = o.model.rivals || {};
+  // A step that draws several numbers (the shadow: model.drawn) is one choice with them. This level stores, at each width,
+  // nothing, a step, or numbers that draw a whole shadow together with what lies below: never a few numbers alone, which
+  // would draw a hard edge or a shadow in the text colour. own = this level, below = the levels under it.
+  var drawn: Record<string, Record<string, Record<string, unknown>>> = o.model.drawn || {};
+  var own: Record<string, unknown> = {}, below: Record<string, unknown> = o.model.levels ? o.model.levels.below : grey;
+  Object.keys(o.model.levels ? o.model.levels.own : values).forEach(function (k) { own[k] = (o.model.levels ? o.model.levels.own : values)[k]; });
+  // Numbers Save will refuse, by key: shown and sent, so that the person reads why, but no part of the shadow.
+  var refusable: Record<string, unknown> = {};
+  // The own step that numbers took the place of in this visit, by its key: Reset brings it back.
+  var replaced: Record<string, unknown> = {};
+  function stepOf(base: string): string | undefined {
+    return drawn[base] ? base : (rivals[base] || []).filter(function (name) { return drawn[name]; })[0];
+  }
+  type Form = { step?: any; numbers?: Record<string, unknown> };
+  /** What counts at one width: a step, numbers, or neither. At the desktop width "neither" means the base width's. */
+  function form(step: string, end: string, underneath?: boolean): Form {
+    var numbers: Record<string, unknown> = {}, mine = false;
+    if (!underneath && own[step + end] !== undefined) return { step: own[step + end] };
+    rivals[step]!.forEach(function (name) {
+      if (!underneath && own[name + end] !== undefined) { numbers[name] = own[name + end]; mine = true; }
+      else if (below[name + end] !== undefined) numbers[name] = below[name + end];
+    });
+    if (!mine && below[step + end] !== undefined) return { step: below[step + end] };
+    if (mine && below[step + end] !== undefined) rivals[step]!.forEach(function (name) { if (own[name + end] === undefined) delete numbers[name]; });
+    return Object.keys(numbers).length ? { numbers: numbers } : {};
+  }
+  function counts(step: string, end: string, underneath?: boolean): Form {
+    var here = form(step, end, underneath);
+    return end && here.step === undefined && !here.numbers ? form(step, "") : here;
+  }
+  /** An offset without a blur (a hard edge), or a shadow without a colour (drawn in the text colour). */
+  function broken(step: string, end: string): boolean {
+    var here = form(step, end), base: Form = end ? form(step, "") : {};
+    if (here.step !== undefined || (!here.numbers && base.step !== undefined)) return false;
+    function at(name: string): unknown { return (here.numbers || {})["box.shadow." + name] ?? (base.numbers || {})["box.shadow." + name]; }
+    return (!at("colour") && Boolean(at("x") || at("y") || at("blur") || at("spread"))) || (Boolean(at("x") || at("y")) && !at("blur"));
+  }
+  /** Fills what the numbers at one width leave open: from a base step, or a colour where there is none. */
+  function complete(step: string, end: string): void {
+    var numbers = form(step, end).numbers, base: Form = end ? form(step, "") : {};
+    if (!numbers) return;
+    var under = base.step !== undefined ? drawn[step]![base.step] || {} : base.numbers || {};
+    var missing = rivals[step]!.filter(function (name) { return numbers![name] === undefined; });
+    if (base.step !== undefined) missing.forEach(function (name) { if (under[name] !== undefined) own[name + end] = under[name]; });
+    var colour = missing.filter(function (name) { return under[name] === undefined && /\.colour$/.test(name); })[0];
+    if (!colour || !rivals[step]!.some(function (name) { return numbers![name] ?? under[name]; })) return; // None draws nothing
+    var steps = drawn[step]!, like = steps[(replaced[step + end] ?? counts(step, end, true).step) as string] || steps[Object.keys(steps)[0]!];
+    if (like) own[colour + end] = like[colour];
+  }
+  /** A number past its field's limits, or between its steps (12.5 where only whole numbers count). */
+  function outside(name: string, value: unknown): boolean {
+    return typeof value === "number" && o.model.tabs.some(function (tab) {
+      return tab.keys.some(function (k) {
+        var c: any = k.control;
+        return k.key === name && c.kind === "number" && (value < c.min || value > c.max || (value - c.min) % c.step !== 0);
+      });
+    });
+  }
+  function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
+    var before = Object.assign({}, own, refusable), names = rivals[step]!, key = base + end;
+    var whole = [!broken(step, ""), !broken(step, DESKTOP)];
+    function clearNumbers(at: string): void { names.forEach(function (name) { delete own[name + at]; }); }
+    function takeBack(): void {
+      clearNumbers(end);
+      if (replaced[step + end] !== undefined) own[step + end] = replaced[step + end];
+      delete replaced[step + end];
+    }
+    delete refusable[key];
+    if (outside(base, value)) refusable[key] = value;
+    else if (value === null || value === undefined) {
+      var under = counts(step, end, true), from: any = replaced[step + end] ?? under.step, draws = drawn[step]![from];
+      var left = names.filter(function (name) { return name !== base && own[name + end] !== undefined; });
+      var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
+      var none = sizes.length > 0 && sizes.every(function (name) { return own[name + end] === 0; });
+      delete own[key];
+      if (base === step) { /* the step alone */ }
+      // Numbers below: this one comes back on its own (a colour filled in for it goes with it).
+      else if (from === undefined && under.numbers && !none) {
+        if (!sizes.length && !names.every(function (name) { return under.numbers![name] !== undefined; })) clearNumbers(end);
+      }
+      // Another number was changed too: this one takes the step's value. Otherwise the step itself is back.
+      else if (draws && !none && left.length === names.length - 1 && left.some(function (name) { return !same(own[name + end], draws![name]); })) own[key] = draws[base];
+      else takeBack();
+      if (whole[end ? 1 : 0] && broken(step, end)) takeBack();
+      // Nothing left at the base width: desktop numbers that leaned on it go too. A whole desktop shadow stays.
+      var base0 = form(step, "");
+      if (!end && base0.step === undefined && !base0.numbers && names.some(function (name) { return own[name + DESKTOP] === undefined; })) clearNumbers(DESKTOP);
+    } else if (base === step) {
+      clearNumbers(end);
+      names.forEach(function (name) { delete refusable[name + end]; });
+      own[key] = value;
+      delete replaced[key];
+    } else {
+      var now = counts(step, end);
+      if (own[step + end] !== undefined) replaced[step + end] = own[step + end];
+      delete own[step + end];
+      // One number typed over a step: the others are filled from it, so that the shadow keeps its size.
+      if (!chip && now.step !== undefined) Object.assign(own, Object.fromEntries(Object.entries(drawn[step]![now.step] || {}).map(function (e) { return [e[0] + end, e[1]]; })));
+      own[key] = value;
+    }
+    if (refusable[key] === undefined) {
+      if (!chip || base === step) complete(step, "");
+      complete(step, DESKTOP);
+    }
+    if (!end && whole[1] && broken(step, DESKTOP)) clearNumbers(DESKTOP);
+    [""].concat(DESKTOP).forEach(function (at) {
+      var shown = form(step, at);
+      [step].concat(names).forEach(function (name) {
+        var full = name + at, mine = refusable[full] ?? own[full];
+        var now: any = refusable[full] ?? (o.model.levels ? (name === step ? shown.step : (shown.numbers || {})[name]) : own[full]);
+        if (now === undefined) delete values[full]; else values[full] = now;
+        if (!same(mine, before[full])) o.onChange(full, mine ?? null);
+      });
+    });
+  }
+  function set(key: string, value: unknown, chip?: boolean): void {
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
-    if (value !== null && value !== undefined) pairs.forEach(function (pair) {
-      var at = [pair[0] + end, pair[1] + end].indexOf(key);
-      if (at < 0) return;
-      var other = pair[1 - at] + end;
+    var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined, step = stepOf(base);
+    if (step) {
+      setDrawn(step, base, end, value, chip);
+      refreshers.forEach(function (fn) { fn(); });
+      return;
+    }
+    if (given) values[key] = value;
+    else delete values[key];
+    var others = (rivals[base] || []).slice();
+    pairs.forEach(function (pair) {
+      var at = pair.indexOf(base);
+      if (at >= 0 && others.indexOf(pair[1 - at]) < 0) others.push(pair[1 - at]);
+    });
+    if (given) others.forEach(function (name) {
+      var other = name + end;
       if (values[other] === undefined) return;
       if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
       o.onChange(other, values[other] ?? null);
@@ -360,7 +486,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
         return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
       }, function (i) {
-        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null); });
+        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null, true); });
       });
       line.row = row;
       line.refresh = chips.refresh;

@@ -15,7 +15,7 @@ import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { resolveFrameComposition } from "../src/public/leadgen/serve";
 import { frameLookEdits, writeFrameEdits } from "../src/public/leadgen/look/write-through";
-import { lookSpecOf, oldFieldOf } from "../src/public/leadgen/look/project";
+import { exclusivePartners, lookSpecOf, oldFieldOf } from "../src/public/leadgen/look/project";
 import { markupRecord } from "../src/public/leadgen/look/reader";
 import type { Looks, LookValues } from "../src/public/leadgen/look/shape";
 
@@ -117,7 +117,8 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
         expect(drawn).not.toBe(node);
         const look = (drawn!.look as Record<string, Obj>)[row.role]!;
         for (const key of Object.keys(other)) if (key in mine) expect(look[key]).toEqual(mine[key]);
-        for (const key of Object.keys(look)) expect(key in other).toBe(true);
+        // REQUESTS 2319 (S0): a value and its rivals (exclusive_pairs) are one choice, so the whole nearer side is carried.
+        for (const key of Object.keys(look)) expect([key, ...exclusivePartners(key)].some(k => k in other)).toBe(true);
         checkMarkup(row, skeleton!, mine, other, drawn!.look as Looks);
         if (!Object.keys(other).every(isMarkup)) expect(Object.keys(lookAttrs(drawn as { look?: never }))).toEqual(["data-lg-look"]);
         expect(node).not.toHaveProperty("look");
