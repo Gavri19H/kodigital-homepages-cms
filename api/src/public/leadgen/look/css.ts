@@ -151,17 +151,20 @@ export const LOOK_CSS_TABLE: {
         const out: Decl[] = [];
         if (c.has("box.fill.colour")) {
           const fill = colour(c.get("box.fill.colour"), "transparent", CARD_BASE);
-          // A chart's drawers fill, not its box; the scale's bubble takes the fill and its words' ink from the same place.
+          // A chart's drawers fill, not its box (but see --lg-dyn-chart-box below); the scale's bubble takes the fill and its words' ink from here.
           if (c.role === "chart_drawing") {
             const name = c.get("box.fill.colour"), ink = ownColourInk(fill.replace(/^#/, "own_")) ?? `contrast-color(${fill})`;
             out.push(["--lg-dyn-visuals-fill", fill], ["--lg-dyn-ink-scale-fill", fill],
               ["--lg-dyn-ink-on-scale-fill", isFunnelColour(name) ? `var(--lg-dyn-ink-on-${name},${ink})` : ink]);
           } else out.push(["background-color", fill]);
         }
-        if (c.get("box.fill.type") === "gradient") {
-          out.push(["background-image", `linear-gradient(${Number(c.get("box.fill.angle") ?? 180)}deg, `
-            + `${colour(c.get("box.fill.colour"), "transparent", CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})`]);
-        }
+        const gradient = c.get("box.fill.type") === "gradient" ? `linear-gradient(${Number(c.get("box.fill.angle") ?? 180)}deg, `
+          + `${colour(c.get("box.fill.colour"), "transparent", CARD_BASE)}, ${colour(c.get("box.fill.colour2"), "transparent", CARD_BASE)})` : undefined;
+        // Words given a colour of their own (chart_label, at any level) were chosen for the box they stood on: looks-css/chart-label.ts
+        // paints it behind them, as it was painted before a fill coloured the drawing alone.
+        if (c.role === "chart_drawing") {
+          if (gradient || c.has("box.fill.colour")) out.push(["--lg-dyn-chart-box", gradient ?? colour(c.get("box.fill.colour"), "transparent", CARD_BASE)]);
+        } else if (gradient) out.push(["background-image", gradient]);
         return out;
       },
     },
