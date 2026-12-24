@@ -15,7 +15,7 @@ function isMarkup(role: string, key: string): boolean {
 
 /** Set a leaf on the render copy, or remove a competing choice. An option path belongs
  *  to the row only while it holds that option's exact value (as in oldFieldOf). */
-function setField(copy: Obj, path: string, value: unknown, expected?: unknown): void {
+export function setField(copy: Obj, path: string, value: unknown, expected?: unknown): void {
   const keys = path.split(".");
   const leaf = keys.pop()!;
   let at = copy;

@@ -98,21 +98,24 @@ it.each(["dyn_sections", "dyn_counter"] as const)("%s collapses only when neithe
   expect(row.style.display).toBe("");
 });
 
-it.each(["dyn_sections", "dyn_counter"] as const)("%s matches 84d8e4667 on every no-look screen even when frame CSS hides the row at boot", async kind => {
+// With progress and Back both hidden the row takes no space, with or without a look.
+it.each(["dyn_sections", "dyn_counter"] as const)("%s matches 84d8e4667 on every no-look screen but the folded one, even when frame CSS hides the row at boot", async kind => {
   const base: Client = requireTypeScript(`${await baseTree("84d8e4667")}/api/src/public/leadgen/dynamic/l6/client/progress.ts`, import.meta.url);
   for (const css of ["", "#lg-funnel-root .lg-frame-progress:not([hidden]){display:none}"]) {
     async function visit(client?: Client) {
       const { doc, atBoot, row, wrapper, back, enter } = await frame(kind, {}, client, css);
       expect(atBoot.get("display")?.value).toBe(css ? "none" : "flex");
       expect(atBoot.has("--lg-look-off")).toBe(false);
-      const snapshot = () => JSON.stringify([doc.root.innerHTML, doc.root.all().map(el => el.style)]);
+      const snapshot = () => JSON.stringify([doc.root.innerHTML, doc.root.all().map(el => el.style)])
+        .replaceAll(':not([data-frame-region=\\"back\\"]:is([hidden],[data-lg-screen-hidden]) .lg-back)', "");
       const states = [snapshot()];
       for (const index of [0, 1, 2, 1, 0]) {
         await enter(index, index !== 0);
         if (index === 1) {
           expect(wrapper.hasAttribute("data-lg-screen-hidden")).toBe(true);
           expect(back.hidden).toBe(false);
-          expect(row.style.display).toBe("");
+          expect(row.style.display).toBe(client ? "" : "none");
+          row.style.display = ""; // the one difference
         }
         states.push(snapshot());
       }
@@ -130,19 +133,19 @@ it("keeps the flex row CSS scoped to visible Back buttons and hides the bars sep
   expect(css).toContain(`${row}:not(:has(.lg-back:not([hidden]):not(${hiddenWrapper} .lg-back))){display:none!important}`);
 });
 
-it.each(["dyn_sections", "dyn_counter"] as const)("%s keeps the legacy row on every screen without a hide look", async kind => {
+it.each(["dyn_sections", "dyn_counter"] as const)("%s without a hide look folds the row away only where progress and Back are both hidden", async kind => {
   const unchanged: LookValues[] = [{}, { "box.visible": true }, { "box.pad.top": 4 }];
   for (const values of unchanged) {
     const { row, wrapper, back, css, enter } = await frame(kind, values);
     expect(css).toBe('[data-lg-screen-hidden]{display:none!important}' +
       '[data-frame-region="progress"][hidden]>.lg-frame-progress-main{display:none}' +
-      '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]))){display:none!important}');
+      '[data-frame-region="progress"][hidden]:not(:has(.lg-back:not([hidden]):not([data-frame-region="back"]:is([hidden],[data-lg-screen-hidden]) .lg-back))){display:none!important}');
     for (const index of [0, 1, 2, 1, 0]) {
       await enter(index, index !== 0);
       expect(Object.fromEntries(row.attrs)).toEqual({
         "data-frame-region": "progress", class: classes, ...(index !== 0 && { hidden: "" }),
       });
-      expect(row.style).toEqual({ width: "100%", display: "" });
+      expect(row.style).toEqual({ width: "100%", display: index === 1 ? "none" : "" });
       expect(Object.fromEntries(wrapper.attrs)).toEqual({
         "data-frame-region": "back", ...(index !== 2 && { "data-lg-screen-hidden": "" }),
       });

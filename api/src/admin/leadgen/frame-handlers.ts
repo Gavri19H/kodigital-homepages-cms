@@ -57,10 +57,11 @@ import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
 import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
-import { frameForValidation } from "../../public/leadgen/look/precedence";
+import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
-import { withoutReplaced } from "../../public/leadgen/look/reader";
+import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import type { Looks } from "../../public/leadgen/look/shape";
 import {
   controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
@@ -358,14 +359,29 @@ async function showFrameLooks(
   stored: Record<string, unknown> | null,
   view: Record<string, unknown> | null,
 ): Promise<void> {
-  const unmatched = new Set<string>();
+  const unmatched = new Set<string>(), themeWidth = new Set<string>();
+  const theme = parsedJsonRecord(funnel.theme_json), looks = theme?.["looks"], themeId = theme?.["theme_id"];
+  const saved = typeof themeId === "string" ? (await getThemeRecord(c.env.CACHE, themeId))?.looks : undefined;
   const shown = projection["frame_config"] = await frameLooksShown(c, funnel, stored, view, unmatched);
-  if (shown === stored && !unmatched.size) return;
-  const looks = parsedJsonRecord(funnel.theme_json)?.["looks"];
-  projection["effective_frame"] = withoutReplaced(projection["effective_frame"], looks as Looks | undefined, otherFrameRows);
-  if (!unmatched.size) return;
-  projection["unmatched_presets"] = [...unmatched];
-  const notes = otherFrameRows.flatMap(row => { const note = inForce(row, stored ?? {}, looks); return note ? [[row.control, note]] : []; });
+  if (shown === stored && !unmatched.size && (!saved || (await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) !== true)) return;
+  // The looks the page draws (serve.ts), so a number box shows the saved theme's number over the page template's.
+  const own = saved ? funnelLooksWithOldFields(funnelLooksOf(theme), saved, theme, stored) : looks as Looks | undefined;
+  const drawn = saved ? mergeThemeLooks(saved, own) : own;
+  const before = projection["effective_frame"];
+  const effective = structuredClone(withoutReplaced(before, drawn, otherFrameRows)) as Record<string, unknown>;
+  if (saved) for (const row of otherFrameRows) {
+    const field = row.kind === "look" ? shownField(row, {}, drawn) : undefined;
+    if (typeof field?.stored === "number") setField(effective, field.path, field.stored);
+    // The theme, not the funnel, sets the same width in another way, which this box cannot show.
+    else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
+      && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
+  }
+  projection["effective_frame"] = effective;
+  if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
+  const notes = otherFrameRows.flatMap(row => {
+    const note = unmatched.size ? inForce(row, stored ?? {}, looks) : undefined;
+    return note ? [[row.control, note]] : themeWidth.has(row.control) ? [[row.control, "The theme's width applies."]] : [];
+  });
   if (notes.length) projection["unmatched_notes"] = Object.fromEntries(notes);
 }
 
