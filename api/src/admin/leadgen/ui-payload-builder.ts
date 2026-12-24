@@ -5628,7 +5628,7 @@ function payloadBuilderScript(builder: boolean) {
           }
           renderNotes('lg-test-notes', resBody.notes || []);
           renderContextUsed(resBody.context_used, resBody.environment || environment);
-          renderPre('lg-test-request-payload', resBody.request ? resBody.request.payload : null);
+          renderPre('lg-test-request-payload', resBody.request ? resBody.request.headers : null);
           renderPre('lg-test-request-headers', resBody.request ? resBody.request.headers : null);
           renderPre('lg-test-response-body', resBody.response ? resBody.response.body : null);
           renderParseErrors(resBody.parse ? resBody.parse.errors : []);
