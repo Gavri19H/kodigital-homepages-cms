@@ -664,7 +664,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-board-guard-title">Can't delete this funnel</h3></div>
       <div class="lg-board-guard-body" data-board-guard-body></div>
-      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button></div>
+      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button><button type="button" class="btn btn-danger" data-board-guard-delete hidden>Delete for good</button></div>
     </div>
   </div>
   <div class="lg-template-menu lg-hidden" data-template-menu role="menu"></div>
@@ -3090,9 +3090,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       });
     });
     addItem('Delete', function () {
+      if (!window.confirm('Delete the template “' + (tpl ? tpl.name : '') + '” for good? Its settings are gone and nobody can bring them back.')) { return; }
       hideError('lg-tpl-delete-guard');
       fetchJson(LG_API + '/frame-template-records/' + encodeURIComponent(publicId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }
+        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000)
       }).then(function (res) {
         if (res.status === 409) {
           var body = res.body || {};
@@ -3110,7 +3111,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Delete failed.'); return; }
         hideError('lg-tpl-bar-error');
         loadTemplates();
-      });
+      }, function () { showError('lg-tpl-bar-error', 'No answer from the server. Reload the page to see whether the template is still there.'); });
     });
     document.body.appendChild(menu);
     var rect = anchor.getBoundingClientRect();
@@ -11005,12 +11006,12 @@ if (!document.getElementById('toast-animations')) {
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body, ifMatch) {
+  function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: headers,
+      headers: headers, signal: signal,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -11544,7 +11545,8 @@ if (!document.getElementById('toast-animations')) {
       reloadPage();
     });
   }
-  function renderGuard(blockers) {
+  // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
+  function renderGuard(blockers, title, remove) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -11557,15 +11559,39 @@ if (!document.getElementById('toast-animations')) {
       row.appendChild(document.createTextNode(list[i]));
       bodyEl.appendChild(row);
     }
+    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
+    closeBtn.textContent = remove ? 'Cancel' : 'Close';
+    deleteBtn.hidden = !remove;
+    deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
     show(guard);
+    closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
   function deleteFunnel(pub) {
-    req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
+    var f = funnelByPublic(pub), pages = (f && f.pages) || [], screens = 0;
+    if (!f) { return; }
+    function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+    pages.forEach(function (page) { (page.slots || []).forEach(function (slot) { screens += (slot.section_ids || []).length; }); });
+    // Read now, not from the page: the rules beside the board may have changed since it was drawn.
+    req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/routing-rules', undefined, null, AbortSignal.timeout(15000)).then(function (res) {
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      var left = (res.body.items || []).filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
+        .map(function (rule) { return '\u201c' + rule.rule_name + '\u201d'; });
+      ask(left.length ? ['Switched-off rules that send visitors here stay, but then lead to no funnel: ' + left.join(', ') + '.'] : []);
+    }, function () { showInlineErr(null, 'No answer from the server. Nothing was deleted. Try again.'); });
+    function ask(more) { renderGuard([
+      'It has ' + count(f.arms || 1, 'version') + '. The version on the board has ' + count(pages.length, 'page') + ' with ' + count(screens, 'screen') + '.',
+      'All versions, their pages, their rules and their A/B tests are gone for good. Nobody can bring them back.',
+      'The screens themselves stay in Sections.'
+    ].concat(more), 'Delete “' + f.name + '” for good?', function () { removeFunnel(pub, f.name); }); }
+  }
+  function removeFunnel(pub, name) {
+    req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
-    });
+    }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether \u201c' + name + '\u201d is still there.'); });
   }
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */
