@@ -42,6 +42,11 @@ function offerEditorScript(searchIds: boolean): string {
   function radio(name) {
     return all(form, '[name="' + name + '"]').filter(function (input) { return input.checked; })[0].value;
   }
+  function ownDecimals(code) {
+    // Intl refuses a code that is not three letters.
+    try { return String(new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits); }
+    catch (_) { return ''; }
+  }
   function number(row, name) {
     var raw = value(row, name);
     return raw === '' ? undefined : Number(raw);
@@ -384,6 +389,9 @@ function offerEditorScript(searchIds: boolean): string {
     edited();
     if (name === 'product_name' || name === 'count') refreshProducts();
     if (name === 'list_name') refreshCodeLists();
+    if (name === 'currency') {
+      field(event.target.closest('[data-l8-rate]'), 'decimals').setAttribute('placeholder', ownDecimals(event.target.value));
+    }
   });
   form.addEventListener('change', function (event) {
     if (event.target.closest('[data-l8-keys]')) return;

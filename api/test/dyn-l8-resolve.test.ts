@@ -398,14 +398,15 @@ describe("checkout price and product projection", () => {
     expect(currency).toEqual({ code: "JPY", display: "JPY", rate: 1, decimals: 0 });
   });
 
-  it("uses the converted currency's precision when the rate row specifies a different number of decimals", async () => {
+  // R7-302: the owner decided on 24 December 2026 that the stored number counts. Before, KWD showed 3 while 2 was stored.
+  it.each([[2, 2], [0, 0], [4, 4], [undefined, 3]])("shows a converted currency with the row's %s decimals as %i", async (decimals, shown) => {
     const offer = await seedOffer("stripe", {
       settings: { ...DEFAULT_OFFER_SETTINGS, currency: {
-        code: "USD", show: "visitor", rates: [{ country: "KW", currency: "KWD", rate: 0.31, decimals: 2 }],
+        code: "USD", show: "visitor", rates: [{ country: "KW", currency: "KWD", rate: 0.31, ...(decimals !== undefined && { decimals }) }],
       } },
     });
     const { currency } = await answer({ source: { offer: offer.id! }, cf: { country: "KW" } });
-    expect(currency).toEqual({ code: "USD", display: "KWD", rate: 0.31, decimals: 3 });
+    expect(currency).toEqual({ code: "USD", display: "KWD", rate: 0.31, decimals: shown });
   });
 
   it("projects the exact public fields and ticket claims while keeping payment settings private", async () => {

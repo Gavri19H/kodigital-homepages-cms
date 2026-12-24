@@ -124,6 +124,13 @@ describe("display units and labels", () => {
     expect(formatMoney(125, { ...usd, decimals: 3 })).toBe(threeDigits.format(1.25));
   });
 
+  it("rounds a price per day once, after the conversion", () => {
+    // 10.14 a week is 144.857 cents a day. Rounded to cents first it would read 1.5.
+    const day = perUnit(1014, { unit: "week", count: 1 }, "per_day");
+    expect(formatMoney(day, { ...usd, decimals: 1 })).toBe(
+      new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(1.4));
+  });
+
   it("fills each supported placeholder in one pass and preserves variable spans and literal replacement text", () => {
     expect(fillPattern("{list} · SAVE {%} · {amount} ({%}) {{v:plan}} {other}", {
       list: "Black Friday", pct: 61, amount: "$18.30",

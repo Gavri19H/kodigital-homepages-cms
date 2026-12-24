@@ -380,6 +380,24 @@ describe("product offer settings", () => {
   });
 });
 
+describe("R7-302 decimals of a rate row", () => {
+  it("shows the currency's own number in grey and saves an empty field as empty", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id);
+    const rate = form.querySelector("[data-l8-settings]")!.querySelector("[data-l8-rate]")!;
+    expect(control(rate, "Decimals").getAttribute("placeholder")).toBe("0");
+    fill(rate, "Currency", "K");
+    expect(control(rate, "Decimals").getAttribute("placeholder")).toBe("");
+    fill(rate, "Currency", "KWD");
+    expect(control(rate, "Decimals").getAttribute("placeholder")).toBe("3");
+    fill(rate, "Decimals", "");
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    expect((await loadProductOffer(bindings.DB, offer.id))!.settings.currency.rates)
+      .toEqual([{ country: "JP", currency: "KWD", rate: 154.75 }]);
+  });
+});
+
 describe("G5 PayPal and payment method layout (walk-fit)", () => {
   it("is off by default: unticked PayPal and 'Shown together' save no new wallet fields", async () => {
     const offer = await seed();

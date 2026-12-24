@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../../templates/layout";
 import {
-  DEFAULT_OFFER_SETTINGS, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
+  currencyDecimals, DEFAULT_OFFER_SETTINGS, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
 import { apiJsonAll, type UiContext } from "../../ui";
@@ -94,12 +94,16 @@ export function planRuleWords(
   return planRuleLines(rows, doc)[index]!;
 }
 
+function ownDecimals(code = ""): string {
+  return /^[A-Z]{3}$/.test(code) ? String(currencyDecimals(code)) : "";
+}
+
 function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number]): string {
   return `<div class="l8-entry l8-grid" data-l8-rate>
     ${ui.input("Country", "country", row?.country, 'type="text" maxlength="2"')}
     ${ui.input("Currency", "currency", row?.currency, 'type="text" maxlength="3"')}
     ${ui.input("Rate", "rate", row?.rate, 'type="number" step="any" min="0"')}
-    ${ui.input("Decimals", "decimals", row?.decimals, 'type="number" step="1" min="0" max="4"')}
+    ${ui.input("Decimals", "decimals", row?.decimals, `type="number" step="1" min="0" max="4" placeholder="${ownDecimals(row?.currency)}"`)}
     ${ui.button("Remove rate", "remove-rate")}
   </div>`;
 }
