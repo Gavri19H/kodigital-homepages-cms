@@ -774,11 +774,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     return !!record && Array.isArray(record.unmatched_presets) && record.unmatched_presets.indexOf(id) !== -1;
   }
   // Release 1 stored a line's Start colour as the look of the whole line. A line of one colour is still drawn in it, so the setting shows it
-  // and Theme takes it back. A line that changes colour never reads it.
+  // and Theme takes it back. A line that changes colour doesn't read it, only its moving dot and its running value do (line.ts riderColour).
   var LINE_START = 'part-line-chart/style/start-colour';
+  function changesColour(props) { return !!(props.line && props.line.gradient); }
   function lineLook(record) {
     var props = record && record.props || {}, looks = record && record.look && record.look.chart_drawing;
-    if (props.kind !== 'line' || (props.line && props.line.gradient) || readPath(record, 'props.dyn.chart.line_start_colour') != null) return undefined;
+    if (props.kind !== 'line' || (changesColour(props) && !props.line.travelling_dot && !props.line.running_value) || readPath(record, 'props.dyn.chart.line_start_colour') != null) return undefined;
     return looks ? looks['box.border.colour'] : undefined;
   }
   function dropUnmatchedLook(record, id) {
@@ -912,7 +913,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         value = now.value;
         told = document.createElement('small');
         told.setAttribute('data-insp-taken', '');
-        told.textContent = now.textContent + ' now, stored as the colour of the whole line. Choose Theme to take it back.';
+        told.textContent = now.textContent + (changesColour(record.props) ? ' now, the colour of the moving dot and the running value.' : ' now, stored as the colour of the whole line.')
+          + ' Choose Theme to take it back.';
         field.appendChild(told);
       }
     }
