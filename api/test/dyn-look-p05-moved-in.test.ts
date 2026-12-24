@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { studioCanvasFrameSrcdoc } from "../src/admin/leadgen/ui-section-studio";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { effectiveLook, lookSpecOf, oldToLook } from "../src/public/leadgen/look/project";

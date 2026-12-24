@@ -8,6 +8,7 @@ import { loadFixture, type AdminCall, type Fixture, type FixtureIds } from "./dy
 import { makeKvStub } from "./leadgen-analytics-harness";
 import { saveSection } from "./dyn-look-section-save";
 import { createDb, env, type SqliteDb } from "./x06-a2-sqlite";
+import tabAdmin from "./variables-tab-admin";
 
 const ORIGIN = "https://studio.test";
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#ccc"/></svg>';
@@ -40,18 +41,18 @@ export async function startEditor(): Promise<Editor> {
   // A theme save empties whole groups of cached pages, found through this list.
   kv.list = async ({ prefix } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix ?? "")).map(name => ({ name })), list_complete: true, cacheStatus: null });
   const bindings = { ...env(db), CACHE: kv };
-  const request = async (path: string, init: RequestInit) => {
+  const request = async (path: string, init: RequestInit, to = admin) => {
     const later: Promise<unknown>[] = [];
-    const res = await admin.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
+    const res = await to.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
       exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
     await Promise.all(later);
     return res;
   };
-  const call: AdminCall = async (method, path, body) => {
-    const res = await request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const call = async (method: string, path: string, body?: unknown, to = admin) => {
+    const res = await request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, to);
     return { status: res.status, text: await res.text() };
   };
-  const ids = await loadFixture(call, fixture(), id => markOlderEngine(db, id));
+  const ids = await loadFixture((method, path, body) => call(method, path, body, tabAdmin), fixture(), id => markOlderEngine(db, id));
   const browser: Browser = await chromium.launch();
   const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(10_000);

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { studioCanvasFrameSrcdoc } from "../src/admin/leadgen/ui-section-studio";
 import { DYN_PATH, runtimeScript } from "./helpers/dyn-look-check7-charts";
 import { drawPlace, setup, teardown, type Check7Harness, type Stage } from "./helpers/dyn-look-check7-pages";
