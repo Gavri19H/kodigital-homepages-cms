@@ -5,6 +5,7 @@ import { DYN_MOMENTS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "./connectors-ui";
+import { USUAL_CELLS } from "./usual-cells";
 import { ACCOUNT_ACTIONS, EVENT_DETAILS, GROUP_LABELS, RULE_FLAGS } from "./plan-ui";
 
 const fieldGroups = Object.fromEntries(Object.values(PRESETS).map(({ key, groups }) => [key, groups]));
@@ -27,6 +28,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   // "unit_label" carries the operator's spellings after a colon: "unit_label:lbs=lb".
   var spanFormats = { words: 'words', unit: 'unit_value', unit_label: 'unit_label' };
   var unitPrefix = ${JSON.stringify(UNIT_CHOSEN_PREFIX)};
+  var usualCells = ${jsonForScriptTag(USUAL_CELLS)};
   var slotToken = ${SPAN_TOKEN_RE};
   var sectionData = JSON.parse(panel.querySelector('script[data-l11-sections]').textContent);
   var sections = sectionData.sections;
@@ -169,6 +171,44 @@ export const PLAN_SCRIPT = String.raw`(function () {
     if (held || !active) control(true, held);
   }
 
+  // The usual events of a connection, without the answers this funnel does not have.
+  function usualColumn(connector) {
+    var plan = usualCells[connector.preset] || {};
+    return Object.keys(plan).map(function (moment) {
+      return { moment: moment, cells: plan[moment].map(function (cell) {
+        return Object.assign({}, cell, { key: crypto.randomUUID(), connector_id: connector.id, fields: cell.fields.filter(function (field) {
+          return !('template' in field.source) || answersRead(field.source.template, field.source.spans).every(function (name) { return answerNames.has(name); });
+        }) });
+      }).filter(function (cell) {
+        return (cell.rules.require || []).every(function (name) { return cell.fields.some(function (field) { return field.name === name; }); });
+      }) };
+    }).filter(function (row) { return row.cells.length; });
+  }
+
+  function usualButton(header, connector) {
+    var input = append(header, 'input');
+    input.className = 'btn btn-outline btn-sm';
+    input.setAttribute('type', 'button');
+    input.setAttribute('value', 'Add the usual events');
+    input.setAttribute('aria-label', 'Add the usual events \u00b7 ' + connector.name);
+    input.addEventListener('click', function () {
+      var current = access.get();
+      var plan = current.plan.slice();
+      var count = 0;
+      usualColumn(connector).forEach(function (added) {
+        count += added.cells.length;
+        var index = plan.findIndex(function (row) { return row.moment === added.moment; });
+        if (index < 0) { plan.push(added); return; }
+        var next = Object.assign({}, plan[index], { cells: plan[index].cells.concat(added.cells) });
+        var full = fullRows.get(plan[index]);
+        if (full) fullRows.set(next, full.concat(added.cells));
+        plan[index] = next;
+      });
+      access.set(Object.assign({}, current, { plan: plan }));
+      gridStatus.textContent = cellCount(count) + ' added for ' + connector.name + '. Check them, then choose Save.';
+    });
+  }
+
   function gridMark(parent, symbol, meaning) {
     var mark = append(parent, 'span', symbol + ' ');
     mark.setAttribute('role', 'img');
@@ -185,6 +225,10 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var controls = append(header, 'div');
       controls.className = 'table-actions';
       gridToggle(controls, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
+      var used = area.plan.some(function (row) {
+        return (fullRows.get(row) || row.cells).some(function (cell) { return cell.connector_id === connector.id; });
+      });
+      if (!used && usualCells[connector.preset]) usualButton(controls, connector);
     });
     var body = grid.querySelector('tbody');
     var popupBody = grid.querySelector('[data-l11-popup-moments]');
