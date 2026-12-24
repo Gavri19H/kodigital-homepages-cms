@@ -227,10 +227,21 @@ registerInspectorWidget({
     panel.addEventListener('input', syncToggle);
     panel.addEventListener('change', syncToggle);
   }
+  // What a headline holds in its look while its switch is missing: it comes back when the counting is switched on
+  // (look/write-through.ts countsInField), so the boxes show it, and leaving it out has to be said.
+  function waitingCount(record, key) {
+    var look = record.look && record.look.headline || {};
+    if (dynOf(record).count_up) return undefined;
+    if (key === 'from') return look['motion.count.from'];
+    if (key === 'in_turn') return look['motion.count.in_turn'];
+    var ms = look['motion.count.duration_ms'];
+    return typeof ms === 'number' ? Math.min(10, Math.max(0.3, ms / 1000)) : undefined;
+  }
   function populateTiming(record, timing) {
     var saved = dynOf(record).count_up;
     timing.enable(!!saved);
-    var value = saved && saved[timing.key];
+    timing.waiting = waitingCount(record, timing.key);
+    var value = saved ? saved[timing.key] : timing.waiting;
     if (timing.buttons) {
       timing.shown = timing.value = value === true;
       timing.buttons.forEach(function (button, index) { button.setAttribute('aria-pressed', String(!!index === timing.value)); });
@@ -265,7 +276,11 @@ registerInspectorWidget({
       if (timing.input.disabled) return;
       var raw = timing.input.value;
       if (timing.input.validity && timing.input.validity.badInput) throw new Error('Enter a number.');
-      if (raw === '') { delete count[timing.key]; return; }
+      if (raw === '') {
+        if (timing.waiting === undefined) delete count[timing.key];
+        else count[timing.key] = timing.key === 'seconds' ? 1.5 : 0;
+        return;
+      }
       var value = Number(raw);
       if (!Number.isFinite(value) || (timing.key === 'seconds' && (value < 0.3 || value > 10))) {
         throw new Error(timing.key === 'seconds' ? 'Enter a time between 0.3 and 10 seconds.' : 'Enter a number for Count up from.');

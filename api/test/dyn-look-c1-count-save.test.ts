@@ -213,6 +213,24 @@ describe.each(WIDTHS)("pressed in the editor at %i", width => {
     for (const at of WIDTHS) expect((await visit(at)).seconds).toBe(0);
   }, 180_000);
 
+  it.each([
+    ["nothing more pressed: they come back", async () => {}, VALUES],
+    ["the usual values typed and pressed: those are stored", async () => { await type(A + "count-up-from", "0"); await type(A + "count-up-time", "1.5"); await press(A + "several-numbers", "Count together"); }, { from: 0, seconds: 1.5, in_turn: false }],
+    ["both boxes emptied: the usual values", async () => { await type(A + "count-up-from", ""); await type(A + "count-up-time", ""); }, { from: 0, seconds: 1.5, in_turn: true }],
+  ])("the switch is missing: the boxes show the values that wait; switched on, %s", async (_name, change, count_up) => {
+    looks();
+    put(head(undefined, MOVED));
+    await open(width);
+    expect(await shown()).toEqual({ ...ON, on: false });
+    await toggle(true);
+    await change();
+    await save();
+    expect(parts()[0]!.props.dyn).toEqual({ count_up });
+    expect(parts()[0]!.look).toBeUndefined();
+    await open(width);
+    expect(await shown()).toEqual({ on: true, from: String(count_up.from), seconds: String(count_up.seconds), several: count_up.in_turn ? ON.several : "Count together" });
+  }, 180_000);
+
   it("the funnel's own values: a counting headline without its own takes them, its own win, and a save copies nothing", async () => {
     looks({ "motion.count.from": 30, "motion.count.duration_ms": 2000, "motion.count.in_turn": true });
     put(head({ count_up: {} }));
