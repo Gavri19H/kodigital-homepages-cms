@@ -243,9 +243,18 @@ function playedOnly(role: RoleId, key: string, control: LookControl): LookContro
   return alts.every(alt => alt.kind === "select") ? { kind: "select", options: alts.flatMap(alt => alt.options) } : { kind: "switch", alts };
 }
 
+const TICK = /^state\.\w+\.tick(@|$)/;
+/** Whether the role's tick is drawn: only after an element that names its label (RoleElement.tick), in the panel of one part on that
+ *  part. Elsewhere it would draw nothing, and an answer's circle or check is a look of its own (answer_tick). Every row, or none,
+ *  names no part. This decides only what the panel offers: a stored value stays, and no save refuses one. */
+function drawsTick(role: RoleId, scope: LookScope = "part", rows: readonly MapRow[] = MAP_ROWS): boolean {
+  const all = scope !== "part" || rows === MAP_ROWS || !rows.length;
+  return !!roleById(role)?.elements.some(el => el.tick && (all || rows.some(row => row.entry === el.part)));
+}
+
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
-  if (!lookKeyOffered(role, key)) return false;
+  if (!lookKeyOffered(role, key) || (TICK.test(key) && !drawsTick(role))) return false;
   if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
   // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
@@ -351,6 +360,7 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
   const presets = presetsOf(role, rows);
   const tabs = LOOK_TABS.map(({ group, label }) => {
     const keys = tabKeys(role, group, scope).flatMap((key): LookPanelKey[] => {
+      if (TICK.test(key) && !drawsTick(role, scope, rows)) return [];
       const hit = RESOLVE(key);
       const spec = hit && lookSpecOn(hit.spec, role); // v2: a per-role value (enum_per_role) as this role's choices
       // One element, several parts: each part offers only the drawings its own rows hold (ST-184). Its other settings stay.
