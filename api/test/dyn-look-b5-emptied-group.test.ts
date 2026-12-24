@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
-import { oldFieldOf } from "../src/public/leadgen/look/project";
+import { oldFieldOf, rowFor } from "../src/public/leadgen/look/project";
 import { PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { frameReadBack, frameWithoutEchoes, partReadBack, partWithoutEchoes, shownField } from "../src/public/leadgen/look/write-through";
 
@@ -64,8 +64,9 @@ const pathOf = (row: MapRow, node: Obj) => row.binding.typePaths?.[node.type as 
 const inGroup = looks.filter(r => r.binding.owner === "part" && /^props\.dyn\.[^.]+\../.test(pathOf(r, nodeOf(r.entry))));
 
 /** A stored part with `own` in the row's group, and the value of the row in its look only. */
-function opened(row: MapRow, own: Obj) {
-  const node: Obj = { ...nodeOf(row.entry), question_id: "q1" }, path = pathOf(row, node), group = path.slice(0, path.lastIndexOf("."));
+function opened(control: MapRow, own: Obj) {
+  // The look stands on the element this part draws: a Text part without a kind is a heading (rowFor, S0 row 3324).
+  const node: Obj = { ...nodeOf(control.entry), question_id: "q1" }, row = rowFor(control, node), path = pathOf(row, node), group = path.slice(0, path.lastIndexOf("."));
   const look = newKeysOf(row, node, "part");
   expect(look, `a valid stored value of ${row.control}`).toBeDefined();
   setPath(node, group, own);

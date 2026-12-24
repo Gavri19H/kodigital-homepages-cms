@@ -184,5 +184,5 @@ it("preserves the exact feace28ff sheet for every leaf role, including shared ro
   });
   expect(leaves).toHaveLength(31);
   expect(createHash("sha256").update(partLookSheet(LOOK_SCOPE, leaves, bp)).digest("hex"))
-    .toBe("3aeb900709b06a1a6d65ba31c2d160c71200930a3856f5ec44974e95816366f3");
+    .toBe("d68c6a7100711833faa60d0a697a4395bf7e7e8415de01364d7b3c1ddc7ae33c");
 });

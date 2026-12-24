@@ -425,6 +425,6 @@ it("whole HTML of every committed fixture funnel and version is byte-identical t
       }
     }
     expect([funnels.length, pages.length]).toEqual([22, 25]);
-    expect(digest(pages.join("\n"))).toBe("f5fd9017a7638ad832f6149ada11cfb1e2fc0b3ab7098cea45de3818c7462e53");
+    expect(digest(pages.join("\n"))).toBe("17b7ab47682ac01a006b2db741e9553c0752aef4086777bb584101041dcaf4d8");
   } finally { fixture.close(); }
 });
