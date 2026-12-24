@@ -2,7 +2,7 @@ import { Script } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dynInspectorGroups, dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
-import { ABSENT_IS_DEFAULT } from "../src/admin/leadgen/inspector/catalogue-defaults";
+import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "../src/admin/leadgen/inspector/catalogue-defaults";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { entryForNode, inspectorClientScript, renderInspectorV2, std } from "../src/admin/leadgen/inspector/engine";
 import { spec, typeMap } from "../src/admin/leadgen/inspector/spec/parts-motion";
@@ -58,7 +58,8 @@ function catalogueControl(id: string): CatalogueControl | undefined {
 }
 // C-31 items 3/4 (X1): a row in catalogue-defaults.ts shows its catalogue default pressed when the key is absent;
 // picking that default writes nothing and going back to it removes the key (the original bytes).
-function absentDefault(id: string): string {
+function absentDefault(id: string): string | undefined {
+  if (Object.hasOwn(SHOWN_WITH_NOTHING_STORED, id)) return SHOWN_WITH_NOTHING_STORED[id];
   expect(ABSENT_IS_DEFAULT.has(id), id).toBe(true);
   return catalogueControl(id)!.drawn as string;
 }
@@ -181,7 +182,9 @@ describe.each(entries)("$entry", ({ type, entry, look, looks, fieldName, key }) 
     const path = ALL_KEYS.find(def => def.id === key)!.path;
     const before = JSON.stringify(node);
     const fallback = absentDefault(id);
-    expect(Object.keys(looks)).toContain(fallback);
+    // The tabs look has none: nothing stored draws another look than Pills (catalogue-defaults.ts SHOWN_WITH_NOTHING_STORED).
+    if (type === "PlanStages") expect(fallback).toBeUndefined();
+    else expect(Object.keys(looks)).toContain(fallback);
     expect(node.props).not.toHaveProperty(fieldName);
     for (const [option, stored] of Object.entries(looks)) {
       const { client, pick } = open(node);
@@ -216,16 +219,17 @@ describe.each(entries)("$entry", ({ type, entry, look, looks, fieldName, key }) 
     // C-31 items 3/4 (X1): picking the catalogue default replaces the unrecognised look by the absent key, which the
     // visitor page draws as that default (catalogue-defaults.ts); any other catalogue look is stored.
     const fallback = absentDefault(entry + look);
-    pick(entry + look, fallback);
+    const first = fallback ?? Object.keys(looks)[0]!;
+    pick(entry + look, first);
     const { [fieldName]: _older, ...rest } = node.props;
     expect(_older).toBe("older-look");
     const replaced = client.collect(node);
-    expect(replaced).toEqual({ changed: true, record: { ...node, props: rest } });
+    expect(replaced).toEqual({ changed: true, record: { ...node, props: fallback === undefined ? { ...rest, [fieldName]: looks[first as keyof typeof looks] } : rest } });
     expect(validateSectionContent({ components: [replaced.record] }).errors).toEqual([]);
     const reopened = open(replaced.record);
     expect(reopened.field(entry + look).querySelectorAll('[data-insp-option][aria-pressed="true"]')
-      .map(item => item.getAttribute("data-insp-option"))).toEqual([fallback]);
-    const [option, stored] = Object.entries(looks).find(([label]) => label !== fallback)!;
+      .map(item => item.getAttribute("data-insp-option"))).toEqual([first]);
+    const [option, stored] = Object.entries(looks).find(([label]) => label !== first)!;
     const other = open(node);
     other.pick(entry + look, option);
     expect(other.client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, [fieldName]: stored } } });

@@ -132,18 +132,18 @@ it("M7 / C-31: a verified default row (Choice alignment, Centre) shows Centre wh
   expect(JSON.stringify(second.inspector.collect(left).record)).toBe(before);
 });
 
-it("M7 / C-31: a props.dyn default row (Number live line look, Banner) prunes the group and props.dyn it empties", () => {
-  const LOOK = "part-number/style/live-line-look";
-  const node = { type: "NumberInputQuestion", question_id: "q_x1_num", internal_field: "age", props: { label: "Age" } } as unknown as Node;
+it("M7 / C-31: a props.dyn default row (Name valid tick, None) prunes the group and props.dyn it empties", () => {
+  const VALID = "part-name/animation/when-the-answer-is-valid";
+  const node = { type: "NameFieldsGroup", question_id: "q_x1_name", internal_field: "name", props: { label: "Name" } } as unknown as Node;
   const before = JSON.stringify(node);
-  const first = open("part-number", node);
-  expect(first.row(LOOK).pressed()).toEqual(["Banner"]);
-  first.row(LOOK).pick("Card");
-  const card = first.inspector.collect(node).record;
-  expect(card.props.dyn).toEqual({ live_line: { live_line_look: "card" } });
-  const second = open("part-number", card);
-  second.row(LOOK).pick("Banner");
-  expect(JSON.stringify(second.inspector.collect(card).record)).toBe(before);
+  const first = open("part-name", node);
+  expect(first.row(VALID).pressed()).toEqual(["None"]);
+  first.row(VALID).pick("Tick appears");
+  const ticked = first.inspector.collect(node).record;
+  expect(ticked.props.dyn).toEqual({ answer_motion: { valid: "tick_appears" } });
+  const second = open("part-name", ticked);
+  second.row(VALID).pick("None");
+  expect(JSON.stringify(second.inspector.collect(ticked).record)).toBe(before);
 });
 
 // X9 (conductor item 2): the visitor runtime shuffles only on "shuffled" (dynamic/l2/client/only-this.ts
