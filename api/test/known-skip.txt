@@ -159,8 +159,9 @@ test/dyn-l11-presets.test.ts > event-map coverage skipped because Error: ENOENT:
 test/dyn-look-i1-identity.test.ts > I1 corpus missing — SKIPPED: no MANIFEST.json in LOOKS_CORPUS (unset) or <mission>/local/prodsnap
 test/dyn-look-l1-shape.test.ts > shape file and constants > shape.v1.json is a byte copy of interface/look-shape.v1.json
 test/dyn-look-l1-shape.test.ts > shape file and constants > shape.v2.json is a byte copy of interface/look-shape.v2.json
+test/dyn-look-p01-copy-names.test.ts > D1 keeps the privacy decisions of the saved section copy
 test/dyn-look-p05-chips.test.ts > a chip does what the old option did > HELD line 1831 · ST-174 · part-button/style/letters has the chip "CAPITALS, spaced", and it draws the old option
-test/dyn-look-p05-chips.test.ts > a chip does what the old option did > HELD line 1831 · ST-174 · part-picture-answers/style/picture-shape has the chip "Round, rising above", and it draws the old option
+test/dyn-look-p05-chips.test.ts > a chip does what the old option did > HELD line 1831 · ST-174 · part-picture-answers/style/picture-shape has the chip "Raised", and it draws the old option
 test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > "same" inside with: the control's own stored value, on the destination the entry names
 test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > $with: a second value the look check refuses never reaches the page
 test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > $with: the second field's own value
@@ -414,43 +415,17 @@ test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-choice/
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-choice/style/minimum-answer-height and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-email/style/exact-box-height and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-highlight/style/exact-number-size and the chips it replaces
-test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-multi-select/style/exact-answer-text-size and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-multi-select/style/exact-card-height and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-multi-select/style/minimum-answer-height and the chips it replaces
-test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-picture-answers/style/exact-answer-text-size and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-picture-answers/style/exact-card-height and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-picture-answers/style/minimum-answer-height and the chips it replaces
 test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-text/style/exact-size and the chips it replaces
 test/dyn-look-p05-reference.test.ts > NOT RUN without P05_REF_DIR, line 2547 · the fixture funnel draws exactly as the base code draws it, in four places at 390 and 1280
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > ENDED, the save of line 1803 is there · part-button as a listed kind at 1280, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > ENDED, the save of line 1803 is there · part-button as a listed kind at 390, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > ENDED, the save of line 1803 is there · part-email as a listed kind at 1280, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > ENDED, the save of line 1803 is there · part-email as a listed kind at 390, while the save is not built: the box says so and nothing is written
 test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1473 · old data reads as the theme's look, a part's own value as different here
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1476 · a funnel on a saved theme, part-button: the theme and the other funnel stay, this funnel gets the look
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a funnel on a saved theme, part-email: the theme and the other funnel stay, this funnel gets the look
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a group with several values, 'part-amount': only the carried ones leave it
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a group with several values, 'part-car': only the carried ones leave it
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a listed kind, a press and then Save: the save is taken and the look stays on the funnel
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a screen shared by two funnels, the other one holds another value: the part keeps it
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a screen shared by two funnels, the other one holds no value: the part keeps it
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a screen shared by two funnels, the other one holds the same value: the part gives it up
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · kind: a press on Email also restyles Phone, except a Phone part with its own value
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · per value: the carried value leaves the old store, the others stay and draw as before
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · the old store refuses to give up its value: the press writes nothing at all
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · two funnels on one quote: the old value goes only after both have pressed, and a press never touches the other funnel
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 1280, a press with unsaved edits: nothing is written and the box says to save first
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 1280, while the save is not built: the box says so and nothing is written
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 390, a press with unsaved edits: nothing is written and the box says to save first
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 390, while the save is not built: the box says so and nothing is written
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 1280, a press with unsaved edits: nothing is written and the box says to save first
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 1280, while the save is not built: the box says so and nothing is written
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 390, a press with unsaved edits: nothing is written and the box says to save first
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 390, while the save is not built: the box says so and nothing is written
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 1280 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 1280 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 390 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 390 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 1280 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 1280 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 390 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
-test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 390 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
 test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2101 · Card: a press without a corner leaves this funnel's corner in px
 test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2101 · Card: only the saved theme holds a corner in px, the step draws
 test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2101 · Card: this funnel holds a corner in px, the step draws
