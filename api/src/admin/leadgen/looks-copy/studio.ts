@@ -137,9 +137,17 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     show(at.qid, at.role, message);
   }
   let show = (_qid: string, _role: string, _message: string) => {};
+  // The press that leaves a field lands on what stood under it: nothing here is redrawn until it is let go.
+  let pressed: Promise<unknown> | undefined, letGo = () => {};
+  for (const [name, down] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) {
+    root.ownerDocument.addEventListener?.(name, () => {
+      letGo();
+      pressed = down ? new Promise<void>(done => { letGo = done; }) : undefined;
+    }, true);
+  }
   function queue(work: () => Promise<unknown>) {
     busy++;
-    working = working.then(work).catch(() => {}).then(() => { busy--; unsettled(); });
+    working = working.then(() => pressed).then(work).catch(() => {}).then(() => { busy--; unsettled(); });
     unsettled();
   }
   function select() {

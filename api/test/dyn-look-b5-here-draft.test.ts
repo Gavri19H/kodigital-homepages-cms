@@ -4,7 +4,7 @@ import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
-import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { addSite, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const PART = "part-headline", ROLE = "headline", KEY = "text.size";
 describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the section, at %i", width => {
@@ -38,6 +38,8 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   };
   const patches = () => editor.writes.filter(w => w.method === "PATCH");
   const stored = () => editor.part(PART).look?.[ROLE]?.[KEY];
+  // The words of this part are the section's own headline.
+  const headline = () => (editor.db.prepare("SELECT headline_text FROM leadgen_sections WHERE public_id = ?").get(editor.ids.sections[PART]!) as { headline_text: string }).headline_text;
   const saveOn = () => editor.page.locator("#lg-section-save").isEnabled();
 
   it("has no Save of its own; a value alone turns the Save at the top on, and that one stores it", async () => {
@@ -117,13 +119,20 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.redo());
     await expect.poll(() => box().inputValue()).toBe("31");
     await editor.save();
-    expect([stored(), JSON.stringify(editor.part(PART)).includes("Kept words")]).toEqual([31, true]);
+    expect([stored(), headline()]).toEqual([31, "Kept words"]);
   }, 90_000);
 
   it("Edit a copy asks the same: a refused value stops it, and no copy is made", async () => {
+    // Only a section of a live funnel has the button.
+    if (!editor.db.prepare("SELECT 1 FROM sites WHERE id = 'here-live'").get()) {
+      addSite(editor.db, "here-live", "Example", "finance");
+      editor.db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('here-live', 'here-live.example', 'active')").run();
+      editor.db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT 'here-live', id, 1 FROM leadgen_quotes WHERE public_id = ?").run(editor.ids.quote);
+    }
     await open();
     await type("999");
     const copies = () => editor.writes.filter(w => w.path.endsWith("/duplicate"));
+    await editor.page.locator("[data-insp-edit-copy]").waitFor();
     await editor.page.locator("[data-insp-edit-copy]").evaluate((el: any) => el.click());
     const choice = editor.page.locator("[data-insp-copy-variants] button").first();
     if (await choice.count()) await choice.evaluate((el: any) => el.click());
@@ -167,7 +176,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     await ready();
     await type("29");
     await editor.save();
-    expect([stored(), JSON.stringify(editor.part(PART)).includes("Other words"), patches().length]).toEqual([29, true, 1]);
+    expect([stored(), headline(), patches().length]).toEqual([29, "Other words", 1]);
   }, 90_000);
 
   it("a setting of the panel above and a value here, one Save: both stored", async () => {

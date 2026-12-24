@@ -5617,6 +5617,7 @@ ${ENGINE_WAY_SCRIPT}
     typing: function (active) {
       if (typingHere === active) { return; }
       typingHere = active;
+      updateHistoryButtons();
       if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(); }
       emitStudioEvent('change');
     },
@@ -6099,7 +6100,7 @@ const SECTION_STUDIO_SCRIPT = (
   function updateHistoryButtons() {
     var u = document.querySelector('[data-studio-act="undo"]');
     var r = document.querySelector('[data-studio-act="redo"]');
-    if (u) { u.disabled = undoStack.length === 0; }
+    if (u) { u.disabled = undoStack.length === 0${inspector ? " && !typingHere" : ""}; }
     if (r) { r.disabled = redoStack.length === 0; }
   }
   // Called AFTER every model mutation (afterModelChange): pushes the PREVIOUS
