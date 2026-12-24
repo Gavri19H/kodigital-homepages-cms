@@ -1,0 +1,57 @@
+name: P05 long proofs
+
+# Throwaway branches ci/p05-proofs-** only, never merged: the two long proofs of the look map, in parts beside each other.
+on:
+  push:
+    branches: ['ci/p05-proofs-**']
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "draw-full", "file": "asold", "only": "draws as its old field (part-email)$", "rows": "^part-email/style/border$", "scale": ""}
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Proof
+        env:
+          LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+          P05_PROOFS: '1'
+          P05_SCALE: ${{ matrix.part.scale }}
+          P05_RUN: ${{ matrix.part.name }}
+          P05_ROWS: ${{ matrix.part.rows }}
+          FILE: ${{ matrix.part.file }}
+          ONLY: ${{ matrix.part.only }}
+        run: |
+          export P05_STATE="$RUNNER_TEMP/p05" P05_CLASSIFICATION="$GITHUB_WORKSPACE/.github/p05-proofs/classification.json"
+          mkdir -p "$P05_STATE"
+          cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
+          if [ -z "$P05_ROWS" ]; then unset P05_ROWS; fi
+          npx vitest run "test/dyn-look-p05-$FILE.test.ts" -t "$ONLY" --maxWorkers=1 --reporter=verbose
+      - name: What each row drew or stored (made-up test funnel only)
+        if: ${{ !cancelled() && matrix.part.file == 'asold' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.part.name }}
+          path: ${{ runner.temp }}/p05/asold-*
+          if-no-files-found: error
+          retention-days: 3
