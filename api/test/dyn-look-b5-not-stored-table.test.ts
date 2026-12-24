@@ -56,7 +56,7 @@ describe.skipIf(!hasSqlite)("a value that was sent and is not stored", () => {
         const b = data.bindings[c.id];
         if (b?.kind !== "scalar" || (b.owner && b.owner !== "part") || b.path.includes("$row")) continue;
         const options: unknown[] = (c.options ?? []).map((o: any) => o.label ?? o);
-        const values = b.colour ? ["own_1D4ED8", ...options.slice(0, 2)] : options.length ? (ALL ? options : [options[0], options.at(-1)]) : b.number ? [7, 45, 80] : [true, false, " Some Words "];
+        const values = b.colour ? ["own_1D4ED8", "#EA580C", ...options.slice(0, 2)] : options.length ? (ALL ? options : [options[0], options.at(-1)]) : b.number ? [7, 45, 80] : [true, false, " Some Words "];
         for (const value of values) {
           const sent = give(first, [c.id, value]);
           if (JSON.stringify(sent) === JSON.stringify(first)) continue;

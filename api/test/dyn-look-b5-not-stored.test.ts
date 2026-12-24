@@ -15,6 +15,7 @@ it("names what was sent and did not come back, and only that", () => {
   expect(names(part(both), part({}), part({ dyn: { look: { label: "own_ea580c" } } }))).toEqual(["EmailInputQuestion: props.dyn.look.border"]);
   expect(names(part(both), null, { components: [] })).toHaveLength(6); // the part itself is gone: its types and its values
   expect(names(part(both), part({}), part({ dyn: { look: { border: "own_1d4ed8", label: "own_ea580c" } } }))).toEqual([]);
+  expect(names(part({ dyn: { c: "#1D4ED8" } }), part({}), part({ dyn: { c: "own_1d4ed8" } }))).toEqual([]);
   expect(names(part({ label: "Mail " }), part({}), part({ label: "Mail" }))).toEqual([]);
   expect(names(part({ label: "Mail" }), part({ label: "Mail" }), part({ label: "Another window's" }))).toEqual([]); // not changed here
   expect(names(part({}), part({ label: "Mail" }), part({ label: "Mail" }))).toEqual(["EmailInputQuestion: props.label"]); // taken away, and still there
@@ -33,7 +34,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("in the editor at %i", width => {
       if (!drop || route.request().method() !== "PATCH" || !sent) return route.fallback();
       const body = JSON.parse(sent), content = JSON.parse(body.content_json);
       const node = content.components[1];
-      expect(node.props.dyn.field_appearance.border_colour.toLowerCase()).toBe("own_1d4ed8");
+      expect(node.props.dyn.field_appearance.border_colour.toLowerCase()).toMatch(/^(own_|#)1d4ed8$/);
       delete node.props.dyn.field_appearance.border_colour;
       await route.fallback({ postData: JSON.stringify({ ...body, content_json: JSON.stringify(content) }) });
     });
@@ -76,6 +77,29 @@ describe.skipIf(!hasSqlite).each([390, 1280])("in the editor at %i", width => {
     await pick("border-colour", COLOUR);
     await editor.save();
     expect(JSON.stringify(editor.part(PART)).toLowerCase()).toContain("1d4ed8");
+  }, 90_000);
+
+  it("beside another message, each said once: two losing saves, then the theme's own save fails too", async () => {
+    await open();
+    for (const other of ["#00AA00", "#AA0000"]) {
+      await pick("border-colour", COLOUR);
+      await pick("label-colour", other);
+      drop = true;
+      try { await press(); } finally { drop = false; }
+      await said().filter({ hasText: /^Not stored: / }).waitFor();
+      expect((await said().textContent())!.match(/Not stored/g)).toHaveLength(1);
+      await editor.page.waitForTimeout(300);
+    }
+    // An owner whose save fails after the section's: both are said, and "everything else is saved" is not.
+    await editor.page.evaluate(() => { const api = (globalThis as any).__LG_INSPECTOR__; api.saveOwners = async () => ({ failed: [{ owner: "theme", message: "No connection." }] }); });
+    await pick("border-colour", COLOUR);
+    await pick("label-colour", "#0000AA");
+    drop = true;
+    try { await press(); } finally { drop = false; }
+    await said().filter({ hasText: /Not stored: / }).waitFor();
+    const text = (await said().textContent())!;
+    expect(text).toMatch(/^Saved the section, but could not save .+: No connection\. Save again to retry\. Not stored: [^:]+: Border colour \(#1d4ed8\)\. Set it again/i);
+    expect(text).not.toContain("Everything else is saved");
   }, 90_000);
 
   it("a good save stays a good save when another part is picked before the answer comes", async () => {
