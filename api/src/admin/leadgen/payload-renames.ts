@@ -66,11 +66,14 @@ export function readFieldNames(raw: unknown, sent: readonly string[]): Map<strin
 export interface LinkChanges { moved: (readonly [number, string])[]; gone: number[] }
 type Link = { id: number; path: string };
 
-/** The page says what became of each field: a link goes with its field, and goes away with it. */
-export function followFields(links: readonly Link[], names: ReadonlyMap<string, string>): LinkChanges {
+/**
+ * The page says what became of each field: a link goes with its field, and goes away with it. A link that stood on no field of the version
+ * in use anyway is left alone, unless a new field has its name: it would fill that one.
+ */
+export function followFields(links: readonly Link[], names: ReadonlyMap<string, string>, before: readonly string[] | null, after: readonly string[]): LinkChanges {
   return {
     moved: links.filter(({ path }) => names.has(path) && names.get(path) !== path).map(({ id, path }) => [id, names.get(path)!] as const),
-    gone: links.filter(({ path }) => !names.has(path)).map(({ id }) => id),
+    gone: links.filter(({ path }) => !names.has(path) && (before === null || before.includes(path) || after.includes(path))).map(({ id }) => id),
   };
 }
 

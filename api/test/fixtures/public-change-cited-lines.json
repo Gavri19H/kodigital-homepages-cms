@@ -169,7 +169,7 @@
     "`INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, label, is_default)"
   ],
   "POST /api/admin/leadgen/offers/:id/payload-schemas": [
-    "await leadgenPublicChange(c.env, cacheExecutionCtx(c) as ExecutionContext | undefined, { variantIds: saved.variantIds, reason: \"leadgen.offer.links-removed\" });",
+    ".prepare(`UPDATE leadgen_section_answer_maps SET offer_payload_field_path = '', mapping_status = 'orphaned', validation_status = 'error'",
     "`SELECT section_id, COALESCE(MAX(id), 0) AS v"
   ],
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": [

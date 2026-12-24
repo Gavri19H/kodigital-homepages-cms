@@ -1199,7 +1199,8 @@ async function readAvailableOffers(db: D1Database, sectionId: number): Promise<L
 
 async function readAnswerMaps(db: D1Database, sectionId: number): Promise<LeadgenSectionAnswerMapRow[]> {
   const rows = await db
-    .prepare("SELECT * FROM leadgen_section_answer_maps WHERE section_id = ? ORDER BY id ASC")
+    // A row without a field is a link that was taken away (offers-handlers.ts, createSchemaVersion): it only keeps its id.
+    .prepare("SELECT * FROM leadgen_section_answer_maps WHERE section_id = ? AND offer_payload_field_path <> '' ORDER BY id ASC")
     .bind(sectionId)
     .all<LeadgenSectionAnswerMapRow>();
   return rows.results ?? [];
@@ -1331,7 +1332,7 @@ function activeSectionVariantSql(sectionId: SectionIdSql, includeSettings: boole
     )` + (includeSettings ? ` OR f.quote_id IN (${sectionSettingsQuoteIdsSql(sectionId)})` : "") + ")";
 }
 
-export const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
+const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
   const includeSettings = hasQuoteSettings ?? await hasSectionQuoteSettings(db);
   return `SELECT v.id FROM leadgen_funnel_variants v
     JOIN leadgen_funnels f ON f.id = v.funnel_id

@@ -13,7 +13,7 @@ export const lostPartnerFields: CheckRule = async (model, { db }) => {
   const { results } = await db.prepare(`SELECT s.public_id AS section, m.question_id, m.internal_field, m.offer_payload_field_path AS field,
       o.offer_name AS offer FROM leadgen_section_answer_maps m
       JOIN leadgen_sections s ON s.id = m.section_id JOIN leadgen_offers o ON o.id = m.offer_id
-      WHERE s.public_id IN (SELECT value FROM json_each(?)) ORDER BY m.id`)
+      WHERE s.public_id IN (SELECT value FROM json_each(?)) AND m.offer_payload_field_path <> '' ORDER BY m.id`)
     .bind(JSON.stringify([...screens.keys()])).all<Row>();
   const findings = new Map<string, CheckFinding>();
   const saved = new Map<string, Set<string> | null>(); // null = the section can't be read in full: nothing is claimed

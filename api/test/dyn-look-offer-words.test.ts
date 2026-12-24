@@ -166,6 +166,39 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     expect([versions(), (await issues()).includes("No answer yet")]).toEqual([before + 2, false]);
   }, WIDE);
 
+  it.each([390, 1280])("a save without an answer, then the list applied as raw data, then Save: no link is lost and nobody is asked, at %i", async width => {
+    const post = (url: URL) => url.pathname.endsWith("/payload-schemas"), asked: string[] = [], hear = (d: { message(): string }) => { asked.push(d.message()); };
+    const { id, public_id } = db.prepare("SELECT id, public_id FROM leadgen_offer_payload_schemas ORDER BY id DESC").get() as Obj, offerId = (db.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(offer) as Obj).id;
+    db.prepare("INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json) VALUES (901, ?, 'Your home', 'quote_funnel', 'life', 'Home', '{\"components\":[]}')").run(mintPublicId("section"));
+    ["last", "old_kind"].forEach(name => db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id,
+      offer_payload_field_path, provider_expected_type, mapping_status, validation_status) VALUES (?, 901, ?, ?, ?, 'string', ?, ?, ?, ?, 'string', 'complete', 'ok')`).run("lgm_raw_" + name, name, name, name, offerId, id, public_id, name));
+    const links = () => db.prepare("SELECT * FROM leadgen_section_answer_maps WHERE section_id = 901 ORDER BY id").all();
+    page.on("dialog", hear);
+    try {
+      await open(width);
+      const before = links(), version = Number(/\d+/.exec(await page.locator("#lg-payload-meta").innerText())![0]);
+      await page.route(post, async route => {
+        const req = route.request();
+        if (req.method() !== "POST") return route.fallback();
+        await admin.request(new URL(req.url()).pathname, { method: "POST", headers: req.headers(), body: req.postData() ?? undefined }, env(db), { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
+        await route.abort();
+      });
+      await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
+      await expect.poll(issues, { timeout: 15_000 }).toContain("No answer yet.");
+      await page.unroute(post);
+      await page.locator("#lg-schema-advanced").evaluate((el: any) => { el.open = true; });
+      await expect.poll(() => page.locator("#lg-schema-raw").inputValue(), { timeout: 15_000 }).toContain('"last"');
+      await page.locator("#lg-schema-raw-apply").evaluate((el: any) => el.click());
+      await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
+      await expect.poll(() => page.locator("#lg-payload-meta").innerText(), { timeout: 15_000 }).toBe(`Version in use: ${version + 1}`);
+      expect([links(), asked]).toEqual([before, []]);
+    } finally {
+      page.off("dialog", hear);
+      db.prepare("DELETE FROM leadgen_section_answer_maps WHERE section_id = 901").run();
+      db.prepare("DELETE FROM leadgen_sections WHERE id = 901").run();
+    }
+  }, WIDE);
+
   it.each([390, 1280])("rename one field, delete another and give its name away: the links go with their fields, the lost one is named before and after, at %i", async width => {
     const good = stored(), list = { version: 1, root: { type: "object", children: ["alpha", "beta", "gamma"].map(name => ({ path: name, name, type: "string", source: "answer" })) } };
     db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ? WHERE id = (SELECT MAX(id) FROM leadgen_offer_payload_schemas)").run(JSON.stringify(list));

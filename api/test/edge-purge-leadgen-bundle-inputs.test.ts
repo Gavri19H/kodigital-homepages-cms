@@ -208,7 +208,8 @@ it("section PATCH removing an answer map refreshes the mapping version used by t
   expect(afterBinding.answer_mapping_hash).toBe(createHash("sha256").update(JSON.stringify(versions)).digest("hex"));
 });
 
-it("deleting an offer's field takes its question's link away and refreshes the mapping version; a rename alone refreshes nothing", async () => {
+// The mapping version is part of every visitor's signed marker: were it to change, the auction would refuse whoever is in the funnel.
+it("deleting an offer's field takes its question's link away and leaves the mapping version, and so every running visitor, alone", async () => {
   const offer = seedAuctionOffer(db), field = (path: string) => ({ path, name: path, type: "string", source: "answer" });
   const save = async (paths: string[], more: Record<string, unknown> = {}) =>
     write("POST", `offers/${offer.offer_id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: paths.map(field) } }, ...more }, 201);
@@ -222,11 +223,12 @@ it("deleting an offer's field takes its question's link away and refreshes the m
   expect(purgeTags).not.toHaveBeenCalled();
   expect((await prepared()).key).toBe(before.key);
 
-  await save(["city"], { previous_paths: [["city", "city"]], expected_version: version() });
-  expectChanges("leadgen.offer.links-removed", { alpha: [live.publicId], beta: [live.publicId] });
+  const { public_id } = db.prepare("SELECT public_id FROM leadgen_section_answer_maps").get() as { public_id: string }, binding = await computeAttemptBindingExtras(env, before.bundle.resolved);
+  await save(["city"], { previous_paths: [["city", "city"]], remove_links: [public_id], expected_version: version() });
+  expect(purgeTags).not.toHaveBeenCalled();
   const after = await prepared();
-  expect(after.key).not.toBe(before.key);
-  expect(Object.values(after.bundle.shell.answerMapVersions)).toEqual(["0"]);
+  expect(after.key).toBe(before.key);
+  expect(await computeAttemptBindingExtras(env, after.bundle.resolved)).toEqual(binding);
 });
 
 it.each([

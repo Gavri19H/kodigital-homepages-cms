@@ -41,7 +41,7 @@ export async function mappingPage(c: UiContext, scope: Scope): Promise<PageBody>
     read<{live_funnels:number}>(c,path + "/usage"),
     scope.quote ? readRecentTestVisits(c.env.DB,scope.quote.id) : [],
     c.env.DB.prepare(`SELECT DISTINCT o.id,o.public_id,o.offer_name,o.calls_provider_api FROM leadgen_offers o
-      JOIN leadgen_sections s ON s.public_id=? WHERE o.id IN (SELECT m.offer_id FROM leadgen_section_answer_maps m WHERE m.section_id=s.id
+      JOIN leadgen_sections s ON s.public_id=? WHERE o.id IN (SELECT m.offer_id FROM leadgen_section_answer_maps m WHERE m.section_id=s.id AND m.offer_payload_field_path<>''
       UNION SELECT so.offer_id FROM leadgen_section_available_offers so WHERE so.section_id=s.id AND so.selected=1)
       ORDER BY o.offer_name,o.id`).bind(selected.public_id).all<Offer>(),
   ]);

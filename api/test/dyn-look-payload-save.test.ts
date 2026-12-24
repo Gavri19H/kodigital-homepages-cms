@@ -40,7 +40,8 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
   const rows = (sql: string) => db.prepare(sql).all() as Obj[];
   /** Everything a save here may write. */
   const all = () => ({ versions: rows("SELECT * FROM leadgen_offer_payload_schemas ORDER BY id"), links: rows("SELECT * FROM leadgen_section_answer_maps ORDER BY id"), offers: rows("SELECT * FROM leadgen_offers ORDER BY id") });
-  const paths = () => all().links.map(link => link.offer_payload_field_path);
+  /** A row without a field is a link that was taken away. */
+  const paths = () => all().links.map(link => link.offer_payload_field_path).filter(path => path !== "");
   const used = () => (rows("SELECT s.version, s.schema_json FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id")[0] ?? { version: 0 }) as Obj;
   /** A question of its own for each field: its link carries the first name of the field as the question's name. */
   const linkTo = (...fields: string[]) => {
@@ -50,7 +51,7 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
       offer_payload_field_path, provider_expected_type, mapping_status, validation_status) VALUES (?, 1, ?, ?, ?, 'string', ?, ?, ?, ?, 'string', 'complete', 'ok')`).run(`lgm_x${i}`, path, path, path, offerId, id, public_id, path));
   };
   /** { question: the field it fills now } */
-  const linked = () => Object.fromEntries(all().links.map(link => [link.question_key, link.offer_payload_field_path]));
+  const linked = () => Object.fromEntries(all().links.filter(link => link.offer_payload_field_path !== "").map(link => [link.question_key, link.offer_payload_field_path]));
   /** The renames as the page sends them: each field's first and last name (ui-payload-builder.ts, logRename). */
   const renames = (...pairs: [string, string][]) => pairs.map(([from, to]) => ({ from, to }));
   /** What the partner gets for one visitor, from the version in use and its links. */
@@ -255,12 +256,13 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
       html = await res.text();
       const said: string[] = [], timers: (() => void)[] = [], outcomes: string[] = [];
       let carry = async (body: Obj): Promise<Reply> => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; };
-      const links = rows("SELECT m.offer_payload_field_path AS path, m.question_key, s.section_name FROM leadgen_section_answer_maps m JOIN leadgen_sections s ON s.id = m.section_id ORDER BY m.id");
+      const links = rows("SELECT m.public_id, m.offer_payload_field_path AS path, m.question_key, s.section_name FROM leadgen_section_answer_maps m JOIN leadgen_sections s ON s.id = m.section_id WHERE m.offer_payload_field_path <> '' ORDER BY m.id");
+      const asked: string[] = [], answers: boolean[] = []; // what the person is asked, and what they say (yes, unless told otherwise)
       const box: Obj = { answerMappings: links.map(link => ({ ...link })), uidSeq: 0, items: [], advReasons: {}, expandedOff: {}, activeVersion: 0, serverErrors: [], serverWarnings: [], savedSchemaJson: null, metaEl: { textContent: "" }, saveBtn: null,
         sampleFieldsCache: null, apiBase: "/x", deepClone: (value: unknown) => JSON.parse(JSON.stringify(value)), isRecordVal: () => true, computeAdvReasons: () => [], lastSegment: (path: string) => path.split(".").at(-1),
         itemByPath: (path: string) => box.items.find((item: Obj) => item.node.path === path), refreshValidation: () => ({ blocking: [], warnings: [] }), refreshPreview() {},
         renderServerOutcome: (body: Obj) => { box.serverErrors = body.schema_errors ?? []; for (const link of body.removed_answer_maps ?? []) said.push(`${link.question_key} no longer fills ${link.field}`); },
-        window: { showToast: (text: string) => { said.push(text); }, setTimeout: (run: () => void) => timers.push(run) - 1, clearTimeout: (n: number) => { timers[n] = () => {}; } },
+        window: { confirm: (text: string) => { asked.push(text); return answers.shift() ?? true; }, showToast: (text: string) => { said.push(text); }, setTimeout: (run: () => void) => timers.push(run) - 1, clearTimeout: (n: number) => { timers[n] = () => {}; } },
         getJson: (_method: string, _url: string, body: Obj) => carry(JSON.parse(JSON.stringify(body))) };
       runInNewContext([part("  function mappingsForPath(path) {", "  function answerFieldByName("), part("  function loadItemsFromChildren(", "  // --- client validation"), part("  function renamePrefix(", "  function renameSelected("),
         part("  var SAVE_TIMEOUT_MS = 20000;", "  if (saveBtn && builderActive) {")].join("\n"), box);
@@ -271,7 +273,9 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
         if (more) box.sendVersion(more, tell); else box.sendVersion({}, (outcome: string, body: Obj) => { if (outcome === "saved") box.renderServerOutcome(body); box.last = body; tell(outcome); });
       });
       return { box, said, press, timers, rename: (from: string, to: string) => { box.renamePrefix(from, to); }, remove: (path: string) => { box.items = box.items.filter((item: Obj) => item.node.path !== path && !item.node.path.startsWith(path + ".")); },
-        add: (path: string) => { box.items.push({ uid: ++box.uidSeq, node: field(path) }); }, carry: (next: (body: Obj, normal: typeof carry) => Promise<Reply>) => { const normal = carry; carry = body => next(body, normal); },
+        add: (path: string) => { box.items.push({ uid: ++box.uidSeq, node: field(path), was: null }); },
+        /** "Apply to the list" with the text of the list as it is now, or another one. */
+        raw: (...paths: string[]) => { box.loadItemsFromChildren(paths.length ? list(...paths).root.children : box.items.map((item: Obj) => item.node), box.activeVersion, false); }, asked, answers, carry: (next: (body: Obj, normal: typeof carry) => Promise<Reply>) => { const normal = carry; carry = body => next(body, normal); },
         toRemove: () => box.linksToRemove().map((link: Obj) => link.question_key) as string[] };
     };
     const start = async (...paths: string[]) => {
@@ -298,6 +302,8 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
       expect(page.toRemove()).toEqual(gone);
       expect(await page.press()).toBe("saved");
       expect(linked()).toEqual(now);
+      // Asked once, by name, before anything was sent.
+      expect(page.asked.map(text => [...text.matchAll(/“([^”]+)” \(Entry\)/g)].map(match => match[1]))).toEqual(gone.length ? [gone] : []);
       expect(page.said.filter(text => /no longer fills/.test(text))).toEqual(gone.map(name => `${name} no longer fills ${name}`));
       // The page goes on from there: another round of the same kind is right too.
       expect(page.toRemove()).toEqual([]);
@@ -372,14 +378,130 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
       expect([linked(), JSON.parse(rows("SELECT carrier_parse_json AS j FROM leadgen_offer_payload_schemas ORDER BY id DESC")[0]!.j)]).toEqual([{ a: "z", b: "b" }, reading.carrier_parse_json]);
     });
 
+    it("the list is applied as raw data after a save that got no answer: no link is lost, and the one that goes is asked about", async () => {
+      const page = await start("a", "b", "c");
+      page.carry(async (body, normal) => { await normal(body); throw new Error("cut"); });
+      expect(await page.press()).toBe("unknown");
+      page.raw();
+      page.carry(async body => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; });
+      expect(await page.press()).toBe("saved");
+      expect([linked(), page.asked]).toEqual([{ a: "a", b: "b", c: "c" }, []]);
+    });
+
+    it("a deleted field that is pasted back is the same field: nothing goes, nothing is asked", async () => {
+      const page = await start("a", "b");
+      page.remove("a");
+      expect(page.toRemove()).toEqual(["a"]);
+      page.raw("a", "b");
+      expect(page.toRemove()).toEqual([]);
+      expect([await page.press(), linked(), page.asked]).toEqual(["saved", { a: "a", b: "b" }, []]);
+    });
+
+    // Every order of three things a person or the network can do around a save, then Save until it is through.
+    it("whatever the order of saving, losing the answer, applying raw data, deleting, pasting back and renaming: the links are what the page said", async () => {
+      const steps: Record<string, (p: Page) => Promise<unknown>> = {
+        "save lost after it landed": async p => { p.carry(async (body, normal) => { await normal(body); throw new Error("cut"); }); await p.press(); p.carry(send); },
+        "save lost before it landed": async p => { p.carry(async () => { throw new Error("cut"); }); await p.press(); p.carry(send); },
+        "raw data while a save runs": async p => { p.carry(async body => { p.raw(); return send(body); }); await p.press(); p.carry(send); },
+        "raw data while a save runs whose answer is lost": async p => { p.carry(async body => { p.raw(); await send(body); throw new Error("cut"); }); await p.press(); p.carry(send); },
+        "raw data": async p => { p.raw(); },
+        "delete a": async p => { p.remove("a"); },
+        "paste a back": async p => { if (!p.box.itemByPath("a")) p.raw("a", ...p.box.items.map((item: Obj) => item.node.path)); },
+        "rename b": async p => { if (p.box.itemByPath("b")) p.rename("b", "z"); },
+        "save": async p => { await p.press(); },
+      };
+      const send = async (body: Obj): Promise<Reply> => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; };
+      const names = Object.keys(steps), wrong: string[] = [];
+      let orders = 0;
+      for (const one of names) for (const two of names) for (const three of names) {
+        if (one === two || two === three || one === three) continue;
+        orders++;
+        const page = await start("a", "b", "c"), order = [one, two, three];
+        for (const step of order) await steps[step]!(page);
+        const outcome = await page.press(), kept = linked(), shown = Object.fromEntries(page.box.answerMappings.map((link: Obj) => [link.question_key, link.path]));
+        const asked = [...page.asked.join().matchAll(/“([^”]+)” \(Entry\)/g)].map(match => match[1]), lost = ["a", "b", "c"].filter(name => !(name in kept));
+        const fields = page.box.items.map((item: Obj) => item.node.path);
+        if (outcome !== "saved") wrong.push(`${order.join(" > ")}: ${outcome}`);
+        else if (JSON.stringify(Object.entries(kept).sort()) !== JSON.stringify(Object.entries(shown).sort())) wrong.push(`${order.join(" > ")}: stored ${JSON.stringify(kept)}, shown ${JSON.stringify(shown)}`);
+        else if (lost.some(name => !asked.includes(name))) wrong.push(`${order.join(" > ")}: ${lost} lost, asked about ${asked}`);
+        else if (kept.c !== "c" || kept.b !== (fields.includes("z") ? "z" : "b")) wrong.push(`${order.join(" > ")}: ${JSON.stringify(kept)}`);
+        else if (!order.includes("delete a") && kept.a !== "a") wrong.push(`${order.join(" > ")}: a lost, nobody deleted it`);
+      }
+      expect(orders).toBe(504);
+      expect(wrong).toEqual([]);
+    }, 300_000);
+
+    it("the person says no: nothing is sent, the reading of the reply asks as well", async () => {
+      const page = await start("a", "b"), before = all();
+      let sent = 0;
+      page.carry(async (body, normal) => { sent++; return normal(body); });
+      page.remove("a");
+      page.answers.push(false, false);
+      expect([await page.press(), await page.press({ carrier_parse_json: { fields: { price: "p" } } }), sent]).toEqual(["kept", "kept", 0]);
+      expect(all()).toEqual(before);
+      expect([await page.press(), linked()]).toEqual(["saved", { b: "b" }]);
+    });
+
+    it("all links would go: a sentence of its own, asked again each time", async () => {
+      const page = await start("a", "b");
+      page.remove("a"); page.remove("b"); page.add("n");
+      page.carry(async () => { throw new Error("cut"); });
+      expect([await page.press(), await page.press()]).toEqual(["unknown", "unknown"]);
+      expect(page.asked).toHaveLength(2);
+      for (const text of page.asked) expect(text).toMatch(/^After this save NO question fills any field of this offer any more\. These links go:\n\n“a” \(Entry\) → “a”\n“b” \(Entry\) → “b”/);
+    });
+
+    it("a question is linked to the deleted field while the page is open: the save is refused, the new list is shown and asked about", async () => {
+      const page = await start("a", "b");
+      page.remove("a");
+      db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type)
+        SELECT 'lgm_late', section_id, 'late', 'late', 'late', answer_type, offer_id, payload_schema_id, payload_schema_public_id, 'a', 'string' FROM leadgen_section_answer_maps LIMIT 1`).run();
+      expect(await page.press()).toBe("saved");
+      expect(page.asked).toHaveLength(2);
+      expect(page.asked[1]).toContain("“late” (Entry) → “a”");
+      expect(linked()).toEqual({ b: "b" });
+    });
+
+    it("a save without an answer leaves the list unsaved", async () => {
+      const page = await start("a", "b");
+      page.rename("a", "z");
+      page.carry(async () => { throw new Error("cut"); });
+      await page.press();
+      expect(JSON.stringify(page.box.buildSchemaJson())).not.toBe(page.box.savedSchemaJson);
+    });
+
     it("a pasted list that names an old version: the page keeps to the version in use, known fields keep their questions", async () => {
       const page = await start("a", "b"), at = used().version;
-      page.box.loadItemsFromChildren(list("a", "n").root.children, page.box.activeVersion, false);
+      page.raw("a", "n");
       expect(page.toRemove()).toEqual(["b"]);
       expect(await page.press()).toBe("saved");
       expect([linked(), used().version]).toEqual([{ a: "a" }, at + 1]);
       expect(html).toContain("loadItemsFromChildren(parsed.root.children, activeVersion, false)");
     });
+  });
+
+  it("the server takes away only the links it was given, neither more nor fewer, and answers with what there is", async () => {
+    const body = { schema_json: list("person.zip", "region"), previous_paths: [["person.zip", "lead.zip"], ["region", "state"]], expected_version: 1 }, before = all();
+    for (const remove_links of [undefined, [], ["lgm_0"], ["lgm_1", "lgm_2"], "lgm_1"]) {
+      const refused = await post({ ...body, remove_links });
+      expect([refused.status, refused.body.error]).toEqual([409, "Nothing was saved: this save would take away other links between questions and fields than the ones you were shown. Reload the page and make the change again."]);
+      expect(refused.body.answer_mappings.map((link: Obj) => [link.public_id, link.path])).toEqual([["lgm_0", "lead.zip"], ["lgm_1", "lead.city"], ["lgm_2", "state"]]);
+    }
+    expect(all()).toEqual(before);
+    expect((await post({ ...body, remove_links: ["lgm_1"] })).status).toBe(201);
+  });
+
+  it("a link that was taken away fills nothing, is listed nowhere, never comes back, and keeps the section's highest link id", async () => {
+    const highest = () => rows("SELECT MAX(id) AS id, COUNT(*) AS n FROM leadgen_section_answer_maps")[0]!, before = highest();
+    expect((await post({ schema_json: list("lead.zip"), previous_paths: [["lead.zip", "lead.zip"]], remove_links: ["lgm_1", "lgm_2"], expected_version: 1 })).status).toBe(201);
+    expect(highest()).toEqual(before);
+    expect(await sent()).toEqual({ lead: { zip: "10001" } });
+    const read = async (path: string) => (await (await admin.request(API + path, {}, env(db))).json()) as Obj, section = rows("SELECT public_id FROM leadgen_sections")[0]!.public_id;
+    expect((await read(`/offers/${offer}`)).builder_context.answer_mappings.map((link: Obj) => link.path)).toEqual(["lead.zip"]);
+    expect((await read(`/sections/${section}`)).answer_maps.map((link: Obj) => link.offer_payload_field_path)).toEqual(["lead.zip"]);
+    // Fields with the old names come back, new ones: the old questions don't fill them.
+    expect((await post({ schema_json: OLD, previous_paths: [["lead.zip", "lead.zip"], ["lead.city", null], ["state", null]], remove_links: [], expected_version: 2 })).status).toBe(201);
+    expect([await sent(), highest()]).toEqual([{ lead: { zip: "10001" } }, before]);
   });
 
   it("a map that doesn't fit the list, or comes without a version, is refused and nothing is written", async () => {
@@ -393,9 +515,9 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
     expect(paths()).toEqual(["person.zip", "person.city", "region"]);
   });
 
-  it.each([["the links", "BEFORE UPDATE ON leadgen_section_answer_maps"], ["a link that goes away", "BEFORE DELETE ON leadgen_section_answer_maps"], ["the version in use", "BEFORE UPDATE OF active_payload_schema_id ON leadgen_offers"], ["the version", "BEFORE INSERT ON leadgen_offer_payload_schemas"]])(
+  it.each([["the links", "BEFORE UPDATE ON leadgen_section_answer_maps"], ["a link that goes away", "BEFORE UPDATE ON leadgen_section_answer_maps WHEN NEW.offer_payload_field_path = ''"], ["the version in use", "BEFORE UPDATE OF active_payload_schema_id ON leadgen_offers"], ["the version", "BEFORE INSERT ON leadgen_offer_payload_schemas"]])(
     "with the map, broken off at %s: nothing is written", async (_name, when) => {
-      const before = all(), body = { schema_json: list("person.zip", "region"), previous_paths: [["person.zip", "lead.zip"], ["region", "state"]], expected_version: 1 };
+      const before = all(), body = { schema_json: list("person.zip", "region"), previous_paths: [["person.zip", "lead.zip"], ["region", "state"]], remove_links: ["lgm_1"], expected_version: 1 };
       db.prepare(`CREATE TRIGGER cut ${when} BEGIN SELECT RAISE(ABORT, 'connection lost'); END`).run();
       expect((await post(body)).status).toBeGreaterThanOrEqual(500);
       expect(all()).toEqual(before);

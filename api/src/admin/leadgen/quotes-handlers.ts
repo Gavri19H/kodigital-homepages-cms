@@ -720,7 +720,7 @@ async function sectionMappingStatusMap(
                 (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id) AS mapped_offer_count,
                 (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id AND sao.mapping_state = 'invalid') AS invalid_offer_count,
                 (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id AND sao.mapping_state IN ('incomplete','selected')) AS incomplete_offer_count,
-                (SELECT COUNT(*) FROM leadgen_section_answer_maps sam WHERE sam.section_id = s.id AND sam.mapping_status != 'complete') AS error_edge_count
+                (SELECT COUNT(*) FROM leadgen_section_answer_maps sam WHERE sam.section_id = s.id AND sam.mapping_status != 'complete' AND sam.offer_payload_field_path <> '') AS error_edge_count
          FROM leadgen_sections s WHERE s.id IN (${placeholders})`,
       )
       .bind(...chunk)
@@ -744,7 +744,7 @@ async function readVariantSections(
               (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id) AS mapped_offer_count,
               (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id AND sao.mapping_state = 'invalid') AS invalid_offer_count,
               (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id AND sao.mapping_state IN ('incomplete','selected')) AS incomplete_offer_count,
-              (SELECT COUNT(*) FROM leadgen_section_answer_maps sam WHERE sam.section_id = s.id AND sam.mapping_status != 'complete') AS error_edge_count
+              (SELECT COUNT(*) FROM leadgen_section_answer_maps sam WHERE sam.section_id = s.id AND sam.mapping_status != 'complete' AND sam.offer_payload_field_path <> '') AS error_edge_count
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.variant_id = ? ORDER BY fvs.position ASC`,
@@ -3067,7 +3067,7 @@ async function readSharedPageSections(db: D1Database, quoteId: number): Promise<
               (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id) AS mapped_offer_count,
               (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id AND sao.mapping_state = 'invalid') AS invalid_offer_count,
               (SELECT COUNT(*) FROM leadgen_section_available_offers sao WHERE sao.section_id = s.id AND sao.mapping_state IN ('incomplete','selected')) AS incomplete_offer_count,
-              (SELECT COUNT(*) FROM leadgen_section_answer_maps sam WHERE sam.section_id = s.id AND sam.mapping_status != 'complete') AS error_edge_count
+              (SELECT COUNT(*) FROM leadgen_section_answer_maps sam WHERE sam.section_id = s.id AND sam.mapping_status != 'complete' AND sam.offer_payload_field_path <> '') AS error_edge_count
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.quote_id = ? ORDER BY fvs.position ASC`,
@@ -7565,7 +7565,7 @@ async function readAnswerMapRowsBySection(
     if (chunk.length === 0) continue;
     const rows = await db
       .prepare(
-        `SELECT * FROM leadgen_section_answer_maps WHERE section_id IN (${chunk.map(() => "?").join(",")})`,
+        `SELECT * FROM leadgen_section_answer_maps WHERE section_id IN (${chunk.map(() => "?").join(",")}) AND offer_payload_field_path <> ''`,
       )
       .bind(...chunk)
       .all<SectionAnswerMapRow & { section_id: number }>();

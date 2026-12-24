@@ -205,6 +205,43 @@ it("forwards the bookmark recorded by an admin auction edit and mints its new ve
   expect(route.mock.calls.map(([request]) => request.headers.get("x-cms-bookmark"))).toEqual(["write-001", "write-002"]);
 });
 
+// S0, 24 December: a deleted field's link is taken away while a visitor stands in the middle of the funnel. Nothing of the visitor's signed
+// marker may change, or the auction refuses them and they see no offer.
+it("a visitor who is in the funnel while an offer's field and its link are taken away finishes; a reload carries the new state", async () => {
+  const field = (path: string) => ({ path, name: path, type: "string", source: "answer" });
+  const save = (paths: string[], more: object) => leadgenAdmin.request("/api/admin/leadgen/offers/1/payload-schemas", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ schema_json: { version: 1, root: { type: "object", children: paths.map(field) } }, ...more }) }, env, capture.ctx);
+  const used = () => (sql.prepare("SELECT s.version FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = 1").get() as { version: number }).version;
+  expect((await save(["zip_code", "mail"], {})).status).toBe(201);
+  // Two links; the one that goes has the highest id of its section, and is that section's only one.
+  sql.prepare("UPDATE leadgen_section_answer_maps SET offer_payload_field_path = 'zip_code', mapping_status = 'complete'").run();
+  sql.prepare(`INSERT INTO leadgen_section_answer_maps (id, public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id,
+    offer_payload_field_path, provider_expected_type, mapping_status) VALUES (12, ?, 20, 'q_email', 'email', 'email', 'string', 1, 1, 'schema', 'mail', 'string', 'complete')`).run(id("lgm", 12));
+  sql.prepare("UPDATE leadgen_sections SET content_json = replace(content_json, 'TextInputQuestion', 'FreeTextQuestion')").run();
+  const answers = { zip: "90001", email: "someone@example.com" }, hash = await configHash();
+  const reach = async (s: Start) => {
+    const res = await post("/lg/auction", { funnel_variant_id: variant, funnel_attempt_id: s.funnel_attempt_id, session_id: s.session_id, signed_config_token: s.signed_config_token, section_order_hash: hash, answers });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "ok", banners: [expect.objectContaining({ bid: 12 })] });
+    return JSON.stringify(provider.providerCalls.at(-1));
+  };
+  const next = async () => { vi.setSystemTime(Date.now() + 1_000); sql.prepare("DELETE FROM leadgen_routing_outcomes").run(); const s = await start(); await settle(capture.promises); return s; };
+  expect(await reach(await next()), "the partner gets the field as long as it is there").toMatch(/90001.*someone@example\.com|someone@example\.com.*90001/);
+  const visitor = await next();
+
+  vi.setSystemTime(Date.now() + 1_000); // the ids made here differ by their time only
+  const saved = await save(["zip_code"], { previous_paths: [["zip_code", "zip_code"]], remove_links: [id("lgm", 12)], expected_version: used() });
+  expect(saved.status, await saved.clone().text()).toBe(201);
+  expect((await checkpoint(visitor)).status).toBe(200);
+  const sent = await reach(visitor);
+  expect(sent).toContain("90001");
+  expect(sent).not.toMatch(/someone@example\.com|mail/);
+
+  const reloaded = await next();
+  expect(payload(reloaded).answer_mapping_hash).toBe(payload(visitor).answer_mapping_hash);
+  expect(await reach(reloaded)).toBe(sent);
+});
+
 it.each(["auction", "map", "both"] as const)("accepts a warm start after a direct %s edit, and rejects the old binding", async edit => {
   const previous = await start();
   await settle(capture.promises);

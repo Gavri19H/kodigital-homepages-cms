@@ -660,6 +660,7 @@ export async function readAnswerFieldUniverse(
 // builder shows who fills a field, it never authors it). Keyed by the payload
 // field path — the same identity payload.ts bindAnswerNode resolves through.
 export interface LeadgenOfferAnswerMappingRow {
+  public_id: string;
   path: string;
   section_public_id: string;
   section_name: string;
@@ -677,18 +678,19 @@ export async function readOfferAnswerMappings(
 ): Promise<LeadgenOfferAnswerMappingRow[]> {
   const res = await db
     .prepare(
-      `SELECT m.offer_payload_field_path AS path, s.public_id AS section_public_id,
+      `SELECT m.public_id, m.offer_payload_field_path AS path, s.public_id AS section_public_id,
               s.section_name AS section_name, m.question_key AS question_key,
               m.internal_field AS internal_field, m.answer_type AS answer_type,
               m.output_value_map_json AS output_value_map_json, m.transform_json AS transform_json,
               m.mapping_status AS mapping_status
          FROM leadgen_section_answer_maps m
          JOIN leadgen_sections s ON s.id = m.section_id
-        WHERE m.offer_id = ?
+        WHERE m.offer_id = ? AND m.offer_payload_field_path <> ''
         ORDER BY s.section_name ASC, m.id ASC`,
     )
     .bind(offerId)
     .all<{
+      public_id: string;
       path: string;
       section_public_id: string;
       section_name: string;
@@ -700,6 +702,7 @@ export async function readOfferAnswerMappings(
       mapping_status: string;
     }>();
   return (res.results ?? []).map((r) => ({
+    public_id: r.public_id,
     path: r.path,
     section_public_id: r.section_public_id,
     section_name: r.section_name,
@@ -2937,13 +2940,14 @@ async function createSchemaVersion(
   source: LeadgenPayloadSchemaSource,
   expected: number | null,
   // What became of the fields: the page's own word (names), or an older page's list of renames.
-  fields: { names?: ReadonlyMap<string, string>; renames?: readonly Rename[] } = {},
-): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number; removed: RemovedLink[]; variantIds: number[] } | "newer" | { refused: string } | null> {
-  const { names, renames = [] } = fields, follows = names !== undefined || renames.length > 0;
+  // agreed: the links (public ids) the person has seen go; no other one is ever taken away.
+  fields: { names?: ReadonlyMap<string, string>; agreed?: readonly string[]; renames?: readonly Rename[] } = {},
+): Promise<{ created: LeadgenOfferPayloadSchemaRow; moved: number; removed: RemovedLink[] } | "newer" | "links" | { refused: string } | null> {
+  const { names, agreed = [], renames = [] } = fields, follows = names !== undefined || renames.length > 0;
   // A question can be linked, or unlinked, between the read and the write. The links are compared inside the INSERT as well, so nothing
   // is written on old facts; then it is all read again.
-  const LINKS = `(SELECT json_group_array(json_array(id, offer_payload_field_path)) FROM
-    (SELECT id, offer_payload_field_path FROM leadgen_section_answer_maps WHERE offer_id = ?2 ORDER BY id))`;
+  const LINKS = `(SELECT json_group_array(json_array(id, offer_payload_field_path, public_id)) FROM
+    (SELECT id, offer_payload_field_path, public_id FROM leadgen_section_answer_maps WHERE offer_id = ?2 AND offer_payload_field_path <> '' ORDER BY id))`;
   for (let attempt = 0; attempt < 3; attempt++) {
     // One statement, not several round trips (owner incident 2026-08-12: one save took 30.4s of wall clock on 7ms of CPU, WAITING on D1).
     const pre = await db
@@ -2958,26 +2962,24 @@ async function createSchemaVersion(
     if (!pre) return null;
     if (expected !== null && pre.used !== expected) return "newer";
     const carried = carrierParseJson === undefined;
-    const links = (JSON.parse(pre.links ?? "[]") as [number, string][]).map(([id, path]) => ({ id, path }));
+    const links = (JSON.parse(pre.links ?? "[]") as [number, string, string][]).map(([id, path, key]) => ({ id, path, key }));
     const used = parseJsonColumn(pre.schema_json);
     // An older page that got no answer sends its list, and its renames, once more: when that list is in use already, they are done.
     const done = !names && isRecord(used) && JSON.stringify(used["root"]) === JSON.stringify(rawSchema["root"]);
-    const changes = names ? followFields(links, names)
+    const changes = names ? followFields(links, names, fieldPaths(used), fieldPaths(rawSchema) ?? [])
       : followRenames(links, done ? [] : renames, fieldPaths(used) ?? [], fieldPaths(rawSchema) ?? []);
     if ("both" in changes) {
       return { refused: `Nothing was saved: the questions of “${changes.both.join("” and “")}” would both fill “${changes.name}”. Copy your changes and reload this page. ` +
         "Then delete the field, save, and only then rename the other one." };
     }
     const { moved, gone } = changes;
+    const going = links.filter(link => gone.includes(link.id)).map(link => link.key);
+    if (names && (going.length !== new Set(agreed).size || going.some(key => !agreed.includes(key)))) return "links";
     const removed = gone.length === 0 ? [] : (await db
-      .prepare(`SELECT m.section_id, s.section_name, m.question_key, m.internal_field, m.offer_payload_field_path AS field FROM leadgen_section_answer_maps m
+      .prepare(`SELECT s.section_name, m.question_key, m.internal_field, m.offer_payload_field_path AS field FROM leadgen_section_answer_maps m
         JOIN leadgen_sections s ON s.id = m.section_id WHERE m.id IN (SELECT value FROM json_each(?)) ORDER BY m.id`)
       .bind(JSON.stringify(gone))
-      .all<RemovedLink & { section_id: number }>()).results;
-    // Visitors' pages carry a section's highest link id (config-dto.ts, loadAnswerMapVersions). Taking a link away can change it, so the
-    // funnels that show the section get a new version, as when the section itself is saved.
-    const sections = [...new Set(removed.map(link => link.section_id))];
-    const variantsOf = sections.length === 0 ? "" : await (await import("./sections-handlers")).SECTION_VARIANTS_SQL(db);
+      .all<RemovedLink>()).results;
     const publicId = mintPublicId("payload_schema_version");
     const written = "EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?1)";
     const results = await db.batch([
@@ -3008,24 +3010,20 @@ async function createSchemaVersion(
            WHERE id IN (SELECT value ->> 0 FROM json_each(?2)) AND ${written}`,
         )
         .bind(publicId, JSON.stringify(moved))]),
+      // A link that goes stays as a row without a field: it fills nothing, and whoever lists links leaves it out. Were it deleted, the
+      // highest link id of its section could change. Visitors' pages carry that id in a signed marker (attempt.ts, config-dto.ts), and the
+      // auction would refuse everyone who is in the funnel at that moment.
       ...(gone.length === 0 ? [] : [db
-        .prepare(`DELETE FROM leadgen_section_answer_maps WHERE id IN (SELECT value FROM json_each(?2)) AND ${written}`)
+        .prepare(`UPDATE leadgen_section_answer_maps SET offer_payload_field_path = '', mapping_status = 'orphaned', validation_status = 'error'
+          WHERE id IN (SELECT value FROM json_each(?2)) AND ${written}`)
         .bind(publicId, JSON.stringify(gone))]),
-      ...sections.map(section => db
-        .prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version + 1 WHERE id IN (${variantsOf})
-          AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?2)`)
-        .bind(section, publicId)),
     ]);
     if (results[0]?.meta.changes === 0) continue;
     const created = await db
       .prepare("SELECT * FROM leadgen_offer_payload_schemas WHERE public_id = ? LIMIT 1")
       .bind(publicId)
       .first<LeadgenOfferPayloadSchemaRow>();
-    const variantIds = new Set<number>();
-    for (const section of sections) {
-      for (const { id } of (await db.prepare(variantsOf).bind(section).all<{ id: number }>()).results) variantIds.add(id);
-    }
-    return created ? { created, moved: moved.length, removed: removed.map(({ section_id: _section, ...link }) => link), variantIds: [...variantIds] } : null;
+    return created ? { created, moved: moved.length, removed } : null;
   }
   throw new Error("payload version: the offer's version or links kept changing during the save");
 }
@@ -3125,14 +3123,16 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
     carrierParseJson,
     "manual",
     expected,
-    names ? { names } : { renames: readRenames(body["renamed_paths"]) },
+    names ? { names, agreed: Array.isArray(body["remove_links"]) ? body["remove_links"].filter(key => typeof key === "string") : [] }
+      : { renames: readRenames(body["renamed_paths"]) },
   );
   if (saved === "newer") return newerVersionResponse(c, row.id);
+  if (saved === "links") {
+    return c.json({ error: "Nothing was saved: this save would take away other links between questions and fields than the ones you were shown. Reload the page and make the change again.",
+      answer_mappings: await readOfferAnswerMappings(c.env.DB, row.id) }, 409);
+  }
   if (saved && "refused" in saved) return c.json({ error: saved.refused }, 409);
   if (saved === null) return c.json({ error: "Insert failed" }, 500);
-  if (saved.variantIds.length) {
-    await leadgenPublicChange(c.env, cacheExecutionCtx(c) as ExecutionContext | undefined, { variantIds: saved.variantIds, reason: "leadgen.offer.links-removed" });
-  }
   // Additive B7 field: ALWAYS present (empty when clean) so the §6.11 panel
   // footer reads one stable shape.
   return c.json({ ...schemaRowToApi(saved.created), warnings, remapped_answer_maps: saved.moved, removed_answer_maps: saved.removed }, 201);
@@ -3192,8 +3192,8 @@ export async function createPayloadSchemaFromExampleHandler(c: AdminContext): Pr
     expected,
   );
   if (saved === "newer") return newerVersionResponse(c, row.id);
-  if (saved && "refused" in saved) return c.json({ error: saved.refused }, 409);
-  if (saved === null) return c.json({ error: "Insert failed" }, 500);
+  if (saved === "links" || saved === null) return c.json({ error: "Insert failed" }, 500); // it names no links
+  if ("refused" in saved) return c.json({ error: saved.refused }, 409);
   return c.json(schemaRowToApi(saved.created), 201);
 }
 
