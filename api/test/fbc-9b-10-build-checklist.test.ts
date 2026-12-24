@@ -102,7 +102,8 @@ async function buildPages(detailPart: Record<string, unknown> = continuePart) {
   async function slot(name: string, component: Record<string, unknown>) {
     const section = await json<Row>("POST", api + "/sections", {
       section_name: name, headline_text: name, activity: "quote_funnel", vertical: "health", status: "active",
-      content_json: { components: [component] },
+      // A screen without a way forward can't be published, so a question gets its Continue button.
+      content_json: { components: component === continuePart ? [component] : [component, continuePart] },
     });
     return { kind: "fixed", section_id: section.id };
   }
@@ -167,7 +168,7 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const row = (number: number) => get('[data-checklist-step="' + number + '"]');
   const state = (number: number) => row(number).querySelector("[data-checklist-state]")!.textContent;
   const open = (number: number) => row(number).querySelectorAll("a").find(a => a.textContent === "Open step")!;
-  function assertNineLines(testLinkState = "No test visit reached an offer in the last 7 days") {
+  async function assertNineLines(testLinkState = "No test visit reached an offer in the last 7 days") {
     // The default quote editor has both the top bar and the inspector checklist.
     const lists = document.querySelectorAll(".lg-build-checklist");
     expect(lists).toHaveLength(editorHtml ? 2 : 1);
@@ -177,7 +178,7 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
       expect(open(i).getAttribute("href")).toBeTruthy();
     });
     // contract scr-build-path#7, L10-39
-    expect(state(7)).toBe(testLinkState);
+    await vi.waitFor(() => expect(state(7)).toBe(testLinkState)); // its own request, it may answer last
   }
   function assertReadOnly(before: unknown) {
     expect(fetch.mock.calls.length).toBeGreaterThan(0);
@@ -204,7 +205,7 @@ describe("Build checklist", () => {
     const ui = openChecklist("inspector");
     await vi.waitFor(() => expect(ui.state(1)).toContain(shared.message));
     await vi.waitFor(() => expect(ui.fetch.mock.calls.map(([path]) => path)).toContain(connectorsPath()));
-    ui.assertNineLines();
+    await ui.assertNineLines();
     expect(ui.get("[data-insp-covered-by]").hidden).toBe(true);
     expect(ui.state(8)).toBe("blocked by step 1");
     const next = ui.get("[data-checklist-next]");
@@ -245,7 +246,7 @@ describe("Build checklist", () => {
     expect(split).toBe("/admin/leadgen/auction/" + auction.id + "/edit");
     const splitEditor = miniDocument(await page(db, split)).getElementById("lg-auction-editor")!;
     expect(splitEditor.getAttribute("data-auction-public-id")).toBe(auction.public_id);
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
   });
 
@@ -262,14 +263,14 @@ describe("Build checklist", () => {
       expect(ui.state(4)).toBe("Not needed");
       expect(ui.state(6)).toBe("Not needed");
     });
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
     ui.get("[data-checklist-hide]").click();
     await json("PUT", quotePath() + "/activation/checklist-site", { enabled: true, slug: "checklist" });
     const liveBefore = changes();
     ui.get("[data-checklist-show]").click();
     await vi.waitFor(() => expect(ui.state(8)).toBe("done"));
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(liveBefore);
   });
 
@@ -310,7 +311,7 @@ describe("Build checklist", () => {
     expect(ui.fetch.mock.calls.slice(reads).map(([path]) => path)).toContain(connectorsPath());
     expect(ui.state(6)).toContain("2 moments sending");
     expect(ui.state(6)).toContain("1 moment off");
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
   });
 
@@ -374,7 +375,7 @@ describe("Build checklist", () => {
     await vi.waitFor(() => expect(ui.state(8)).toBe("blocked by step 5"));
     expect(ui.fetch.mock.calls.slice(reads).map(([path]) => path)).toContain(quotePath() + "/activation");
     expect(ui.get('[data-checklist-fix="5"]').getAttribute("href")).toContain("/offers/" + offer.public_id + "/edit");
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
   });
 
@@ -389,7 +390,7 @@ describe("Build checklist", () => {
       expect(ui.state(6)).toBe(unreadable);
       expect(ui.state(8)).toBe("blocked by step 1");
     });
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
     ui.get("[data-checklist-hide]").click();
     await json("PUT", connectorsPath(), { v: 1, connectors: [], plan: [] });
@@ -399,7 +400,7 @@ describe("Build checklist", () => {
       expect(ui.state(4)).toBe("Not needed");
       expect(ui.state(6)).toBe("Not needed");
     });
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(repaired);
   });
 
@@ -410,7 +411,7 @@ describe("Build checklist", () => {
     await vi.waitFor(() => {
       for (const number of steps.keys()) expect(ui.state(number)).toBe(unreadable);
     });
-    ui.assertNineLines(unreadable);
+    await ui.assertNineLines(unreadable);
     const results = await Promise.all(ui.fetch.mock.results.map(result => result.value));
     expect(results.map(response => response.status)).toContain(404);
     ui.assertReadOnly(before);
@@ -474,7 +475,7 @@ describe("Build checklist", () => {
     if (mode === "placed") expect(entry.getAttribute("data-insp-entry")).toBe("part-yes-no");
     expect(entry.querySelector('[data-insp-tab-btn="Animation"]')!.getAttribute("aria-selected")).toBe("true");
     expect(entry.querySelector('[data-insp-tab="Animation"]')!.hidden).toBe(false);
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
   });
 
@@ -512,7 +513,7 @@ describe("Build checklist", () => {
       expect(ui.get(selector).scrolled || ui.get(selector).focused).toBe(true);
     }
     expect(mint).not.toHaveBeenCalled();
-    ui.assertNineLines();
+    await ui.assertNineLines();
     ui.assertReadOnly(before);
   });
 

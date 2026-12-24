@@ -954,10 +954,19 @@ export function studioRecordsScript(): string {
         var messages = showInlineRefusals(inspector.changes());
         if (messages.length) return Promise.resolve({ saved: [], failed: [{ owner: 'theme', message: messages.join(' ') }] });
       }
+      return saveOwners(options);
+    };
+  }
+  // Every page with a Page frame panel, the Themes page too: a value put back after a refusal is no change any more,
+  // yet another one may be stored. Save stays on until the panel has shown what is stored.
+  if (inspector.saveOwners) {
+    var saveAll = inspector.saveOwners, canSave = inspector.canSave;
+    inspector.saveOwners = function (options) {
       var retry = pageFrame.needsRetry() && (!options || !options.except || options.except.indexOf('frame') === -1);
-      var saving = saveOwners(options);
+      var saving = saveAll(options);
       return retry ? saving.then(pageFrame.finishRetry) : saving;
     };
+    if (canSave) inspector.canSave = function () { return canSave() || pageFrame.needsRetry(); };
   }
   var savedThemeRecord = null;
   // D9/B3 (owner decision, 12-17: "the funnel's own edit wins for values edited after the release"): in a funnel's
@@ -1497,6 +1506,11 @@ export function studioRecordsScript(): string {
       if (lastFrame && id === templateTarget && id === lastFrame.id &&
           JSON.stringify(saved) === JSON.stringify(lastFrame.config)) {
         templateVersion = lastFrame.version;
+        // The Page frame panel moves on to this revision as well. Without a draft of its own it shows what is stored now.
+        if (contextRequest && !inspector.collectOwners().some(function (item) { return item.owner === 'frame'; })) {
+          pageFrame.forget();
+          inspector.records('frame', pageFrame, saved);
+        }
         return;
       }
       // Older servers and empty acknowledgements have no receipt.

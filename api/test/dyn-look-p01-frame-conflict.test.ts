@@ -7,7 +7,7 @@ import { QUOTE_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2 } from "../src/admin/leadge
 import { LOOK_VERSION } from "../src/admin/leadgen/record-etag";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
-import { renderScreenHost, screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
+import { hostSave, renderScreenHost, savedThemeProviderScript, screenHostScript, THEME_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/screen-host";
 import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/screens-theme";
 import admin from "../src/admin/router";
 import { env } from "./helpers/x06-a2-sqlite";
@@ -458,6 +458,73 @@ it("Page frame A: reverting after a refusal shows the other tab's margin and all
   await ui.margin(21);
   await ui.saved();
   expect((await read()).body.frame_config.mobile.side_margin_px).toBe(21);
+});
+
+/** The saved theme's page (Themes): the same Page frame panel, its own Save and status line. */
+async function themesPage() {
+  const document = miniDocument(`<html><head></head><body>${hostSave()}${renderScreenHost(
+    { live: false, sectionPublicId: null, quoteId: null, themeId: "sample" }, THEME_SCREEN_ENTRIES, { externalSave: true })}</body></html>`);
+  useDocument(document);
+  const window = { addEventListener() {}, clearTimeout() {}, setTimeout() {}, confirm: () => true,
+    location: { hash: "", search: "" }, __LG_THEME_FUNNELS__: [FUNNEL], __LG_THEME_ID__: "sample" };
+  const record = { id: "sample", name: "Sample", roles: {}, typography: {}, controls: {} };
+  const fetch = async (path: string, init?: RequestInit) => path.includes("/themes/sample")
+    ? new Response(JSON.stringify({ item: record })) : send(ADMIN + path, init);
+  runInNewContext([themeScreenClientScript("theme"), studioRecordsScript(), savedThemeProviderScript("sample"), screenHostScript(false)]
+    .join("\n;\n"), { window, document, fetch, Event, FormData, URLSearchParams, setTimeout: window.setTimeout });
+  const field = (selector: string) => document.querySelector(selector)!;
+  field('[data-insp-screen="theme-frame"]').click();
+  for (let n = 0; n < 10; n++) await settle();
+  const input = (name: string) => field(`[data-insp-control="theme-frame/background/content-area/${name}"] input`);
+  return {
+    phone: () => input("side-margin-on-phones").value,
+    async set(name: string, value: number) {
+      input(name).value = String(value);
+      input(name).fire("input");
+      input(name).fire("change");
+      await settle();
+    },
+    async press() {
+      const button = field("[data-insp-host-save]");
+      if (button.disabled) return "Save is off";
+      button.click();
+      for (let n = 0; n < 60; n++) await settle();
+      return field("[data-insp-host-status]").textContent;
+    },
+  };
+}
+const storedFrame = async () => (await read()).body.frame_config;
+
+it.each([false, true])("Themes page: reverting after a refusal shows the other tab's margin (second field %s)", async second => {
+  const ui = await themesPage();
+  expect(ui.phone()).toBe("8");
+  await ui.set("side-margin-on-phones", 17);
+  if (second) await ui.set("width-on-desktop", 700);
+  const other = await tab();
+  await other.margin(33);
+  await other.saved();
+  expect(await ui.press()).toContain(reason);
+  await ui.set("side-margin-on-phones", 8);
+  expect(await ui.press()).toMatch(/^Saved\./);
+  expect({ shown: ui.phone(), stored: (await storedFrame()).mobile.side_margin_px }).toEqual({ shown: "33", stored: 33 });
+  if (second) expect((await storedFrame()).section_slot).toMatchObject({ max_width_px: 700 });
+});
+
+it("Page frame and Templates edited together: reverting the margin after a refusal shows the other tab's", async () => {
+  const ui = await tab();
+  await ui.margin(17);
+  ui.title("Mine");
+  const other = await tab();
+  await other.margin(33);
+  await other.saved();
+  expect(await ui.press()).toContain(reason);
+  await ui.margin(8);
+  await ui.saved();
+  expect({ shown: ui.phone(), stored: (await storedFrame()).mobile.side_margin_px }).toEqual({ shown: "33", stored: 33 });
+  expect((await storedFrame()).header.tagline).toBe("Mine");
+  await ui.margin(21);
+  await ui.saved();
+  expect((await storedFrame()).mobile.side_margin_px).toBe(21);
 });
 
 it.each(["B", "C"])("Page frame %s: reverting after a lost answer restores the original margin", async which => {

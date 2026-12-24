@@ -107,26 +107,27 @@ function* partTexts(node: CheckNode, spans: Record<string, unknown> | undefined)
 }
 
 export const rawCodes: CheckRule = async (model, ctx) => {
-  const texts: Array<{ raw: string; section: string; qid?: string; spans?: Record<string, unknown> }> = [];
+  const texts: Array<{ raw: string; section: string; qid?: string; spans?: Record<string, unknown>; ownMap: boolean }> = [];
   for (const screen of distinctSections(model.screens)) {
     walkNodes(screen.nodes, node => {
       const spans = partSpans(node);
-      for (const raw of partTexts(node, spans)) {
-        if (raw.includes("{{")) texts.push({ raw, section: screen.section, qid: node.question_id, spans });
+      for (const group of partTextGroups(node, spans)) for (const raw of group.texts) {
+        if (raw.includes("{{")) texts.push({ raw, section: screen.section, qid: node.question_id, spans, ownMap: group.spans !== spans });
       }
     });
   }
   // Plain copy and parts without spans can be checked without any quote-source reads.
   const refs = texts.some(text => text.spans) ? await knownRefs(model, ctx) : new Set<string>();
   const findings: CheckFinding[] = [];
-  for (const { raw, section, qid, spans } of texts) {
+  for (const { raw, section, qid, spans, ownMap } of texts) {
     // fill.ts:83-85 uses the part's own span. At publish its target must also exist on the quote.
     const unknown = findUnknownCodes(raw, key => {
       const span = spans && ownValue(spans, key);
       return isRecord(span) && typeof span.var === "string" && refs.has(span.var);
     });
     for (const { token, index } of unknown) {
-      findings.push({ rule: "raw_code", level: "block", message: `“${token}” is not a known value`,
+      // ponytail: these texts are filled from their own map, which this rule doesn't read yet, so it only warns; block again once it does.
+      findings.push({ rule: "raw_code", level: ownMap ? "warning" : "block", message: `“${token}” is not a known value`,
         section, qid, tab: "content", key: `raw_code.${section}.${qid ?? ""}.${index}` });
     }
   }

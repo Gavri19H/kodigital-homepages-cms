@@ -174,11 +174,31 @@ async function bodiesAt(list: Read[], themeJson: string | null): Promise<Map<str
   return out;
 }
 
+// "Save as new theme" (Themes script) needs the funnel's looks: these two reads carry them in one named field, and only there.
+const NEW_THEME_READS = ["GET /funnels/:id/theme", "quote editor page"];
+function withoutNewTheme(text: string): { text: string; value?: { looks?: unknown } } {
+  const mark = ',"as_new_theme":', at = text.indexOf(mark);
+  if (at < 0) return { text };
+  const from = at + mark.length;
+  let depth = 0, end = from, quoted = false;
+  do {
+    const ch = text[end]!;
+    if (ch === "\\") end++;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === "{") depth++;
+    else if (!quoted && ch === "}") depth--;
+    end++;
+  } while (depth);
+  return { text: text.slice(0, at) + text.slice(end), value: JSON.parse(text.slice(from, end)) as { looks?: unknown } };
+}
+
 /** Checker: the endpoints whose body differs between the two stored values. */
 async function differing(list: Read[], left: string | null, right: string | null): Promise<string[]> {
   const a = await bodiesAt(list, left);
   const b = await bodiesAt(list, right);
-  return list.map(r => r.name).filter(name => a.get(name) !== b.get(name));
+  const read = (map: Map<string, string>, name: string) =>
+    NEW_THEME_READS.includes(name) ? withoutNewTheme(map.get(name)!).text : map.get(name);
+  return list.map(r => r.name).filter(name => read(a, name) !== read(b, name));
 }
 
 const F1 = null;
@@ -283,6 +303,15 @@ describe("every editor read and save: a funnel's looks never change what the edi
     const looks = (await quotePage()).version;
     expect(looks).not.toBe(plain);
     expect((await quotePage()).version).toBe(looks);
+  });
+
+  it("the funnel's looks reach the editor only as the source of a new theme", async () => {
+    const plain = await bodiesAt(reads(), F1), looks = await bodiesAt(reads(), F2());
+    for (const name of NEW_THEME_READS) {
+      expect(withoutNewTheme(plain.get(name)!).value?.looks, name).toBeUndefined();
+      expect(withoutNewTheme(looks.get(name)!).value?.looks, name).toEqual(LOOKS);
+    }
+    for (const [name, text] of looks) if (!NEW_THEME_READS.includes(name)) expect(text, name).not.toContain('"as_new_theme":');
   });
 
   it("F2 = {looks} reads exactly like F1 = NULL", async () => {

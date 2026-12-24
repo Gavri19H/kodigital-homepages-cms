@@ -30,7 +30,7 @@ async function request<T = Record<string, unknown>>(method: string, path: string
 function section(name: string, fields: Record<string, unknown> = {}) {
   return request<Section>("POST", "sections", {
     section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance",
-    content_json: { components: [{ type: "QuestionHeadline", question_id: "heading", bind: "section_headline" }] },
+    content_json: { components: [{ type: "QuestionHeadline", question_id: "heading", bind: "section_headline" }, { type: "ContinueButton", question_id: "continue" }] },
     ...fields,
   }, 201);
 }
@@ -51,7 +51,7 @@ async function mappedSection() {
         { label: "Individual", value: "one", analytics_id: "individual" },
         { label: "Family", value: "many", analytics_id: "family" },
       ],
-    }] },
+    }, { type: "ContinueButton", question_id: "continue" }] },
     continue_timing: { seconds: 2 }, selected_offers: [offer.id],
     answer_maps: [{ question_id: "coverage", offer_id: offer.id, offer_payload_field_path: field.path,
       provider_expected_type: "string", required_for_offer: true, output_value_map: { one: "I", many: "F" } }],
