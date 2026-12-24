@@ -34,3 +34,18 @@ it("says that a link for returning visitors needs Remember progress", async () =
   await t.flow(link("anyone"));
   expect(await rows()).toEqual([]);
 });
+
+// R7-260 "Fields that never match are hidden or warned about": the auction knows answers and visitor facts, never a dyn: field.
+it("names a field in an eligibility rule that never matches there", async () => {
+  const rule = (field: string, more = {}) => t.save("POST", `/variants/${t.variant.public_id}/rules`, {
+    rule_type: "eligibility", conditions_json: { groups: [{ field, op: "eq", value: "true" }] }, ...more,
+  }, 201);
+  const rows = () => t.rows("rule_never_matches");
+  await rule("state");
+  expect(await rows()).toEqual([]);
+  const off = await rule("dyn:l11:already_customer", { status: "disabled" });
+  expect(await rows()).toEqual([]);
+  const on = await rule("dyn:l11:already_customer");
+  expect(await rows()).toEqual([row(`rule_never_matches.${on.public_id}.dyn:l11:already_customer`, "Email is already a customer", "never")]);
+  expect(off.public_id).not.toBe(on.public_id);
+});

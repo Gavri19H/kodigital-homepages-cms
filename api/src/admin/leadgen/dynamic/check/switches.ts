@@ -1,5 +1,7 @@
 import { openingLander } from "../../../../public/leadgen/serve";
 import { isRecord, type CheckFinding, type CheckRule } from "./traps";
+import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
+import { dynRuleFieldProviders } from "../../../../public/leadgen/dynamic/registry";
 
 // Settings that look switched on but do nothing until another one is set.
 
@@ -37,4 +39,29 @@ export const returningLink: CheckRule = model => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = [landerClosed, returningLink];
+// R7-260. The auction reads answers and visitor facts (auction/engine.ts); a "dyn:" value lives in the browser, so there it
+// is always missing and a condition on it is never true, whatever its operator.
+export const ruleNeverMatches: CheckRule = async (model, { db }) => {
+  const { results } = await db.prepare(`SELECT r.public_id, r.rule_name, r.conditions_json, f.funnel_name AS funnel
+    FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active' AND r.enabled = 1 AND instr(r.conditions_json, '"dyn:') > 0
+    ORDER BY r.id`).bind(model.quote.id).all<{ public_id: string; rule_name: string | null; conditions_json: string; funnel: string }>();
+  if (!results.length) return [];
+  ensureDynamicRegistered();
+  const offered = (await Promise.all(dynRuleFieldProviders().map(provider => provider.fields({ db, quoteId: model.quote.id })))).flat();
+  const labels = new Map(offered.map(field => [field.internal_field, field.label]));
+  const findings: CheckFinding[] = [];
+  for (const rule of results) {
+    const { groups } = JSON.parse(rule.conditions_json) as { groups?: unknown };
+    const fields = new Set((Array.isArray(groups) ? groups : []).flatMap(group =>
+      isRecord(group) && typeof group.field === "string" && group.field.startsWith("dyn:") ? [group.field] : []));
+    for (const field of fields) {
+      findings.push({ rule: "rule_never_matches", key: `rule_never_matches.${rule.public_id}.${field}`, level: "warning",
+        message: `“${rule.funnel}”: the eligibility rule${rule.rule_name ? ` “${rule.rule_name}”` : ""} asks for “${labels.get(field) ?? field}”. ` +
+          "The auction does not know that value, so this condition never matches. Pick another field." });
+    }
+  }
+  return findings;
+};
+
+export const RULES: readonly CheckRule[] = [landerClosed, returningLink, ruleNeverMatches];
