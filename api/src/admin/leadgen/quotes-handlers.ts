@@ -2211,6 +2211,8 @@ function checkCopiedTheme(c: AdminContext, funnel: LeadgenFunnelRow): Response |
 /** The copy stops before anything is written: with the step's own sentence, or because a stored record could not be read. */
 function copyRefused(c: AdminContext, error: unknown): Response {
   if (error instanceof DynCopyRefused) return c.json({ error: error.message }, error.status);
+  // Only the database's own failures: a fault of the code must not ask the person to try again.
+  if (!/^(?:\w*Error: )?(?:D1_|SQLITE|Network connection lost)/i.test(String(error))) throw error;
   console.error("copy of a funnel: a stored record could not be read", error);
   return c.json({ error: "Nothing was copied: the stored settings of this funnel can't be read right now. Try again in a moment." }, 503);
 }

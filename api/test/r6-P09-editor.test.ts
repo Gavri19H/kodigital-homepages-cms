@@ -68,7 +68,8 @@ function between(script: string, start: string, end: string) {
   return script.slice(from, to);
 }
 
-function studio(quoteId: number | null) {
+/** `also`: the answers of other funnels that use this pop-up, asked before funnel 17. */
+function studio(quoteId: number | null, also: Record<number, () => Response> = {}) {
   const content: StudioSectionView["content"] = JSON.parse(row.content_json);
   const view = { ...row, content, address_validation_enabled: !!row.address_validation_enabled };
   const blob = { public_id: row.public_id, content, answer_maps: [], selected_offers: [], continue_mode: row.continue_mode,
@@ -93,8 +94,10 @@ function studio(quoteId: number | null) {
       return init?.method === "PATCH" ? patch() : Promise.resolve(Response.json({ display_mode: "popup", dyn: null }));
     }
     if (url === `${api}/sections/${row.public_id}/usage`) {
-      return Promise.resolve(Response.json({ usage: { variants: [{ quote_id: 17 }], rules: [] }, live_funnels: 1 }));
+      return Promise.resolve(Response.json({ usage: { variants: [...Object.keys(also).map(id => ({ quote_id: Number(id) })), { quote_id: 17 }], rules: [] }, live_funnels: 1 }));
     }
+    const other = /\/dyn\/l7\/settings\?quote=(\d+)$/.exec(url)?.[1];
+    if (other && also[Number(other)]) return Promise.resolve(also[Number(other)]!());
     if (url === `${api}/dyn/l7/settings?quote=17`) return init?.method === "PUT" ? put(String(init.body)) : Promise.resolve(settings());
     if (url.startsWith(`${api}/dyn/l12/flow`)) return Promise.resolve(Response.json({ rule_fields: [] }));
     // FULL-FD (C-18, step 16): the pop-up's saved looks are M01's component-presets list, its funnel look M02's part_looks.
@@ -309,3 +312,16 @@ it("FULL-FD: Saved looks use the component-presets list (M01): Save posts the lo
   const owners = ui.api.collectOwners();
   expect(owners[0].record.dyn.popup_part).toEqual({ button_look: "soft" });
 });
+
+// R7-341: from the Sections list the panel asks one funnel after the other.
+it("a funnel whose pop-up record can't be read doesn't hide the rule of the next one; alone, it is named", async () => {
+  const broken = () => Response.json({ error: "The stored pop-up rules of the funnel “Other” can't be read." }, { status: 409 });
+  const good = studio(null, { 15: broken });
+  await good.openPopup();
+  await vi.waitFor(() => expect(good.fetch.mock.calls.some(([url]) => url.endsWith("/dyn/l7/settings?quote=17"))).toBe(true), wait);
+  await vi.waitFor(() => expect(good.document.root.textContent).not.toContain("Loading the pop-up rule"), wait);
+  expect(good.document.root.textContent).not.toContain("can't be read");
+  const alone = studio(null, { 17: broken });
+  await alone.openPopup();
+  await vi.waitFor(() => expect(alone.document.root.textContent).toContain("The stored pop-up rules of the funnel “Other” can't be read."), wait);
+}, 120_000);

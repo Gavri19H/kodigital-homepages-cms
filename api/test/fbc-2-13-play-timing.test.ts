@@ -359,6 +359,20 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(visitor.navigator.sendBeacon).not.toHaveBeenCalled();
   });
 
+  it("R7-341: pop-up rules and values nobody can read stop no Play: a visitor gets the page without them", async () => {
+    const quote = await save<Quote>("/quotes", { quote_name: "Broken records", activity: "quote_funnel", verticals: ["finance"] }), funnel = quote.funnels[0]!;
+    await markNewerEngine(db, funnel.public_id);
+    const first = await saveSection("Welcome");
+    await save("/variants/" + funnel.variants[0]!.public_id, { sections: [{ section_id: first.id }] }, "PUT");
+    for (const area of ["popups", "variables"]) db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, '{\"rules\":[{')").run(quote.id, area);
+    const view = mountPlay(first.public_id, { content, headline_text: "Welcome" }, fetch, funnel.public_id);
+    view.click("start");
+    const { runtime } = await view.receiveFrame();
+    const config = JSON.parse(runtime.getElementById("lg-config")!.textContent);
+    expect(config.sections.map((s: RecordData) => s.section_public_id)).toEqual([first.public_id]);
+    expect(config.dyn?.quote?.popups ?? null).toBeNull();
+  });
+
   it("FULL-FD step 16: playing a pop-up opens it with its own rule (Shape, Panel colour) and no trigger fires it again", async () => {
     const quote = await save<Quote>("/quotes", { quote_name: "Pop-up shape", activity: "quote_funnel", verticals: ["finance"] });
     const funnel = quote.funnels[0]!, version = funnel.variants[0]!;

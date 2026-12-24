@@ -59,7 +59,9 @@ async function unreadableRules(c: AdminContext, id: number): Promise<Response | 
     return c.json({ error: "The pop-up rules of this funnel could not be read just now. Nothing was changed. Try again." }, 503);
   }
   if (!row || !validatePopups(parseJsonColumn(row.json)).length) return null;
-  return c.json({ error: "The stored pop-up rules of this funnel can't be read. They stay as they are, and nothing can be saved over them here." }, 409);
+  // Named: a pop-up asks every funnel that uses it.
+  const quote = await c.env.DB.prepare("SELECT quote_name FROM leadgen_quotes WHERE id = ?").bind(id).first<{ quote_name: string }>();
+  return c.json({ error: `The stored pop-up rules of the funnel “${quote?.quote_name}” can't be read. They stay as they are, and nothing can be saved over them here.` }, 409);
 }
 
 // Include the quote's shared first page and all of its variants' slot candidates.

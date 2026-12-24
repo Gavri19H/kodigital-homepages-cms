@@ -66,13 +66,17 @@ const usageUrl = "/api/admin/leadgen/sections/" + section + "/usage";
 const settingsUrl = (quote: number) => "/api/admin/leadgen/dyn/l7/settings?quote=" + quote;
 const engine = new Script(inspectorClientScript());
 const records = new Script(studioRecordsScript());
+const unreadable = (quote: number) => `The stored pop-up rules of the funnel “Funnel ${quote}” can't be read. They stay as they are, and nothing can be saved over them here.`;
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 5));
 
-function page(search: string, quoteId: number | null, content: object) {
+/** `broken`: funnels whose pop-up record can't be read (R7-341). */
+function page(search: string, quoteId: number | null, content: object, broken: number[] = []) {
   const markup = renderInspectorV2({ live: false, quoteId, sectionPublicId: section },
     { entries: ["part-older", "part-exit-offer", "part-popup"] });
   const fetch = vi.fn(async (url: string) => {
     if (url === usageUrl) return Response.json({ usage: { variants: [{ quote_id: 15 }, { quote_id: 17 }, { quote_id: 17 }], rules: [] } });
+    const unread = broken.find(id => url === settingsUrl(id));
+    if (unread) return Response.json({ error: unreadable(unread) }, { status: 409 });
     if (url === settingsUrl(15)) return Response.json({ rules: [{ id: "x", popup: "lgs_other", trigger: { kind: "manual" } }] });
     if (url === settingsUrl(17)) return new Response(rules);
     if (url === "/api/admin/leadgen/quotes/17/funnels") return Response.json({ items: [{ public_id: "lgf_example", quote_id: 17 }] });
@@ -142,4 +146,21 @@ it("lists the open rule's funnel screens in Decline does on the Sections-list pa
   const labels = select.querySelectorAll("option").map(option => option.textContent);
   expect(labels).toContain("Go to: Paywall");
   expect(labels).not.toContain("Go to: Other funnel");
+});
+
+it("one funnel's record can't be read: the rule of another funnel still opens", async () => {
+  const ui = page("?inspector=2&popup_rule=second", null, offerContent, [15]);
+  await settle();
+  expect(ui.panels()).toEqual(["part-exit-offer"]);
+  expect(ui.client.popupsQuote).toBe("17");
+});
+
+it("no readable funnel has the rule: the sentence that names the broken funnel is shown, not \"no funnel opens this pop-up\"", async () => {
+  const ui = page("?inspector=2", null, offerContent, [17]);
+  await settle();
+  await ui.client.openPopupRule(null).catch(() => {});
+  ui.client.populate("part-popup", { public_id: section, display_mode: "popup", dyn: {} }, { owner: "section" });
+  await settle();
+  expect(ui.document.root.textContent).toContain(unreadable(17));
+  expect(ui.document.root.textContent).not.toContain("No funnel opens this pop-up yet");
 });
