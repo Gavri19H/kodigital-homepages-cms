@@ -53,3 +53,8 @@ export async function guardRecord(c: AdminContext, stored: StoredRecord, theme?:
   if (!match.split(",").some(tag => tag.trim().replace(/^W\//, "") === current)) return staleRecord(c);
   return true;
 }
+
+// A list saved whole: its reads and saves answer tagStored, the page sends that tag back, guardRecord refuses.
+export async function tagStored(c: AdminContext, stored: StoredRecord): Promise<void> {
+  c.header("ETag", await recordTag(stored));
+}

@@ -24,13 +24,14 @@ export const newPopupScript = String.raw`
   // Its removal is under way, or had no answer: never linked again before the server said what is true.
   var leaving = {};
 
-  function request(path, method, body) {
-    return fetch(admin + path, { method: method || 'GET', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body && JSON.stringify(body),
+  function request(path, method, body, tag) {
+    var headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (tag) headers['If-Match'] = tag;
+    return fetch(admin + path, { method: method || 'GET', credentials: 'same-origin', headers: headers, body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(15000)
     }).catch(function () { throw unsure(); }).then(function (response) {
       return response.json().catch(function () { if (response.ok) throw unsure(); return {}; }).then(function (reply) {
-        if (response.ok) return reply;
+        if (response.ok) { if (reply.rules) reply.tag = response.headers.get('ETag'); return reply; }
         if (response.status >= 500) throw unsure();
         var issue = (reply.issues || [])[0];
         var refused = new Error((issue && issue.message) || reply.error || 'It could not be saved. Try again.');
@@ -156,22 +157,25 @@ export const newPopupScript = String.raw`
   }
   function hasRule(popup) {
     return request(settings(popup.quote)).then(function (now) {
-      return { rules: now.rules, stored: now.rules.some(function (rule) { return rule.popup === popup.id; }) };
+      return { rules: now.rules, tag: now.tag, stored: now.rules.some(function (rule) { return rule.popup === popup.id; }) };
     });
   }
   function giveRule(kind, popup) {
-    // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile.
-    return hasRule(popup).then(function (now) {
+    // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile. When that happens
+    // between this read and the write, the server refuses (412) and it is read once more.
+    function store(tries) { return hasRule(popup).then(function (now) {
       if (now.stored) return;
       var rule = { id: 'menu-' + Date.now().toString(36), popup: popup.id, trigger: { kind: 'manual' }, where: [], once: false };
       if (kinds[kind].shape) rule.shape = kinds[kind].shape;
-      return request(settings(popup.quote), 'PUT', { rules: now.rules.concat(rule) }).catch(function (error) {
+      return request(settings(popup.quote), 'PUT', { rules: now.rules.concat(rule) }, now.tag).catch(function (error) {
+        if (error.status === 412 && tries) return store(tries - 1);
         if (!error.unsure) throw error;
         return hasRule(popup).then(function (after) {
           if (!after.stored) throw new Error('No answer from the server. Nothing was made. Try again.');
         });
       });
-    }).then(function () { return popup; }, function (error) {
+    }); }
+    return store(3).then(function () { return popup; }, function (error) {
       // Rule and pop-up go together or stay together, so a rule never names a pop-up that is gone. A rule that still
       // arrives after this is refused by the server.
       return remove(popup).then(function () {

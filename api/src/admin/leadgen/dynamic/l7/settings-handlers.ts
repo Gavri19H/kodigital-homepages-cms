@@ -9,6 +9,7 @@ import type { ButtonAction } from "../../../../public/leadgen/dynamic/l4/shared/
 import { projectPopups, validatePopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
+import { guardRecord, staleRecord, tagStored } from "../../record-etag";
 import type { RuleBuilderField } from "../../rule-fields";
 
 declare module "hono" {
@@ -239,6 +240,7 @@ export const getPopupSettingsRoute: DynAdminRoute = {
       quoteSections(db, id),
     ]);
     // The editor round-trips these rules, including any omitted optional settings.
+    await tagStored(c, stored?.json ?? null);
     const saved = parseJsonColumn(stored?.json ?? null);
     const rules = validatePopups(saved).length ? [] : (saved as { rules: { popup: string }[] }).rules;
     const ruleTargets = rules.map(rule => rule.popup);
@@ -277,17 +279,21 @@ export const putPopupSettingsRoute: DynAdminRoute = {
     const { rules } = projectPopups(body);
     const json = JSON.stringify(body);
     const db = c.env.DB;
+    const stored = await storedPopupRow(db, id), before = stored?.json ?? null;
+    const guarded = await guardRecord(c, before);
+    if (guarded instanceof Response) return guarded;
     if (!rules.length) {
-      const stored = await storedPopupRow(db, id);
       if (stored && stored.json !== json) {
         // Slice 3.1d: a save that would switch a funnel's engine is refused.
         const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
         const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: "popups", json: null }] });
         if (refused) return c.json(refused, 409);
-        const deletion = await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ? AND json <> ?")
-          .bind(id, "popups", json).run();
+        const deletion = await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ? AND json <> ?" + (guarded ? " AND json IS ?" : ""))
+          .bind(id, "popups", json, ...(guarded ? [before] : [])).run();
+        if (guarded && !deletion.meta.changes) return staleRecord(c);
         if (deletion.meta.changes) c.set("l7SavedQuoteId", id);
-      }
+        await tagStored(c, null);
+      } else await tagStored(c, before);
       return c.json({ saved: true });
     }
     const { results } = await db.prepare(`
@@ -310,7 +316,7 @@ export const putPopupSettingsRoute: DynAdminRoute = {
       }
     }
     if (issues.length) return c.json({ error, issues }, 400);
-    if ((await storedPopupRow(db, id))?.json !== json) {
+    if (before !== json) {
       // Slice 3.1d: a save that would switch a funnel's engine is refused.
       const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
       const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: "popups", json }] });
@@ -320,14 +326,17 @@ export const putPopupSettingsRoute: DynAdminRoute = {
         SELECT ?, ?, ? WHERE NOT EXISTS (SELECT value FROM json_each(?) EXCEPT
           SELECT public_id FROM leadgen_sections WHERE display_mode = 'popup' AND status = 'active')
         ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
-        WHERE leadgen_dyn_quote_settings.json <> excluded.json
-      `).bind(id, "popups", json, JSON.stringify(rules.map(rule => rule.popup))).run();
+        WHERE leadgen_dyn_quote_settings.json <> excluded.json${guarded ? " AND leadgen_dyn_quote_settings.json IS ?" : ""}
+      `).bind(id, "popups", json, JSON.stringify(rules.map(rule => rule.popup)), ...(guarded ? [before] : [])).run();
       if (write.meta.changes) c.set("l7SavedQuoteId", id);
-      // Asked again inside the write: a pop-up archived since the check above would leave a rule that names nothing.
-      else if ((await storedPopupRow(db, id))?.json !== json) {
-        return c.json({ error: "A pop-up in this list was removed just now. Reload the page to see the rules." }, 409);
+      else {
+        const now = (await storedPopupRow(db, id))?.json ?? null;
+        if (guarded && now !== before) return staleRecord(c);
+        // Asked again inside the write: a pop-up archived since the check above would leave a rule that names nothing.
+        if (now !== json) return c.json({ error: "A pop-up in this list was removed just now. Reload the page to see the rules." }, 409);
       }
     }
+    await tagStored(c, json);
     return c.json({ saved: true });
   },
 };
