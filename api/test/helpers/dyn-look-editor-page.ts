@@ -17,7 +17,7 @@ export type Obj = Record<string, any>;
 export const WIDTHS = [390, 1280] as const;
 /** 320, the narrowest phone, only in the cases that ask for it. */
 export type Width = 320 | (typeof WIDTHS)[number];
-export type Where = "page" | "canvas" | "preview" | "other screen";
+export type Where = "page" | "canvas" | "preview" | "play" | "other screen";
 const EDITOR = "https://editor.invalid", VISITOR = "https://visitor.example", HEIGHT = 844;
 
 export const text = (id: string, words: string, more: Obj = {}): Obj => ({ type: "TextBlock", question_id: id, props: { role: "body", text: words, ...more } });
@@ -110,7 +110,8 @@ export async function startBoth({ cars = false } = {}) {
       }
       // The third screen is open in the editor when the first one is to be drawn as "another screen".
       const section = where === "other screen" ? SEC.c : open;
-      const res = await editor.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=61`);
+      // ▶ Play stands on the developer page.
+      const res = await editor.goto(where === "play" ? `${EDITOR}/admin/leadgen/developer?section=${section}&quote_id=61` : `${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=61`);
       if (res?.status() !== 200) throw new Error("editor: " + res?.status());
       await editor.locator("#lg-studio-canvas-frame").waitFor();
       await editor.locator(`[data-canvas-viewport="${width < 1000 ? "mobile" : "desktop"}"]`).first().evaluate((el: any) => el.click());
@@ -119,6 +120,14 @@ export async function startBoth({ cars = false } = {}) {
       else if (where === "preview") {
         await editor.locator("[data-preview-show]").first().click();
         frame = await wide(`[data-overlay-page="${width < 1000 ? "phone" : "desktop"}"] iframe`, width);
+      } else if (where === "play") {
+        await editor.locator(`[data-preview-in] option[value="${FUNNEL}"]`).waitFor({ state: "attached" });
+        await editor.locator("[data-preview-in]").evaluate((el: any, id) => {
+          if (el.value !== id) { el.value = id; el.dispatchEvent(new (globalThis as any).Event("change", { bubbles: true })); }
+        }, FUNNEL);
+        await editor.locator("[data-play-screen]").click();
+        const shell = await wide(".studio-play-surface iframe", width);
+        frame = (await (await shell.waitForSelector("iframe[srcdoc]")).contentFrame())!;
       } else {
         await editor.waitForFunction(id => [...(globalThis as any).document.querySelectorAll("[data-preview-screen] option, select option")].some((o: any) => o.value === id), SEC.a);
         await editor.evaluate(id => {
