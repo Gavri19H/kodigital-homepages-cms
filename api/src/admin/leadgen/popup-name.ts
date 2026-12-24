@@ -2,7 +2,7 @@
 // pop-up that is not in a list is not a deleted one: this lookup by number says which it is. It only reads; the stored choice stays.
 import type { AdminContext } from "./offers-handlers";
 
-export interface PopupName { label: string; gone: boolean }
+export interface PopupName { label: string; gone: boolean; archived?: true }
 
 /** Every number asked for gets an answer: its name, "<name> (archived)", or "Deleted pop-up" when no such section is left. */
 export async function popupNames(db: D1Database, ids: readonly string[]): Promise<Map<string, PopupName>> {
@@ -13,7 +13,7 @@ export async function popupNames(db: D1Database, ids: readonly string[]): Promis
   ).bind(JSON.stringify(ids)).all<{ public_id: string; section_name: string; status: string }>();
   for (const row of results) {
     const name = row.section_name.replace(/\s+/g, " ").trim() || "Untitled pop-up";
-    names.set(row.public_id, { label: name + (row.status === "archived" ? " (archived)" : ""), gone: false });
+    names.set(row.public_id, row.status === "archived" ? { label: name + " (archived)", gone: false, archived: true } : { label: name, gone: false });
   }
   return names;
 }
