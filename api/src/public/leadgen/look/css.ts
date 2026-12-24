@@ -235,12 +235,12 @@ export const LOOK_CSS_TABLE: {
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
     {
-      // A field's own width never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
+      // The own width of a field or an answer list never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
       // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.
       keys: ["size.width"],
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
-        return [["width", width], ...(c.role === "input" && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : [])];
+        return [["width", width], ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : [])];
       },
     },
     {

@@ -23,6 +23,13 @@ describe("a field's own width and its maximum", () => {
       for (const rule of seen) expect(rule.says, JSON.stringify(look) + " " + rule.on).not.toContain("max-width:100%");
     }
   });
+  it.each(["TwoButtonYesNo", "SingleChoiceQuestion", "MultiSelectQuestion"])("%s: the answer list's width in px brings the limit along, its own maximum decides, Full has none", type => {
+    const px = rules(type, { answer_list: { "size.width": "480px" } });
+    expect(px.length).toBeGreaterThan(0);
+    for (const rule of px) expect(rule.says, rule.on).toMatch(/width:480px!important;max-width:100%!important/);
+    for (const look of [{ "size.width": "fill" }, { "size.width": "480px", "size.max_width": 200 }])
+      for (const rule of rules(type, { answer_list: look })) expect(rule.says, rule.on).not.toContain("max-width:100%");
+  });
   it("another role's width is written as before", () => {
     for (const rule of rules("ContinueButton", { button: { "size.width": "384px" } })) expect(rule.says).not.toContain("max-width");
   });
