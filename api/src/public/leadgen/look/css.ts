@@ -820,6 +820,18 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
   })).join("");
 }
 
+/** The boxes presets.ts draws around a question's fields: they are the part, so its own width and place are theirs. */
+const FIELD = ".lg-input";
+const FIELD_BOXES = ":is(.lg-currency,.lg-address,.lg-name-group)";
+/** A part's own width and place, on the box around its fields. The fields fill that box, also past a theme's margins. */
+function fieldBoxRules(out: string[], scope: string, partScope: string, decls: readonly Decl[]): void {
+  const own = decls.filter(([p]) => /^(?:width|max-width|margin-(?:top|bottom|left|right|inline))$/.test(p));
+  if (!own.length) return;
+  out.push(rule(forms(scope, { sel: FIELD_BOXES, pseudo: "" }, partScope), own));
+  out.push(rule(forms(scope, { sel: `${FIELD}:where(${FIELD_BOXES} *)`, pseudo: "" }, partScope),
+    own.map(([p]) => [p, p.endsWith("width") ? "100%" : "0"] as const)));
+}
+
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
@@ -917,6 +929,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // Pull-up overlaps the preceding part, never the rows of the list (gaps cannot be negative).
     const gap = above[1].startsWith("calc(-") ? "0" : above[1];
     out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", gap]]));
+  }
+  if (partScope && def.id === "input" && c.get("place.bleed") === undefined && els.some(el => el.sel === FIELD)) {
+    fieldBoxRules(out, scope, partScope, baseDecls);
   }
   // One role selector can cover several theme rules. Keep their specificity equal so an exact size
   // in a later pass or on a part can still replace the scaled size.
@@ -1065,7 +1080,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const fills = def.id === "column" && (c.has("box.fill.colour") || c.has("box.fill.type"));
   if (!above && !below && !afterRole && !pads.length && !fills) return;
   const els = elements.filter(el => !el.pseudo && !(el.fixedEdge && (above || below)))
-    .map(el => el.listItem ? { ...el, sel: el.listItem } : el);
+    .map(el => el.listItem ? { ...el, sel: el.listItem } : el)
+    // The space goes around the box that holds the fields (fieldBoxRules), never between them.
+    .flatMap(el => partScope && el.sel === FIELD ? [{ ...el, sel: `${FIELD}:where(:not(${FIELD_BOXES} *))` }, { ...el, sel: FIELD_BOXES }] : [el]);
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
