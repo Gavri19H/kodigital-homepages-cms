@@ -1,10 +1,10 @@
-// S0 rows 3989 (3), 4077 (6): a value that was sent, or stands in the panel, and is not stored is named after Save. Never a plain "Saved".
-// Red by dropping one value on purpose: on the way to the server, and in the editor before it is sent.
+// S0 rows 3989 (3), 4077 (6), 4111: a value that was sent and is not stored is named after Save, with the value. Never a plain
+// "Saved.". Red by dropping one value on purpose, on the way to the server. Every kind of setting: dyn-look-b5-not-stored-table.
 import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { valuesNotStored } from "../src/admin/leadgen/inspector/not-stored";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
-import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { addSite, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const part = (props: Obj, more: Obj = {}): Obj => ({ components: [{ type: "Stack", question_id: "s", children: [{ type: "EmailInputQuestion", question_id: "q", props, ...more }] }] });
 const nameOf = (node: Obj, path: string) => ({ id: "id:" + path, label: `${node.type}: ${path}` });
@@ -17,7 +17,8 @@ it("names what was sent and did not come back, and only that", () => {
   expect(names(part(both), part({}), part({ dyn: { look: { border: "own_1d4ed8", label: "own_ea580c" } } }))).toEqual([]);
   expect(names(part({ label: "Mail " }), part({}), part({ label: "Mail" }))).toEqual([]);
   expect(names(part({ label: "Mail" }), part({ label: "Mail" }), part({ label: "Another window's" }))).toEqual([]); // not changed here
-  expect(names(part({}), part({ label: "Mail" }), part({ label: "Mail" }))).toEqual([]); // taken away: no value sent
+  expect(names(part({}), part({ label: "Mail" }), part({ label: "Mail" }))).toEqual(["EmailInputQuestion: props.label"]); // taken away, and still there
+  expect(names(part({}), part({ label: "Mail" }), part({}))).toEqual([]);
   expect(names(part({ chip: "raised" }), part({}), part({}, { unmatched_presets: ["id:props.chip"] }))).toEqual([]);
 });
 
@@ -68,7 +69,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("in the editor at %i", width => {
     await pick("label-colour", LABEL);
     drop = true;
     try { await press(); } finally { drop = false; }
-    await said().filter({ hasText: /^Not stored: .*Border colour\. Everything else is saved\./ }).waitFor();
+    await said().filter({ hasText: /^Not stored: [^:]+: Border colour \(#1d4ed8\)\. Everything else is saved\. Set it again and press Save\.$/i }).waitFor();
     expect(await said().textContent()).not.toContain("Label colour");
     expect(JSON.stringify(editor.part(PART)).toLowerCase()).toContain("ea580c");
     expect(JSON.stringify(editor.part(PART)).toLowerCase()).not.toContain("1d4ed8");
@@ -77,15 +78,25 @@ describe.skipIf(!hasSqlite).each([390, 1280])("in the editor at %i", width => {
     expect(JSON.stringify(editor.part(PART)).toLowerCase()).toContain("1d4ed8");
   }, 90_000);
 
-  it("a value the panel shows and the editor never sent is named too", async () => {
+  it("a good save stays a good save when another part is picked before the answer comes", async () => {
     await open();
     await pick("border-colour", COLOUR);
-    // The editor forgets that this setting was touched; the panel goes on showing it.
-    await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.acceptSavedParts([], true));
-    expect((await row("border-colour").locator("[data-insp-input]").first().inputValue()).toLowerCase()).toMatch(/1d4ed8$/);
-    await pick("label-colour", LABEL);
-    await press();
-    await said().filter({ hasText: /^Not stored: .*Border colour/ }).waitFor();
+    let answer = () => {};
+    const held = new Promise<void>(done => { answer = done; });
+    const wait = async (route: any) => { if (route.request().method() === "PATCH") await held; await route.fallback(); };
+    await editor.page.route("**/api/admin/leadgen/sections/*", wait);
+    try {
+      const loaded = editor.page.waitForEvent("load");
+      await editor.page.locator("#lg-section-save").click();
+      const all = editor.page.locator("[data-insp-save-all]");
+      await editor.page.waitForTimeout(500);
+      if (await all.isVisible()) await all.click();
+      await editor.page.locator("[data-outline-qid] [data-outline-row]").first().evaluate((el: any) => el.click());
+      answer();
+      await loaded;
+    } finally { answer(); await editor.page.unroute("**/api/admin/leadgen/sections/*", wait); }
+    expect(await said().isVisible()).toBe(false);
+    expect(JSON.stringify(editor.part(PART)).toLowerCase()).toContain("1d4ed8");
   }, 90_000);
 
   it("a good save says nothing and loads the page again", async () => {
@@ -94,5 +105,25 @@ describe.skipIf(!hasSqlite).each([390, 1280])("in the editor at %i", width => {
     await pick("label-colour", LABEL);
     await editor.save();
     expect(await said().isVisible()).toBe(false);
+  }, 90_000);
+
+  it("Edit a copy looks at the result too: the copy opens only when it holds everything", async () => {
+    if (!editor.db.prepare("SELECT 1 FROM sites WHERE id = 'copy-live'").get()) {
+      addSite(editor.db, "copy-live", "Example", "finance");
+      editor.db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('copy-live', 'copy-live.example', 'active')").run();
+      editor.db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT 'copy-live', id, 1 FROM leadgen_quotes WHERE public_id = ?").run(editor.ids.quote);
+    }
+    await open();
+    await pick("border-colour", COLOUR);
+    await pick("label-colour", LABEL);
+    const at = editor.page.url();
+    drop = true;
+    try {
+      await editor.page.locator("[data-insp-edit-copy]").waitFor();
+      await editor.page.locator("[data-insp-edit-copy]").evaluate((el: any) => el.click());
+      await editor.page.locator("[data-insp-copy-variants] button").first().evaluate((el: any) => el.click());
+      await editor.page.locator("[data-insp-save-status]").filter({ hasText: /copy for this funnel was made, but this is not stored in it: [^:]+: Border colour \(#1d4ed8\)\./i }).waitFor();
+    } finally { drop = false; }
+    expect(editor.page.url()).toBe(at);
   }, 90_000);
 });

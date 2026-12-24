@@ -10,8 +10,8 @@ export function valuesNotStored(sent: any, opened: any, answer: any, nameOf: (no
   const names: string[] = [];
   const nested = (v: any) => !!v && typeof v === "object";
   const none = (v: any) => v === null || v === undefined || v === "";
-  // The server trims texts, and keeps an own colour in small letters.
-  const plain = (v: any) => typeof v === "string" ? v.trim().toLowerCase() : v;
+  // The server trims texts, keeps an own colour in small letters, and some numbers as text.
+  const plain = (v: any) => none(v) || nested(v) ? v : String(v).trim().toLowerCase();
   function byId(nodes: any, into: any): any {
     (nodes || []).forEach(function (node: any) { into[node.question_id] = node; byId(node.children, into); });
     return into;

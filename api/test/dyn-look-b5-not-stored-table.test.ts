@@ -49,7 +49,7 @@ describe.skipIf(!hasSqlite)("a value that was sent and is not stored", () => {
   const kindOf = (c: Obj, b: Obj) => b.presence ? "switch by presence" : b.colour ? "colour" : b.number ? "number" : c.options?.length ? "choice" : "words or switch";
 
   it("every setting of every part: stored = silent, dropped on the way = named", async () => {
-    const wrong: string[] = [], seen: Obj = {};
+    const wrong: string[] = [], changed: string[] = [], seen: Obj = {};
     for (const entry of Object.keys(ids.sections)) {
       const first = await read(entry);
       for (const c of data.entries[entry]?.controls ?? []) {
@@ -65,13 +65,18 @@ describe.skipIf(!hasSqlite)("a value that was sent and is not stored", () => {
           const kind = kindOf(c, b);
           seen[kind] = (seen[kind] ?? 0) + 1;
           const said = names(sent, first, content(reply.text), entry);
-          if (said.length) wrong.push(`stored, but named: ${c.id} ${JSON.stringify(value)}: ${said.join(", ")}`);
+          const kept = b.path.split(".").reduce((o: any, key: string) => o?.[key], content(reply.text).components[first.components.length > 1 ? 1 : 0]);
+          if (typeof value === "number" && String(kept) !== String(value)) { // a number the setting can't have: answered with 200, and the old one stays
+            changed.push(`${c.id} ${value} -> ${kept}`);
+            if (!said.length) wrong.push(`changed, but silent: ${c.id} ${value} -> ${kept}`);
+          } else if (said.length) wrong.push(`stored, but named: ${c.id} ${JSON.stringify(value)}: ${said.join(", ")}`);
           if (!names(sent, first, first, entry).length) wrong.push(`dropped, but silent: ${c.id} ${JSON.stringify(value)}`);
           expect((await save(entry, first)).status).toBe(200);
         }
       }
     }
     console.log("saves by kind of setting", JSON.stringify(seen));
+    console.log("changed by the save, and named", JSON.stringify(changed));
     expect(Object.keys(seen).sort()).toEqual(["choice", "colour", "number", "switch by presence", "words or switch"]);
     expect(wrong).toEqual([]);
   }, 600_000);
