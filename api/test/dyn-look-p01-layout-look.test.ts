@@ -1,4 +1,5 @@
-import { recordedPage } from "./helpers/recorded-page";
+import { LOGO_CHIP } from "./helpers/no-logo-chip";
+import { recordedPage, withRecordedNames } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { parse } from "postcss";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -372,7 +373,9 @@ for (const withLooks of [false, true]) {
       scripts: "188b3db4b77701c6a6f41d20f32330f7a857143166eb27acd237ea1e2c00cac8",
       engine: "d17b771fc7fa8a5ed0e7ba39d18ed0e853599c3390f588765fb6cfe15e619009",
     });
-    if (!withLooks) expect(digest(recordedPage(page.html))).toBe("2b413f771aa88f57ccee5e27d39ce3b2f2d188a6c01eb763139cb52be3730526");
+    // The hint for a missing logo stood behind the card in the header's left place then.
+    const then = withRecordedNames(page.html).replace(/data-lg-header-slot="left">.*?New text<\/p><\/div><\/div>/s, left => left + LOGO_CHIP);
+    if (!withLooks) expect(digest(then)).toBe("2b413f771aa88f57ccee5e27d39ce3b2f2d188a6c01eb763139cb52be3730526");
   });
 }
 for (const kind of kinds) {
@@ -423,7 +426,7 @@ it("whole HTML of every committed fixture funnel and version is byte-identical t
       for (const version of versions) {
         const input = await renderer.resolve(env(fixture).DB, binding, funnel, version);
         const html = renderer.page(input, (themes as Record<string, unknown>)[theme?.theme_id] ?? null);
-        pages.push(digest(recordedPage(html)));
+        pages.push(digest(theme?.theme_id ? withRecordedNames(html) : recordedPage(html))); // a page with a saved theme never had the logo hint
       }
     }
     expect([funnels.length, pages.length]).toEqual([22, 25]);
