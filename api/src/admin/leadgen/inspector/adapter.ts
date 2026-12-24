@@ -778,18 +778,13 @@ export function widgetClientTable(lazy = false): string {
       var original = Object.assign(Object.create(null), node);
       var remember = incremental || slot.inspectorSyncLegacyRows;
       var before = remember && ownedValues(scratch, paths);
-      var stands = [JSON.stringify(ownedValues(node, paths)), slot.inspectorRead];
       try {
-        // Studio's collector reports every run as a change. A reading that finds what the part has, or what the last reading
-        // found, is none: reported, whoever draws the section on a change would read it again, without an end.
-        inspector.readAgain = !editing && function () { return stands.indexOf(JSON.stringify(ownedValues(node, paths))) !== -1; };
         replaceFields(node, cloneRecord(input));
         use.collect.apply(undefined, callArgs(use.save, node, slot, ctx));
         var values = ownedValues(node, paths);
-        slot.inspectorRead = JSON.stringify(values);
         if (remember) slot.inspectorLegacyEdits = { before: before, after: values };
         return values;
-      } finally { inspector.readAgain = null; replaceFields(node, original); }
+      } finally { replaceFields(node, original); }
     }
     return {
       mount: function (slot, ctx) {
@@ -829,7 +824,6 @@ export function widgetClientTable(lazy = false): string {
           slot.inspectorLegacyValues = null;
         }
         slot.inspectorLegacySession = session;
-        slot.inspectorRead = null;
         slot.inspectorLegacyFailure = '';
         if (use && use.populate && (use !== fallback || use.elements.length)) {
           use.populate.apply(undefined, callArgs(use.fill, record, slot, ctx));
