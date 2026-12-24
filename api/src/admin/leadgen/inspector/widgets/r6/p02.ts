@@ -7,7 +7,8 @@ import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 
 import { groups as multiUnitGroups } from "../../../dynamic/l2/units";
 import { registerInspectorWidget } from "../../adapter";
-import { startUnitEs5, unitLabelsEs5 } from "./units-es5";
+import { startUnitEs5, takeLookMarkEs5, unitLabelsEs5 } from "./units-es5";
+import { PRUNE_DELETED_ANSWER } from "../../../studio/prune-deleted-answer";
 
 const multiUnits = multiUnitGroups.find(group => group.key === "choice_units")!;
 
@@ -60,7 +61,7 @@ const sectionContextReaders = String.raw`  // Use the same two admin readers as 
 // This script runs in the Studio browser. The Workers module only serializes it. It is written with the inspector
 // script's ES5 tokens (no const/let/arrows/template literals: inspector-engine-client inline-script gate); the unit
 // names and starting unit come from units-math.ts through ES5 twins checked against it in r6-P02 tests.
-export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
+export const installMultiUnitCanvas = String.raw`(function (names, first, css, takeLookMark) {
     var frame = document.getElementById("lg-studio-canvas-frame");
     if (!frame)
         return;
@@ -165,6 +166,7 @@ export const installMultiUnitCanvas = String.raw`(function (names, first, css) {
                     headline.parentNode.insertBefore(wrap, headline.nextSibling);
                 else
                     host.parentNode.insertBefore(wrap, host);
+                takeLookMark(host, wrap);
             }
             show(startingUnit(units, new Set()));
         });
@@ -206,7 +208,7 @@ registerInspectorWidget({
     kind: "script",
     html: () => "",
     script: `
-  ${installMultiUnitCanvas}(${unitLabelsEs5}, ${startUnitEs5}, ${JSON.stringify(canvasUnitCss)});
+  ${installMultiUnitCanvas}(${unitLabelsEs5}, ${startUnitEs5}, ${JSON.stringify(canvasUnitCss)}, ${takeLookMarkEs5});
   ${sectionContextReaders}
   var unitsPath = 'props.dyn.choice_units';
   var groupPaths = { order: 'props.dyn.answer_order', look: 'props.dyn.choice_look', style: 'props.dyn.multi_style' };
@@ -1069,48 +1071,7 @@ ${sectionContextReaders}
     entry.addEventListener('click', selectRow);
     entry.addEventListener('focusin', selectRow);
   }
-  function pruneDeletedAnswer(record, choice) {
-    var key = String(choice.value), options = dyn(record);
-    var props = record.props || {}, multi = record.type === 'MultiChoiceCardGroup';
-    function matches(value) { return multi ? value === choice.value : String(value) === key; }
-    if (!record.choices.some(function (row) { return matches(row.value); })) {
-      (multi ? ['defaultValue', 'default'] : ['defaultValue']).forEach(function (carrier) {
-        var stored = props[carrier];
-        if (Array.isArray(stored)) {
-          var kept = stored.filter(function (value) { return !matches(value); });
-          if (kept.length === stored.length) return;
-          if (kept.length) props[carrier] = kept; else delete props[carrier];
-        } else if (stored != null && matches(stored)) {
-          delete props[carrier];
-        }
-      });
-    }
-    if (record.choices.some(function (other) { return String(other.value) === key; })) return;
-    var only = options.only_this;
-    if (only && only.values.includes(key)) {
-      var values = only.values.filter(function (v) { return v !== key; });
-      editGroup(record, 'only_this', values.length ? Object.assign({}, only, { values: values }) : undefined);
-    }
-    function removeMap(group, path) {
-      var old = options[group]; if (!old || !old[path] || !checked.call(old[path], key)) return;
-      var next = Object.assign({}, old); next[path] = valueMap(old[path]); delete next[path][key];
-      if (!Object.keys(next[path]).length && (group !== 'choice_units' || path !== 'labels')) delete next[path];
-      if (group === 'answer_media' && !next.items && record.type !== 'ImageCardAnswerGrid' && record.type !== 'IconCardAnswerGrid') next = {};
-      if (group === 'after_answer' && !next.messages) {
-        if (next.then === 'message_move') next.then = 'move_after';
-        else if (next.then === 'message_stay') next = {};
-      }
-      editGroup(record, group, Object.keys(next).length ? next : undefined);
-    }
-    removeMap('answer_media', 'items'); removeMap('choice_units', 'labels');
-    removeMap('after_answer', 'go_to'); removeMap('after_answer', 'messages');
-    var after = dyn(record).after_answer;
-    if (after && Array.isArray(after.popup_for) && after.popup_for.includes(key)) {
-      var changed = Object.assign({}, after, { popup_for: after.popup_for.filter(function (v) { return v !== key; }) });
-      if (!changed.popup_for.length) delete changed.popup_for;
-      editGroup(record, 'after_answer', changed);
-    }
-  }
+${PRUNE_DELETED_ANSWER}
   function rowTools(slot) {
     wireRows(slot);
     var action, index, controls = {};

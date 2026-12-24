@@ -77,19 +77,25 @@ export const STUDIO_SECTION_RECORD = `
 
 // FULL-U1 (sweep SB-2): the progress PUT body. The first named step creates the steps group, which the progress
 // gate reads whole (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens): those two start as
-// their defaults (No, no screens). With the last step removed the whole optional group must be absent. ES5: embedded.
+// their defaults (No, and the screens that hide the bar without steps). With the last step removed the whole optional
+// group must be absent; its hide list goes back to the bar's own, or "Hide on this screen" would switch off. An empty list
+// too when the counter hides a screen: without a list of its own the bar would follow the counter. ES5: embedded.
 export function progressWriteBody(record: Record<string, any>): Record<string, any> {
   var sections = record && record.sections;
   if (!sections || typeof sections !== "object" || !Array.isArray(sections.segments)) return record;
   if (!sections.segments.length) {
     var remaining = Object.assign({}, record);
     delete remaining.sections;
+    var hidden = sections.hide_on, counter = record.counter || {};
+    if (hidden && (hidden.length || counter.bar_hide_on || (counter.hide_on || []).length)) {
+      remaining.counter = Object.assign({ hide_on: [] }, record.counter, { bar_hide_on: hidden });
+    }
     return remaining;
   }
   if (typeof sections.hide_unmapped === "boolean" && sections.hide_on !== undefined) return record;
   var body = JSON.parse(JSON.stringify(record));
   if (typeof body.sections.hide_unmapped !== "boolean") body.sections.hide_unmapped = false;
-  if (body.sections.hide_on === undefined) body.sections.hide_on = [];
+  if (body.sections.hide_on === undefined) body.sections.hide_on = body.counter && (body.counter.bar_hide_on || body.counter.hide_on) || [];
   return body;
 }
 
@@ -435,12 +441,12 @@ export function studioRecordsScript(): string {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
-        if (body && Array.isArray(body.problems)) {
-          var reasons = body.problems.filter(function (problem) {
-            return problem && problem.severity === 'error' && typeof problem.message === 'string';
-          }).map(function (problem) { return problem.message; });
-          if (reasons.length) message = reasons.join(' ');
-        }
+        // The routes name what is wrong in three ways: problems, issues, or one sentence per field.
+        var reasons = body ? [].concat(body.problems || [], body.issues || []).filter(function (problem) {
+          return problem && (problem.severity === undefined || problem.severity === 'error');
+        }).map(function (problem) { return problem.message; }).concat(Object.keys(body.fields || {}).map(function (key) { return body.fields[key]; }))
+          .filter(function (reason) { return typeof reason === 'string'; }) : [];
+        if (reasons.length) message = reasons.join(' ');
         var error = new Error(message || reply.statusText || ('HTTP ' + reply.status));
         error.status = reply.status;
         error.body = body;
@@ -1271,7 +1277,10 @@ export function studioRecordsScript(): string {
     label: 'Frame',
     url: function (row) { return funnelUrl(row, 'frame'); },
     read: function (body) { return body.frame_config || {}; },
-    body: function (record) { return { frame_config_json: record }; },
+    body: function (record, before, paths) {
+      var cleared = paths.filter(function (path) { return pathValue(record, path.split('.')) === undefined; });
+      return cleared.length ? { frame_config_json: record, cleared: cleared } : { frame_config_json: record };
+    },
     saved: function (body, submitted, row) {
       if (quoteEditor && quoteEditor.acceptPageFrame) quoteEditor.acceptPageFrame(row.public_id, body);
       return body.frame_config || {};
@@ -1344,7 +1353,7 @@ export function studioRecordsScript(): string {
     },
     // FULL-U1 (sweep SB-2): the first named step creates the steps group, which the progress gate reads whole
     // (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens). Those two start as their
-    // defaults (No, no screens); a stored value is kept.
+    // defaults (No, and the screens that already hide the bar); a stored value is kept.
     body: ${embedFn(progressWriteBody)},
     saved: function (body) { return body; }
   });

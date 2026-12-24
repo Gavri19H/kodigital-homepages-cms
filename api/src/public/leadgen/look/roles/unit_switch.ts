@@ -25,4 +25,5 @@ export const role: RoleDef = {
   states: {
     picked: '&[aria-pressed="true"]',
   },
+  colourMarksPicked: true,
 };

@@ -239,11 +239,11 @@ async function reach(page: Page, roots: string[]) {
   return there;
 }
 /** The parts at `roots`, measured in every document given, at 390 and 1280. A part of the visitor page is measured on its own
- *  screen, a whole page on its first screen and on the screen of the parts. */
-export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>) {
+ *  screen, a whole page on its first screen and on the screen of the parts. `inPage` reads something else than the look properties. */
+export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>, inPage = measureInPage) {
   await openPages();
   const read = async (where: string, html: string) => {
-    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(measureInPage, { roots, props: PROPS });
+    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(inPage, { roots, props: PROPS });
     const visitor = where.startsWith("page ");
     shown.html = visitor ? visitorPage(html, roots) : html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
@@ -262,7 +262,18 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
   };
   return Object.fromEntries((await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!))))).flat());
 }
-export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
+/** The visitor page on the screen of the parts, with its scripts, for a case that types or clicks or needs real positions. */
+export async function onPage<T>(roots: string[], fixture: ReturnType<typeof lookFixture>, width: (typeof WIDTHS)[number], run: (page: Page) => Promise<T>, place: "page" | "play" = "page"): Promise<T> {
+  await openPages();
+  const shown = pages.get(`${place} ${width}`)!, { page } = shown, html = (await drawFourPlaces(fixture, 390))[place]!;
+  shown.html = place === "page" ? visitorPage(html, roots) : html;
+  await page.goto("https://p05.invalid/", { waitUntil: "load" });
+  await page.waitForTimeout(400);
+  await settled(page);
+  if (place === "page") await reach(page, roots);
+  return run(page);
+}
+export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>, inPage = measureInPage) => measureDocs(roots, await drawFourPlaces(fixture, 390), inPage);
 export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
 /** The same value, apart from the browser's rounding: a number may differ by a hundredth. */
 const NUMBER = /-?\d*\.?\d+(?:e-?\d+)?/g;

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { previewIconList } from "../src/public/leadgen/dynamic/r6-p05/iconlist";
+import { ICON_LIST_SAMPLE_TEXT } from "../src/public/leadgen/dynamic/l3/options";
 import { studioDynLibraryGroups } from "../src/admin/leadgen/dynamic/studio-slots";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
@@ -8,6 +10,9 @@ import * as iconlist from "../src/public/leadgen/dynamic/iconlist";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
 import * as l3 from "../src/public/leadgen/dynamic/l3";
 import { __resetDynamicRegistryForTests, packsFor, registerDynamicLanes, usesDynamic } from "../src/public/leadgen/dynamic/registry";
+import { LOOK_SCOPE, partLookSheet } from "../src/public/leadgen/look/css";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
+import { shownField, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 const { revealTimes } = await vi.importActual<{ revealTimes(count: number, gap?: number): number[] }>(
@@ -81,6 +86,86 @@ async function visit(node: LeadgenComponentNode, values?: "first" | "later") {
   await Promise.resolve();
   return { document, list, original, component, config, answers, runtime, rows: list.querySelectorAll('[role="listitem"]') };
 }
+
+// S0, 24 Dec (REQUESTS 3096): words nobody wrote never go out to a visitor. The items are the list's only source.
+it("a new Icon list whose items were changed sends out none of our sample words, with the page script or without", async () => {
+  const tile = studioDynLibraryGroups().flatMap(group => group.tiles).find(entry => entry.label === "Icon list")!;
+  const node = { type: tile.defaultType, question_id: "benefits", props: structuredClone(tile.defaultProps) } as LeadgenComponentNode;
+  const sample = (tile.defaultProps as any).dyn.icon_list.items as { title: string; line: string }[];
+  // With the second copy of the titles the tile stores (the older editor keeps its bytes), and without it.
+  for (const text of [sample.map(item => item.title).join("\n"), undefined]) {
+    const stored = { ...node, props: { ...node.props, ...(text && { text }) } } as LeadgenComponentNode;
+    (stored.props as any).dyn.icon_list.items = items;
+    const { original, list, rows } = await visit(stored);
+    for (const { title, line } of sample) if (title !== "Rewards") for (const word of [title, line]) expect.soft(original).not.toContain(word);
+    const served = miniDocument(`<html><body><p>${original}</p></body></html>`).querySelector("p")!;
+    expect.soft(served.querySelectorAll("strong").map(title => title.textContent)).toEqual(items.map(item => item.title));
+    expect.soft(served.textContent).toBe(items.map((item, i) => (i === 0 ? "🚶" : "") + item.title + (item.line ?? "")).join(""));
+    expect.soft(served.querySelector("img")?.getAttribute("src")).toBe("/media/pictures/moon.webp");
+    expect.soft(list.innerHTML, "the page script changes nothing in the rows").toBe(original);
+    expect.soft(rows).toHaveLength(items.length);
+  }
+});
+
+it("a list without items draws its text as before, byte for byte", () => {
+  const li = (line: string) => `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em"><svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="${defaultFunnelDesign.color.accent}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex:none;align-self:center"><path d="M5 12l5 5L20 7"/></svg><span>${line}</span></span>`;
+  for (const settings of [{ colour: "accent" }, { colour: "accent", ticks: "tick_one_one" }]) {
+    expect(renderSectionComponents([part(settings, "One\nTwo &amp; three")], defaultFunnelDesign)).toContain(`${li("One")}${li("Two &amp;amp; three")}</p>`);
+  }
+});
+
+// Review by w1-tests-3 (S0 row 3274): whatever a request stored in `items`, the sample text beside them never goes out.
+const SAMPLE = ICON_LIST_SAMPLE_TEXT.split("\n"), own = { title: "Own title", line: "Own line" };
+const sent = (settings: Record<string, unknown>, text = ICON_LIST_SAMPLE_TEXT) => {
+  const node = part(settings, text);
+  return renderSectionComponents([node], defaultFunnelDesign) + JSON.stringify(toPublicComponent(node));
+};
+it.each<[string, Record<string, unknown>, boolean]>([
+  ["missing", { columns_phones: 2 }, false], ["an empty list", { items: [] }, false], ["not a list", { items: "x" }, false],
+  ["all titles empty", { items: [{ title: "" }, { title: " " }] }, false],
+  ["one of two titles empty", { items: [own, { title: "", line: "x" }] }, true], ["one row not an item", { items: [own, null] }, true],
+])("items %s: no sample word goes out, a good row does", (_name, settings, drawn) => {
+  for (const word of SAMPLE) expect.soft(sent(settings), word).not.toContain(word);
+  expect(sent(settings).includes("Own title")).toBe(drawn);
+});
+it.each(["Save $50", "Save $$ now", "$& and $1"])("the title %s keeps its dollar signs in the editor's preview", title => {
+  const node = part({ items: [{ title }] });
+  (node.props as { dyn: Record<string, unknown> }).dyn.icon_list_style = { items_appear: "one_by_one" };
+  const html = renderSectionComponents([node], defaultFunnelDesign), shown = title.replaceAll("&", "&amp;");
+  expect(html).toContain(shown);
+  const preview = previewIconList(node as never, html);
+  expect(preview).toContain(shown);
+  expect(preview.split('class="lg-text-li"'), "one row").toHaveLength(2);
+});
+it("typed lines without items stay, also with one of our words among them", () => {
+  const html = sent({ columns_phones: 2 }, "Rewards\nMy own line");
+  expect(html).toContain("Rewards");
+  expect(html).toContain("My own line");
+});
+
+// S0, 24 Dec (REQUESTS 3147, card 025): one number; without it the row is as before.
+it("the space between icon and words is the number set, on a list with items and on one of plain lines", () => {
+  const gaps = (settings: Record<string, unknown>, text?: string) =>
+    [...renderSectionComponents([part(settings, text)], defaultFunnelDesign).matchAll(/class="lg-text-li"[^>]*;gap:([^"]+)"/g)].map(match => match[1]);
+  expect(gaps({ items })).toEqual(items.map(() => "0.5em"));
+  expect(gaps({ items, icon_gap_px: 14 })).toEqual(items.map(() => "14px"));
+  expect(gaps({ icon_gap_px: 0 }, "One\nTwo")).toEqual(["0px", "0px"]);
+  for (const wrong of [-1, 61, 2.5, "14"]) {
+    expect(validateSectionContent({ components: [part({ items, icon_gap_px: wrong })] } as never).errors.length, String(wrong)).toBeGreaterThan(0);
+    expect(gaps({ items, icon_gap_px: wrong })).toEqual(items.map(() => "0.5em"));
+  }
+});
+
+it("the space saved in the full editor is stored as the row's look, drawn over the row's own space, and shown again", () => {
+  const row = MAP_ROWS.find(entry => entry.control === "part-iconlist/style/space-between-icon-and-words")!;
+  const saved = writePartEdits({ components: [part({ items })] }, [{ row, value: 14, nodePath: [0] }]) as { components: LeadgenComponentNode[] };
+  const node = saved.components[0] as LeadgenComponentNode & { look?: object };
+  expect(node.look).toEqual({ body_text: { "place.gap": 14 } });
+  const refused = { components: [part({ items, icon_gap_px: 61 })] };
+  expect(writePartEdits(refused, [{ row, value: 61, nodePath: [0] }]), "the box ends at 60: left for the save's own check").toBe(refused);
+  expect(partLookSheet(LOOK_SCOPE, [node], defaultFunnelDesign.breakpoints)).toMatch(/span\.lg-text-li[^{]*\{[^}]*gap:14px!important/);
+  expect(shownField(row, node as never, node.look)).toMatchObject({ path: "props.dyn.icon_list.icon_gap_px", stored: 14 });
+});
 
 it("draws the saved items in order using projected media, the themed fallback tick and literal text", async () => {
   const { list, rows, component, runtime } = await visit(part({ items, colour: "accent", columns_phones: 2 }, "Old body"));

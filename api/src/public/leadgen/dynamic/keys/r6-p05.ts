@@ -30,4 +30,5 @@ export const KEYS_R6_P05: readonly KeyDef[] = [
   partKey("23", "part", "props.dyn.icon_list_style.items_appear", "enum: one_by_one (absent = All at once)", "part-iconlist/animation/items-appear"),
   partKey("24", "part", "props.dyn.icon_list_style.gap_s", "number 0.1–5 s, only with One by one (absent = 0.3)", "part-iconlist/animation/gap-between-items"),
   partKey("25", "part", "props.dyn.icon_list_style.align", "enum: center (absent = Left)", "part-iconlist/style/alignment"),
+  partKey("26", "part", "props.dyn.icon_list.icon_gap_px", "integer 0–60 px (absent = 0.5em)", "part-iconlist/style/space-between-icon-and-words"),
 ];

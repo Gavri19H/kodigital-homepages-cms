@@ -90,7 +90,9 @@ it("edits and resets only the selected desktop axis for every nudge action", () 
 
 it("limits both writer inputs to the actual entry and resolved type path, including genuine clears", () => {
   const sites = {
+    // One function for the frame and the top Save (frameLooksThrough): quotes-handlers calls it and writes nothing itself.
     "admin/leadgen/frame-handlers": "frameLookEdits frameWithoutEchoes writeFrameEdits frameReadBack",
+    "admin/leadgen/quotes-handlers": "",
     "admin/leadgen/sections-handlers": "partReadBack partLookEdits partWithoutEchoes writePartEdits",
     "admin/leadgen/look-panel/plan-route": "saveLooks",
     "admin/leadgen/looks-copy/here": "saveLooks",

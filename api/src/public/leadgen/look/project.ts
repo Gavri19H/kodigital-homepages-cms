@@ -31,7 +31,23 @@ export { companionTargets, rowLookKey } from "./binding-fields";
 
 // The first key excludes each remaining key, which can coexist with one another.
 const partners = new Map<LookKey, LookKey[]>();
+const replacing = new Map<LookKey, LookKey[]>();
+/** The page draws this value in its own markup, not by a style rule. */
+export function drawnInMarkup(key: LookKey): boolean {
+  return (LOOK_SHAPE.values[key] as { reader?: string } | undefined)?.reader === "markup";
+}
 for (const group of shape.exclusive_pairs) {
+  // A value drawn by the page's own markup counts at every width, so it excludes the others at every width.
+  if (drawnInMarkup(group[0]!)) {
+    const others = group.slice(1).flatMap(other => ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => other + suffix));
+    partners.set(group[0]!, others);
+    // The other way only a value for every width does: one for the computer or the phone leaves the rest of the page as it is.
+    for (const other of group.slice(1)) partners.set(other, [group[0]!]);
+    for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) for (const other of group.slice(1)) {
+      replacing.set(other + suffix, [group[0]!, ...group.slice(1).flatMap(key => suffix ? [key, key + suffix] : [key])]);
+    }
+    continue;
+  }
   for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
     const key = group[0]! + suffix;
     const others = group.slice(1).map(other => other + suffix);
@@ -42,6 +58,12 @@ for (const group of shape.exclusive_pairs) {
 
 export function exclusivePartners(key: LookKey): readonly LookKey[] {
   return partners.get(key) ?? [];
+}
+
+/** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
+ *  markup, and a width for the same screens, the key itself included. Empty for every other key. */
+export function replacedBy(key: LookKey): readonly LookKey[] {
+  return replacing.get(key) ?? [];
 }
 
 /** The old-field records of one level, as stored today: the part's component node and section record, the funnel's
@@ -210,6 +232,17 @@ function storedValue(row: MapRow, record: unknown, read: (path: string) => unkno
   return undefined;
 }
 
+/** The row as `node` draws it: the element follows the kind of text (role_by_node). A Text part without a kind is a heading
+ *  (components/presets.ts renderTextBlock). Without a node, or with a node of no known type, the row stays as stored. */
+export function rowFor(row: MapRow, node: unknown): MapRow {
+  if (!row.role_by_node || !isObj(node) || typeof node.type !== "string") return row;
+  const kind = isObj(node.props) && typeof node.props.role === "string" ? node.props.role : "heading";
+  const role = Object.hasOwn(row.role_by_node, kind) ? row.role_by_node[kind]! : row.role;
+  if (role === row.role) return row;
+  const fields = row.binding.fields?.map(f => f.role === row.role ? { ...f, role } : f);
+  return { ...row, role, ...(fields && { binding: { ...row.binding, fields } }) };
+}
+
 /** Each role a row can supply, once, even when several constants share a destination. */
 export function rowRoles(row: MapRow): RoleId[] {
   return row.binding?.fields || row.companions ? [...new Set(rowDestinations(row).map(t => t.role))] : [row.role];
@@ -311,9 +344,12 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
     for (const other of exclusivePartners(key)) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;
+    // A shadow is one choice: at one level the look's own step or numbers win over an old field, as on the page.
+    if (source.from === "old" && key.startsWith("box.shadow.")
+      && exclusivePartners(key).some(other => out.has(other) && out.get(other)!.source.from !== "old")) return;
     out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };
-  const rows = src.rows.filter(r => r.kind === "look" && rowRoles(r).includes(role));
+  const rows = src.rows.map(r => rowFor(r, src.old?.part?.node)).filter(r => r.kind === "look" && rowRoles(r).includes(role));
   for (const level of LEVELS) {
     const looks = NEW[level](src);
     const own = looks && Object.hasOwn(looks, role) ? looks[role] : undefined;

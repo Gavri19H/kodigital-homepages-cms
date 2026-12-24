@@ -25,7 +25,7 @@ const accepted = {
   "box.pad.top": 9, "box.pad.right": 17, "box.pad.bottom": 11, "box.pad.left": 19,
   "text.size": 17, "text.weight": 600, "text.colour": "#fafbfc",
   "text.letter_spacing": 0.3, "text.line_height": "23px",
-  "size.width": "83%", "size.height": "59px", "size.min_height": 47, "size.max_width": 367,
+  "size.width": "83%", "size.height": "59px", "size.min_height": 59, "size.max_width": 367,
   "place.above": 21, "place.below": 15, "place.left": 6, "place.right": 8, "place.align": "center",
 } satisfies Partial<Record<keyof typeof shape.values, LookValue>>;
 

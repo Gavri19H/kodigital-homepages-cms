@@ -1,3 +1,4 @@
+import { originalName } from "../../../../../leadgen/copy-name";
 import { isAnswered } from "../../../runtime/dependencies";
 import { flattenGridChildren, type LgComponentConfig, type LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, VarScope } from "../../client/hooks";
@@ -63,7 +64,8 @@ export function indexQuestions(config: LgPublicConfig, refNames: typeof answerRe
       const stored = component.internal_field ?? key;
       const fields = recordedAnswerFields(component);
       const primary = fields[0]?.field;
-      const slot = component.type === "NameFieldsGroup" && (key === "first" || key === "last") ? key + "_name" : key;
+      const base = key && originalName(key);
+      const slot = component.type === "NameFieldsGroup" && (base === "first" || base === "last") ? base + "_name" : base;
       const named = fields.find(binding => binding.field === key) ?? fields.find(binding => binding.slot === slot);
       const secret = component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true);
       for (const field of [stored, ...fields.map(binding => binding.field)]) {

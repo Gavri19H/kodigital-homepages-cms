@@ -6,7 +6,7 @@
 import { THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
 import { indexedField, isRowMembership } from "../../../public/leadgen/look/binding-fields";
 import { MAP_ROWS, rowsForKey, type MapRow } from "../../../public/leadgen/look/map/index";
-import { lookSpecOf } from "../../../public/leadgen/look/project";
+import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/project";
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import {
   LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
@@ -32,7 +32,32 @@ export interface LookPanelPreset {
 }
 export interface LookPanelTab { group: LookGroup; label: string; keys: LookPanelKey[]; presets: LookPanelPreset[] }
 /** One element kind's look: its tabs in fixed order; `states` = the states its role file declares. */
-export interface LookPanelRole { role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[] }
+export interface LookPanelRole {
+  role: RoleId; label: string; states: StateName[]; tabs: LookPanelTab[];
+  /** Key → the keys that are the same choice in another form (shape.v2.json exclusive_pairs), without "@desktop". */
+  rivals: Record<string, readonly string[]>;
+  /** What a step draws in the edited theme: step key → step → its numbers (shadowNumbers). Sent by the plan route. */
+  drawn?: Record<string, Record<string, LookValues>>;
+  /** Funnel scope, whose values hold every level: what the funnel itself stores, and what the levels below draw. */
+  levels?: { own: LookValues; below: LookValues };
+}
+
+/** The numbers each shadow step draws in a theme, from its design's own shadows ("0 8px 24px rgba(27,58,92,.08)"). A
+ *  shadow in another form (several layers, inset) is left out: it has no five numbers. */
+export function shadowNumbers(shadow: Readonly<Record<string, string>>): Record<string, Record<string, LookValues>> {
+  const steps: Record<string, LookValues> = {};
+  const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0").toUpperCase();
+  for (const step of ["sm", "md", "lg", "xl"]) {
+    const text = shadow[step]?.trim() ?? "";
+    const m = /^(-?[\d.]+)(?:px)? (-?[\d.]+)(?:px)? ([\d.]+)(?:px)?(?: (-?[\d.]+)(?:px)?)? rgba\((\d+), ?(\d+), ?(\d+), ?([\d.]+)\)$/.exec(text);
+    if (text !== "none" && !m) continue;
+    steps[step] = {
+      "box.shadow.x": Number(m?.[1] ?? 0), "box.shadow.y": Number(m?.[2] ?? 0), "box.shadow.blur": Number(m?.[3] ?? 0), "box.shadow.spread": Number(m?.[4] ?? 0),
+      "box.shadow.colour": m ? `#${[m[5], m[6], m[7]].map(c => hex(Number(c))).join("")}${hex(Number(m[8]) * 255)}` : "#00000000",
+    };
+  }
+  return { "box.shadow.step": steps };
+}
 
 export const LOOK_TABS: readonly { group: LookGroup; label: string }[] = [
   { group: "box", label: "Box" }, { group: "text", label: "Text" }, { group: "size", label: "Size" },
@@ -126,6 +151,9 @@ export function lookControl(spec: LookSpec, text = false): LookControl | null {
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
   if (!lookKeyOffered(role, key)) return false;
+  // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
+  // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
+  if (role === "progress_row" && key.startsWith("state.stuck.") && !/\.(above|min_height|pad_y)$/.test(key)) return false;
   const spec = lookSpecOf(key);
   if (typeof spec === "object" && spec.reader === "markup") {
     const base = parseLookKey(key)!.base;
@@ -241,5 +269,6 @@ export function lookPanelRole(role: RoleId, rows: readonly MapRow[] = MAP_ROWS, 
     return { group, label, presets: chips, keys: keys.map(k => ({ ...k, label: named(k) })) };
   });
   const states = STATE_NAMES.filter(name => Object.hasOwn(def.states ?? {}, name));
-  return { role, label: def.label, states, tabs };
+  const rivals = Object.fromEntries(tabs.flatMap(tab => tab.keys.flatMap(k => exclusivePartners(k.key).length ? [[k.key, exclusivePartners(k.key)]] : [])));
+  return { role, label: def.label, states, tabs, rivals };
 }

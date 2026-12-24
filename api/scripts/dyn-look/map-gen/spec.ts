@@ -47,8 +47,8 @@ const RULE_KEYS = new Set(["items", "match", "role", "role_by_node", "look_kind"
   "rows", "scope", "with", "old_writes", "factor", "companions", "desktop", "picture_source"]);
 const WITH_KEYS = new Set(["path", "values", "absent", "any", "for_options", "sum"]);
 /** The forms a row can hold that look/project.ts, save.ts and write-through.ts cannot read yet. A rule that needs one is
- *  listed, never mapped. The P01 steward's reader (REQUESTS line 1584; role_by_node: PLAN-P01 A3) turns its line to true. */
-export const READER = { with: false, role_by_node: false };
+ *  listed, never mapped. The P01 steward's reader (REQUESTS line 1584) turns its line to true; role_by_node is read by look/project.ts rowFor. */
+export const READER = { with: false, role_by_node: true };
 
 const list = <T>(v: T | readonly T[] | undefined): readonly T[] => v === undefined ? [] : Array.isArray(v) ? v : [v as T];
 const statesOf = (w: MapWith): LookValues[] => [...Object.values(w.values ?? {}), ...(w.absent ? [w.absent] : []), ...(w.any ? [w.any] : [])];

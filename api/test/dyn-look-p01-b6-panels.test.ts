@@ -190,9 +190,10 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     await retained(bad);
   }
 
-  async function succeed(changes: Changes, expected: Changes) {
+  // `filled`: what the panel adds to the typed settings by itself.
+  async function succeed(changes: Changes, expected: Changes, filled: Changes = {}) {
     await edit(changes);
-    const { message } = await submit(changes, part ? expected : changes);
+    const { message } = await submit({ ...changes, ...filled }, part ? expected : { ...changes, ...filled });
     expect(await stored()).toEqual(expected);
     expect(message).toBe("Saved." + (part ? refresh : ""));
   }
@@ -218,7 +219,9 @@ it.each(widths)("B6 · %i px · Button shows both reasons in reply order and an 
   await panel.partial(fill, bad);
   await panel.refusedOnly(bad);
   const corrected = { ...border, "box.shadow.blur": 8 };
-  await panel.succeed(corrected, { ...fill, ...corrected });
+  // S0-0004, S0-0006, S0-0009 (1) · A blur where there was no shadow gets the colour of the theme's lightest shadow.
+  const colour = { "box.shadow.colour": "#1B3A5C0F" };
+  await panel.succeed(corrected, { ...fill, ...corrected, ...colour }, colour);
 }, 60_000);
 
 it.each(widths)("B6 · %i px · Button shows a full refusal, keeps the entries and leaves the theme untouched", async width => {

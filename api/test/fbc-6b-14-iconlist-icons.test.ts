@@ -154,7 +154,14 @@ describe("List with icons at save, projection and server render", () => {
       }));
     }
     const missingTitle = { items: [{ title: "" }, items[3]] };
-    expect(group.project(missingTitle, part(missingTitle))).toBeUndefined();
+    // The item without a title draws nothing, the others stay (S0 row 3379); before, the whole list fell back to sample words.
+    expect(group.project(missingTitle, part(missingTitle))).toEqual({ items: [{ title: titles[3], icon: { kind: "icon", svg: LEADGEN_ICONS.trophy } }] });
+    const rows = (settings: Fields) => parseHtml(render(settings)).querySelectorAll(".lg-text-li").map(row => row.textContent.trim());
+    expect(rows(missingTitle)).toEqual([titles[3]]);
+    for (const empty of [{ items: [{ title: "" }] }, { items: [{ title: " " }, { title: "", icon: items[0]!.icon }] }]) {
+      expect(rows(empty), "a list with only empty titles draws no row").toEqual([]);
+      for (const word of titles) expect(render(empty), "nor a sample word").not.toContain(word);
+    }
   });
 });
 

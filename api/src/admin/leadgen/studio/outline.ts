@@ -256,6 +256,7 @@ export const module: StudioModule = {
     // The panel's title says the same name as the row.
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
+      if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
       var input = document.getElementById(bind === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
       return input ? input.value : studio.state()[bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text'];
     }
@@ -1164,7 +1165,13 @@ export const module: StudioModule = {
     function duplicatePage(page) {
       // The same section can occur in several slots, cases and allocations.
       // The duplicate route returns both identities of its source (sections-handlers.ts:1921).
-      if (!retryCopy || retryCopy.pageId !== page.page_id) retryCopy = { pageId: page.page_id, refs: Object.create(null), names: [] };
+      if (!retryCopy || retryCopy.pageId !== page.page_id) retryCopy = {
+        pageId: page.page_id, refs: Object.create(null), names: [],
+        // One id and the whole list: the copies name each other's new questions (section-copy-identity.ts).
+        sent: { copy_id: (Math.random().toString(36) + '0000000').slice(2, 8), with: page.slots.flatMap(function (slot) {
+          return slot.candidates.map(function (candidate) { return candidate.section_id; });
+        }) }
+      };
       var copies = retryCopy;
       var chain = Promise.resolve();
       page.slots.forEach(function (slot) {
@@ -1173,7 +1180,7 @@ export const module: StudioModule = {
           chain = chain.then(function () {
             if (own(copies.refs, id)) return;
             return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(id) + '/duplicate', {
-              method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
+              method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(copies.sent)
             }).then(readScreenWrite).then(function (copy) {
               if (!copy.public_id || copy.public_id === id || !copy.duplicated_from || copy.duplicated_from.public_id !== id) {
                 throw new Error('Could not identify the copied section.');
@@ -1830,6 +1837,8 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
+      // The sentence and its button stand under Save; the list of checks only names the reason and leads there.
+      if (body.fix_url) return [{ level: 'block', field: '', qid: null, message: 'Not saved: a funnel still runs the older engine.', fix_url: body.fix_url }];
       if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
       return keys.map(function (field) {
         var part = partForField(content, field);
@@ -1869,7 +1878,7 @@ export const module: StudioModule = {
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
         var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
-        if (!rows) { messages.push(text); return; }
+        if (!rows) { if (!issue.fix_url) messages.push(text); return; }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
           mark.setAttribute('data-outline-issue', '');
@@ -1928,6 +1937,14 @@ export const module: StudioModule = {
       Promise.resolve().then(syncHistory);
     }
     studio.on('change', change);
+    // A title typed in a panel waits there for Save; its row follows every key.
+    var drawnTitles = '';
+    document.addEventListener('input', function () {
+      if (studio.titleText) Promise.resolve().then(function () {
+        var titles = [boundText('section_headline'), boundText('section_subheadline')].join('\n\n');
+        if (titles !== drawnTitles) { drawnTitles = titles; refreshParts(studio.state()); }
+      });
+    });
     var saveButton = document.getElementById('lg-section-save');
     if (saveButton) {
       saveButton.addEventListener('click', function (event) {

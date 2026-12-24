@@ -15,4 +15,6 @@ export const KEYS_R7_K5: readonly KeyDef[] = [
     owner: "8b", validator: "8a", status: "new", backs: ["theme-progress/look/space-above-sticky-row"] },
   { id: "KR7-K5-07", record: "frame", path: "progress.row_padding_px", type: "nonnegative whole pixels",
     owner: "8b", validator: "8a", status: "new", backs: ["theme-progress/look/sticky-row-vertical-padding"] },
+  { id: "KR7-K5-08", record: "frame", path: "progress.width_desktop_px", type: "positive whole pixels",
+    owner: "8b", validator: "8a", status: "new", backs: ["theme-progress/look/width-on-desktop"] },
 ];

@@ -136,7 +136,14 @@ describe.skipIf(!BASE)(`real: a newer-engine funnel page draws the theme look sh
     const html = today.page(input, { ...record, looks: { headline: { "text.colour": "#13579B", "text.size": 19 } } });
     expect(html).toContain(HEADLINE_RULE);
     expect(headlineDecls(html)).toEqual(["color:#13579B!important", "font-size:19px!important"]);
-    expect(dynSheet(html).endsWith(themeLookSheet(SCOPE, { saved: { headline: { "text.colour": "#13579B", "text.size": 19 } } }, bp))).toBe(true);
+    // After it stand only the rules of single parts, for the colour stored on that very part: a part's own value counts
+    // over the theme's look (S0 row 3324). Nothing for the whole page may follow, or it would beat the theme's look.
+    const sheet = dynSheet(html), theme = themeLookSheet(SCOPE, { saved: { headline: { "text.colour": "#13579B", "text.size": 19 } } }, bp);
+    expect(sheet.includes(theme)).toBe(true);
+    const after = [...sheet.slice(sheet.lastIndexOf(theme) + theme.length).matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const own = [...html.matchAll(/<h[12][^>]*data-lg-look="([0-9a-f]{12})"/g)].map(m => m[1]!);
+    expect(after.filter(([, selector, value]) => !/^color:[^;]+!important$/.test(value!)
+      || !selector!.split(/,(?![^(]*\))/).every(one => own.some(id => one.includes(`[data-lg-look="${id}"]`))))).toEqual([]);
   });
 
   it("the funnel's own value for the same key wins (D9); the saved theme's other keys stay", () => {

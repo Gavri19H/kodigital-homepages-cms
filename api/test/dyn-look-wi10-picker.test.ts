@@ -13,10 +13,12 @@ import { fakeDocument, one } from "./helpers/dyn-look-s6-dom";
 /** The page's class of each element (look/roles/<role>.ts). */
 const DRAWN: Record<string, RegExp> = {
   slider: /class="lg-range-track"/, input: /class="lg-input[ "]/, answer_card: /<(?!option)[^>]* data-lg-choice=/,
+  headline: /class="lg-text-heading"/, body_text: /class="lg-text-body"/, helper_text: /class="lg-helper"/, chip: /class="lg-category"/,
 };
 const vehicle = { snapshot: "sample", default_featured: [448], logos: {}, makes: [{ make_id: 448, slug: "toyota", name: "Toyota" }],
   sample: { snapshot: "sample", make_id: 448, models: [{ model_id: "m_0123456789", name: "Camry" }], years: [{ year: 2024, m: [0] }] } };
 const slider = (slider_type?: string) => ({ type: "NumberRangeQuestion", props: { min: 0, max: 100, step: 1, default: 50, ...(slider_type && { slider_type }) } });
+const text = (role?: string) => ({ type: "TextBlock", props: { text: "Words", ...(role && { role }) } });
 const car = (type: string, vehicle_asks: string) => ({ type, props: { choice_source: "vehicle", vehicle_asks } });
 
 /** The element "Different here" opens on for a picked part, and the looks it asked for on the way. */
@@ -55,6 +57,12 @@ it.each([
   ["car make as buttons", car("ButtonAnswerGroup", "make"), "answer_card", "Answer card", null],
   ["car year as buttons", car("ButtonAnswerGroup", "year"), "answer_card", "Answer card", null],
   ["car make as cards", car("ImageCardAnswerGrid", "make"), "answer_card", "Answer card", null],
+  // A Text part is one element, by its kind. Red before the fix: these three opened on "Headline".
+  ["a Text part as Body", text("body"), "body_text", "Body text", "headline"],
+  ["a Text part as Helper", text("helper"), "helper_text", "Helper text", "headline"],
+  ["a Text part as Kicker", text("category_label"), "chip", "Chip", "headline"],
+  ["a Text part as Heading", text("heading"), "headline", "Headline", "body_text"],
+  ["a Text part without a kind", text(), "headline", "Headline", "body_text"],
   // From-To draws a track and two fields; S0 (REQUESTS line 1932): it opens on the fields.
   ["a slider from-to", slider("from_to"), "input", "Input field", null],
 ] as const)("%s opens on an element it draws", async (_name, part, role, label, notDrawn) => {
