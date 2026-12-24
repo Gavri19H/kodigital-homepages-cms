@@ -4899,10 +4899,11 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   const pagesProvided = body["pages"] !== undefined;
   let preparedPages: PreparedPage[] = [];
   let boardNames: string | null = null;
+  let boardPages: ResolvedFunnelPage[] = [];
   if (pagesProvided && sectionsProvided) {
     errors["pages"] = "pages and sections cannot both be provided in the same save";
   } else if (pagesProvided) {
-    const oldPages = placement?.oldPages ?? await loadVariantPages(c.env.DB, variant.id);
+    const oldPages = boardPages = placement?.oldPages ?? await loadVariantPages(c.env.DB, variant.id);
     const raw = body["pages"];
     const ifMatch = c.req.header("If-Match");
     if (!placement && !pageTagMatches(ifMatch, oldPages)) {
@@ -5053,17 +5054,15 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   // pages emptied every page of a live quote. A `pages` save that would remove
   // EVERY placement from a variant that has placements is refused unless the
   // request says so explicitly (`clear_all: true`, sent by the board only from
-  // an explicit removal of the last placement).
+  // an explicit removal of the last placement). Only placements the board draws
+  // count: no reload brings back one without a slot (R7-211).
   if (pagesProvided && body["clear_all"] !== true) {
     const kept = preparedPages.reduce(
       (n, page) => n + page.slots.reduce((m, slot) => m + slot.candidateSectionIds.length, 0),
       0,
     );
     if (kept === 0) {
-      const current = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM leadgen_funnel_variant_sections WHERE variant_id = ?")
-        .bind(variant.id)
-        .first<{ n: number }>();
-      if ((current?.n ?? 0) > 0) {
+      if (boardPages.some(page => page.slots.some(slot => slot.candidates.length > 0))) {
         return c.json({ error: "This would empty every page. Reload the board and try again." }, 409);
       }
     }
@@ -5208,8 +5207,22 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     }
     pushLibraryPlacement(c.env.DB, statements, placement);
   } else if (pagesProvided) {
-    statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id));
+    // Placements without a slot. In a version from before pages the board draws
+    // them as its pages, so this save replaces them. Beside real pages nobody
+    // sees them: they stay, off the replaced pages and out of the new positions.
+    const slotless = await c.env.DB.prepare(
+      "SELECT MAX(position) AS last FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND slot_id IS NULL",
+    ).bind(variant.id).first<{ last: number | null }>();
     let sectionRowPosition = 0;
+    if (slotless?.last != null) {
+      if (boardPages.some(page => page.id > 0)) {
+        statements.push(c.env.DB.prepare("UPDATE leadgen_funnel_variant_sections SET page_id = NULL WHERE variant_id = ? AND slot_id IS NULL").bind(variant.id));
+        sectionRowPosition = slotless.last + 1;
+      } else {
+        statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND slot_id IS NULL").bind(variant.id));
+      }
+    }
+    statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id));
     for (let pi = 0; pi < preparedPages.length; pi++) {
       const page = preparedPages[pi];
       if (page === undefined) continue;
