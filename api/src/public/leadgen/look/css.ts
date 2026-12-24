@@ -1091,18 +1091,19 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const outside = box ? `${open}:not(${from} ${box} *)` : "";
     zero([`:is(${wrappers.join(",")})${outside}${filter}:has(> *)`], [`padding-${side}`]);
   };
-  const inside = (from: string, side: "top" | "bottom", withPadding: boolean, filter = "") => {
+  const inside = (from: string, side: "top" | "bottom", withPadding: boolean, filter = "", stop = "") => {
     const edge = side === "top" ? FIRST : LAST;
-    const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
+    const down = (k: number) => `${from} > ${`*${edge}${open}${stop} > `.repeat(k - 1)}*${edge}`;
     zero(levels.map(down), [`margin-${side}`]);
-    if (withPadding) innerPadding(from, levels.map(down), side, filter);
+    if (withPadding) innerPadding(from, levels.map(down), side, filter + stop);
   };
   // X30 (b): a column gap stops at the painted question card, whether it is the column itself or inside the slot.
   // Bare cards count as wrappers. Stored column padding (X41) still replaces the design inset.
   const gapPadding = (target: string, side: "top" | "bottom") => {
     const unpainted = paintedCard ? `:not(${paintedCard})` : "";
     zero([`${target}${open}${unpainted}:has(> *)`], [`padding-${side}`]);
-    inside(`${target}${open}`, side, true, unpainted);
+    // Columns, Grid and Group hold parts of their own: the space at their inner edge is those parts' and stays, as with the old setting.
+    inside(`${target}${open}`, side, true, unpainted, def.id === "slot" ? ":not(.lg-stack,.lg-columns,.lg-grid-container)" : "");
   };
   // mediaCss and hiddenMediaCss hide native media when a replacement is inserted.
   // It can still be the first child, so guard both paths to its immediate wrapper.
