@@ -235,7 +235,8 @@ const CONTENT_ORDER: [string, string[]][] = [
   ["part-timer", ["timer-from-funnel-values", "btns-2", "words-before", "show", "words-under-the-digits", "values-from-answers"]],
   ["part-in-page-progress", ["steps", "step-names-for-this-part", "current-step", "step", "text-under-each-step-steps-down-the-page"]],
   ["part-answer-toast", ["after-an-answer-to", "message-for-each-answer", "values-from-answers"]],
-  ["part-scratch", ["under-the-cover", "hidden-text", "cover", "text-on-the-cover", "values-from-answers"]],
+  // "After reveal" stands open at the end, as the prototype draws it; the price list and the pop-up belong to its choices.
+  ["part-scratch", ["under-the-cover", "hidden-text", "cover", "text-on-the-cover", "values-from-answers", "when-revealed", "price-list", "pop-up"]],
   ["part-popup", ["question", "answers", "after-an-answer", "save-the-answer-as", "other-parts-in-the-pop-up", "values-from-answers"]],
   ["part-plan-stages", ["stages", "a-small-bar-fills-by-stage-25-50", "values-from-answers"]],
   ["part-story", ["slides", "values-from-answers"]],
