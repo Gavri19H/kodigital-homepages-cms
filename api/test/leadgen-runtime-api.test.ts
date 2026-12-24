@@ -33,7 +33,8 @@ import { mintPublicId, isPublicId } from "../src/leadgen/ids";
 import { verifyConfigToken, type ConfigTokenTuple } from "../src/public/leadgen/attempt";
 import { assignVariant } from "../src/public/leadgen/ab-hash";
 import { sha256Hex } from "../src/public/leadgen/auction/parse";
-import { LG_DYN_ENGINE_FILE } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import { seedPageFiles } from "../src/edge/static-cache";
 import { parseHtml } from "./helpers/mini-dom";
 import { parseDom, specIfMatches, type ParsedEl } from "./helpers/leadgen-visible-paint";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
@@ -1308,8 +1309,16 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
 
     // §3.2c: the versioned hydration-engine tag (route lands in its own slice).
     const runtime = parseHtml(html).querySelector(kind === "older" ? `head script[src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"][defer][onerror]`
-      : `script[src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"][defer]`);
+      : `head script[src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"][defer]`);
     expect(runtime?.textContent).toBe("");
+    // During a release an older server can be asked for this file. The older page asks again ([onerror]); for a newer page
+    // the server puts the files it names into the shared cache before the page goes out (F4, edge-dyn-files-seed.test.ts).
+    if (kind === "newer") {
+      const shared = new Map<string, Response>();
+      vi.stubGlobal("caches", { default: { match: async (key: string) => shared.get(key), put: async (key: string, file: Response) => { shared.set(key, file); } } });
+      try { await seedPageFiles(TENANT_ORIGIN, html); } finally { vi.unstubAllGlobals(); }
+      expect(await shared.get(TENANT_ORIGIN + runtime!.getAttribute("src"))?.text(), "the script waits in the shared cache").toBe(LG_DYN_ENGINE_JS);
+    }
     // the shell must NOT pre-set readiness — the ENGINE sets data-lg-ready="1".
     expect(html).not.toContain('data-lg-ready="1"');
     // The pre-hydration queue and option exclusion still ship in the shell.
