@@ -1,0 +1,126 @@
+// S0-0145: Google Analytics never gets personal data. What a field reads decides, not only what it is called.
+// The real events route and sender, with a fake collector in place of Google.
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
+import { mintPublicId } from "../src/leadgen/ids";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { eventsHandler } from "../src/public/leadgen/dynamic/l11/server/events";
+import type { CellField, Connector, ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
+import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
+import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
+import type { DynMoment } from "../src/public/leadgen/dynamic/shared/moments";
+import { ctxCapture } from "./helpers/leadgen-analytics-harness";
+import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const google: Connector = { id: crypto.randomUUID(), kind: "web", name: "Google", preset: "ga4_server",
+  web: { ...PRESETS.ga4_server.defaults, url: "https://collector.example/g/collect" } };
+const events = new Hono<{ Bindings: Env }>().post("/lg/dyn/events", eventsHandler);
+const reads = (name: string, ref: string, more: Partial<CellField> = {}): CellField =>
+  ({ name, source: { template: "{{v:s1}}", spans: { s1: { var: ref } } }, ...more });
+const hashed: Partial<CellField> = { transforms: ["trim", "lower", "sha256"] };
+const question = (type: string, key: string, props: object = {}, more: object = {}) =>
+  ({ type, question_id: "p_" + key, question_key: key, internal_field: key, props: { label: key, ...props }, ...more });
+const calc = (id: string, tree: object) => ({ id, label: id, tree });
+
+let db: SqliteDb, quote: string;
+beforeEach(() => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  ensureDynamicRegistered();
+  db = createDb();
+  quote = mintPublicId("quote");
+  db.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status) VALUES (1, ?, 'Local', 'quote_funnel', '[]', 'active')").run(quote);
+  const components = [
+    question("EmailInputQuestion", "reach"), question("PhoneInputQuestion", "ring"), question("AddressAutocompleteQuestion", "home"),
+    question("DateQuestion", "day"), question("FreeTextQuestion", "first_name"), question("FreeTextQuestion", "goal"),
+    question("FreeTextQuestion", "nick", { pii: true }), question("NumberInputQuestion", "weight"),
+    question("NumberInputQuestion", "income", { pii: true }), question("NameFieldsGroup", "who", { fields: ["given", "family"] }),
+  ];
+  section(71, components, true);
+  // Shown by a pop-up rule alone, so it stands on no page.
+  section(72, [question("EmailInputQuestion", "later_mail"), question("FreeTextQuestion", "colour")], false);
+  setting("popups", { rules: [{ id: "r1", popup: "lgs_72", trigger: { kind: "leave" }, once: true }] });
+  setting("variables", { v: 1, timers: [], samples: {}, calcs: [
+    calc("c1", { op: "answer_words", args: [{ var: "answer:first_name" }], lookup: { words: { Pat: "Pat" }, when_empty: "" } }),
+    calc("c2", { op: "if", cond: { groups: [{ field: "dyn:l1:calc_c1", op: "eq", value: "Pat" }] }, args: [{ text: "a" }, { text: "b" }] }),
+    calc("c3", { op: "add", args: [{ var: "answer:weight" }, { num: 1 }] }),
+  ] });
+});
+afterEach(() => { db.close(); vi.unstubAllGlobals(); __resetDynamicRegistryForTests(); });
+
+function section(id: number, components: object[], placed: boolean) {
+  db.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json, display_mode, status)
+    VALUES (?, ?, 'Screen', 'quote_funnel', 'life', 'Screen', ?, ?, 'active')`).run(id, "lgs_" + id, JSON.stringify({ components }), placed ? "inline" : "popup");
+  if (placed) db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (1, ?, 1)").run(id);
+}
+function setting(area: string, value: object) {
+  db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (1, ?, ?)").run(area, JSON.stringify(value));
+}
+
+const answers = {
+  "answer:reach": "pat@example.com", "answer:ring": "+15550100", "answer:home": "1 Main St", "answer:day": "1980-02-03", "answer:first_name": "Pat",
+  "answer:goal": "walk more", "answer:nick": "Patty", "answer:weight": 80, "answer:income": 4000, "answer:who": "Pat Doe", "answer:given": "Pat",
+  "answer:family": "Doe", "answer:later_mail": "late@example.com", "calc:c1": "Pat", "calc:c2": "Pat", "calc:c3": 81,
+  "ready:account_email": "pat@example.com", "ready:m_email": "pat@example.com", "ready:m_first_name": "Pat", "ready:language": "en",
+};
+/** What the collector receives as event fields, without the event's own id, session and time. */
+async function received(fields: CellField[], connector = google, moment: DynMoment = "purchase", props: object = {}, values: object = {}) {
+  const cell = { key: "hand", connector_id: connector.id, event: "custom", rules: {}, fields };
+  setting("connectors", { v: 1, connectors: [connector], plan: [{ moment, cells: [cell] }], secret_answers: [] } satisfies ConnectorsArea);
+  const sent: { url: URL; body: string }[] = [], { ctx, promises } = ctxCapture();
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => { sent.push({ url: new URL(url), body: String(init.body ?? "") }); return new Response(null, { status: 204 }); });
+  const response = await events.request("/lg/dyn/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+    envelope: { event_id: crypto.randomUUID(), moment, quote_id: quote, variant_id: "v", visitor_id: "d", ts: Date.now(), props },
+    cells: ["hand"], values: { ...answers, ...values }, page: { url: "https://site.example/", referrer: "" },
+  }) }, env(db), ctx);
+  expect(response.status).toBe(202);
+  await Promise.all(promises);
+  expect(sent).toHaveLength(1);
+  if (connector !== google) return sent[0]!.body;
+  return Object.fromEntries([...sent[0]!.url.searchParams].filter(([key]) => key.startsWith("ep.") && !/^ep\.(event_id|session_id|occurred_at)$/.test(key))
+    .map(([key, value]) => [key.slice(3), value]));
+}
+
+describe("S0-0145 a Google Analytics cell", () => {
+  it.each([
+    ["a mail address", "answer:reach"], ["a phone number", "answer:ring"], ["an address", "answer:home"], ["a date that can be a birth date", "answer:day"],
+    ["a name asked as text", "answer:first_name"], ["a name question", "answer:who"], ["one half of a name question", "answer:family"],
+    ["an answer marked Personal data", "answer:nick"], ["a number marked Personal data", "answer:income"], ["a question under its own id", "answer:q_p_reach"],
+    ["a question on a pop-up", "answer:later_mail"], ["a calculation over a name", "calc:c1"], ["a calculation over that calculation", "calc:c2"],
+    ["the account's mail address", "ready:account_email"], ["the mail address of the moment", "ready:m_email"], ["the first name of the moment", "ready:m_first_name"],
+  ])("drops %s, whatever the field is called", async (_what, ref) => {
+    expect(await received([reads("note", ref), reads("goal", "answer:goal")], google, "purchase", {}, { "answer:q_p_reach": "pat@example.com" })).toEqual({ goal: "walk more" });
+  });
+  it("drops the whole field when one of its values is personal, and keeps the rest", async () => {
+    const greeting: CellField = { name: "greeting", source: { template: "Hello {{v:s1}}, {{v:s2}}", spans: { s1: { var: "answer:first_name" }, s2: { var: "answer:goal" } } } };
+    expect(await received([greeting, reads("weight", "answer:weight"), reads("sum", "calc:c3"), reads("lang", "ready:language")]))
+      .toEqual({ weight: "80", sum: "81", lang: "en" });
+  });
+  it("keeps the hashed em and ph as before, and drops a hash under another name", async () => {
+    const sent = await received([reads("em", "answer:reach", hashed), reads("ph", "answer:ring", hashed), reads("visitor", "answer:reach", hashed)]) as Record<string, string>;
+    expect(Object.keys(sent).sort()).toEqual(["em", "ph"]);
+    for (const value of Object.values(sent)) expect(value).toMatch(/^[0-9a-f]{64}$/);
+  });
+  it("drops the given answer only where the question asks for personal data", async () => {
+    const field = [reads("said", "ready:m_answer"), reads("words", "ready:m_answer_words")];
+    const said = (key: string, value: string) => received(field, google, "answer", { question_key: key }, { "ready:m_answer": value, "ready:m_answer_words": value });
+    expect(await said("reach", "pat@example.com")).toEqual({});
+  });
+  it("sends an ordinary answer of a pop-up that a rule shows", async () => {
+    expect(await received([reads("colour", "answer:colour")], google, "purchase", {}, { "answer:colour": "red" })).toEqual({ colour: "red" });
+  });
+  it("drops an answer whose question the funnel no longer has", async () => {
+    expect(await received([reads("note", "answer:gone"), reads("goal", "answer:goal")], google, "purchase", {}, { "answer:gone": "x" })).toEqual({ goal: "walk more" });
+  });
+  it("still sends the given answer of any other question", async () => {
+    expect(await received([reads("said", "ready:m_answer")], google, "answer", { question_key: "goal" }, { "ready:m_answer": "walk more" })).toEqual({ said: "walk more" });
+  });
+  it("sends no answer at all while the funnel's screens can't be read", async () => {
+    db.prepare("ALTER TABLE leadgen_funnel_variant_sections RENAME TO gone").run();
+    expect(await received([reads("note", "answer:reach"), reads("goal", "answer:goal"), reads("sum", "calc:c3"), reads("lang", "ready:language")])).toEqual({ lang: "en" });
+  });
+  it("leaves another partner's fields as they are", async () => {
+    const hook: Connector = { id: crypto.randomUUID(), kind: "web", name: "Partner", web: { method: "POST", url: "https://partner.example/in", headers: [], body: "json" } };
+    expect(await received([reads("note", "answer:reach")], hook)).toContain("pat@example.com");
+  });
+});
