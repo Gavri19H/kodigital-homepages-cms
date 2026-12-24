@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { readBlob } from "./read-blob.mjs";
 
-const shardCount = 27;
+const shardCount = 36;
 function fail(message) {
   console.error(message);
   process.exitCode = 1;

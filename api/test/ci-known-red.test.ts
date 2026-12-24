@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -9,7 +9,9 @@ const api = join(import.meta.dirname, "..");
 const script = join(api, "scripts/ci/known-red.mjs");
 let root: string;
 let reports: string;
-const blob = (n: number) => join(reports, `blob-${n}-17`);
+/** The number of machines, from the one place that says it. */
+const MACHINES = Number(/shardCount = (\d+)/.exec(readFileSync(new URL("../scripts/ci/known-red.mjs", import.meta.url), "utf8"))![1]);
+const blob = (n: number) => join(reports, `blob-${n}-${MACHINES}`);
 const red = "test/mixed.test.mjs > group > red";
 const skip = "test/mixed.test.mjs > group > held";
 const green = "test/mixed.test.mjs > group > green";
@@ -41,7 +43,7 @@ beforeAll(async () => {
     onlyRed: `it("alone", ${fail});`,
     pending: `${pass} describe.skip("group", () => it("child", () => {})); it.todo("later");`,
   };
-  for (let i = 2; i <= 17; i++) fixtures[`pass${i}`] = pass;
+  for (let i = 2; i <= MACHINES; i++) fixtures[`pass${i}`] = pass;
   for (const [name, body] of Object.entries(fixtures)) {
     writeFileSync(join(root, `test/${name}.test.mjs`),
       `import { afterAll, describe, it } from "@vitest/runner";\n${body}\n`);
@@ -87,7 +89,7 @@ beforeAll(async () => {
   expect(await once(worker, "exit")).toEqual([0]);
 });
 
-function check({ fixture = "mixed", reds = red, skips = skip, exit = "1", count = 17,
+function check({ fixture = "mixed", reds = red, skips = skip, exit = "1", count = MACHINES,
   corrupt, missing, omitExit = false, given }: {
   fixture?: string; reds?: string; skips?: string; exit?: string; count?: number;
   corrupt?: string; missing?: number; omitExit?: boolean; given?: string[];
@@ -118,7 +120,7 @@ function rejects(options: Parameters<typeof check>[0], ...messages: string[]) {
 it("accepts an exact match and counts all shards", () => {
   const { code, output } = check();
   expect(code, output).toBe(0);
-  expect(output).toContain("passed 17, red known 1, red new 0, skipped known 1, skipped new 0, files 17");
+  expect(output).toContain(`passed ${MACHINES}, red known 1, red new 0, skipped known 1, skipped new 0, files ${MACHINES}`);
 });
 it("rejects a file that never ran", () => {
   rejects({ given: ["test/mixed.test.mjs", "test/pass3.test.mjs"] }, "shard 1: never ran: test/pass3.test.mjs");
@@ -140,19 +142,19 @@ it("rejects a failed suite without errors or red children alongside a known red"
   rejects({ fixture: "failedSuite", reds: "test/sibling.test.mjs > red", skips: "" },
     "file failed: test/sibling.test.mjs > inner"));
 it("rejects a report from another Vitest version alongside a known red", () =>
-  rejects({ fixture: "otherVersion" }, "blob-1-17.json: incompatible or empty blob"));
+  rejects({ fixture: "otherVersion" }, `blob-1-${MACHINES}.json: incompatible or empty blob`));
 it("rejects a file that cannot load", () => rejects({ fixture: "load", reds: "", skips: "" }, "file failed: test/load.test.mjs"));
 it("rejects a file hook failure with only passing cases", () =>
   rejects({ fixture: "hook", reds: "", skips: "" }, "file failed: test/hook.test.mjs"));
 it("detects a suite hook failure alongside a known red", () =>
   rejects({ fixture: "both", reds: "test/both.test.mjs > inner > red", skips: "" }, "file failed: test/both.test.mjs > inner"));
-it("rejects an empty report", () => rejects({ corrupt: "" }, "blob-1-17.json"));
-it("rejects an unreadable report", () => rejects({ corrupt: "[" }, "blob-1-17.json"));
-it("requires a result even with an exit file", () => rejects({ missing: 6 }, "blob-6-17.json"));
-it("rejects 16 of 17 shards", () => rejects({ count: 16 }, "blob-17-17.json", "blob-17-17.exit"));
+it("rejects an empty report", () => rejects({ corrupt: "" }, `blob-1-${MACHINES}.json`));
+it("rejects an unreadable report", () => rejects({ corrupt: "[" }, `blob-1-${MACHINES}.json`));
+it("requires a result even with an exit file", () => rejects({ missing: 6 }, `blob-6-${MACHINES}.json`));
+it("rejects a run with the last machine missing", () => rejects({ count: MACHINES - 1 }, `blob-${MACHINES}-${MACHINES}.json`, `blob-${MACHINES}-${MACHINES}.exit`));
 it("requires a valid exit code", () => {
-  rejects({ omitExit: true }, "blob-1-17.exit");
-  rejects({ exit: "" }, "blob-1-17.exit");
+  rejects({ omitExit: true }, `blob-1-${MACHINES}.exit`);
+  rejects({ exit: "" }, `blob-1-${MACHINES}.exit`);
 });
 it("rejects a nonzero exit without a red case", () =>
   rejects({ fixture: "pass2", reds: "", skips: "" }, "shard 1", "exit 1"));
