@@ -48,7 +48,7 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     }
   }
   // A picture's own Width keeps its old field too (a step, an exact number or Full). A width that the funnel or its theme sets for
-  // every picture must not cover it, on any screen. A picture set to its column's edge has no width of its own to give.
+  // every picture must not cover it, on any screen. Edge to edge and Column width have no value to give: css.ts leaves those boxes alone.
   if (isObj(node) && node.type === "ImageBlock" && isObj(node.design_overrides) && isObj(node.design_overrides.size)) {
     const { width } = node.design_overrides.size, set = isObj(node.props) && isObj(node.props.dyn) ? node.props.dyn.picture : undefined;
     const column = isObj(set) && (set.edge_to_edge === true || set.column_width === "edge" || set.column_width === "content");

@@ -39,7 +39,7 @@ import { ensureDynamicRegistered } from "../dynamic";
 import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type PublicMediaItem, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
-import { iconListOption, iconListTextUnused, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
+import { iconListOption, iconListTextUnused, isPictureRadius, L3_CONTAINER_TYPES, stickOption, type IconListOptions } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { lookAttrs } from "../look/css";
@@ -6097,6 +6097,12 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
       if (name === "style" && /[{}<]|url\(/i.test(raw)) continue;
       attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
     }
+  }
+  // On the page the l3-stick pack marks a pinned group once it runs. The full editor's canvas runs no pack, and the look role
+  // pinned_bar is written for that mark: here the editor's own drawings carry it. The page and the classic Studio never do.
+  if (ctx?.classic_studio === false && L3_CONTAINER_TYPES.some(type => type === node.type)) {
+    const edge = stickOption.project((options as Record<string, unknown>).stick, node)?.to;
+    if (edge) attrs.set("data-lg-stick", edge);
   }
   for (const [name, value] of Object.entries(look)) attrs.set(name, esc(value));
   if (marker !== undefined) attrs.set("data-lg-part", esc(marker));

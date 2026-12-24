@@ -62,7 +62,8 @@ describe.skipIf(!hasSqlite)("the space above a picture after a given kind", () =
     headline: { ...part("part-text", 1), props: { role: "heading", text: "Sample heading" } },
     // The part's own words: the binding to the section's line is for the screen's one subheading.
     sub_line: { ...part("part-subheadline", 1), bind: undefined, props: { text: "Sample line" } },
-    info_card: part("part-card", 1),
+    // A card without anything in it is hidden, so it holds a line.
+    info_card: { ...part("part-card", 1), children: [{ ...part("part-text", 5), props: { role: "body", text: "In the card" } }] },
     body_text: { ...part("part-text", 1), props: { role: "body", text: "Sample words" } },
   };
   const draw = (kind: string, look: { part?: Obj; theme?: Obj; funnel?: Obj } = {}) => {

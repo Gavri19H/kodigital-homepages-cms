@@ -810,6 +810,8 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
 
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
+/** The boxes whose older setting is a width of its own (dynamic/l2/media.ts pictureAttrs). */
+const OLDER_PICTURE_WIDTH = "[data-lg-picture-column],[data-lg-picture-edge]";
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
@@ -849,7 +851,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const lowest = def.id !== "unit_switch" ? [] : ([["size.width", "min-width", "5rem"], ["size.height", "min-height", "36px"]] as const)
     .flatMap(([key, prop, value]): Decl[] => c.has(key) && c.get(key) === "auto" ? [[prop, value]] : []);
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
-  if (baseDecls.length || scaled) for (const el of els) {
+  if (baseDecls.length || scaled) for (let el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
     // The header caps its logo's height (default-funnel styles.ts): a typed height lifts the cap, as for answer pictures.
@@ -873,6 +875,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // stands in the middle unless a side was chosen: here at any level, by the box of its part, or in the older Alignment, which the page
     // writes on the picture itself (r6-p05/picture-display.ts).
     if (def.id === "picture" && el.sel === ".lg-image-block") {
+      // Edge to edge and Column width are a part's own older widths: a width for every picture, from the funnel or the theme, leaves those
+      // boxes alone and only its other settings reach them. :where, so both rules weigh what one did. The part's own look still counts.
+      if (!partScope && c.has("size.width")) {
+        const rest = decls.filter(([p]) => p !== "width");
+        if (rest.length) out.push(rule(forms(scope, { ...el, sel: `${el.sel}:where(${OLDER_PICTURE_WIDTH})` }, partScope), rest));
+        el = { ...el, sel: `${el.sel}:where(:not(${OLDER_PICTURE_WIDTH}))` };
+      }
       decls = decls.flatMap(([p, v]): Decl[] => p === "margin-left" || p === "margin-right" ? [[`--lg-picture-${p.slice(7)}`, v], [p, v]] : [[p, v]]);
       if (c.has("size.width")) {
         if (!c.ownMaxWidth) decls = [...decls, ["max-width", "100%"]];
