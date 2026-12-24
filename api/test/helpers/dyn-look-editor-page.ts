@@ -7,6 +7,7 @@ import admin from "../../src/admin/router";
 import { LEADGEN_THEMES_KV_KEY } from "../../src/public/leadgen/designs/theme-store";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { markNewerEngine } from "./dyn-look-engine-marker";
+import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../../src/leadgen/vehicles/format";
 import { FUNNEL, SEC, seed } from "./dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./leadgen-analytics-harness";
 import { addSite, call, env } from "./x06-a2-sqlite";
@@ -22,7 +23,12 @@ export const text = (id: string, words: string, more: Obj = {}): Obj => ({ type:
 export const next = (id = "q_next", dyn?: Obj): Obj => ({ type: "ContinueButton", question_id: id, props: { label: "Next", ...(dyn && { dyn }) } });
 export const holds = (type: "Stack" | "CardPanel" | "Columns", id: string, children: Obj[], props: Obj = {}): Obj => ({ type, question_id: id, children, props });
 
-export async function startBoth() {
+/** The car catalogue, as the car service stores it. Without one the page draws a text box in place of the car list. */
+const CARS = "2026-01-01", carFiles: Obj = { [VEHICLE_LIVE_KEY]: { snapshot: CARS },
+  [vehicleMakesKey(CARS)]: { snapshot: CARS, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
+const MEDIA = { get: async (key: string) => carFiles[key] ? { text: async () => JSON.stringify(carFiles[key]), httpEtag: '"1"' } : null };
+
+export async function startBoth({ cars = false } = {}) {
   const db = seed();
   await markNewerEngine(db, FUNNEL);
   addSite(db, "visitor", "Example", "finance");
@@ -30,7 +36,7 @@ export async function startBoth() {
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
   // Changing a theme deletes the stored pages it finds in the list. The stub's list ignores the asked prefix and would lose the theme too.
   const saved = Object.assign(makeKvStub().kv, { list: async () => ({ keys: [], list_complete: true, cacheStatus: null }) });
-  const bindings = { ...env(db), CACHE: saved };
+  const bindings = { ...env(db), CACHE: saved, ...(cars && { MEDIA }) };
   /** The page and the editor read the same saved themes; nothing else is kept from one request to the next. */
   const visits = async () => {
     const { kv } = makeKvStub(), themes = await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY);
@@ -42,12 +48,14 @@ export async function startBoth() {
   await context.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     const editor = url.origin === EDITOR && url.pathname.includes("/admin/leadgen/");
-    if (!editor && !(url.origin === VISITOR && (url.pathname === "/lg" || url.pathname.startsWith("/lg/runtime/")))) return route.abort();
+    // The theme's fonts and the runtime have the same address on both hosts; without them the editor draws a stand-in font.
+    const runtime = [EDITOR, VISITOR].includes(url.origin) && url.pathname.startsWith("/lg/runtime/");
+    if (!editor && !runtime && !(url.origin === VISITOR && url.pathname === "/lg")) return route.abort();
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
     const res = editor
       ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, { ...bindings, CACHE: await visits() }, ctx)
-      : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: await visits(), EDGE_INNER: "1" }, ctx);
+      : await leadgenPublicRouter.request(VISITOR + url.pathname + url.search, { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: await visits(), EDGE_INNER: "1" }, ctx);
     await Promise.all(promises);
     await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
   });

@@ -1,0 +1,56 @@
+// S0, 24 December (row 3607): a car list with a Width of its own. The canvas and Preview draw it as wide as set, the page didn't seem to.
+// Width as the older field (Small 140 px, Large 280, a dragged 252) and as a look; the list with the real catalogue, and the text box a
+// visitor gets when the catalogue can't be read. The page is as wide as set, the editor as the page.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { next, startBoth, WIDTHS, type Both, type Obj, type Where } from "./helpers/dyn-look-editor-page";
+
+const SIZES: readonly (readonly [string, number, Obj])[] = [
+  ["Small, older field", 140, { design_overrides: { size: { width: "s" } } }],
+  ["Large, older field", 280, { design_overrides: { size: { width: "l" } } }],
+  ["dragged to 252, older field", 252, { design_overrides: { size: { width: { custom_px: 252 } } } }],
+  ["140 px, look", 140, { look: { input: { "size.width": "140px" } } }],
+  ["280 px, look", 280, { look: { input: { "size.width": "280px" } } }],
+  ["252 px, look", 252, { look: { input: { "size.width": "252px" } } }],
+];
+const car = (id: string, more: Obj): Obj => ({ type: "DropdownQuestion", question_id: id, internal_field: id + "_value", required: false, answer_type: "enum", choices: [], props: { choice_source: "vehicle", vehicle_asks: "make" }, ...more });
+const IDS = SIZES.map((_, i) => "q_car_" + i), PLACES: readonly Where[] = ["canvas", "preview", "other screen"];
+/** The field a visitor uses: the list, or the text box in its place. */
+const read = (ids: string[]) => {
+  const d = (globalThis as any).document, seen: Record<string, { field: string; options: number; left: number; width: number; root: number }> = {};
+  for (const id of ids) {
+    const root = ([...d.querySelectorAll(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`)] as any[]).find(e => e.getClientRects().length);
+    const field = root && ([root, ...root.querySelectorAll("select,input")] as any[]).find(e => e.matches("select,input") && e.getClientRects().length);
+    if (!field) return null;
+    const r = field.getBoundingClientRect();
+    seen[id] = { field: field.tagName, options: field.options?.length ?? 0, left: Math.round(r.left), width: Math.round(r.width), root: Math.round(root.getBoundingClientRect().width) };
+  }
+  return seen;
+};
+
+// The catalogue stays in the reader's memory once read, so the text box comes first.
+describe.each([["the text box without a catalogue", false], ["the car list", true]] as const)("%s", (name, cars) => {
+  let both: Both;
+  beforeAll(async () => { both = await startBoth({ cars }); await both.show([...SIZES.map(([, , more], i) => car(IDS[i]!, more)), next()]); }, 120_000);
+  afterAll(async () => { await both?.stop(); });
+  for (const width of WIDTHS) {
+    it(`the page draws it as wide as set, ${width}`, async () => {
+      const page = await both.measure("page", width, read, IDS);
+      console.log("B3 car", name, "page", width, JSON.stringify(page));
+      SIZES.forEach(([size, px], i) => {
+        const is = page[IDS[i]!]!;
+        expect(is.field, "the right field is drawn, or this case says nothing").toBe(cars ? "SELECT" : "INPUT");
+        if (cars) expect(is.options, "with its two makes").toBeGreaterThanOrEqual(3);
+        expect.soft(Math.abs(is.width - px), `${size}: ${is.width}, wanted ${px}`).toBeLessThanOrEqual(1);
+      });
+    }, 120_000);
+    it.each(PLACES)(`%s, ${width}: as on the page`, async place => {
+      const page = await both.measure("page", width, read, IDS), editor = await both.measure(place, width, read, IDS);
+      console.log("B3 car", name, place, width, JSON.stringify(editor));
+      SIZES.forEach(([size], i) => {
+        const a = page[IDS[i]!]!, b = editor[IDS[i]!]!;
+        expect.soft(b.field, size).toBe(a.field);
+        expect.soft(Math.abs(b.width - a.width), `${size}: page ${a.width}, ${place} ${b.width}`).toBeLessThanOrEqual(2);
+      });
+    }, 120_000);
+  }
+});
