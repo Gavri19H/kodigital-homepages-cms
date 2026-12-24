@@ -503,6 +503,8 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
     return `${colourRgb(o.colour, el)} ${px(o.x)} ${px(o.y)} ${px(o.blur)} ${px(o.spread)}`;
   }),
   text_colour: one("color", ["#1D3557", "#57351D"], (v, el) => colourRgb(v, el)),
+  // Neither sample is a weight the steps script sets itself (700, 600, 500).
+  text_weight: one("font-weight", [300, 800], v => String(v)),
   opacity: one("opacity", [0.83, 0.67], v => String(v)),
   scale: one("transform", [1.07, 0.93], v => `matrix(${Number(v)}, 0, 0, ${Number(v)}, 0, 0)`),
   // X56: the tick as drawn — the ::after content of the element's tick label (TICK_PROP, read in the page), never the
