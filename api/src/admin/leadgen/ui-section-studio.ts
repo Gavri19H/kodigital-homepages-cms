@@ -1489,6 +1489,10 @@ html,body{margin:0;padding:0;background:#fff}
 .btn-danger{background:#dc2626;border-color:#dc2626;color:#fff}
 `;
 
+const STUDIO_CANVAS_MOTION_CSS = `
+/* The canvas blocks scripts, so show pending parts without waiting for the entrance fallback. */
+[data-lg-motion="pending"]{opacity:1!important}`;
+
 // §6.1.4 canvas srcdoc shell (DEV-66): a COMPLETE same-origin document whose
 // body mounts the SAME #lg-studio-canvas-render region the island re-renders
 // (the island replaces the mount's markup with style + html per render — the
@@ -1514,7 +1518,7 @@ export function studioCanvasFrameSrcdoc(
     // sandbox now grants allow-scripts — the scripting grant exists ONLY so
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
-    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
     `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
   );
 }
