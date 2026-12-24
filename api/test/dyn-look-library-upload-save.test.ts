@@ -1,7 +1,7 @@
 // A picture uploaded INSIDE the Media library window is the picture of the setting the window was opened from: Save stores it, it is
 // there after a reload, and it stands in the library. A refused upload says why, and nothing looks saved.
 // Pressed in a real browser at 390 and 1280. Red on the base: the window kept the file for the library only, Save wrote nothing.
-import type { Locator } from "playwright";
+import type { Locator, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
 import { png, startMedia, type Media, type Obj } from "./helpers/media-browser";
@@ -136,23 +136,101 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       expect(seen).toEqual(Array(10).fill("stored"));
     }, 2 * WIDE);
 
+    /** Lets a file fall on the window's drop place. */
+    const drop = async (name: string, type: string, bytes: Buffer) => {
+      const data = await media.page.evaluateHandle(([file, kind, text]) => {
+        const w = globalThis as any, data = new w.DataTransfer();
+        data.items.add(new w.File([w.Uint8Array.from(w.atob(text), (c: string) => c.charCodeAt(0))], file, { type: kind }));
+        return data;
+      }, [name, type, bytes.toString("base64")] as const);
+      const at = picker().locator("[data-library-drop]");
+      await at.waitFor();
+      await at.dispatchEvent("drop", { dataTransfer: data });
+    };
     it("one picture dropped into the window is the setting's picture after Save", async () => {
       await reset();
       const setting = SETTINGS[0]!, name = `dropped-${width}.png`;
       await setting.open(width);
       await setting.library();
-      const at = picker().locator("[data-library-drop]");
-      await at.waitFor();
-      const data = await media.page.evaluateHandle(([file, text]) => {
-        const w = globalThis as any, data = new w.DataTransfer();
-        data.items.add(new w.File([w.Uint8Array.from(w.atob(text), (c: string) => c.charCodeAt(0))], file, { type: "image/png" }));
-        return data;
-      }, [name, png(320, 200).toString("base64")] as const);
-      await at.dispatchEvent("drop", { dataTransfer: data });
+      await drop(name, "image/png", png(320, 200));
       await poll(() => media.rows(name).length).toBe(1);
       await picker().waitFor({ state: "hidden" });
       await save();
       await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
+    }, WIDE);
+
+    it.each([["a video", "mp4", "video/mp4", "made-up film"], ["a font", "woff2", "font/woff2", "wOF2 made-up font"]])("holds %s that is dropped where a picture is meant: it stays in the library and a sentence says so", async (_name, ending, type, words) => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `other-${width}.${ending}`;
+      await setting.open(width);
+      await setting.library();
+      await drop(name, type, Buffer.from(words));
+      await poll(() => media.rows(name).length).toBe(1);
+      await poll(() => picker().innerText()).toMatch(/other-\d+\.\w+ — Uploaded.*It stays in the library: this setting needs a picture\./);
+      await poll(() => picker().locator("[data-ai-upload]").first().isEnabled()).toBe(true);
+      expect(await picker().isVisible()).toBe(true);
+      await close();
+      expect(await media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue()).toBe(OLD);
+      expect([setting.stored(), await media.page.locator("#lg-section-save").isDisabled()]).toEqual([OLD, true]);
+    }, WIDE);
+
+    it("holds Upload and drop closed until the first picture is in its setting, however slow the list is", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `slow-${width}.png`, second = `second-try-${width}.png`;
+      await setting.open(width);
+      await setting.library();
+      expect.soft(await picker().innerText()).toContain("One file you add here goes straight into the setting you came from.");
+      await poll(async () => await picker().locator("[data-media-pick]").count() > 0 || (await picker().innerText()).includes("No pictures in the library."), { message: "the list of the opened window is there" }).toBe(true);
+      const waiting: Route[] = [], list = (url: URL) => url.pathname === "/api/admin/media";
+      await media.page.route(list, route => { waiting.push(route); });
+      await upload(name, png(90, 60));
+      await poll(() => waiting.length).toBe(1);
+      expect([await picker().locator("[data-ai-upload]").first().isDisabled(), await picker().locator("[data-library-drop]").isDisabled()]).toEqual([true, true]);
+      await media.page.evaluate(() => { const at = (globalThis as any).document.querySelector("[data-library-drop]"); at.disabled = false; });
+      await drop(second, "image/png", png(70, 50));
+      expect(await picker().innerText()).toContain("Wait for the upload to finish, then add the next file.");
+      await waiting[0]!.continue();
+      await picker().waitFor({ state: "hidden" });
+      await media.page.unroute(list);
+      expect(media.rows(second)).toEqual([]);
+      await save();
+      await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
+    }, WIDE);
+
+    it("holds two videos added together out of the video field, and says what to do", async () => {
+      await reset();
+      const page = media.page, names = [`film-a-${width}.mp4`, `film-b-${width}.mp4`];
+      await studio(width);
+      await pick("q_pic", "part-picture");
+      await press(page.locator('[data-insp-entry="part-picture"] [data-insp-control="part-picture/content/show"]').getByRole("button", { name: "Video", exact: true, includeHidden: true }));
+      await press(page.locator('[data-insp-entry="part-picture"]').getByRole("button", { name: "Choose video", exact: true, includeHidden: true }));
+      await picker().waitFor();
+      await press(picker().getByRole("tab", { name: "Upload and library" }));
+      const asked = page.waitForEvent("filechooser");
+      await picker().locator("[data-ai-upload]:visible").first().click();
+      await (await asked).setFiles(names.map(name => ({ name, mimeType: "video/mp4", buffer: Buffer.from("made-up film") })));
+      await poll(() => names.map(name => media.rows(name).length)).toEqual([1, 1]);
+      await poll(async () => (await picker().locator("[data-library-uploads]").innerText()).match(/Add one video at a time\./g)?.length).toBe(2);
+      expect(await picker().locator("[data-library-uploads]").innerText()).not.toContain("below");
+      expect(await picker().isVisible()).toBe(true);
+    }, WIDE);
+
+    it("holds a video in the video field: the file box asks for a video, and it is stored", async () => {
+      await reset();
+      const page = media.page, name = `film-${width}.mp4`;
+      await studio(width);
+      await pick("q_pic", "part-picture");
+      await press(page.locator('[data-insp-entry="part-picture"] [data-insp-control="part-picture/content/show"]').getByRole("button", { name: "Video", exact: true, includeHidden: true }));
+      await press(page.locator('[data-insp-entry="part-picture"]').getByRole("button", { name: "Choose video", exact: true, includeHidden: true }));
+      await picker().waitFor();
+      await press(picker().getByRole("tab", { name: "Upload and library" }));
+      expect(await picker().locator("#lg-media-upload-file").getAttribute("accept")).toBe("video/*");
+      const asked = page.waitForEvent("filechooser");
+      await picker().locator("[data-ai-upload]:visible").first().click();
+      await (await asked).setFiles({ name, mimeType: "video/mp4", buffer: Buffer.from("made-up film") });
+      await picker().waitFor({ state: "hidden" });
+      await save();
+      await poll(() => section()[0]!.props.dyn?.media).toMatchObject({ kind: "video", video: media.rows(name)[0]!.storage_key });
     }, WIDE);
 
     it("a refused file says why, and the setting and the record keep the picture", async () => {
@@ -166,6 +244,53 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
       await close();
       expect(await media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue()).toBe(OLD);
       expect([setting.stored(), media.rows(name)]).toEqual([OLD, []]);
+    }, WIDE);
+
+    it("only the picture changes: everything else stored on the part stays; Undo brings the old one back, and it can be uploaded again", async () => {
+      const full: Obj = { ...PARTS[0]!, props: { source: "media", logoMediaId: OLD, alt: "A picture", caption: "Words below", dyn: { picture: { crop: { focus: { x: 0.2, y: 0.7 } }, shadow: "soft" } } },
+        design_overrides: { size: { width: { custom_px: 240 } } } };
+      const res = await call(media.db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { content_json: { components: [full, ...PARTS.slice(1)] } });
+      expect(res.status, JSON.stringify(res.json).slice(0, 500)).toBe(200);
+      const setting = SETTINGS[0]!, before = section(), value = () => media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue();
+      const names = [`once-${width}.png`, `again-${width}.png`];
+      const put = async (name: string) => {
+        await setting.library();
+        await upload(name, png(700, 500, 77));
+        await poll(() => media.rows(name).length).toBe(1);
+        await picker().waitFor({ state: "hidden" });
+        const key = media.rows(name)[0]!.storage_key;
+        await poll(value).toBe(key);
+        return key;
+      };
+      await setting.open(width);
+      await put(names[0]!);
+      await press(media.page.locator('[data-studio-act="undo"]'));
+      await poll(value, { message: "after Undo" }).toBe(OLD);
+      const key = await put(names[1]!);
+      await save();
+      const wanted = structuredClone(before);
+      wanted[0]!.props.logoMediaId = key;
+      expect(section()).toEqual(wanted);
+    }, WIDE);
+
+    it.each([
+      ["the server fails", (route: Route) => route.fulfill({ status: 500, contentType: "text/html", body: "<h1>Error</h1>" })],
+      ["no answer comes", (route: Route) => route.abort()],
+    ] as const)("%s: a sentence says that the upload failed, the button is back, the next upload works", async (_name, answer) => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `failed-${++n}.png`, address = "**/api/admin/media/upload";
+      await setting.open(width);
+      await setting.library();
+      await media.page.route(address, answer);
+      await upload(name, png(40, 40));
+      await poll(() => picker().locator("[data-library-uploads]").innerText()).toMatch(/failed-\d+\.png — Upload failed/);
+      await media.page.unroute(address);
+      expect([setting.stored(), media.rows(name)]).toEqual([OLD, []]);
+      await poll(() => picker().locator("[data-ai-upload]").first().isEnabled()).toBe(true);
+      await upload(name, png(40, 40));
+      await picker().waitFor({ state: "hidden" });
+      await save();
+      await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
     }, WIDE);
 
     it("several files at once stay in the library, and the window asks to choose one", async () => {
