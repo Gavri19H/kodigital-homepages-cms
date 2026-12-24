@@ -101,7 +101,9 @@ describe("empty admin registries", () => {
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.
     // Release 2: "A/B templates" says that the test starts at once and does it in one request; nothing else on the page changed.
-    ["templates", "c6b8a4415c7cc051ec9b020c43ffad3744db2dd4b3260f263fe7ac465a690577"],
+    // Deleting a template asks first and says when no answer comes (c6b8a441… before): without those three script lines the
+    // page gives c6b8a441… again.
+    ["templates", "9a0f54ed0fad78837fb5539c797989dfa28735e0c1e716329ef1b4b023a5bcd4"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
