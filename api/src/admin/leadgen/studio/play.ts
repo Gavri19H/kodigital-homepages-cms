@@ -342,12 +342,14 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
       if (!field || sample === undefined || box.type === "checkbox" || box.type === "radio") return;
       const value = held(field) ?? fitting(node, sample);
       if (value === undefined || value === null || typeof value === "object") return;
-      if (held(field) === undefined) store(field, value);
-      if (box.value === String(value)) return;
-      box.value = String(value);
-      // The engine draws a slider's number and track on its event, once it listens.
-      // Not where the slider can't show it: the browser has cut the value, and the event would store the cut one over the person's.
-      if (box.type === "range" && box.value === String(value)) void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
+      const mine = held(field) !== undefined, slides = box.type === "range", was = box.value;
+      if (was !== String(value)) box.value = String(value);
+      // A browser cuts what a slider can't hold (80 of 50, 12.5 between two steps) and empties a number or a date it can't read. Then the
+      // box goes back to where it stood: a person's own answer stays stored, a sample is dropped.
+      if (slides ? Number(box.value) !== Number(value) : box.value === "" && String(value) !== "") { box.value = was; return; }
+      if (!mine) store(field, value);
+      // The engine draws a slider's number and track on its event, once it listens. The event stores what the box holds.
+      if (slides && box.value !== was) void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
     });
     if (told.length) told.push("answer:q_" + id, ...(node.question_key ? ["answer:" + node.question_key] : []));
   };

@@ -17,9 +17,9 @@ async function open(node: Record<string, unknown>, box: string, held: Record<str
     dispatchEvent: () => { sent.push(input.value); stored[String(node.internal_field)] = input.value; return true; } });
   Object.assign(input, { type: input.getAttribute("type") ?? "text" });
   if (input.getAttribute("type") === "range") {
-    // A browser cuts a slider's value to its ends.
+    // A browser cuts a slider's value to its ends and puts it on a whole step.
     let now = input.getAttribute("value")!;
-    Object.defineProperty(input, "value", { get: () => now, set: (value: string) => { now = String(Math.min(Number(input.getAttribute("max")), Math.max(Number(input.getAttribute("min")), Number(value)))); } });
+    Object.defineProperty(input, "value", { get: () => now, set: (value: string) => { now = String(Math.round(Math.min(Number(input.getAttribute("max")), Math.max(Number(input.getAttribute("min")), Number(value))))); } });
   }
   let hooks!: Hooks;
   vi.stubGlobal("dispatchEvent", () => true);
@@ -39,7 +39,16 @@ const range = { type: "NumberRangeQuestion", question_id: "second", internal_fie
 const dropdown = { type: "DropdownQuestion", question_id: "second", internal_field: "shared", choices: [{ value: "a" }, { value: "b" }] };
 
 it("a slider that can't show the person's 80 doesn't turn it into 50", async () => {
-  expect(await open(range, slider, { shared: "80" }, { shared: 35 })).toMatchObject({ stored: "80", sent: [] });
+  expect(await open(range, slider, { shared: "80" }, { shared: 35 })).toMatchObject({ box: "0", stored: "80", sent: [] });
+  const at20 = slider.replace('value="0"', 'value="20"');
+  expect(await open(range, at20, { shared: "80" }, { shared: 35 }), "the box goes back to where it stood").toMatchObject({ box: "20", stored: "80", sent: [] });
+});
+it.each(["35.0", "035"])("the same number written as %s is shown and drawn", async typed => {
+  expect(await open(range, slider, { shared: typed }, { shared: 10 })).toMatchObject({ box: "35", sent: ["35"] });
+});
+it("a sample the slider can't hold is dropped, an answer of the person's own stays", async () => {
+  expect(await open(range, slider, {}, { shared: 12.5 })).toMatchObject({ box: "0", stored: undefined, sent: [] });
+  expect(await open(range, slider, { shared: "12.5" }, { shared: 10 })).toMatchObject({ box: "0", stored: "12.5", sent: [] });
 });
 it("a slider that can show it does, and is drawn", async () => {
   expect(await open(range, slider, { shared: "40" }, { shared: 35 })).toMatchObject({ box: "40", stored: "40", sent: ["40"] });

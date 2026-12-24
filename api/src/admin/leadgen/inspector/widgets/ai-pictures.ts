@@ -963,7 +963,8 @@ const pictureReviewScript = String.raw`
       return Promise.resolve(fetch(url, init)).then(function (response) {
         return response.json().then(function (data) {
           if (!response.ok) {
-            var error = new Error(data.error || 'The request failed.');
+            // The server's own words for a fault nobody expected (src/index.ts onError) say nothing: the place says what failed.
+            var error = new Error(data.error === 'Internal Server Error' ? '' : data.error || 'The request failed.');
             error.quota = data.quota;
             throw error;
           }

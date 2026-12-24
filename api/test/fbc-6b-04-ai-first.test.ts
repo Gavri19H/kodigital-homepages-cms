@@ -304,3 +304,23 @@ it("keeps a late creation from picking a picture for a newly opened answer", asy
   expect(JSON.stringify(ui.part)).toBe(before);
   expect(ui.redraw).toHaveBeenCalledTimes(0);
 });
+
+it("says in plain words which list could not be loaded, and Try again asks for it", async () => {
+  // What src/index.ts answers when a handler throws (seen with an older copy of the data, GET /api/admin/sites).
+  let broken = true;
+  const ui = studio(true, (url, init) => broken && (url === "/api/admin/sites" || url.startsWith("/api/admin/ai/presets?"))
+    ? Response.json({ error: "Internal Server Error" }, { status: 500 }) : pictureRead(url, init));
+  ui.grid.querySelector(".lg-card-img")!.click();
+  ui.grid.querySelector(".lg-card-img")!.click();
+  ui.picker.querySelector("[data-ai-one]")!.click();
+  ui.prompt.value = "A blue bicycle";
+  ui.prompt.fire("input");
+  await vi.waitFor(() => expect(ui.picker.textContent).toContain("Could not load sites."));
+  await vi.waitFor(() => expect(ui.picker.textContent).toContain("Could not load image presets."));
+  expect(ui.picker.textContent).not.toContain("Internal Server Error");
+  broken = false;
+  const again = ui.picker.querySelectorAll("button").find(button => button.textContent.trim() === "Try again" && !button.hidden)!;
+  again.click();
+  await vi.waitFor(() => expect(ui.picker.querySelector("#lg-media-ai-generate")!.disabled).toBe(false));
+  expect(ui.picker.textContent).not.toContain("Could not load");
+});

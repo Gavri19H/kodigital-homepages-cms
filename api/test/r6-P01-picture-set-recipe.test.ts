@@ -96,6 +96,7 @@ it.each(cases)("stores only the edited matching-set %s before generation and exc
 it.each([
   ["the sites", { sites: true }, "The list of sites could not be loaded. Click a field here to try again.", ["Studio photo", "Illustration"]],
   ["the styles", { styles: true }, "The list of styles could not be loaded. Click a field here to try again.", []],
+  ["both", { sites: true, styles: true }, "The lists of sites and styles could not be loaded. Click a field here to try again.", []],
 ] as const)("%s can't be loaded: a plain sentence, what did arrive is shown, and the next click tries again", async (_name, broken, sentence, listed) => {
   const editor = open(structuredClone(picture), { ...broken }), status = editor.document.querySelector("[data-set-status]")!, style = editor.field("ai-style").querySelector("select")!;
   const names = () => style.querySelectorAll("option").map(option => option.textContent);
@@ -103,6 +104,14 @@ it.each([
   await vi.waitFor(() => expect(status.textContent).toBe(sentence));
   expect(names()).toEqual(listed);
   if (listed.length) { style.value = "9"; style.fire("change"); }
+  // Typing goes on without a question to the server at every letter.
+  const asked = editor.fetch.mock.calls.length, words = editor.field("describe-the-set").querySelector("textarea, input")!;
+  for (const letter of ["a", "ab", "abc"]) { words.value = letter; words.fire("input"); words.fire("change"); }
+  const site = editor.document.querySelector("[data-set-site]")!;
+  site.fire("input");
+  site.fire("change");
+  await Promise.resolve();
+  expect(editor.fetch.mock.calls.length, "requests while typing").toBe(asked);
   editor.broken.sites = editor.broken.styles = false;
   style.fire("focus");
   await vi.waitFor(() => expect(status.textContent).toBe(""));

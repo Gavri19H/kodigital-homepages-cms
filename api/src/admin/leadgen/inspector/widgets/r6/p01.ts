@@ -593,7 +593,7 @@ const matchingSet = String.raw`
     if (view.options) return view.options;
     var slot = view.slot;
     var missing = function () { return null; };
-    // One list that doesn't come leaves the other one usable. The next click in a field asks for the missing one again.
+    // One list that doesn't come leaves the other one usable. The next focus of a field asks for the missing one again, not each letter.
     view.options = Promise.all([request('/api/admin/sites').catch(missing), view.styles || loadStyles([], 1).catch(missing)]).then(function (result) {
       if (slot.setView !== view) return false;
       var styles = result[1], site = slot.querySelector('[data-set-site]'), preset = setField(slot, 'style');
@@ -604,7 +604,7 @@ const matchingSet = String.raw`
       if (!styles || !result[0]) {
         view.options = null;
         view.failed = true;
-        notify(view, 'The list of ' + (styles ? 'sites' : 'styles') + ' could not be loaded. Click a field here to try again.');
+        notify(view, 'The ' + (styles ? 'list of sites' : result[0] ? 'list of styles' : 'lists of sites and styles') + ' could not be loaded. Click a field here to try again.');
         return false;
       }
       var sites = result[0].resource;
@@ -786,7 +786,7 @@ const matchingSet = String.raw`
       slot.addEventListener('focusin', function () { if (slot.setView) loadOptions(slot.setView); });
       function formInput(event) {
         event.stopPropagation();
-        if (slot.setView) { slot.setView.edited = true; loadOptions(slot.setView); }
+        if (slot.setView) { slot.setView.edited = true; if (!slot.setView.failed) loadOptions(slot.setView); }
       }
       slot.addEventListener('input', formInput); slot.addEventListener('change', formInput);
       slot.querySelector('[data-set-member]').addEventListener('change', function () { showReview(slot.setView); });
