@@ -7500,12 +7500,14 @@ ${ENGINE_WAY_SCRIPT}
       var vErr = document.querySelector('[data-delete-variant-err="' + vpub + '"]');
       hide(vErr);
       if (!window.confirm('Delete variant ' + vlabel + '?')) { return; }
-      var vsay = function (text) {
-        dv.disabled = false;
+      var vsay = function (text, gone) {
+        dv.disabled = !!gone;
         if (vErr) { while (vErr.firstChild) { vErr.removeChild(vErr.firstChild); } vErr.appendChild(document.createTextNode(text)); show(vErr); }
       };
       // This tab still draws the version, so the page opens again, and never on the version that is gone.
       var vgone = function () {
+        // Said here first: whoever has unsaved changes and answers "Stay" keeps the old drawing.
+        vsay('Variant ' + vlabel + ' is deleted. Reload the page to go on without it.', true);
         try { window.sessionStorage.setItem('lg-quote-flash', 'lg-quote-ok|Variant ' + vlabel + ' is deleted.'); } catch (eFlash) {}
         var query = new URLSearchParams(window.location.search || '');
         if (query.get('variant') !== vpub) { window.location.reload(); return; }
@@ -7524,8 +7526,8 @@ ${ENGINE_WAY_SCRIPT}
       };
       dv.disabled = true;
       req('DELETE', API + '/variants/' + encodeURIComponent(vpub)).then(function (res) {
-        if (res.ok) { vgone(); return; }
         if (res.status === 404 || !res.body) { return vlook(); }
+        if (res.ok) { vgone(); return; }
         vsay(firstFieldError(res.body));
       }, vlook);
       return;
