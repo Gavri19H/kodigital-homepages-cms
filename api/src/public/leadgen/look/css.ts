@@ -127,7 +127,7 @@ const CORNERS = [
   ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
 ] as const;
-const SHADOW = exclusivePartners("box.shadow.step");
+const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
