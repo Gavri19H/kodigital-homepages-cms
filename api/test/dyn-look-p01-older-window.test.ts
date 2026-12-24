@@ -89,6 +89,44 @@ it("routing rule: an older window saves its name and keeps the newer order and m
   expect(await rule()).toMatchObject({ priority: 7, value_multiplier: 3 });
 }, 60_000);
 
+it("routing rule and funnel rule, the same setting in two windows, both ways round: told once, then the save counts", async () => {
+  const CLASH = "Someone else changed this setting. Save again to use yours.";
+  const other = await page.context().newPage();
+  const press = (w: Page, selector: string) => w.locator(selector).first().evaluate(el => (el as unknown as { click(): void }).click());
+  async function both(name: string, load: (w: Page) => Promise<void>, edit: string, modal: string, field: string, save: string, stored: () => Promise<string>) {
+    for (const w of [page, other]) { await load(w); await w.locator(edit).first().waitFor({ state: "attached" }); await press(w, edit); await w.locator(field).waitFor(); }
+    const put = async (w: Page, value: string) => { await w.locator(field).fill(value); await press(w, save); };
+    await put(page, name + " A");
+    await expect.poll(stored).toBe(name + " A");
+    await put(other, name + " B");
+    await expect.poll(() => other.locator(modal).innerText()).toContain(CLASH);
+    if (SHOTS) await other.screenshot({ path: `${SHOTS}/older-${name.replace(" ", "-")}.png` });
+    expect(await stored()).toBe(name + " A");
+    expect(await other.locator(field).inputValue()).toBe(name + " B");
+    // The first window opens the rule again as it showed it, before the second one's save lands.
+    await page.waitForTimeout(300);
+    await press(page, edit);
+    await press(other, save);
+    await expect.poll(stored).toBe(name + " B");
+    await put(page, name + " C");
+    await expect.poll(() => page.locator(modal).innerText()).toContain(CLASH);
+    expect(await stored()).toBe(name + " B");
+    await press(page, save);
+    await expect.poll(stored).toBe(name + " C");
+  }
+  const routing = await api("POST", `/quotes/${quote}/routing-rules`, { rule_name: "Routing", priority: 60, conditions_json: { groups: [] }, value_multiplier: 2 });
+  await both("Routing rule", async w => { await w.goto(`${ORIGIN}/quotes/${quote}/edit#tab=builder`); await w.reload(); },
+    `[data-rule-public-id="${routing.public_id}"] [data-qr-edit]`, "#lg-qr-modal", "[data-qr-modal-name]", "[data-qr-save]",
+    async () => (await api("GET", `/quotes/${quote}/routing-rules`)).items.find((r: Obj) => r.public_id === routing.public_id).rule_name);
+  const variant = (editor.db.prepare("SELECT v.public_id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id JOIN leadgen_quotes q ON q.id = f.quote_id WHERE q.public_id = ? LIMIT 1").get(quote) as Obj).public_id as string;
+  const auction = await api("POST", "/auctions", { auction_name: "Auction", quote_id: (editor.db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote) as Obj).id, activity: fixture().quote.activity, vertical: (fixture().quote.verticals as string[])[0] });
+  const funnelRule = await api("POST", `/variants/${variant}/rules`, { rule_name: "Funnel", rule_type: "eligibility", priority: 60, conditions_json: { groups: [] } });
+  await both("Funnel rule", async w => { await w.goto(`${ORIGIN}/auction/${auction.public_id}/edit?tab=rules&quote=${quote}&version=${variant}`); await w.getByText("Offer rules", { exact: true }).first().click(); },
+    `[data-rule-public-id="${funnelRule.public_id}"] [data-frr-edit]`, "#lg-frr-modal", "#lg-frr-name", "[data-lg-frr-save]",
+    async () => (await api("GET", `/variants/${variant}/rules`)).items.find((r: Obj) => r.public_id === funnelRule.public_id).rule_name);
+  await other.close();
+}, 90_000);
+
 it("site address: an older window is told, and never undoes the newer address", async () => {
   const site = "older-site";
   editor.db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES (?, 'Older', 'older.example', 'health', 'active')").run(site);
