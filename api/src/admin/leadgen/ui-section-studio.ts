@@ -186,6 +186,7 @@ import { packsFor } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
 import { LOOK_SCOPE, effectiveLook, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
+import { frameRestoreBody } from "../../public/leadgen/look/save";
 import { partLookRows } from "../../public/leadgen/look/write-through";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import {
@@ -18309,7 +18310,7 @@ ${inspector ? `      // Only the content was compared and saved, so only its par
           return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
             method: 'PUT', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1', 'If-Match': putRes.body.frame_version },
-            body: JSON.stringify({ restore: res.body.frame_record })
+            body: JSON.stringify((${embedFn(frameRestoreBody)})(res.body.frame_record))
           }).then(function (r3) { return r3.ok; });
         }` : ""});
       });

@@ -892,9 +892,13 @@ function afterRequest(kind: RecordKind, current: Obj, request: LookSaveRequest):
   return next;
 }
 
+/** The only builder of a restore body: a funnel's frame and theme texts, put back exactly as they were read. The section
+ *  editor runs it in the page too (embedFn), so it uses nothing from outside itself. */
+export function frameRestoreBody<T>(record: T): { restore: T } { return { restore: record }; }
+
 function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   const { kind, targetId, before, current, url } = record;
-  if (record.frameRecord) return [{ method: "PUT", url, body: { restore: record.frameRecord } }];
+  if (record.frameRecord) return [{ method: "PUT", url, body: frameRestoreBody(record.frameRecord) }];
   if (kind === "part") return restoreRequests({ scope: kind, targetId }, before, current);
   // Without a versioned frame snapshot, a saved theme still needs a full PUT for dyn changes.
   if (kind === "funnel" && typeof before.theme_id === "string" && JSON.stringify(before.dyn) !== JSON.stringify(current.dyn)) {
