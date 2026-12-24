@@ -36,10 +36,10 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
-import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type PublicMediaItem, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
-import { isPictureRadius, stickOption } from "../dynamic/l3/options";
+import { iconListOption, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { lookAttrs } from "../look/css";
@@ -5198,8 +5198,8 @@ function highlightedText(
   return html + esc(text.slice(plain));
 }
 
-// W3: Body text "List with icons" - each line of the text is a list row with
-// a tick in the theme's success (or accent) colour in front.
+// W3: Body text "List with icons" - each item, or without items each line of the text, is a list row with its icon
+// or a tick in the theme's success (or accent) colour in front. Page, preview and canvas all draw it here.
 function iconListText(
   node: LeadgenComponentNode, design: DefaultFunnelDesign, list: Record<string, unknown>, ctx?: LeadgenSectionRenderCtx,
 ): string {
@@ -5207,9 +5207,15 @@ function iconListText(
   const tick =
     `<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="${esc(colour)}" stroke-width="3" ` +
     `stroke-linecap="round" stroke-linejoin="round" style="flex:none;align-self:center"><path d="M5 12l5 5L20 7"/></svg>`;
+  const row = (icon: string, copy: string) => `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em">${icon}${copy}</span>`;
+  // The items are the list's only source: a text stored beside them (the sample a new list once came with) is not drawn.
+  const { items } = (iconListOption.project(list, node as unknown as Record<string, unknown>) ?? {}) as IconListOptions<PublicMediaItem>;
+  if (items) {
+    return items.map(({ icon, title, line }) => row((icon && mediaHtml(icon, "s")) || tick,
+      `<span style="overflow-wrap:anywhere"><strong>${esc(title)}</strong>${line ? `<br><span>${esc(line)}</span>` : ""}</span>`)).join("");
+  }
   return (propStr(node, "text") ?? "").split("\n").map(line =>
-    `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em">${tick}<span>${highlightedText(node, design, {}, line, ctx)}</span></span>`,
-  ).join("");
+    row(tick, `<span>${highlightedText(node, design, {}, line, ctx)}</span>`)).join("");
 }
 
 function renderTextBlockHeading(

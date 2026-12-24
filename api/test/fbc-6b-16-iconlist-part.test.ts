@@ -82,6 +82,33 @@ async function visit(node: LeadgenComponentNode, values?: "first" | "later") {
   return { document, list, original, component, config, answers, runtime, rows: list.querySelectorAll('[role="listitem"]') };
 }
 
+// S0, 24 Dec (REQUESTS 3096): words nobody wrote never go out to a visitor. The items are the list's only source.
+it("a new Icon list whose items were changed sends out none of our sample words, with the page script or without", async () => {
+  const tile = studioDynLibraryGroups().flatMap(group => group.tiles).find(entry => entry.label === "Icon list")!;
+  const node = { type: tile.defaultType, question_id: "benefits", props: structuredClone(tile.defaultProps) } as LeadgenComponentNode;
+  const sample = (tile.defaultProps as any).dyn.icon_list.items as { title: string; line: string }[];
+  // With the second copy of the titles the tile stores (the older editor keeps its bytes), and without it.
+  for (const text of [sample.map(item => item.title).join("\n"), undefined]) {
+    const stored = { ...node, props: { ...node.props, ...(text && { text }) } } as LeadgenComponentNode;
+    (stored.props as any).dyn.icon_list.items = items;
+    const { original, list, rows } = await visit(stored);
+    for (const { title, line } of sample) if (title !== "Rewards") for (const word of [title, line]) expect.soft(original).not.toContain(word);
+    const served = miniDocument(`<html><body><p>${original}</p></body></html>`).querySelector("p")!;
+    expect.soft(served.querySelectorAll("strong").map(title => title.textContent)).toEqual(items.map(item => item.title));
+    expect.soft(served.textContent).toBe(items.map((item, i) => (i === 0 ? "🚶" : "") + item.title + (item.line ?? "")).join(""));
+    expect.soft(served.querySelector("img")?.getAttribute("src")).toBe("/media/pictures/moon.webp");
+    expect.soft(list.innerHTML, "the page script changes nothing in the rows").toBe(original);
+    expect.soft(rows).toHaveLength(items.length);
+  }
+});
+
+it("a list without items draws its text as before, byte for byte", () => {
+  const li = (line: string) => `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em"><svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="${defaultFunnelDesign.color.accent}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="flex:none;align-self:center"><path d="M5 12l5 5L20 7"/></svg><span>${line}</span></span>`;
+  for (const settings of [{ colour: "accent" }, { colour: "accent", ticks: "tick_one_one" }]) {
+    expect(renderSectionComponents([part(settings, "One\nTwo &amp; three")], defaultFunnelDesign)).toContain(`${li("One")}${li("Two &amp;amp; three")}</p>`);
+  }
+});
+
 it("draws the saved items in order using projected media, the themed fallback tick and literal text", async () => {
   const { list, rows, component, runtime } = await visit(part({ items, colour: "accent", columns_phones: 2 }, "Old body"));
   expect(component.dyn?.icon_list).toMatchObject({ items: [
