@@ -136,7 +136,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
   it.each(["after leaving the field", "straight from the field"])("a typed activity that is there in another spelling: that one is stored, shown and said, Save pressed %s", async way => {
     const other = (db.prepare("SELECT activity FROM leadgen_sections WHERE activity <> '' AND activity <> ? LIMIT 1").get(quote.activity) as Row | undefined)?.activity
       ?? (db.prepare("UPDATE leadgen_sections SET activity = 'Pet care' WHERE id = (SELECT MIN(id) FROM leadgen_sections)").run(), "Pet care");
-    const ui = await host("fn-board"), name = "name-and-activity/activity", said = `“${other}” is there already, it is used.`;
+    const ui = await host("fn-board"), name = "name-and-activity/activity", said = `“${other}” is there already, it is used. Type another name for a new one.`;
     await ui.wait(name);
     const select = ui.input(name)!, typed = ui.control(name).querySelector("input")!, note = () => ui.control(name).querySelector('[role="status"]')!.textContent;
     select.value = select.querySelectorAll("option").find(option => option.textContent === "+ New activity")!.value;

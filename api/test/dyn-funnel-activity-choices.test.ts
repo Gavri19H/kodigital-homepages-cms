@@ -64,8 +64,16 @@ it("the spelling in use, whatever its case and spaces: sections' first, then off
   expect(db.prepare("SELECT total_changes() AS n").get()).toEqual(before);
 });
 
+it("a person may correct the spelling of the funnel's own activity, as long as nothing else has it", async () => {
+  const ask = async (name: string, own: string) => (await call(db, "GET", `${api}/activities/existing?name=${encodeURIComponent(name)}&own=${encodeURIComponent(own)}`)).json;
+  expect(await ask("Old Slip", "Old slip")).toEqual({ existing: null });
+  expect(await ask("INSURANCE", "Insurance"), "sections have it").toEqual({ existing: "Insurance" });
+  await call(db, "POST", api + "/quotes", { quote_name: "Second", activity: "Old slip", verticals: ["Health"] });
+  expect(await ask("Old Slip", "Old slip"), "another funnel has it").toEqual({ existing: "Old slip" });
+});
+
 const activities = () => (db.prepare("SELECT activity FROM leadgen_quotes ORDER BY id").all() as { activity: string }[]).map(row => row.activity);
-const SAID = "“Insurance” is there already, it is used.";
+const SAID = "“Insurance” is there already, it is used. Type another name for a new one.";
 type Answer = "server" | "refused" | "lost";
 function net(answer: Answer = "server") {
   return vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -96,6 +104,29 @@ it.each([["insurance", "Insurance", SAID, "server"], [" Insurance ", "Insurance"
   expect(input.parentNode!.querySelector('[role="status"]')!.textContent).toBe(said);
 });
 
+it("New funnel, no answer for five seconds: it says that the name is checked, then the typed one is stored", async () => {
+  const document = miniDocument(await page(db, "/admin/leadgen/quotes/new"));
+  const window = { location: { href: "" } }, server = net();
+  let late = () => {};
+  const fetch = (url: string, init?: RequestInit) => url.includes("/activities/existing") ? new Promise(() => {}) : server(url, init);
+  const script = document.querySelectorAll("script").map(node => node.textContent).find(text => text.includes("lg-quote-new-form"))!;
+  const verticals = document.getElementById("lg-q-verticals")!;
+  Object.defineProperty(verticals, "options", { get: () => verticals.querySelectorAll("option") });
+  for (const option of verticals.querySelectorAll("option")) option.selected = true;
+  runInNewContext(script, { document, window, fetch, Promise, setTimeout: (fn: () => void, ms: number) => { expect(ms).toBe(5000); late = fn; } });
+  document.getElementById("lg-q-name")!.value = "New one";
+  const select = document.getElementById("lg-q-activity")!, input = document.getElementById("lg-q-activity-new")!;
+  select.value = "__new__";
+  select.fire("change");
+  input.value = "insurance";
+  document.getElementById("lg-quote-new-form")!.fire("submit");
+  const note = () => input.parentNode!.querySelector('[role="status"]')!.textContent;
+  expect([note(), document.getElementById("lg-quote-new-save")!.disabled]).toEqual(["Checking the name…", true]);
+  late();
+  await vi.waitFor(() => expect(window.location.href).toContain("/edit"));
+  expect([activities().at(-1), note()]).toEqual(["insurance", ""]);
+});
+
 it("the funnel's chip: the line on leaving the field, the question names the one in use, and that one is stored", async () => {
   const row = db.prepare("SELECT public_id FROM leadgen_quotes WHERE activity = 'Lone funnel'").get() as { public_id: string };
   const document = miniDocument(await page(db, `/admin/leadgen/quotes/${row.public_id}/edit?inspector=1`));
@@ -123,4 +154,24 @@ it("the funnel's chip: the line on leaving the field, the question names the one
   confirm.mockReturnValue(true);
   save.click();
   await vi.waitFor(() => expect(activities()).toEqual(["Old slip", "Insurance"]));
+});
+
+it("the funnel's chip: its own activity spelled right is stored as typed; meanwhile the picker says it is checking", async () => {
+  const row = db.prepare("SELECT public_id FROM leadgen_quotes WHERE activity = 'Old slip'").get() as { public_id: string };
+  const document = miniDocument(await page(db, `/admin/leadgen/quotes/${row.public_id}/edit?inspector=1`));
+  const chip = document.querySelector("[data-quote-activity]")!, header = chip.parentNode!;
+  Object.assign(header, { insertBefore(node: typeof chip) { return header.appendChild(node); } });
+  const window = { location: { href: "", hash: "", search: "", reload() {} }, addEventListener() {}, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame() {}, confirm: () => true };
+  runInNewContext(QUOTE_EDITOR_SCRIPT_V2, { document, window, fetch: net(), Event, DOMParser: class {}, setTimeout: () => 1, Promise });
+  chip.click();
+  const select = document.getElementById("lg-quote-activity-select")!, input = document.getElementById("lg-quote-activity-new")!, editor = select.parentNode!;
+  const save = editor.querySelectorAll("button").find(button => button.textContent === "Save")!;
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  select.value = "";
+  select.fire("change");
+  input.value = "Old Slip";
+  save.click();
+  expect([editor.querySelector('[role="status"]')!.textContent, save.disabled]).toEqual(["Checking the name…", true]);
+  await vi.waitFor(() => expect(activities()).toEqual(["Old Slip", "Lone funnel"]));
+  expect(editor.querySelector('[role="status"]')!.textContent).toBe("");
 });

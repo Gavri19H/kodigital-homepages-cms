@@ -1,6 +1,7 @@
 // R7-193, the border half: a border typed for one button in "Different here" stores the border and nothing else. The corners the theme
 // gives the button stay, after Save, after a reload, after Reset, and a second time round. The walk funnel's Continue: a bare part under
-// a theme with large, rounded buttons. Pressed in the real editor, looked at on the visitor's page and in the canvas, at 390 and 1280.
+// a theme with large, rounded buttons (10 px), and with 18 px from a look of the theme or of the funnel, as in the tester's copy: the public
+// copy of the walk stores no corner of its own. Pressed in the real editor, looked at on the visitor's page and in the canvas, at 390 and 1280.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
@@ -8,9 +9,11 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const BUTTON: Obj = { type: "ContinueButton", question_id: "q_next" };
 const THEME: Obj = { name: "Large and rounded", roles: { brand_primary: "#1D4ED8", accent: "#0EA5E9", page_bg: "#FFFFFF", card: "#FFFFFF", text: "#111827", success: "#15803D", error: "#B91C1C" },
-  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, button_style: { fill: "fill", layout: "list" },
+  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, extra_roles: { button_primary_bg: "#0F1F3D", button_primary_text: "#FFFFFF" }, button_style: { fill: "fill", layout: "list" },
   controls: { field_height: "large", button_size: "l", corners: "rounded" } };
-const KEY = "box.border.width";
+const KEY = "box.border.width", CORNERS = { button: { "box.corners.all": 18 } };
+/** Where the button gets its corners from, and how round they are. */
+const SOURCES: [string, { theme?: Obj; funnel?: Obj }, string][] = [["the theme's Rounded", {}, "10px"], ["a look of the theme", { theme: CORNERS }, "18px"], ["a look of the funnel", { funnel: CORNERS }, "18px"]];
 /** Runs in the drawing: the button's four corners, its border and what a wrong save changed along with them. */
 const read = (id: string) => {
   const g = globalThis as any, el = [...g.document.querySelectorAll(`[data-question-id="${id}"]`)].map((e: any) => e.closest("button") ?? e.querySelector("button") ?? e).find((e: any) => e.getClientRects().length);
@@ -21,11 +24,12 @@ const read = (id: string) => {
 };
 
 describe.skipIf(!hasSqlite)("a border for one button leaves its corners alone", () => {
-  let both: Both;
+  let both: Both, engine: unknown, plain = "", round18 = "";
   beforeAll(async () => {
     both = await startBoth();
-    const theme = await both.theme(THEME);
-    both.db.prepare("UPDATE leadgen_funnels SET theme_json = json_set(COALESCE(theme_json, '{}'), '$.theme_id', ?) WHERE public_id = ?").run(theme, FUNNEL);
+    engine = JSON.parse((both.db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj).theme_json ?? "{}").engine;
+    plain = await both.theme(THEME);
+    round18 = await both.theme({ ...THEME, name: "With a look", looks: CORNERS });
   }, 120_000);
   afterAll(async () => { await both?.stop(); });
 
@@ -34,7 +38,9 @@ describe.skipIf(!hasSqlite)("a border for one button leaves its corners alone", 
   const row = () => panel().locator(`[data-look-key="${KEY}"]`).first();
   const click = (at: string) => both.editor.locator(at).first().evaluate((el: any) => el.click());
 
-  it.each([390, 1280] as const)("at %i: border 3, Save, reload, Reset, Save; twice", async width => {
+  it.each(SOURCES.flatMap(source => ([390, 1280] as const).map(width => [...source, width] as const)))("%s, %j, %s, at %i: border 3, Save, reload, Reset, Save; twice", async (_, looks, corner, width) => {
+    both.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+      .run(JSON.stringify({ theme_id: looks.theme ? round18 : plain, ...(looks.funnel && { looks: looks.funnel }), ...(engine !== undefined && { engine }) }), FUNNEL);
     await both.show([text("q_words", "Some words"), BUTTON]);
     const untouched = JSON.stringify(stored());
     const open = async () => {
@@ -60,8 +66,9 @@ describe.skipIf(!hasSqlite)("a border for one button leaves its corners alone", 
     const drawn = async () => ({ page: await both.measure("page", width, read, "q_next"), canvas: await both.measure("canvas", width, read, "q_next") });
 
     const before = await drawn();
-    console.log("BORDER", width, "before", JSON.stringify(before));
-    expect(before.page.corners, "the walk's own corners, or this case says nothing").toBe("18px 18px 18px 18px");
+    console.log("BORDER", corner, width, "before", JSON.stringify(before));
+    expect(before.page.fill, "the theme is the one that draws").toBe("rgb(15, 31, 61)");
+    expect(before.page.corners, "the corners it should keep, or this case says nothing").toBe([corner, corner, corner, corner].join(" "));
     for (const round of ["first", "second"]) {
       await open();
       const box = row().locator('input[type="number"]').first();
