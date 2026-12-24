@@ -137,7 +137,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [control("style/picture-shape")]: field("dyn.card_look.picture", "dynamic/l5/card-look.ts:5", {
     owner: "theme", absentOption: "Square",
-    valueMap: choices({ Square: "square", Rounded: "rounded", Round: "round", "Round, rising above": "round_pop" }),
+    valueMap: choices({ Square: "square", Rounded: "rounded", Round: "round", Raised: "round_pop" }),
   }),
   [control("label-style")]: field("dyn.card_look.label", "dynamic/l5/card-look.ts:6", {
     owner: "theme", absentOption: "Plain", valueMap: choices({ Plain: "plain", Pill: "pill", Band: "band" }),

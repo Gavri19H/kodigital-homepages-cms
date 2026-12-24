@@ -2137,7 +2137,7 @@
     },
     {
       "entryId": "part-tick-box",
-      "label": "Tick box (consent)",
+      "label": "Tick box",
       "find": "consent agree terms privacy checkbox tick linked words marketing",
       "defaultType": "TwoButtonYesNo",
       "defaultProps": {

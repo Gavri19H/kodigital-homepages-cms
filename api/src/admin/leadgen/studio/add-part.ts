@@ -188,11 +188,20 @@ const otherNames: Readonly<Record<string, readonly string[]>> = {
   "part-text": ["Text legal note reassurance disclosure"],
   "part-picture": ["Image / Logo"],
   "part-beforeafter": ["Compare pictures", "Beforeafter"],
-  "part-divider": ["Spacer gap"],
-  "part-legal": ["Legal text", "Disclosure"],
-  "part-foldout": ["Foldout"],
+  "part-divider": ["Spacer gap", "Divider"],
+  "part-legal": ["Legal", "Legal text", "Disclosure", "Legal line"],
+  "part-foldout": ["Foldout", "Fold-out FAQ"],
+  // The names these parts had before the prototype's plain ones.
+  "part-headline": ["Headline"],
+  "part-subheadline": ["Subheadline"],
+  "part-picture-answers": ["Picture answers"],
+  "part-rating": ["Rating"],
+  "part-sticky": ["Sticky area"],
+  "part-iconlist": ["Benefits list"],
+  "part-trust": ["Logo strip"],
+  "part-highlight": ["Big stat"],
   "part-line-chart": ["Chart", "Charts", "Visual"],
-  "part-bars-chart": ["Chart", "Charts"],
+  "part-bars-chart": ["Chart", "Charts", "Bars chart"],
   "part-checkout": ["Paywall"],
 };
 
@@ -213,7 +222,7 @@ function searchRows(): SearchRow[] {
   const tiles = dynLibraryTiles();
   return parts.map(entry => {
     const seed = ADD_PART_TYPES[entry.id];
-    // A shared type's other views have their own names (e.g. Bars chart).
+    // A shared type's other views have their own names (e.g. Bar chart).
     const tile = tiles.find(item => item.defaultType === seed?.type &&
       (entry.id === "part-line-chart" || entry.id === "part-checkout" ||
         normalizeSearch(entry.name).startsWith(normalizeSearch(item.label))));
