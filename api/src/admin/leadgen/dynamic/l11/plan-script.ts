@@ -760,20 +760,46 @@ export const PLAN_SCRIPT = String.raw`(function () {
       existing.addEventListener('change', syncExisting);
       syncExisting();
     } else remove(existingBox);
+    // Everything that still stops Save cell, in the order it is shown.
+    function readDraft() {
+      var draft = { event: account ? base.event : eventName.value, fields: [], entries: [], problems: [] };
+      function problem(kind, message) { draft.problems.push({ kind: kind, message: message }); }
+      if (!account && (!draft.event.trim() || draft.event.length > 60)) problem('event', 'Enter an event name of 1 to 60 characters.');
+      readers.forEach(function (reader) {
+        try {
+          var field = reader.read();
+          draft.fields.push(field);
+          draft.entries.push({ originalName: reader.originalName, name: field.name, flags: reader.flags() });
+        } catch (error) { problem('field', error.message); }
+      });
+      var issue = pixelFieldIssue(connector.kind, draft.event, draft.fields);
+      if (issue) problem('missing', issue);
+      return draft;
+    }
+    var shown;
+    function showProblem(problem) {
+      shown = problem;
+      find('[data-l11-cell-status]').textContent = problem ? problem.message : '';
+    }
+    // R7-336: a shown reason goes away once it no longer holds. A new one waits for Save cell.
+    ['input', 'change', 'click'].forEach(function (type) {
+      form.addEventListener(type, function () {
+        if (!shown) return;
+        var next = readDraft().problems.find(function (problem) {
+          return problem.kind === shown.kind && (problem.kind === 'missing' || problem.message === shown.message);
+        });
+        if (!next || next.message !== shown.message) showProblem(next);
+      });
+    });
     find('[data-l11-apply-cell]').addEventListener('click', function () {
       try {
-        var event = account ? base.event : eventName.value;
-        if (!account && (!event.trim() || event.length > 60)) throw new Error('Enter an event name of 1 to 60 characters.');
+        var draft = readDraft();
+        showProblem(draft.problems[0]);
+        if (shown) return;
+        var event = draft.event;
         var rules = readRules();
-        var fields = [];
-        var entries = [];
-        readers.forEach(function (reader) {
-          var field = reader.read();
-          fields.push(field);
-          entries.push({ originalName: reader.originalName, name: field.name, flags: reader.flags() });
-        });
-        var issue = pixelFieldIssue(connector.kind, event, fields);
-        if (issue) throw new Error(issue);
+        var fields = draft.fields;
+        var entries = draft.entries;
         // Saved order first (following renamed fields), then newly ticked fields.
         function ticked(saved, key) {
           var names = [];
@@ -794,7 +820,6 @@ export const PLAN_SCRIPT = String.raw`(function () {
           if (cell.op !== 'register') delete rules.on_existing;
         }
         if (amplitude && (amp.value !== 'event' || base.op !== undefined)) cell.op = amp.value;
-        find('[data-l11-cell-status]').textContent = '';
         writeCell(moment, connector, original, cell);
       } catch (error) { find('[data-l11-cell-status]').textContent = error.message; }
     });
