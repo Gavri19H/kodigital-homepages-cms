@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { chromium, type Browser } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { packsFor } from "../src/public/leadgen/dynamic/registry";
@@ -141,4 +143,62 @@ describe("112: the scripts a stored movement needs", () => {
     expect(first).toEqual([]);
     expect(later.filter(name => name.startsWith("l5-look")).sort()).toEqual(names);
   });
+});
+
+// Row 114 = RQ-P04-31: the look sheet writes a movement as --lg-look-play-<phase>-<value>. The players in the live
+// packs read another name and keep their bytes, so what counts is that the stored movement still plays on the page.
+describe("114: the movement's own variable names", () => {
+  it("the hand-over script passes on every name the part player reads", () => {
+    const style = { textContent: "" };
+    new Function("document", LG_DYN_PACKS["l5-look"]!.js)({ createElement: () => style, head: { appendChild() {} } });
+    const player = readFileSync("src/public/leadgen/dynamic/l5/client/motion.ts", "utf8");
+    const read = [...player.matchAll(/"--lg-look-motion-([\w-]*\w)"/g)].map(match => match[1]!);
+    expect(read).toEqual(["loop-effect", "loop-duration_ms", "loop-repeat"]); // The entrance's names are put together in the player.
+    for (const name of read) expect(style.textContent).toContain(`--lg-look-motion-${name}:var(--lg-look-play-${name})`);
+  });
+  let browser: Browser;
+  beforeAll(async () => { browser = await chromium.launch(); }, 60_000);
+  afterAll(() => browser?.close());
+
+  async function open(width: number) {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const environment = { ...env(db), CACHE: makeKvStub().kv, EDGE_INNER: "1" };
+    await page.route("**/*", async route => {
+      const request = route.request();
+      if (new URL(request.url()).hostname !== site + ".example" || request.method() !== "GET") return route.abort();
+      const reply = await leadgenPublicRouter.request(request.url(), { headers: { Cookie: "ko_sid=test" } }, environment);
+      return route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body: Buffer.from(await reply.arrayBuffer()) });
+    });
+    await page.addInitScript(`window.played = [];
+      document.addEventListener("animationstart", event => {
+        const el = event.target;
+        played.push([el.closest("[data-question-id]")?.getAttribute("data-question-id"), event.animationName,
+          getComputedStyle(el).animationDuration, el.style.getPropertyValue("--lg-dyn-motion-from")].join(" "));
+      }, true);`);
+    await page.goto(`https://${site}.example/lg`);
+    return page;
+  }
+
+  it("a theme entrance with a part's own length and another phone distance plays with those values", async () => {
+    theme({ headline: { "motion.in.type": "slide", "motion.in.distance": 40, "motion.in.duration_ms": 900, "motion.in.distance@phone": 12 } });
+    content(SEC.a, title("a"), title("own", { headline: { "motion.in.duration_ms": 350 } }));
+    for (const [width, distance] of [[390, "12px"], [1280, "40px"]] as const) {
+      const page = await open(width);
+      await expect.poll(() => page.evaluate(`played.filter(row => row.includes("lg-dyn-enter")).sort()`),
+        { timeout: 10_000 }).toEqual([`a lg-dyn-enter 0.9s translateY(${distance})`, `own lg-dyn-enter 0.35s translateY(${distance})`]);
+      const names = await page.evaluate(`["play", "motion"].map(name =>
+        getComputedStyle(document.querySelector('[data-question-id="own"]')).getPropertyValue("--lg-look-" + name + "-in-duration_ms"))`);
+      expect(names).toEqual(["350ms", "350ms"]);
+      await page.close();
+    }
+  }, 60_000);
+
+  it("a container's movement stays its own: the parts inside read none", async () => {
+    content(SEC.a, { type: "Stack", question_id: "box", look: { group_box: { "motion.in.type": "fade" } }, children: [title("inside")] });
+    const page = await open(390);
+    const types = await page.evaluate(`Array.from(document.querySelectorAll('[data-lg-look], [data-question-id="inside"]'),
+      el => getComputedStyle(el).getPropertyValue("--lg-look-motion-in-type"))`);
+    expect(types).toEqual(["fade", ""]);
+    await page.close();
+  }, 60_000);
 });
