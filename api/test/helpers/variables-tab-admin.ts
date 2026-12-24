@@ -6,7 +6,7 @@ import admin from "../../src/admin/router";
 const HEADER = "X-L1-Revision";
 const request = async (...args: Parameters<typeof admin.request>) => {
   const [url, init, ...rest] = args;
-  if (typeof url !== "string" || init?.credentials !== undefined || init?.method !== "PUT" || !/\/dyn\/l1\/variables(\?|$)/.test(url)) return admin.request(...args);
+  if (typeof url !== "string" || (init as { credentials?: string } | undefined)?.credentials !== undefined || init?.method !== "PUT" || !/\/dyn\/l1\/variables(\?|$)/.test(url)) return admin.request(...args);
   const headers = new Headers(init.headers);
   if (!headers.has(HEADER)) {
     const revision = (await admin.request(url, {}, ...rest)).headers.get(HEADER);

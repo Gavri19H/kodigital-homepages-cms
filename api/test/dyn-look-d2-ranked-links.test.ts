@@ -28,15 +28,15 @@ async function open(rows: Record<string, string>) {
   id = (await db.request("POST", "/sections", { section_name: "Ranked", activity: "quote_funnel", vertical: "finance", headline_text: "Ranked",
     content_json: { components: [line("q_top", "Top"), list(rows)] } })).public_id;
   await ui.visit("/sections/" + id + "/edit");
-  await ui.page.waitForFunction(() => !!(window as any).__LG_INSPECTOR__?.studio);
+  await ui.page.waitForFunction(() => !!(globalThis as any).__LG_INSPECTOR__?.studio);
 }
 const studio = (act: "select" | "undo" | "duplicate", qid?: string) =>
-  ui.page.evaluate(([name, part]) => { (window as any).__LG_INSPECTOR__.studio[name!](part); }, [act, qid] as const);
+  ui.page.evaluate(([name, part]) => { (globalThis as any).__LG_INSPECTOR__.studio[name!](part); }, [act, qid] as const);
 async function remove(qid: string) {
   await studio("select", qid);
   await ui.page.locator("body").press("Delete");
 }
-const drawn = () => ui.page.evaluate(() => (window as any).__LG_INSPECTOR__.studio.state().content.components as Part[]);
+const drawn = () => ui.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.state().content.components as Part[]);
 /** One press on Save: its answer, and the parts that are stored after it. */
 async function save() {
   const reply = ui.page.waitForResponse(r => r.request().method() !== "GET" && new URL(r.url()).pathname.endsWith("/sections/" + id));

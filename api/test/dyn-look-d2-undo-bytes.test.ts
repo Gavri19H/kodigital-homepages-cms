@@ -22,7 +22,7 @@ describe("the automatic undo of a batch whose later save fails", () => {
     if (scope === "theme") putSaved({ looks: old });
     putTheme({ theme_id: "sample", engine: "dyn", ...(scope === "funnel" && { looks: old }) });
     const before = bytes();
-    const result = await saveLooks([{ scope, targetId, role: "slot", changes: { "place.row": null } }, later], { admin: "", fetch: send });
+    const result = await saveLooks([{ scope, targetId, role: "slot", changes: { "place.row": null } }, later], { scope, admin: "", fetch: send });
     expect(result.ok).toBe(false);
     expect(result.requests.map(q => q.method)).toEqual([scope === "theme" ? "PATCH" : "PUT", "PATCH"]);
     expect(result.written).toEqual([]);
