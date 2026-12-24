@@ -46,7 +46,7 @@ async function roundTrip(id: number, entry: string, edit: (panel: Panel) => void
       const method = init?.method ?? "GET";
       const result = callWithHeaders(db, method, url, init).then(response => {
         if (method === "PATCH") {
-          expect(url).toBe(section + "?look_view=1");
+          expect(url).toBe(section);
           patches.push(response.status);
         }
         return Response.json(response.json, { status: response.status });

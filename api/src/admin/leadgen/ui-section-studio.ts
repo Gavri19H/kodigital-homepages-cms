@@ -5469,7 +5469,6 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
         if (body.content_json !== undefined) {
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
-          url += '?look_view=1';
         }
       }
       options.body = JSON.stringify(body);

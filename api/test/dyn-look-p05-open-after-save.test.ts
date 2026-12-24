@@ -31,7 +31,8 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
       await meanwhile();
       go();
     } else await page.locator("#lg-section-save").click();
-    expect((await sent).status()).toBe(200);
+    const answer = await sent;
+    expect(answer.status(), answer.ok() ? "" : await answer.text()).toBe(200);
     if (meanwhile) await page.unroute("**/api/admin/leadgen/sections/*", hold);
     await page.getByText("more than one Continue button").first().waitFor();
     await page.waitForTimeout(150);
@@ -246,5 +247,64 @@ describe.skipIf(!hasSqlite)("the section editor stays open after a save with a w
     expect(await where()).toEqual(before);
     expect(await editor.page.getByText("more than one Continue button").first().isVisible()).toBe(true);
     console.log("WHERE", JSON.stringify(before));
+  }));
+
+  it.each([390, 1280])("a phone and a computer value of one setting, at %i", { timeout: TIMEOUT }, width => warned("part-text", async () => {
+    const whole = editor.part("part-text"), part = structuredClone(whole);
+    delete part.props.dyn.text_look.align;
+    part.look = { body_text: { "text.align": "left", "text.align@desktop": "center", "text.line_height": "1.5x", "text.line_height@desktop": "1.2x" } };
+    editor.setPart("part-text", part);
+    try {
+      await editor.open("part-text", width);
+      await press(T + "alignment", "Right");
+      await save();
+      expect(look(editor.part("part-text"))).toEqual({ "text.align": "right", "text.align@desktop": "center", "text.line_height": "1.5x", "text.line_height@desktop": "1.2x" });
+      await type(T + "line-height", "170");
+      await save();
+      await type("part-text/content/text", "Third save.");
+      await save();
+      expect(look(editor.part("part-text"))).toEqual({ "text.align": "right", "text.align@desktop": "center", "text.line_height": "1.7x", "text.line_height@desktop": "1.2x" });
+    } finally { editor.setPart("part-text", whole); }
+  }));
+
+  it("Different here saved from its own panel, then the main Save", { timeout: TIMEOUT }, () => warned("part-text", async () => {
+    const { page } = editor;
+    await editor.open("part-text", 1280);
+    await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').first().evaluate(el => (el as any).click());
+    const panel = page.locator('[data-studio-module="different-here"]');
+    await panel.locator('[data-look-tab-toggle="text"]').click();
+    const field = panel.locator('[data-look-key="text.colour"] input').first();
+    await field.fill("#7A2E9B");
+    await field.blur();
+    await panel.locator("[data-look-save]").click();
+    await panel.locator("[data-look-status]").filter({ hasText: /^Saved\./ }).waitFor();
+    const once = editor.part("part-text");
+    expect(look(once)).toMatchObject({ "text.colour": "#7A2E9B" });
+    await press(T + "alignment", "Right");
+    const sent = page.waitForResponse(res => res.request().method() === "PATCH");
+    await page.locator("#lg-section-save").click();
+    // The panel has saved the section itself, so the main Save is refused with a sentence and nothing is lost.
+    expect((await sent).status()).toBe(412);
+    await page.getByText("This section was saved after you opened it.").first().waitFor();
+    expect(look(editor.part("part-text")), "the colour of the panel is never lost").toMatchObject({ "text.colour": "#7A2E9B" });
+  }));
+
+  it("the colour of a single bar of a chart", { timeout: TIMEOUT }, () => warned("part-bars-chart", async () => {
+    const whole = editor.part("part-bars-chart"), part = structuredClone(whole), bars = { "box.bar_colour": { items: { 0: "#0abC12" } } };
+    part.props.dyn.chart = { ...part.props.dyn.chart, bar_colour: "per_bar" };
+    part.look = { chart_drawing: bars };
+    editor.setPart("part-bars-chart", part);
+    try {
+      await editor.open("part-bars-chart", 1280);
+      let before = JSON.stringify(editor.part("part-bars-chart"));
+      for (const [id, option] of [["bar-thickness", "Thick"], ["value-position", "Above the bar"]] as const) {
+        await press("part-bars-chart/style/" + id, option);
+        await save();
+        const now = editor.part("part-bars-chart");
+        expect(look(now), id).toMatchObject(bars);
+        expect(JSON.stringify(now), id + " is stored").not.toBe(before);
+        before = JSON.stringify(now);
+      }
+    } finally { editor.setPart("part-bars-chart", whole); }
   }));
 });
