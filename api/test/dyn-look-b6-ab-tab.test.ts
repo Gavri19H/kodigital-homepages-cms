@@ -16,7 +16,7 @@ type Obj = Record<string, any>;
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("the A/B tab at %i", width => {
   let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, first: Obj, second: Obj;
   let writes: string[], lastWrite: number, loseAnswer = false;
-  let ask: (path: string, init: RequestInit) => Promise<Response>;
+  let ask: (path: string, init: RequestInit) => Promise<Response>, inBetween: (() => Promise<unknown>) | undefined;
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
     const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
@@ -30,7 +30,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     addSite(db, "main", "Main", "finance");
     const { kv, store } = makeKvStub();
     kv.list = async ({ prefix } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix ?? "")).map(name => ({ name })), list_complete: true, cacheStatus: null });
-    const bindings = { ...env(db), CACHE: kv };
+    const { DB, ...rest } = env(db);
+    // `inBetween`: another window's whole request, after everything a request has read and before it writes.
+    inBetween = undefined;
+    const bindings = { ...rest, CACHE: kv, DB: { prepare: (text: string) => DB.prepare(text), batch: async (list: D1PreparedStatement[]) => {
+      const other = inBetween; inBetween = undefined;
+      await other?.();
+      return DB.batch(list);
+    } } };
     ask = async (path, init) => {
       const later: Promise<unknown>[] = [];
       const res = await admin.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
@@ -213,6 +220,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   const add = (on: Page = page) => on.locator('[data-insp-control="fn-ab/test/test"] button').getByText("Add a version", { exact: true });
   const said = () => page.locator('[data-insp-control="fn-ab/test/test"] [role="status"]').last();
+  /** The words that stay when the button is gone. */
+  const words = (on: Page = page) => on.locator('[data-insp-control="fn-ab/test/test"] [role="status"]').first();
   const toAdd = async () => {
     await board();
     await openSplit(first, "Harbour funnel");
@@ -234,12 +243,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     ["the request never arrives", "Version B was not added. Try again.", () => { lastWrite = 0; }, () => { lastWrite = Infinity; }],
     ["the server fails in the middle", "Version B was not added. Try again.", () => { db.prepare("CREATE TRIGGER b6_fail BEFORE UPDATE OF traffic_allocation_bp ON leadgen_funnel_variants BEGIN SELECT RAISE(ABORT, 'stopped by the test'); END").run(); },
       () => { db.prepare("DROP TRIGGER b6_fail").run(); }],
-  ] as const)("Add a version when %s: a sentence, no version, no running test; pressed again it works", async (_name, words, breaks, mends) => {
+  ] as const)("Add a version when %s: a sentence, no version, no running test; pressed again it works", async (_name, sentence, breaks, mends) => {
     await toAdd();
     breaks();
     await add().click();
     await expect.poll(async () => (await said().textContent()) !== "" && await add().isEnabled()).toBe(true);
-    expect(await said().textContent()).toBe(words);
+    expect(await said().textContent()).toBe(sentence);
     expect(whole()).toEqual(NOTHING);
     mends();
     await add().click();
@@ -247,24 +256,63 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(whole()).toEqual(WHOLE);
   }, 60_000);
 
-  it("Add a version whose answer is lost: the page looks again and shows the version that was made", async () => {
+  const kindOf = async () => (await send("GET", `/dyn/r6-p15/funnels/${first.public_id}/ab`)).kind;
+  it("Add a version whose answer is lost: the page looks again, shows the version that is there, and does not say whose it is", async () => {
     await toAdd();
     loseAnswer = true;
     await add().click();
     await add().waitFor({ state: "hidden" });
     expect(whole()).toEqual(WHOLE);
+    await words().getByText("Version B is here now. The server’s answer was lost, so another window may have added it.").waitFor();
   }, 60_000);
 
-  it("Add a version in two windows: the second one takes the version of the first", async () => {
+  // S0, 24 December: a message is true. The second window takes over the first one's version, and says that it is not its own.
+  it.each(["before the press", "in the middle of the press"])("Add a version in two windows, the other one %s: this one says whose version it is", async when => {
     await toAdd();
     const other = page;
     await toAdd();
+    if (when === "before the press") {
+      await add(other).click();
+      await add(other).waitFor({ state: "hidden" });
+      expect(await words(other).textContent(), "its own version needs no words").toBe("");
+    } else inBetween = () => send("POST", `/variants/${first.variants[0].public_id}/fork`, { arm: { share_bp: 5000, start: true } });
     await add().click();
     await add().waitFor({ state: "hidden" });
-    await add(other).click();
-    await add(other).waitFor({ state: "hidden" });
+    await words().getByText("Version B was already added in another window.").waitFor();
     expect(whole()).toEqual(WHOLE);
   }, 60_000);
+
+  it("a test kind saved after a stopped test is the new test's kind; the kind of the test before it stays its own", async () => {
+    await running(first);
+    const saved = async (kind: string) => { const ab = await send("GET", `/dyn/r6-p15/funnels/${first.public_id}/ab`); await send("PATCH", `/dyn/r6-p15/funnels/${first.public_id}/ab`, { test: ab.test, arm: ab.arm, previous: { kind: ab.kind }, changes: { kind } }); };
+    await saved("screens");
+    await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/stop`);
+    expect(await kindOf()).toBe("screens");
+    await send("DELETE", `/variants/${versions(first)[1]}`);
+    await saved("frame");
+    expect(await kindOf()).toBe("frame");
+    await toAdd();
+    await add().click();
+    await add().waitFor({ state: "hidden" });
+    expect([tests(first).map(t => t[0]), await kindOf()]).toEqual([["stopped", "running"], "frame"]);
+    // The next test starts without it.
+    await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests WHERE status = 'running'")[0]!.id}/stop`);
+    await saved("theme");
+    const kinds = JSON.parse(rows("SELECT json FROM leadgen_dyn_quote_settings WHERE area = 'ab_editor'")[0]!.json).kinds;
+    expect(Object.values(kinds)).toEqual(["screens", "frame", "theme"]);
+  }, 60_000);
+  it("the kind of a stopped test, never changed, is still the one shown when a plain version is added; a version with its own page frame says so", async () => {
+    await running(first);
+    const ab = await send("GET", `/dyn/r6-p15/funnels/${first.public_id}/ab`);
+    await send("PATCH", `/dyn/r6-p15/funnels/${first.public_id}/ab`, { test: ab.test, arm: ab.arm, previous: { kind: null }, changes: { kind: "screens" } });
+    await send("POST", `/experiments/${ab.test}/stop`);
+    await send("DELETE", `/variants/${versions(first)[1]}`);
+    const made = await send("POST", `/variants/${versions(first)[0]}/fork`, { arm: { share_bp: 5000, start: true } });
+    expect(await kindOf()).toBe("screens");
+    await send("PUT", `/variants/${made.public_id}`, { frame_template_id: (await calm()).id });
+    const now = await send("GET", `/dyn/r6-p15/funnels/${first.public_id}/ab`);
+    expect([now.kind, now.inferred_kind]).toEqual([null, "frame"]);
+  });
 
   it.each([
     ["no test yet", async () => {}],
@@ -273,14 +321,71 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   ])("a version added in another window in the middle of the write, with %s: refused with a sentence, two versions, one test", async (_name, prepare) => {
     await prepare();
     const id = first.variants[0].public_id, arm = { arm: { share_bp: 5000, start: true } };
-    // The other window's version lands after this request has counted the versions, before it writes.
-    const back = between(/FROM leadgen_funnel_rules WHERE variant_id/, () => {
-      db.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status) SELECT 'lgn_other', funnel_id, 'B', 5000, funnel_design_id, 'active' FROM leadgen_funnel_variants WHERE public_id = ?").run(id);
-    });
+    let other: Obj = {};
+    inBetween = async () => { other = await send("POST", `/variants/${id}/fork`, arm); };
     const answer = await call("POST", `/variants/${id}/fork`, arm);
-    back();
     expect([answer.status, answer.body.error]).toEqual([409, "This funnel's versions changed in another window. Reload the page and look at its A/B test."]);
-    expect(versions(first)).toEqual([id, "lgn_other"]);
+    expect(versions(first)).toEqual([id, other.public_id]);
+    expect(whole()).toEqual(WHOLE);
+  });
+
+  describe("another window's request in the middle of a save", () => {
+    const version = async (n: 0 | 1) => versions(first)[n]!;
+    const stop = () => send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/stop`);
+    const start = () => send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/start`);
+    const headline = async (n: 0 | 1) => rows("SELECT lander_headline AS h FROM leadgen_funnel_variants WHERE public_id = ?", await version(n))[0]!.h;
+    const LOCKED = "stop the running A/B test before changing its variants/labels";
+
+    it("version A is saved while version B is added: both hold, 50 and 50", async () => {
+      const id = await version(0);
+      inBetween = () => send("POST", `/variants/${id}/fork`, { arm: { share_bp: 5000, start: true } });
+      expect((await call("PUT", `/variants/${id}`, { lander_headline: "Hello" })).status).toBe(200);
+      expect([whole(), await headline(0)]).toEqual([WHOLE, "Hello"]);
+    });
+    it("version A is saved while 70 and 30 are stored: both hold", async () => {
+      await running(first);
+      const [a, b] = [await version(0), await version(1)];
+      inBetween = () => send("PUT", `/funnels/${first.public_id}/traffic`, { shares: { [a]: 7000, [b]: 3000 } });
+      expect((await call("PUT", `/variants/${a}`, { lander_headline: "Hello" })).status).toBe(200);
+      expect([shares(first), await headline(0)]).toEqual([[7000, 3000], "Hello"]);
+    });
+    it("a share is sent with version A while the test starts: refused whole, nothing of it is stored", async () => {
+      await running(first);
+      await stop();
+      inBetween = start;
+      const answer = await call("PUT", `/variants/${await version(0)}`, { traffic_allocation_bp: 8000, lander_headline: "Hello" });
+      expect([answer.status, answer.body.error]).toEqual([409, LOCKED]);
+      expect([whole(), await headline(0)]).toEqual([WHOLE, null]);
+    });
+    it("a share that is sent as it is stored is no change, also in a running test", async () => {
+      await running(first);
+      expect((await call("PUT", `/variants/${await version(0)}`, { traffic_allocation_bp: 5000, lander_headline: "Hello" })).status).toBe(200);
+      expect([whole(), await headline(0)]).toEqual([WHOLE, "Hello"]);
+    });
+    it("version B is deleted while the test starts: refused, both versions stay with their pages", async () => {
+      await running(first);
+      await stop();
+      const pages = () => rows("SELECT COUNT(*) AS n FROM leadgen_funnel_pages")[0]!.n, before = pages(), b = await version(1);
+      inBetween = start;
+      const answer = await call("DELETE", `/variants/${b}`);
+      expect([answer.status, answer.body.error]).toEqual([409, LOCKED]);
+      expect([whole(), pages()]).toEqual([WHOLE, before]);
+    });
+    it("both versions are deleted at once: the second is refused, one stays", async () => {
+      await running(first);
+      await stop();
+      const [a, b] = [await version(0), await version(1)];
+      inBetween = () => send("DELETE", `/variants/${a}`);
+      const answer = await call("DELETE", `/variants/${b}`);
+      expect([answer.status, answer.body.error]).toEqual([409, "Can't delete this variant: a funnel must have at least one active variant."]);
+      expect(versions(first)).toEqual([b]);
+    });
+    it("a funnel is renamed while it is archived: it stays archived", async () => {
+      const back = between(/^\s*UPDATE leadgen_funnels SET funnel_name/, () => { db.prepare("UPDATE leadgen_funnels SET status = 'archived' WHERE public_id = ?").run(first.public_id); });
+      expect((await call("PATCH", `/funnels/${first.public_id}`, { funnel_name: "Harbour two" })).status).toBe(200);
+      back();
+      expect(rows("SELECT funnel_name AS n, status AS s FROM leadgen_funnels WHERE public_id = ?", first.public_id)[0]).toEqual({ n: "Harbour two", s: "archived" });
+    });
   });
 
   it("a test that was made and not started is the one that starts", async () => {
