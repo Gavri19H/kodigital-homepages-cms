@@ -42,8 +42,8 @@ const press = (what: string): Play => ({ act: (page, root) => hit(page, page.loc
 /** Continue is pressed with nothing answered. */
 const unanswered: Play = { act: page => hit(page, page.locator("[data-lg-continue]")) };
 /** The first box a visitor can type in: a number with units hides its own field and shows others beside it. */
-const typed = (value: string): Play => ({ act: async page => { const box = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").locator("visible=true").first();
-  await box.fill(value, { timeout: 5_000 }); await box.press("Tab"); await look(page); } });
+const typed = (...values: string[]): Play => ({ act: async page => { for (const [i, value] of values.entries()) { const box = page.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").locator("visible=true").nth(i);
+  await box.fill(value, { timeout: 5_000 }); await box.press("Tab"); } await look(page); } });
 
 const QUESTION = /Question$|FieldsGroup$|Grid$|Group$|^TwoButton/;
 const mustAnswer = (part: Obj): void => {
@@ -103,6 +103,7 @@ export const animation: OwnFamily = {
   plays: [
     [/\/when-the-answer-is-wrong$/, unanswered],
     [/^part-number\/.*live-line/, typed("50")],
+    [/^part-date\/.*live-line/, typed("12", "24", "1990")],
     [/^part-question-group\/animation\/when-a-hidden-question-appears$/, press('[data-lg-choice="true"]')],
     [/^part-car\/animation\/when-an-answer-is-picked$/, press("[data-lg-choice]")],
     [/^part-tick-box\/animation\/when-ticked$/, press("[data-l2-tick],[data-lg-choice],label,input")],

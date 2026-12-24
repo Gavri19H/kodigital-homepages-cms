@@ -24,6 +24,11 @@
   "run": "github-51586039091",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
+ "part-address/animation/when-the-answer-is-wrong": {
+  "hash": "3a3decd129e71820a585314683141085f2d97b5ea4d79966e80df95ac1effa67",
+  "run": "github-51602648669",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
  "part-address/style/look": {
   "hash": "63a7e6a5e42596bf0b9743cc8660d123ebf4fc37bd17e6ba0b90c3ecebdb1a32",
   "run": "github-51572600651",
@@ -519,6 +524,11 @@
   "run": "github-51587088967",
   "why": "the picture is drawn from the numbers of the part, and its lines, bars, points and marks are no elements a look can name"
  },
+ "part-date/animation/when-the-answer-is-wrong": {
+  "hash": "32c31cc6c68e30b3206e90ae3d49e4a5514ff83cda5bdc6fc32003433dee32e4",
+  "run": "github-51602648669",
+  "why": "it plays at one event of the part, and no element has such a state"
+ },
  "part-date/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "96afd6264aae310ca0a3d1486e653ec9cef04d55057c01228a7fc784d2505c71",
   "run": "github-51595036981",
@@ -563,6 +573,11 @@
   "hash": "5f016d9ecaa66d7ab99c956159e437ded63f080a7d55a10a9a41a01f7ae65af1",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-dropdown/animation/when-the-list-opens": {
+  "hash": "2453f12a5ce98a0da4b23bcec7014341e5edc95dec533cb07a2993ab599fd3de",
+  "run": "github-51602648669",
+  "why": "it plays at one event of the part, and no element has such a state"
  },
  "part-dropdown/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "35573455f3db6b7f1cefc88c9d26337853e89c64aee0d84039ed62a0d4c7839c",
@@ -2068,6 +2083,11 @@
   "hash": "6d96c96334563190eb8c637a9a7a1b7dbb494477bffe518692e09104d640dfb2",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-trust/animation/logos": {
+  "hash": "8915414cd8650a855f46cb58f71a0dfe042a3d69ba59a96cee3eca1b406f6bb9",
+  "run": "github-51602648669",
+  "why": "it says in which order the things inside the part come, which no single element holds"
  },
  "part-trust/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "7a9a0bb549dbf2e1668235fda5b070e047a2e5c3578135fcbba5a2b6579860b3",

@@ -61,6 +61,8 @@ const bindings: Record<ControlId, Binding> = {
   [control("alignment")]: { kind: "scalar", owner: "part", path: "props.dyn.button_style.align", key: "KR6-P04-10", absentOption: "Centre",
     valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "center" }, { option: "Right", stored: "right" }] },
   ...std("part-button"),
+  // Auto after another width leaves an empty layout, and the save check refuses any layout on the Continue button.
+  "part-button/style/more-style/width-in-its-row": { ...std("part-button")["part-button/style/more-style/width-in-its-row"], pruneEmpty: true } as ScalarBinding,
   [control("label")]: existing("props.label", "ui-section-studio.ts:2889", { absentOption: "" }),
   [control("small-line-under-the-label")]: {
     kind: "scalar", owner: "part", path: "props.dyn.button_look.sub_line", key: "K5b-01", absentOption: "",

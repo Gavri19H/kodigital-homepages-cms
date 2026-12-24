@@ -32,7 +32,7 @@ const rows = Object.entries(bindings).flatMap(([id, b]) => {
 });
 
 /** The Studio's own group editors take the emptied group away after the binder: saved in the real editor by dyn-look-c1-default-saves-browser. */
-const CLEANED_BY_STUDIO = ["part-button/style/more-style/width-in-its-row", "part-picture-answers/style/card-shadow", "part-yes-no/style/look",
+const CLEANED_BY_STUDIO = ["part-picture-answers/style/card-shadow", "part-yes-no/style/look",
   "part-card/animation/parts-inside-appear", "part-group/animation/parts-inside-appear"];
 
 it("every default that is stored as nothing can be picked again and saved", () => {
@@ -44,9 +44,8 @@ it("every default that is stored as nothing can be picked again and saved", () =
   expect(refused.map(r => r.id).sort(), "a name that is no longer needed goes from the list").toEqual([...CLEANED_BY_STUDIO].sort());
 });
 
-it.each([["when-the-answer-is-wrong", "wrong", "Shake"], ["when-the-lookup-fills-the-boxes", "lookup_fills_boxes", "Fade"]])(
-  "part-address %s: None is stored as none, as the other parts do", (control, field, first) => {
-    const result = again(`part-address/animation/${control}`, first, "None");
-    expect(result?.refused).toEqual([]);
-    expect((result!.stored as { props: { dyn: { answer_motion: unknown } } }).props.dyn.answer_motion).toEqual({ [field]: "none" });
-  });
+it("part-address: None for a wrong answer is stored as none, as the other parts do; for the lookup nothing is left", () => {
+  const stored = (control: string, first: string) => (again(`part-address/animation/${control}`, first, "None")!.stored as { props?: { dyn?: { answer_motion?: unknown } } }).props?.dyn?.answer_motion;
+  expect(stored("when-the-answer-is-wrong", "Shake")).toEqual({ wrong: "none" });
+  expect(stored("when-the-lookup-fills-the-boxes", "Fade")).toBeUndefined();
+});
