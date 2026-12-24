@@ -6827,8 +6827,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var i, st;
     for (i = 0; i < edges.length; i++) {
       st = edgeMapState(edges[i], offer);
-      if (st === 'type_mismatch') { return 'blocked: this mapping has a type problem, so nothing is sent (see the Offers tab)'; }
-      if (st === 'orphaned') { return 'blocked: this buyer field no longer exists, so nothing is sent (see the Offers tab)'; }
+      if (st === 'type_mismatch') { return 'blocked: ${inspector ? "the partner field takes another kind of value, so nothing is sent (see Where the answer goes)" : "this mapping has a type problem, so nothing is sent (see the Offers tab)"}'; }
+      if (st === 'orphaned') { return 'blocked: ${inspector ? "the partner field no longer exists, so nothing is sent (see Where the answer goes)" : "this buyer field no longer exists, so nothing is sent (see the Offers tab)"}'; }
     }
     return '';
   }
@@ -9613,7 +9613,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       chip.setAttribute('data-mapping-overlay-chip', qid);
       chip.setAttribute('data-overlay-state', info.required_missing ? 'required-missing' : 'mapped');
       chip.setAttribute('data-overlay-count', String(info.count));
-      chip.title = 'Open the Offers tab for this component';
+      chip.title = '${inspector ? "Show where this answer goes" : "Open the Offers tab for this component"}';
       chip.appendChild(document.createTextNode(info.required_missing ? 'Required \\u2014 missing' : 'Mapped \\u00B7 ' + info.count + ' Offer' + (info.count === 1 ? '' : 's')));
       chip.addEventListener('click', function () {
         selectComponent(this.getAttribute('data-mapping-overlay-chip'));
@@ -15799,7 +15799,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       chip.setAttribute('data-choice-provider-chip', v);
       var n = mappedOffersFor(internalField).length;
       chip.title = n === 0
-        ? 'Map this answer to an Offer in the Offers tab to give each provider its own value.'
+        ? '${inspector ? "Pick a partner field under Where the answer goes first. Then each partner can get its own value." : "Map this answer to an Offer in the Offers tab to give each provider its own value."}'
         : 'What each of the ' + n + ' Offer' + (n === 1 ? '' : 's') + ' this answer goes to receives for this choice \\u2014 click to edit.';
     }
     function note(text) {
@@ -15847,7 +15847,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       var v = shownValue();
       rowsEl.setAttribute('data-choice-provider-rows', v);
       var ids = mappedOffersFor(internalField);
-      if (ids.length === 0) { note('Map this answer to an Offer in the Offers tab first \\u2014 then each Offer can get its own value here.'); return; }
+      if (ids.length === 0) { note('${inspector ? "Pick a partner field under Where the answer goes first. Then each partner can get its own value here." : "Map this answer to an Offer in the Offers tab first \\u2014 then each Offer can get its own value here."}'); return; }
       if (builtMode === 'calc') { note('Calculated date \\u2014 every provider receives the date.'); return; }
       // F09: in "Send mixed types of values" each Offer row starts with its
       // "Value type"; an Offer set to the date shows no box.

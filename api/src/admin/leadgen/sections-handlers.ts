@@ -490,6 +490,13 @@ function parseTransformSteps(raw: unknown, key: string, errors: FieldErrors): Le
   return steps;
 }
 
+/** The offer's own name for a sentence; "an offer" when it can't be told. */
+async function offerNameForMessage(db: D1Database, ref: unknown): Promise<string> {
+  if (typeof ref !== "string" && typeof ref !== "number") return "An offer";
+  const row = await db.prepare("SELECT offer_name FROM leadgen_offers WHERE id = ? OR public_id = ?").bind(ref, ref).first<{ offer_name: string }>();
+  return row ? `The offer “${row.offer_name}”` : "An offer";
+}
+
 async function readOfferIdsByPublicId(db: D1Database, publicIds: readonly string[]): Promise<Map<string, number>> {
   const offerIds = new Map<string, number>();
   for (const ids of chunk(publicIds)) {
@@ -547,6 +554,7 @@ async function parseAnswerMaps(
   if (rawMaps !== undefined && !Array.isArray(rawMaps)) {
     errors["answer_maps"] = "Answer maps must be an array";
   }
+  const lostQuestions: { field: string; offer: unknown }[] = [];
   rawList.forEach((item, index) => {
     const base = `answer_maps[${index}]`;
     if (!isRecord(item)) {
@@ -560,7 +568,7 @@ async function parseAnswerMaps(
     }
     const node = nodesByQuestionId.get(questionId);
     if (node === undefined) {
-      errors[`${base}.question_id`] = `Question ID '${questionId}' is not a component in the Section content`;
+      lostQuestions.push({ field: `${base}.question_id`, offer: item["offer_id"] ?? item["offer_public_id"] });
       return;
     }
 
@@ -663,6 +671,10 @@ async function parseAnswerMaps(
       send_as: sendAs,
     });
   });
+  for (const { field, offer } of lostQuestions) {
+    errors[field] = `${await offerNameForMessage(db, offer)} is still linked to a question that is no longer in this section. ` +
+      "Bring the question back with Undo, take the link away under Where the answer goes, then delete the question.";
+  }
 
   // Optional explicit selection set (offers picked but perhaps not yet mapped).
   const selectedOfferIds = new Set<number>();

@@ -531,7 +531,7 @@ describeDb("payload builder §6.1 — three-pane shell", () => {
     expect(html).not.toContain('id="lg-node-template"');
     // no path input anywhere in the editor template — names only
     expect(html).not.toContain('data-pb-field="path"');
-    expect(html).toContain("The tree position decides the full path");
+    expect(html).toContain("Its place in the list sets the full path.");
   });
 
   it("last-Test chip: untested for a fresh offer; passed for a fully-proven offer", async () => {
@@ -805,9 +805,10 @@ describeDb("payload builder §6.3/§6.4 — value-map table + choiceDisplay", ()
   it("footer: unmapped-internal-values warning + the miss ⇒ invalid ⇒ fallback reminder", async () => {
     const { html } = await richEditorPage();
     expect(html).toContain("data-vm-unmapped-warning");
-    expect(html).toContain("missing from this map");
-    // the reminder renders (entity-encoded arrows) in modal + compact panel
-    expect(html.split("miss &#8658; invalid &#8658; fallback").length).toBeGreaterThanOrEqual(2);
+    expect(html).toContain("not in this list (the “When it is not valid” value is sent)");
+    // the reminder renders in the modal and in the compact panel
+    expect(html).toContain("An answer missing from the list is not valid, so the “When it is not valid” value is sent.");
+    expect(html).toContain("A value missing from the list is not valid, so the “When it is not valid” value is sent.");
   });
 
   // P5 S5c — Issue #10 remnant REMOVED: otherGroupEnabled/otherGroupLabel/
@@ -883,7 +884,7 @@ describeDb("payload builder §6.5–§6.7 — free text / date / boolean", () =>
     expect(optionValues(patternBlock)).toEqual(["none", "letters", "digits", "custom"]);
     expect(html).toContain('data-pb-field="free_text_pattern_custom"');
     // violation semantics explained beside the controls
-    expect(html).toContain("does not match the pattern is INVALID at runtime");
+    expect(html).toContain("Text that is too long or does not match is not valid");
     // NORMAL mode: the constraint controls are NOT gated behind an Advanced drawer
     const constraintsAt = html.indexOf("data-pb-freetext-constraints");
     const advancedRe = /<details[^>]*data-lg-advanced[^>]*>[\s\S]*?<\/details>/g;
@@ -903,7 +904,7 @@ describeDb("payload builder §6.5–§6.7 — free text / date / boolean", () =>
     expect(html).toContain("free_text_constraint_invalid");
     // ...and the blocking-codes footer documents it (rendered from payload.ts)
     expect(LEADGEN_PAYLOAD_BLOCKING_ERROR_CODES).toContain("free_text_constraint_invalid");
-    expect(html).toContain("<li><code>free_text_constraint_invalid</code></li>");
+    expect(html).toContain('<li data-code="free_text_constraint_invalid">');
     // the §6.11 hint table covers it
     expect(PAYLOAD_SCHEMA_ERROR_HINTS["free_text_constraint_invalid"]).toBeTruthy();
   });
@@ -951,7 +952,7 @@ describeDb("payload builder §6.5–§6.7 — free text / date / boolean", () =>
     ]);
     expect(block).not.toContain("Unix");
     // token help + live preview + invalid→fallback note
-    expect(html).toContain("Tokens: YYYY MM DD HH mm ss (UTC)");
+    expect(html).toContain("Write the format with YYYY MM DD HH mm ss (UTC time).");
     expect(html).toContain("data-pb-date-sample");
     expect(html).toContain("data-pb-date-preview");
     expect(html).toContain("data-pb-date-invalid-note");
@@ -1351,7 +1352,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
     expect(painted.json).toBe('"+17078493710"');
     expect(painted.invalidHidden).toBe(true);
     const omitted = paintOutputFormat(island, node, "12345");
-    expect(omitted.json).toBe("(field omitted)");
+    expect(omitted.json).toBe("nothing");
     expect(omitted.invalidHidden).toBe(false);
     const fb = paintOutputFormat(island, { ...node, fallback: "0000000000" }, "12345");
     expect(fb.json).toBe('"0000000000"');
@@ -1428,7 +1429,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
     const tooLong = { ...base, free_text_max_length: 5 };
     const painted = paintOutputFormat(island, tooLong, "(707) 849 3710");
     expect(((realPayload(tooLong, "(707) 849 3710")["lead"] ?? {}) as Record<string, unknown>)["amt"]).toBe("0000000000");
-    expect(painted.preview).toBe('invalid \u2192 fallback ("0000000000")');
+    expect(painted.preview).toBe('Not valid. Sent instead: "0000000000"');
     expect(painted.json).toBe('"0000000000"');
     expect(painted.invalidHidden).toBe(false);
 
@@ -1587,7 +1588,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
     expect(optionValues(block)).toEqual(["", "formatCurrency", "toNumber", "toString", "removeSpecial", "formatPhoneE164"]);
     expect(block).toContain("As entered (no formatting)");
     expect(block).toContain("Remove special characters and spacing");
-    expect(html).toContain("Stored as the transform pipeline (formatCurrency / toNumber / toString / removeSpecial / formatPhoneE164)");
+    expect(html).toContain("A change that sends a number or text also sets the Type.");
     // 2026-10-19 fix round (MINOR-2): inputmode="text", not "decimal" — the
     // Remove-special sample is a phone typed WITH "(", ")" and spaces or a name
     // like "José", which a phone's decimal keypad cannot type.
@@ -1687,11 +1688,11 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
     expect(paintedStr.json).toBe('"0"');
     expect(paintedNum.json).toBe("0");
     expect(paintedStr.json).not.toBe(paintedNum.json);
-    expect(paintedNone.json).toBe("(field omitted)");
+    expect(paintedNone.json).toBe("nothing");
 
-    expect(paintedStr.preview).toBe('invalid → fallback ("0")');
-    expect(paintedNum.preview).toBe("invalid → fallback (0)");
-    expect(paintedNone.preview).toBe("invalid → fallback (field omitted)");
+    expect(paintedStr.preview).toBe('Not valid. Sent instead: "0"');
+    expect(paintedNum.preview).toBe("Not valid. Sent instead: 0");
+    expect(paintedNone.preview).toBe("Not valid. Sent instead: nothing");
     // the branch really is the invalid one: the note is SHOWN, not hidden
     for (const painted of [paintedStr, paintedNum, paintedNone]) expect(painted.invalidHidden).toBe(false);
 
@@ -1763,7 +1764,7 @@ describeDb("payload builder §6.9 — default/fallback", () => {
     expect(html).toContain("a one-time copy, not a live link");
     // looseJson kill: typed inputs + a normalize prompt for legacy strings
     expect(html).toContain("data-pb-normalize");
-    expect(html).toContain("Inputs always match the field type");
+    expect(html).toContain("Inputs always match the type.");
   });
 
   it("§6.9 computed option: BOTH slots carry a registry dropdown rendered through the §6.2 computed helper", async () => {
@@ -2065,7 +2066,7 @@ describeDb("payload builder §6.10 — condition builder", () => {
 
   it("AND-row + OR guidance, live preview sentence, and evaluator-exact sugar emission", async () => {
     const { html } = await richEditorPage();
-    expect(html).toContain("Need OR (either / or)? Create a second field with its own condition.");
+    expect(html).toContain("For “either / or”, make a second field with its own condition.");
     expect(html).toContain("data-pb-cond-preview");
     expect(html).toContain("data-pb-condition-add");
     expect(html).toContain("data-pb-condition-rows");
@@ -2616,12 +2617,12 @@ describeDb("payload builder §6.11 — validation panel", () => {
     expect(html).toContain('id="lg-pb-validation-summary"');
     expect(html).toContain('id="lg-pb-validation-list"');
     expect(html).toContain('id="lg-pb-validation-codes"');
-    expect(html).toContain("Blocking error codes (Save and Test stay blocked while any exists)");
+    expect(html).toContain("Problems that block Save and Test");
     for (const code of LEADGEN_PAYLOAD_BLOCKING_ERROR_CODES) {
-      expect(html, `blocking code ${code} documented`).toContain(`<code>${code}</code>`);
+      expect(html, `blocking code ${code} documented`).toContain(`<li data-code="${code}">`);
     }
     // live count + Jump behavior ride the script
-    expect(html).toContain("'Schema has ' + entries.length + ' issue'");
+    expect(html).toContain("entries.length + ' problem'");
     expect(html).toContain("data-pb-jump");
     expect(html).toContain("jumpToIssue");
     expect(html).toContain("scrollIntoView");
@@ -2883,7 +2884,7 @@ describeDb("payload builder §6.14/M2 — no normal-mode JSON input reachable", 
     expect(html).toMatch(/<summary\b[^>]*>Raw sample answers<\/summary>/);
     // advanced-managed flag for unrepresentable raw edits
     expect(html).toContain("data-pb-advanced-managed");
-    expect(html).toContain("advanced-managed");
+    expect(html).toContain("managed in raw data");
   });
 });
 
@@ -3169,7 +3170,7 @@ describeDb("payload builder — §6.2 the payload DECLARES, the Section MAPS", (
     expect(panel).not.toContain("data-pb-answer-search");
     expect(panel).not.toContain("Answer field *");
     // and the source help names the ONE place mapping happens
-    expect(html).toContain("WHICH question fills it is set in the Section tab");
+    expect(html).toContain("Which question fills it is picked on the question itself");
     // the island no longer writes internal_field from any control
     const island = extractScripts(html).find((s) => s.includes("function fillAnswerSummary("))!;
     expect(island).not.toContain("node.internal_field =");
@@ -3202,9 +3203,9 @@ describeDb("payload builder — §6.2 the payload DECLARES, the Section MAPS", (
     const warn = dom.querySelector("[data-pb-answer-mapped]")!.children[0]!;
     expect(warn.className).toContain("alert-warning");
     expect(warn.firstChild!.textContent).toContain("No question maps this field yet");
-    expect(warn.firstChild!.textContent).toContain("Offers tab");
+    expect(warn.firstChild!.textContent).toContain("Where the answer goes");
     expect(dom.querySelector("[data-pb-answer-meta]")!.textContent).toContain(
-      "activity + vertical",
+      "activity and vertical",
     );
   });
 
