@@ -296,30 +296,49 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
   });
 }
 
-/** One screen shown alone (Preview): its place among the funnel's screens decides the progress row and Back, as for a visitor who walked there. */
+/** The played screens' place among all the funnel's screens decides the progress row and Back, as for a visitor who walked there:
+ *  one screen shown alone (Preview), and on the older engine also Play from a later screen (the newer one's progress pack counts those itself). */
 export function placeAloneScreen(before: number, after: number): void {
   // The played document runs this source: its global object is the window.
   // Element here is the worker's own type, not a browser's: it knows attributes only.
   type Row = Element & { hidden: boolean; style: { width: string }; textContent: string | null; querySelector(q: string): Row | null; querySelectorAll(q: string): ArrayLike<Row> };
-  const { document } = globalThis as unknown as { document: { querySelectorAll(q: string): ArrayLike<Row> } };
-  const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void } }).__LG_DYN__;
-  if (!runtime) return;
-  const now = before + 1, total = now + after, words = "Step " + now + " of " + total, share = Math.round(now / total * 100) + "%";
+  type Watch = { observe(el: Row, what: object): void; takeRecords(): unknown };
+  const { document, MutationObserver, addEventListener, __LG_DYN__: runtime } = globalThis as unknown as { document: { querySelectorAll(q: string): ArrayLike<Row> };
+    MutationObserver: new (seen: (records: { target: Row }[]) => void) => Watch; addEventListener(name: string, run: () => void): void;
+    __LG_DYN__?: { register(lane: string, hooks: object): void } };
+  const paint = (el: Row, now: number, total: number) => {
+    const words = "Step " + now + " of " + total, share = Math.round(now / total * 100) + "%";
+    el.setAttribute("aria-valuemax", String(total));
+    el.setAttribute("aria-valuenow", String(now));
+    el.setAttribute("data-lg-progress-current", String(now));
+    el.setAttribute("data-lg-progress-total", String(total));
+    if (el.hasAttribute("aria-valuetext")) el.setAttribute("aria-valuetext", words);
+    const bar = el.querySelector("[data-lg-progress-bar]"), label = el.querySelector("[data-lg-progress-label]");
+    const text = el.getAttribute("data-mode") === "percent" ? share : words;
+    if (bar) bar.style.width = share;
+    Array.from(el.querySelectorAll(".lg-step")).forEach((dot, i) => { if (i === now - 1) dot.setAttribute("data-active", "true"); else dot.removeAttribute("data-active"); });
+    if (label) label.textContent = text;
+    else if (!bar) el.textContent = text;
+  };
+  if (!runtime) {
+    // The older engine calls nobody. It writes the total on each row after every change: count the other screens in then.
+    addEventListener("DOMContentLoaded", () => Array.from(document.querySelectorAll("[data-lg-progress]")).forEach(row => {
+      const count = () => {
+        const total = Number(row.getAttribute("data-lg-progress-total"));
+        if (total) paint(row, Number(row.getAttribute("data-lg-progress-current")) + before, total + before + after);
+        watch.takeRecords();
+      };
+      const watch = new MutationObserver(count);
+      count();
+      watch.observe(row, { attributes: true, attributeFilter: ["data-lg-progress-total"] });
+    }));
+    return;
+  }
   runtime.register("play-alone", {
     // The engine writes Back and then the progress rows after every change; it calls this for each row it wrote.
     progress(_index: number, _total: number, el: Row) {
       if (before) Array.from(document.querySelectorAll("[data-lg-back]")).forEach(back => { back.hidden = false; });
-      el.setAttribute("aria-valuemax", String(total));
-      el.setAttribute("aria-valuenow", String(now));
-      el.setAttribute("data-lg-progress-current", String(now));
-      el.setAttribute("data-lg-progress-total", String(total));
-      if (el.hasAttribute("aria-valuetext")) el.setAttribute("aria-valuetext", words);
-      const bar = el.querySelector("[data-lg-progress-bar]"), label = el.querySelector("[data-lg-progress-label]");
-      const text = el.getAttribute("data-mode") === "percent" ? share : words;
-      if (bar) bar.style.width = share;
-      Array.from(el.querySelectorAll(".lg-step")).forEach((dot, i) => { if (i === before) dot.setAttribute("data-active", "true"); else dot.removeAttribute("data-active"); });
-      if (label) label.textContent = text;
-      else if (!bar) el.textContent = text;
+      paint(el, before + 1, before + 1 + after);
       return true;
     },
   });
@@ -779,7 +798,7 @@ export const module: StudioModule = {
     });
     // dyn_engine: the server's engine answer (decideEngine) for the funnel played; a screen played alone has none, so
     // only its own preview's engine script (also decideEngine) loads the dyn engine. Fix round 1 (R-f, §6 rule 4).
-    function assemble(units, quote, openPopup, answers, others, before, headerPreview, dyn_engine, after, screenCss) {
+    function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
       doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:0;overflow-wrap:anywhere}' + (screenCss || '');
@@ -817,13 +836,13 @@ export const module: StudioModule = {
         });
         return unit.section;
       });
-      if (headerPreview) {
-        // Reuse the composed header, its associated progress and Back controls.
+      if (framePreview) {
+        // Reuse the composed frame with its header, progress and Back controls.
         // Keep the safe preview root and the draft section mount built above.
-        var frame = new DOMParser().parseFromString(headerPreview.html, 'text/html').getElementById('lg-funnel-root');
+        var frame = new DOMParser().parseFromString(framePreview.html, 'text/html').getElementById('lg-funnel-root');
         var shell = doc.getElementById('lg-funnel-root');
         var css = doc.createElement('style');
-        css.textContent = headerPreview.css;
+        css.textContent = framePreview.css;
         // Play this screen omits the preceding screens. Show the chosen look
         // without inventing a history entry or a second navigation control.
         if (before.length) {
@@ -861,16 +880,14 @@ export const module: StudioModule = {
         // Replace only that placeholder so controls below the card stay below it.
         var placeholder = frame.querySelector('[data-lg-mount]');
         placeholder.parentNode.replaceChild(mount, placeholder);
-        Array.from(frame.children).forEach(function (child) {
-          if (child.tagName === 'STYLE' || child.classList.contains('lg-frame-header') ||
-              child.classList.contains('lg-frame-back') || child.classList.contains('lg-frame-progress') ||
-              child.classList.contains('lg-frame-slot') || child.classList.contains('lg-frame-brand-logos') ||
-              child.classList.contains('lg-frame-image') || child.classList.contains('lg-frame-footer')) {
-            shell.appendChild(child);
-          } else {
-            var footerBack = child.querySelector('.lg-frame-back');
-            if (footerBack) shell.appendChild(footerBack);
-          }
+        // Every area of the frame, in the visitor page's order.
+        Array.from(frame.children).forEach(function (child) { shell.appendChild(child); });
+        // The engine counts only the screens it plays. An area for certain screens keeps its place among all of them.
+        Array.prototype.forEach.call(shell.querySelectorAll('[data-show-on],[data-frame-pages]'), function (area) {
+          var on = area.getAttribute('data-show-on');
+          if ((on === 'first' && before.length) || (on === 'final' && after && after.length)) return area.parentNode.removeChild(area);
+          var pages = !on && area.getAttribute('data-frame-pages');
+          if (pages) area.setAttribute('data-frame-pages', pages.replace(/\\d+/g, function (page) { return Math.max(0, page - before.length); }));
         });
         ['l1', 'l6-text', 'l6-progress'].forEach(addPack);
       }
@@ -884,6 +901,11 @@ export const module: StudioModule = {
           dynamicEngine.textContent = ${jsonForScriptTag(inlineSource(LG_DYN_ENGINE_JS))};
           ['l3-prefetch', 'l12'].forEach(addPack);
         }
+      }
+      function placeScreens(later) {
+        var place = doc.createElement('script');
+        place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + later + ');';
+        doc.body.appendChild(place);
       }
       if (dynamicEngine) {
         // One engine and one instance of each visitor pack for the whole run.
@@ -901,32 +923,10 @@ export const module: StudioModule = {
         if (after) {
           first.config.preview_progress_after = after;
           // Also before the packs: a header counter with numbers of its own writes over it.
-          var place = doc.createElement('script');
-          place.textContent = '(' + ${jsonForScriptTag(embedFn(placeAloneScreen))} + ')(' + before.length + ',' + after.length + ');';
-          doc.body.appendChild(place);
+          placeScreens(after.length);
         }
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
-      }
-      if (first.frameLayout) {
-        // Reuse the visitor slot and its responsive styles. Keep the preview
-        // root, draft mount and runtime instead of the frame placeholder.
-        var layout = new DOMParser().parseFromString(first.frameLayout.html, 'text/html').getElementById('lg-funnel-root');
-        var shell = doc.getElementById('lg-funnel-root');
-        if (!shell.querySelector('.lg-frame-slot')) {
-          var sheet = doc.createElement('style');
-          sheet.textContent = first.frameLayout.css;
-          doc.head.appendChild(sheet);
-          shell.className += ' ' + layout.className;
-          shell.removeAttribute('style');
-          Array.from(layout.children).forEach(function (child) {
-            if (child.tagName === 'STYLE') shell.appendChild(child);
-          });
-          var slot = layout.querySelector('.lg-frame-slot').cloneNode(false);
-          slot.appendChild(mount);
-          shell.appendChild(slot);
-        }
-        if (!shell.querySelector('.lg-frame-background')) shell.appendChild(layout.querySelector('.lg-frame-background'));
-      }
+      } else if (framePreview && (before.length || after)) placeScreens(after ? after.length : 0);
       doc.getElementById('lg-config').textContent = JSON.stringify(first.config).replace(/</g, '\\\\u003c');
       var bridge = doc.createElement('script');
       bridge.textContent = ${jsonForScriptTag(freezeScreen)};
@@ -1173,9 +1173,6 @@ export const module: StudioModule = {
                 if (signal.aborted || cursor === ids.length) return;
                 var index = cursor++;
                 return unit(ids[index]).then(function (loaded) {
-                  if (!index && reply.play_frame && (!frameToggle || frameToggle.checked)) {
-                    loaded.frameLayout = reply.preview;
-                  }
                   units[index] = loaded;
                   return loadNext();
                 });
@@ -1183,7 +1180,7 @@ export const module: StudioModule = {
               return Promise.all(ids.slice(0, 4).map(loadNext)).then(function () {
                 if (signal.aborted) return;
                 return assemble(units, quote, !fromStart && draft.display_mode === 'popup' && units[0].section.section_public_id, answers, others, before,
-                  reply.play_header && reply.preview, reply.dyn_engine, after, reply.screen_css);
+                  reply.play_frame && (!frameToggle || frameToggle.checked) && reply.preview, reply.dyn_engine, after, reply.screen_css);
               });
             });
           });
