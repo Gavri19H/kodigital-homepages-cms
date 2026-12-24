@@ -298,6 +298,65 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(whole()).toEqual(WHOLE);
   }, 60_000);
 
+  describe("Delete variant", () => {
+    const button = () => tab().locator("[data-delete-variant]").last(), says = () => tab().locator("[data-delete-variant-err]").last();
+    /** Two versions, no test running, the A/B tab open; `on`: the page is the one of version B. */
+    const toDelete = async (on = false) => {
+      await running(first);
+      await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/stop`);
+      page = await context.newPage();
+      await page.goto(`${ORIGIN}/admin/leadgen/quotes/${quote.public_id}/edit${on ? "?variant=" + versions(first)[1] : ""}#tab=ab`);
+      await button().waitFor();
+      await page.waitForTimeout(1_000);
+      page.on("dialog", d => void d.accept());
+    };
+    const isGone = async () => {
+      await page.locator("#lg-quote-ok").getByText("Variant B is deleted.").waitFor();
+      expect([versions(first).length, await tab().locator("[data-alloc-input]").count()]).toEqual([1, 1]);
+    };
+
+    it.each([["", false], [", on the page of that version", true]] as const)("deletes it, and the tab no longer shows it%s", async (_name, on) => {
+      await toDelete(on);
+      await button().click();
+      await isGone();
+      expect(page.url()).toContain("tab=ab");
+    }, 60_000);
+    it("the request never arrives: a sentence, the version stays, and the button works again", async () => {
+      await toDelete();
+      lastWrite = writes.length;
+      await button().click();
+      await says().getByText("The server did not answer, and variant B is still here. Try again.").waitFor();
+      expect([versions(first).length, await button().isEnabled()]).toEqual([2, true]);
+      lastWrite = Infinity;
+      await button().click();
+      await isGone();
+    }, 60_000);
+    it("only the answer is lost: the page looks, and shows that the version is gone", async () => {
+      await toDelete();
+      loseAnswer = true;
+      await button().click();
+      await isGone();
+    }, 60_000);
+    it("the answer and the look are both lost: a sentence that promises nothing; pressed again it shows what is there", async () => {
+      await toDelete();
+      let lose = loseAnswer = true;
+      await page.route(`**/funnels/${first.public_id}/variants`, route => lose ? route.abort() : route.fallback());
+      await button().click();
+      await says().getByText("The server did not answer. Reload the page to see whether variant B is still here.").waitFor();
+      expect(await button().isEnabled()).toBe(true);
+      lose = loseAnswer = false;
+      await button().click();
+      await isGone();
+    }, 60_000);
+    it("a test was started in another window: the server's own words, and the button back", async () => {
+      await toDelete();
+      await send("POST", `/experiments/${rows("SELECT public_id AS id FROM leadgen_funnel_ab_tests")[0]!.id}/start`);
+      await button().click();
+      await says().getByText("stop the running A/B test before changing its variants/labels").waitFor();
+      expect([whole(), await button().isEnabled()]).toEqual([WHOLE, true]);
+    }, 60_000);
+  });
+
   it("a test kind saved after a stopped test is the new test's kind; the kind of the test before it stays its own", async () => {
     await running(first);
     const saved = async (kind: string) => { const ab = await send("GET", `/dyn/r6-p15/funnels/${first.public_id}/ab`); await send("PATCH", `/dyn/r6-p15/funnels/${first.public_id}/ab`, { test: ab.test, arm: ab.arm, previous: { kind: ab.kind }, changes: { kind } }); };
