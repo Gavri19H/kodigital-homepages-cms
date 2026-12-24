@@ -64,18 +64,21 @@ const answers = {
   "ready:account_email": "pat@example.com", "ready:m_email": "pat@example.com", "ready:m_first_name": "Pat", "ready:language": "en",
 };
 /** What the collector receives as event fields, without the event's own id, session and time. */
-async function received(fields: CellField[], connector = google, moment: DynMoment = "purchase", props: object = {}, values: object = {}) {
+let request: URL;
+async function received(fields: CellField[], connector = google, moment: DynMoment = "purchase", props: object = {}, values: object = {},
+  page = { url: "https://site.example/", referrer: "" }) {
   const cell = { key: "hand", connector_id: connector.id, event: "custom", rules: {}, fields };
   setting("connectors", { v: 1, connectors: [connector], plan: [{ moment, cells: [cell] }], secret_answers: [] } satisfies ConnectorsArea);
   const sent: { url: URL; body: string }[] = [], { ctx, promises } = ctxCapture();
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => { sent.push({ url: new URL(url), body: String(init.body ?? "") }); return new Response(null, { status: 204 }); });
   const response = await events.request("/lg/dyn/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     envelope: { event_id: crypto.randomUUID(), moment, quote_id: quote, variant_id: "v", visitor_id: "d", ts: Date.now(), props },
-    cells: ["hand"], values: { ...answers, ...values }, page: { url: "https://site.example/", referrer: "" },
+    cells: ["hand"], values: { ...answers, ...values }, page,
   }) }, env(db), ctx);
   expect(response.status).toBe(202);
   await Promise.all(promises);
   expect(sent).toHaveLength(1);
+  request = sent[0]!.url;
   if (connector !== google) return sent[0]!.body;
   return Object.fromEntries([...sent[0]!.url.searchParams].filter(([key]) => key.startsWith("ep.") && !/^ep\.(event_id|session_id|occurred_at)$/.test(key))
     .map(([key, value]) => [key.slice(3), value]));
@@ -122,5 +125,57 @@ describe("S0-0145 a Google Analytics cell", () => {
   it("leaves another partner's fields as they are", async () => {
     const hook: Connector = { id: crypto.randomUUID(), kind: "web", name: "Partner", web: { method: "POST", url: "https://partner.example/in", headers: [], body: "json" } };
     expect(await received([reads("note", "answer:reach")], hook)).toContain("pat@example.com");
+  });
+});
+
+describe("S0-0177 a page address on its way to Google Analytics", () => {
+  const site = "https://site.example/start";
+  const fact = (name: string, event: "page_url" | "referrer"): CellField => ({ name, source: { event } });
+  const picks = [fact("page", "page_url"), fact("came", "referrer"), reads("ready_page", "ready:page_url"), reads("ready_came", "ready:referrer")];
+  /** The page and the referrer in all six places they are sent. */
+  async function sent(address: string, connector = google) {
+    const fields = await received(picks, connector, "purchase", {}, { "ready:page_url": address, "ready:referrer": address }, { url: address, referrer: address });
+    return typeof fields === "string" ? fields : [request.searchParams.get("dl"), request.searchParams.get("dr"), fields.page, fields.came, fields.ready_page, fields.ready_came];
+  }
+  const six = (address: string) => Array(6).fill(address);
+
+  it.each(["email", "e-mail", "mail", "name", "first_name", "firstname", "fname", "last_name", "lastname", "lname", "phone", "tel", "dob", "birthday", "birth_year",
+    "address", "street", "EMAIL", "FirstName", "user_email", "user[phone]", "%65mail", "first%5Fname"])("leaves out ?%s=", async name => {
+    expect(await sent(`${site}?utm_source=News%20Letter&${name}=Pat&step=2#top`)).toEqual(six(`${site}?utm_source=News%20Letter&step=2#top`));
+  });
+  it.each([
+    ["as the only parameter", "?email=pat%40example.com", ""],
+    ["in the # part", "?a=1#email=pat%40example.com&tab=2", "?a=1#tab=2"],
+    ["alone in the # part", "?a=1#first_name=Pat", "?a=1"],
+    ["in an address in the # part", "#/step?phone=555&tab=2", "#/step?tab=2"],
+    ["as a mail address under any name", "?ref=pat%40example.com&b=2", "?b=2"],
+    ["as a mail address without a name", "?pat@example.com", ""],
+    ["as a mail address in a campaign parameter", "?utm_term=pat%40example.com&utm_source=x", "?utm_source=x"],
+    ["in a link inside the link", "?next=https%3A%2F%2Fsite.example%2F%3Ffirst_name%3DPat&b=2", "?b=2"],
+    ["beside a broken escape", "?a=100%&email=Pat&utm_source=x", "?a=100%&utm_source=x"],
+  ])("leaves out personal data %s", async (_where, from, to) => {
+    // dl and dr are written by URL, which leaves these addresses as they are.
+    expect(await sent(site + from)).toEqual(six(site + to));
+  });
+  it("leaves out the parameters that fill a personal answer from the link, and keeps the others", async () => {
+    setting("flow", { v: 1, prefill: [{ param: "Who", question: "answer:reach" }, { param: "n", question: "answer:nick" }, { param: "g", question: "answer:goal" }] });
+    expect(await sent(`${site}?who=pat&n=Patty&g=walk`)).toEqual(six(`${site}?g=walk`));
+  });
+  it("leaves out every parameter that fills an answer while the funnel's screens can't be read", async () => {
+    setting("flow", { v: 1, prefill: [{ param: "g", question: "answer:goal" }] });
+    db.prepare("ALTER TABLE leadgen_funnel_variant_sections RENAME TO gone").run();
+    expect(await sent(`${site}?g=walk&b=2`)).toEqual(six(`${site}?b=2`));
+  });
+  it("sends an address it can't read without its query", async () => {
+    const broken = "https://site.example:port/start?x=1#y";
+    const fields = await received(picks, google, "purchase", {}, { "ready:page_url": broken, "ready:referrer": broken }, { url: broken, referrer: broken });
+    expect(fields).toEqual(Object.fromEntries(["page", "came", "ready_page", "ready_came"].map(name => [name, "https://site.example:port/start"])));
+  });
+  it.each(["?utm_source=News%20Letter&utm_campaign=a+b%2Fc&gclid=Cj0K-_x&gbraid=1&wbraid=2&fbclid=IwAR", "?plan_name=Gold&campaign_name=May&email_id=77&a=&&b=%E9&c", "?", "#", "?a=1#top", ""])(
+    "leaves an address without personal data letter for letter: %s", async rest => { expect(await sent(site + rest)).toEqual(six(site + rest)); });
+  it("leaves another partner's address letter for letter", async () => {
+    const hook: Connector = { id: crypto.randomUUID(), kind: "web", name: "Partner", web: { method: "POST", url: "https://partner.example/in", headers: [], body: "json" } };
+    const address = `${site}?email=pat%40example.com&utm_source=x`;
+    expect(JSON.parse(await sent(address, hook) as string)).toMatchObject({ page: address, came: address, ready_page: address, ready_came: address });
   });
 });

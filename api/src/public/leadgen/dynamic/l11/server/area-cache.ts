@@ -1,6 +1,6 @@
 import type { ConnectorsArea } from "../shared/model";
 import { validateConnectorsArea } from "../shared/validate";
-import { loadPersonalValues, usesGoogleAnalytics, type PersonalValues } from "./personal";
+import { loadPersonalValues, personalParameters, usesGoogleAnalytics, type PersonalValues } from "./personal";
 
 interface LoadedArea {
   quoteId: number;
@@ -8,6 +8,7 @@ interface LoadedArea {
   testAll: boolean;
   /** Only where Google Analytics is connected; null when the screens could not be read. */
   personal?: PersonalValues | null;
+  personalParameters?: string[];
 }
 
 const TTL_MS = 30_000;
@@ -62,9 +63,11 @@ export async function loadConnectorsArea(db: D1Database, quotePublicId: string):
       cache.delete(quotePublicId);
       return null;
     }
+    const google = usesGoogleAnalytics(area as ConnectorsArea);
+    const personal = google ? await loadPersonalValues(db, row.id).catch(() => null) : null;
     const loaded = {
       quoteId: row.id, area: area as ConnectorsArea, testAll: marksEveryVisit(row.flow_json),
-      ...(usesGoogleAnalytics(area as ConnectorsArea) && { personal: await loadPersonalValues(db, row.id).catch(() => null) }),
+      ...(google && { personal, personalParameters: personalParameters(row.flow_json, personal) }),
     };
     // Two concurrent misses can have loaded the same quote.
     cache.delete(quotePublicId);
