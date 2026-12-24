@@ -6090,6 +6090,8 @@ export interface ComposedVariantPreviewInput {
   // by the async caller (loadVehicleRenderData with the Toyota sample), so this
   // stays synchronous. Absent/null = every Section renders exactly as before.
   vehicle?: VehicleRenderData | null;
+  // Play takes its frame from here (play_header). Absent = a script-free preview.
+  place?: "play" | "preview";
   // Round-4 P5b (10B admin leg, conductor-granted): threads renderQuoteFrame's
   // adminPreview flag (frame.ts renderNoLogoHint — the admin-preview-only
   // no-logo hint, [data-admin-preview-hint="1"]). Defaults to false/absent so
@@ -6334,7 +6336,7 @@ export function renderComposedVariantPreview(
     dynamicPageCss(liveConfig, input.themeRecord ?? null, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
       dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
       funnelOwnDyn(frameSource.theme_json), effectiveDesign,
-      { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
+      { ...looks, place: input.place ?? "preview", parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
@@ -6813,6 +6815,7 @@ async function composedVariantPreviewResponse(
     // builder/Templates preview route — the one caller that should show the
     // no-logo hint (see ComposedVariantPreviewInput.adminPreview's comment).
     adminPreview: true,
+    place: body["play_header"] === true ? "play" : "preview",
     // Rework §8.8 (follow-up round): the previewed site's real Site-settings
     // admin URL, when a site_id was given (null when none was — no fabricated
     // href).
