@@ -74,6 +74,40 @@ it.each([["One colour", "one"], ["By position", "position"], ["the default", und
     expect(before.items[0], "the new colour").toBe("own_0000ff");
   });
 
+it("(a) bar 1 taken away and bar 2 coloured, then One colour: every bar keeps its own colour", async () => {
+  const start = chart("q_gone");
+  start.props.bars.items.push({ label: "Third bar", value: { num: 20 }, colour: "own_0000ff" });
+  const draft = await opened([start]), { props } = draft.components[0];
+  props.bars.items.shift();
+  props.bars.items[1].colour = "own_ff00ff";
+  props.dyn.chart.bar_colour = "one";
+  const before = await bars(draft), saved = await save(draft);
+  expect(saved.status, saved.text.slice(0, 300)).toBe(200);
+  const after = await opened();
+  expect(before).toEqual(await bars(after));
+  expect(before.items).toEqual(["own_00aa00", "own_ff00ff"]);
+  after.components[0].props.dyn.chart.bar_colour = "per_bar";
+  expect((await save(after)).status).toBe(200);
+  expect(await bars(await opened())).toMatchObject({ mode: "per_bar", items: ["own_00aa00", "own_ff00ff"] });
+});
+
+it("(a) One colour stored; per bar, blue for bar 1, back to One colour: the blue is kept, for the panel and for the page", async () => {
+  const start = await opened([chart("q_back")]);
+  start.components[0].props.dyn.chart.bar_colour = "one";
+  expect((await save(start)).status).toBe(200);
+  const draft = await opened(), { props } = draft.components[0];
+  expect(props.dyn.chart.bar_colour).toBe("one");
+  props.bars.items[0].colour = "own_0000ff"; // the mode went there and back, so only the colour differs
+  const saved = await save(draft);
+  expect(saved.status, saved.text.slice(0, 300)).toBe(200);
+  const after = await opened();
+  expect(after.components[0].props.bars.items[0].colour).toBe("own_0000ff");
+  expect(await bars(after)).toMatchObject({ mode: "one", items: ["own_0000ff", "own_00aa00"] });
+  after.components[0].props.dyn.chart.bar_colour = "per_bar";
+  expect((await save(after)).status).toBe(200);
+  expect(await bars(await opened())).toMatchObject({ mode: "per_bar", items: ["own_0000ff", "own_00aa00"] });
+});
+
 const card = (qid: string, props: Obj): Obj => ({ type: "CardPanel", question_id: qid, props, children: [{ type: "TextBlock", question_id: qid + "_t", props: { text: "In the card" } }] });
 const pair: [string, Obj, (p: Obj) => void][] = [
   ["Exact width 300, then Width Small", { dyn: { card_detail: { width_px: 300 } } }, p => { p.width = "s"; }],
