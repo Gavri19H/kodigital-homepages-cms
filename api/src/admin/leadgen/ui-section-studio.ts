@@ -1325,7 +1325,7 @@ function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: Effecti
   // The decision now precedes the first component render, which normally registers the lanes.
   ensureDynamicRegistered();
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
-  const levels = { saved: looks };
+  const levels = { saved: looks, dyn: page?.themeDyn };
   // The first paint draws the stored section, which the page's live config already carries: the page's engine.
   return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
     marker: page?.marker }) === "dyn"

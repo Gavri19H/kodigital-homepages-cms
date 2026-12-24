@@ -509,9 +509,10 @@ describe("lookCss (L1)", () => {
   });
 
   it("writes the chart colours as --lg-dyn-visuals-* in the same rule (CR-S3-1)", () => {
-    // REQUESTS.csv file line 2242: on the drawing the fill is only the variable, never a background behind the chart.
+    // S0-0167: the box behind the chart is painted only beside a colour of the words or a gradient (dyn-look-p01-chart-box).
+    expect(css({ chart_drawing: { "box.fill.colour": "accent" } })).toBe(R(`${SCOPE} .lg-chart-bar`, "--lg-dyn-visuals-fill:var(--lg-dyn-role-accent)"));
     expect(css({ chart_drawing: { "box.fill.colour": "accent", "box.border.colour": "#112233", "text.colour": "#000000" } })).toBe(
-      R(`${SCOPE} .lg-chart-bar`, "--lg-dyn-visuals-fill:var(--lg-dyn-role-accent);" +
+      R(`${SCOPE} .lg-chart-bar`, "background-color:var(--lg-dyn-role-accent);--lg-dyn-visuals-fill:var(--lg-dyn-role-accent);" +
         "border-color:#112233;--lg-dyn-visuals-line:#112233;color:#000000"));
     expect(css({ chart_label: { "text.colour": "#445566", "box.fill.colour": "#000000", "text.colour@desktop": "#778899" } })).toBe(
       R(`${SCOPE} .lg-chart-label`, "background-color:#000000;color:#445566;--lg-dyn-visuals-labels:#445566") +
