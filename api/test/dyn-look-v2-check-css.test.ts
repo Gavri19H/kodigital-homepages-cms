@@ -108,6 +108,7 @@ describe("check 7 ordinary and state CSS additions", () => {
       .filter(([k, s]) => !(k in v1.values) && (typeof s === "string" || s.reader !== "markup")).map(([k]) => k);
     for (const [value, spec] of Object.entries(LOOK_SHAPE.states.values)) {
       if (value in v1.states.values || typeof spec === "string" || spec.reader === "markup") continue;
+      if (value === "effect") continue; // On every state, and a variable only (dyn-look-p01-moves-shape).
       for (const state of LOOK_SHAPE.states.names) {
         const key = `state.${state}.${value}`;
         if (spec.only_on?.includes(state)) additions.push(key);
@@ -115,8 +116,8 @@ describe("check 7 ordinary and state CSS additions", () => {
       }
     }
     // The step names' own weights are drawn on progress_label only (dyn-look-check7), not on this row.
-    expect(additions).toHaveLength(21);
-    expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step", "state.picked.text_weight", "state.upcoming.text_weight"].sort());
+    expect(additions).toHaveLength(23);
+    expect(additions.sort()).toEqual([...keys, "box.fit", "box.backdrop_blur", "box.shadow.step", "state.busy.spinner", "state.done.visible", "state.picked.text_weight", "state.upcoming.text_weight"].sort());
     for (const key of additions) expect(checkOf(key), `check 7 knows what ${key} draws`).toBeDefined();
     const phase = phaseKeys(role).keys;
     expect(phase).toContain(AFTER_KEY);

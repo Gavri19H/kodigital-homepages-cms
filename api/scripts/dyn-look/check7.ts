@@ -487,6 +487,15 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "motion.out.duration_ms": msOf("--lg-look-play-out-duration_ms", [145, 0]),
   "motion.out.delay_ms": msOf("--lg-look-play-out-delay_ms", [55, 75]),
   "motion.out.curve": one("--lg-look-play-out-curve", ["ease-in", [0.3, -0.1, 0.8, 1]], motionCurve),
+  "motion.in.direction": one("--lg-look-play-in-direction", ["left", "up_right"], String),
+  "motion.in.scale_from": one("--lg-look-play-in-scale_from", [0.8, 0.65], String),
+  "motion.in.bounce": one("--lg-look-play-in-bounce", [0.04, 0.12], String),
+  "motion.out.direction": one("--lg-look-play-out-direction", ["down", "up_left"], String),
+  "motion.out.scale_from": one("--lg-look-play-out-scale_from", [0.7, 0.55], String),
+  "motion.out.bounce": one("--lg-look-play-out-bounce", [0.06, 0.15], String),
+  "motion.out.start": one("--lg-look-play-out-start", ["after", "leave"], String),
+  "motion.loop.in_turn": one("--lg-look-play-loop-in_turn", [true, false], String),
+  "motion.count.carry_on": one("--lg-look-play-count-carry_on", [true, false], String),
   "motion.loop.duration_ms": msOf("--lg-look-play-loop-duration_ms", [850, 940]),
   "motion.loop.effect": one("--lg-look-play-loop-effect", ["pulse", "float"], String),
   "motion.loop.repeat": one("--lg-look-play-loop-repeat", ["until_touch", "once", "forever"], String),
@@ -530,6 +539,8 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
     want: v => `${px(v)} center border-box` },
   pad_y: { props: ["padding-top", "padding-bottom"], samples: [12, 16], want: v => `${px(v)} ${px(v)}` },
   visible: visibility,
+  effect: one("--lg-look-effect", ["pop", "shake"], String),
+  spinner: one("--lg-look-spinner", ["show", "hide"], String),
 };
 
 const STATE_KEY = /^state\.([a-z_]+)\.([a-z_]+)$/;
