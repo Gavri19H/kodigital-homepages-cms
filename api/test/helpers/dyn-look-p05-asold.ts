@@ -534,6 +534,11 @@ const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] 
 
 /** One row through the real editor (W01c). `drawn`: how its drawing is known. */
 export interface EditorResult { control: string; faults: string[]; drawn: "" | "same record" | "drawn" }
+export interface OwnSaveResult { control: string; option: string; faults: string[]; effect: string[]; apart: Change[] }
+const nodes = (list: Obj[]): Obj[] => list.flatMap(n => [n, ...nodes(Array.isArray(n.children) ? n.children : [])]);
+/** A record without its empty groups, keys in one order: an emptied group stores no choice. */
+const filled = (v: unknown): unknown => Array.isArray(v) ? v.map(filled) : v && typeof v === "object"
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, filled(x)] as const).filter(([, x]) => !(x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)).sort(([p], [q]) => p < q ? -1 : 1)) : v;
 const EDITOR = "http://localhost", HIDDEN = "the control is not on its panel";
 
 export async function openAsold() {
@@ -901,7 +906,81 @@ export async function openAsold() {
     for (const row of rows) out.push(await editorRow(row, captures));
     return out;
   };
-  return { prove, editorLeg, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
+  /** An own save (S0-0025, S0-0051): the control keeps its old field. Each value is pressed in the real editor on a part that
+   *  stores nothing for it, saved and loaded again; the record holds that value and nothing else is touched; pressing another
+   *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
+  async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
+    const full = w.read(row.entry), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
+    if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
+    const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
+    const parts = [plainPart(row.entry, node), node].map((n, i) => ({ ...formFor(row, n, i > 0), question_id: qid }) as Obj);
+    const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
+    const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
+    const look = (s: Stored) => { const n = nodes(parse(s.section.content_json).components).find(x => String(x.question_id) === qid); return Object.keys(n?.look ?? {}).length > 0; };
+    const save = async (from: Stored, v: Value, r: OwnSaveResult): Promise<Stored | null> => {
+      const page = await openControl(row, from, qid), shows = await setValue(page, row, v);
+      if (!shows) return null;
+      const button = page.locator("#lg-section-save").first();
+      if (await button.isDisabled()) { r.faults.push("the editor sees nothing to save"); return null; }
+      const loaded = page.waitForEvent("load");
+      loaded.catch(() => {});
+      const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), button.click()]);
+      if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}`); return null; }
+      await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
+      const after = w.read(row.entry);
+      await openControl(row, after, qid);
+      const wrong = await shows();
+      if (wrong) r.faults.push(`after a reload ${wrong}`);
+      return after;
+    };
+    /** `v` pressed on a part that stores `from`: what must be stored then, and what is. */
+    const press = (base: Obj, from: Obj, v: Value, r: OwnSaveResult, step: string) => stored(row.entry, structuredClone(withNode(from)), async () => {
+      const after = await save(w.read(row.entry), v, r);
+      if (!after) return null;
+      const want = partOf(withNode(partSides(row, v, base).old)), got = partOf(after);
+      if (got !== want) { const i = [...want].findIndex((c, k) => c !== got[k]); r.faults.push(`${step}: stored …${got.slice(Math.max(0, i - 60), i + 80)}, not …${want.slice(Math.max(0, i - 60), i + 80)}`); }
+      if (look(after)) r.faults.push(`${step}: a look was stored`);
+      return after;
+    });
+    for (const v of values) {
+      const r: OwnSaveResult = { control: row.control, option: v.option, faults: [], effect: [], apart: [] }, other = v === values.at(-1) ? values[0]! : values.at(-1)!;
+      out.push(r);
+      try {
+        for (const base of parts) {
+          const sides = partSides(row, v, base), start = partSides(row, other, base).old;
+          // The value the editor shows with nothing stored cannot be pressed there: it is pressed over another one alone.
+          const fresh = await press(base, sides.bare, v, r, "pressed on nothing");
+          const over = other === v ? null : await press(base, start, v, r, `pressed over ${other.option}`);
+          const after = fresh ?? over;
+          if (!after) { if (!r.faults.length) r.faults.push("the value could not be pressed"); break; }
+          const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, withNode(sides.bare)), roots = [rootOf(qid)], leave = leaves(row.entry);
+          for (const width of WIDTHS) {
+            const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page); return cam.read(page, roots); };
+            try {
+              const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
+              if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}`); continue; }
+              const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && !await pixelsApart(page, without, 0);
+              if (!same) r.effect.push(`${base === parts[0] ? "added part" : "sample part"} ${width}`);
+              for (const place of PLACES) if (place !== "page") {
+                const shot = await shoot(docs[place], false), there = shot.seen[0]!, where = `${v.option}, ${place} ${width}`;
+                if (!there.rect || !there.shown) { r.apart.push({ where, property: "shown", old: "yes", look: "no" }); continue; }
+                const [a, b] = [seen.rect, there.rect].map(x => x!.slice(2).map(n => Math.round(n)).join(" x "));
+                if (a !== b) r.apart.push({ where, property: "size", old: a!, look: b! });
+                if (seen.css.length !== there.css.length) { r.apart.push({ where, property: "element count", old: String(seen.css.length), look: String(there.css.length) }); continue; }
+                for (const i of seen.css.map((d, k) => d === there.css[k] ? -1 : k).filter(k => k >= 0).slice(0, ELEMENTS)) {
+                  const [p, q] = await Promise.all([cam.detail(page.page, roots, [0, i]), cam.detail(shot.page, roots, [0, i])]);
+                  for (const prop of Object.keys(p)) if (prop && !sameDrawing(prop, p, q)) r.apart.push({ where, property: `${prop} on ${p[""]}`, old: String(p[prop]).slice(0, 80), look: String(q[prop] ?? "").slice(0, 80) });
+                }
+              }
+            } finally { await Promise.all(open.map(p => p.context().close())); }
+          }
+          if (r.effect.length) break; // the sample part is asked only when the value changes nothing on the part as it is added
+        }
+      } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
+    }
+    return out;
+  }
+  return { prove, editorLeg, ownSave, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
 }
 
 // ---- the verdict of a run ------------------------------------------------------------------------------------------------------
