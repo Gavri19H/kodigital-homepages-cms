@@ -1818,9 +1818,11 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     }
   }
   // An active fixed-price Offer without a price competes at 0. A save may not leave it so; one that already was so
-  // (a new Offer starts active, before its price is typed) saves on.
+  // (a new Offer starts active, before its price is typed) saves on. A send-only CPA Offer books nothing, so it needs
+  // none; a send-only CPL is refused above.
   const pricelessNow = (field: <K extends keyof LeadgenOfferRow>(key: K) => LeadgenOfferRow[K]) =>
-    field("status") === "active" && field("bid_source") === "static" && !((field("static_bid_value") ?? 0) > 0);
+    field("status") === "active" && field("bid_source") === "static" && (field("send_only_json") ?? null) === null &&
+    !((field("static_bid_value") ?? 0) > 0);
   if (pricelessNow((key) => mergedField(existing, updates, key)) && !pricelessNow((key) => existing[key]) && errors["static_bid_value"] === undefined) {
     errors["static_bid_value"] = "This offer needs a price. Type a number, or change how it gets its price.";
   }

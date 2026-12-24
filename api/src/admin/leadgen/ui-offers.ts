@@ -3281,24 +3281,28 @@ const LG_EDITOR_SCRIPT = `
 
   // --- Save (§9.6: disable + spinner while saving) -----------------------------------------
   if (saveBtn) {
-    saveBtn.addEventListener('click', function () {
+    var sentences = function (errors) { return Object.keys(errors).map(function (key) { return errors[key]; }).join(' '); };
+    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
+    // own edits of this Offer along in "also": the price and how it is set are one answer.
+    saveBtn.lgSave = function (also) {
       setTopError('');
       setStatus('');
       var errors = {};
       var body = collectBody(errors);
+      Object.keys(also || {}).forEach(function (key) { body[key] = also[key]; });
       var clientErrors = validateClient(body);
       var k;
       for (k in clientErrors) {
         if (Object.prototype.hasOwnProperty.call(clientErrors, k)) { errors[k] = clientErrors[k]; }
       }
-      if (renderErrors(errors)) { return; }
+      if (renderErrors(errors)) { return Promise.resolve(sentences(errors)); }
       // 0068: a field rule whose field is not in the saved sample reply is
       // worth a second look, but the Offer still saves.
       var sendOnlyWarning = sendOnlyWarningText();
       saveBtn.disabled = true;
       saveBtn.classList.add('lg-saving');
       setStatus('Saving\\u2026');
-      getJson('PATCH', apiUrl, body).then(function (res) {
+      return getJson('PATCH', apiUrl, body).then(function (res) {
         saveBtn.disabled = false;
         saveBtn.classList.remove('lg-saving');
         if (res.ok) {
@@ -3324,26 +3328,30 @@ const LG_EDITOR_SCRIPT = `
               setStatus('Saved');
               window.setTimeout(function () { window.location.reload(); }, 600);
             });
-            return;
+            return '';
           }
           window.setTimeout(function () { window.location.reload(); }, 600);
-          return;
+          return '';
         }
         if (res.body && res.body.fields) {
           // §7.5: typed region_value_invalid (dimension+token) surfaces inline
           // on the offending region rule row (window.lgRegionErrors).
           if (window.lgRegionErrors) { window.lgRegionErrors(res.body.fields); }
-          if (renderErrors(res.body.fields)) { setStatus('Validation failed'); return; }
+          if (renderErrors(res.body.fields)) { setStatus('Validation failed'); return sentences(res.body.fields); }
         }
-        setTopError((res.body && res.body.error) || ('Error ' + res.status));
+        var reason = (res.body && res.body.error) || ('Error ' + res.status);
+        setTopError(reason);
         setStatus('Save failed');
+        return reason;
       }).catch(function () {
         saveBtn.disabled = false;
         saveBtn.classList.remove('lg-saving');
         setTopError('Network error \\u2014 the offer was not saved.');
         setStatus('Save failed');
+        return 'Network error \\u2014 the offer was not saved.';
       });
-    });
+    };
+    saveBtn.addEventListener('click', function () { saveBtn.lgSave(); });
   }
 
   // --- Archive (§9.6 destructive confirm; reversible status flip) ---------------------------

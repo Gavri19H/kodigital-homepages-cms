@@ -1009,7 +1009,9 @@ const hostRecordsScript = String.raw`
           if (!id) throw new Error(why);
           var body = def.body(record, paths);
           if (!body || !Object.keys(body).length) return;
-          return p17Get(def.url(id), def.method, body).then(function (reply) {
+          // Edits of the page's older form of this same record go in the same request (native-host.ts).
+          var together = inspector.saveWithPageForm && inspector.saveWithPageForm(owner, body);
+          return (together || p17Get(def.url(id), def.method, body)).then(function (reply) {
             // FULL-FN: the page's own (hidden) inputs for the written keys now show the saved value.
             if (inspector.afterRecordWrite) inspector.afterRecordWrite(owner, record, paths);
             return reply;

@@ -561,17 +561,54 @@ function nativeAfterHostScript(page: NativePage): string {
     var form = document.getElementById('l8-offer');
     return form && form.querySelector('button[type="submit"]');
   }
+  // Sends the older form; only the server's yes makes what was sent the saved state. Null: nothing to send.
+  function sendForm(also) {
+    var button = legacyDirty ? legacySave() : null;
+    if (!button || button.disabled || !button.lgSave) return null;
+    var state = legacyState(), fields = legacyFields().map(function (field) { return field.text; });
+    return button.lgSave(also).then(function (refusal) {
+      if (refusal) throw new Error(refusal);
+      legacyOpened = state;
+      legacyOpenedFields = fields;
+      legacyDirty = legacyState() !== state;
+      if (inspector.refreshChanges) inspector.refreshChanges(true);
+    });
+  }
+  // The lead offer's row is written by the panel and by the older form. Edited in both, it is one request: the form
+  // collects while its own inputs hold the panel's edits, and gets them back at once, so a refusal leaves no trace.
+  inspector.saveWithPageForm = function (owner, body) {
+    var form = owner === 'lead-offer' && legacyDirty && document.querySelector(formSelector);
+    if (!form) return null;
+    var before = Array.prototype.map.call(form.querySelectorAll('input, select, textarea'), function (el) {
+      return { el: el, value: el.value, checked: el.checked };
+    });
+    inspector.afterRecordWrite(owner, body, Object.keys(body));
+    var sent = sendForm(body);
+    before.forEach(function (was) {
+      if (was.el.type === 'file') return;
+      if (was.el.value !== was.value) was.el.value = was.value;
+      if (was.el.checked !== was.checked) was.el.checked = was.checked;
+    });
+    return sent;
+  };
+  function say(text) {
+    if (!hostStatus) return;
+    hostStatus.textContent = text;
+    hostStatus.hidden = false;
+  }
   var hostSave = inspector.hostSave;
   inspector.hostSave = function () {
     return hostSave().then(function (report) {
-      var button = legacyDirty && !report.failed.length ? legacySave() : null;
-      if (button && !button.disabled) {
-        legacyDirty = false;
-        legacyOpened = legacyState();
-        legacyOpenedFields = legacyFields().map(function (field) { return field.text; });
-        button.click();
-        if (inspector.refreshChanges) inspector.refreshChanges(true);
-      }
+      var sent = report.failed.length ? null : sendForm();
+      if (!sent) return report;
+      return sent.then(function () {
+        report.saved.push('page-form');
+        say('Saved.');
+      }, function (error) {
+        report.failed.push({ owner: 'page-form', message: error.message });
+        say('Could not save: ' + error.message);
+      }).then(function () { return report; });
+    }).then(function (report) {
       if (report.failed.length || !offersChanged()) return report;
       return participation.save().then(function (message) {
         report.saved.push('participating-offers');

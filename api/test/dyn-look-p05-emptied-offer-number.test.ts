@@ -4,6 +4,7 @@
 // compete at 0. The real pages in Chromium, the real routes and database.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec/index";
+import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -18,15 +19,16 @@ const EMPTY: Record<string, { is: unknown } | { says: string }> = {
   cap_amount: { is: null },
   carrier_normalization_version: { says: "The card matching version must be a whole number, 1 or more." },
 };
+const SEND_ONLY = { offer_type: "cpa", send_only_json: '{"display":"send_only","accept":{"kind":"any_ok"}}', static_logo_url: "https://studio.test/logo.png", static_headline: "Local" };
 /** Lists to pick from, stored as a number. */
 const LISTS = new Set(["quote_id"]);
 const BOXES = SPEC_FILES.flatMap(file => Object.entries(file.bindings)).flatMap(([id, b]) =>
   b.kind === "scalar" && b.number && /^(lead-offer|traffic-split)$/.test(b.owner) && !LISTS.has(b.path) ? [[b.path, id] as const] : []);
 
 describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic split", () => {
-  let editor: Editor, offer: string, split: string;
+  let editor: Editor, offer: string, split: string, product: string;
   const start = { status: "active", calls_provider_api: 1, bid_source: "static", static_bid_value: 12.5, static_order: 3, clickout_meta_value: 7,
-    clickout_meta_value_multiplier: 2, cap_enabled: 0, cap_amount: 40 };
+    clickout_meta_value_multiplier: 2, cap_enabled: 0, cap_amount: 40, offer_type: "cpl", send_only_json: null };
   const row = (table: string, id: string) => {
     const { updated_at: _at, ...rest } = editor.db.prepare(`SELECT * FROM ${table} WHERE public_id = ?`).get(id) as Obj;
     return rest;
@@ -41,6 +43,11 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       offer_type: "cpl", cap_enabled: false, calls_provider_api: true, bid_source: "static", placements: ["main"] });
     split = await made("/auctions", { auction_name: "Local split", activity: "quote_funnel", vertical: "auto",
       quote_id: (editor.db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(editor.ids.quote) as Obj).id });
+    const l8 = await editor.call("POST", "/dyn/l8/offers", { name: "Local product offer", provider: "stripe", mode: "test", status: "active", price_lists: [],
+      products: [{ name: "Four weeks", kind: "subscription", addon: false, interval: { count: 4, unit: "week" }, regular_cents: 1200, provider_ref: "price_local", labels: [] }],
+      codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS });
+    expect(l8.status, l8.text).toBeLessThan(300);
+    product = JSON.parse(l8.text).id;
   }, TIMEOUT);
   afterAll(async () => { await editor?.stop(); });
   beforeEach(() => { set(start); editor.db.prepare("UPDATE leadgen_auctions SET carrier_normalization_version = 4 WHERE public_id = ?").run(split); });
@@ -110,6 +117,103 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
     expect(row("leadgen_offers", offer).cap_amount).toBe(40);
   });
 
+  // How the offer gets its price is chosen in the page's older form, the price is typed in a new box. One Save, one answer.
+  describe("the price and how it is set, together on the page", () => {
+    const PRICE_BOX = BOXES.find(([path]) => path === "static_bid_value")![1];
+    const now = () => { const { bid_source, static_bid_value } = row("leadgen_offers", offer); return { bid_source, static_bid_value }; };
+    /** "Provider request · static bid" is 1, the partner's own price is 2. */
+    const how = async (which: 1 | 2) => {
+      await editor.page.locator(`#lg-edit-mode-${which}`).evaluate(el => (el as any).click());
+      await editor.page.waitForTimeout(50);
+    };
+    const press = async () => {
+      const { page } = editor;
+      await page.locator("[data-insp-host-save]:visible").first().click();
+      const said = page.locator("[data-insp-host-status]:visible").first();
+      await expect.poll(() => said.innerText().catch(() => ""), { timeout: 20_000 }).toMatch(/^(Saved\.|Could not save)/);
+      return (await said.innerText()).trim();
+    };
+    const open = async () => {
+      await shows(BOXES.find(([path]) => path === "static_order")![1]);
+      expect(await editor.page.locator("#lg-edit-mode-1").count()).toBe(1);
+    };
+
+    it("a fixed price without a number is refused in words, and saved once it is typed", { timeout: TIMEOUT }, async () => {
+      set({ bid_source: "response", static_bid_value: null });
+      await open();
+      await how(1);
+      expect(await press()).toBe("Could not save: " + PRICE);
+      expect(now()).toEqual({ bid_source: "response", static_bid_value: null });
+      await type(PRICE_BOX, "9");
+      expect(await press()).toBe("Saved.");
+      expect(now()).toEqual({ bid_source: "static", static_bid_value: 9 });
+    });
+
+    it("pressed again without a number it is refused again", { timeout: TIMEOUT }, async () => {
+      set({ bid_source: "response", static_bid_value: null });
+      await open();
+      await how(1);
+      for (let i = 0; i < 2; i++) expect(await press()).toBe("Could not save: " + PRICE);
+      expect(now()).toEqual({ bid_source: "response", static_bid_value: null });
+    });
+
+    it.each(["the price first", "the way first"])("the price is emptied and the partner's price chosen in one Save, %s", { timeout: TIMEOUT }, async order => {
+      await open();
+      if (order === "the way first") await how(2);
+      await type(PRICE_BOX, "");
+      if (order === "the price first") await how(2);
+      expect(await press()).toBe("Saved.");
+      expect(now()).toEqual({ bid_source: "response", static_bid_value: null });
+    });
+
+    it("a refused price that is put back isn't saved later with the older form", { timeout: TIMEOUT }, async () => {
+      await open();
+      await how(2);
+      await how(1);
+      await type(PRICE_BOX, "");
+      expect(await press()).toBe("Could not save: " + PRICE);
+      await type(PRICE_BOX, "12.5");
+      await how(2);
+      expect(await press()).toBe("Saved.");
+      expect(now()).toEqual({ bid_source: "response", static_bid_value: 12.5 });
+    });
+
+    it("the cap is switched on with its number while the way is changed", { timeout: TIMEOUT }, async () => {
+      set({ cap_timezone: "America/New_York", cap_count_by: "clicks" });
+      await open();
+      await how(2);
+      const cap = BOXES.find(([path]) => path === "cap_amount")![1];
+      await type(cap, "55");
+      expect(await press()).toBe("Saved.");
+      expect(row("leadgen_offers", offer)).toMatchObject({ bid_source: "response", cap_amount: 55 });
+    });
+  });
+
+  // The split's card look and the product offer send their older form the same way.
+  it.each([
+    ["the card look of a split", () => `/auction/${split}/edit?inspector=2`, "#lg-a-fieldmap [data-fieldmap-key]", "/banner"],
+    ["a product offer", () => `/dyn/l8/offers/${product}`, '#l8-offer [data-offers-legacy-form="l8-offer"] input[type="text"]', "/dyn/l8/offers/"],
+  ] as [string, () => string, string, string][])("%s: refused, it stays to be saved", { timeout: TIMEOUT }, async (_name, at, field, to) => {
+    const { page } = editor, save = page.locator("[data-insp-host-save]:visible").first(), said = page.locator("[data-insp-host-status]:visible").first();
+    await page.goto("about:blank");
+    await page.goto("https://studio.test/admin/leadgen" + at());
+    await page.locator(field).first().waitFor({ state: "attached" });
+    await page.waitForTimeout(200);
+    await page.locator(field).first().evaluate((el: any) => { el.value = "changed"; el.dispatchEvent(new (globalThis as any).Event("input", { bubbles: true })); });
+    await expect.poll(() => save.isEnabled()).toBe(true);
+    let sent = 0;
+    const no = async (route: any) => route.request().method() === "PUT" && !sent++ ? route.fulfill({ status: 400, json: { error: "Not like this." } }) : route.fallback();
+    await page.route("**" + to + "*", no);
+    try {
+      await save.click();
+      await expect.poll(() => said.innerText().catch(() => "")).toBe("Could not save: Not like this.");
+      expect(await save.isEnabled(), "still to be saved").toBe(true);
+      await save.click();
+      await expect.poll(() => said.innerText().catch(() => "")).toMatch(/^Saved/);
+      expect(sent).toBe(2);
+    } finally { await page.unroute("**" + to + "*", no); }
+  });
+
   describe("the server's rule for a fixed price", () => {
     const refused = { status: 400, price: PRICE }, saved = { status: 200, price: undefined };
     it.each([
@@ -124,6 +228,10 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
       ["a price is dropped with the change to the partner's price", {}, { bid_source: "response", static_bid_value: null }, saved],
       ["a new offer, active and still without a price, saves something else", { static_bid_value: null }, { offer_name: "Local offer 2" }, saved],
       ["another field of an offer with a price", {}, { static_order: 5 }, saved],
+      // "Send the lead only" paid per sale books nothing, so it needs no price (offers-handlers.ts, 0068).
+      ["a send-only offer paid per sale loses its price", SEND_ONLY, { static_bid_value: null }, saved],
+      ["a send-only offer paid per sale is switched on without a price", { ...SEND_ONLY, status: "paused", static_bid_value: null }, { status: "active" }, saved],
+      ["that offer shows a card again and has no price", { ...SEND_ONLY, static_bid_value: null }, { send_only_json: { display: "card" } }, refused],
     ] as [string, Obj, Obj, Obj][])("%s", async (_name, holds, body, want) => {
       set(holds);
       const before = row("leadgen_offers", offer);
