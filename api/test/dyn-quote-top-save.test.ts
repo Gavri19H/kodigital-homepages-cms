@@ -289,6 +289,21 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(await asksToStay()).toBe(false);
     }, 120_000);
 
+    it("the step names on Templates, a switch in the settings panel and the Flow form, all with one press", async () => {
+      await open("templates");
+      await page.locator('#lg-tpl-progress-types input[value="dyn_sections"]').evaluate((radio: any) => radio.click());
+      await page.locator('[data-dyn-progress-controls="dyn_sections"] [data-l6-fields]:not([disabled])').waitFor({ state: "attached" });
+      await page.locator("[data-l6-label]").first().evaluate((field: any) => { field.value = "About you"; field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true })); });
+      await change("dyn-flow");
+      await page.locator('[data-insp-control="scr-test-links/content/treat-every-visit-as-a-test"] input').first().evaluate((box: any) => box.click());
+      expect(await asksToStay()).toBe(true);
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect.soft(stored("progress")?.sections?.segments?.map((step: Obj) => step.label)).toEqual(["About you"]);
+      expect([stored("flow")?.test_all, EDITS["dyn-flow"]!.stored(stored("flow"))]).toEqual([true, ["Day one"]]);
+      expect(await asksToStay()).toBe(false);
+    }, 120_000);
+
     it("A/B shares are saved with it; a change on Activation is named and left to the Save beside the site", async () => {
       await open("ab");
       const share = page.locator("[data-alloc-input]").first();
