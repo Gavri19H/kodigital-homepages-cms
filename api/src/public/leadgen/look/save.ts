@@ -396,6 +396,7 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
   const lower = effectiveLook(role, { ...below, old: { ...below?.old, [scope]: old }, rows }), choice = effectiveLook(role, { old: { [scope]: old }, rows });
   const line = (from: LookValues, end: string): LookValues => SHADOWS[String(from[STEP + end])]
     ?? Object.fromEntries(names.flatMap(name => from[name + end] === undefined ? [] : [[name, from[name + end]!]]));
+  const put = (key: LookKey, value: LookValue | null) => { changes[key] = value; if (value === null) delete own[key]; else own[key] = value; };
   const whole = (shadow: LookValues) => names.every(name => shadow[name] !== undefined);
   const unseen = (shadow: LookValues) => /^#[0-9a-f]{6}00$/i.test(String(shadow[SHADOW + "colour"] ?? "#00000000")) && names.slice(0, 4).every(name => !shadow[name]);
   for (const end of ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix]) {
@@ -411,7 +412,7 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
     let under = typed && replaced ? replaced : { ...(end && whole(mine) ? mine : end ? { ...line(lower, ""), ...line(choice, "") } : {}), ...there };
     if (below) under = unseen(under) ? designShadow(role) : { ...designShadow(role), ...under };
     if (below && resets && own[STEP + end] !== "own" && held.every(name => own[name + end] === under[name])) {
-      for (const name of held) changes[name + end] = null;
+      for (const name of held) put(name + end, null);
       continue;
     }
     if (!below && resets) continue;
@@ -423,7 +424,7 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
     for (const name of names) {
       const value = (was ?? under)[name];
       if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null
-        || resets && alone && lent && own[name + end] === before[name])) changes[name + end] = value;
+        || resets && alone && lent && own[name + end] === before[name])) put(name + end, value);
     }
   }
 }
