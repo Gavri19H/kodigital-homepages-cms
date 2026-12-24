@@ -1553,6 +1553,7 @@ interface Boot {
 function bootQuoteEditor(store: Record<string, string>, opts?: { siteName?: string | null }): Boot {
   const root = el("div", "lg-quote-editor");
   root.setAttribute("data-quote-public-id", "lgq_flash");
+  root.setAttribute("data-funnel-public-id", "lgf_flash");
   root.setAttribute("data-variant-public-id", "lgv_flash");
   const ok = el("div", "lg-quote-ok");
   ok.hidden = true;
@@ -1727,7 +1728,7 @@ describeDb("P8-6 N8 — the create-confirmation survives the reload, once", () =
 
     // (the island also issues read-only GETs at boot — the click's own write)
     expect(b1.calls().filter((c) => c.method !== "GET")).toEqual([
-      { method: "POST", url: "/api/admin/leadgen/quotes/lgq_flash/experiments" },
+      { method: "POST", url: expect.stringMatching(/\/api\/admin\/leadgen\/funnels\/lgf_flash\/experiments$/) },
     ]);
     expect(b1.reloads(), "the page reloads on success").toBe(1);
     // the message is PARKED, not painted onto the page that is going away

@@ -253,29 +253,27 @@ function selectedFunnel() {
     return funnel;
   });
 }
-function addVersion(slot) {
+// say(words): they stay when the button goes.
+function addVersion(slot, say) {
   var status = element(slot, 'p'); status.setAttribute('role', 'status');
   status.textContent = 'Add version B to choose the look visitors assigned to it see.';
   var add = button(slot, 'Add a version', function() {
     if (!window.confirm('Start or use this funnel’s A/B test and split traffic equally with a new version B?')) return;
     add.disabled = true;
-    // Lifecycle belongs to the existing experiment routes. Refresh before every attempt so
-    // retrying a partially completed create/start/fork continues with that same test and arm.
-    // ES5 tokens (the inspector's inline script gate): the same steps as a promise chain.
+    // One request makes the version, the shares and the running test, or none of them. Whatever it answers, also nothing, the
+    // funnel is read again: what is there now decides.
     selectedFunnel().then(function(funnel) {
-      var arms = funnel.variants.filter(function(v) { return v.status === 'active'; });
-      var ready = Promise.resolve();
-      if (arms.length === 1) {
-        var tests = funnel.ab_tests, found = tests.find(function(t) { return t.status === 'running'; }) || tests[0];
-        ready = (found ? Promise.resolve(found) : request(api + 'funnels/' + encodeURIComponent(funnelId) + '/experiments', 'POST', {}))
-          .then(function(test) {
-            return test.status !== 'running' ? request(api + 'experiments/' + encodeURIComponent(test.public_id) + '/start', 'POST') : null;
-          })
-          .then(function() { return request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST'); });
-      }
-      return ready.then(function() {
-        if (!arms.length) throw new Error('The funnel has no active version to copy.');
-        return request(abUrl);
+      var arms = funnel.variants.filter(function(v) { return v.status === 'active'; }), problem = null, mine = null;
+      if (!arms.length) throw new Error('The funnel has no active version to copy.');
+      var made = arms.length > 1 ? Promise.resolve() : request(api + 'variants/' + encodeURIComponent(arms[0].public_id) + '/fork', 'POST',
+        { arm: { share_bp: 5000, start: true } }).then(function(made) { mine = made.public_id; }, function(error) { problem = error; });
+      return made.then(function() { return request(abUrl); }).then(function(ab) {
+        // A broken connection, or a reply that is no reply, has no words for a person.
+        if (!ab.arm && problem) throw problem.name === 'Error' ? problem : new Error('Version B was not added. Try again.');
+        // Whose version is it? Without an answer nobody can tell; one that this press did not make is another window's.
+        say(!ab.arm || ab.arm === mine ? '' : problem && problem.name !== 'Error' ? 'Version B is here now. The server’s answer was lost, so another window may have added it.'
+          : 'Version B was already added in another window.');
+        return ab;
       });
     }).then(function(ab) {
       currentAb = ab;
@@ -284,7 +282,9 @@ function addVersion(slot) {
       recordProvider('quote-area:p15-arm', 'Version B', abRead, writeAb);
       recordProvider('quote-area:p15-test-kind', 'A/B test', abRead, writeAb);
       slot.hidden = true;
-    }).catch(function(error) { status.textContent = error.message; add.disabled = false; });
+    }).catch(function(error) {
+      status.textContent = error.name === 'Error' ? error.message : 'The server did not answer. Try again.'; add.disabled = false;
+    });
   });
 }
 inspector.widget('r6-p15-2', {
@@ -321,7 +321,7 @@ inspector.widget('r6-p15-2', {
         }).catch(function(error) { slot.status.textContent = error.message; });
       });
       slot.status = element(slot, 'p'); slot.status.setAttribute('role', 'status');
-      slot.addVersion = element(slot, 'div'); addVersion(slot.addVersion);
+      slot.addVersion = element(slot, 'div'); addVersion(slot.addVersion, function(words) { slot.status.textContent = words; });
     } else if (path !== 'verticals_json') {
       slot.input = element(slot, 'select', path === 'theme_id' ? 'Version B uses theme' : 'Version B uses page frame');
       slot.input.className = 'form-select';

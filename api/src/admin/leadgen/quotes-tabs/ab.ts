@@ -165,7 +165,12 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
   </div>`
       : "";
 
-  return `<div class="lg-qpanel" data-panel="ab">
+  // The tab shows ONE funnel, the one the page was opened with; choosing another opens the page with that one.
+  const whose = builder && funnel !== null ? `
+  <div class="lg-scope-head">Editing: <strong data-ab-funnel-name>${escapeHtml(funnel.funnel_name)}</strong><select class="form-select form-select-sm" data-ab-funnel aria-label="Funnel this split belongs to" style="margin-left:8px;max-width:200px;vertical-align:middle">${
+    structure.funnels.map((f) => `<option value="${escapeHtml(f.public_id)}"${f === funnel ? " selected" : ""}>${escapeHtml(f.funnel_name)}</option>`).join("")}</select></div>` : "";
+
+  return `<div class="lg-qpanel" data-panel="ab">${whose}
   <style>
     [data-alloc-bar]{display:flex;overflow:hidden;border-radius:6px;background:var(--c-bg-dark)}
     [data-alloc-segment]{flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;color:#fff;font-weight:600;line-height:2}
