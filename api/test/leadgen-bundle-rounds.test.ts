@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -372,7 +373,7 @@ function expectOriginalBuild(kind: keyof typeof original, bytes: string) {
     expect(bindings).toHaveProperty("auction_config_version");
     expected = JSON.stringify(definition);
   }
-  expect(bytes).toBe(expected);
+  expect(bytes).toBe(withoutLogoChip(expected));
   expect(rounds.length).toBeLessThanOrEqual(3);
   // An attempt's primary batch overlaps the definition read on a cold miss.
   expect(rounds.map(round => round.length)).toEqual(kind === "attempt" ? [2, 2] : [1, 2]);

@@ -278,6 +278,11 @@ export function isSectionVisible(
   answers: Readonly<Record<string, unknown>>,
 ): boolean {
   if (section.components.length === 0) return true;
+  /*LG_DYN*/ if (__LG_DYN__) {
+    // A layout listed for its movement only never keeps an otherwise empty screen.
+    const shown = section.components.filter(c => !(c as { moves_only?: true }).moves_only);
+    if (shown.length) return evaluateComponents(shown, answers).components.some(c => c.visible);
+  } /*END_LG_DYN*/
   const state = evaluateComponents(section.components, answers);
   return state.components.some((c) => c.visible);
 }

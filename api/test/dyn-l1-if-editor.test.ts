@@ -48,12 +48,6 @@ function dispatchEvent(this: MiniNode, event: Event) {
 class FormNode extends MiniNode {
   dispatchEvent = dispatchEvent;
 
-  // The builder restores selects by assigning option.selected.
-  set selected(selected: boolean) {
-    if (selected) this.setAttribute("selected", "");
-    else this.removeAttribute("selected");
-  }
-
   override get value() { return super.value; }
   override set value(value: string) {
     super.value = this.tagName === "INPUT" && this.getAttribute("type") === "text"

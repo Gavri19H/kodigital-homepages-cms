@@ -190,7 +190,7 @@ it("plays and replays the four-part schedule, dispatching one non-bubbling event
     expect(host.getAttribute("data-lg-motion-armed")).toBe(specs[i]!.start === "scroll" ? "scroll" : "");
     const enter = specs[i]!.enter;
     const from = {
-      theme: "", fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
+      theme: "", fade: "none", slide: "translateX(24px)", pop: "scale(.92)", grow: "scale(.5)", none: "none",
       fade_down: "translateY(-16px)",
       fade_up: "translateY(16px)", // contract ENGINE-EXT L1-G4-5, L7b-20
     };

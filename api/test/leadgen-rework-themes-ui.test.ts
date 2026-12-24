@@ -570,13 +570,13 @@ describeDb("Rework P4 S4.2 — §8.8 follow-up: siteSettingsHref through the liv
     // — no `adminPreview`, no `siteSettingsHref` key at all, so both default
     // (undefined -> false / null) regardless of the site's own activation
     // state. This is the CONTRACT'S distinction ("Live visitor serve paths
-    // pass nothing (chip text only)") proven at the unit level: the SAME
+    // pass nothing (no chip, no link)") proven at the unit level: the SAME
     // renderHeader() harness below, called the way serve.ts calls it (no
     // adminPreview/siteSettingsHref keys), never renders the link even when
     // no logo resolves — matching frame.ts's own renderLogoFallbackChip gate
     // (adminPreview && siteSettingsHref !== null).
     const html = renderHeader({ siteBranding: { site_name: "cc", logo_url: null, tagline: null, legal_links: [], trust_logos: null } });
-    expect(html).toContain(LOGO_FALLBACK_CHIP_TEXT);
+    expect(html).not.toContain(LOGO_FALLBACK_CHIP_TEXT);
     expect(html).not.toContain("Open Site settings");
   });
 });
@@ -733,8 +733,8 @@ function renderHeader(over: Partial<RenderQuoteFrameInput>): string {
 }
 
 describe("Rework P4 S4.2 — §8.8 logo placeholder chip (frame.ts)", () => {
-  it("Appendix A-8 chip renders VERBATIM when no logo resolves (never a bare site-name text)", () => {
-    const html = renderHeader({ siteBranding: { site_name: "cc", logo_url: null, tagline: null, legal_links: [], trust_logos: null } });
+  it("Appendix A-8 chip renders VERBATIM in the admin preview when no logo resolves (never a bare site-name text)", () => {
+    const html = renderHeader({ adminPreview: true, siteBranding: { site_name: "cc", logo_url: null, tagline: null, legal_links: [], trust_logos: null } });
     expect(html).toContain("lg-frame-logo-fallback");
     expect(html).toContain(`>${LOGO_FALLBACK_CHIP_TEXT}</span>`);
     // L-196: assert the EXACT rendered string, not a paraphrase / partial.

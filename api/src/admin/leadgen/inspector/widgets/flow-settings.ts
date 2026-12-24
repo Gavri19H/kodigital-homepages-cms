@@ -244,7 +244,21 @@ const ruleScript = `
           rule.querySelector('[name="' + name + '"]').getAttribute('aria-label') + ' - ' + screen.name);
       });
       if (saved) {
+        var offered = Array.prototype.some.call(fieldSelect.querySelectorAll('option'), function (option) { return option.value === saved.when; });
         selectSaved(fieldSelect, saved.when);
+        if (!offered) {
+          // The rule still runs for visitors and an answer nobody gave never meets it: said plainly, instead of standing there as a blank or unknown field.
+          var known = ruleFields.find(function (field) { return field.internal_field === saved.when; });
+          if (known) Array.prototype.forEach.call(fieldSelect.querySelectorAll('option'), function (option) { if (option.value === saved.when) option.textContent = known.label; });
+          var stale = document.createElement('p');
+          stale.className = 'form-help';
+          stale.setAttribute('role', 'note');
+          stale.setAttribute('data-l12-rule-stale', '');
+          stale.textContent = 'This condition can\\u2019t be met any more: its question '
+            + (known ? 'is not asked before this screen now' : 'was deleted') + '. Until you choose another field or remove it, this screen can stay hidden from visitors.';
+          rule.appendChild(stale);
+          fieldSelect.addEventListener('change', function () { stale.hidden = fieldSelect.value !== saved.when; });
+        }
         selectSaved(rule.querySelector('[name="rule_op"]'), saved.op);
       }
       syncRuleRow(rule, saved);

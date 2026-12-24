@@ -46,7 +46,8 @@ async function readSnapshot(c: AdminContext) {
     if (!screens.has(id)) screens.set(id, { section_public_id: id, name, position });
   }
   const data = { screens: Array.from(screens.values()), settings: progressArea.project(parseJsonColumn(row.json)) ?? null };
-  return { ...row, data, etag: `"${sha256Hex(JSON.stringify(data))}"` };
+  const unreadable = row.json !== null && !data.settings;
+  return { ...row, data, unreadable, etag: `"${sha256Hex(JSON.stringify(data))}"` };
 }
 
 function checkMembership(settings: ProgressSettings, screens: Screen[]) {
@@ -73,6 +74,11 @@ function invalidSettings(c: AdminContext, issues: DynIssue[]): Response {
   return c.json({ error: "Check the progress settings.", issues }, 400);
 }
 
+/** A stored record this version cannot read is said, never shown as empty: the next save would replace all of it. */
+function unreadableSettings(c: AdminContext): Response {
+  return c.json({ error: "The stored progress settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." }, 409);
+}
+
 function staleSettings(c: AdminContext): Response {
   return c.json({ error: "The progress settings or screens changed. Try saving again." }, 412);
 }
@@ -96,6 +102,7 @@ export const progressGetRoute: DynAdminRoute = {
   async handler(c) {
     const snapshot = await readSnapshot(c);
     if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
+    if (snapshot.unreadable) return unreadableSettings(c);
     c.header("ETag", snapshot.etag);
     return c.json(snapshot.data);
   },
@@ -107,6 +114,7 @@ export const progressPutRoute: DynAdminRoute = {
   async handler(c) {
     const snapshot = await readSnapshot(c);
     if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
+    if (snapshot.unreadable) return unreadableSettings(c);
     const body = await readJsonBody(c);
     const issues = progressArea.validate(body);
     if (issues.length) return invalidSettings(c, issues);

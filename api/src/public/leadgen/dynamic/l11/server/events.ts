@@ -1,4 +1,4 @@
-import { loopsTestEndings } from "./test-endings";
+import { loopsTestEndings, matchesLoopsTestEnding } from "./test-endings";
 export { loopsTestEndings };
 import type { Context } from "hono";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
@@ -170,10 +170,7 @@ async function checkLoopsAddress(
 ): Promise<boolean> {
   if (typeof email !== "string") return false;
   const endings = loopsTestEndings(connector.web?.test_address_pattern);
-  const matches = (address: string) => {
-    const lower = address.toLowerCase();
-    return endings.some(ending => lower.endsWith(ending));
-  };
+  const matches = (address: string) => matchesLoopsTestEnding(address, endings);
   if (!hasVaultReference(email)) return matches(email);
 
   // Retries use the same placeholder request. Its gated mailbox must stay

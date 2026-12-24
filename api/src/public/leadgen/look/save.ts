@@ -168,7 +168,8 @@ export function dropEmptiedGroups(node: unknown, path: string, scope: "part" | "
   const keep = scope === "part" ? 2 : 0;
   const kindGroups = scope === "part" ? groupsOfKind(node as Obj) : [];
   for (let n = segs.length - 1; n > keep; n--) {
-    if (kindGroups.includes(segs.slice(0, n).join("."))) return;
+    const group = segs.slice(0, n).join(".");
+    if (kindGroups.includes(group) || group === "props.dyn.count_up") return; // an empty count_up is the switch: it counts
     const key = segs[n - 1]!;
     for (const parent of parentsOf(node, segs.slice(0, n))) {
       const v = parent[key];

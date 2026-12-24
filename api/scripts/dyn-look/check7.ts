@@ -386,7 +386,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
   "size.width": one("width", ["96px", "88px"], v => String(v)),
   "size.height": { props: ["height", "min-height"], samples: ["97px", "83px"],
-    drawn: (css, el) => (/^\.lg-stack\[|^\.lg-qgrid\[|^\[data-lg-fold-body/.test(el?.sel ?? "") ? css["min-height"] : css["height"]) ?? "",
+    drawn: (css, el) => (/^\.lg-stack\[(?!data-lg-stick)|^\.lg-qgrid\[|^\[data-lg-fold-body/.test(el?.sel ?? "") ? css["min-height"] : css["height"]) ?? "",
     want: (v, el, c) => el.visible && el.sel === "div.lg-dyn-visual--ring" && c.look["size.min_height"] === undefined
       ? px(Math.max(parseFloat(String(v)), pixels(baseline(el, c)?.["min-height"]) ?? 0)) : String(v) },
   "size.min_height": pxOf("min-height", [47, 53]),
@@ -590,7 +590,7 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
     elementFromPoint(x: number, y: number): DomEl | null;
-    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number } } | null }[];
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number; localTime?: number | string | null } } | null }[];
   };
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
@@ -1191,7 +1191,7 @@ export function settleInPage(ms: number): Promise<void> {
   const running = w.document.getAnimations().filter(a => {
     const time = a.effect?.getComputedTiming();
     // One that starts only after the limit (the page's 10 s failsafe) can't change anything we measure: don't wait for it.
-    if (Number(time?.delay ?? 0) >= ms) return false;
+    if (Number(time?.delay ?? 0) - Number(time?.localTime ?? 0) >= ms) return false;
     return typeof time?.endTime === "number" && Number.isFinite(time.endTime);
   });
   return Promise.race([

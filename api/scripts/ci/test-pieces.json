@@ -1,0 +1,28 @@
+{
+  "whole": {
+    "test/dyn-look-i2-engine.test.ts": "its cases depend on order: the first case of \"behaviour\" picks the two funnels that all later ones read"
+  },
+  "split": {
+    "test/dyn-look-p05-own-beats-look.test.ts": {"cuts":[0.5,0.666667,0.833333],"shares":[0.216,0.287,0.279,0.22]},
+    "test/dyn-look-p05-theme-first.test.ts": {"cuts":[0.301075,0.55914,0.666667,0.774194],"shares":[0.209,0.206,0.192,0.195,0.204]},
+    "test/dyn-look-check7-rows.test.ts": {"cuts":[0.232916,0.318764,0.64123],"shares":[0.25,0.25,0.248,0.252]},
+    "test/dyn-look-p05-named-and-exact.test.ts": {"cuts":[0.45,0.55,0.65],"shares":[0.292,0.217,0.193,0.303]},
+    "test/dyn-look-check7.test.ts": {"cuts":[0.310262,0.582989],"shares":[0.346,0.338,0.316]},
+    "test/dyn-look-p05-choice-look.test.ts": {"cuts":[0.309524,0.619048],"shares":[0.332,0.341,0.333]},
+    "test/dyn-look-i5-parity.test.ts": {"cuts":[0.666667,0.9],"shares":[0.349,0.34,0.312]},
+    "test/dyn-look-p05-asold-planted.test.ts": {"cuts":[0.181818,0.493506],"shares":[0.332,0.345,0.325]},
+    "test/dyn-look-p05-emptied-part-number.test.ts": {"cuts":[0.291667,0.6875],"shares":[0.337,0.337,0.33]},
+    "test/dyn-look-check7-actions.test.ts": {"cuts":[0.26977,0.547604],"shares":[0.335,0.337,0.329]},
+    "test/dyn-look-c1-movement.test.ts": {"cuts":[0.235294,0.470588],"shares":[0.328,0.334,0.338]},
+    "test/dyn-look-check7-legal.test.ts": {"cuts":[0.332106,0.611693],"shares":[0.321,0.337,0.342]},
+    "test/dyn-look-p01-shadow-release1.test.ts": {"cuts":[0.493956],"shares":[0.5,0.5]},
+    "test/dyn-look-p05-box.test.ts": {"cuts":[0.08],"shares":[0.337,0.669]},
+    "test/dyn-look-p05-item-breaks.test.ts": {"cuts":[0.459677],"shares":[0.481,0.522]},
+    "test/dyn-look-b3-edge-picture-space.test.ts": {"cuts":[0.416667],"shares":[0.523,0.479]},
+    "test/dyn-look-p05-emptied-number.test.ts": {"cuts":[0.444444],"shares":[0.495,0.51]},
+    "test/dyn-look-p05-press-readback.test.ts": {"cuts":[0.333333],"shares":[0.487,0.513]},
+    "test/dyn-look-p05-binds.test.ts": {"cuts":[0.52459],"shares":[0.509,0.5]},
+    "test/dyn-look-library-upload-save.test.ts": {"cuts":[0.5],"shares":[0.496,0.505]},
+    "test/dyn-look-b3-saved-not-drawn.test.ts": {"cuts":[0.568182],"shares":[0.509,0.494]}
+  }
+}

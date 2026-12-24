@@ -450,10 +450,7 @@ describe("L10-28 funnel tools on the quote editor", () => {
       expect(rename).toEqual([{ method: "PATCH", path: API + "/funnels/" + fixture.second, body: { funnel_name: "Renamed funnel" } }]);
       expect(rule).toEqual([{ method: "PATCH", path: API + "/routing-rules/" + fixture.rule, body: { status: "disabled" } }]);
       expect(allocation).toEqual([
-        { method: "POST", path: API + "/experiments/" + fixture.experiment + "/stop", body: undefined },
-        { method: "PUT", path: API + "/variants/" + fixture.variant, body: { traffic_allocation_bp: 6000 } },
-        { method: "PUT", path: API + "/variants/" + fixture.fork, body: { traffic_allocation_bp: 4000 } },
-        { method: "POST", path: API + "/experiments/" + fixture.experiment + "/start", body: undefined },
+        { method: "PUT", path: expect.stringMatching(/\/funnels\/lgf_[^/]+\/traffic$/), body: { shares: { [String(fixture.variant)]: 6000, [String(fixture.fork)]: 4000 } } },
       ]);
       expect(await campaign()).toBeNull();
       const funnel = await db.prepare("SELECT funnel_id FROM leadgen_funnel_variants WHERE public_id = ?")

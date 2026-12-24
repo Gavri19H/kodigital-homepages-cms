@@ -565,7 +565,7 @@ function renderHeaderRegion(
           { ...frameNode("HeaderLogo", "frame_logo", accessibleLogo), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
-      : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
+      : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null);
   const brandName = h.brand_name_mode === "none" ? "" :
     renderHeaderBrandName(h.brand_name ?? (h.brand_name_mode === "show" ? "" : undefined), branding, logoProps);
   if (brandName !== "") {
@@ -790,6 +790,12 @@ function renderProgressRegion(
       ? `,${scope} .lg-progress-fill::after` : "";
     inner += `<style>${scope} .lg-progress-fill${marker}{background-color:${fill}!important}` +
       `${scope} .lg-step[data-active]{background:${fill};border-color:${fill};color:${ownColourInk(p.color_role)}}</style>`;
+  }
+  // A phone position makes the page a flex column (styles.ts, mobile.progress_position), where a row centred with
+  // automatic margins shrinks to its content: the bar has none and vanished. Only this row is widened: the header, Back and
+  // the footer of such a page stay where they stand today.
+  if (mobileFrameClasses(frame).includes(" lg-frame--m-progress-")) {
+    inner += `<style>@media (max-width: ${design.breakpoints.mobileMax}){#lg-funnel-root>.lg-frame-progress{width:100%;box-sizing:border-box}}</style>`;
   }
   // The script-drawn styles hide themselves (l6/client/progress.ts). As there, a showing Back beside the bar stays.
   if (hiddenOn.length && !registeredFrameProgressStyle(p.style)) {
@@ -1611,9 +1617,9 @@ function renderFooterV2(
   );
 }
 
-// A5 reserves the §8.8 chip for admin previews on frames that follow the theme.
-function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null, effectiveTokens: EffectiveTokens): string {
-  if (!adminPreview && followTheme(effectiveTokens)) return "";
+// The §8.8 chip is a sentence for the editor: admin previews only, with or without a theme (S0, REQUESTS 4046).
+function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null): string {
+  if (!adminPreview) return "";
   const icon =
     `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">` +
     `<rect x="3" y="6" width="18" height="13" rx="2" stroke="#8A93A3" stroke-width="1.8"/>` +

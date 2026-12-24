@@ -48,12 +48,14 @@ describe("Preview with Page frame ticked, a plain funnel", () => {
       expect.soft(b.words, name).toBe(a.words);
       for (const what of ["left", "top", "width", "height"] as const) expect.soft(Math.abs(a[what] - b[what]), `${name}, ${what}: page ${a[what]}, Preview ${b[what]}`).toBeLessThanOrEqual(2);
     }
+    // This funnel has no logo: neither shows the editor's sentence about it, nor leaves room for one.
+    expect.soft([page.seen.logo, preview.seen.logo], "no logo").toEqual([undefined, undefined]);
     expect.soft(preview.step, "the progress step").toBe(page.step);
   };
   it.each(WIDTHS)("the first screen: header, progress row and footer as on the page, %s", async width => {
     const page = await both.measure("page", width, read, REGIONS), preview = await both.measure("preview", width, read, REGIONS);
     console.log("B3 frame", width, JSON.stringify({ page, preview }));
-    same(page, preview, ["logo", "progress", "footer"]);
+    same(page, preview, ["progress", "footer"]);
   }, 120_000);
   it.each(WIDTHS)("the second screen, Preview started there: with Back and its progress step, %s", async width => {
     await both.measure("page", width, read, REGIONS);
@@ -64,7 +66,7 @@ describe("Preview with Page frame ticked, a plain funnel", () => {
     await both.page.addStyleTag({ content: ".lg-runtime-notice{display:none!important}" });
     const page = (await both.page.evaluate(read, REGIONS))!, preview = await both.measure("preview", width, read, REGIONS, false, SEC.b);
     console.log("B3 frame, second", width, JSON.stringify({ page, preview }));
-    same(page, preview, ["logo", "progress", "back", "footer"]);
+    same(page, preview, ["progress", "back", "footer"]);
   }, 120_000);
   // Point 11: the sticky progress row's three numbers in their old fields (as a look they are in dyn-look-b2-number-drawn).
   it.each(WIDTHS)("a sticky progress row with its own height, space above and padding, as on the page, %s", async width => {

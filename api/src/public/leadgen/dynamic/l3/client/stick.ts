@@ -82,9 +82,9 @@ function stickMotion(el: HTMLElement, phase: "in" | "out", edge: Edge) {
 
   const slide = type === "slide" || (!type && (enter || !!distance));
   let effect = "fade", frame = "opacity:0";
-  if (type === "scale" || type === "pop") {
-    effect = "scale";
-    frame += ";transform:scale(.92)";
+  if (type === "scale" || type === "pop" || type === "grow") {
+    effect = type === "grow" ? "grow" : "scale";
+    frame += type === "grow" ? ";transform:scale(.5)" : ";transform:scale(.92)";
   } else if (slide || type === "fade_up" || type === "fade_down") {
     const top = slide ? edge === "top" : type === (enter ? "fade_down" : "fade_up");
     const offset = `var(${prefix}distance,${slide ? "100%" : "16px"})`;
@@ -264,8 +264,8 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       let fadeHeight = 0;
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
-        // A scale effect changes the painted rectangle, never the room in the stack.
-        const size = el.getAttribute(motionAttr)?.includes("-scale") ? el.offsetHeight : el.getBoundingClientRect().height;
+        // A scale effect or a loop changes the painted rectangle, never the room in the stack.
+        const size = /-(scale|grow)/.test(el.getAttribute(motionAttr) ?? "") || el.getAttribute("data-lg-motion") === "in" || el.hasAttribute("data-lg-loop") ? el.offsetHeight : el.getBoundingClientRect().height;
         height += size;
         if (el.hasAttribute("data-lg-pin-fade") && !el.hasAttribute("data-lg-stick-hidden") && size) {
           fadeHeight = size + (parseFloat(getComputedStyle(el).bottom) || 0);
@@ -401,9 +401,15 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
         arrived.add(el);
         const motion = stickMotion(el, "in", edge);
         if (motion === undefined) {
-          // Legacy Slides in ends on the first animationend, including a child's.
+          // Without its animation (arriveCss) the arrival would never end, and the part's loop never start.
+          if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) continue;
+          // Legacy Slides in ends on the first animationend, including a child's, but not that of its own Shine (a pseudo-element).
           el.setAttribute("data-lg-stick-arriving", edge);
-          el.addEventListener("animationend", () => el.removeAttribute("data-lg-stick-arriving"), { once: true });
+          el.addEventListener("animationend", function end(event) {
+            if (event.target === el && event.pseudoElement) return;
+            el.removeEventListener("animationend", end);
+            el.removeAttribute("data-lg-stick-arriving");
+          });
           continue;
         }
         if (!motion) continue;

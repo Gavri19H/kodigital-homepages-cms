@@ -34,26 +34,27 @@ function savedContent(plan: LookSavePlan) {
 }
 
 describe("X64 mapping factors", () => {
+  // The wait, not the count-up time: how a headline counts stays in its own field when it is saved (S0-0075).
   it("projects fractional seconds, saves one value, draws it in ms and reads the exact seconds back", () => {
     // The products of 1.001 and 2.007 land on opposite sides of the whole millisecond in binary.
     for (const [seconds, ms] of [[1.375, 1375], [1.001, 1001], [2.007, 2007]] as const) {
-      const record = count(seconds);
-      const look = { [duration]: ms };
-      expect(oldFieldOf(countRow, record)).toEqual({ stored: seconds, look });
-      expect(projected(countRow, record)).toEqual(look);
-      const saved = savedContent(control(countRow, record, seconds));
+      const record = { ...node, props: { dyn: { motion: { delay_s: seconds } } } };
+      const look = { [delay]: ms };
+      expect(oldFieldOf(delayRow, record)).toEqual({ stored: seconds, look });
+      expect(projected(delayRow, record)).toEqual(look);
+      const saved = savedContent(control(delayRow, record, seconds));
       expect(saved).toEqual({ components: [{ ...node, props: { dyn: {} }, look: { headline: look } }] });
       const stored = saved.components[0];
-      expect(lookCss(".page", stored.look, { desktopMin: "900px" })).toContain(`--lg-look-motion-count-duration_ms:${ms}ms!important`);
-      expect(shownField(countRow, stored, stored.look)).toEqual({ path: "props.dyn.count_up.seconds", stored: seconds, look });
-      const view = partReadBack(saved, [countRow]) as typeof saved;
+      expect(lookCss(".page", stored.look, { desktopMin: "900px" })).toContain(`--lg-look-motion-in-delay_ms:${ms}ms!important`);
+      expect(shownField(delayRow, stored, stored.look)).toEqual({ path: "props.dyn.motion.delay_s", stored: seconds, look });
+      const view = partReadBack(saved, [delayRow]) as typeof saved;
       expect(view.components[0]).toEqual({ ...record, look: stored.look });
-      expect(partLookEdits(saved, view, [countRow], true)).toEqual([]);
-      expect(partWithoutEchoes(saved, view, [countRow])).toEqual(saved);
+      expect(partLookEdits(saved, view, [delayRow], true)).toEqual([]);
+      expect(partWithoutEchoes(saved, view, [delayRow])).toEqual(saved);
 
       // Planted inverse: return milliseconds to the seconds control. This must fail the same echo check.
-      const wrong = partReadBack(saved, [{ ...countRow, factor: 1 }]);
-      expect(partLookEdits(saved, wrong, [countRow], true)).toEqual([{ row: countRow, value: ms, nodePath: [0] }]);
+      const wrong = partReadBack(saved, [{ ...delayRow, factor: 1 }]);
+      expect(partLookEdits(saved, wrong, [delayRow], true)).toEqual([{ row: delayRow, value: ms, nodePath: [0] }]);
     }
   });
 

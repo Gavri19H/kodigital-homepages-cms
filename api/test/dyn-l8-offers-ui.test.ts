@@ -382,6 +382,41 @@ describe("product offer admin pages", () => {
     expect(renewals()).toEqual(["None"]);
   });
 
+  it("Kind to One-time and back keeps a period Save accepts, and only renewals Save accepts can be picked", async () => {
+    const offer = await seed();
+    const { form, status } = await openEditor(offer.id!);
+    const plan = form.querySelector("[data-l8-product]")!;
+    const period = () => [control(plan, "Billing period").value, control(plan, "Period unit").value];
+    fill(plan, "Billing period", "12");
+    fill(plan, "Kind", "one_time");
+    expect(period()).toEqual(["1", "once"]);
+    fill(plan, "Kind", "subscription");
+    expect(period()).toEqual(["12", "week"]);
+
+    button(form, "Add product").click();
+    const added = form.querySelectorAll("[data-l8-product]").at(-1)!;
+    fill(added, "Product name", "Later plan");
+    fill(added, "Regular price", "5");
+    fill(added, "Kind", "one_time");
+    fill(added, "Kind", "subscription");
+    expect([control(added, "Billing period").value, control(added, "Period unit").value]).toEqual(["4", "week"]);
+    const later = () => {
+      const option = control(plan, "Renews into").querySelector(`[value="${added.getAttribute("data-row-key")}"]`)!;
+      return option.disabled || option.hasAttribute("disabled");
+    };
+    expect(later(), "12 weeks, then 4 weeks").toBe(false);
+    fill(added, "Billing period", "8");
+    expect(later(), "12 weeks, then 8 weeks").toBe(true);
+    fill(added, "Billing period", "4");
+    fill(plan, "Billing period", "4");
+    expect(later(), "4 weeks renew alone").toBe(true);
+    fill(plan, "Billing period", "12");
+    fill(plan, "Renews into", added.getAttribute("data-row-key")!);
+    form.fire("submit");
+    await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+    expect((await loadProductOffer(bindings.DB, offer.id!))!.products[0]).toMatchObject({ interval: { unit: "week", count: 12 }, renews_into: "later_plan" });
+  });
+
   it("keeps relationships, zero amounts and untouched fields across renames and repeated saves", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     const offer = await seed();

@@ -226,7 +226,8 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
     await tab.evaluate(() => (globalThis as Data).__LG_INSPECTOR__.populate("scr-connections", {}, { owner: "screen" }, true));
     await tab.evaluate(() => {
       const w = globalThis as Data;
-      w.__L11_AREA__ = {};
+      // The whole of what the Connectors tab offers: the page looks for it every 100 ms and uses it at once.
+      w.__L11_AREA__ = { get: () => ({ connectors: [] }), set() {}, changed() {} };
       w.picked = [];
       w.document.querySelector("[data-l11-add]").onclick = () => w.picked.push("add");
       w.document.querySelector("[data-l11-choice]").onclick = (e: Data) => w.picked.push(e.target.dataset.l11Choice);

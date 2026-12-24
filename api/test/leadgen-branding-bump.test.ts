@@ -523,6 +523,25 @@ describeDb("10 §10.2 — branding settings save bumps the activation_version ca
     expect(newKeys).toHaveLength(1);
     expect(newKeys[0]!.endsWith(`:${bumped}`), "the new key rides the bumped activation_version").toBe(true);
   });
+
+  it("a logo changed while the funnel is off: its date stays, and once it is on again the visitor gets the new logo (REQUESTS 4152)", async () => {
+    const h = await seedActivated();
+    const visit = async () => (await app.request(`${TENANT_ORIGIN}/lg/${SLUG}`, {}, h.env));
+    forceActivationVersion(h.sdb, "site-1", 1111);
+    expect(await (await visit()).text()).not.toContain(NEW_LOGO_URL);
+    const { public_id } = h.sdb.prepare("SELECT public_id FROM leadgen_quotes").get() as { public_id: string };
+    const turn = async (enabled: boolean) => expect((await admin.request(`${API}/quotes/${public_id}/activation/site-1`, jsonInit("PUT", { enabled, slug: SLUG }), h.env)).status).toBe(200);
+    await turn(false);
+    forceActivationVersion(h.sdb, "site-1", 2222);
+    expect((await patchSettings(h.env, "site-1", { logo_media_id: NEW_LOGO_KEY })).status).toBe(200);
+    expect(activationVersions(h.sdb, "site-1")).toEqual([2222]);
+    expect((await visit()).status, "off is off").not.toBe(200);
+    await turn(true);
+    expect(activationVersions(h.sdb, "site-1")[0]).toBeGreaterThan(2222);
+    const again = await visit();
+    expect(again.status).toBe(200);
+    expect(await again.text()).toContain(NEW_LOGO_URL);
+  });
 });
 
 // ===========================================================================

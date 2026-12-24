@@ -13,7 +13,7 @@ import { validateSectionContent } from "../src/public/leadgen/components/content
 import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 
 const { rows, faults } = generate(true);
-const ITEMS = [{ title: "Walk", icon: { kind: "emoji", emoji: "🚶" } }, { title: "Sleep", line: "Eight hours" }];
+const ITEMS = [{ title: "Swim", icon: { kind: "emoji", emoji: "🏊" } }, { title: "Sleep", line: "Eight hours" }];
 const list = (icon_list: Record<string, unknown>, style?: Record<string, unknown>) => ({ type: "TextBlock", question_id: "q_1",
   props: { role: "body", text: "One\nTwo", dyn: { icon_list, ...(style && { icon_list_style: style }) } } });
 const press = (part: unknown, control: string, value: unknown) => {
@@ -50,7 +50,7 @@ describe.each([
     expect(saved.props.dyn.icon_list).toEqual(base);
     expect(validateSectionContent({ components: [saved] } as never).errors).toEqual([]);
     for (const draw of [page, canvas]) expect(draw(saved).match(/class="lg-text-li"/g), draw.name).toHaveLength(2);
-    if ("items" in base) expect(page(saved)).toContain("🚶");
+    if ("items" in base) expect(page(saved)).toContain("🏊");
   });
   it("cleared again, the part is a list with nothing set", () => {
     const saved = press(press(list({ [field]: stored }), control, stored), control, null);

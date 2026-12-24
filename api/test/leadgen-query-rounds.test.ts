@@ -1,3 +1,4 @@
+import { recordedPage } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -220,7 +221,7 @@ it.each([
   const html = await res.text();
   expect(html).toContain("Talk to us");
   expect(html).toContain(path === "visitor" ? "window.__LG_ASSIGNMENT__=" : "<!--LG_ASSIGN-->");
-  expect(digest(html)).toBe(sha256);
+  expect(digest(recordedPage(html))).toBe(sha256);
   expect(counts()).toEqual({ statements, rounds, rules, templates: 1, directPages: 1, writes: 0 });
 });
 
@@ -240,7 +241,7 @@ it("loads only the serving quote's rules and template after a stale lg: selectio
     SELECT id, observe_frame(id, frame_json) AS frame_json FROM stored_templates`).run();
   const res = await request(landing, publicId("lgn", 3));
   expect(res.status).toBe(200);
-  expect(digest(await res.text())).toBe(visitorHtmlHash);
+  expect(digest(recordedPage(await res.text()))).toBe(visitorHtmlHash);
   expect(trace.bundleReads).toEqual([null]);
   expect(templateIds).toEqual([1]);
   expect(counts()).toMatchObject({ rules: 1, templates: 1, directPages: 1, writes: 0 });

@@ -79,6 +79,14 @@ it("runs the Studio placement buttons, resets both offsets, splits the row and r
         expect(button?.disabled, entry + " " + kind + " " + caption).toBe(false);
         button!.click();
       };
+      /** What the panel marks as picked, also when the part is opened again (a reload). */
+      const marked = (kind: string) => {
+        const now = () => panel.querySelectorAll('[data-insp-action="' + kind + '"]').filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-insp-option"));
+        const before = now();
+        api.populate(entry, node, { owner: "part" }, true);
+        expect(now(), entry + " " + kind + " opened again").toEqual(before);
+        return before;
+      };
       const list = selected.filter(r => r.entry === entry);
       for (const { kind, id } of list) {
         if (kind === "question_id") {
@@ -99,17 +107,30 @@ it("runs the Studio placement buttons, resets both offsets, splits the row and r
         } else if (kind === "plan-height") {
           click(kind, "Large");
           expect(node.design_overrides.size.height).toBe("large");
+          expect(marked(kind)).toEqual(["Large"]);
           click(kind, "Auto");
           expect(node.design_overrides?.size?.height).toBeUndefined();
+          expect(marked(kind)).toEqual(["Auto"]);
         } else {
           const action = kind === "remove-from-row" ? "r6-m03-side-by-side" : kind;
           click(action, "Yes (up to 3 in a row)");
           expect(node.layout.row).toMatch(/^row_/);
           expect(studio.parts[1].layout.row).toBe(node.layout.row);
+          if (kind !== "remove-from-row") expect(marked(kind)).toEqual(["Yes (up to 3 in a row)"]);
           if (kind === "remove-from-row") click(kind);
           else click(kind, "No");
           expect(node.layout?.row).toBeUndefined();
           expect(studio.parts[1].layout?.row).toBeUndefined();
+          if (kind === "plan-side-by-side") {
+            expect(marked(kind)).toEqual(["No"]);
+            // A next part that cannot stand in a row: "Yes" is off and says why.
+            studio.parts[1].type = "ContinueButton";
+            api.populate(entry, node, { owner: "part" }, true);
+            const yes = panel.querySelectorAll('[data-insp-action="' + kind + '"]').find(b => b.getAttribute("data-insp-option") !== "No")!;
+            expect(yes.disabled, entry + " says why").toBe(true);
+            expect(yes.closest("[data-insp-control]")!.textContent).toContain("position is set in the Quote Builder");
+            studio.parts[1].type = "TextBlock";
+          }
         }
         checked[kind] = (checked[kind] ?? 0) + 1;
       }

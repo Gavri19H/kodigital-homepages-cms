@@ -5,7 +5,7 @@
 // serialized sweep proves NONE of the §24b server-only DENY fields/values
 // appear — even when the source section nodes carry forbidden keys.
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   buildPublicConfig,
   computeSectionOrderHash,
@@ -29,6 +29,8 @@ import type {
   FunnelAssignment,
 } from "../src/public/leadgen/resolver";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { mintPublicId } from "../src/leadgen/ids";
 import type {
   LeadgenSectionRow,
@@ -753,4 +755,23 @@ describe("projectSectionComponents — P8-5 X1 resolved props.maps.fills (render
     const compiled = projectSectionComponents([plain]);
     expect(compiled[0]?.props).toBe(plain.props);
   });
+});
+
+describe("a layout with a movement saved as its look", () => {
+  beforeAll(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); __resetDynamicRegistryForTests(); ensureDynamicRegistered(); });
+  afterAll(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
+  const stack = { type: "Stack", question_id: "g", props: {}, look: { group_box: { "motion.loop.effect": "pulse" } },
+    conditional: { when: [{ field: "a", op: "equals", value: "yes" }] }, children: [{ type: "QuestionHeadline", question_id: "h", props: { text: "A" } }] };
+  const listed = (page?: Parameters<typeof buildPublicConfig>[4]) => {
+    const resolved = buildResolved({ sectionVersions: [1] });
+    resolved.sections[0]!.section.content_json = JSON.stringify({ components: [stack] });
+    return buildPublicConfig(resolved, getFunnelDesign("default"), undefined, null, page).sections[0]!.components;
+  };
+  it("is named to the player on a page that only its theme makes a newer one, without the rule such a page leaves out", () => {
+    const [group, headline] = listed({ headerEnabled: false, themeDyn: { motion: { speed: "calm" } } as never, framePacks: 0 });
+    expect(group).toMatchObject({ question_id: "g", moves_only: true });
+    expect(group!.conditional).toBeUndefined();
+    expect(headline!.question_id).toBe("h");
+  });
+  it("and left out of an older page, as before", () => expect(listed({ headerEnabled: false, framePacks: 0 }).map(c => c.question_id)).toEqual(["h"]));
 });

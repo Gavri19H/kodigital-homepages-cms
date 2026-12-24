@@ -387,6 +387,24 @@ describe("POST /lg/dyn/events", () => {
     expect(receipts(loopsHost).map(r => r.body.email)).toEqual(["qa@Walk.Invalid", "qa@example.com", "{{vault:literal}}@WALK.INVALID"]);
   });
 
+  // R7-335: "Ending entry requires "@" or exact match". Without "@" an entry is the whole domain, never the tail of a longer one.
+  it.each(["test link", "toggle"])("takes a Loops test ending without an at sign as the exact domain for a %s", async mode => {
+    const restricted = { ...loops, web: { ...loops.web!, test_addresses_only: mode === "toggle",
+      test_address_pattern: "example.com, +qa@test.invalid" } };
+    const target = cell("contact", restricted, {}, [picked("email", "answer:email")]);
+    await save(area([restricted], [target]));
+    const headers = mode === "test link" ? { "x-lg-test": await token() } : undefined;
+    for (const [email, accepted] of [
+      ["customer@not" + "example.com", 0], ["customer@shop.example.com", 0], ["qa@" + "Example.com", 1],
+      ["me+qa@test.invalid", 1], ["me@test.invalid", 0],
+    ] as const) {
+      const body = visit([target.key]);
+      body.values = { "answer:email": email };
+      expect(await submit(body, headers), email).toEqual({ accepted });
+    }
+    expect(receipts(loopsHost).map(r => r.body.email)).toEqual(["qa@" + "Example.com", "me+qa@test.invalid"]);
+  });
+
   it("never interprets an old unrestricted expression as a matching test address", async () => {
     const restricted = { ...loops, web: { ...loops.web!, test_addresses_only: true, test_address_pattern: ".*" } };
     const target = cell("contact", restricted, {}, [picked("email", "answer:email")]);
