@@ -5,6 +5,8 @@ import type { Page, Route } from "playwright";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
 import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { withOpened } from "./helpers/rule-opened";
+import { env } from "./helpers/x06-a2-sqlite";
 
 const ORIGIN = "https://studio.test/admin/leadgen";
 const CLASH = "Someone else changed this setting. Save again to use yours.";
@@ -14,7 +16,7 @@ let editor: Editor, page: Page, quote: string, variant: string, auction: string;
 const offers: number[] = [];
 
 async function api(method: string, path: string, body?: unknown): Promise<Obj> {
-  const res = await editor.call(method, path, body);
+  const res = await editor.call(method, path, await withOpened(env(editor.db).DB, method, path, body));
   expect(res.status, `${method} ${path}: ${res.text}`).toBeLessThan(300);
   return JSON.parse(res.text);
 }
@@ -203,3 +205,56 @@ it("point 5: the same funnel chosen in both windows is no one else's change, ano
   await expect.poll(async () => (await stored(kind, id)).rule_name).toBe("Both");
   expect((await stored(kind, id)).target_funnel_id).toBe(funnel.id);
 }, 60_000);
+
+// Contract X86: the old editors save rules through the same routes, so their script names what the page had read, too.
+const OLD = { "routing rule": () => `${ORIGIN}/quotes/${quote}/edit?inspector=1#tab=builder`, "funnel rule": () => `${ORIGIN}/auction/${auction}/edit?inspector=1&tab=rules&quote=${quote}&version=${variant}` };
+describe.each(Object.keys(kinds) as (keyof typeof kinds)[])("the old editor, %s", name => {
+  const kind = kinds[name];
+  async function openOld(id: string) {
+    await page.goto(OLD[name]());
+    await page.reload();
+    if (name === "funnel rule") await page.getByText("Offer rules", { exact: true }).first().click();
+    await page.locator(kind.edit(id)).first().waitFor({ state: "attached" });
+    await press(kind.edit(id));
+    await page.locator(kind.name).waitFor();
+  }
+
+  it("saves a rule it has read, and switches it off", async () => {
+    const id = await make(kind);
+    await openOld(id);
+    await fill(kind.name, "Old page");
+    await press(kind.save);
+    await expect.poll(async () => (await stored(kind, id)).rule_name).toBe("Old page");
+    await expect.poll(() => page.locator(kind.modal).isVisible()).toBe(false);
+    await page.locator(`[data-rule-public-id="${id}"]`, { hasText: "Old page" }).waitFor({ state: "attached" });
+    await press(name === "routing rule" ? `[data-rule-public-id="${id}"] [data-qr-toggle]` : `[data-rule-public-id="${id}"] [data-frr-toggle]`);
+    await expect.poll(async () => (await stored(kind, id)).status).toBe("disabled");
+  }, 60_000);
+
+  it("is refused in words when the rule is another by now, writes nothing and keeps what was typed", async () => {
+    const id = await make(kind);
+    await openOld(id);
+    await api("PATCH", kind.one(id), { priority: 7 });
+    await fill(kind.name, "Mine");
+    await press(kind.save);
+    await expect.poll(() => words(kind)).toContain("Someone else made changes, so nothing was saved. Reload and retry.");
+    expect(await stored(kind, id)).toMatchObject({ rule_name: "Rule", priority: 7 });
+    expect(await page.locator(kind.name).inputValue()).toBe("Mine");
+  }, 60_000);
+
+  it("a tab opened before the release names nothing: refused in words, nothing written, the typed name stays", async () => {
+    const id = await make(kind);
+    await openOld(id);
+    await page.route("**/*", route => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      const { opened, ...body } = route.request().postDataJSON() as Obj;
+      expect(opened).toBeTruthy();
+      return route.fallback({ postData: JSON.stringify(body) });
+    });
+    await fill(kind.name, "Mine");
+    await press(kind.save);
+    await expect.poll(() => words(kind)).toContain("Reload this page, then save again.");
+    expect(await stored(kind, id)).toMatchObject({ rule_name: "Rule", priority: 50 });
+    expect(await page.locator(kind.name).inputValue()).toBe("Mine");
+  }, 60_000);
+});

@@ -448,7 +448,8 @@ describe("L10-28 funnel tools on the quote editor", () => {
       const rule = writes.filter(r => r.path === API + "/routing-rules/" + fixture.rule);
       const allocation = writes.filter(r => !rename.includes(r) && !rule.includes(r));
       expect(rename).toEqual([{ method: "PATCH", path: API + "/funnels/" + fixture.second, body: { funnel_name: "Renamed funnel" } }]);
-      expect(rule).toEqual([{ method: "PATCH", path: API + "/routing-rules/" + fixture.rule, body: { status: "disabled" } }]);
+      // contract X86: the request names what the page had read, or the server refuses it.
+      expect(rule).toEqual([{ method: "PATCH", path: API + "/routing-rules/" + fixture.rule, body: { status: "disabled", opened: { status: "active" } } }]);
       expect(allocation).toEqual([
         { method: "PUT", path: expect.stringMatching(/\/funnels\/lgf_[^/]+\/traffic$/), body: { shares: { [String(fixture.variant)]: 6000, [String(fixture.fork)]: 4000 } } },
       ]);
@@ -468,7 +469,7 @@ describe("L10-28 funnel tools on the quote editor", () => {
     }
     const baseline = await act(false);
     await api("PATCH", "/funnels/" + fixture.second, { funnel_name: "Second funnel" });
-    await api("PATCH", "/routing-rules/" + fixture.rule, { status: "active" });
+    await api("PATCH", "/routing-rules/" + fixture.rule, { status: "active", opened: { status: "disabled" } });
     await api("POST", "/experiments/" + fixture.experiment + "/stop");
     await api("PUT", "/variants/" + fixture.variant, { traffic_allocation_bp: 5000 });
     await api("PUT", "/variants/" + fixture.fork, { traffic_allocation_bp: 5000 });
@@ -613,7 +614,7 @@ describe("L10-28 funnel tools on the quote editor", () => {
     mounted.slot("routing").querySelector("[data-qr-toggle]")!.click();
     await vi.waitFor(() => expect(mounted.slot("routing").querySelector("[data-qr-toggle]")!.getAttribute("aria-checked")).toBe("false"));
     expect(requests.filter(request => request.method !== "GET")).toEqual([
-      { method: "PATCH", path: API + "/routing-rules/" + fixture.rule, body: { status: "disabled" } },
+      { method: "PATCH", path: API + "/routing-rules/" + fixture.rule, body: { status: "disabled", opened: { status: "active" } } },
     ]);
   });
 });

@@ -94,7 +94,7 @@
 
 import { escapeHtml } from "../templates/layout";
 import { conditionUnitKeys, OR_GROUP_PATTERN } from "../../leadgen/auction-rules";
-import { CHANGED_ONLY, RULE_SAVE } from "./record-etag";
+import { CHANGED_ONLY, RULE_OPENED, RULE_SAVE } from "./record-etag";
 import { QR_NEEDS_FUNNEL_TEXT, QR_TARGET_LABEL, QR_UNREACHABLE_LABEL, QR_UNREACHABLE_TEXT } from "./quote-rule-warnings";
 
 // ---------------------------------------------------------------------------
@@ -3359,7 +3359,9 @@ export const quoteRulesScript = (v2: boolean): string => `(function () {
 ${v2 ? `  var opened = null; // the open rule as it was stored and as the window showed it
   ${CHANGED_ONLY}
   ${RULE_SAVE}
-` : ""}  var cardErr = null;           // { pub, msg }: a refused card action's reason
+` : `  var openedRule = null;        // the open rule as this page had read it
+  ${RULE_OPENED}
+`}  var cardErr = null;           // { pub, msg }: a refused card action's reason
   var mountedConditions = null; // window.lgRulesBuilder mount handle
   var targetMode = 'offer';
 
@@ -3767,7 +3769,7 @@ ${v2 ? `  var opened = null; // the open rule as it was stored and as the window
       try { mountedConditions = window.lgRulesBuilder.mount(mount, raw, outEl, { fields: combinedFields(), match: currentMatchMode() }); } catch (e) { mountedConditions = null; }
     }
     updateLive();
-${v2 ? "    opened = lgRuleOpened(rule, rule ? collectBody() : null);\n" : ""}    modal.hidden = false;
+${v2 ? "    opened = lgRuleOpened(rule, rule ? collectBody() : null);\n" : "    openedRule = rule;\n"}    modal.hidden = false;
   }
   function closeModal() { modal.hidden = true; editingPublicId = null; }
 
@@ -3886,6 +3888,7 @@ ${v2 ? `    var list = API + '/quotes/' + encodeURIComponent(quotePublicId) + '/
 ` : `    var body = collectBody();
     var url = editingPublicId ? (API + '/routing-rules/' + encodeURIComponent(editingPublicId)) : (API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
+    if (editingPublicId) { lgWithOpened(body, openedRule); }
     fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
       .then(function (res) {
@@ -3931,7 +3934,7 @@ ${v2 ? `    var list = API + '/quotes/' + encodeURIComponent(quotePublicId) + '/
   }
   function duplicateRule(pub) { cardAction(pub, API + '/routing-rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' }, 'duplicate'); }
   function deleteRule(pub) { if (!window.confirm('Delete this rule?')) { return; } cardAction(pub, API + '/routing-rules/' + encodeURIComponent(pub), { method: 'DELETE' }, 'delete'); }
-  function toggleRule(rule) { var next = rule.status === 'disabled' ? 'active' : 'disabled'; cardAction(rule.public_id, API + '/routing-rules/' + encodeURIComponent(rule.public_id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: next }) }, next === 'active' ? 'turn on' : 'turn off'); }
+  function toggleRule(rule) { var next = rule.status === 'disabled' ? 'active' : 'disabled'; cardAction(rule.public_id, API + '/routing-rules/' + encodeURIComponent(rule.public_id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(lgWithOpened({ status: next }, rule)) }, next === 'active' ? 'turn on' : 'turn off'); }
 
   // ---- events ---------------------------------------------------------------
   function closestAttr(node, attr) { var n = node; while (n && n !== root) { if (n.getAttribute && n.getAttribute(attr) !== null && n.hasAttribute && n.hasAttribute(attr)) { return n; } n = n.parentNode; } return null; }
@@ -4221,7 +4224,9 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
 ${allowFallback ? `  var opened = null; // the open rule as it was stored and as the window showed it
   ${CHANGED_ONLY}
   ${RULE_SAVE}
-` : ""}  var mountedConditions = null;
+` : `  var openedRule = null; // the open rule as this page had read it
+  ${RULE_OPENED}
+`}  var mountedConditions = null;
 
   var quoteSel = byId('lg-frr-quote');
   var funnelSel = byId('lg-frr-funnel');
@@ -4517,7 +4522,7 @@ ${allowFallback ? `  var opened = null; // the open rule as it was stored and as
   function toggleRule(rule) {
     var nextStatus = rule.status === 'disabled' ? 'active' : 'disabled';
     fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id), {
-      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: nextStatus })
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(lgWithOpened({ status: nextStatus }, rule))
     })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error updating the rule.'); });
@@ -4635,7 +4640,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
     condOut.value = raw;
     if (condMount) { while (condMount.firstChild) { condMount.removeChild(condMount.firstChild); } }
     mountedConditions = null;
-${allowFallback ? "    opened = lgRuleOpened(rule, rule ? collectBody() : null);\n" : ""}    modal.hidden = false;
+${allowFallback ? "    opened = lgRuleOpened(rule, rule ? collectBody() : null);\n" : "    openedRule = rule;\n"}    modal.hidden = false;
     var mountFor = currentVariantPub;
     loadVariantFields(mountFor, function (fields) {
       if (mountFor !== currentVariantPub || modal.hidden) { return; }
@@ -4721,6 +4726,7 @@ ${allowFallback ? `    var version = currentVariantPub, list = API + '/variants/
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
+    if (editingPublicId) { lgWithOpened(body, openedRule); }
     fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {

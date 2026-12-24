@@ -4,6 +4,8 @@ import type { Page } from "playwright";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
 import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { withOpened } from "./helpers/rule-opened";
+import { env } from "./helpers/x06-a2-sqlite";
 
 const ORIGIN = "https://studio.test/admin/leadgen", SHOTS = process.env.X1_SHOTS, RELOAD = /Reload/;
 let editor: Editor, page: Page, quote: string;
@@ -11,7 +13,7 @@ beforeAll(async () => { editor = await startEditor(); ({ page } = editor); quote
 afterAll(async () => { await editor?.stop(); await closePages(); });
 
 async function api(method: string, path: string, body?: unknown): Promise<Obj> {
-  const res = await editor.call(method, path, body);
+  const res = await editor.call(method, path, await withOpened(env(editor.db).DB, method, path, body));
   expect(res.status, `${method} ${path}: ${res.text}`).toBeLessThan(300);
   return JSON.parse(res.text);
 }

@@ -86,6 +86,30 @@ export function staleOpened(c: AdminContext, opened: unknown, now: unknown): Res
   return opened === undefined || JSON.stringify(opened) === JSON.stringify(now ?? null) ? null : staleRecord(c);
 }
 
+// Contract X86: a rule save names in `opened` what its page had read for each setting it sends. A save without it (a tab opened
+// before that) is refused; one whose setting is another by now is refused too, unless both want the same.
+export function ruleSaveRefused(c: AdminContext, body: Record<string, unknown>, stored: Record<string, unknown>): Response | null {
+  const { opened, ...sent } = body;
+  const read = opened !== null && typeof opened === "object" ? opened as Record<string, unknown> : {};
+  if (Object.keys(sent).some(key => read[key] === undefined)) return c.json({ error: "Reload this page, then save again." }, 428);
+  const same = (a: unknown, b: unknown) => snapshotJson({ v: a ?? null }) === snapshotJson({ v: b ?? null });
+  return Object.keys(sent).every(key => same(stored[key], read[key]) || same(stored[key], sent[key])) ? null : staleRecord(c);
+}
+
+/** The settings of `row` a save writes, as a condition of the write itself: another save in between leaves it without effect. */
+export function rowAsRead(row: object, written: readonly string[]): { sql: string; values: (string | number | null)[] } {
+  const stored = row as Record<string, string | number | null>, keys = written.filter(key => key in stored);
+  return { sql: keys.map(key => ` AND ${key} IS ?`).join(""), values: keys.map(key => stored[key]!) };
+}
+
+// The pages' half: the settings a save sends, each with what the page had read.
+export const RULE_OPENED = `function lgWithOpened(body, rule) {
+    var opened = {}, key;
+    for (key in body) { opened[key] = rule[key] == null ? null : rule[key]; }
+    body.opened = opened;
+    return body;
+  }`;
+
 export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
     var out = {};
     Object.keys(now).forEach(function (key) {
@@ -103,6 +127,7 @@ export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
 export const RULE_SAVE = `function lgRuleOpened(rule, body) {
     return { rule: rule ? JSON.parse(JSON.stringify(rule)) : null, body: body, saving: false, lost: null, known: null };
   }
+  ${RULE_OPENED}
   function lgRuleItems(url) {
     return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
       if (!r.ok) { throw new Error('list'); }
@@ -110,8 +135,8 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
     }).then(function (list) { return (list && list.items) || []; });
   }
   function lgSame(a, b) { return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b); }
-  function lgRuleSave(mine, d) {
-    if (mine.saving) { return; }
+  function lgRuleSave(mine, d, again) {
+    if (mine.saving && !again) { return; }
     mine.saving = true;
     var sent = d.read(), body;
     function here() { return d.open() === mine; }
@@ -124,7 +149,7 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
       })[0];
       if (made) { mine.rule = made; mine.body = mine.lost; if (here()) { d.editing(made.public_id); } }
     }) : Promise.resolve();
-    ready.then(function () {
+    return ready.then(function () {
       body = d.together(lgChangedOnly(sent, mine.body), sent);
       if (!mine.rule) { mine.known = mine.known || d.known(); return []; }
       return lgRuleItems(d.list).then(function (items) {
@@ -144,10 +169,11 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
       }
       var pub = mine.rule && mine.rule.public_id;
       mine.lost = sent;
-      return fetch(pub ? d.one(pub) : d.list, { method: pub ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      return fetch(pub ? d.one(pub) : d.list, { method: pub ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pub ? lgWithOpened(body, mine.rule) : body) })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
         .then(function (res) {
           mine.lost = null;
+          if (res.status === 412 && !again) { return lgRuleSave(mine, d, true); } // changed since the list was read: read again, then say it
           if (!res.ok) { say(d.reason(res, !!pub)); return; }
           if (here()) {
             if (lgSame(d.read(), sent)) { d.close(); }
