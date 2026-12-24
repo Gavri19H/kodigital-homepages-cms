@@ -24,6 +24,7 @@ import { popupOpeners, RULES as POPUP_RULES } from "./popups";
 import { RULES as READABLE_RULES, textReadable } from "./readable";
 import { sameSaveName } from "./save-names";
 import { RULES as SCREEN_RULES } from "./screens";
+import { RULES as SWITCH_RULES } from "./switches";
 import {
   isRecord, numberedPages, pagesOf, RULES as TRAP_RULES, walkNodes,
   type CheckContext, type CheckFinding, type CheckModel, type CheckNode, type CheckRule, type CheckScreen,
@@ -297,7 +298,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
   ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
-  ...JUMP_RULES,
+  ...JUMP_RULES, ...SWITCH_RULES,
 ];
 
 /** An older schema has nothing to check; any other error is a check that didn't answer. */
