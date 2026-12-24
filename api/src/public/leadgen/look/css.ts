@@ -926,8 +926,8 @@ const BOX_ROLES: readonly RoleId[] = [
   "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "input", "unit_switch",
   "info_card", "info_card_text", "group_box", "review_card",
 ];
-// X30 (a): the column's own padding is structural and counts as part of a gap it sets, unless the look paints a box.
-// Every role stays protected as a descendant. Footer and progress rows can be painted by default, so they are not here.
+// X30 (a): a transparent column's padding counts as part of a gap it sets. The design's card is checked in sideRules.
+// Every box role stays protected as a descendant. Only the column leaves this list: footer and progress rows can be painted by default.
 const DRAWN_BOX_ROLES = BOX_ROLES.filter(id => id !== "column");
 /** X32 stops at an answer card's own compound. For padding resets inside a wrapper keep the full selectors:
  *  a bare last compound could be any button or span, and these selectors can themselves contain :has(). */
@@ -960,8 +960,11 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const { open } = boxesOf(registry);
   // `within`: the rule only for the elements of an @scope (X32), still with no specificity past the scope.
   let within = "";
+  // X30 (b): keep every column gap reset, including neighbours and skipped titles, outside painted cards.
+  const paintedCard = def.id === "column" ? `${BLEED}:not(.lg-frame-slot--bare *)` : "";
+  let outsideCard = paintedCard ? `:not(${paintedCard} *)` : "";
   const zero = (sels: string[], props: string[]) => {
-    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel})${within}`), props.map(p => [p, "0"] as const)));
+    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel}${outsideCard})${within}`), props.map(p => [p, "0"] as const)));
   };
   // The rules `draw` writes, inside `at` (an @scope block), `inside` naming the elements of the scope.
   const inBlock = (at: string, inside: string, draw: () => void) => {
@@ -983,16 +986,23 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   };
   // A slot or column can reach a padded part through several wrappers. Exclude the part and everything inside it
   // from the padding reset, without changing the path that finds the preceding role.
-  const innerPadding = (from: string, wrappers: string[], side: string) => {
+  const innerPadding = (from: string, wrappers: string[], side: string, filter = "") => {
     const { box, open } = boxesOf(registry, true);
     const outside = box ? `${open}:not(${from} ${box} *)` : "";
-    zero([`:is(${wrappers.join(",")})${outside}:has(> *)`], [`padding-${side}`]);
+    zero([`:is(${wrappers.join(",")})${outside}${filter}:has(> *)`], [`padding-${side}`]);
   };
-  const inside = (from: string, side: "top" | "bottom", withPadding: boolean) => {
+  const inside = (from: string, side: "top" | "bottom", withPadding: boolean, filter = "") => {
     const edge = side === "top" ? FIRST : LAST;
     const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
     zero(levels.map(down), [`margin-${side}`]);
-    if (withPadding) innerPadding(from, levels.map(down), side);
+    if (withPadding) innerPadding(from, levels.map(down), side, filter);
+  };
+  // X30 (b): a column gap stops at the painted question card, whether it is the column itself or inside the slot.
+  // Bare cards count as wrappers. Stored column padding (X41) still replaces the design inset.
+  const gapPadding = (target: string, side: "top" | "bottom") => {
+    const unpainted = paintedCard ? `:not(${paintedCard})` : "";
+    zero([`${target}${open}${unpainted}:has(> *)`], [`padding-${side}`]);
+    inside(`${target}${open}`, side, true, unpainted);
   };
   // mediaCss and hiddenMediaCss hide native media when a replacement is inserted.
   // It can still be the first child, so guard both paths to its immediate wrapper.
@@ -1087,10 +1097,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     inBlock(s.at, ":where(:scope,:scope *)", () => {
       if (!above) resetLeadingTitle(":scope", outer);
       zero(levels.map(k => `*:has(${path(k, FIRST, outer)})`), ["padding-top", "margin-top"]);
-      if (!draws && !above) {
-        zero([`${me}${open}:has(> *)`], ["padding-top"]);
-        inside(`${me}${open}`, "top", true);
-      }
+      if (!draws && !above) gapPadding(me, "top");
     });
   }
   if (below) {
@@ -1104,11 +1111,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     zero(levels.map(k => `*${open}:has(${path(k, edge)})`), [`margin-${near}`]);
     zero(levels.flatMap(k => near === "top" ? before(`*${open} ${path(k, edge)}`)
       : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
-    if (!draws) {
-      zero([`${me}${open}:has(> *)`], [`padding-${near}`]);
-      inside(`${me}${open}`, near, true);
-    }
+    if (!draws) gapPadding(me, near);
   }
+  outsideCard = ""; // X41: stored column padding still replaces the design inset.
   for (const side of pads) {
     if (side === "left" || side === "right") {
       innerPadding(me, levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*`), side);
