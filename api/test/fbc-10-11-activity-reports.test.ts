@@ -94,7 +94,7 @@ describe("Activity in the funnel header", () => {
     expect(ui.fetch.mock.calls.some(([url]) => url.startsWith(api + "/activities"))).toBe(false);
 
     const picker = await ui.openPicker();
-    expect(ui.fetch.mock.calls.filter(([url, init]) => url === api + "/activities" && init?.method === "GET")).toHaveLength(1);
+    expect(ui.fetch.mock.calls.filter(([url, init]) => url === api + "/activities?in_use=1" && init?.method === "GET")).toHaveLength(1);
     expect(picker.select.querySelectorAll("option").map(o => o.textContent)).toEqual([existing, current, "+ New activity"]);
     expect(picker.select.value).toBe(current);
     expect(picker.name.classList.contains("lg-hidden")).toBe(true);
@@ -144,15 +144,30 @@ describe("Activity in the funnel header", () => {
   });
 
   // R8-179 "Activity comes from those its offers and sections use": the name of another quote's activity was offered too.
-  it("offers no activity that only another quote carries, in the new-funnel form", async () => {
-    await bootEditor(db);
+  it("offers no activity that only another quote carries, in the header and in the new-funnel form", async () => {
+    const ui = await bootEditor(db);
     const other = await call(db, "POST", api + "/quotes", { quote_name: "Old trial", activity: "Old trial name", verticals: ["Health"] });
     expect(other.status).toBe(201);
+    const picker = await ui.openPicker();
+    expect(picker.select.querySelectorAll("option").map(o => o.textContent)).toEqual([existing, current, "+ New activity"]);
     const form = miniDocument(await page(db, "/admin/leadgen/quotes/new"));
     const offered = form.querySelectorAll("#lg-q-activity option").map(o => o.getAttribute("value"));
     expect(offered).toEqual(["", existing, current, "__new__"]);
     const list = miniDocument(await page(db, "/admin/leadgen/quotes"));
     expect(list.querySelectorAll('select[name="activity"] option').map(o => o.textContent)).toContain("Old trial name");
+  });
+
+  it("keeps a stored activity that nothing uses any more: chosen in the header, untouched by another save", async () => {
+    const ui = await bootEditor(db);
+    db.prepare("UPDATE leadgen_quotes SET activity = 'Retired name'").run();
+    expect((await call(db, "PATCH", ui.quoteUrl, { quote_name: "Renamed" })).status).toBe(200);
+    expect((await call(db, "GET", ui.quoteUrl)).json).toMatchObject({ quote_name: "Renamed", activity: "Retired name" });
+    ui.chip.querySelector("strong")!.textContent = "Retired name";
+    const picker = await ui.openPicker();
+    expect(picker.select.querySelectorAll("option").map(o => o.textContent)).toEqual(["Custom (kept)", existing, current, "+ New activity"]);
+    expect(picker.select.value).toBe("Retired name");
+    picker.save.click();
+    expect(ui.writes()).toEqual([]);
   });
 
   it("lets a person name the activity of the first funnel when there are no offers and sections yet", async () => {
