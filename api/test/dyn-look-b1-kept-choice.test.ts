@@ -2,6 +2,8 @@
 // their own. Picked on a newer-engine funnel whose page template or saved theme says otherwise, the choice is stored and
 // drawn; a pick that equals what lies below stores nothing, so the setting follows the template. Saved through the real
 // admin route, drawn by the real visitor page: one HTML with its sheets for every width.
+import { existsSync } from "node:fs";
+import { chromium } from "playwright";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { savedThemeSample } from "../src/admin/leadgen/inspector/conformance";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
@@ -12,6 +14,7 @@ import admin from "../src/admin/router";
 import { funnelRunsDynEngine } from "../src/admin/leadgen/sections-handlers";
 import { mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
+import { browserArgs } from "./helpers/browser-args";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import { ADMIN, FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
 import { env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -114,6 +117,45 @@ for (const engine of ["newer", "older"] as const) for (const on of ["leadgen_fun
       expect(await funnelRunsDynEngine(world.DB, world.CACHE, FUNNEL)).toBe(engine === "newer");
     });
   });
+
+// S0 row 3337, condition 2 (found missing by w1-p07-runner): on the newer engine the header's side is a look, so an A/B arm
+// with a page template of its own must still show the funnel's own side. Measured where the visitor sees it.
+describe.skipIf(!existsSync(chromium.executablePath())).each(["newer", "older"] as const)("the header's side on an A/B arm with its own template, %s engine", engine => {
+  it.each([390, 1280])("the funnel's own side wins, the arm's template decides the rest, at %i", async width => {
+    const header = { enabled: true, brand_name: "Sample brand", brand_name_mode: "show" }, theme = engine === "newer" ? { engine: "dyn" } : null;
+    const own = (align?: string): Obj => ({ version: 1, template: "centered", header: { ...header, ...(align && { logo_align: align }) } });
+    db.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (901, 'lgft_b1', 'B1 sample', ?)")
+      .run(JSON.stringify({ version: 1, template: "centered", header: { ...header, logo_align: "right" }, progress: { style: "dots" } }));
+    db.prepare("UPDATE leadgen_funnel_variants SET frame_template_id = 901 WHERE id = 61").run();
+    if (engine === "older") await olderFunnel();
+    const browser = await chromium.launch({ args: browserArgs });
+    try {
+      const tab = await browser.newPage({ viewport: { width, height: 800 }, javaScriptEnabled: false });
+      const side = async () => {
+        const html = await page();
+        expect(html, "the arm's template decides what the funnel did not choose").toContain("lg-frame-progress--dots");
+        await tab.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+        await tab.goto("https://b1.invalid/", { waitUntil: "load" });
+        // The logo and the name together, inside their row.
+        const [left, right] = await tab.evaluate(() => {
+          const row = (globalThis as any).document.querySelector(".lg-frame-header .lg-header-inner"), box = row.getBoundingClientRect();
+          const parts = [...row.children].map((el: any) => el.getBoundingClientRect()).filter((b: any) => b.width > 0);
+          return [Math.min(...parts.map((b: any) => b.left)) - box.left, box.right - Math.max(...parts.map((b: any) => b.right))];
+        }) as [number, number];
+        return Math.abs(left - right) < 4 ? "center" : left < right ? "left" : "right";
+      };
+      store(own(), theme);
+      expect(await side(), "the arm's own template").toBe("right");
+      for (const align of ["left", "center"]) {
+        await save(own(align));
+        const row = db.prepare("SELECT frame_config_json f, theme_json t FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+        expect([JSON.parse(row.f).header?.logo_align, JSON.parse(row.t ?? "{}").looks?.header_row?.["place.content_align"]], "stored in one place")
+          .toEqual(engine === "newer" ? [undefined, align] : [align, undefined]);
+        expect(await side(), `the funnel's own side: ${align}`).toBe(align);
+      }
+    } finally { await browser.close(); }
+  }, 60_000);
+});
 
 it("a cleared value takes only its own key away: the setting that excludes it stays, a real value drops it", () => {
   const theme = { progress_track: { "size.min_height": "20px" } }, funnel = (height: string | null) => ({ progress_track: { "size.height": height } }) as never;
