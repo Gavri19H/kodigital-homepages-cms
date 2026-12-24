@@ -68,6 +68,8 @@ export interface LookCssContext {
   textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
   phone?: true;
+  /** The part has a maximum width of its own, also on an element that draws only the width. */
+  ownMaxWidth?: boolean;
   /** A row or stack must cancel wrapping set by the base layout. */
   baseWrap?: boolean;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
@@ -238,7 +240,7 @@ export const LOOK_CSS_TABLE: {
       keys: ["size.width"],
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
-        return [["width", width], ...(c.role === "input" && width.endsWith("px") && c.get("size.max_width") === undefined ? [["max-width", "100%"] as const] : [])];
+        return [["width", width], ...(c.role === "input" && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : [])];
       },
     },
     {
@@ -684,6 +686,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
+          ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };
