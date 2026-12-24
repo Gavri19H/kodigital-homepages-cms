@@ -741,7 +741,11 @@ export function studioRecordsScript(): string {
               renewTag = true;
             }
             // Stored or not, nobody knows: the next Save reads first and takes its own value for its own.
-            if (flow && (!error.status || error.status >= 500)) { failedFramePaths = paths; unansweredFrame = submitted; }
+            if (flow && (!error.status || error.status >= 500)) {
+              failedFramePaths = paths;
+              unansweredFrame = submitted;
+              if (!error.status) throw new Error("No answer from the server, so it isn't sure that this is stored. Save again.");
+            }
             // Somebody saved between this read and this write: read and join again.
             if (flow && error.status === 412 && crossed++ < 3) return renew();
             if (owner !== 'frame' && etag && error.status === 412) {
@@ -794,7 +798,9 @@ export function studioRecordsScript(): string {
         // keep the other style and check the edited style against its loaded value.
         // refused: the 412 of this same write. It stands when another editor changed the settings themselves.
         function renew(refused) {
-          return request(url).then(function (reply) {
+          return request(url).then(null, function (error) {
+            throw flow && !error.status ? new Error('No answer from the server, so nothing was saved. Save again.') : error;
+          }).then(function (reply) {
             if (!flow && !reply.etag) throw new Error('Could not confirm the latest settings. Try again.');
             var fresh = def.read(reply.body);
             var before = progress ? confirmedProgress : JSON.parse(snapshot);
@@ -802,7 +808,9 @@ export function studioRecordsScript(): string {
             if (refused && freshText !== JSON.stringify(before)) throw refused;
             // The Flow settings are joined setting by setting. The same one changed elsewhere: said once, and a second Save knowingly
             // keeps the value of this window.
-            var clash = flow && tellFlowClash(mergeFlow(fresh, before, submitted, unansweredFrame), told);
+            var clash = flow && tellFlowClash(mergeFlow(fresh, before, submitted, unansweredFrame), told, function (id) {
+              return ((reply.body.screens || []).filter(function (screen) { return screen.public_id === id; })[0] || {}).name;
+            });
             if (clash) throw new Error(clash);
             var mine = flow ? [] : paths.filter(function (path) {
               // Frame controls can edit independent leaves of the same group.

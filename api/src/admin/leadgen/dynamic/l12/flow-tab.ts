@@ -498,15 +498,25 @@ const FLOW_SCRIPT = `(function () {
     }
     function syncSave() { save.disabled = signature() === clean && !unanswered; }
     ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
-    // A link added here has the next free number of this page. Another page can have given the same one since.
+    // A link added here has the next free number of this page; another page can have given the same one since. It takes the id of a
+    // link that leads to the same screen, because a screen has one link only; else a number that is free everywhere.
     function renumber(edited, fresh) {
+      var stored = fresh.links || [];
+      function named(id) { return function (row) { return row.id === id; }; }
       (edited.links || []).forEach(function (link) {
-        function same(row) { return row.id === link.id; }
-        if ((settings.links || []).some(same) || !(fresh.links || []).some(same)) return;
-        if (unanswered && (unanswered.links || []).some(same)) return;
-        var row = rows.querySelector('[data-l12-link="' + link.id + '"]');
-        do { link.id = 'k' + nextId++; } while (rows.querySelector('[data-l12-link="' + link.id + '"]') || (fresh.links || []).some(same));
-        row.setAttribute('data-l12-link', link.id);
+        if ((settings.links || []).some(named(link.id))) return;
+        var sent = unanswered && (unanswered.links || []).filter(named(link.id))[0], there = stored.filter(named(link.id))[0];
+        if (sent && there && JSON.stringify(sent) === JSON.stringify(there)) return; // our own, stored by the save without an answer
+        var twin = stored.filter(function (row) {
+          return row.section === link.section && !(edited.links || []).some(named(row.id)) && !(settings.links || []).some(named(row.id));
+        })[0];
+        if (!twin && !there) return;
+        if (there && there.section === link.section) return;
+        var row = rows.querySelector('[data-l12-link="' + link.id + '"]'), id = twin && twin.id;
+        if (!id) do { id = 'k' + nextId++; } while (rows.querySelector('[data-l12-link="' + id + '"]') || stored.some(named(id)));
+        if (sent) unanswered.links = unanswered.links.filter(function (other) { return other !== sent; }); // that number is somebody else's now
+        link.id = id;
+        row.setAttribute('data-l12-link', id);
       });
     }
     // The form shows the record as it was opened. Save writes only what was changed in this form over a fresh copy of the stored
@@ -521,7 +531,9 @@ const FLOW_SCRIPT = `(function () {
         return Promise.resolve();
       }
       function send() {
-        return request(flowUrl, 'GET').then(function (current) {
+        return request(flowUrl, 'GET').then(null, function (error) {
+          throw error.status ? error : new Error('No answer from the server, so nothing was saved. Save again.');
+        }).then(function (current) {
           var fresh = current.settings;
           renumber(edited, fresh);
           var clash = tellFlowClash(mergeFlow(fresh, settings, edited, unanswered), told, function (id) { return screenNames[id]; });
@@ -530,7 +542,7 @@ const FLOW_SCRIPT = `(function () {
             if (error.status === 412 && tries++ < 3) return send(); // somebody saved between this read and this write
             if (!error.status || error.status >= 500) {
               unanswered = JSON.parse(JSON.stringify(edited));
-              if (!error.status) throw new Error('No answer from the server, so it isn\\'t sure that this is stored. Save again.');
+              if (!error.status) throw new Error("No answer from the server, so it isn't sure that this is stored. Save again.");
             }
             throw error;
           });

@@ -689,7 +689,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     const row = () => (JSON.parse(stored("flow")) as L12Settings).screens!.find(screen => screen.section === details)!;
     const puts = (ui: Ui) => ui.calls.filter(call => call.method === "PUT").length;
     const told = (names: string) => ({ saved: [], failed: [{ owner: "quote-area:flow", message: `Someone else changed ${names}. Save again to use yours.` }] });
-    const TOLD = told("Logo alignment");
+    const TOLD = told('Logo alignment on "Details"');
     const both = async () => {
       const [a, b] = [await open(), await open()];
       a.option("logo_align", "Left").click();
@@ -732,7 +732,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
       b.option("logo_align", "Right").click();
       change(b.input("report_name"), "Second name");
       change(b.input("counter_number"), "7");
-      expect(await b.client.saveOwners()).toEqual(told("Name in reports and Logo alignment"));
+      expect(await b.client.saveOwners()).toEqual(told('Name in reports on "Details" and Logo alignment on "Details"'));
       expect(stored("flow")).toBe(before);
       await b.save("flow");
       expect(row()).toMatchObject({ logo_align: "right", report_name: "Second name", counter_number: 7, header: "hide" });
@@ -756,7 +756,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
       await a.save("flow");
       const before = stored("flow");
       b.option("background", "Theme").click();
-      expect(await b.client.saveOwners()).toEqual(told("Background"));
+      expect(await b.client.saveOwners()).toEqual(told('Background on "Details"'));
       expect(stored("flow")).toBe(before);
     });
 

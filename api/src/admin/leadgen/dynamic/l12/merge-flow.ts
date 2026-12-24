@@ -1,13 +1,13 @@
 // Two windows on one funnel's Flow settings: what this window changed goes onto the settings as they are stored now, setting by setting,
 // and in a list row by row. The Flow tab and the settings panel both embed these functions (embedFn), so they are ES5 and read nothing outside.
 
-export interface FlowClash { field: string; name: string; screen?: string; now: string }
+export interface FlowClash { field: string; name: string; screen?: string; /** A row of a list that somebody else took away. */ removed?: boolean; now: string }
 
 /** Writes the changes from `before` to `edited` into `fresh` and returns the settings that somebody else changed as well. `sent` = a save of
  *  this window that had no answer: what it stored is this window's own, and is put back when the person went back to the old value. */
 export function mergeFlow(fresh: any, before: any, edited: any, sent: any): FlowClash[] {
   var names: any = { remember: "Remember progress", links: "Links to a screen", ads: "Keep ad details", codes: "Apply codes from the link",
-    test_all: "Treat every visit as a test", ab_names: "A/B version names", prefill: "Answers from the link", header: "Header", logo: "Logo",
+    link: "the link", removed_ab_names: "the name of an A/B version", removed_prefill: "an answer from the link", test_all: "Treat every visit as a test", ab_names: "A/B version names", prefill: "Answers from the link", header: "Header", logo: "Logo",
     logo_align: "Logo alignment", counter_number: "Counter number", back_button: "Back button", background: "Background",
     background_role: "Background", background_media: "Background", keep_on_top: "Keep on top while scrolling", back: "Back", stay: "Back",
     report_name: "Name in reports", address: "Address name", quiz_end: "The quiz ends after this screen", show_when: "Show this screen only when" };
@@ -43,7 +43,11 @@ export function mergeFlow(fresh: any, before: any, edited: any, sent: any): Flow
       var old = rowOf(lists[0], by, id), next = rowOf(lists[1], by, id), lost = rowOf(lists[2], by, id), target = rowOf(rows, by, id);
       if (!screens) {
         if (text(old) === text(next) && text(lost) === text(next)) return;
-        if (foreign(target, old, next, lost)) clashes.push({ field: setting + " " + id, name: names[setting], now: text(target) });
+        if (foreign(target, old, next, lost)) {
+          var link = setting === "links";
+          clashes.push({ field: setting + " " + id, name: link ? names.link : names[(target ? "" : "removed_") + setting],
+            screen: link ? (target || old || next).section : undefined, removed: !target, now: text(target) });
+        }
         if (!next) rows = rows.filter(function (row: any) { return row !== target; });
         else if (target) rows[rows.indexOf(target)] = copy(next);
         else rows.push(copy(next));
@@ -62,6 +66,20 @@ export function mergeFlow(fresh: any, before: any, edited: any, sent: any): Flow
       });
       if (target && Object.keys(target).length === 1) rows.splice(rows.indexOf(target), 1);
     });
+    // What only one row can have: the end of the quiz, and a link to a screen. Taken here, it goes from the row that somebody else gave it.
+    var only = screens ? "quiz_end" : setting === "links" ? "section" : "";
+    lists[1].forEach(function (mine: any) {
+      var old = rowOf(lists[0], by, mine[by]) || {};
+      if (!only || !mine[only] || text(old[only]) === text(mine[only])) return;
+      rows.filter(function (row: any) {
+        var here = rowOf(lists[1], by, row[by]);
+        return row[by] !== mine[by] && row[only] === mine[only] && !(here && here[only] === mine[only]);
+      }).forEach(function (row: any) {
+        clashes.push({ field: setting + " " + only + " " + row[by], name: screens ? names[only] : names.link, screen: row.section, now: text(row) });
+        if (screens) delete row[only];
+        if (!screens || Object.keys(row).length === 1) rows.splice(rows.indexOf(row), 1);
+      });
+    });
     if (rows.length) fresh[setting] = rows;
     else if (hadRows) delete fresh[setting];
   }
@@ -78,13 +96,16 @@ export function mergeFlow(fresh: any, before: any, edited: any, sent: any): Flow
 export function tellFlowClash(clashes: FlowClash[], told: Record<string, string>, screenName?: (id: string) => string | undefined): string {
   var news = clashes.filter(function (clash) { return !Object.prototype.hasOwnProperty.call(told, clash.field) || told[clash.field] !== clash.now; });
   var names: string[] = [];
-  news.forEach(function (clash) {
+  function nameOf(clash: FlowClash) {
     var screen = clash.screen && screenName && screenName(clash.screen);
-    var name = clash.name + (screen ? " on \"" + screen + "\"" : "");
+    return clash.name + (screen ? (clash.name === "the link" ? " to \"" : " on \"") + screen + "\"" : "");
+  }
+  news.forEach(function (clash) {
     told[clash.field] = clash.now;
-    if (names.indexOf(name) === -1) names.push(name);
+    if (names.indexOf(nameOf(clash)) === -1) names.push(nameOf(clash));
   });
   if (!names.length) return "";
+  if (news.length === 1 && news[0]!.removed) return "Someone else removed " + names[0] + ". Save again to put yours back.";
   var last = names.pop();
   return "Someone else changed " + (names.length ? names.join(", ") + " and " : "") + last + ". Save again to use yours.";
 }
