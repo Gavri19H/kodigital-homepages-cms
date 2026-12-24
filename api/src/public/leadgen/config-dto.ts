@@ -639,6 +639,11 @@ function projectInSection(
   }) ?? (groupPattern || gridRequired ? {} : undefined);
   if (dyn === undefined) delete component.dyn;
   else component.dyn = dyn;
+  // An Icon list's items are its words: the text a new list stores beside them stays out of the page (presets.ts iconListText).
+  if (component.props && (dyn?.icon_list as { items?: unknown } | undefined)?.items) {
+    component.props = { ...component.props };
+    delete component.props.text;
+  }
   return component;
 }
 
