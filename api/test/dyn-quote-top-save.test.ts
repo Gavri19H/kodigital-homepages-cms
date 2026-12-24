@@ -304,6 +304,97 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(await asksToStay()).toBe(false);
     }, 120_000);
 
+    it("the step names and another setting of the steps in the settings panel: one press, or one after the other", async () => {
+      await open("templates");
+      await namedSteps("About you");
+      await setting("theme-progress/style/fills-by", "Steps passed", "theme-progress");
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      const steps = () => { const all = stored("progress")!.sections; return [all.segments.map((step: Obj) => step.label), all.gap_px, stored("progress")!.fill?.fills]; };
+      expect.soft(steps()).toEqual([["About you"], undefined, "steps_passed"]);
+      // The page goes on from its own saves: the panel alone, then the names alone, then both at once.
+      await gap("7");
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect.soft(steps()).toEqual([["About you"], 7, "steps_passed"]);
+      await namedSteps("Your health");
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect.soft(steps()).toEqual([["Your health"], 7, "steps_passed"]);
+      await namedSteps("Your plan");
+      await gap("9");
+      await pressAndWait();
+      expect(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(steps()).toEqual([["Your plan"], 9, "steps_passed"]);
+      expect(await asksToStay()).toBe(false);
+    }, 120_000);
+
+    it.each(["the top Save", "Save settings, then the top Save"])("how often on the Pop-ups tab and the overlap in the settings panel, with %s: both are stored, the rest of the rule stands", async way => {
+      const rule = { ...stored("popups")!.rules[0], shape: "card", panel: "text_primary", exit: { never_right_after: true } };
+      await send("PUT", `/dyn/l7/settings?quote=${quote.public_id}`, { rules: [rule] });
+      await open();
+      await change("dyn-popups");
+      await setting("fn-popups/where-and-how-often/if-another-pop-up-is-open", "Wait, then open", "fn-popups");
+      if (way !== "the top Save") {
+        await page.locator("[data-insp-host-save]").evaluate((button: any) => button.click());
+        await page.locator("[data-insp-host-status]").getByText("Saved.").waitFor({ state: "attached" });
+      }
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(stored("popups")).toEqual({ rules: [{ ...rule, once: false, if_another_open: "wait_then_open" }] });
+      expect(await asksToStay()).toBe(false);
+      await holdsAfterReload("dyn-popups");
+    }, 120_000);
+
+    it("a fault inside a tab: a sentence names it, the others are stored, and Save can be pressed again", async () => {
+      await open();
+      await change("dyn-flow");
+      await page.evaluate(() => {
+        const tabs = (globalThis as any).__LG_TOP_SAVE__.tabs;
+        tabs.first = { label: "First", dirty() { throw new Error("x"); }, save: async () => "" };
+        tabs.second = { label: "Second", dirty: () => true, save() { throw new Error("x"); } };
+      });
+      await pressAndWait();
+      const { ok, error } = await said();
+      expect.soft(ok).toEqual([]);
+      for (const name of ["First", "Second"]) expect.soft(error).toContain(name + ": Copy what you typed there, reload the page and save again.");
+      expect.soft(error).toMatch(/Saved: Flow\.$/);
+      expect(EDITS["dyn-flow"]!.stored(stored("flow"))).toEqual(["Day one"]);
+      expect(await asksToStay()).toBe(true);
+      await page.evaluate(() => { const tabs = (globalThis as any).__LG_TOP_SAVE__.tabs; delete tabs.first; delete tabs.second; });
+      await pressAndWait();
+      expect(await said()).toEqual({ ok: ["Saved."], error: "" });
+    }, 120_000);
+
+    it("a running A/B test: an emptied share stops nothing, a changed layout leaves it alone, changed shares keep it running", async () => {
+      const { public_id: test } = await send("POST", `/funnels/${quote.funnels[0].public_id}/experiments`, {});
+      await send("POST", `/experiments/${test}/start`);
+      await send("POST", `/variants/${quote.funnels[0].variants[0].public_id}/fork`);
+      const state = () => [(db.prepare("SELECT status FROM leadgen_funnel_ab_tests").all() as Obj[]).map(row => row.status),
+        (db.prepare("SELECT traffic_allocation_bp AS bp FROM leadgen_funnel_variants ORDER BY variant_label").all() as Obj[]).map(row => row.bp)];
+      const revision = () => (db.prepare("SELECT revision FROM leadgen_funnel_ab_tests").get() as Obj).revision;
+      const before = [state(), revision()];
+      await open("ab");
+      const share = (index: number) => page.locator("[data-alloc-input]").nth(index);
+      await share(0).fill("100");
+      await share(1).fill("");
+      writes = [];
+      await pressAndWait();
+      expect.soft((await said()).error).toBe("Unsaved changes in A/B. A/B: Enter a number between 0 and 100 for every version.");
+      expect([state(), revision(), writes]).toEqual([...before, []]);
+      expect(await asksToStay()).toBe(true);
+      await open("ab");
+      await type("Open all day");
+      await pressAndWait();
+      expect([await said(), tagline(), state(), revision()]).toEqual([{ ok: ["Saved."], error: "" }, "Open all day", ...before]);
+      await share(0).fill("70");
+      await share(1).fill("30");
+      await pressAndWait();
+      expect(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(state()).toEqual([["running"], [7000, 3000]]);
+      expect(await asksToStay()).toBe(false);
+    }, 120_000);
+
     it("A/B shares are saved with it; a change on Activation is named and left to the Save beside the site", async () => {
       await open("ab");
       const share = page.locator("[data-alloc-input]").first();
@@ -328,18 +419,25 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
     beforeEach(() => start(1280));
     afterEach(stop);
     afterAll(() => { __resetDynamicRegistryForTests(); }); // the last case adds a tab
-    /** The tabs the page has, those with something to fill in, and those on the top Save's list. */
+    /** The panels the page has, those with something to fill in (as sent, and as drawn once each tab was opened), their Save
+     *  buttons, and the tabs on the top Save's list. What it can't see: a field that is drawn only after a further press
+     *  inside a tab, and one whose tab says dirty() = false although it changed. The cases above drive those of today. */
     async function tabs() {
       const html = await (await ask(`/admin/leadgen/quotes/${quote.public_id}/edit`, { method: "GET" })).text();
       await open();
       const found = await page.evaluate(source => {
         const doc = new (globalThis as any).DOMParser().parseFromString(source, "text/html");
         const fields = (root: any): boolean => root.querySelector('input:not([type="hidden"]),select,textarea,[contenteditable]') !== null || [...root.querySelectorAll("template")].some((t: any) => fields(t.content));
-        return [...doc.querySelectorAll(".lg-qtab")].map((tab: any) => tab.getAttribute("data-tab") as string).map(key => ({ key, fields: fields(doc.querySelector(`.lg-qpanel[data-panel="${key}"]`)) }));
+        const saves = (root: any): string[] => [...[...root.querySelectorAll("button")].map((b: any) => b.textContent.trim()), ...[...root.querySelectorAll("template")].flatMap((t: any) => saves(t.content))];
+        return [...doc.querySelectorAll(".lg-qpanel")].map((panel: any) => ({ key: panel.getAttribute("data-panel") as string, fields: fields(panel),
+          saves: [...new Set(saves(panel).filter(text => /^(\+ )?save\b/i.test(text)))].sort() }));
       }, html);
-      for (const { key } of found) await page.locator(`.lg-qtab[data-tab="${key}"]`).click();
+      for (const tab of await page.locator(".lg-qtabs [data-tab]").all()) await tab.click();
       const listed = () => page.evaluate(() => Object.entries((globalThis as any).__LG_TOP_SAVE__?.tabs ?? {}).map(([key, tab]: [string, any]) => ({ key, saves: !!tab.save })));
       await expect.poll(async () => (await listed()).filter(tab => tab.key.startsWith("dyn-")).length).toBeGreaterThanOrEqual(4).catch(() => {});
+      const drawn = await page.evaluate(() => [...(globalThis as any).document.querySelectorAll(".lg-qpanel")].filter((panel: any) =>
+        [...panel.querySelectorAll('input:not([type="hidden"]),select,textarea,[contenteditable]')].some((field: any) => !field.closest("[data-insp-host]"))).map((panel: any) => panel.getAttribute("data-panel") as string));
+      for (const tab of found) tab.fields ||= drawn.includes(tab.key);
       return { found, listed: await listed() };
     }
     const missing = ({ found, listed }: Awaited<ReturnType<typeof tabs>>) => found.filter(tab => tab.fields && !listed.some(item => item.key === tab.key)).map(tab => tab.key);
@@ -351,6 +449,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(seen.listed.filter(tab => tab.saves && !tab.key.includes("/")).map(tab => tab.key).sort()).toEqual([...Object.keys(EDITS), "ab", "activation"].sort());
     }, 120_000);
 
+    it("no tab has a Save button that nobody looked at", async () => {
+      // A second block with a Save of its own on a known tab: join it to the top Save, or write here why it needs none.
+      expect(Object.fromEntries((await tabs()).found.map(tab => [tab.key, tab.saves]))).toEqual({
+        builder: ["Save", "Save rule"], // three windows that lie over the page, each with its Save
+        templates: ["+ Save this frame as a template", "Save", "Save as a new theme", "Save cell", "Save for all"], // Save: the settings panel, joined; the others copy, or stand in a window
+        themes: ["Save as a new theme"], // makes a copy
+        ab: ["Save allocations"], activation: ["Save"], analytics: [],
+        "dyn-variables": ["Save calculation", "Save timer", "Save variables"], // the first two put the form into the list the third one sends
+        "dyn-popups": ["Save"], "dyn-connectors": ["Save", "Save cell"], // the cell goes into the plan that Save sends
+        "dyn-flow": ["Save flow settings"],
+      });
+    }, 120_000);
+
     it("a new tab with a field that nobody joined is named", async () => {
       registerDynQuoteTab({ lane: "f", key: "notes" as "flow", label: "Notes", render: async () => '<label>Note <input name="note"></label><button type="button">Save notes</button>' });
       expect(missing(await tabs())).toEqual(["dyn-notes"]);
@@ -358,6 +469,39 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
   });
 });
 
+/** Names the first step of "Named steps" on Templates. */
+async function namedSteps(name: string) {
+  await page.locator('#lg-tpl-progress-types input[value="dyn_sections"]').evaluate((radio: any) => { if (!radio.checked) radio.click(); });
+  await page.locator('[data-dyn-progress-controls="dyn_sections"] [data-l6-fields]:not([disabled])').waitFor({ state: "attached" });
+  await page.locator("[data-l6-label]").first().evaluate((field: any, value) => { field.value = value; field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true })); }, name);
+}
+/** Space between the steps, in the settings panel beside them. */
+const gap = async (px: string) => {
+  const input = page.locator('[data-insp-control="theme-progress/style/segment-gap"] input').first();
+  await expect.poll(() => input.isEnabled()).toBe(true);
+  await input.evaluate((field: any, value) => {
+    field.value = value;
+    for (const kind of ["input", "change"]) field.dispatchEvent(new field.ownerDocument.defaultView.Event(kind, { bubbles: true }));
+  }, px);
+};
+/** Picks a choice of the settings panel, whatever it is drawn as: a list, chips or radios. */
+async function setting(control: string, choice: string, screen: string) {
+  await page.locator(`[data-insp-screens] [data-insp-screen="${screen}"]`).evaluate((button: any) => button.click());
+  const ready = () => page.locator(`[data-insp-control="${control}"]`).first().evaluate((row: any, words) => {
+    const option = [...row.querySelectorAll("option")].find((item: any) => item.textContent.trim() === words) as any;
+    if (option && !option.parentElement.disabled) {
+      const select = option.closest("select");
+      select.value = option.value;
+      for (const kind of ["input", "change"]) select.dispatchEvent(new row.ownerDocument.defaultView.Event(kind, { bubbles: true }));
+      return true;
+    }
+    const press = [...row.querySelectorAll("button,label")].find((item: any) => item.textContent.trim() === words) as any;
+    if (!press || press.disabled || press.querySelector("input")?.disabled) return false;
+    press.click();
+    return true;
+  }, choice);
+  await expect.poll(ready, { message: control + ": " + choice }).toBe(true);
+}
 /** The line under the logo, a field of Templates that the top Save always sent itself. */
 async function type(text: string) {
   await page.locator('[data-frame-key="header.tagline"]').first().evaluate((field: any, value) => {

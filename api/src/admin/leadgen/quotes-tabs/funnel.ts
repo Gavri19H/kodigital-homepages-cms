@@ -5382,14 +5382,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         refused.push({ name: name, text: name + ': ' + text + (/[.!?]$/.test(text) ? '' : '.') });
         if (said.way) ways.push(said.way);
       }
-      return saveQuoteAreas(refuse).then(function () {
-        return Object.keys(topSave.tabs).reduce(function (previous, key) {
+      function saveTabs(some) {
+        return Object.keys(topSave.tabs).filter(some).reduce(function (previous, key) {
           return previous.then(function () {
             var tab = topSave.tabs[key];
             if (!tab.save || refused.some(function (item) { return item.name === tab.label; }) || !tab.dirty()) return;
             return tab.save().then(function (said) { if (said) refuse(tab.label, said); });
           }).catch(function () { refuse(topSave.tabs[key].label, NOT_SAVED); }); // one tab's fault never stops the others
         }, Promise.resolve());
+      }
+      // The step names on Templates first: the settings panel adds its own settings of the same record to them.
+      function ofTemplates(key) { return key.indexOf('templates/') === 0; }
+      return saveTabs(ofTemplates).then(function () { return saveQuoteAreas(refuse); }).then(function () {
+        return saveTabs(function (key) { return !ofTemplates(key); });
       }).then(function () {
         var left = unsavedNames(), lost = own.id === 'lg-quote-error';
         if (!lost && !refused.length) {

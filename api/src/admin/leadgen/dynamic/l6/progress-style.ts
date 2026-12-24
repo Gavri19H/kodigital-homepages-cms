@@ -325,7 +325,11 @@ const editorScript = String.raw`
     var topSave = window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} };
     topSave.tabs['templates/' + key] = { label: 'Progress', dirty: function () { return dirty; }, save: save,
       // The settings panel saved. Fields nobody touched here show it; a change typed here is kept and checked at its own Save.
-      panelSaved: function (saved) { if (ready && !busy && !dirty) show(saved[key], screensHere); } };
+      panelSaved: function (saved) {
+        if (!ready || busy) return;
+        if (!dirty) show(saved[key], screensHere);
+        else if (signature(saved[key]) === cleanDraft) savedVersion = cleanDraft; // the fields here stood as they were
+      } };
     if (pageSave) pageSave.addEventListener('click', function () {
       if (busy) return;
       if (!ready && !block.hidden) { load(); return; }
