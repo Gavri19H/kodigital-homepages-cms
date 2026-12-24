@@ -804,9 +804,13 @@ describe("save paths", () => {
     const reply = await save();
     if (reply.status !== 409) problems.push(`answered ${reply.status}, not 409`);
     else {
-      const { funnel_name: name } = funnelRow(f), { quote_name: quote } = quoteOf(f);
+      // Every funnel in the way is named, the oldest first.
+      const names = (db.prepare(`SELECT f.funnel_name, q.quote_name FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id
+        WHERE f.public_id IN (SELECT value FROM json_each(?)) ORDER BY f.id`).all(JSON.stringify(reply.json.funnels)) as Row[])
+        .map(row => `"${row.quote_name === row.funnel_name ? row.funnel_name : `${row.quote_name} · ${row.funnel_name}`}"`);
+      const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
       expect(reply.json).toMatchObject({ error: "This save would switch the funnel's engine" + (from === "newer" ? ""
-        : `: "${quote === name ? name : `${quote} · ${name}`}" still runs the older engine, so press Move to the new engine there first`
+        : `: ${who} still ${names.length > 1 ? "run" : "runs"} the older engine, so press Move to the new engine there first`
           + " (Templates › Settings › Part and motion defaults › Answers)."), how: "Use Move to the new engine" });
       if (!(reply.json.funnels as string[]).includes(f.publicId)) problems.push(`409 does not name ${f.publicId}`);
     }

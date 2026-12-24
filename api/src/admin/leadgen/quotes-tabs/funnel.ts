@@ -5789,7 +5789,7 @@ ${ENGINE_WAY_SCRIPT}
     p.className = 'lg-board-inline-err';
     p.setAttribute('role', 'alert');
     p.appendChild(document.createTextNode(msg));
-    var way = engineWay(body);
+    var way = body && engineWay(body);
     if (way) { p.appendChild(way); }
     placeInlineErr(p, nearEl);
     if (p.scrollIntoView) { p.scrollIntoView({ block: 'nearest' }); }
@@ -6871,7 +6871,7 @@ ${ENGINE_WAY_SCRIPT}
     // dialog down.
     hide(err);
     abCtx.save({ kind: 'ab', allocations: allocations }, function (msg, body) {
-      var err = abDialog.querySelector('[data-ab-error]'); var way = engineWay(body);
+      var err = abDialog.querySelector('[data-ab-error]'); var way = body && engineWay(body);
       showErr(err, msg);
       if (way) { err.appendChild(way); }
     });
@@ -7005,7 +7005,7 @@ ${ENGINE_WAY_SCRIPT}
     // reloads the page (ctx.save's own tail), which tears the dialog down.
     hide(err);
     ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg, body) {
-      var err = ruledDialog.querySelector('[data-ruled-error]'); var way = engineWay(body);
+      var err = ruledDialog.querySelector('[data-ruled-error]'); var way = body && engineWay(body);
       showErr(err, msg);
       if (way) { err.appendChild(way); }
     });
