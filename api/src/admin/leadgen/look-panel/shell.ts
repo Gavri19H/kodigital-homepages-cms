@@ -209,20 +209,34 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   // A field is left while the mouse button or the key that leaves it is still down. Redrawing right then removes the
   // field being pressed, and the press goes nowhere: wait for the release, then keep the cursor in its place.
   var down = false, waiting = false, disarm = function () {};
+  var editing: any = null;
   function redraw(): void {
     if (down) { waiting = true; return; }
+    waiting = false;
     refreshers.forEach(function (fn) { fn(); });
+  }
+  // Even a partial number ("-") or an edit taken back can read as the original value.
+  function track(field: any): void {
+    field.addEventListener("input", function () { editing = field; });
+    field.addEventListener("change", function () { editing = null; }); // Enter or an arrow can commit in place
+    field.addEventListener("blur", function () {
+      editing = null;
+      if (waiting && !down) redraw(); // left the panel without a change or another press here
+    });
   }
   function fieldsOf(row: any): any[] { return Array.from(row.querySelectorAll("input,select,textarea,button")); }
   function released(): void {
     down = false;
-    if (!waiting) return;
-    waiting = false;
+    if (!waiting || tabRow.parentNode !== host) return;
     var field = doc.activeElement;
+    if (field && field === editing) return;
     var row = host.contains(field) ? field.closest("[data-look-key]") : null;
     var at = row ? fieldsOf(row).indexOf(field) : -1;
     redraw();
-    if (at >= 0 && doc.activeElement !== field && fieldsOf(row)[at]) fieldsOf(row)[at].focus();
+    var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
+    if (!next) return;
+    next.focus();
+    if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
   }
   function hold(ends: string[]): () => void {
     return function () {
@@ -230,8 +244,9 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       down = true;
       function end(event: any): void {
         if (event.type === "pointermove" && event.buttons || event.type === "change" && event.target.tagName !== "SELECT") return;
+        var press = disarm;
         disarm();
-        setTimeout(released, 0); // after the click itself
+        setTimeout(function () { if (press === disarm) released(); }, 0); // after the click, unless another press began
       }
       disarm = function () { ends.forEach(function (name) { doc.removeEventListener(name, end, true); }); };
       ends.forEach(function (name) { doc.addEventListener(name, end, true); });
@@ -258,6 +273,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
       roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      track(hex);
       roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
       hex.addEventListener("change", function () {
         var v = String(hex.value).trim();
@@ -286,6 +302,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
+      track(field);
       if (greyValue !== undefined) field.setAttribute("placeholder", show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
