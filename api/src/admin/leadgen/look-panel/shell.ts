@@ -130,7 +130,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   }
   function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
     var before = Object.assign({}, own, refusable), names = rivals[step]!, key = base + end;
-    var whole = !broken(step, end);
+    var whole = !broken(step, end), follow = false;
     // Only this level's desktop numbers can lean on the phone. Read their backing before changing it.
     var desktop = !end && names.some(function (name) { return own[name + DESKTOP] !== undefined; }) ? form(step, DESKTOP).numbers : undefined;
     var phone: Form = desktop ? form(step, "") : {};
@@ -150,8 +150,13 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var left = names.filter(function (name) { return name !== base && own[name + end] !== undefined; });
       var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
       var none = sizes.length > 0 && sizes.every(function (name) { return own[name + end] === 0; });
+      // Resetting the last different desktop size takes the colour with it, even if the colour differs.
+      follow = end === DESKTOP && base !== step && own[key] !== undefined && !/\.colour$/.test(base) && sizes.every(function (name) {
+        return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? form(step, "").numbers?.[name] ?? 0);
+      });
       delete own[key];
-      if (base === step) { /* the step alone */ }
+      if (follow) takeBack();
+      else if (base === step) { /* the step alone */ }
       // Numbers below: this one comes back on its own (a colour filled in for it goes with it).
       else if (from === undefined && under.numbers && !none) {
         if (!sizes.length && !names.every(function (name) { return under.numbers![name] !== undefined; })) clearNumbers(end);
@@ -174,7 +179,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       own[key] = value;
     }
     if (refusable[key] === undefined) {
-      if (end || !chip || base === step) complete(step, end);
+      if (!follow && (end || !chip || base === step)) complete(step, end);
       if (desktop) {
         // A desktop box-shadow reads base numbers, not the base step. Missing lengths draw as zero.
         var after = form(step, "").numbers || {};
