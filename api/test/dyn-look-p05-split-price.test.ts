@@ -143,6 +143,8 @@ describe.skipIf(!hasSqlite)("a fixed price that would count as 0", () => {
       db.prepare("UPDATE leadgen_offers SET static_bid_currency = NULL WHERE offer_name = 'Dollar'").run();
       const same = await call("PATCH", `/offers/${o.id}`, { offer_name: "Dollar, new name" });
       expect(same.status, "none stored, another field: " + JSON.stringify(same.body)).toBe(200);
+      expect(db.prepare("SELECT offer_name, status, static_bid_value, static_bid_currency FROM leadgen_offers WHERE offer_name LIKE 'Dollar%'").get())
+        .toEqual({ offer_name: "Dollar, new name", status: "active", static_bid_value: 9, static_bid_currency: null });
       for (const cur of ["USD", null]) expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: cur })).status, String(cur)).toBe(200);
       rate();
       expect((await call("PATCH", `/offers/${o.id}`, { static_bid_currency: "EUR" })).status).toBe(200);
