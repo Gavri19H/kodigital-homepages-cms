@@ -281,6 +281,26 @@ export function check7Suite(group: ReturnType<typeof groupOf>) {
     expect(red).toMatchObject({ ok: false, message: expect.stringMatching(/picked.*keep/i) });
   }, TIMEOUT);
 
+  // Item 71: what counts is the drawing. A colour that reaches only the box around the chart is red, and so is a wrong one on
+  // the drawn mark itself.
+  const boxOnly = (token: string, prop: string) => (html: string) => html.replace(new RegExp(`--lg-dyn-visuals-${token}:([^;}]+)`, "g"), `${prop}:$1`);
+  const wrongMark = (html: string) => `${html}<style>.lg-dyn-visual stop{stop-color:#c0c!important}` +
+    ".lg-dyn-visual [data-lg-dyn-bars] *,.lg-dyn-visual [data-lg-dyn-scale-pill]{background-color:#c0c!important}</style>";
+  const chartPlants = [
+    { group: "rows", id: "chart_drawing", key: "box.fill.colour", name: "on the box only", places: ["page", "play"], plant: boxOnly("fill", "background-color") },
+    { group: "rows", id: "chart_drawing", key: "box.fill.colour", name: "with another colour on the mark", places: PLACES, plant: wrongMark },
+    { group: "legal", id: "chart_label", key: "text.colour", name: "on the box only", places: ["page", "play"], plant: boxOnly("labels", "color") },
+  ] as { group: string; id: string; key: string; name: string; places: readonly Place[]; plant: (html: string) => string }[];
+  for (const { id, key, name, places, plant } of chartPlants.filter(p => p.group === group)) for (const place of places) {
+    test(`planted: ${id} ${place} ${key} ${name} is red`, async () => {
+      const role = ROLES.find(r => r.id === id)!;
+      const good = (await loadOf(role, place, 390)).results.get(key);
+      expect(good?.ok, good?.message).toBe(true);
+      const bad = (await run(role, place, 390, (html, look) => key in look ? plant(html) : html)).results.get(key);
+      expect(bad?.ok, bad?.message).toBe(false);
+    }, TIMEOUT);
+  }
+
   if (group !== "main") return;
 
   describe("planted", () => {

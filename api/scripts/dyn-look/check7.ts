@@ -163,6 +163,8 @@ interface Check {
   want(v: LookValue, el: Measured, c: Context): string | undefined;
 }
 
+/** What a chart whose drawing has no mark in the area colour reports for it: nothing to compare there. */
+const NO_FILL = "no mark in the area colour";
 const HEX6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})(00|ff)?$/i;
 /** A stored colour as Chrome computes it: #RRGGBB (or alpha FF) → rgb(r, g, b), alpha 00 → rgba(r, g, b, 0) (X34: it
  *  draws nothing); a theme colour role → the page's own colour for it. */
@@ -312,7 +314,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   }),
   "box.bar_colour": barColour,
   "box.fill.type": one("background-image", ["gradient"], gradient),
-  "box.fill.colour": one("background-color", ["#13579B", "#2D6A4F"], (v, el) => colourRgb(v, el)),
+  "box.fill.colour": one("background-color", ["#13579B", "#2D6A4F"], (v, el) => el.css["background-color"] === NO_FILL ? undefined : colourRgb(v, el)),
   "box.fill.colour2": one("background-image", ["#6E2C91", "#8A5A00"], gradient),
   "box.fill.angle": one("background-image", [37, 113], gradient),
   "box.fit": one("object-fit", ["contain", "cover"], String),
@@ -564,6 +566,7 @@ interface DomEl {
   querySelector(selector: string): DomEl | null;
   contains(other: DomEl): boolean;
   readonly textContent: string | null;
+  readonly childNodes: ArrayLike<{ nodeType: number; textContent: string | null }>;
   readonly nextElementSibling: DomEl | null;
   readonly previousElementSibling: DomEl | null;
   readonly children: ArrayLike<DomEl>;
@@ -600,6 +603,7 @@ interface DomWindow {
 
 interface MeasureArg {
   role: string;
+  noFill: string;
   picked?: Record<string, string[]>;
   scope: string;
   elements: { part: string; selector: string; pseudo: string; container?: string; list?: string; fixedEdge?: FixedEdge;
@@ -910,6 +914,32 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     }
     return out;
   };
+  // Item 71 (S0, 24 Dec): a chart's area colour reaches the drawing only, so read the mark that is painted with it, not the
+  // box around it (l6/client: line.ts area path, bars.ts the bar of a one-bar chart, scale.ts the marker's pill). Several
+  // bars take the tones, and a cycle, a ring, a line without its area and a scale without its pill have no such mark.
+  const drawnFill = (el: DomEl): string => {
+    const area = el.querySelector("svg path[clip-path]"), rows = el.querySelector("[data-lg-dyn-bars]"), pill = el.querySelector("[data-lg-dyn-scale-pill]");
+    if (el.matches(".lg-dyn-visual--line") && el.querySelector("svg")) {
+      if (!area) return arg.noFill;
+      const paint = /#([^")]+)/.exec(area.getAttribute("fill") ?? "")?.[1];
+      return uniform(Array.from(el.querySelectorAll("linearGradient")).filter(g => g.getAttribute("id") === paint)
+        .flatMap(g => Array.from(g.children)).map(stop => style(stop, "stop-color")));
+    }
+    if (el.matches(".lg-dyn-visual--bars") && rows) {
+      const fill = rows.children.length === 1 ? barFill(rows.children[0]!) : null;
+      return rows.children.length > 1 ? arg.noFill : fill ? solid(fill) : "";
+    }
+    if (el.matches(".lg-dyn-visual--scale") && el.querySelector("[data-lg-dyn-scale-bar]")) return pill && solid(pill) || arg.noFill;
+    return el.matches(".lg-dyn-visual--cycle,.lg-dyn-visual--ring") ? arg.noFill : "";
+  };
+  // The box of a chart hands the label colour to the drawing. Words that stand in the box itself have to show it too. Not
+  // among them: the elements this role or another one measures by themselves, and a picture character, which has its own colours.
+  const boxInk = (el: DomEl): string => {
+    const own = [...arg.elements.map(e => e.selector), ...arg.roles.flatMap(r => r.selectors)].filter(s => s && !/^div\.lg-dyn-visual--\w+$/.test(s));
+    const words = Array.from(el.querySelectorAll("*")).find(e => Array.from(e.childNodes).some(t => t.nodeType === 3 && /[\p{L}\p{N}]/u.test(t.textContent ?? ""))
+      && !e.matches("style,script,title,desc") && !own.some(s => e.closest(s) && el.contains(e.closest(s))));
+    return words ? style(words, "color") : toRgb(style(el, "--lg-dyn-visuals-labels"));
+  };
   const variant = (el: DomEl) => {
     if (el.matches("[data-lg-inpage-progress]")) {
       // The server placeholder already carries the option. Require the client's actual step drawing too.
@@ -1042,6 +1072,8 @@ export function measureInPage(arg: MeasureArg): Measured[] {
         css[p] = chart[p] ?? "";
         continue;
       }
+      if (!pseudo && p === "background-color" && arg.role === "chart_drawing") { css[p] = drawnFill(el); continue; }
+      if (!pseudo && p === "color" && arg.role === "chart_label" && el.matches(".lg-dyn-visual")) { css[p] = boxInk(el); continue; }
       if (p === "part row") { css[p] = partRow(el); continue; }
       if (p === "position in frame or answer") { css[p] = region(el); continue; }
       if (p === "frame alignment") { css[p] = frameAlign(el); continue; }
@@ -1338,7 +1370,7 @@ export function measureArgs(role: RoleDef, props: string[]): MeasureArg {
   }
   if (props.includes("box-shadow")) props = [...props, ...SHADOW_STEPS.map(step => `--lg-shadow-${step}`)];
   return {
-    role: role.id, scope: LOOK_SCOPE, elements,
+    role: role.id, scope: LOOK_SCOPE, elements, noFill: NO_FILL,
     picked: role.colourMarksPicked ? Object.fromEntries(statePatterns(role, "picked")) : undefined,
     roles: ROLES.filter(r => r.elements.length).map(r => ({ role: r.id, selectors: r.elements
       .filter(e => !e.pseudo && !("only" in e && e.only) && !("inner" in e && e.inner)).map(e => e.selector) })),
