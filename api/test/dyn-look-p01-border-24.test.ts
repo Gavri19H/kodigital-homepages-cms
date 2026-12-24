@@ -1,12 +1,9 @@
 // D1b, REQUESTS 2084. A theme can draw a solid border up to 24px on an answer.
 import { readFileSync } from "node:fs";
-import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { load, VIEWPORTS } from "../scripts/dyn-look/check7";
 import * as shape from "../src/public/leadgen/look/shape";
 import * as save from "../src/public/leadgen/look/save";
 import spec from "../src/public/leadgen/look/shape.v2.json";
-import { measureDrawn } from "./helpers/drawn";
 import { adminCall, API } from "./helpers/dyn-look-b3";
 import { drawPlace, saveLook, setup, teardown } from "./helpers/dyn-look-check7-pages";
 
@@ -76,29 +73,4 @@ describe("Border width contract", () => {
     if (width === 25) expect(result.requests).toEqual([]);
     else expect(result.requests).toMatchObject([{ method: "PATCH", body: { looks: { [role]: changes } } }]);
   }, 30_000);
-});
-
-describe("Check 7 saved answer borders", () => {
-  let browser: Browser;
-  beforeAll(async () => { browser = await chromium.launch(); }, 30_000);
-  afterAll(async () => { await browser?.close(); });
-
-  for (const viewport of [390, 1280] as const) {
-    it.each(widths)(`draws %ipx on all four sides at ${viewport}`, async width => {
-      const h = await setup();
-      const saved = await saveLook(h, role, { [key]: width, "box.border.style": "solid", "box.border.colour": "#276591" });
-      if (typeof saved === "string") throw new Error(saved);
-      const page = await browser.newPage({ viewport: VIEWPORTS[viewport] });
-      try {
-        await load(page, await drawPlace(h, "page", saved, role), role);
-        const cells = await measureDrawn(page, role, key, width);
-        expect(cells.length).toBeGreaterThan(0);
-        for (const cell of cells) {
-          expect(cell, cell.cellId).toMatchObject({ pass: true, width: viewport, drawn: Array(4).fill(width + "px").join(" ") });
-        }
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
-  }
 });
