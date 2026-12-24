@@ -161,6 +161,9 @@ describe("a size on the element around the words", () => {
   it("a size typed now does too", () => {
     expect(inCard(card(typed, words), {}, "h2.lg-text-heading").last).toBe("17px");
   });
+  it("also when the same words stand before the card", () => {
+    expect(inCard(card(typed, words, [{ ...typed, question_id: "before" }]), {}, "h2.lg-text-heading").last).toBe("17px");
+  });
   it("a size for phones only in a theme leaves the part's own", () => {
     const [node] = nodesWithOldLooks([heading({ [sizePx]: 17 })], { saved: { headline: { [textSize + "@phone"]: 30 } } } as never);
     expect(node!.look).toEqual({ headline: { [textSize]: 17 } });

@@ -46,4 +46,8 @@ describe("a Text's own exact size is drawn", () => {
       expect(read).toEqual(all(read, ["17px", "17px", "17px", "17px", "30px"]));
     }, 300_000);
 
+  it("in a card also when the same words stand before the card", async () => {
+    const texts = [text(1, "heading", { typed: "headline" }), text(2, "heading", { typed: "headline" })], read = await sizes([texts[0]!, card([texts[1]!], words)], texts, [KINDS[0][2], KINDS[0][2]]);
+    expect(read).toEqual(all(read, ["17px", "17px"]));
+  }, 300_000);
 });
