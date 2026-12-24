@@ -32,7 +32,7 @@ function findFunnel(db: D1Database, publicId: string): Promise<FunnelRef | null>
 /** What the visitor page serves: every active version of the funnel (one, or a running test's arms; resolver.ts order,
  *  the first is the one the page engine is decided over) and their placed sections — the quote's shared first page,
  *  then each version's pages, every slot candidate — once each, in served order. */
-async function servedState(db: D1Database, funnel: FunnelRef): Promise<{ token: string; sections: LeadgenSectionRow[] }> {
+async function servedState(db: D1Database, funnel: FunnelRef): Promise<{ token: string; sections: LeadgenSectionRow[]; versions: number }> {
   const [variants, shared] = await Promise.all([
     db.prepare(`SELECT id, public_id, content_version FROM leadgen_funnel_variants
                 WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label ASC, id ASC`)
@@ -52,7 +52,7 @@ async function servedState(db: D1Database, funnel: FunnelRef): Promise<{ token: 
     sections: await Promise.all([...sections.values()].map(async row =>
       ({ id: row.public_id, revision: await sectionRevision(sectionRowToApi(row)) }))),
   });
-  return { token, sections: [...sections.values()] };
+  return { token, sections: [...sections.values()], versions: versions.length };
 }
 
 async function compareHandler(c: Ctx): Promise<Response> {
@@ -76,10 +76,12 @@ async function moveHandler(c: Ctx): Promise<Response> {
   }
   const funnel = await findFunnel(c.env.DB, c.req.param("funnelId") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
-  if ((await servedState(c.env.DB, funnel)).token !== token) return c.json({ error: STALE_COMPARE_MESSAGE }, 409);
+  const state = await servedState(c.env.DB, funnel);
+  if (state.token !== token) return c.json({ error: STALE_COMPARE_MESSAGE }, 409);
   await writeEngineMarker(c.env.DB, String(funnel.id));
   c.set("looksMoveSavedQuoteId", funnel.quote_id);
-  return c.json({ engine: "dyn" });
+  // One marker on the funnel: every version of its A/B test moves with it, or none.
+  return c.json({ engine: "dyn", ...(state.versions > 1 && { versions: state.versions }) });
 }
 
 export const looksMoveRoutes: DynAdminRoute[] = [

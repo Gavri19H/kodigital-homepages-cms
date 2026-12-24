@@ -53,7 +53,7 @@ import { sha256Hex } from "../../leadgen/meta-hash";
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
-import { funnelRunsDynEngine } from "./sections-handlers";
+import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
 import { guardRecord, recordJson, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
@@ -311,9 +311,15 @@ export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRo
   const cleared = takeCleared(raw);
   const edits = frameLookEdits(stored, raw, theme["looks"]).concat(cleared);
   const kept = frameWithoutEchoes(stored, raw, theme["looks"]);
-  if ((!edits.length && kept === raw) || (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
-  const through = edits.length
+  if ((!edits.length && kept === raw) || (await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return undefined;
+  let through = edits.length
     ? writeFrameEdits(funnel.public_id, theme, kept, edits, MAP_ROWS, await contradictedChoices(c, funnel, raw, theme, edits)) : undefined;
+  // An A/B test with an older version too: that one reads only the page frame. So the pick stays there, and the look
+  // over it goes: both versions draw it.
+  if (through && (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === false) {
+    const cleared = writeFrameEdits(funnel.public_id, theme, kept, edits.map(edit => ({ ...edit, value: null })))?.theme ?? theme;
+    through = JSON.stringify(cleared) === JSON.stringify(theme) ? undefined : { theme: cleared, frame: kept };
+  }
   const next = through?.frame ?? kept;
   if (next !== raw) {
     for (const key of Object.keys(raw)) delete raw[key];
@@ -337,7 +343,7 @@ async function frameLooksShown(
   const base = stored ?? {};
   const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows, unmatched);
   if (shown === base && !unmatched.size) return stored;
-  if ((await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) { unmatched.clear(); return stored; }
+  if ((await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) { unmatched.clear(); return stored; }
   return shown === base ? stored : shown;
 }
 
@@ -650,7 +656,7 @@ async function putFunnelOwnDyn(
   if (refused) return c.json(refused, 409);
   // C-37: a classic-engine page never draws these settings, so its served bytes (content version included) stay as
   // they are; a dyn-engine page refreshes like any theme change.
-  const dynEngine = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id);
+  const dynEngine = await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id);
   const update = await c.env.DB.prepare(
     "UPDATE leadgen_funnels SET theme_json = ?, updated_at = unixepoch() WHERE id = ? AND theme_json IS ?", // merged into the row read above
   ).bind(serialized, funnel.id, funnel.theme_json ?? null).run();
@@ -1201,7 +1207,7 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   const applied = computeTemplateApply(shown as StoredFrameConfig | null, templateDefaults, currentDefaults);
   const lookRows = frameLookRows.filter(row => applied.replaced_customisations.includes(bindingHomes(row)[0] ?? ""));
   const { frame, themeJson, replaced } = templateDefaults !== null &&
-    (shown !== stored || (lookRows.length > 0 && (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === true))
+    (shown !== stored || (lookRows.length > 0 && (await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) === true))
     ? templateLooksThrough(funnel, stored ?? {}, shown ?? {}, applied.merged as Record<string, unknown>, templateDefaults, lookRows)
     : { frame: applied.merged, themeJson: undefined, replaced: [] };
   // Said before the press, by name: these are the looks the write below replaces.
@@ -1240,6 +1246,8 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   const refused = await engineSwitchRefusal(c.env, { funnels: [rowAfterSave(funnel,
     { frame_template_id: templateId, frame_config_json: materialise ? serialized : undefined, theme_json: themeJson })] });
   if (refused) return c.json(refused, 409);
+  // That guard may just have written the engine marker beside looks this Apply leaves alone.
+  if (undo && themeJson === undefined) undo.revision = await recordTag(nextFrame, (await resolveFunnelRow(c.env.DB, String(funnel.id)))?.theme_json ?? null);
   const { where, row } = asRead(funnel, themeJson !== undefined);
   const update = await (materialise
     ? c.env.DB.prepare("UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch()" + where)
