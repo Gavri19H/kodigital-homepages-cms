@@ -118,11 +118,13 @@ describe("a stored exact headline size and the chip Theme, in the Studio", () =>
     const size = await openSize(), before = await size.marked(), save = ui.page.locator("#lg-section-save");
     await size.chip("Theme").click();
     if (await save.isEnabled()) {
+      const loaded = ui.page.waitForEvent("load", { timeout: 30_000 }); // the editor loads itself again after a save
+      loaded.catch(() => {});
       await save.click();
       const all = ui.page.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });
       const saved = () => ui.requests.some(r => r.method === "PATCH" && r.path.includes(db.routes.section!));
       await expect.poll(async () => { if (!saved() && await all.count()) await all.first().click(); return saved(); }, { timeout: 5000 }).toBe(true);
-      await ui.page.waitForTimeout(500);
+      await loaded;
     }
     const look = await storedLook(), after = await openSize();
     expect({ "marked before": before, stored: look, "marked after a reload": await after.marked(), drawn: await drawn() })
