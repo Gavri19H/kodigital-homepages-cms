@@ -28,7 +28,7 @@ import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } fr
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { offerFieldsScript } from "./spec/parts-offers";
-import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
+import { ONLY_WAY_ON, screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
 import { EXISTING_SAVE_ACTION, EXISTING_WHAT_YOU_SEE } from "./spec/screens-engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
@@ -49,6 +49,9 @@ import { numberRangeScript } from "./widgets/answers-table";
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
+// S0, REQUESTS line 1552: the tick stands in the Show when tab of the part it hides (studio/section-view.ts fills and stores it).
+const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><input type="checkbox" role="switch" aria-label="Hidden on this screen">'
+  + `<span class="form-label">Hidden on this screen (its text is kept)</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
 
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
@@ -298,6 +301,8 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
+  // The panels a part itself opens. A view of a part (Answer toast, Create account) would hide its question.
+  const hideable = new Set(Object.values(mergedTypeMap()));
   const panels = entries.map((entry, index) => {
     const section = entry.id === "section-settings";
     const tabs = shownTabs(entry).map(({ label, controls }, index) => {
@@ -307,6 +312,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       if (section && label === "Timing") fields += SECTION_SLOTS.timing;
       if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
       if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
+      if (label === "Show when" && hideable.has(entry.id)) fields += PART_HIDDEN;
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
@@ -2229,7 +2235,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
-    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
   // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
   action('${EXISTING_SAVE_ACTION}', function (ctx) {
