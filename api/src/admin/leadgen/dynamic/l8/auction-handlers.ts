@@ -174,6 +174,9 @@ export async function putMembers(c: AdminContext): Promise<Response> {
   if (!auction) return missingAuction(c);
   const body = await bodyOf(c);
   if (!Array.isArray(body?.members)) return c.json({ error: "Send a list of product offers and their shares." }, 400);
+  if (body.members.length && body.members.every(member => isRecord(member) && member.share === 0)) {
+    return c.json({ error: "Enter a share above 0 for at least one product offer, so visitors can be sent to it." }, 400);
+  }
   const seen = new Set<string>();
   for (const member of body.members) {
     if (!isRecord(member) || typeof member.offer !== "string" || !member.offer.trim() || seen.has(member.offer)) {
