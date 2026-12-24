@@ -76,7 +76,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     }
     if (req.method() === "PATCH") {
       const sent = req.postDataJSON();
-      const values = part ? sent.content_json?.components[1]?.look?.headline : sent.looks?.button;
+      const values = part ? (typeof sent.content_json === "string" ? JSON.parse(sent.content_json) : sent.content_json)?.components[1]?.look?.headline : sent.looks?.button;
       writes.push({ path: url.pathname, status: res.status, values });
     }
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body });

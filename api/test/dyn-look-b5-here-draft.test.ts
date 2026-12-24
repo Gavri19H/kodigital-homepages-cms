@@ -66,13 +66,17 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
   it("Save pressed straight after a number: nothing moves under the pointer, one request, one write", async () => {
     await open();
     await type("12", false);
-    const tabs = panel().locator("[data-look-tabs]"), save = editor.page.locator("#lg-section-save"), at = (await save.boundingBox())!;
-    const before = await tabs.innerHTML(), plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
+    const save = editor.page.locator("#lg-section-save");
+    await save.scrollIntoViewIfNeeded(); // on a phone the top bar has scrolled away
+    const at = (await save.boundingBox())!;
+    const under = () => editor.page.evaluate(([x, y]) => (globalThis as any).document.elementFromPoint(x, y)?.closest("button")?.id, [at.x + at.width / 2, at.y + at.height / 2] as const);
+    const plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
     expect(await save.isEnabled(), "the first press must reach Save").toBe(true);
     await editor.page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await editor.page.mouse.down();
     await editor.page.waitForTimeout(400);
-    expect(await tabs.innerHTML() === before, "no Reset, dot, note or neighbour changed under the pointer").toBe(true);
+    // The Save that is left stands in the top bar: it stays where it was, and nothing is worked out or redrawn until it is let go.
+    expect([await save.boundingBox(), await under(), plans().length]).toEqual([at, "lg-section-save", 0]);
     expect([await save.isEnabled(), patches().length]).toEqual([true, 0]);
     const loaded = editor.page.waitForEvent("load"), all = editor.page.locator("[data-insp-save-all]");
     await editor.page.mouse.up();
