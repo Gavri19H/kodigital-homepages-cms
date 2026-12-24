@@ -6217,8 +6217,8 @@ const SECTION_STUDIO_SCRIPT = (
     afterModelChange();
     return c;
   }
-${PRUNE_DELETED_ANSWER}
   function removeChoiceFromNode(node, value) {
+${PRUNE_DELETED_ANSWER}
     var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
