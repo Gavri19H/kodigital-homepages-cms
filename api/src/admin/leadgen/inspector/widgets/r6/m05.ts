@@ -117,8 +117,8 @@ registerInspectorWidget({
   // Headline and Subheadline keep their own selection look (outline + name tag) and gain the two side-edge handles.
   if (typeof decorateSimpleSelection === 'function' && typeof buildHandle === 'function' && typeof findRef === 'function') {
     var m05DecorateSimple = decorateSimpleSelection;
-    decorateSimpleSelection = function (el, kind) {
-      m05DecorateSimple(el, kind);
+    decorateSimpleSelection = function (el, kind, node) {
+      m05DecorateSimple(el, kind, node);
       var qid = kind === 'headline' && el && el.getAttribute ? el.getAttribute('data-question-id') : null;
       var ref = qid ? findRef(qid) : null;
       var wrap = el && el.parentNode;

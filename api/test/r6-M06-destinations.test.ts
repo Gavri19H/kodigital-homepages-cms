@@ -139,7 +139,7 @@ ${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`);
 });
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
 
-function api(requests: string[], usage: { quote_public_id: string; quote_name: string }[]) {
+function api(requests: string[], usage: { quote_public_id: string; quote_name: string }[], makes?: { make_id: number; name: string }[]) {
   return (url: string) => {
     requests.push(url);
     const reply = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
@@ -149,6 +149,7 @@ function api(requests: string[], usage: { quote_public_id: string; quote_name: s
       const screens = SCREENS[key === "16" ? WALK : key];
       return screens ? reply({ screens }) : Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
     }
+    if (makes && url.endsWith("/vehicles/live")) return reply({ makes });
     if (/\/sections\/[^/]+\/usage$/.test(url)) return reply({ usage: { variants: usage, rules: [] }, live_funnels: 1 });
     const section = /\/sections\/([^/?]+)$/.exec(url);
     if (section) return reply({ section_name: "Moved screen " + decodeURIComponent(section[1]!).slice(-4) });
@@ -157,7 +158,7 @@ function api(requests: string[], usage: { quote_public_id: string; quote_name: s
 }
 
 async function open(entry: string, node: Node,
-  options: { quote?: string | null; usage?: { quote_public_id: string; quote_name: string }[]; offscreen?: boolean } = {}) {
+  options: { quote?: string | null; usage?: { quote_public_id: string; quote_name: string }[]; offscreen?: boolean; makes?: { make_id: number; name: string }[] } = {}) {
   const quote = options.quote === undefined ? "16" : options.quote;
   const section = "lgs_01M99DKY7H6JMJFNN00N5V23YD";
   const html = engine.renderInspectorV2({ sectionPublicId: section, quoteId: quote === null ? null : Number(quote), live: true },
@@ -168,7 +169,7 @@ async function open(entry: string, node: Node,
   const studioGroups: Record<string, unknown> = {};
   const context = {
     document, selectedNode: () => node, state, setContinueMode: (mode: string) => { state.continue_mode = mode; },
-    fetch: api(requests, options.usage ?? [{ quote_public_id: WALK, quote_name: "Walk challenge (CMS build)" }]),
+    fetch: api(requests, options.usage ?? [{ quote_public_id: WALK, quote_name: "Walk challenge (CMS build)" }], options.makes),
     window: { __LG_STUDIO_DYN__: { _groups: studioGroups, group: (key: string, editor: unknown) => { studioGroups[key] = editor; } } },
     setTimeout, clearTimeout, Promise,
     // The rows read their lists once they are on screen; here every row is on screen at once.
@@ -428,6 +429,46 @@ describe.each(forRows)("%s only after these answers", entry => {
     chips[0]!.click();
     chips[1]!.click();
     expect(afterAnswer(inspector.collect(stored).record)).toEqual({ then: "popup", popup: S.p1 });
+  });
+});
+
+describe("a car question lists its answers", () => {
+  const makes = [{ make_id: 441, name: "Acura" }, { make_id: 460, name: "Ford" }];
+  const asking = (asks: string) => {
+    const node = JSON.parse(JSON.stringify(ENTRY_NODE["part-car"]!())) as Node;
+    node.props = { ...node.props, vehicle_asks: asks };
+    return node;
+  };
+  it("make: each make can go to its own screen, saved under the make's own number", async () => {
+    const node = asking("make"), { inspector, row } = await open("part-car", node, { makes });
+    const rows = () => row("next-screen").querySelectorAll("[data-m06-key]");
+    expect(rows().map(select => [select.getAttribute("data-m06-key"), select.getAttribute("aria-label")]))
+      .toEqual([["*", "Goes to, Any answer"], ["441", "Goes to, Acura"], ["460", "Goes to, Ford"]]);
+    pick(rows()[2]!, optionValues(rows()[2]!)[1]!);
+    const saved = inspector.collect(node).record;
+    expect(Object.keys(afterAnswer(saved).go_to)).toEqual(["460"]);
+    expect(afterIssues(saved)).toEqual([]);
+    expect(rest(saved)).toBe(rest(node));
+  });
+  it("make: a pop-up can open for one make only", async () => {
+    const node = withAfter(asking("make"), { then: "popup", popup: S.p1 }), { inspector, row } = await open("part-car", node, { makes });
+    const chips = row("popup-for").querySelectorAll("[data-m06-answer]");
+    expect(chips.map(chip => chip.textContent)).toEqual(["Acura", "Ford"]);
+    chips[1]!.click();
+    const saved = inspector.collect(node).record;
+    expect(afterAnswer(saved)).toEqual({ then: "popup", popup: S.p1, popup_for: ["460"] });
+    expect(afterIssues(saved)).toEqual([]);
+  });
+  it("make: a stored make stays listed when the vehicle list can't be read", async () => {
+    const node = withAfter(asking("make"), { then: "popup", popup: S.p1, popup_for: ["460"] }), { inspector, row } = await open("part-car", node);
+    expect(row("popup-for").querySelectorAll("[data-m06-answer]").map(chip => [chip.textContent, chip.getAttribute("aria-pressed")]))
+      .toEqual([["Saved answer 460", "true"]]);
+    expect(inspector.collect(node).changed).toBe(false);
+  });
+  it("year: every year of the vehicle list, newest first", async () => {
+    const { row } = await open("part-car", asking("year"));
+    const years = row("next-screen").querySelectorAll("[data-m06-key]").map(select => select.getAttribute("data-m06-key"));
+    expect([years[0], years[1], years.at(-1)]).toEqual(["*", String(new Date().getFullYear() + 1), "1981"]);
   });
 });
 
