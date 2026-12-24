@@ -1138,6 +1138,19 @@ export function iconListTextUnused(node: { props?: unknown }): boolean {
   return props.role === "body" && isRecord(list) && (Object.hasOwn(list, "items") || props.text === ICON_LIST_SAMPLE_TEXT);
 }
 
+/** True when a tick, dot or number in front of the lines still needs the group's lone colour, because a setting beside it
+ *  is stored as a look (role list_icon, or the gap of body_text): it counts as if it still lay here. Only with such a
+ *  marker: the plain tick has its colour in the markup, and the marker alone already makes the page dynamic, so a look
+ *  never picks the engine. A value for one width only never had an old field and changes nothing. */
+function markerKeepsColour(node: Fields): boolean {
+  const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : {};
+  const marker = isRecord(dyn.icon_list_style) ? dyn.icon_list_style.marker : undefined;
+  if (marker !== "tick" && marker !== "dot" && marker !== "number") return false;
+  const { list_icon, body_text } = isRecord(node.look) ? node.look : {} as Fields;
+  return (isRecord(list_icon) && Object.keys(list_icon).some(key => !key.includes("@"))) ||
+    (isRecord(body_text) && body_text["place.gap"] !== undefined);
+}
+
 const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
   "icon_list", null, ["TextBlock"], ["colour", "icon_size", "icon_gap_px", "columns_phones", "ticks", "items"], (fields, report, node) => {
     if (!isRecord(node.props) || node.props.role !== "body") {
@@ -1160,7 +1173,7 @@ const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
 
     if (isFunnelColour(colour)) {
       // presets.ts iconListText already draws these colours. Preserve their server-only path.
-      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length) return undefined;
+      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length && !markerKeepsColour(node)) return undefined;
       projected.colour = colour;
     } else if (colour !== undefined) report("colour", "Pick a theme colour for the icons.");
     return Object.keys(projected).length ? projected : undefined;
