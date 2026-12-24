@@ -92,6 +92,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
+      <p class="form-help" data-l8-share-help>To split visitors between offers by percentage, give each offer its own share. A visitor keeps getting the same offer while the shares stay the same.</p>
       <div id="l8-share-bar" role="group" aria-label="Share bar">${segments.join("")}</div>
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
       <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>
