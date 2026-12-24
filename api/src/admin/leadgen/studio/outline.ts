@@ -1965,11 +1965,13 @@ export const module: StudioModule = {
       Promise.resolve().then(syncHistory);
     }
     studio.on('change', change);
-    // A title typed in a panel waits there for Save; its row follows every key.
-    var drawnTitles = '';
-    document.addEventListener('input', function () {
-      if (studio.titleText) Promise.resolve().then(function () {
-        var titles = [boundText('section_headline'), boundText('section_subheadline')].join('\n\n');
+    // A title typed in a panel waits there for Save; its row follows every key. The box for a part's name stands
+    // in this list and is no title: drawing the list anew would take the box away under the first letter.
+    function titlesNow() { return [boundText('section_headline'), boundText('section_subheadline')].join('\n\n'); }
+    var drawnTitles = titlesNow();
+    document.addEventListener('input', function (event) {
+      if (studio.titleText && !event.target.closest('[data-outline-name-editor]')) Promise.resolve().then(function () {
+        var titles = titlesNow();
         if (titles !== drawnTitles) { drawnTitles = titles; refreshParts(studio.state()); }
       });
     });
