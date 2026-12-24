@@ -801,7 +801,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       reading.unmatched = true;
     }
     // After a press and another part in between: the number tells which name is on.
-    var pair = data.pairs.find(function (one) { return one.name === id; });
+    var pair = (data.pairs || []).find(function (one) { return one.name === id; });
     var number = pair && pairStored(pair, record) ? readPath(record, data.bindings[pair.exact].path) : undefined;
     if (number !== undefined) value = pairName(pair, number);
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
@@ -1479,7 +1479,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     return Object.keys(pair.px).find(function (option) { return String(pair.px[option]) === String(value); });
   }
   function syncPair(id, session) {
-    var pair = data.pairs.find(function (one) { return one.name === id || one.exact === id; });
+    var pair = (data.pairs || []).find(function (one) { return one.name === id || one.exact === id; });
     if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
     var box = fields[pair.exact].querySelector('[data-insp-input]');
     var binding = session.bindings[pair.name], opened = session.owner.snapshot;
