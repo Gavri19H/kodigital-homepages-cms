@@ -2,6 +2,7 @@ import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { SAVE_ACCESS } from "../look-panel/panel";
 import { embedFn } from "../embed-fn";
 import { LOOK_VERSION } from "../record-etag";
 import { funnelOwnBody } from "../../../public/leadgen/dynamic/r6-m02/funnel-look";
@@ -118,6 +119,7 @@ export function studioRecordsScript(): string {
   var inspector = window.__LG_INSPECTOR__;
   if (!inspector) return;
 
+  ${SAVE_ACCESS}
   var olderNames = {
     HeaderBar: 'Header bar', FooterBar: 'Footer bar', TrustBar: 'Trust bar', LogoStrip: 'Logo strip',
     StepIndicator: 'Step counter', ProgressBar: 'Progress bar', HeaderLogo: 'Header logo',
@@ -437,7 +439,7 @@ export function studioRecordsScript(): string {
   }());
 
   function request(path, options) {
-    return fetch('/api/admin/leadgen' + path, options).then(function (reply) {
+    return pageWrites().fetch('/api/admin/leadgen' + path, options).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
@@ -753,7 +755,14 @@ export function studioRecordsScript(): string {
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
     } };
-    inspector.records(owner, provider);
+    // A look plan can clear a frame field. Reuse its reply without another GET.
+    if (owner === 'frame') provider.accept = function (id, saved) {
+      if (!funnel || funnel.public_id !== id || cached === undefined) return;
+      remember(saved);
+      inspector.records(owner, provider, saved);
+    };
+    // The theme provider still needs its shared/own split before screens copy it.
+    if (owner !== 'theme') inspector.records(owner, provider);
     return provider;
   }
 
@@ -979,12 +988,16 @@ export function studioRecordsScript(): string {
         var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {
+          var saves = inspector.lookSaves;
+          if (saves && saves.stopped()) throw new Error('The shared theme is saved. The funnel settings were not saved.');
           return Promise.resolve(write(record, kept)).catch(function (error) {
+            if (error.timedOut || (saves && error.message === saves.unconfirmed)) throw error;
             throw new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
           });
         });
       });
     };
+    inspector.records('theme', savedThemeRecord);
   }
   // X3 (ruling 3b): a saved theme used by other funnels changes for all of them; ask once per page, as the
   // whole-funnel look does before it changes every part of a kind.
@@ -1027,7 +1040,6 @@ export function studioRecordsScript(): string {
   });
   if (typeof inspector.action === 'function') {
     var looks = ${jsonForScriptTag(looks)};
-    var promotions = Promise.resolve();
     var funnelOwnBody = ${embedFn(funnelOwnBody)};
     Array.prototype.forEach.call(root.querySelectorAll('[data-insp-entry]'), function (panel) {
       var id = panel.getAttribute('data-insp-entry');
@@ -1162,15 +1174,17 @@ export function studioRecordsScript(): string {
         (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
         'Parts that set their own look keep it.')) return;
       // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
-      promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
-        if (!record) throw new Error(funnelTheme.why);
-        // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
-        // other funnels share, is never written. A saved theme deleted since is no saved theme.
-        if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
-        var next = JSON.parse(JSON.stringify(record));
-        var paths = putDefaults(next, look, values);
-        return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
-          if (paths.length) inspector.records('funnel-theme', funnelTheme);
+      pageWrites().enqueue(function () {
+        return Promise.resolve(funnelTheme.read()).then(function (record) {
+          if (!record) throw new Error(funnelTheme.why);
+          // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
+          // other funnels share, is never written. A saved theme deleted since is no saved theme.
+          if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
+          var next = JSON.parse(JSON.stringify(record));
+          var paths = putDefaults(next, look, values);
+          return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
+            if (paths.length) inspector.records('funnel-theme', funnelTheme);
+          });
         });
       }).then(function () {
         lookMessage('Saved as the funnel default.');
@@ -1284,6 +1298,11 @@ export function studioRecordsScript(): string {
       return body.frame_config || {};
     }
   });
+  inspector.acceptLookFrame = function (id, saved) {
+    if (!saved || !saved.frame_config) return;
+    if (quoteEditor && quoteEditor.acceptPageFrame) quoteEditor.acceptPageFrame(id, saved);
+    pageFrame.accept(id, saved.frame_config);
+  };
   if (quoteEditor) quoteEditor.refreshPageFrame = function (id, saved) {
     if (!contextRequest) return;
     contextRequest.then(function (row) {

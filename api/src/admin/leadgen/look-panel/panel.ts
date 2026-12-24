@@ -39,32 +39,152 @@ export function registerLookPanelMount(mount: LookPanelMount): void {
 export const LOOK_PANEL_OLDER_ENGINE_TEXT =
   "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
 
-// Embedded on both hosts. The inspector's private saveOwners chain cannot take a look plan.
-// Start an idle page immediately and let the next Save plan even if its predecessor failed.
+declare const window: any;
+declare const document: any;
+
+// One shared tail, including pages without the inspector. Start an idle page at the press.
 export function pageSaves(inspector: any) {
   let tail: Promise<unknown> | undefined;
-  async function enqueue<T>(save: () => Promise<T>) {
-    const result = tail ? tail.then(save, save) : save();
+  let active: { stopped: boolean } | undefined;
+  async function enqueue<T>(save: () => T | Promise<T>): Promise<T> {
+    async function run() {
+      active = { stopped: false };
+      try { return await save(); }
+      finally { active = undefined; }
+    }
+    const result = tail ? tail.then(run, run) : run();
     tail = result;
     try { return await result; }
     finally { if (tail === result) tail = undefined; }
   }
-  // Bound each fetch including its response body. A late plan must never start a write.
+  const unconfirmed = "We couldn't confirm the save. Reload to check.";
+  const missed = "The request timed out. Your changes were not saved.";
+  const gone = "This theme has been deleted.";
+  const timeout = "The request timed out. Try again.";
   async function request<T>(send: (signal?: AbortSignal) => Promise<T>) {
     if (typeof setTimeout !== "function") return send();
     const controller = typeof AbortController === "function" ? new AbortController() : undefined;
     let timer: ReturnType<typeof setTimeout>;
-    const timeout = new Promise<never>((_, reject) => {
+    const limit = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Error("The request timed out. Try again."));
+        reject(Object.assign(new Error(timeout), { timedOut: true }));
         controller?.abort();
       }, 20_000);
     });
-    try { return await Promise.race([send(controller?.signal), timeout]); }
+    try { return await Promise.race([send(controller?.signal), limit]); }
     finally { if (typeof clearTimeout === "function") clearTimeout(timer!); }
   }
-  const saves = { enqueue, request };
-  return (inspector.lookSaves ??= saves) as typeof saves;
+  // Only compare the submitted keys of a merge. A null clears a stored key.
+  function matches(record: any, patch: any): boolean {
+    if (patch == null) return record == null;
+    if (typeof patch === "boolean" && typeof record === "number") return record === Number(patch);
+    if (typeof patch !== "object" || Array.isArray(patch)) return JSON.stringify(record) === JSON.stringify(patch);
+    return Object.keys(patch).every(key => matches(record?.[key], patch[key]));
+  }
+  // Only the fetch and body read race the clock. Caller continuations (including the next PUT) never do.
+  function receive(url: string, init: RequestInit & { credentials?: string }) {
+    return request(async signal => {
+      const response = await fetch(url, { ...init, signal });
+      if (!response.text) return response;
+      const text = await response.text();
+      return { ok: response.ok, status: response.status, statusText: response.statusText, headers: response.headers,
+        text: async () => text, json: async () => JSON.parse(text) };
+    });
+  }
+  async function confirmWrite(url: string, init: RequestInit) {
+    const sent = init.body ? JSON.parse(String(init.body)) : {};
+    const move = url.includes("/dyn/looks-move/");
+    const duplicate = url.endsWith("/duplicate");
+    const board = duplicate && JSON.parse(document.getElementById("lg-board-data")!.textContent || "{}");
+    const readUrl = duplicate ? "/api/admin/leadgen/quotes/" + encodeURIComponent(board.quote_public_id) + "/funnels"
+      : sent.looks && url.endsWith("/theme") ? url + "?looks=1"
+      : move ? url.replace("/dyn/looks-move/", "/funnels/") + "/engine"
+      : url.replace(/\/apply-template$/, "").replace(/\/funnel-order$/, "/funnels");
+    // The frame editor shows values from looks too. A plan clearing a field needs the stored frame.
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (url.endsWith("/frame")) headers["X-Look-Version"] = "1";
+    const reply = await receive(readUrl, { credentials: "same-origin", headers });
+    if (init.method === "DELETE" && reply.status === 404) return { ok: true, json: async () => ({}) };
+    if (!reply.ok) throw new Error(unconfirmed);
+    const data = await reply.json();
+    if (!data || typeof data !== "object") throw new Error(unconfirmed);
+    if (/\/themes\/[^/]+$/.test(url) && !data.item) throw new Error(unconfirmed);
+    if (init.method === "DELETE") return null;
+    if (move) return data.dyn_engine ? reply : null;
+    if (url.endsWith("/apply-template")) {
+      const target = sent.variant_id ? data.variants.find((v: any) => v.public_id === sent.variant_id) : data;
+      return target.frame_template_id === sent.template_id ? reply : null;
+    }
+    if (sent.order) return matches(data.items.map((row: any) => row.public_id), sent.order) ? reply : null;
+    if (duplicate) {
+      const source = data.items.find((item: any) => url.endsWith("/" + item.public_id + "/duplicate"));
+      const copies = data.items.filter((item: any) => item.funnel_name === source.funnel_name + " (copy)" &&
+        !board.funnels.some((prior: any) => prior.public_id === item.public_id));
+      if (copies.length > 1) throw new Error(unconfirmed);
+      return copies.length ? reply : null;
+    }
+    if (url.endsWith("/themes") || url.endsWith("/funnels")) {
+      const { id, ...values } = sent;
+      const found = data.items.filter((item: any) => item.id !== id && matches(item, values));
+      if (!found.length) return null;
+      if (found.length !== 1) throw new Error(unconfirmed);
+      return { ok: true, json: async () => ({ item: found[0] }) };
+    }
+    if (url.endsWith("/theme")) {
+      if (!("theme" in data)) throw new Error(unconfirmed);
+      const actual = { ...data.theme, ...data.own };
+      if (sent.looks) actual.looks = data.looks;
+      if (!matches(actual, sent.theme_json ?? sent)) return null;
+      // An inline PUT replaces omitted fields, except for the separately owned dyn group.
+      if (sent.theme_json && !sent.theme_json.theme_id) {
+        if (!("dyn" in sent.theme_json)) delete actual.dyn;
+        if (!matches(sent.theme_json, actual)) return null;
+      }
+      return reply;
+    }
+    if (url.endsWith("/frame")) {
+      if (!("frame_config" in data)) throw new Error(unconfirmed);
+      const frame = sent.frame_config_json;
+      const stored = data.frame_record && JSON.parse(data.frame_record.frame_config_json);
+      return [stored, data.frame_config].some(value => matches(value, frame) && matches(frame, value)) ? reply : null;
+    }
+    return matches(data.item ?? data, sent) ? reply : null;
+  }
+  async function saveFetch(url: string, init: RequestInit = {}) {
+    const write = init.method && init.method !== "GET" && !url.endsWith("/looks/plan") &&
+      !url.endsWith("/preview") && !url.endsWith("/double-count-check") &&
+      !(url.endsWith("/apply-template") && JSON.parse(String(init.body)).dry_run);
+    const turn = active;
+    if (turn?.stopped) throw new Error(missed);
+    try {
+      const reply = await receive(url, init);
+      if (reply.status === 404 && ((write && /\/themes\/[^/]+$/.test(url)) ||
+        (url.endsWith("/looks/plan") && JSON.parse(String(init.body)).scope === "theme"))) throw new Error(gone);
+      return reply;
+    } catch (error: any) {
+      if (!error.timedOut || !write || !turn) throw error;
+      turn.stopped = true;
+      const confirmed = await confirmWrite(url, init).catch(() => { throw new Error(unconfirmed); });
+      if (!confirmed) throw new Error(missed);
+      return confirmed;
+    }
+  }
+  const saves = { enqueue, request, fetch: saveFetch, busy: () => !!tail, stopped: () => !!active?.stopped,
+    unconfirmed, missed, gone, matches };
+  const page = typeof window === "undefined" ? inspector : window;
+  page.__LG_LOOK_SAVES__ ??= inspector.lookSaves ?? saves;
+  return (inspector.lookSaves = page.__LG_LOOK_SAVES__) as typeof saves;
+}
+
+// Islands can also run on their own. Resolve at the press because the inspector boots last.
+export const SAVE_ACCESS = `
+  function pageWrites() {
+    return window.__LG_LOOK_SAVES__ || { enqueue: function (save) { return save(); }, fetch: fetch };
+  }
+`;
+
+export function standaloneSaves() {
+  return `;${embedFn(pageSaves)}({});\n`;
 }
 
 /** Both panels use the labels from the model the person edited, even on a 400 without a model. */
@@ -91,30 +211,34 @@ export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: str
 
 /** The panel's browser script (the host appends it to themeScreenClientScript). */
 export function lookPanelScript(): string {
-  const mountCode = mounts.map(m =>
-    `{ mount: ${jsonForScriptTag(m.mount)}, run: function (box, ctx) {\n${m.script.replace(/<\/script/gi, "<\\/script")}\n} }`);
+  const mountCode = mounts.map(m => {
+    let script = m.script;
+    // The standalone styling box supplies its own transport. Here its entire plan and
+    // send belong to one turn. Keep the UI and its success/error handlers unchanged.
+    if (m.key === "custom-styling") {
+      const start = script.indexOf("  plan({ customStyling:");
+      const end = script.indexOf("    .then(function () { save.disabled", start);
+      if (start < 0 || end < 0) throw new Error("Missing styling save");
+      script = script.slice(0, start) + "  saves.enqueue(function () { return " + script.slice(start, end).trim() + "; })\n" + script.slice(end);
+    }
+    const transport = m.key === "looks-move" ? "moveFetch" : "saves.fetch";
+    return `{ mount: ${jsonForScriptTag(m.mount)}, run: function (box, ctx, fetch) {\n${script.replace(/<\/script/gi, "<\\/script")}\n}, fetch: ${transport} }`;
+  });
   return `;(function () {
   var inspector = window.__LG_INSPECTOR__;
   var section = document.querySelector('[data-insp-entry="part-defaults"] [data-insp-tab="Answers"]');
   // Feature check: a page (or a test's small DOM) without these draws no panel and is left exactly as it was.
-  if (!inspector || !section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
+  if (!inspector) return;
   var saves = ${embedFn(pageSaves)}(inspector);
-  // Let saveOwners snapshot the header fields on press. The provider then reads, plans and writes
-  // from inside the same queue as the elements, keeping later edits in the inspector's draft.
-  var records = inspector.records;
-  if (records) inspector.records = function (name, provider, saved) {
-    if (name !== 'theme' && name !== 'funnel-theme') return records.apply(inspector, arguments);
-    var queued = Object.assign({}, provider, { write: function (record, paths) {
-      return saves.enqueue(function () {
-        return saves.request(function (signal) { return provider.write(record, paths, signal); });
-      });
-    } });
-    return records.call(inspector, name, queued, saved);
-  };
+  if (!section || typeof section.insertBefore !== 'function' || typeof fetch !== 'function') return;
   var lookTabs = ${embedFn(lookTabs)};
   var refusals = ${embedFn(lookRefusals)};
   var lookKinds = ${kindsSource().replace(/<\/script/gi, "<\\/script")};
   var kinds = ${jsonForScriptTag(lookPanelKinds())};
+  function moveFetch(url, init) {
+    if (init.method === 'GET' || url.endsWith('/preview')) return saves.fetch(url, init);
+    return saves.enqueue(function () { return saves.fetch(url, init); });
+  }
   var mounts = [${mountCode.join(", ")}];
   var olderEngine = ${jsonForScriptTag(LOOK_PANEL_OLDER_ENGINE_TEXT)};
   var api = '/api/admin/leadgen';
@@ -138,6 +262,7 @@ export function lookPanelScript(): string {
       var body = null;
       try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
       if (saving && reply.status === 400 && body && body.refused && body.refused.length) return { refused: body.refused };
+      if (reply.status === 404 && ctx.scope === 'theme') throw new Error(saves.gone);
       if (!reply.ok) {
         var refusal = new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
         refusal.fields = body && body.fields;
@@ -161,17 +286,33 @@ export function lookPanelScript(): string {
     }).join(' ') || error.message;
   }
   function call(method, url, body, headers) {
+    var init = { method: method, credentials: 'same-origin',
+      headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, headers || {}),
+      body: JSON.stringify(body) };
+    if (body.frame_config_json) return saves.fetch(url, init).then(function (reply) { return read(reply); });
     return saves.request(function (signal) {
-      return fetch(url, { method: method, credentials: 'same-origin', signal: signal,
-        headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, headers || {}),
-        body: JSON.stringify(body) }).then(function (reply) { return read(reply, body.changes); });
+      init.signal = signal;
+      return fetch(url, init).then(function (reply) { return read(reply, body.changes); });
     });
   }
   var ctx = null;
   function plan(body) { return call('POST', api + '/looks/plan', Object.assign({ scope: ctx.scope, targetId: ctx.targetId }, body)); }
-  function sendAll(requests) {
+  function sendAll(requests, role) {
     return requests.reduce(function (chain, r) {
-      return chain.then(function () { return call(r.method, r.url, r.body, r.headers); });
+      return chain.then(function () {
+        return call(r.method, r.url, r.body, r.headers).then(function (saved) {
+          if (r.body.frame_config_json && inspector.acceptLookFrame) inspector.acceptLookFrame(ctx.targetId, saved);
+        }, function (error) {
+          if (!error.timedOut) throw error;
+          return plan({ role: role, confirm: true }).then(function (current) {
+            if (!current || !('stored' in current)) throw new Error(saves.unconfirmed);
+            var sent = (r.body.looks || r.body.theme_json && r.body.theme_json.looks || {})[role];
+            if (r !== requests[requests.length - 1] || !saves.matches(current.stored, sent) ||
+              (r.body.theme_json && !saves.matches(sent, current.stored))) throw new Error(saves.missed);
+            return current;
+          }, function () { throw new Error(saves.unconfirmed); });
+        });
+      });
     }, Promise.resolve());
   }
   function kind(k) {
@@ -188,8 +329,8 @@ export function lookPanelScript(): string {
     item.appendChild(head);
     item.appendChild(body);
     function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
-    function load() {
-      return plan({ role: k.role }).then(function (reply) {
+    function load(confirmed) {
+      return (confirmed ? Promise.resolve(confirmed) : plan({ role: k.role })).then(function (reply) {
         model = reply.model;
         var values = reply.values || {};
         function overlay(target) {
@@ -225,8 +366,12 @@ export function lookPanelScript(): string {
       saves.enqueue(function () {
         return plan({ role: k.role, changes: changes }).then(function (reply) {
           var refused = refusals(model, reply, changes);
-          return sendAll(reply.requests || []).then(function () {
-            if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
+          return sendAll(reply.requests || [], k.role).then(function (confirmed) {
+            if (!refused && saves.stopped()) {
+              status.textContent = typing || Object.keys(pending).length ? '' : 'Saved.';
+              return;
+            }
+            if (!refused) return load(confirmed).then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
             pending = Object.assign(refused.pending, pending);
             status.textContent = refused.message;
           });
@@ -244,13 +389,20 @@ export function lookPanelScript(): string {
       ctx.engine = reply.engine;
       ctx.targetId = reply.targetId;
       mounts.forEach(function (m) {
-        try { m.run(m.mount === 'theme-look-top' ? top : end, { scope: ctx.scope, targetId: ctx.targetId, engine: ctx.engine }); }
+        try { m.run(m.mount === 'theme-look-top' ? top : end, { scope: ctx.scope, targetId: ctx.targetId, engine: ctx.engine }, m.fetch); }
         catch (error) { if (typeof console !== 'undefined') console.error('Look panel mount', m.mount, error); }
       });
       if (reply.engine === 'classic') { say(olderEngine); return; }
       kinds.forEach(function (k) { list.appendChild(kind(k)); });
     }).catch(function (error) { say(error.message); });
   }
+  saves.themeDeleted = function (id) {
+    if (!ctx || ctx.scope !== 'theme' || ctx.targetId !== id) return;
+    say(saves.gone);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-look-status], [data-lg-custom-styling-status]'), function (line) {
+      if (line.textContent === 'Saved.') line.textContent = '';
+    });
+  };
   var started = false;
   function boot(record) {
     if (started) return;

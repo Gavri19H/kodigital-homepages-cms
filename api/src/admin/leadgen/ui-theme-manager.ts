@@ -47,6 +47,7 @@ import type { Env } from "../../env";
 import { escapeHtml } from "../templates/layout";
 import { builderDevices, builderDeviceScript } from "./builder-design";
 import { hostSave, renderScreenHost, savedThemeProviderScript, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
+import { standaloneSaves } from "./look-panel/panel";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, useInspectorV2, type UiContext } from "./ui";
@@ -1990,7 +1991,6 @@ export const THEME_MGR_SCRIPT = `
   var canvas = document.querySelectorAll('.tm-canvas-frame')[0];
   var canvasError = document.querySelectorAll('.lg-theme-canvas-error')[0];
   var previewVersion = 0;
-  var saveQueue = Promise.resolve();
   var readability;
   var recordColourRoles = ${JSON.stringify({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })};
   var pendingTypography, loadingTypography;
@@ -2099,7 +2099,8 @@ export const THEME_MGR_SCRIPT = `
     function save() {
       showError('');
       var patch = typeof body === 'function' ? body() : body;
-      return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+      if (!patch) return;
+      return pageWrites().fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch)
@@ -2115,11 +2116,7 @@ export const THEME_MGR_SCRIPT = `
         if (onError) { onError(message); }
       });
     }
-    // Each PATCH merges into the stored record. A live editor can start the
-    // next save as soon as the prior write completes, even during a slow preview.
-    if (!canvas) { return save(); }
-    saveQueue = saveQueue.then(save);
-    return saveQueue;
+    return pageWrites().enqueue(save);
   }
 
   // P6b round 2: generalized over data-top (defaulting to 'controls' --
@@ -2739,7 +2736,7 @@ export const THEME_MGR_SCRIPT = `
         if (button.disabled) return;
         button.disabled = true;
         showError('');
-        saveQueue.then(action).then(openCreatedTheme).catch(function (err) {
+        pageWrites().enqueue(action).then(openCreatedTheme).catch(function (err) {
           showError(err.message || 'Could not save the new theme.');
         }).then(function () { button.disabled = false; });
       });
@@ -2768,11 +2765,15 @@ export const THEME_MGR_SCRIPT = `
       if (!window.confirm('Delete "' + themeName + '"? This cannot be undone.')) { return; }
       btn.disabled = true;
       showError('');
-      fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
-        method: 'DELETE',
-        headers: { 'Accept': 'application/json' }
+      var saves = pageWrites();
+      saves.enqueue(function () {
+        return saves.fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+          method: 'DELETE',
+          headers: { 'Accept': 'application/json' }
+        });
       }).then(function (res) {
         if (res.ok) {
+          if (saves.themeDeleted) saves.themeDeleted(themeId);
           var qs = [];
           var embedVal = currentQueryParam('embed');
           var fromVal = currentQueryParam('from');
@@ -2807,7 +2808,7 @@ export const THEME_MGR_SCRIPT = `
       };
       btn.disabled = true;
       showError('');
-      createLibraryTheme(payload).then(openCreatedTheme).catch(function (err) {
+      pageWrites().enqueue(function () { return createLibraryTheme(payload); }).then(openCreatedTheme).catch(function (err) {
         btn.disabled = false;
         showError(err && err.message ? err.message : 'Network error');
       });
@@ -2908,7 +2909,7 @@ export const THEME_MGR_SCRIPT = `
     var group = form.getAttribute('data-tm-dyn');
     var values = readDynSettings(form);
     // Keep the values from this submit, even if the operator edits again during a save.
-    form.tmPendingSave = Promise.all([form.tmPendingSave, saveQueue]).then(function () {
+    return patchTheme(form.getAttribute('data-theme-id'), function () {
       var stored = JSON.parse(form.getAttribute('data-dyn-values') || '{}');
       var changes = {};
       Object.keys(values).forEach(function (name) {
@@ -2923,13 +2924,11 @@ export const THEME_MGR_SCRIPT = `
         patch.dyn = {};
         patch.dyn[group] = next;
       }
-      if (!Object.keys(patch).length) { return; }
-      return patchTheme(form.getAttribute('data-theme-id'), patch, function (record) {
-        form.setAttribute('data-dyn-values', JSON.stringify(record.dyn && record.dyn[group] || {}));
-        form.tmInitialValues = values;
-      }, onError);
-    });
-    return form.tmPendingSave;
+      if (Object.keys(patch).length) return patch;
+    }, function (record) {
+      form.setAttribute('data-dyn-values', JSON.stringify(record.dyn && record.dyn[group] || {}));
+      form.tmInitialValues = values;
+    }, onError);
   }
   var forms = document.querySelectorAll('[data-tm-dyn]');
   for (var i = 0; i < forms.length; i++) {
@@ -3103,7 +3102,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
       + "\n;\n" + studioRecordsScript() + "\n;\n" + savedThemeProviderScript(selected.id)
       + "\n;\n" + screenHostScript(false) + "\n;\n" + builderDeviceScript + "\n;\n"
     : "";
-  const scripts = v2Scripts + THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
+  const scripts = (v2Scripts || standaloneSaves()) + THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
 
   return c.html(
     embed

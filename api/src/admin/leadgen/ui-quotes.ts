@@ -135,6 +135,7 @@ import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
 import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
+import { standaloneSaves } from "./look-panel/panel";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
 export {
@@ -1004,7 +1005,7 @@ function quoteEditorHtml(
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
     scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
-      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
+      : standaloneSaves() + (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),

@@ -180,7 +180,10 @@ export function screenHostScript(inStudio: boolean): string {
     var result = inspector.saveOwners().then(function (report) {
       if (status) {
         status.textContent = report.failed.length
-          ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
+          ? report.failed.map(function (failure) {
+              return saves && (failure.message === saves.unconfirmed || failure.message === saves.missed)
+                ? failure.message : 'Could not save: ' + failure.message;
+            }).join(' ')
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
         status.hidden = !!(saves && !report.failed.length && inspector.canSave());
         if (status.hidden) status.textContent = '';
@@ -214,15 +217,16 @@ export function savedThemeProviderScript(themeId: string): string {
   var loaded = null;
   function own(object, key) { return object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key); }
   function request(options) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {}))
-      .then(function (reply) {
-        return reply.text().then(function (text) {
-          var body = null;
-          try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-          if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
-          return body;
-        });
+    var init = Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {});
+    var saves = inspector.lookSaves;
+    return (saves ? saves.fetch(url, init) : fetch(url, init)).then(function (reply) {
+      return reply.text().then(function (text) {
+        var body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+        if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
+        return body;
       });
+    });
   }
   function read() {
     if (loaded) return loaded;
@@ -243,10 +247,10 @@ export function savedThemeProviderScript(themeId: string): string {
   }
   inspector.records('theme', {
     label: 'Theme', why: 'Loading the theme…', read: read,
-    write: function (record, paths, signal) {
+    write: function (record, paths) {
       if (!paths.length) return;
       return Promise.resolve(read()).then(function (before) {
-        return request({ method: 'PATCH', signal: signal, body: JSON.stringify(patchBody(record, before, paths)) });
+        return request({ method: 'PATCH', body: JSON.stringify(patchBody(record, before, paths)) });
       }).then(function (body) { loaded = body && body.item ? body.item : loaded; });
     }
   });

@@ -1805,7 +1805,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       Object.keys(fields).forEach(function (id) { if (recordOwner(data.bindings[id]) === primaryOwner) bindField(id, session); });
     }
   }
-  function saveOwner(owner, report) {
+  function saveOwner(owner, report, start, halted) {
     if (!owner.record || (owner.name === primaryOwner && (!primary || primary.owner !== owner))) return;
     var change = collectOwner(owner);
     if (!change) return;
@@ -1816,7 +1816,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     owner.record = cloneRecord(change.record);
     owner.paths = new Map();
     rebaseProvider(owner);
-    return Promise.resolve().then(function () {
+    return start.then(function () {
+      var saves = window.__LG_INSPECTOR__.lookSaves;
+      if (saves && (halted() || saves.stopped())) throw new Error(saves.missed);
       return owner.provider.write(change.record, change.paths);
     }).then(function () {
       owner.saving = null;
@@ -1842,17 +1844,32 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function saveOwners(options) {
     var except = (options && options.except) || [];
     var report = { saved: [], failed: [] };
-    saveQueue = saveQueue.then(function () {
-      var next = Promise.resolve();
+    var saves = window.__LG_INSPECTOR__.lookSaves;
+    function submit(start) {
+      var next = start, timedOut = false;
+      function halted() { return timedOut; }
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
-        next = next.then(function () { return saveOwner(providers[name], report); }).catch(function (error) {
+        function failed(error) {
+          if (saves && (timedOut || saves.stopped()) && report.failed.length) return;
+          if (error.timedOut) timedOut = true;
           report.failed.push({ owner: name, message: String(error && error.message || error) });
-        });
+        }
+        if (!saves || (options && options.inTurn)) {
+          next = next.then(function () { return saveOwner(providers[name], report, Promise.resolve(), halted); }).catch(failed);
+        } else {
+          // Snapshot the pressed fields now. Only the transport waits for its turn.
+          try { next = (saveOwner(providers[name], report, next, halted) || next).catch(failed); }
+          catch (error) { failed(error); }
+        }
       });
-      return next;
-    });
-    return saveQueue.then(function () { publishChanges(); return report; });
+      return next.then(function () { publishChanges(); return report; });
+    }
+    if (!saves) return saveQueue = saveQueue.then(function () { return submit(Promise.resolve()); });
+    if (options && options.inTurn) return submit(Promise.resolve());
+    var begin;
+    var result = submit(new Promise(function (resolve) { begin = resolve; }));
+    return saves.enqueue(function () { begin(); return result; });
   }
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance

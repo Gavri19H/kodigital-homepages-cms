@@ -195,6 +195,11 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
 
   Object.assign(reply, { scope, targetId: id, engine });
   if (typeof role === "string") {
+    // A timed-out write needs the stored role. A default or an inherited value can look identical.
+    if (body["confirm"] === true && scope !== "part") {
+      const record = scope === "theme" ? current : (current as Obj)["theme"];
+      reply["stored"] = looksOf(record)?.[role] ?? null;
+    }
     Object.assign(reply, {
       role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { drawn: shadowNumbers(shadow) }), ...(levels && { levels: { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below) } }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),

@@ -69,6 +69,7 @@
 //      is gone (B6).
 
 import { builderDevices, builderDeviceScript } from "../builder-design";
+import { SAVE_ACCESS } from "../look-panel/panel";
 import { escapeHtml } from "../../templates/layout";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
@@ -1517,6 +1518,7 @@ function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: 
   return `
 (function () {
   'use strict';
+  ${SAVE_ACCESS}
   var LG_API = '/api/admin/leadgen';
   // R2 P7 D1 — the plain-words replacement for a logo image the browser could
   // not load (see watchCanvasLogo below). Interpolated from the ONE server
@@ -1648,8 +1650,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   }
   function deepClone(v) { return v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)); }
 
-  function fetchJson(url, opts) {
-    return fetch(url, opts).then(function (r) {
+  function fetchJson(url, opts, saves) {
+    var reply = saves ? saves.fetch(url, opts) : fetch(url, opts);
+    return reply.then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
     });
   }
@@ -3141,17 +3144,20 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
           return;
         }
         confirmBtn.disabled = true;
-        fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(choice.body)
+        var saves = pageWrites();
+        saves.enqueue(function () {
+          return fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify(choice.body)
+          }, saves);
         }).then(function (res) {
           confirmBtn.disabled = false;
           if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
           window.location.reload();
-        }).catch(function () {
+        }).catch(function (error) {
           confirmBtn.disabled = false;
-          showError('lg-tpl-apply-error', 'Apply failed.');
+          showError('lg-tpl-apply-error', error.message || 'Apply failed.');
         });
       });
     }

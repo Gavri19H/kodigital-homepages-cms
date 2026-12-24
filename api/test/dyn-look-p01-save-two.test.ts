@@ -525,3 +525,49 @@ it("Different here: return during Save, correct only the refused value and keep 
   expected.components[1].look = { headline: { [corners]: 12 } };
   p.check(kept, {}, expected);
 });
+
+it("the quote header waits for Card Save before reading and writing its funnel", async () => {
+  const p = await fixture("funnel", "two");
+  const response = await admin.request("/admin/leadgen/quotes/61/edit?screen=part-defaults", {}, p.bindings, ctxCapture().ctx);
+  const html = await response.text();
+  const { studioRecordsScript } = await import("../src/admin/leadgen/inspector/studio-records");
+  const scripts = [themeScreenClientScript("theme"), studioRecordsScript(), screenHostScript(false)];
+  let position = -1;
+  for (const script of scripts) {
+    position = html.indexOf(script, position + 1);
+    expect(position).toBeGreaterThanOrEqual(0);
+  }
+  const document = miniDocument(html.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/gi, ""));
+  useDocument(document);
+  const location = { pathname: "/admin/leadgen/quotes/61/edit", search: "?screen=part-defaults", hash: "" };
+  const calls: string[] = [];
+  function fetch(url: string, init: RequestInit = {}) {
+    if (url.endsWith("/theme")) calls.push(init.method || "GET");
+    return p.fetch(url, init);
+  }
+  const window = { innerWidth: 1280, location, addEventListener() {}, setTimeout, clearTimeout, fetch };
+  runInNewContext(scripts.join("\n;\n"), { document, window, fetch, location, URLSearchParams, Event, FormData, console, setTimeout, clearTimeout });
+  await p.settle();
+  const root = document.querySelector('[data-look-kind="answer_card"]')!;
+  root.querySelector("[data-look-kind-toggle]")!.click();
+  await p.settle();
+  const card = controls(root);
+  card.edit(corners, 8);
+  const padding = document.querySelector('[data-insp-control="part-defaults/buttons/exact-sizes/padding"] input')!;
+  change(padding, 19);
+  card.press();
+  await p.settle();
+  expect(p.held()).toBe(1);
+  calls.length = 0;
+  const header = document.querySelector("[data-insp-host-save]")!;
+  expect(header.disabled).toBe(false);
+  header.click();
+  await p.settle();
+  expect.soft(calls).toEqual([]);
+  await p.finish();
+  expect(calls).toEqual(["GET", "PUT"]);
+  expect(document.querySelector("[data-insp-host-status]")!.textContent).toBe("Saved.");
+  card.verify(corners, 8);
+  expect(padding.value).toBe("19");
+  p.check({ ...kept, answer_card: { ...kept.answer_card, [corners]: 8 } }, { button_defaults: { padding_px: 19 } });
+});
