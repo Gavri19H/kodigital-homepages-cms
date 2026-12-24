@@ -11,11 +11,11 @@ import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
 import FUNNEL_LOOK_ROLES from "../../look/funnel-look-roles.json";
 import { MAP_ROWS } from "../../look/map/index";
-import { saveLooks } from "../../look/save";
+import { PART_ENTRIES, saveLooks } from "../../look/save";
 import type { Looks, RoleId } from "../../look/shape";
 import type { PartLooks } from "./funnel-look";
 import { funnelLookSave } from "./press";
-import { PART_LOOKS_AREA } from "./looks";
+import { lookEntryOf, PART_LOOKS_AREA } from "./looks";
 import { partLooksChangeIssues, quoteRow } from "./routes";
 
 type PressObject = Record<string, unknown>;
@@ -60,17 +60,19 @@ export const funnelLookRoute: DynAdminRoute = {
     const content = sectionRowToApi(section)["content_json"];
     const part = pressedPart(isPressObject(content) ? content["components"] : undefined, questionId);
     if (!part) return saveFirst();
+    if (!lookEntryOf(PART_ENTRIES, part.node)) return c.json({ error: "Check the funnel look." }, 400);
 
     // Which funnels show this section: on their own pages, on their quote's shared page, or in a pop-up rule or screen,
     // which belongs to the quote and so to each of its funnels.
     const { affectedFunnels } = await import("../../look/engine-guard");
     const placed = await affectedFunnels(c.env.DB, { sections: [section] });
-    const { results: funnels } = await c.env.DB.prepare(`SELECT * FROM (SELECT id, quote_id, theme_json,
+    const showing = async () => (await c.env.DB.prepare(`SELECT * FROM (SELECT id, quote_id, theme_json,
         id IN (SELECT value FROM json_each(?1)) OR quote_id IN (
           SELECT quote_id FROM leadgen_dyn_quote_settings WHERE area <> ?2 AND instr(json, ?3) > 0) AS shows
       FROM leadgen_funnels) WHERE quote_id = ?4 OR shows`)
       .bind(JSON.stringify(placed), PART_LOOKS_AREA, JSON.stringify(section.public_id), funnel.quote_id)
-      .all<{ id: number; quote_id: number; theme_json: string | null; shows: number }>();
+      .all<{ id: number; quote_id: number; theme_json: string | null; shows: number }>()).results;
+    const funnels = await showing();
     if (!funnels.some(f => f.id === funnel.id && f.shows)) return c.json({ error: "This funnel does not use this section." }, 400);
     const others = funnels.filter(f => f.id !== funnel.id);
     const quote = await quoteRow(c.env.DB, String(funnel.quote_id));
@@ -92,9 +94,21 @@ export const funnelLookRoute: DynAdminRoute = {
     // The same routes the editor's own saves use, in-process: they check, keep the versions and clear the cache.
     const { default: leadgenApi } = await import("../../../../admin/leadgen/router");
     const { adminExecutionCtx } = await import("../../../../admin/workflow-api");
+    // The plan stands on what was read above; saveLooks reads again and guards only from there on. So its first write
+    // waits for a look back: did anybody save in between?
+    const planned = JSON.stringify([funnels, section.content_json, quote.json]);
+    let checked = false;
+    const moved = async () => {
+      if (checked) return false;
+      checked = true;
+      const [now, stored, old] = await Promise.all([showing(), resolveSectionRow(c.env.DB, sectionRef), quoteRow(c.env.DB, String(funnel.quote_id))]);
+      return JSON.stringify([now, stored?.content_json, old?.json]) !== planned;
+    };
     const done = await saveLooks(save.changes, {
-      scope: "funnel", admin: "", clearOld: save.clearOld,
-      fetch: async (url, init) => leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
+      // Always given, empty when nothing is left to clear: with it a refused value stops the whole save.
+      scope: "funnel", admin: "", clearOld: save.clearOld ?? { quoteId: funnel.quote_id, before: {}, after: {} },
+      fetch: async (url, init) => (init?.method ?? "GET") !== "GET" && await moved() ? new Response(null, { status: 412 })
+        : leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
     });
     if (done.ok) return c.json({ ok: true });
     if (done.conflict) return c.json({ error: "Someone else changed this funnel or section. Reload the page and try again." }, done.conflict.status);

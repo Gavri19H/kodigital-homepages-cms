@@ -278,6 +278,47 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
       try { expect((await press(body)).status).toBeGreaterThanOrEqual(400); } finally { editor.db.prepare("DROP TRIGGER p05_stop").run(); }
       expect(JSON.stringify(funnelLooks(first)), "the funnel's looks are back").toBe(looks);
     });
+    // S0, REQUESTS 3964 (1): the kinds list (look/funnel-look-roles.json) may not be filled without this case and the next.
+    it("a value the funnel refuses never leaves the part: nothing at all is stored", async () => {
+      looksOf(second, { input: { "text.scale": 1.1, "text.size": 40 } });
+      const body = email({ save: true }), id = editor.ids.sections["part-email"]!;
+      const content = JSON.parse(sql("SELECT content_json AS j FROM leadgen_sections WHERE public_id = ?", id)[0]!.j);
+      const node = content.components.find((n: Obj) => n.question_id === body.question_id);
+      node.look = { input: { "text.scale": 1.1, "text.size": 40 } };
+      editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), id);
+      const before = await everything(), res = await press(body);
+      expect([res.status, ((await res.json()) as Obj).error]).toEqual([400, expect.stringMatching(/not both/)]);
+      expect(await everything() === before, "nothing is stored").toBe(true);
+    });
+    // (2) Someone else saves between the plan of the press and its first write.
+    it.each(["the open funnel", "another funnel", "the section", "the quote's old store"])("somebody saves %s meanwhile: a conflict, and their value stays", async what => {
+      looksOf(second, { input: { [KEY]: "brand_primary" } });
+      const body = email({ save: true }), id = editor.ids.sections["part-email"]!;
+      const theirs = () => {
+        if (what === "the open funnel") looksOf(first, { input: { [KEY]: "error" } });
+        else if (what === "another funnel") looksOf(second, { input: { [KEY]: "error" } });
+        else if (what === "the section") { const node = structuredClone(editor.part("part-email")); put(node, BORDER, "error"); editor.setPart("part-email", node); }
+        else oldStore({ "part-email": { [BORDER]: "error" } });
+      };
+      let planned = false, after = "";
+      const own = env(editor.db), DB = new Proxy(own.DB, { get: (db, key) => key !== "prepare" ? Reflect.get(db, key) : (text: string) => {
+        if (planned && !after) { theirs(); after = JSON.stringify([funnelLooks(first), funnelLooks(second), partLooks(), sql("SELECT content_json FROM leadgen_sections WHERE public_id = ?", id)]); }
+        if (/AS quote_public_id/.test(text)) planned = true; // the plan's last read
+        return db.prepare(text);
+      } });
+      const res = await admin.request(ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { ...own, DB });
+      expect(after, "they did save").not.toBe("");
+      expect([res.status, await res.json()]).toEqual([412, { error: "Someone else changed this funnel or section. Reload the page and try again." }]);
+      expect(JSON.stringify([funnelLooks(first), funnelLooks(second), partLooks(), sql("SELECT content_json FROM leadgen_sections WHERE public_id = ?", id)]) === after, "their save is untouched").toBe(true);
+    });
+    it("a part without a look of its own kind is refused with words", async () => {
+      const id = editor.ids.sections["part-email"]!, content = JSON.parse(sql("SELECT content_json AS j FROM leadgen_sections WHERE public_id = ?", id)[0]!.j);
+      const plain = content.components.find((n: Obj) => n.type === "ContinueButton" || n.type === "QuestionHeadline");
+      plain.type = "NoSuchPart";
+      editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), id);
+      const res = await press(email({ question_id: plain.question_id }));
+      expect([res.status, await res.json()]).toEqual([400, { error: WRONG }]);
+    });
     it("a refused press stores nothing", async () => {
       const body = email({ save: true, unsaved: true }), before = await everything();
       const res = await press(body);
