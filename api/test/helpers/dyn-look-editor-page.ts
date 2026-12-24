@@ -1,0 +1,109 @@
+// One section, one database, three places: the visitor's page (the real /lg route with its scripts), the editor's canvas
+// and its Preview (the real editor). For the rows "the editor draws otherwise than the page" (S0, 24 December): the page
+// is the truth, the editor is measured against it. Parts go in through the real section save, so nothing is drawn that
+// a person could not store.
+import { chromium, type Browser, type Frame, type Page } from "playwright";
+import admin from "../../src/admin/router";
+import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
+import { markNewerEngine } from "./dyn-look-engine-marker";
+import { FUNNEL, SEC, seed } from "./dyn-look-s6-apply";
+import { ctxCapture, makeKvStub } from "./leadgen-analytics-harness";
+import { addSite, call, env } from "./x06-a2-sqlite";
+
+export type Obj = Record<string, any>;
+export const WIDTHS = [390, 1280] as const;
+export type Width = (typeof WIDTHS)[number];
+export type Where = "page" | "canvas" | "preview" | "other screen";
+const EDITOR = "https://editor.invalid", VISITOR = "https://visitor.example", HEIGHT = 844;
+
+export const text = (id: string, words: string, more: Obj = {}): Obj => ({ type: "TextBlock", question_id: id, props: { role: "body", text: words, ...more } });
+export const next = (id = "q_next", dyn?: Obj): Obj => ({ type: "ContinueButton", question_id: id, props: { label: "Next", ...(dyn && { dyn }) } });
+export const holds = (type: "Stack" | "CardPanel" | "Columns", id: string, children: Obj[], props: Obj = {}): Obj => ({ type, question_id: id, children, props });
+
+export async function startBoth() {
+  const db = seed();
+  await markNewerEngine(db, FUNNEL);
+  addSite(db, "visitor", "Example", "finance");
+  db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
+  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
+  const bindings = env(db);
+  const browser: Browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  context.setDefaultTimeout(20_000);
+  await context.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    const editor = url.origin === EDITOR && url.pathname.includes("/admin/leadgen/");
+    if (!editor && !(url.origin === VISITOR && (url.pathname === "/lg" || url.pathname.startsWith("/lg/runtime/")))) return route.abort();
+    const { ctx, promises } = ctxCapture();
+    Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
+    const res = editor
+      ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, bindings, ctx)
+      : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: makeKvStub().kv, EDGE_INNER: "1" }, ctx);
+    await Promise.all(promises);
+    await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
+  });
+  const page: Page = await context.newPage(), editor: Page = await context.newPage();
+
+  /** Two equal readings, 400 ms apart; a drawing that never rests is a failure, not a value. */
+  async function still<T>(where: string, read: () => Promise<T | null>): Promise<T> {
+    let last = "";
+    for (let i = 0; i < 25; i++) {
+      const seen = await read(), now = JSON.stringify(seen);
+      if (seen !== null && now === last) return seen;
+      last = now;
+      await editor.waitForTimeout(400);
+    }
+    throw new Error(`${where}: the parts are not drawn, or don't come to rest: ${last}`);
+  }
+  /** The document inside an editor frame, laid out as wide as the visitor's screen. How wide the editor itself draws it is
+   *  row (1), a case of its own; here that difference must not hide or make another one. */
+  async function wide(selector: string, width: Width): Promise<Frame> {
+    const el = await editor.waitForSelector(selector, { state: "attached" }), frame = (await el.contentFrame())!;
+    if (await frame.evaluate(() => (globalThis as any).innerWidth) !== width) await el.evaluate((node: any, px) => {
+      node.style.setProperty("width", px + "px", "important");
+      node.style.setProperty("max-width", "none", "important");
+      node.style.setProperty("min-width", "0", "important");
+    }, width);
+    if (/canvas-frame/.test(selector)) await frame.addStyleTag({ content: "#lg-studio-canvas-render{max-width:none!important}" });
+    return frame;
+  }
+  return {
+    db, editor, page,
+    /** Saves these parts into the funnel's first screen. */
+    async show(parts: Obj[]) {
+      const res = await call(db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { content_json: { components: parts } });
+      if (res.status !== 200) throw new Error(`the save was refused (${res.status}): ${JSON.stringify(res.json).slice(0, 600)}`);
+    },
+    /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it. */
+    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false): Promise<T> {
+      if (where === "page") {
+        await page.setViewportSize({ width, height: HEIGHT });
+        const res = await page.goto(VISITOR + "/lg");
+        if (res?.status() !== 200) throw new Error("visitor page: " + res?.status());
+        await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
+        return still(`page ${width}`, () => page.evaluate(read as never, arg as never) as Promise<T | null>);
+      }
+      // The third screen is open in the editor when the first one is to be drawn as "another screen".
+      const section = where === "other screen" ? SEC.c : SEC.a;
+      const res = await editor.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=61`);
+      if (res?.status() !== 200) throw new Error("editor: " + res?.status());
+      await editor.locator("#lg-studio-canvas-frame").waitFor();
+      await editor.locator(`[data-canvas-viewport="${width === 390 ? "mobile" : "desktop"}"]`).first().evaluate((el: any) => el.click());
+      let frame: Frame;
+      if (where === "canvas") frame = asShown ? (await (await editor.waitForSelector("#lg-studio-canvas-frame")).contentFrame())! : await wide("#lg-studio-canvas-frame", width);
+      else if (where === "preview") {
+        await editor.locator("[data-preview-show]").first().evaluate((el: any) => el.click());
+        frame = await wide(`[data-overlay-page="${width === 390 ? "phone" : "desktop"}"] iframe`, width);
+      } else {
+        await editor.waitForFunction(id => [...(globalThis as any).document.querySelectorAll("[data-preview-screen] option, select option")].some((o: any) => o.value === id), SEC.a);
+        await editor.evaluate(id => {
+          const list = [...(globalThis as any).document.querySelectorAll("select")].find((s: any) => [...s.options].some((o: any) => o.value === id)) as any;
+          list.value = id; list.dispatchEvent(new (globalThis as any).Event("change", { bubbles: true }));
+        }, SEC.a);
+        frame = await wide("iframe.studio-preview-canvas[srcdoc]", width);
+      }
+      return still(`${where} ${width}`, () => frame.evaluate(read as never, arg as never).catch(() => null) as Promise<T | null>);
+    },
+    async stop() { await browser.close(); db.close(); },
+  };
+}
+export type Both = Awaited<ReturnType<typeof startBoth>>;
