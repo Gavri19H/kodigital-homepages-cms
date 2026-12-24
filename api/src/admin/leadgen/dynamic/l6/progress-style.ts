@@ -288,7 +288,8 @@ const editorScript = String.raw`
         return;
       }
       if (!data.etag) throw new Error('Could not confirm the latest progress settings. Try again.');
-      settings[key] = value;
+      // This form shows only some settings of the record; the others stay as stored.
+      settings[key] = Object.assign({}, current, value);
       keepAvailableScreens(settings, data.screens);
       var headers = { 'Content-Type': 'application/json', 'If-Match': data.etag };
       return request({ method: 'PUT', headers: headers, body: JSON.stringify(settings) })
