@@ -4,6 +4,7 @@
 // a person could not store.
 import { chromium, type Browser, type Frame, type Page } from "playwright";
 import admin from "../../src/admin/router";
+import { LEADGEN_THEMES_KV_KEY } from "../../src/public/leadgen/designs/theme-store";
 import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { markNewerEngine } from "./dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./dyn-look-s6-apply";
@@ -28,6 +29,12 @@ export async function startBoth() {
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
   const bindings = env(db);
+  /** The page and the editor read the same saved themes; the page keeps nothing else between two visits. */
+  const visits = async () => {
+    const { kv } = makeKvStub(), themes = await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY);
+    if (themes) await kv.put(LEADGEN_THEMES_KV_KEY, themes);
+    return kv;
+  };
   const browser: Browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   context.setDefaultTimeout(20_000);
   await context.route("**/*", async route => {
@@ -38,7 +45,7 @@ export async function startBoth() {
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
     const res = editor
       ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, bindings, ctx)
-      : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: makeKvStub().kv, EDGE_INNER: "1" }, ctx);
+      : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: await visits(), EDGE_INNER: "1" }, ctx);
     await Promise.all(promises);
     await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
   });
@@ -104,6 +111,12 @@ export async function startBoth() {
         frame = await wide("iframe.studio-preview-canvas[srcdoc]", width);
       }
       return still(`${where} ${width}`, () => frame.evaluate(read as never, arg as never).catch(() => null) as Promise<T | null>);
+    },
+    /** Creates or changes a saved theme through the real save; its id. */
+    async theme(body: Obj, id?: string): Promise<string> {
+      const res = await admin.request("/api/admin/leadgen/themes" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json", "X-Look-Version": "1" }, body: JSON.stringify(body) }, bindings, ctxCapture().ctx);
+      if (!res.ok) throw new Error(`the theme was refused (${res.status}): ${(await res.text()).slice(0, 600)}`);
+      return ((await res.json()) as Obj).item.id;
     },
     async stop() { await browser.close(); db.close(); },
   };
