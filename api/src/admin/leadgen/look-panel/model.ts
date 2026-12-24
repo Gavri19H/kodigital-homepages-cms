@@ -247,9 +247,9 @@ function playedOnly(role: RoleId, key: string, control: LookControl): LookContro
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
   if (!lookKeyOffered(role, key)) return false;
   if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
-  // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
-  // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
-  if (role === "progress_row" && key.startsWith("state.stuck.") && !/\.(above|min_height|pad_y)$/.test(key)) return false;
+  // While pinned, a bar has a fill, a border colour and a shadow of its own (order 211); the progress row also its three old sizes.
+  // Other values would change the bar's height or its words under the visitor's thumb, or draw nothing (the tick).
+  if (key.startsWith("state.stuck.") && !/\.(fill|border_colour|shadow|above|min_height|pad_y)(@|$)/.test(key)) return false;
   const spec = lookSpecOf(key);
   if (typeof spec === "object" && spec.reader === "markup") {
     const base = parseLookKey(key)!.base;

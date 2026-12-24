@@ -96,6 +96,7 @@ import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
 import { hasStoredLooks, type LookLevels } from "./look/css";
+import { stuckRowPacks } from "./dynamic/looks-css/stuck-now";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
 import { markupRecord } from "./look/reader";
@@ -1448,6 +1449,8 @@ function renderFunnelShell(
     const view = markupRecord(frame, themeLooks, MAP_ROWS.filter(row => row.binding?.owner === "frame"));
     if (view !== frame) shownFrame = JSON.stringify(view);
   }
+  // Order 211: a pinned look of the progress row needs the script that marks the row, also on a page with no pinned part.
+  const rowPacks = dynamicPage ? stuckRowPacks(themeLooks) : [];
   if (shownFrame !== storedFrame) {
     composition = resolveFrameComposition({ ...frameSourceOf(resolved, savedTemplateDefaults), frame_config_json: shownFrame },
       design, themeRecord);
@@ -1535,7 +1538,8 @@ function renderFunnelShell(
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
     (dynamicPage
-      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
+      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles,
+        rowPacks.length && composition?.frame.progress?.sticky === true ? [...framePacks, ...rowPacks] : framePacks,
         dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
         { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
