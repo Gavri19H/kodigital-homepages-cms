@@ -170,7 +170,7 @@ it("leaves theme, part and scope bytes alone without a valid stored value", () =
   expect(lookAttrs({})).toEqual({});
   expect(partLookSheet(".root", [{ children: [{ look: {} }] }], bp)).toBe("");
   const invalid = { "box.fit": "fill", "place.columns": "3:0", "place.above": "-bad", "text.scale": 2.51,
-    "box.fill.colour": { colour: "#123456", strength: 101 }, "motion.out.type": "words", "motion.loop.repeat": 3 };
+    "box.fill.colour": { colour: "#123456", strength: 101 }, "motion.out.type": "fly", "motion.loop.repeat": 3 };
   expect(lookAttrs({ look: { picture: invalid } })).toEqual({});
   expect(draw({ ...invalid, "text.weight": 500 })).toBe(draw({ "text.weight": 500 }));
 });

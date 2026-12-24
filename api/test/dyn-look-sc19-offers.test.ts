@@ -40,7 +40,7 @@ describe("v2.4 markup offers", () => {
     expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "state.picked.marker"))).toEqual(["answer_card"]);
     expect(LOOK_SHAPE.version).toBe(2);
     expect(LOOK_ROLES).toHaveLength(58);
-    expect(lookKeyCount()).toBe(179);
+    expect(lookKeyCount()).toBe(253);
     expect(LOOK_SHAPE.count.total).toBe(lookKeyCount());
 
     const { values, states, motion } = LOOK_SHAPE;
@@ -51,14 +51,15 @@ describe("v2.4 markup offers", () => {
     const keys = (preceding: readonly string[]) => [...Object.keys(values).flatMap(key =>
       key.includes("<role>") ? preceding.map(role => key.replace("<role>", role)) : [key]), ...pairs];
     const compact = keys(["headline"]), expanded = keys(LOOK_ROLES);
-    expect(compact).toHaveLength(179);
-    expect(expanded).toHaveLength(236);
+    expect(compact).toHaveLength(253);
+    expect(expanded).toHaveLength(310);
     for (const suffix of widths) {
       const count = (list: string[]) => LOOK_ROLES.reduce((sum, role) =>
         sum + list.filter(key => lookKeyOffered(role, key + suffix)).length, 0);
       // 9437 and 12458 before: the picked and upcoming step weight is not offered on list_icon, which has no steps.
-      expect(count(compact), suffix).toBe(9435);
-      expect(count(expanded), suffix).toBe(12456);
+      // Row 113 adds 74 keys (RQ-P04-01 to -05) on 58 roles, less the tick of five states on the two roles without one: 4282.
+      expect(count(compact), suffix).toBe(13717);
+      expect(count(expanded), suffix).toBe(16738);
     }
   });
 
