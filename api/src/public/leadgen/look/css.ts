@@ -496,14 +496,26 @@ function self(el: El, tag = ""): string {
   const end = firstCompoundEnd(el.sel);
   return el.sel.slice(0, end) + tag + el.sel.slice(end);
 }
+/** What a question draws beside its tagged element (presets.ts): the label right before it, or before a tile style or the
+ *  dropdown's box; in a text field's box (.lg-field-boxed, one question each) the label and the error text, whatever the
+ *  page scripts put around the field there. No more specificity than an element inside the tagged part. */
+const BESIDE: readonly (readonly [string, (el: string, tag: string) => string[]])[] = [
+  [".lg-label", (el, tag) => [`${el}:has(+ ${tag},+ style + ${tag},+ :where(.lg-field-boxed) > ${tag})`,
+    `:where(.lg-field-boxed):has(${tag}) > ${el}`]],
+  ["p.lg-error", (el, tag) => [`:where(.lg-field-boxed):has(${tag}) > ${el}`]],
+];
 /** The selectors of `el`, each starting with the scope and ending with its pseudo-element; `wrap` puts the element in
  *  context (a state pattern part with "&"). A layout box is the tagged element itself or the direct child of its
- *  tagged placement wrapper (presets.ts scopeOnSlot). Other elements can be deeper inside the tagged part. */
+ *  tagged placement wrapper (presets.ts scopeOnSlot). Other elements can be deeper inside the tagged part, and a
+ *  question's label and error text can stand beside it (BESIDE). */
 function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: string) => s): string[] {
   const out = [wrap(self(el, partScope))];
   if (partScope && el.layoutBox !== "slot") {
     const ancestor = el.layoutBox === "root" ? `:where(.lg-el)${partScope} >` : partScope;
     out.push(`${ancestor} ${wrap(self(el))}`);
+  }
+  if (partScope) for (const [sel, places] of BESIDE) {
+    if (el.sel.startsWith(sel)) out.push(...places(wrap(self(el)), partScope));
   }
   // The overlay host can be the scope root itself or a section inside it.
   if (scope && el.pseudo && el.only?.includes("box.overlay.stop")) {
