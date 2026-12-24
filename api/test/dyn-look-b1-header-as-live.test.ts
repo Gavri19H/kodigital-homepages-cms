@@ -11,7 +11,7 @@ let db: SqliteDb, live: Renderer, today: Renderer, browser: Browser;
 const pages = new Map<number, Page>();
 beforeAll(async () => {
   db = seed();
-  ({ base: live, today } = await renderers({ sha: process.env.LOOKS_BASE ?? "adc461aa" }));
+  ({ base: live, today } = await renderers({ sha: "adc461aaeb92f6a53c038849ededb61fa08498bf" /* release 1, whatever LOOKS_BASE the run has */ }));
   browser = await chromium.launch();
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
