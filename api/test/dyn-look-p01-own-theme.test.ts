@@ -186,7 +186,8 @@ for (const place of ["variant", "section", "canvas", "preview", "play"]) {
   for (const mode of ["stored", "draft"]) {
     it(`${place} ${mode} reads all nine and ignores an unknown key`, async () => {
       const expected = await page(await reference());
-      seed(mode === "stored" ? draft : own);
+      // A draft is checked like a save, but for what the funnel already stores: the editor sends that back as it stands.
+      seed(draft);
       const pending = mode === "draft" ? { draft_theme: draft } : {};
       const context = { funnel_public_id: funnel, variant_public_id: variant, ...pending };
       const { preview } = place === "variant"
@@ -203,6 +204,20 @@ for (const place of ["variant", "section", "canvas", "preview", "play"]) {
     });
   }
 }
+
+it.each(["variant", "section"])("%s preview refuses a new setting its save would refuse, and says why", async place => {
+  const send = (theme: Obj, status: number) => place === "variant"
+    ? request("POST", `/variants/${variant}/preview`, { mode: "section", draft_theme: theme }, status)
+    : request("POST", "/sections/preview", { content_json: JSON.stringify(content), viewport: "mobile",
+      frame_context: { funnel_public_id: funnel, variant_public_id: variant, draft_theme: theme } }, status);
+  seed(own);
+  expect(JSON.stringify(await send({ ...own, future: 1 }, 400))).toContain("'future' isn't a recognised theme setting.");
+  expect(JSON.stringify(await send({ ...own, controls: { field_height: "large" } }, 400))).toContain(message("Field height"));
+  await send(own, 200);
+  seed({ ...own, future: 1 });
+  await send({ ...own, future: 1 }, 200);
+  expect(JSON.stringify(await send({ ...own, future: 1, other: 1 }, 400))).toContain("'other' isn't");
+});
 
 const badContrast = { palette: { page_background: "#ffffff", text_primary: "#ffffff", card_background: "#ffffff" } };
 const strictTheme = { ...badContrast, future: true };
@@ -343,11 +358,16 @@ for (const kind of ["unassigned", "deleted"]) {
     const edits = pending();
     expect(edits).toEqual(expect.arrayContaining(["typography.headline_weight", "typography.line_height"]));
     if (kind === "unassigned") expect(edits).toContain("typography.size");
-    await editor.inspector.saveOwners();
+    const { failed } = await editor.inspector.saveOwners();
     await editor.settle();
-    expect(pending()).toEqual(edits);
-    expect(editor.writes()).toHaveLength(0);
-    expect(h.themeJson(h.a)).toEqual(initial);
+    // S0, 24 Dec: what is allowed is stored, the rest stays pending, and the message names both.
+    const held = edits.filter(path => path !== "typography.size");
+    expect(pending()).toEqual(held);
+    expect(editor.writes()).toHaveLength(kind === "unassigned" ? 1 : 0);
+    const size = (h.themeJson(h.a) as { typography?: Obj }).typography?.size;
+    expect(h.themeJson(h.a)).toEqual(kind === "unassigned" ? { ...own, typography: { ...own.typography, size } } : initial);
+    if (kind === "unassigned") expect(size).toEqual(expect.any(String));
+    expect(failed.map(f => f.message.startsWith("Saved: Body text size. Not saved: Heading weight, Line height. "))).toEqual([kind === "unassigned"]);
     expect(weight.textContent).toContain(message("Heading weight"));
     expect(height.textContent).toContain(message("Line height"));
   });
@@ -420,6 +440,68 @@ for (const paired of [false, true]) {
     expect(h.themeJson(h.a)).toEqual(own);
   });
 }
+
+/** Presses a choice other than the pressed one; says which. */
+function press(editor: Awaited<ReturnType<typeof inlineEditor>>["editor"], id: string): string {
+  const button = editor.document.querySelector(`[data-insp-control="theme-fonts/${id}"]`)!.querySelectorAll("[data-insp-option]")
+    .find(n => !n.disabled && n.getAttribute("aria-pressed") !== "true" && n.getAttribute("data-insp-option") !== "Theme default")!;
+  button.click();
+  return button.getAttribute("data-insp-option")!;
+}
+const heldPaths = (editor: Awaited<ReturnType<typeof inlineEditor>>["editor"]) => editor.inspector.collectOwners().flatMap(o => o.paths).sort();
+
+it("a pop-up setting pressed beside a refused one is stored, twice, and is no change any more; its neighbours stay", async () => {
+  const { h, editor } = await inlineEditor({ ...own, dyn: { popups: { shadow: "soft" } } });
+  press(editor, "fonts/heading-weight");
+  for (const [option, corner] of [["Square", "none"], ["Large", "large"]]) {
+    editor.inspector.screens.open("theme-popups");
+    await editor.settle();
+    editor.document.querySelector('[data-insp-control="theme-popups/pop-up-frame/corners"]')!
+      .querySelector(`[data-insp-option="${option}"]`)!.click();
+    const { failed } = await editor.inspector.saveOwners();
+    await editor.settle();
+    expect(failed.map(f => f.message)).toEqual([expect.stringMatching(/^Saved: [^.]*orners[^.]*\. Not saved: Heading weight\. To set Heading weight,/)]);
+    expect(h.themeJson(h.a)).toEqual({ ...own, dyn: { popups: { shadow: "soft", corner } } });
+    expect(heldPaths(editor)).toEqual(["typography.headline_weight"]);
+  }
+  // Only the refused one is left: the refusal alone, and nothing is written.
+  const writes = editor.writes().length;
+  const { failed } = await editor.inspector.saveOwners();
+  expect(failed.map(f => f.message)).toEqual([message("Heading weight")]);
+  expect(editor.writes()).toHaveLength(writes);
+});
+
+it("a save the server refuses whole says nothing was saved and keeps every edit", async () => {
+  const initial = { ...own, future: true };
+  const { h, editor } = await inlineEditor(initial);
+  press(editor, "sizes/body-text-size");
+  press(editor, "fonts/heading-weight");
+  const { failed } = await editor.inspector.saveOwners();
+  await editor.settle();
+  expect(editor.writes().map(w => w.status)).toEqual([400]);
+  expect(failed.map(f => f.message)).toEqual(["Nothing was saved. 'future' isn't a recognised theme setting.", message("Heading weight")]);
+  expect(h.themeJson(h.a)).toEqual(initial);
+  expect(heldPaths(editor)).toEqual(["typography.headline_weight", "typography.size"]);
+});
+
+it("a size typed over while its save is under way stays a change and is stored by the next save", async () => {
+  const { h, editor } = await inlineEditor(own);
+  press(editor, "sizes/body-text-size");
+  press(editor, "fonts/heading-weight");
+  const saving = editor.inspector.saveOwners();
+  while (!editor.writes().length) await new Promise(done => setTimeout(done, 1));
+  const first = h.themeJson(h.a) as { typography: Obj };
+  press(editor, "sizes/body-text-size");
+  await saving;
+  await editor.settle();
+  expect(heldPaths(editor)).toEqual(["typography.headline_weight", "typography.size"]);
+  await editor.inspector.saveOwners();
+  await editor.settle();
+  const second = h.themeJson(h.a) as { typography: Obj };
+  expect(second.typography.size).not.toBe(first.typography.size);
+  expect(second).toEqual({ ...own, typography: { ...own.typography, size: second.typography.size } });
+  expect(heldPaths(editor)).toEqual(["typography.headline_weight"]);
+});
 
 it("the quote editor can remove even settings whose choices have no default", async () => {
   const { h, editor } = await inlineEditor(all);

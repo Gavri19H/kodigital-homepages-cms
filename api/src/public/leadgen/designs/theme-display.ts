@@ -41,6 +41,14 @@ export function carriedThemeProblems(raw: unknown): Problem[] {
   return problems;
 }
 
+/** What a theme sent for a preview would be refused for by its save. A setting the funnel already stores is sent back by the
+ *  editor as it stands: that one is read like a stored theme (readThemeForDisplay), so its preview keeps drawing. */
+export function sentThemeProblems(sent: unknown, stored: unknown): Problem[] {
+  const errors = (raw: unknown) => validateThemeForSave(raw).problems.filter(p => p.severity === "error");
+  const carried = errors(stored);
+  return errors(sent).filter(p => !carried.some(q => q.path === p.path && q.message === p.message));
+}
+
 export function hasInlinePicks(theme: ThemeJson): boolean {
   return theme[INLINE_PICKS] !== undefined;
 }
