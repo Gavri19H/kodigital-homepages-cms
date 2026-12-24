@@ -3,6 +3,7 @@ import { PIXEL_PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/pix
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { escapeHtml } from "../../../templates/layout";
+import { joinTopSave } from "../slots";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
 
@@ -129,9 +130,10 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var applyEditor;
   var cancelEditor;
 
+  function unsaved() { return revision !== savedRevision || keyWrites.size > 0 || discards.size > 0; }
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('beforeunload', function (event) {
-      if (revision !== savedRevision || keyWrites.size || discards.size) {
+      if (unsaved()) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -810,16 +812,21 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     }
   });
 
+  function refuse(message) {
+    showStatus(message);
+    return message;
+  }
+  // Gives a message when it is not saved, nothing when it is.
   function saveArea() {
     // A removed connector's pending key write must finish before the server
     // checks shared references and deletes the last owner's keys.
     if (keyWrites.size || discards.size) {
       return Promise.all([Promise.all(keyWrites.keys()), Promise.all(discards.values())]).then(function (results) {
         if (results[1].indexOf(false) < 0) return saveArea();
-        showStatus('Could not remove all saved keys. Try again.');
+        return refuse('Could not remove all saved keys. Try again.');
       });
     }
-    if (!keysReady()) return;
+    if (!keysReady()) return pendingKeyMessage;
     var sentRevision = revision;
     var submitted = access.get();
     // A populated saved area has nothing to write after viewing its settings.
@@ -850,21 +857,28 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         return;
       }
       return response.json().then(function (result) {
-        showStatus(sentRevision === revision
-          ? (result.issues || []).map(function (issue) { return issue.message; }).join(' ') || result.error || 'Could not save the connectors.'
-          : 'Unsaved changes');
+        var message = (result.issues || []).map(function (issue) { return issue.message; }).join(' ') || result.error || 'Could not save the connectors.';
+        showStatus(sentRevision === revision ? message : 'Unsaved changes');
+        return message;
       });
     });
   }
 
-  save.addEventListener('click', function () {
-    if (applyEditor && !applyEditor()) return;
+  var running = null;
+  function saveOnce() {
+    if (running) return running;
+    if (applyEditor && !applyEditor()) return Promise.resolve(editorStatus.textContent || 'Finish the open connector first.');
     save.disabled = true;
     showStatus('Saving\u2026');
-    Promise.resolve().then(saveArea).catch(function () {
-      showStatus('Could not save the connectors. Try again.');
-    }).finally(function () {
+    running = Promise.resolve().then(saveArea).catch(function () {
+      return refuse('Could not save the connectors. Try again.');
+    }).then(function (message) {
+      running = null;
       save.disabled = false;
+      return message || '';
     });
-  });
+    return running;
+  }
+  save.addEventListener('click', saveOnce);
+  ${joinTopSave("dyn-connectors", "Connectors")} { dirty: unsaved, save: saveOnce });
 })();`;

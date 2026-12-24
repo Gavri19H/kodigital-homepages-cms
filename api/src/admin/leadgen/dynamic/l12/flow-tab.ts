@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../../templates/layout";
-import { registerDynQuoteTab } from "../slots";
+import { joinTopSave, registerDynQuoteTab } from "../slots";
 
 const FLOW_SCRIPT = `(function () {
   var root = document.querySelector('[data-l12-flow]');
@@ -424,20 +424,28 @@ const FLOW_SCRIPT = `(function () {
     versionRows.appendChild(row);
   }
 
-  function showError(error) { status.textContent = error.message; }
+  function showError(error) { return status.textContent = error.message; }
   function clearTestLink() {
     testLink.value = '';
     testWarning.textContent = '';
   }
 
   function onAction(selector, action) {
-    find(selector).addEventListener('click', function () {
+    // Gives '' when it worked, else the sentence that says why not.
+    var running = null;
+    function run() {
+      if (running) return running;
       controls.setAttribute('disabled', '');
       status.textContent = '';
-      Promise.resolve().then(action).catch(showError).then(function () {
+      running = Promise.resolve().then(action).then(function () { return ''; }).catch(showError).then(function (said) {
+        running = null;
         controls.removeAttribute('disabled');
+        return said;
       });
-    });
+      return running;
+    }
+    find(selector).addEventListener('click', run);
+    return run;
   }
 
   function showFlow(result) {
@@ -491,12 +499,13 @@ const FLOW_SCRIPT = `(function () {
     function signature() {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
     }
-    function syncSave() { save.disabled = signature() === clean; }
+    function unsaved() { return signature() !== clean; }
+    function syncSave() { save.disabled = !unsaved(); }
     ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
     // The form shows the record as it was opened. Save writes only the settings changed in this form,
     // over a fresh copy of the stored record, so a setting saved elsewhere since then (for example in
     // the settings panel) is kept. A setting changed both here and elsewhere is refused.
-    onAction('[data-l12-save]', function () {
+    var saveFlow = onAction('[data-l12-save]', function () {
       var edited = collectSettings(settings);
       var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
         return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
@@ -534,6 +543,7 @@ const FLOW_SCRIPT = `(function () {
     });
     clean = signature();
     syncSave();
+    ${joinTopSave("dyn-flow", "Flow")} { dirty: unsaved, save: saveFlow });
     controls.removeAttribute('disabled');
   }
 

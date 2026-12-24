@@ -1,7 +1,7 @@
 import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
-import { registerDynQuoteTab } from "../slots";
+import { joinTopSave, registerDynQuoteTab } from "../slots";
 import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
 import { REMOVED_VARIABLES_HEADER, VARIABLES_REVISION_HEADER } from "./variables-routes";
@@ -165,8 +165,11 @@ ${ENGINE_WAY_SCRIPT}
   // without a change never writes (a stored area turns a live funnel dynamic).
   var cleanRevision = 0;
   var saving = false;
+  function unsaved() {
+    return !!vars.data && (revision !== cleanRevision || hasCalcEdits() || hasTimerEdits());
+  }
   function syncSave() {
-    save.disabled = !vars.data || saving || (revision === cleanRevision && !hasCalcEdits() && !hasTimerEdits());
+    save.disabled = saving || !unsaved();
   }
 
   // Each line discards any response that predates its latest input or a cancel.
@@ -590,15 +593,16 @@ ${ENGINE_WAY_SCRIPT}
   timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
   find('[data-l1-save-timer]').addEventListener('click', applyTimer);
 
-  save.addEventListener('click', function () {
+  // Gives '' when the server took it, else the sentence that says why not.
+  function saveVariables() {
     var calc = calcEditor.hidden ? null : readCalcFields();
-    if (!calcEditor.hidden && !calc) return;
+    if (!calcEditor.hidden && !calc) return Promise.resolve(status.textContent);
     // A timer typed and sent with this Save: its form opens again when the save is refused.
     var typedTimer = vars.typedTimer || null;
     vars.typedTimer = null;
     if (hasTimerEdits()) {
       typedTimer = editingTimer;
-      if (!applyTimer()) return;
+      if (!applyTimer()) return Promise.resolve(status.textContent);
       typedTimer = typedTimer || vars.settings.timers[vars.settings.timers.length - 1];
     }
     if (calc) applyCalc(calc);
@@ -607,7 +611,8 @@ ${ENGINE_WAY_SCRIPT}
     saving = true;
     save.disabled = true;
     var way = null;
-    request('PUT', '', submitted).then(function (response) {
+    var refused = true;
+    return request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
         removedRows.forEach(function (removedAt, ref) {
@@ -616,6 +621,7 @@ ${ENGINE_WAY_SCRIPT}
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
         typedTimer = null;
+        refused = false;
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
@@ -629,7 +635,8 @@ ${ENGINE_WAY_SCRIPT}
     }).then(function (messages) {
       saving = false;
       syncSave();
-      if (revision !== savingRevision) return;
+      var said = refused ? { text: messages.join(' '), way: way && way.cloneNode(true) } : '';
+      if (revision !== savingRevision) return said;
       if (typedTimer && timerEditor.hidden) {
         // Its own Edit button, so the page's other timer fields open with it.
         var edit = find('[data-l1-row="timer:' + typedTimer.id + '"] .table-actions button');
@@ -641,8 +648,19 @@ ${ENGINE_WAY_SCRIPT}
         status.appendChild(element('span', message));
       });
       if (way) status.appendChild(way);
+      return said;
     });
-  });
+  }
+  var running = null;
+  function saveOnce() {
+    if (running) return running;
+    running = saveVariables();
+    function done() { running = null; }
+    running.then(done, done);
+    return running;
+  }
+  save.addEventListener('click', saveOnce);
+  ${joinTopSave("dyn-variables", "Variables")} { dirty: unsaved, save: saveOnce });
 
   request('GET', '').then(function (response) {
     if (!response.ok) throw new Error('Variables unavailable');
