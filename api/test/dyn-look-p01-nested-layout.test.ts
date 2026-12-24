@@ -176,7 +176,8 @@ for (const level of ["saved", "funnel"]) {
 
 it("preserves the exact feace28ff sheet for every leaf role, including shared roles", () => {
   const types = { ...PART_LOOK_TYPES, ContinueButton: "part-button" };
-  const leaves = ROLES.flatMap(({ id, elements }) => {
+  // list_icon came later: without it the sheet of every other role is still the pinned one.
+  const leaves = ROLES.filter(({ id }) => id !== "list_icon").flatMap(({ id, elements }) => {
     const entry = Object.entries(types).find(([key, part]) =>
       !["CardPanel", "Stack", "Columns", "GridContainer"].includes(key.split("?")[0]!) && elements.some(e => e.part === part));
     return entry ? [{ type: entry[0].split("?")[0], look: { [id]: { "box.fill.colour": "#125689", "place.above": 17,

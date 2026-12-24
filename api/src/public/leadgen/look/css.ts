@@ -121,6 +121,12 @@ const pick = (table: Readonly<Record<string, string>>) => (v: LookValue) => tabl
 /** A custom property only for these roles (CR-S3-1: chart colours as --lg-dyn-visuals-*, in the same rule). */
 const visual = (c: Ctx, role: RoleId, name: string, value: string): Decl[] => c.role === role ? [[name, value]] : [];
 
+/** What the icon in front of a list line needs beside its look. The old Icon size draws an icon as wide as its own custom
+ *  property (dynamic/iconlist/client/css.ts); a look sizes the icon's font, so that width goes back to one of it, or
+ *  both would multiply. The tick is a line drawing: its stroke is its colour. */
+const listIcon = (decls: readonly Decl[], selector: string): Decl[] => decls.flatMap(([p, v]): Decl[] =>
+  p === "font-size" ? [["--lg-list-icon-size", "1em"]] : p === "color" && selector.endsWith("> svg") ? [["stroke", v]] : []);
+
 const CORNERS = [
   ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
@@ -622,6 +628,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
           if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
           break;
+        case "list_icon": return "1em";
         case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
         case "big_number":
           if (selector === "figure.lg-dyn-highlight > strong") return "var(--lg-dyn-number-size,var(--lg-space-xxl))";
@@ -798,6 +805,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
+    if (def.id === "list_icon") decls = [...decls, ...listIcon(decls, el.sel)];
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {

@@ -50,11 +50,11 @@ const indexed = [
 ] as const;
 
 describe("v2.3 markup additions (CR-S2-39 and CR-S2-35)", () => {
-  it("resolves the 56 roles in order and parses the full inventory at all three widths", () => {
+  it("resolves the 57 roles in order and parses the full inventory at all three widths", () => {
     expect(LOOK_SHAPE.version).toBe(2);
-    expect(LOOK_ROLES).toHaveLength(56);
-    expect(LOOK_ROLES.slice(-6)).toEqual(["compare_label", "frame_image", "brand_strip", "header_logo", "header_name", "header_badge"]);
-    expect(ROLES.slice(-5, -3)).toMatchObject([
+    expect(LOOK_ROLES).toHaveLength(57);
+    expect(LOOK_ROLES.slice(-7)).toEqual(["compare_label", "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "list_icon"]);
+    expect(ROLES.slice(-6, -4)).toMatchObject([
       { id: "frame_image", label: "Frame image", owner: "S5" },
       { id: "brand_strip", label: "Brand strip", owner: "S5" },
     ]);
