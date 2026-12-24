@@ -1009,15 +1009,37 @@ function destinationsOf(components: unknown): Destination[] {
   return found;
 }
 
-/** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
- *  only named after the save, so that it doesn't stop every other edit of the section. */
-async function missingDestinations(db: D1Database, content: LeadgenSectionContent, before?: unknown): Promise<{ refused: FieldErrors; kept: Problem[] }> {
-  const uses = destinationsOf(content.components);
+/** "When it finishes" stands on the section (dyn.finish_then), for one part of it: the sentence is shown at that part. */
+function finishDestination(dyn: unknown, components: unknown): Destination[] {
+  const plan = isRecord(dyn) ? dyn.finish_then : undefined;
+  const then = isRecord(plan) && (plan.then === "screen" || plan.then === "popup") ? plan.then : null, id = then && isRecord(plan) ? plan[then] : undefined;
+  if (!then || typeof id !== "string" || !isRecord(plan)) return [];
+  const placeOf = (nodes: unknown, base: string): string | undefined => {
+    for (const [i, node] of (Array.isArray(nodes) ? nodes : []).entries()) {
+      const at = `${base}[${i}]`, found = isRecord(node) ? node.question_id === plan.part ? at : placeOf(node.children, `${at}.children`) : undefined;
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return [{ path: `${placeOf(components, "components") ?? "components"}.finish_then.${then}`, key: `finish_then.${then}=${id}`, id,
+    says: `When this part finishes, it ${then === "popup" ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` }];
+}
+
+/** Destinations a visitor can't reach: deleted, or a pop-up that is archived (the page leaves it out, resolver.ts). An
+ *  archived screen that stands in a funnel is still shown there, so it stays allowed. A new one is refused. One that was
+ *  stored before is only named after the save, so that it doesn't stop every other edit of the section. */
+async function missingDestinations(db: D1Database, section: { content: unknown; dyn?: unknown }, before?: { content: unknown; dyn?: unknown }): Promise<{ refused: FieldErrors; kept: Problem[] }> {
+  const usesOf = ({ content, dyn }: { content: unknown; dyn?: unknown }) => {
+    const components = isRecord(content) ? content.components : undefined;
+    return [...destinationsOf(components), ...finishDestination(dyn, components)];
+  };
+  const uses = usesOf(section);
   if (!uses.length) return { refused: {}, kept: [] };
-  const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
+  const found = await db.prepare(`SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))
+      AND NOT (status = 'archived' AND display_mode IS 'popup')`)
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
-  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const stored = new Set((before ? usesOf(before) : []).map(use => use.key));
   const missing = uses.filter(use => !there.has(use.id));
   return {
     refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
@@ -1116,7 +1138,7 @@ async function prepareSectionCreate(c: AdminContext) {
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
-  const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
+  const { refused } = await missingDestinations(c.env.DB, { content: prepared.value.content, dyn: parseJsonColumn(prepared.value.dyn_json ?? null) });
   if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
   return prepared;
 }
@@ -1654,8 +1676,10 @@ async function prepareSectionPatch(c: AdminContext) {
   const tapOrder = await tapOrderProblems(c.env.DB, existing.id, parseJsonColumn(existing.content_json), prepared.value.content);
   if (tapOrder) return c.json({ error: "Validation failed", fields: tapOrder }, 400);
   // A save that leaves the content alone (a new name, the status) isn't stopped by a destination deleted since.
-  if (provided.some(field => field === "content" || field === "content_json")) {
-    const { refused, kept } = await missingDestinations(c.env.DB, prepared.value.content, parseJsonColumn(existing.content_json));
+  if (provided.some(field => field === "content" || field === "content_json" || field === "dyn")) {
+    const stored = { content: parseJsonColumn(existing.content_json), dyn: parseJsonColumn(existing.dyn_json ?? null) };
+    const { dyn_json } = prepared.value;
+    const { refused, kept } = await missingDestinations(c.env.DB, { content: prepared.value.content, dyn: dyn_json === undefined ? stored.dyn : parseJsonColumn(dyn_json) }, stored);
     if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
     prepared.problems.push(...kept);
   }
