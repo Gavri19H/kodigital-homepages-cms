@@ -47,7 +47,12 @@ import {
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
+/** Where a look sheet is drawn (RQ-P04-32): the visitor page, the Studio canvas, Play or a script-free preview. */
+export type LookPlace = "page" | "canvas" | "play" | "preview";
 export interface LookCssOptions {
+  place?: LookPlace;
+  /** The theme's Reduce motion: false only when the theme or the funnel turned it off. */
+  reduce?: boolean;
   /** `[data-lg-look="<id>"]` (lookAttrs): the rules apply only inside / on that part. Absent = theme scope. */
   partScope?: string;
   /** The role registry; default the shipped one (look/roles/index.ts). Tests pass synthetic roles. */
@@ -64,6 +69,10 @@ export type LookCssDecl = readonly [property: string, value: string];
 type Decl = LookCssDecl;
 export interface LookCssContext {
   role: RoleId;
+  /** Unset only in a sheet with no place, such as the part tag probe. */
+  place?: LookPlace;
+  /** False = the theme moves also on a phone that asks for less movement. */
+  reduce?: boolean;
   /** Only the part tag probe can draw conditional text without knowing the design. */
   design?: EffectiveFunnelDesign;
   /** One role can draw elements with different theme sizes, even in the same pass. */
@@ -717,7 +726,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const pass = (out: string[], stored: Map<string, LookValue>) => {
         const mobileOnly = stored === phones;
         const c: Ctx = {
-          role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          role, place: opts.place, reduce: opts.reduce !== false, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
@@ -1314,12 +1323,12 @@ function withLocalProperties(css: string): string {
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
 export function themeLookSheet(scope: string, looks: LookLevels | undefined,
-  breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
+  breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design" | "place" | "reduce"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
   const own = looks?.funnelTheme;
   const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
     || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
-  const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
+  const theme = { ...opts, hasCardBackground };
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
@@ -1341,7 +1350,7 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
-  opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels } = {}): string {
+  opts: Pick<LookCssOptions, "roles" | "design" | "place" | "reduce"> & { levels?: LookLevels } = {}): string {
   // A leaf and a layout can share a slot look. Keep first-use order, but restrict the
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
@@ -1358,7 +1367,8 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   }
   let css = "";
   for (const [id, { node, layoutPart }] of parts) {
-    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
+    const part = { partScope: partScopeOf(id), roles: opts.roles, place: opts.place, reduce: opts.reduce,
+      design: opts.design ?? getFunnelDesign(), layoutPart };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
