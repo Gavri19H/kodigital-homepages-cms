@@ -223,6 +223,63 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 120_000);
 
   // The page reports a change while the panel reads an answer question. With a value of the panel still waiting, every letter reads it.
+  describe("the box for a part's name, in the list", () => {
+    const row = (qid = "q_pick") => page.locator(`[data-outline-qid="${qid}"] [data-outline-row="part"]`).first();
+    const box = () => page.locator("[data-outline-name-editor] input");
+    /** Letter by letter into whatever has the keyboard, as a person types; the box must still stand after each one. */
+    const type = async (word: string) => {
+      await page.keyboard.press("ControlOrMeta+a");
+      for (const [i, letter] of [...word].entries()) {
+        await page.keyboard.type(letter);
+        await page.waitForTimeout(80);
+        expect(await box().count(), `the box after "${word.slice(0, i + 1)}"`).toBe(1);
+      }
+      expect(await box().inputValue(), "every letter").toBe(word);
+    };
+    const name = () => ((JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as Obj).content_json).components as Obj[])
+      .find(p => p.question_id === "q_pick")!).props?.dyn?.name;
+
+    it("the first thing done after opening: every letter stays, Enter names the part, and Save keeps it", async () => {
+      await row().dblclick();
+      await type("Gift card");
+      await page.keyboard.press("Enter");
+      await soon("its row", async () => /Gift card/.test(await row().innerText()), true);
+      await save();
+      expect(name()).toBe("Gift card");
+      await page.reload();
+      await soon("its row, opened again", async () => /Gift card/.test(await row().innerText().catch(() => "")), true);
+    }, 120_000);
+
+    it("the same with the keyboard alone, and Escape halfway leaves the old name", async () => {
+      const before = await row().innerText();
+      await row().focus();
+      await page.keyboard.press("Enter");
+      await type("Gift");
+      await page.keyboard.press("Escape");
+      expect(await box().count()).toBe(0);
+      expect(await row().innerText()).toBe(before);
+      await page.keyboard.press("Enter");
+      await type("Card");
+      await page.keyboard.press("Enter");
+      await soon("its row", async () => /Card/.test(await row().innerText()), true);
+    }, 120_000);
+
+    it("after a title that waits for Save, and after its Undo by the button: the box stays and the title is still followed", async () => {
+      await typeTitle("Pick your card");
+      await row().dblclick();
+      await type("Gift");
+      await page.keyboard.press("Enter");
+      await soon("both rows", async () => [/Pick your card/.test(await row("q_title").innerText()), /Gift/.test(await row().innerText())], [true, true]);
+      await page.locator('[data-studio-act="undo"]').first().evaluate((el: any) => el.click());
+      await soon("the old name again", async () => /Gift/.test(await row().innerText()), false);
+      await row().dblclick();
+      await type("Card");
+      await page.keyboard.press("Enter");
+      await typeTitle("Take one");
+      await soon("both rows again", async () => [/Take one/.test(await row("q_title").innerText()), /Card/.test(await row().innerText())], [true, true]);
+    }, 120_000);
+  });
+
   describe("answers beside a value of Different here", () => {
     const here = () => page.locator('[data-studio-module="different-here"]'), KEY = "text.size", ROLE = "answer_text";
     const size = () => here().locator(`[data-look-key="${KEY}"] input`).first();
