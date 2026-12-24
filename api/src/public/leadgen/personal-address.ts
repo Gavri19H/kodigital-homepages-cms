@@ -1,5 +1,6 @@
 // D-0027: a page address without the parameters that carry personal data. One rule for every partner: by name, by a value
-// that is a mail address, and by the link parameters this funnel fills an answer from (`filled`, in lower case).
+// that is a mail address, and by the link parameters this funnel fills an answer from (`filled`, in lower case). Contract X96 (23):
+// em, ph, tel and mobile count only with a mail address or 7 digits, fn and ln only beside a parameter that is taken out.
 // Written with ES5 tokens and nothing from outside: the page's head embeds this function's source (serve.ts, embedFn).
 
 export interface PersonalRule {
@@ -29,21 +30,32 @@ export function personalRule(filled: readonly string[]): PersonalRule {
     return text;
   }
   function holdsMail(text: string): boolean { return text.indexOf("@") >= 0 || text.indexOf("%") >= 0 ? mail.test(text) || mail.test(decoded(text)) : false; }
-  function named(name: string): boolean {
+  /** 2: personal; 1: personal beside another one; 0: not. */
+  function named(name: string, value: string): number {
     var last = name.split(/[.[\]]+/).filter(Boolean).pop() || "";
-    return [name, last].some(function (part) { return personalName.test(part.toLowerCase().replace(/[^a-z0-9]/g, "")); });
+    return Math.max.apply(null, [name, last].map(function (part) {
+      var key = part.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (/^[fl]n$/.test(key)) return 1;
+      if (/^(?:em|ph|tel|mobile)$/.test(key)) return holdsMail(value) || value.replace(/\D/g, "").length >= 7 ? 2 : 0;
+      return personalName.test(key) ? 2 : 0;
+    }));
   }
-  function isPersonal(parameter: string): boolean {
+  function personal(parameter: string): number {
     var equals = parameter.indexOf("=");
     var name = decoded(equals < 0 ? parameter : parameter.slice(0, equals)).trim();
     var value = equals < 0 ? "" : decoded(parameter.slice(equals + 1));
-    if (holdsMail(name) || holdsMail(value) || filled.indexOf(name.toLowerCase()) >= 0) return true;
-    if (campaign.test(name)) return false;
-    return (equals >= 0 && named(name)) || (value.match(/[?&#;][^?&#;=]+=/g) || []).some(function (inner) { return named(inner.slice(1, -1)); });
+    if (holdsMail(name) || holdsMail(value) || filled.indexOf(name.toLowerCase()) >= 0) return 2;
+    if (campaign.test(name)) return 0;
+    // A link inside the value has parameters of its own.
+    var inner = (value.match(/[?&#;][^?&#;=]+=[^?&#;]*/g) || []).map(function (part) {
+      var at = part.indexOf("=");
+      return named(part.slice(1, at), part.slice(at + 1));
+    });
+    return Math.max(equals >= 0 ? named(name, value) : 0, inner.indexOf(2) >= 0 ? 2 : inner.length && Math.max.apply(null, inner));
   }
-  function without(query: string): string {
+  function without(query: string, beside: boolean): string {
     var all = query.split("&");
-    var kept = all.filter(function (parameter) { return !isPersonal(parameter); });
+    var kept = all.filter(function (parameter) { return personal(parameter) < (beside ? 1 : 2); });
     return kept.length === all.length ? query : kept.join("&");
   }
   /** Without the steps that hold a mail address, and without the name before the host's "@". */
@@ -62,10 +74,12 @@ export function personalRule(filled: readonly string[]): PersonalRule {
     if (!query && !hash) return shown + address.slice(path.length);
     path = shown;
     try { new URL(address, "https://page.invalid"); } catch (error) { return path; }
-    var rest = without(query);
+    var mark = hash.indexOf("?") + 1;
+    var beside = (query + "&" + hash.slice(mark)).split("&").some(function (parameter) { return personal(parameter) === 2; });
+    var rest = without(query, beside);
     var result = path + (rest || (queryAt >= 0 && !query) ? "?" + rest : "");
     // "#email=...", or an address of its own: "#/step?email=...".
-    var mark = hash.indexOf("?") + 1, start = mark ? withoutMail(hash.slice(0, mark - 1)) + "?" : "", tail = without(hash.slice(mark));
+    var start = mark ? withoutMail(hash.slice(0, mark - 1)) + "?" : "", tail = without(hash.slice(mark), beside);
     if (!tail && hash.length > mark) start = start.slice(0, -1);
     return result + (start || tail || (hashAt >= 0 && !hash) ? "#" + start + tail : "");
   }
