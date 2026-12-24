@@ -76,6 +76,7 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
     expect(calls[0]!.body).toEqual({ content_json: JSON.stringify({ components: ["draft"] }), viewport: "desktop",
       design_overrides: { verticalAlign: "center" }, studio_hidden_buttons: true, theme_id: "thm_walk",
       picture_editor: true, picture_quote: expect.any(Number),
+      headline: "", subheadline: "", // the draft's title and subtitle, as they are typed (ec447891a); this draft has none
       section_public_id: "lgs_walk_multi" });
     expect(calls[1]!.body).toEqual({ content_json: "{}", runtime: true });
   });

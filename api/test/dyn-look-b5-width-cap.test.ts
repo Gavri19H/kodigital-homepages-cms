@@ -6,7 +6,8 @@ import { partLookSheet } from "../src/public/leadgen/look";
 
 const rules = (type: string, look: Record<string, unknown>) => {
   const css = partLookSheet("", [{ type, question_id: "q_a", look }] as never, getFunnelDesign().breakpoints);
-  return [...css.matchAll(/([^{}]+)\{([^{}]*width[^{}]*)\}/g)].map(m => ({ on: m[1]!, says: m[2]! }));
+  // Feet and inches side by side carry a maximum of their own at every width (look/css.ts, sizedItem "pair"): not this limit.
+  return [...css.matchAll(/([^{}]+)\{([^{}]*width[^{}]*)\}/g)].map(m => ({ on: m[1]!, says: m[2]! })).filter(r => !/data-l2-proxy=ft/.test(r.on));
 };
 
 describe("a field's own width and its maximum", () => {

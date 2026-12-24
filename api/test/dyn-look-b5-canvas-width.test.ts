@@ -137,7 +137,7 @@ describe("the canvas lays the page out at its real width", () => {
   it.each(all)("%s (%i), window %i: words typed on the canvas are stored", async (device, _width, window) => {
     const frame = await open(device, window);
     const box = await at(frame, `[data-question-id="${first}"]`);
-    await editor.page.mouse.dblclick(box.left + 12 * box.scale, box.top + box.height / 2);
+    await editor.page.mouse.dblclick(box.left + box.width / 2, box.top + box.height / 2); // its edges belong to the width handles
     await frame.waitForSelector('[contenteditable="true"]');
     await editor.page.keyboard.press("ControlOrMeta+a");
     await editor.page.keyboard.type("Typed here");
