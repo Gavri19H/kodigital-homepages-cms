@@ -3,6 +3,7 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
+import { vaultPut } from "../src/leadgen/dyn-vault";
 import { mintPublicId } from "../src/leadgen/ids";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { eventsHandler } from "../src/public/leadgen/dynamic/l11/server/events";
@@ -24,6 +25,7 @@ const question = (type: string, key: string, props: object = {}, more: object = 
 const calc = (id: string, tree: object) => ({ id, label: id, tree });
 
 let db: SqliteDb, quote: string;
+const bindings = () => ({ ...env(db), LEADGEN_CONFIG_SIGNING_KEY: "fixture-only-events-signing-key" });
 beforeEach(() => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   ensureDynamicRegistered();
@@ -74,7 +76,7 @@ async function received(fields: CellField[], connector = google, moment: DynMome
   const response = await events.request("/lg/dyn/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     envelope: { event_id: crypto.randomUUID(), moment, quote_id: quote, variant_id: "v", visitor_id: "d", ts: Date.now(), props },
     cells: ["hand"], values: { ...answers, ...values }, page,
-  }) }, env(db), ctx);
+  }) }, bindings(), ctx);
   expect(response.status).toBe(202);
   await Promise.all(promises);
   expect(sent).toHaveLength(1);
@@ -173,9 +175,38 @@ describe("S0-0177 a page address on its way to Google Analytics", () => {
   });
   it.each(["?utm_source=News%20Letter&utm_campaign=a+b%2Fc&gclid=Cj0K-_x&gbraid=1&wbraid=2&fbclid=IwAR", "?plan_name=Gold&campaign_name=May&email_id=77&a=&&b=%E9&c", "?", "#", "?a=1#top", ""])(
     "leaves an address without personal data letter for letter: %s", async rest => { expect(await sent(site + rest)).toEqual(six(site + rest)); });
-  it("leaves another partner's address letter for letter", async () => {
-    const hook: Connector = { id: crypto.randomUUID(), kind: "web", name: "Partner", web: { method: "POST", url: "https://partner.example/in", headers: [], body: "json" } };
-    const address = `${site}?email=pat%40example.com&utm_source=x`;
-    expect(JSON.parse(await sent(address, hook) as string)).toMatchObject({ page: address, came: address, ready_page: address, ready_came: address });
+});
+
+// S0-0193: the page address and "Came from" lose their personal parameters for every partner, by the same rule.
+describe("S0-0193 a page address on its way to any partner", () => {
+  const site = "https://site.example/start", from = "https://site.example/before";
+  const partner = (name: string, preset?: "facebook_server" | "amplitude"): Connector => ({ id: crypto.randomUUID(), kind: "web", name, ...(preset && { preset }),
+    web: preset ? { ...PRESETS[preset].defaults, url: "https://partner.example/in" } : { method: "POST", url: "https://partner.example/in", headers: [], body: "json" } });
+  const fact = (name: string, event: "page_url" | "referrer"): CellField => ({ name, source: { event } });
+  const picks = [fact("page", "page_url"), fact("page_referrer", "referrer"), reads("ready_page", "ready:page_url"), reads("ready_came", "ready:referrer")];
+  const sent = async (connector: Connector, rest: string, props: object = {}) => String(await received(picks, connector, "purchase", props,
+    { "ready:page_url": site + rest, "ready:referrer": from + rest }, { url: site + rest, referrer: from + rest }))
+    // Its own ids and times differ from send to send.
+    .replace(/"(event_id|insert_id|session_id|event_time|time)":("[^"]*"|\d+)/g, '"$1":0');
+  beforeEach(async () => {
+    for (const [, { id }] of partners) for (const name of ["api_key", "capi_token"]) await vaultPut(bindings().DB, bindings(), { kind: "connector", id }, name, "fixture-key");
+  });
+  const partners: [string, Connector, number][] = [["Meta", partner("Meta", "facebook_server"), 5], ["Amplitude", partner("Amplitude", "amplitude"), 4], ["a partner of one's own", partner("Partner"), 4]];
+
+  it.each(partners)("%s gets it without them", async (_name, connector, places) => {
+    setting("flow", { v: 1, prefill: [{ param: "Who", question: "answer:reach" }, { param: "g", question: "answer:goal" }] });
+    const body = await sent(connector, "?fbclid=x&email=pat%40example.com&who=Pat&g=walk&utm_source=y&first_name=Pat#phone=555");
+    expect(body.split("?fbclid=x&g=walk&utm_source=y\"")).toHaveLength(places + 1);
+    expect(body).not.toMatch(/pat|555/i);
+  });
+  it.each(partners)("%s gets any other address, and a link in the event itself, letter for letter", async (_name, connector, places) => {
+    const rest = "?utm_source=News%20Letter&gclid=Cj0K-_x&fbclid=IwAR&plan_name=Gold&a=&&c#top";
+    const body = await sent(connector, rest, { link: site + "?email=pat%40example.com" });
+    expect(body.split(rest + '"')).toHaveLength(places + 1);
+  });
+  it("leaves out every parameter that fills an answer while the funnel's screens can't be read", async () => {
+    setting("flow", { v: 1, prefill: [{ param: "g", question: "answer:goal" }] });
+    db.prepare("ALTER TABLE leadgen_funnel_variant_sections RENAME TO gone").run();
+    expect(JSON.parse(await sent(partners[2]![1], "?g=walk&b=2"))).toMatchObject({ page: site + "?b=2", page_referrer: from + "?b=2" });
   });
 });

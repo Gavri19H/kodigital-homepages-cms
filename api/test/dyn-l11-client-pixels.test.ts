@@ -46,6 +46,21 @@ async function browser() {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("L11 event-plan browser pixels", () => {
+  // S0-0193: a partner's pixel gets the page address and "Came from" without personal parameters.
+  it.each([
+    ["?fbclid=x&email=pat%40example.com&who=Pat&utm_source=y#phone=555", "?fbclid=x&utm_source=y"],
+    ["?utm_source=News%20Letter&gclid=Cj0K-_x&plan_name=Gold&a=&&c#top", "?utm_source=News%20Letter&gclid=Cj0K-_x&plan_name=Gold&a=&&c#top"],
+  ])("sends %s as %s", async (from, to) => {
+    const b = await browser(), site = "https://quote.example/visit";
+    const config = document.createElement("script");
+    config.setAttribute("id", "lg-config");
+    config.textContent = JSON.stringify({ dyn: { quote: { flow: { prefill: [{ param: "Who", question: "answer:reach" }] } } } });
+    document.head.appendChild(config);
+    b.win.location = new URL(site + from);
+    Object.assign(b.vars, { "ready:page_url": site + from, "ready:referrer": site + "/before" + from });
+    b.run(cell("fb", "Lead", [{ n: "page", s: { event: "page_url" } }, pick("ready_page", "ready:page_url"), pick("came", "ready:referrer")]));
+    expect(Array.from(b.win.fbq!.queue!.at(-1)!)).toContainEqual({ page: site + to, ready_page: site + to, came: site + "/before" + to });
+  });
   it("loads only the SDK of each dispatched cell and drains the vendor bootstrap queues in order", async () => {
     const b = await browser();
     expect(b.scripts()).toEqual([]);
