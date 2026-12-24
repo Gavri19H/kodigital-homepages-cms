@@ -510,6 +510,29 @@ it.each(["calcs", "timers"] as const)("a new row that took a removed one's id an
   expect(status.textContent).toBe("Weeks is used in: Results screen text");
 });
 
+it("a row removed while it is being saved comes back as it was saved, not as the one that had its id before", async () => {
+  const { root, vars, fetch } = await boot({ calcs: [], timers: [{ id: "t1", label: "Weeks", start: "welcome", seconds: 90 }] });
+  const editor = root.querySelector("[data-l1-timer-editor]")!;
+  click(row(root, "timer:t1"), "Remove");
+  click(root, "New timer");
+  edit(field(editor, "Timer name"), "Score");
+  field(editor, "Starts when").value = "offer";
+  field(editor, "Seconds").value = "45";
+  click(editor, "Save timer");
+  const score = JSON.parse(JSON.stringify(vars.settings.timers));
+  expect(score).toMatchObject([{ id: "t1", label: "Score" }]);
+  let answer: (response: Response) => void = () => {};
+  fetch.mockImplementationOnce(() => new Promise<Response>(done => { answer = done; }));
+  click(root, "Save variables");
+  click(row(root, "timer:t1"), "Remove");
+  answer(Response.json({ settings: {} }));
+  await vi.advanceTimersByTimeAsync(0);
+  fetch.mockResolvedValueOnce(Response.json({ issues: [{ path: "timer:t1", code: "variable_in_use", message: "Score is used in: Results screen text" }] }, { status: 409 }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(vars.settings.timers).toEqual(score);
+});
+
 it("with nothing else changed there is nothing left to save after a refused removal", async () => {
   const { root, vars, fetch } = await boot();
   const before = JSON.stringify(vars.settings);
