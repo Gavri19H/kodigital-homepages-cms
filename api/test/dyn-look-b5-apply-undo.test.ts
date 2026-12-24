@@ -8,10 +8,12 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { dynFrameProgressStyles } from "../src/admin/leadgen/dynamic/slots";
 import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
-import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
 const ORIGIN = "https://studio.test", API = "/api/admin/leadgen";
@@ -62,7 +64,13 @@ function setUp() {
     };
     return { ...bindings, DB: Object.assign(Object.create(real), { prepare, batch: (list: any[]) => real.batch(list) }) };
   };
-  return { db, ask, call, ok, meanwhile };
+  /** The funnel's own page, as a visitor gets it. */
+  const visit = async (quoteId: number) => {
+    addSite(db, "main", "Main", "finance");
+    await ok("PUT", `/quotes/${quoteId}/activation/main`, { enabled: true, slug: "harbour" });
+    return leadgenPublicRouter.request("https://main.example/lg/harbour", {}, bindings, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
+  };
+  return { db, ask, call, ok, meanwhile, visit };
 }
 
 /** A funnel on the newer engine whose bar the person set to Thick, a screen in it, and a page template with a Thin bar. */
@@ -146,7 +154,7 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
   });
 
   it("a look of the funnel's own, saved while another tab saves another look: neither is lost without a word", async () => {
-    const reply = await w.call("PUT", `/funnels/${w.funnel}/theme`, { looks: { body: { "text.size": 19 } } }, w.meanwhile("before", /^UPDATE leadgen_funnels SET theme_json/, w.otherTab));
+    const reply = await w.call("PUT", `/funnels/${w.funnel}/theme`, { looks: { sub_line: { "text.size": 19 } } }, w.meanwhile("before", /^UPDATE leadgen_funnels SET theme_json/, w.otherTab));
     expect.soft(w.row().theme.looks?.headline).toEqual({ "text.size": 47 });
     expect(reply.status).toBe(412);
   });
@@ -158,6 +166,95 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
     const changed = await w.call("PATCH", `/frame-template-records/${reply.json.public_id}`, { frame_json: { version: 1, template: "centered", progress: { style: "bar", thickness: null } } });
     expect(changed.status, JSON.stringify(changed.json)).toBe(200);
     expect(changed.json.frame_json.progress).toEqual({ style: "bar" });
+  });
+
+  /** A funnel without the marker and its two versions, each on a screen of its own; the engine is what its screen makes it. */
+  const mixed = async (older: "A" | "B") => {
+    const make = (name: string) => w.ok("POST", "/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance", status: "active", content_json: plain });
+    const [first, second] = [await make("First"), await make("Second")];
+    const one = w.quote.funnels[0].variants[0];
+    await w.ok("PUT", `/variants/${one.id}`, { sections: [{ section_id: first.id }] });
+    w.db.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label, status) SELECT 'lgn_00000000000000000000000002', id, 'B', 'active' FROM leadgen_funnels WHERE public_id = ?").run(w.funnel);
+    const two = w.db.prepare("SELECT id, public_id FROM leadgen_funnel_variants WHERE variant_label = 'B'").get() as Obj;
+    await w.ok("PUT", `/variants/${two.id}`, { sections: [{ section_id: second.id }] });
+    w.db.prepare("UPDATE leadgen_funnels SET theme_json = json_remove(theme_json, '$.engine') WHERE public_id = ?").run(w.funnel);
+    const [oldOne, newOne] = older === "A" ? [first, second] : [second, first];
+    w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(newer), newOne.id);
+    const [oldVersion, newVersion] = older === "A" ? [one, two] : [two, one];
+    return { oldOne, oldVersion: oldVersion.public_id as string, newVersion: newVersion.public_id as string };
+  };
+  const drawn = async (version: string) => { const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" }); return preview.html + preview.css as string; };
+  const counts = () => w.db.prepare("SELECT public_id, content_version FROM leadgen_funnel_variants ORDER BY id").all() as Obj[];
+
+  it.each(["A", "B"] as const)("a mixed A/B test with looks, version %s older: a look and a page setting reach the visitors who can see them, on both versions", async older => {
+    const { oldVersion, newVersion } = await mixed(older);
+    // (1) A look of the funnel's own: the newer version draws it, so its page is made anew.
+    const was = counts(), before = await drawn(newVersion);
+    const look = await w.ok("PUT", `/funnels/${w.funnel}/theme`, { looks: { headline: { "text.size": 47 } } });
+    expect.soft(look.bumped_variants).toBeGreaterThan(0);
+    expect.soft(counts(), "the page version goes up").not.toEqual(was);
+    expect.soft(await drawn(newVersion)).not.toBe(before);
+    // (2) The panel shows the thickness the look sets; a new one moves BOTH versions' pages.
+    expect.soft((await w.ok("GET", `/funnels/${w.funnel}/frame`)).frame_config.progress?.thickness, "the panel shows the look").toBe("l");
+    const [oldPage, newPage] = [await drawn(oldVersion), await drawn(newVersion)];
+    await w.ok("PUT", `/funnels/${w.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { thickness: "s" } } });
+    expect.soft(await drawn(oldVersion), "the older version's page moves").not.toBe(oldPage);
+    expect.soft(await drawn(newVersion), "the newer version's page moves").not.toBe(newPage);
+    expect.soft((await w.ok("GET", `/funnels/${w.funnel}/frame`)).frame_config.progress?.thickness).toBe("s");
+    expect.soft(w.row().theme.looks.headline, "the other look stays").toEqual({ "text.size": 47 });
+  });
+
+  it.each(["A", "B"] as const)("a mixed A/B test with looks, version %s older: Apply template names and replaces the look, Undo brings it back", async older => {
+    const { newVersion } = await mixed(older);
+    const before = w.row(), page = await drawn(newVersion);
+    const dry = await w.ok("POST", w.path, { template_id: w.template.id, dry_run: true });
+    expect.soft(dry.confirmations.join(" ")).toContain("It replaces looks you set: Progress thickness");
+    const applied = await w.ok("POST", w.path, { template_id: w.template.id });
+    expect.soft(w.row().theme.looks?.progress_track).toBeUndefined();
+    expect.soft(await drawn(newVersion)).not.toBe(page);
+    expect(applied.undo).toBeDefined();
+    await w.ok("POST", w.path, { undo: applied.undo });
+    expect(w.row()).toEqual(before);
+  });
+
+  it("the marker is written on the way, so the funnel keeps its engine: Undo of that Apply still works", async () => {
+    // The page is newer only because of its template's progress style; the template to come has none.
+    const lane = dynFrameProgressStyles().find(style => style.packs?.length)!.key;
+    const styled = structuredClone(effectiveFrame("centered").frame) as Obj;
+    styled.progress.style = lane;
+    const id = (await w.ok("POST", "/frame-template-records", { name: "Its own style", frame_json: styled })).id;
+    w.db.prepare("UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = ? WHERE public_id = ?")
+      .run(id, JSON.stringify({ version: 1, progress: { thickness: "m" } }), JSON.stringify({ looks: { headline: { "text.size": 47 } } }), w.funnel);
+    const before = w.row();
+    const applied = await w.ok("POST", w.path, { template_id: w.template.id });
+    expect(w.row().theme.engine, "the guard kept the engine").toBe("dyn");
+    expect(applied.undo, "a choice of the person's was replaced").toBeDefined();
+    expect((await w.call("POST", w.path, { undo: applied.undo })).status).toBe(200);
+    expect(w.row()).toEqual({ ...before, theme: { ...before.theme, engine: "dyn" } });
+  });
+
+  it("a funnel whose only version is archived and older: the refusal and the engine answer agree, so its button is there", async () => {
+    w.db.prepare("UPDATE leadgen_funnels SET theme_json = NULL WHERE public_id = ?").run(w.funnel);
+    w.db.prepare("UPDATE leadgen_funnel_variants SET status = 'archived'").run();
+    const screen = w.db.prepare("SELECT public_id FROM leadgen_sections").get() as Obj;
+    const refused = await w.call("PATCH", `/sections/${screen.public_id}`, { content_json: newer });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toContain("still runs the older engine");
+    expect((await w.ok("GET", `/funnels/${w.funnel}/engine`)).dyn_engine).toBe(false);
+  });
+
+  it("the preview of one version ends with the very sheet its visitor's page has; a page on the older engine has none", async () => {
+    const { oldVersion, newVersion } = await mixed("B");
+    const sheet = async (version: string) => {
+      const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" });
+      const at = preview.css.indexOf(":root{--lg-dyn-");
+      return at < 0 ? undefined : preview.css.slice(at) as string;
+    };
+    const page = await (await w.visit(w.quote.id)).text();
+    const live = /<style id="lg-dyn-theme"[^>]*>([\s\S]*?)<\/style>/.exec(page)?.[1];
+    expect(live, "the visitor's page has one").toMatch(/^:root\{--lg-dyn-/);
+    expect(await sheet(newVersion)).toBe(live);
+    expect(await sheet(oldVersion)).toBeUndefined();
   });
 
   it.each(["the first version", "the second version"])("an A/B test where only %s is older: the refusal, the engine answer and the button agree, and one move takes both", async which => {
@@ -179,7 +276,8 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
     expect(refused.status).toBe(409);
     expect(refused.json.error).toContain("still runs the older engine");
     const { token } = await w.ok("GET", `/dyn/looks-move/${w.funnel}/compare`);
-    await w.ok("POST", `/dyn/looks-move/${w.funnel}`, { token });
+    const moved = await w.ok("POST", `/dyn/looks-move/${w.funnel}`, { token });
+    expect(moved.versions, "the answer says how many").toBe(2);
     expect((await w.ok("GET", `/funnels/${w.funnel}/engine`)).dyn_engine, "both versions moved").toBe(true);
     await w.ok("PATCH", `/sections/${older.public_id}`, { content_json: newer });
   });
