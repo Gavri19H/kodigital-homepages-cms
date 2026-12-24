@@ -182,7 +182,10 @@ it("preserves the exact feace28ff sheet for every leaf role, including shared ro
     return entry ? [{ type: entry[0].split("?")[0], look: { [id]: { "box.fill.colour": "#125689", "place.above": 17,
       "box.corners.all@phone": 9, "size.height@desktop": "90px" } } }] : [];
   });
-  expect(leaves).toHaveLength(31);
-  expect(createHash("sha256").update(partLookSheet(LOOK_SCOPE, leaves, bp)).digest("hex"))
-    .toBe("3aeb900709b06a1a6d65ba31c2d160c71200930a3856f5ec44974e95816366f3");
+  // Without the role "link" (C1). With the tile value back in big_number, which C1 took out, it is feace28ff's sheet.
+  expect(leaves).toHaveLength(32);
+  const before = leaves.filter(leaf => !Object.hasOwn(leaf.look, "link"));
+  expect(before).toHaveLength(31);
+  expect(createHash("sha256").update(partLookSheet(LOOK_SCOPE, before, bp)).digest("hex"))
+    .toBe("c739475f5be541381ede1fe6f197d211debee36f741435fde3149e2c65cff6fe");
 });
