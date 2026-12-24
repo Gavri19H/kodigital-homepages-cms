@@ -58,7 +58,7 @@ export const providerIds: CheckRule = async (model, ctx) => {
   if (!checkouts.length) return [];
   ensureDynamicRegistered();
   // Activation can call checkQuoteProblems(db, quote) with no request context.
-  const env = ctx.env ?? (await import("cloudflare:workers")).env as Env;
+  const env = ctx.env ?? { ...(await import("cloudflare:workers")).env as Env, DB: ctx.db, ...(ctx.cache && { CACHE: ctx.cache }) };
   const splits = new Map<string, string[]>();
   const byOffer = new Map<string, Awaited<ReturnType<typeof offerIdProblems>>>();
   const findings: CheckFinding[] = [];

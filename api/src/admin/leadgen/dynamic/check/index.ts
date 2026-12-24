@@ -298,7 +298,10 @@ export const CHECK_RULES: readonly CheckRule[] = [
   ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
 ];
 
-async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_RULES): Promise<CheckFinding[]> {
+/** An older schema has nothing to check; any other error is a check that didn't answer. */
+export const olderSchema = (error: unknown): boolean => /no such (table|column)/.test(String(error));
+
+async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_RULES, failed?: (rule: CheckRule) => void): Promise<CheckFinding[]> {
   const screens = new Map(model.screens.map(screen => [screen.section, screen]));
   const parts = new Map<string, Map<string, CheckNode>>();
   if (model.live) {
@@ -316,8 +319,9 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
         const part = screen && finding.qid ? parts.get(screen.section)?.get(finding.qid) ?? null : null;
         return { ...finding, ...levelFor(finding, model.live, part, screen) };
       });
-    } catch {
-      return []; // A failed rule contributes no rows of its own.
+    } catch (error) {
+      if (!olderSchema(error)) failed?.(rule);
+      return []; // A failed rule contributes no rows of its own; publish names it.
     }
   }));
   return groups.flat();
@@ -396,10 +400,16 @@ export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env
   const model = await loadCheckModel(db, quote);
   // L10-12 already publishes activation.section_overlap; theme.palette.* is also
   // produced by the existing preflight. Neither Studio projection adds a publish row.
-  const findings = await findingsFor(model, { db, env, cache }, CHECK_RULES.filter(rule => rule !== duplicateScreens));
+  const failed: Problem[] = [];
+  const findings = await findingsFor(model, { db, env, cache }, CHECK_RULES.filter(rule => rule !== duplicateScreens), ({ name }) => failed.push({
+    path: `activation.check.unavailable.${name}`, scope: "section", severity: "error",
+    message: `The check “${name.replace(/(?=[A-Z])/g, " ").toLowerCase()}” couldn't run. Try again.`,
+    fix_url: `/admin/leadgen/quotes/${encodeURIComponent(quote.public_id)}/edit`,
+  }));
   // quotes-handlers.ts:7051-7055 drops and recomputes activation.* rows on a stored verdict.
-  return findings.map(finding => ({
+  const rows = findings.map((finding): Problem => ({
     path: `activation.check.${finding.key}`, scope: finding.qid ? "component" : "section",
     severity: finding.level === "block" ? "error" : "warning", message: finding.message, fix_url: fixUrl(finding, model),
   }));
+  return rows.concat(failed);
 }
