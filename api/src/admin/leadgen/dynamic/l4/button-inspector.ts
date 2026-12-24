@@ -586,7 +586,7 @@ ${v2 ? `      // showAction has updated the rows. Reveal the new choice's settin
       before.checked = !after.checked;
 ${v2 ? `      chosen = { action: action.value, popup: value.popup || '' };
       if (popupLine && popupLine.lgPart !== node.question_id) message(popupLine, '');
-      if (popupLine) popupLine.lgPart = node.question_id;
+      if (popupLine) { popupLine.lgPart = node.question_id; maker.newPopupLine(node.question_id, popupLine); }
 ` : ""}      showPosition();
       if (rows) rows.more = false;
       showAction();
@@ -680,9 +680,14 @@ ${v2 ? `    // Before every other listener: an entry that makes a pop-up is neve
       action.disabled = true;
       maker.newPopup(kind, id, syncQuote().id, popupLine).then(function (popup) {
         action.disabled = false;
-        if (!popup) return;
+        if (!popup) {
+          // After Cancel nothing has the focus.
+          if (editing && editing.question_id === id && document.activeElement === document.body) action.focus();
+          return;
+        }
         // Another part was picked meanwhile: nothing is linked. The same entry on the first part links it.
-        if (!editing || editing.question_id !== id) { maker.newPopupLeft(popup.id, popupLine); return; }
+        var now = maker.selected();
+        if (!now || now.question_id !== id || editing.question_id !== id) { maker.newPopupLeft(popup.id, popupLine); return; }
         if (!popupPick.querySelector('option[value="' + popup.id + '"]')) appendOption(popupPick, popup.id, popup.name);
         popupPick.disabled = false;
         popupPick.value = popup.id;

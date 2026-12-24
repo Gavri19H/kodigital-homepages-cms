@@ -152,6 +152,7 @@ describe("the rest of the menu", () => {
     expect((await popup((await rules()).at(-1)!.popup)).content_json.components[0].props.source).toEqual({ offer });
 
     expect((await editor.call("POST", `/dyn/l8/offers/${offer}/duplicate`)).status).toBeLessThan(300);
+    await editor.save(); // left without saving, this sheet would go again
     await editor.open("part-scratch", 1280);
     await editor.tab("Content");
     await editor.page.locator(REVEAL).getByRole("button", { name: "Open checkout sheet" }).click();
@@ -352,5 +353,155 @@ describe.each([1280, 390])("no answer while a pop-up is made, at %i", width => {
     await madeLine().getByText("Scratch card made").waitFor();
     expect((await rules()).length).toBe(before.length + 1);
     expect(cards().length).toBe(1);
+  }, 90_000);
+});
+
+// A pop-up made here goes with the edits that made it: after Undo the line offers to remove it, and leaving without
+// saving removes it. Crossed with typing, Undo and Save, and with answers that come late.
+describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", width => {
+  const cards = () => (editor.db.prepare("SELECT public_id, status FROM leadgen_sections WHERE section_name LIKE 'Scratch card%' ORDER BY id").all() as Obj[]);
+  const history = (act: "undo" | "redo") => editor.page.locator(`[data-studio-act="${act}"]`).first().evaluate((el: any) => el.click());
+  const made = async () => {
+    await button(width);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    return (await rules()).at(-1)!.popup as string;
+  };
+  const checks = async () => JSON.stringify(JSON.parse((await editor.call("GET", `/quotes/${editor.ids.quote}/activation`)).text));
+
+  it("Undo: no untrue “made”, an offer to remove it; Redo: made again", async () => {
+    const before = await rules(), id = await made();
+    await history("undo");
+    await madeLine().getByText("Scratch card is still in this funnel.").waitFor();
+    expect(await madeLine().innerText()).not.toContain("made");
+    await history("redo");
+    await madeLine().getByText("Scratch card made. Save this section to keep the link.").waitFor();
+    await history("undo");
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText("Scratch card removed.").waitFor();
+    expect([await rules(), cards()]).toEqual([before, [{ public_id: id, status: "archived" }]]);
+    expect(await checks()).not.toContain("popup_never_opens." + id);
+  }, 90_000);
+
+  it("Undo on a Scratch card part", async () => {
+    await editor.open("part-scratch", width);
+    await editor.tab("Content");
+    const reveal = editor.page.locator(REVEAL);
+    await reveal.getByRole("button", { name: "Open reward sheet" }).click();
+    await reveal.getByText("Reward sheet made").waitFor();
+    await history("undo");
+    await reveal.getByText("Reward sheet is still in this funnel.").waitFor();
+    expect(await reveal.getByText("Reward sheet made").count()).toBe(0);
+    await reveal.getByRole("button", { name: "Remove it" }).click();
+    await reveal.getByText("Reward sheet removed.").waitFor();
+  }, 90_000);
+
+  it("typed text, then the pick, then Undo: the text stays, the offer comes", async () => {
+    await button(width);
+    const label = editor.page.locator('[data-insp-control="part-button/content/label"] input, [data-insp-control="part-button/content/label"] textarea').first();
+    await label.fill("See my card");
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    await history("undo");
+    await madeLine().getByText("Scratch card is still in this funnel.").waitFor();
+    expect(await label.inputValue()).toBe("See my card");
+  }, 90_000);
+
+  it("Undo after it was removed: Save says that the link leads nowhere, and works after the action is picked again", async () => {
+    const id = await made();
+    await pick("Go to the next screen");
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText("Scratch card removed.").waitFor();
+    await history("undo");
+    await madeLine().getByText("Scratch card was removed. This section opens it again: pick the action once more.").waitFor();
+    await editor.page.locator("#lg-section-save").click();
+    await editor.page.getByText("This section opens “Scratch card”, which was removed. Pick that action once more, then save.").waitFor();
+    expect(editor.writes.filter(row => row.method === "PATCH")).toEqual([]);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    await editor.save();
+    const linked = editor.part("part-button").props.dyn.button_action.popup;
+    expect([linked === id, cards().map(card => card.status)]).toEqual([false, ["archived", "active"]]);
+  }, 90_000);
+
+  it("Remove it while a save runs: nothing is removed under the save", async () => {
+    const id = await made();
+    let go = () => {};
+    await editor.page.route(`**/sections/${editor.ids.sections["part-button"]}`, route => route.request().method() !== "PATCH" ? route.fallback()
+      : new Promise<void>(end => { go = () => { void route.fallback().then(end); }; }));
+    const saved = editor.save();
+    await expect.poll(() => editor.page.locator("#lg-section-save").isDisabled()).toBe(true);
+    await pick("Go to the next screen");
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText("Scratch card stays while this section is being saved. Press again after that.").waitFor();
+    go();
+    await saved;
+    expect([editor.part("part-button").props.dyn.button_action.popup, cards()]).toEqual([id, [{ public_id: id, status: "active" }]]);
+  }, 90_000);
+
+  it("leaving without saving leaves nothing behind", async () => {
+    const before = await rules(), id = await made();
+    editor.page.on("dialog", dialog => { void dialog.accept(); });
+    await editor.page.goto("https://studio.test/admin/leadgen/sections");
+    await expect.poll(() => cards()).toEqual([{ public_id: id, status: "archived" }]);
+    expect(await rules()).toEqual(before);
+  }, 90_000);
+
+  it("saved: it stays, and what the saved section doesn't open goes", async () => {
+    const id = await made();
+    await editor.save();
+    expect(cards()).toEqual([{ public_id: id, status: "active" }]);
+    await editor.page.goto("https://studio.test/admin/leadgen/sections");
+    await editor.page.waitForTimeout(500);
+    expect(cards()).toEqual([{ public_id: id, status: "active" }]);
+  }, 90_000);
+});
+
+describe.each([1280, 390])("Which offer does it sell?, at %i", width => {
+  const which = () => editor.page.locator("[data-new-popup-offer]:visible");
+  const twoOffers = async () => { expect((await editor.call("POST", `/dyn/l8/offers/${editor.ids.offers["plans"]}/duplicate`)).status).toBeLessThan(300); };
+
+  it("Cancel makes nothing, gives the menu back, and every entry works", async () => {
+    await twoOffers();
+    const before = await rules();
+    await button(width);
+    await pick("Open checkout sheet");
+    await which().waitFor();
+    await shot(`button-which-offer-${width}`);
+    await madeLine().getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => menu().isEnabled()).toBe(true);
+    expect([await madeLine().isVisible(), await menu().inputValue(), await rules()]).toEqual([false, "continue", before]);
+    expect(await menu().evaluate(el => el === (globalThis as any).document.activeElement)).toBe(true);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+  }, 90_000);
+
+  it("another part picked while it asks: the question goes and the menus work", async () => {
+    await twoOffers();
+    await button(width);
+    const own = await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.selected().question_id as string);
+    await pick("Open checkout sheet");
+    await which().waitFor();
+    const select = (id: string | null) => editor.page.evaluate(qid => { (globalThis as any).__LG_INSPECTOR__.studio.select(qid); }, id);
+    await select(null);
+    await select(own);
+    await expect.poll(() => menu().isEnabled()).toBe(true);
+    expect(await which().count()).toBe(0);
+    await pick("Open checkout sheet");
+    await which().selectOption(editor.ids.offers["plans"]!);
+    await madeLine().getByText("Checkout sheet made").waitFor();
+  }, 90_000);
+
+  it("the offers come late, after another part was picked: nothing is asked there", async () => {
+    await twoOffers();
+    await button(width);
+    let go = () => {};
+    await editor.page.route("**/dyn/l8/checkout-sources", route => new Promise<void>(end => { go = () => { void route.fallback().then(end); }; }));
+    await pick("Open checkout sheet");
+    await expect.poll(() => menu().isDisabled()).toBe(true);
+    await editor.page.evaluate(() => { (globalThis as any).__LG_INSPECTOR__.studio.select(null); });
+    go();
+    await editor.page.waitForTimeout(300);
+    expect(await editor.page.locator("[data-new-popup-offer]").count()).toBe(0);
   }, 90_000);
 });

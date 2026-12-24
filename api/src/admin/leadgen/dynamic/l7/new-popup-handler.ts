@@ -18,6 +18,7 @@ const NAMED = `
 /**
  * Takes back a pop-up that an action menu made (studio/new-popup.ts): its rule and the pop-up go in one write, or neither.
  * A pop-up that anything stored still opens is refused, whatever the editor's unsaved draft says.
+ * "untouched": the editor was left without saving, so nobody was asked. A pop-up that somebody filled in stays.
  */
 export const removeNewPopupRoute: DynAdminRoute = {
   lane: "l7", method: "POST", path: "l7/new-popup/remove",
@@ -26,8 +27,8 @@ export const removeNewPopupRoute: DynAdminRoute = {
     const body = await readJsonBody(c), db = c.env.DB;
     const selector = idSelector("quote", String(body?.["quote"] ?? ""));
     const quote = selector && await db.prepare(`SELECT id FROM leadgen_quotes WHERE ${selector.column} = ?`).bind(selector.value).first<{ id: number }>();
-    const popup = await db.prepare("SELECT public_id, section_name, status FROM leadgen_sections WHERE public_id = ? AND display_mode = 'popup'")
-      .bind(String(body?.["popup"] ?? "")).first<{ public_id: string; section_name: string; status: string }>();
+    const popup = await db.prepare("SELECT public_id, section_name, status, created_at, updated_at FROM leadgen_sections WHERE public_id = ? AND display_mode = 'popup'")
+      .bind(String(body?.["popup"] ?? "")).first<{ public_id: string; section_name: string; status: string; created_at: number; updated_at: number }>();
     if (!quote || !popup) return c.json({ error: "This pop-up was not found. Nothing was removed." }, 404);
 
     const refuse = (why: string) => c.json({ error: `“${popup.section_name}” stays. ${why}.` }, 409);
@@ -52,11 +53,14 @@ export const removeNewPopupRoute: DynAdminRoute = {
       if (refused) return c.json(refused, 409);
     }
     if (!drops && popup.status === "archived") return c.json({ removed: true });
+    const untouched = body?.["untouched"] === true;
+    if (untouched && popup.updated_at !== popup.created_at) return refuse("Somebody changed it since it was made");
     // The same questions once more inside the write: json() fails on the text and nothing is written.
     try {
       await db.batch([
         db.prepare(`SELECT json(CASE WHEN EXISTS (${NAMED}) OR (SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ?2 AND area = 'popups') IS NOT ?3
-          THEN 'changed meanwhile' ELSE '1' END) AS guard`).bind(popup.public_id, quote.id, stored?.json ?? null),
+          OR (?4 AND EXISTS (SELECT 1 FROM leadgen_sections WHERE public_id = ?1 AND updated_at <> created_at))
+          THEN 'changed meanwhile' ELSE '1' END) AS guard`).bind(popup.public_id, quote.id, stored?.json ?? null, Number(untouched)),
         ...(!drops ? [] : [json === null
           ? db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'popups'").bind(quote.id)
           : db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ?, updated_at = datetime('now') WHERE quote_id = ? AND area = 'popups'").bind(json, quote.id)]),

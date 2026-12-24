@@ -262,6 +262,7 @@ const scratchBrowserScript = `
         view.popupLine.className = 'form-help';
         view.popupLine.setAttribute('role', 'status');
         view.popupLine.hidden = true;
+        maker.newPopupLine(view.record.question_id, view.popupLine);
       }
       view.screenLabel = element(slot, 'label', 'Screen');
       view.screenSelect = select(view.screenLabel, 'Screen');

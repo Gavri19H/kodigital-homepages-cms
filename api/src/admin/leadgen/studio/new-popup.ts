@@ -13,7 +13,12 @@ export const newPopupScript = String.raw`
     reward: { name: 'Reward sheet', shape: 'sheet_card' }
   };
   // Made in this visit: by part and kind, so a second pick opens the same one, and by id, so it can be removed again.
-  var made = {}, byId = {}, busy = false;
+  var made = {}, byId = {};
+  // The pop-up being made now: { key, part, host, done, cancel }. cancel is there while a question waits for its answer.
+  var running = null;
+  // Taken back in this visit, by id: Undo can bring a link to one back into the draft.
+  var gone = {};
+  var line = null; // the menu line drawn last: { part, host }
   // Its rule had no answer and could not be read again: the next pick of the same entry goes on with it.
   var halfMade = {};
   // Its removal is under way, or had no answer: never linked again before the server said what is true.
@@ -28,7 +33,9 @@ export const newPopupScript = String.raw`
         if (response.ok) return reply;
         if (response.status >= 500) throw unsure();
         var issue = (reply.issues || [])[0];
-        throw new Error((issue && issue.message) || reply.error || 'It could not be saved. Try again.');
+        var refused = new Error((issue && issue.message) || reply.error || 'It could not be saved. Try again.');
+        refused.status = response.status;
+        throw refused;
       });
     });
   }
@@ -43,7 +50,13 @@ export const newPopupScript = String.raw`
     });
   }
   function inDraft(id) { return JSON.stringify(inspectorApi.studio.draftSection().content).indexOf(id) !== -1; }
-  function say(host, text) { host.textContent = text; host.hidden = !text; }
+  function say(host, text) { host.textContent = text; host.hidden = !text; host.lgLink = ''; }
+  function here(partId, host) {
+    var node = inspectorApi.studio.selected();
+    return !!node && node.question_id === partId && host.isConnected !== false;
+  }
+  // An answer can come late: the line then belongs to another part, or its panel is gone.
+  function tell(run, text) { if (here(run.part, run.host)) say(run.host, text); }
   function add(host, tag, text) { var el = document.createElement(tag); el.textContent = text; host.appendChild(el); return el; }
 
   // The same starting part the Add tab inserts (add-part.ts data-part-seed).
@@ -66,13 +79,17 @@ export const newPopupScript = String.raw`
     sells.forEach(function (key) { if (found && found[key] !== undefined) kept[key] = found[key]; });
     return kept;
   }
-  function pickOffer(host) {
-    var here = plansHere();
-    if (here) return Promise.resolve(here);
+  function cancelled() { var error = new Error(''); error.cancelled = true; return error; }
+  function pickOffer(run) {
+    var host = run.host, plans = plansHere();
+    if (plans) return Promise.resolve(plans);
     return request('dyn/l8/checkout-sources').then(function (data) {
       if (!data.offers.length) throw new Error('Add a product offer first. The checkout sheet sells it.');
       if (data.offers.length === 1) return { source: { offer: data.offers[0].id } };
-      return new Promise(function (choose) {
+      // The question belongs to the part whose menu asked.
+      if (!here(run.part, host)) throw cancelled();
+      return new Promise(function (choose, stop) {
+        run.cancel = function () { run.cancel = null; say(host, ''); stop(cancelled()); };
         say(host, '');
         host.hidden = false;
         var label = add(host, 'label', 'Which offer does it sell?');
@@ -87,15 +104,19 @@ export const newPopupScript = String.raw`
         ['input', 'change'].forEach(function (type) {
           select.addEventListener(type, function (event) {
             event.stopPropagation();
-            if (type === 'change' && select.value) choose({ source: { offer: select.value } });
+            if (type === 'change' && select.value && run.cancel) { run.cancel = null; choose({ source: { offer: select.value } }); }
           });
         });
+        var no = add(host, 'button', 'Cancel');
+        no.setAttribute('type', 'button');
+        no.className = 'btn btn-sm btn-outline';
+        no.addEventListener('click', function () { if (run.cancel) run.cancel(); });
         select.focus();
       });
     });
   }
-  function parts(kind, host) {
-    if (kind === 'checkout') return pickOffer(host).then(function (offer) {
+  function parts(kind, run) {
+    if (kind === 'checkout') return pickOffer(run).then(function (offer) {
       return [part('part-checkout', Object.assign({ show: { plans: false, summary: true, payment: true, guarantee: false } }, offer))];
     });
     if (kind === 'scratch') return Promise.resolve([part('part-scratch')]);
@@ -103,13 +124,13 @@ export const newPopupScript = String.raw`
     return Promise.resolve([part('part-text', { role: 'heading', text: '' }), part('part-text', { role: 'body', text: '' }),
       part('part-button', { label: 'Continue', dyn: { button_action: { do: 'popup_close' } } })]);
   }
-  function create(kind, quote, host) {
+  function create(kind, quote, run) {
     return request(settings(quote)).then(function (before) {
-      return parts(kind, host).then(function (components) {
+      return parts(kind, run).then(function (components) {
         var names = before.popups.map(function (row) { return row.name; });
         var name = kinds[kind].name, n = 2;
         while (names.indexOf(name) !== -1) name = kinds[kind].name + ' ' + n++;
-        say(host, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
+        tell(run, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
         var section = inspectorApi.studio.draftSection();
         return request('sections', 'POST', { section_name: name, headline_text: name, activity: section.activity, vertical: section.vertical,
           status: 'active', display_mode: 'popup', content_json: { components: components } }).catch(function (error) {
@@ -161,38 +182,63 @@ export const newPopupScript = String.raw`
       });
     });
   }
-  function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', { quote: popup.quote, popup: popup.id, section: state.public_id }); }
+  function removal(popup) { return { quote: popup.quote, popup: popup.id, section: state.public_id }; }
+  function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', removal(popup)); }
+  // Gives true when it is gone, false when the server keeps it (409). Any other answer says nothing about the pop-up.
+  function takeBack(popup) {
+    return remove(popup).then(function () { return true; }, function (error) {
+      if (error.status === 404) return true;
+      if (error.status === 409) { popup.kept = error.message; return false; }
+      throw error;
+    }).then(function (away) {
+      if (leaving[popup.key] === popup) delete leaving[popup.key];
+      if (away) { delete byId[popup.id]; gone[popup.id] = popup; } else made[popup.key] = popup;
+      return away;
+    });
+  }
 
   // host: the line under the menu. Resolves to { id, name }, or null when nothing was made (the line says why).
   inspectorApi.studio.newPopup = function (kind, partId, quote, host) {
-    if (busy) return Promise.resolve(null);
     var key = partId + '/' + kind;
+    if (running) {
+      // A question that waits gives way to the next pick.
+      if (running.cancel) {
+        var before = running.done;
+        running.cancel();
+        return before.then(function () { return inspectorApi.studio.newPopup(kind, partId, quote, host); });
+      }
+      if (running.key !== key) say(host, 'Another pop-up is being made. Try again in a moment.');
+      return Promise.resolve(null);
+    }
     if (made[key]) return Promise.resolve(made[key]);
-    busy = true;
+    var run = running = { key: key, part: partId, host: host };
     say(host, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
-    return Promise.resolve(leaving[key] && stillThere(key)).then(function (back) {
-      return back ? Promise.resolve(back) : make(kind, key, quote, host);
+    run.done = Promise.resolve(leaving[key] && stillThere(key)).then(function (back) {
+      return back || make(kind, key, quote, run);
     }).then(function (popup) {
       made[key] = byId[popup.id] = popup;
       popup.key = key;
-      say(host, '');
+      popup.part = partId;
+      tell(run, '');
       return popup;
     }).catch(function (error) {
-      say(host, error.unsure ? 'No answer from the server. Pick it again when you are back online.' : error.message);
+      if (!error.cancelled) tell(run, error.unsure ? 'No answer from the server. Pick it again when you are back online.' : error.message);
       return null;
-    }).then(function (popup) { busy = false; return popup; });
+    }).then(function (popup) {
+      running = null;
+      // The panel was drawn again meanwhile, so the part has a new line.
+      if (line && line.host !== host) inspectorApi.studio.newPopupLine(line.part, line.host);
+      return popup;
+    });
+    return run.done;
   };
   // Asks once more to take it back. Gives null when it is gone, the pop-up when the server keeps it.
   function stillThere(key) {
     var popup = leaving[key];
-    return popup.removal.catch(function () { return remove(popup); }).then(function () { delete leaving[key]; return null; }, function (error) {
-      if (error.unsure) throw error;
-      delete leaving[key];
-      return popup;
-    });
+    return popup.removal.catch(function () { return takeBack(popup); }).then(function (away) { return away ? null : popup; });
   }
-  function make(kind, key, quote, host) {
-    return (halfMade[key] ? Promise.resolve(halfMade[key]) : funnelOf(quote).then(function (id) { return create(kind, id, host); })).then(function (popup) {
+  function make(kind, key, quote, run) {
+    return (halfMade[key] ? Promise.resolve(halfMade[key]) : funnelOf(quote).then(function (id) { return create(kind, id, run); })).then(function (popup) {
       halfMade[key] = popup;
       return giveRule(kind, popup).then(function () { delete halfMade[key]; return popup; }, function (error) {
         if (!error.unsure) delete halfMade[key];
@@ -202,8 +248,11 @@ export const newPopupScript = String.raw`
   }
   // After the pick: where to fill it in. The open section keeps its unsaved edits, so it opens beside it.
   inspectorApi.studio.newPopupMade = function (popup, host) {
-    say(host, popup.name + ' made. Save this section to keep the link. ');
+    say(host, popup.name + ' made. ' + (popup.saved ? '' : 'Save this section to keep the link. '));
+    host.lgLink = 'made';
     var link = add(host, 'a', 'Fill it in ›');
+    // Whoever opens it may be writing in it: from here on it is taken back only when asked.
+    ['click', 'auxclick'].forEach(function (type) { link.addEventListener(type, function () { popup.opened = true; }); });
     link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(popup.id) + '/edit?quote_id=' + encodeURIComponent(popup.quote));
     link.setAttribute('target', '_blank');
     link.setAttribute('rel', 'noopener');
@@ -213,6 +262,7 @@ export const newPopupScript = String.raw`
     var popup = byId[id];
     if (!popup || inDraft(id)) return;
     say(host, popup.name + ' is still in this funnel. ');
+    host.lgLink = 'left';
     var press = add(host, 'button', 'Remove it');
     press.setAttribute('type', 'button');
     press.className = 'btn btn-sm btn-outline';
@@ -220,27 +270,84 @@ export const newPopupScript = String.raw`
       // Asked at the press: since this line was drawn a part of the draft can point to it again. The server asks the same
       // of everything that is stored, and refuses.
       if (inDraft(id)) { say(host, popup.name + ' stays. This section opens it.'); return; }
+      // The save under way may carry the link this draft no longer has.
+      if (studioSaveButton && saveBusy()) { host.firstChild.textContent = popup.name + ' stays while this section is being saved. Press again after that. '; return; }
       press.disabled = true;
       // From here on it can be gone, also when no answer comes: the same entry makes a new one, or asks first.
       delete made[popup.key];
       leaving[popup.key] = popup;
-      popup.removal = remove(popup);
-      popup.removal.then(function () {
-        if (leaving[popup.key] === popup) delete leaving[popup.key];
-        delete byId[id];
-        say(host, inDraft(id) ? popup.name + ' was removed before this section opened it again. Pick the action once more.' : popup.name + ' removed.');
+      popup.removal = takeBack(popup);
+      function ours() { return press.parentNode === host; } // or the line says something else by now
+      popup.removal.then(function (away) {
+        if (!ours()) return;
+        if (away && inDraft(id)) sayGone(popup, host);
+        else say(host, away ? popup.name + ' removed.' : popup.kept);
       }, function (error) {
-        if (!error.unsure) {
-          if (leaving[popup.key] === popup) { delete leaving[popup.key]; made[popup.key] = popup; }
-          say(host, error.message);
-          return;
-        }
+        if (!ours()) return;
         // Pressing again is safe: what is gone already is answered as removed.
-        if (press.parentNode !== host) return; // the same entry was picked meanwhile and has its own line
         press.disabled = false;
-        host.firstChild.textContent = 'No answer from the server. Press again to remove ' + popup.name + '. ';
+        host.firstChild.textContent = (error.unsure ? 'No answer from the server.' : error.message) + ' Press again to remove ' + popup.name + '. ';
       });
     });
   };
+  function sayGone(popup, host) {
+    say(host, popup.name + ' was removed. This section opens it again: pick the action once more. ');
+    host.lgLink = 'gone';
+  }
+
+  // A menu's line, each time its part is shown: at a pick, and after Undo and Redo. What it says about the pop-up made
+  // from this part follows the draft.
+  inspectorApi.studio.newPopupLine = function (partId, host) {
+    line = { part: partId, host: host };
+    setTimeout(function () {
+      if (running || !here(partId, host)) return;
+      function ofPart(list, linked) {
+        return Object.keys(list).map(function (id) { return list[id]; }).filter(function (popup) {
+          return popup.part === partId && inDraft(popup.id) === linked;
+        })[0];
+      }
+      var away = ofPart(gone, true), left = ofPart(byId, false), linked = ofPart(byId, true);
+      if (away) sayGone(away, host);
+      else if (left) { if (!leaving[left.key]) inspectorApi.studio.newPopupLeft(left.id, host); }
+      else if (linked) inspectorApi.studio.newPopupMade(linked, host);
+      else if (host.lgLink) say(host, '');
+    }, 0);
+  };
+  inspectorApi.studio.on('select', function () {
+    if (running && running.cancel && !here(running.part, running.host)) running.cancel();
+  });
+  // Undo can bring back the link to a pop-up that is gone, also of a part that isn't shown now.
+  inspectorApi.studio.on('before-save', function (save) {
+    [[gone, 'was removed'], [leaving, 'may be gone: the server has not answered yet']].forEach(function (list) {
+      Object.keys(list[0]).forEach(function (key) {
+        var popup = list[0][key];
+        if (inDraft(popup.id)) save.cancel('This section opens “' + popup.name + '”, which ' + list[1] + '. Pick that action once more, then save.');
+      });
+    });
+  });
+  inspectorApi.studio.on('saved', function (saved) {
+    var stored = JSON.stringify((saved.body && saved.body.content_json) || '');
+    Object.keys(byId).forEach(function (id) { byId[id].saved = stored.indexOf(id) !== -1; });
+  });
+
+  // Leaving the editor: what nothing stored opens goes with the edits that are not saved. The server decides, and keeps
+  // what somebody filled in. A save under way can still store the link, so then nothing is asked.
+  var sent = false;
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', function () {
+      if (studioSaveButton && saveBusy()) return;
+      [byId, halfMade].forEach(function (list) {
+        Object.keys(list).forEach(function (key) {
+          if (list[key].opened || list[key].saved) return;
+          sent = true;
+          fetch(admin + 'dyn/l7/new-popup/remove', { method: 'POST', credentials: 'same-origin', keepalive: true,
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign(removal(list[key]), { untouched: true }))
+          }).catch(function () {});
+        });
+      });
+    });
+    // The Back button can show this page as it was left: its draft names what was taken back.
+    window.addEventListener('pageshow', function (event) { if (event.persisted && sent) window.location.reload(); });
+  }
 }());
 `;
