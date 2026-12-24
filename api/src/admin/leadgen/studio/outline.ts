@@ -2013,7 +2013,7 @@ export const module: StudioModule = {
           var key = row.funnel_public_id || 'quote:' + row.quote_public_id;
           if (!byId[key]) funnels.push(byId[key] = { id: row.funnel_public_id, quote: row.quote_name,
             name: row.funnel_name || row.quote_name + ' (shared screen)', active: false });
-          if (row.variant_status === 'active') byId[key].active = true;
+          if (row.variant_status === 'active' && row.served !== false) byId[key].active = true;
         });
         var candidates = body.live_funnels ? funnels.filter(function (f) { return f.id && f.active; }) : [];
         // Same live rule as the Save guard: getFunnelHandler's live_sites (quotes-handlers.ts:2480).
