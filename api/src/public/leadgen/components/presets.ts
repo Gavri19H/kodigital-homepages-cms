@@ -2317,9 +2317,9 @@ export function renderMultiChoiceCardGroup(
   const markerResolutions = choices.map((c) => resolveSelectedMarker(node, c.style, design));
   const anyMark = markerResolutions.some((m) => m === "mark");
   // X07: under a mark group every .lg-card-multi is the styles.ts 2-column
-  // grid (ring | text), otherwise the base flex column — the Answer text
-  // alignment is expressed in whichever layout the card really has.
-  const textFamily: ChoiceTextFamily = anyMark ? "card_mark_grid" : "card";
+  // grid (ring | text), otherwise the base flex column, and Picture on the right has its own three columns: the alignment follows
+  // whichever layout the card really has.
+  const textFamily: ChoiceTextFamily = anyMark && (ctx?.classic_studio || dynOption(node, "choice_look")?.look !== "picture_right") ? "card_mark_grid" : "card";
   const card = (c: LeadgenChoice, index: number): string => {
     const titleText = typeof c.title === "string" && c.title !== "" ? c.title : c.label;
     const desc =
