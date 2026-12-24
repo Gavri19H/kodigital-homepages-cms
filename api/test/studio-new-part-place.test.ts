@@ -3,7 +3,7 @@
 // The real editor in Chromium over a fresh in-memory database; every request is answered here.
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
@@ -32,6 +32,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   beforeAll(async () => { browser = await chromium.launch(); });
   afterAll(async () => { await browser?.close(); });
   beforeEach(async () => {
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
     ensureDynamicRegistered();
     db = createDb();
     addSite(db, "main", "Main", "finance");
@@ -97,7 +98,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const save = async () => {
     const was = JSON.stringify(stored());
     await page.locator("#lg-section-save").click();
-    await expect.poll(() => JSON.stringify(stored()) !== was, { timeout: 15_000, message: "saved" }).toBe(true);
+    const said = () => page.locator("#lg-section-error, [data-studio-save-problems]").allInnerTexts().catch(() => ["the page loads again"]);
+    await expect.poll(async () => JSON.stringify(stored()) !== was ? "saved" : (await said()).join(" "), { timeout: 15_000 }).toBe("saved");
   };
   /** The part the outline shows as picked. */
   const picked = () => page.locator("[data-outline-qid][data-outline-selected]").first().getAttribute("data-outline-qid");
@@ -210,6 +212,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.evaluate(() => { (globalThis as any).document.querySelector('[data-studio-topbar] [data-studio-act="undo"]').click(); });
     await expect.poll(() => page.locator("[data-outline-qid]").count()).toBe(2);
     await nothing();
+    await search("", false);
     await addPart("part-text");
     await save();
     expect(shape(stored(), known())).toBe("a NEW q_next");
