@@ -75,9 +75,12 @@ export function mergeFlow(fresh: any, before: any, edited: any, sent: any): Flow
         var here = rowOf(lists[1], by, row[by]);
         return row[by] !== mine[by] && row[only] === mine[only] && !(here && here[only] === mine[only]);
       }).forEach(function (row: any) {
+        var shown = !screens && rowOf(lists[1], by, row[by]);
         clashes.push({ field: setting + " " + only + " " + row[by], name: screens ? names[only] : names.link, screen: row.section, now: text(row) });
         if (screens) delete row[only];
-        if (!screens || Object.keys(row).length === 1) rows.splice(rows.indexOf(row), 1);
+        // A link this page still shows, leading elsewhere: it goes back to that, or the page would show a link that is gone.
+        if (shown) rows[rows.indexOf(row)] = copy(shown);
+        else if (!screens || Object.keys(row).length === 1) rows.splice(rows.indexOf(row), 1);
       });
     });
     if (rows.length) fresh[setting] = rows;

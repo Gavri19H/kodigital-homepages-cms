@@ -232,6 +232,18 @@ describe("two windows on the Flow settings", () => {
     expect(await b.save()).toBe("Saved");
     expect(links()).toEqual([["k1", second]]);
   });
+  it("a link the page still shows elsewhere was moved to the screen this page wants: it goes back to what the page shows", async () => {
+    const start2 = await tab();
+    start2.add(third);
+    await start2.save();
+    const [a, b] = [await tab(), await tab()], other = links()[1][0];
+    a.link(other, second);
+    expect(await a.save()).toBe("Saved");
+    b.link("k1", second);
+    expect(await b.save()).toBe(told('the link to "Page 2"'));
+    expect(await b.save()).toBe("Saved");
+    expect(links()).toEqual([["k1", second], [other, third]]);
+  });
   it("a new link whose save never arrived: a number given to somebody else's link since is not taken from it", async () => {
     const [a, b] = [await tab(), await tab()];
     b.add(second);

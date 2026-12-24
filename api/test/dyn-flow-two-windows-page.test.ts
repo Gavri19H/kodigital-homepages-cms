@@ -64,6 +64,64 @@ describe("the Flow tab in two windows", () => {
     await other.close();
   }, 120_000);
 
+  it("a second link to the same screen, and a link removed in the other window", async () => {
+    const page = editor.page, other = await page.context().newPage();
+    editor.db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE area = 'flow'").run();
+    const [one, two] = (await flow()).screens as { public_id: string; name: string }[], a = await open(page, 1280), b = await open(other, 1280);
+    await a.link(one!.public_id);
+    expect(await a.save()).toBe("Saved");
+    await b.link(one!.public_id);
+    const who = b.tab.locator('[data-l12-link] [name="who"]').last(), choices = await who.locator("option").evaluateAll(all => all.map(option => (option as unknown as { value: string }).value));
+    const mine = choices.at(-1)!;
+    await who.selectOption(mine);
+    const theirs = (await flow()).settings.links[0].who;
+    if (theirs === mine) expect(await b.save()).toBe("Saved");
+    else {
+      expect(await b.save()).toBe(`Someone else changed the link to "${one!.name}". Save again to use yours.`);
+      expect(await b.save()).toBe("Saved");
+    }
+    expect((await flow()).settings.links).toMatchObject([{ section: one!.public_id, who: mine }]);
+    const c = await open(page, 1280);
+    await c.tab.locator("[data-l12-link] [data-l12-remove]").first().click();
+    expect(await c.save()).toBe("Saved");
+    await b.tab.locator('[data-l12-link] [name="section"]').last().selectOption(two!.public_id);
+    expect(await b.save()).toBe(`Someone else removed the link to "${one!.name}". Save again to put yours back.`);
+    expect(await b.save()).toBe("Saved");
+    expect((await flow()).settings.links).toMatchObject([{ section: two!.public_id }]);
+    expect(editor.errors).toEqual([]);
+    await other.close();
+  }, 120_000);
+
+  it.each(["theme", "funnel"] as const)("custom styling of a %s: the second window is told, keeps its text, and its next Save stores it", async scope => {
+    const page = editor.page, other = await page.context().newPage(), { ids } = editor;
+    const address = scope === "theme" ? `${ORIGIN}/themes?embed=1&theme=${encodeURIComponent(ids.theme)}&screen=part-defaults`
+      : `${ORIGIN}/quotes/${ids.quote}/edit?screen=part-defaults&funnel=${encodeURIComponent(ids.funnel)}#tab=templates&funnel=${encodeURIComponent(ids.funnel)}`;
+    const box = async (window: Page) => {
+      await window.setViewportSize({ width: 1440, height: 1000 });
+      await window.goto(address);
+      await window.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
+      const details = window.locator("details[data-lg-custom-styling]");
+      await details.locator("summary").click();
+      const save = details.locator("[data-lg-custom-styling-save]");
+      await expect.poll(() => save.isEnabled(), { timeout: 15_000 }).toBe(true);
+      return { text: details.locator("textarea"), async save(text?: string) {
+        if (text !== undefined) await details.locator("textarea").fill(text);
+        await save.click();
+        await expect.poll(() => save.isEnabled(), { timeout: 15_000 }).toBe(true);
+        return (await details.locator("[data-lg-custom-styling-status]").innerText()).trim();
+      } };
+    };
+    const stored = async () => JSON.parse((await editor.call("POST", "/looks/plan", { scope, targetId: scope === "theme" ? ids.theme : ids.funnel })).text).customStyling;
+    const [first, second] = [".lg-btn{letter-spacing:1px}", ".lg-btn{letter-spacing:2px}"], a = await box(page), b = await box(other);
+    expect(await a.save(first)).toBe("Saved.");
+    expect(await b.save(second)).toBe("Someone else changed this setting. Save again to use yours.");
+    expect([await stored(), await b.text.inputValue()]).toEqual([first, second]);
+    expect(await b.save()).toBe("Saved.");
+    expect(await stored()).toBe(second);
+    expect(await (await box(page)).text.inputValue()).toBe(second);
+    await other.close();
+  }, 120_000);
+
   it("a pop-up opened from the Sections list: one funnel's broken record doesn't hide the other's rule; when none is left, the funnel is named", async () => {
     const make = async (path: string, body: unknown) => { const reply = await editor.call("POST", path, body); if (reply.status > 299) throw new Error(`SETUP (not a red): ${path} ${reply.status} ${reply.text.slice(0, 300)}`); return JSON.parse(reply.text); };
     const popup = await make("/sections", { section_name: "Shared pop-up", activity: "Sample", vertical: "Sample", headline_text: "Hello", status: "active", display_mode: "popup",
