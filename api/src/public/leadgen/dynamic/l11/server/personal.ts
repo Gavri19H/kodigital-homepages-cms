@@ -3,7 +3,7 @@
 import { buildSectionFacts } from "../../../../../analytics/leadgen-enrich";
 import { flattenComponents, type LeadgenComponentNode } from "../../../components/content-schema";
 import { parseSectionComponents } from "../../../config-dto";
-import { personalAddressCleaner } from "../../../personal-address";
+import { personalRule } from "../../../personal-address";
 import { answerRefNames } from "../../l1/answer-key";
 import { readL1Settings, type L1Calc } from "../../l1/area";
 import { projectPopups } from "../../l7/popups-model";
@@ -116,16 +116,16 @@ export function personalParameters(flow: string | null, values: PersonalValues |
 type Clean = (address: string) => string;
 
 function cleaned(value: unknown, clean: Clean): unknown {
-  if (typeof value === "string") return /^https?:/i.test(value) ? clean(value) : value;
+  if (typeof value === "string") return /^\S*[:/?#]\S*$/.test(value) ? clean(value) : value;
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map(item => cleaned(item, clean));
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleaned(item, clean)]));
 }
 
 /** The event as a partner may have it: the page address and where the visitor came from without their personal parameters
- *  (S0-0193). For Google Analytics every other address in it too. */
+ *  (S0-0193). For Google Analytics every other link in it too: whole, relative or an app's. */
 export function withoutPersonalAddresses(connector: Connector, ctx: EventContext, parameters: readonly string[] = []): EventContext {
-  const clean = personalAddressCleaner(parameters), google = isGoogleAnalytics(connector);
+  const { clean } = personalRule(parameters), google = isGoogleAnalytics(connector);
   const values = (google ? cleaned(ctx.values, clean) : { ...ctx.values }) as EventContext["values"];
   for (const ref of ["ready:page_url", "ready:referrer"]) {
     const value = values[ref];

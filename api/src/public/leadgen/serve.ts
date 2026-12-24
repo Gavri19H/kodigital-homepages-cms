@@ -128,7 +128,7 @@ import type { LeadgenComponentNode } from "./components/content-schema";
 // (read on the cold path only; nothing is read for a funnel without one).
 import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
 import { embedFn } from "../../admin/leadgen/embed-fn";
-import { personalAddressCleaner } from "./personal-address";
+import { personalRule } from "./personal-address";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
 import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
@@ -464,7 +464,7 @@ export function ga4HeadSnippet(measurementId: string | null, filled: readonly st
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
     "(function(w,d){var script;" +
-    `if(!${embedFn(ga4WithoutPersonalData)}(w,${jsStringLiteral(id)},${embedFn(personalAddressCleaner)}(${JSON.stringify(filled)}),` +
+    `if(!${embedFn(ga4WithoutPersonalData)}(w,${jsStringLiteral(id)},${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,` +
     "gtag,function(){return !!script}))return;" +
     "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +
