@@ -645,7 +645,7 @@ ${ENGINE_WAY_SCRIPT}
   });
 
   request('GET', '').then(function (response) {
-    if (!response.ok) throw new Error('Variables unavailable');
+    if (!response.ok) return response.json().then(function (result) { throw { says: result.error }; });
     savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}');
     return response.json();
   }).then(function (data) {
@@ -655,8 +655,9 @@ ${ENGINE_WAY_SCRIPT}
     vars.refresh(true);
     [newCalc, newTimer].forEach(function (button) { button.disabled = false; });
     syncSave();
-  }).catch(function () {
-    status.textContent = 'Could not load variables.';
+  }).catch(function (error) {
+    // The server says why. Nothing can be added or saved on a list that isn't there.
+    status.textContent = error && error.says || 'Could not load variables.';
   });
 })();
 `;
