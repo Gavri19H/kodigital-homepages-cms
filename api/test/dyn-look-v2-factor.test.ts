@@ -44,7 +44,7 @@ describe("X64 mapping factors", () => {
       const saved = savedContent(control(countRow, record, seconds));
       expect(saved).toEqual({ components: [{ ...node, props: { dyn: {} }, look: { headline: look } }] });
       const stored = saved.components[0];
-      expect(lookCss(".page", stored.look, { desktopMin: "900px" })).toContain(`--lg-look-motion-count-duration_ms:${ms}ms!important`);
+      expect(lookCss(".page", stored.look, { desktopMin: "900px" })).toContain(`--lg-look-play-count-duration_ms:${ms}ms!important`);
       expect(shownField(countRow, stored, stored.look)).toEqual({ path: "props.dyn.count_up.seconds", stored: seconds, look });
       const view = partReadBack(saved, [countRow]) as typeof saved;
       expect(view.components[0]).toEqual({ ...record, look: stored.look });
@@ -100,7 +100,7 @@ describe("X64 mapping factors", () => {
     const stored = saved.components[0];
     expect(stored.look).toEqual({ headline: changes });
     expect(effectiveLook("headline", { rows: [delayRow], node: stored.look, old: { part: { node: record } } })).toEqual(changes);
-    expect(lookCss(".page", stored.look, { desktopMin: "900px" })).toContain("--lg-look-motion-in-delay_ms:1001ms!important");
+    expect(lookCss(".page", stored.look, { desktopMin: "900px" })).toContain("--lg-look-play-in-delay_ms:1001ms!important");
     expect(shownField(delayRow, stored, stored.look)?.stored).toBe(1.001);
     expect(partReadBack(saved, [delayRow])).toEqual({ components: [{ ...wait(1.001), look: stored.look }] });
   });
