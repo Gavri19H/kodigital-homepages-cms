@@ -68,7 +68,7 @@ describe("Play with sample answers, every kind of question", () => {
     // A pop-up opens "after an answer", any answer: only a person's own answer may open it.
     const made = await call(both.db, "POST", "/api/admin/leadgen/sections", { section_name: "Pop-up", activity: "quote_funnel", vertical: "life", headline_text: "Pop-up", status: "active", display_mode: "popup", content_json: { components: [text("q_pop", "Pop-up words")] } });
     expect(made.status, JSON.stringify(made.json)).toBeLessThan(300);
-    both.db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (61, 'popups', ?)").run(JSON.stringify({ rules: [{ id: "any_answer", popup: made.json.public_id, trigger: { kind: "after_answer" }, where: [], once: true }] }));
+    both.db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (61, 'popups', ?)").run(JSON.stringify({ rules: [{ id: "any-answer", popup: made.json.public_id, trigger: { kind: "after_answer" }, where: [], once: true }] }));
   }, 120_000);
   afterAll(async () => { await both?.stop(); });
 
