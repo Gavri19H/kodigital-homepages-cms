@@ -875,6 +875,15 @@ export function themeLooksThrough(save: ThemeSave, rows: readonly MapRow[] = MAP
     }
     out = withLooks(next, patch.looks as Obj);
   }
+  // A step under an exact number stays in its field: emptied, the number leaves the step it covered. One that only shows the look is none.
+  const exact = save.stays ? [] : edits.filter(({ row }) => row.look_kind === "value").map(({ row }) => row);
+  for (const step of exact.length ? local : []) {
+    const path = bindingHomes(step)[0]?.split("."), value = path && at(now, path), key = step.look[0]!;
+    if (step.look_kind !== "preset" || step.look.length !== 1 || value == null || at(out, path!) != null) continue;
+    if (at(stored, path!) == null && same(shownField(step, bare, looks)?.stored, value)) continue;
+    if (!exact.some(row => row.role === step.role && row.look.includes(key))) continue;
+    if (!same(roleLooks(out.looks, step.role)?.[key], step.options[String(value)]?.[key])) out = setPath(structuredClone(out), path!.join("."), value);
+  }
   return same(out, now) ? now : out;
 }
 
