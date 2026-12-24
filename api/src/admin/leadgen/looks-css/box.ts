@@ -18,6 +18,8 @@ export const CUSTOM_STYLING_MAX_LENGTH = 20000;
 export const CUSTOM_STYLING_NOT_READY_TEXT =
   "Custom styling needs an update to the look panel's server; it cannot be loaded yet.";
 
+export const CUSTOM_STYLING_NO_ANSWER_TEXT = "No answer from the server, so it isn't sure that this is stored. Save again.";
+
 export const customStylingPanelMount: LookPanelMount = {
   mount: "theme-look-end",
   key: "custom-styling",
@@ -32,10 +34,14 @@ function read(reply) {
     return body;
   });
 }
+function send(url, method, h, body) {
+  return fetch(url, { method: method, credentials: 'same-origin', headers: h, body: JSON.stringify(body) })
+    .catch(function () { throw new Error(${JSON.stringify(CUSTOM_STYLING_NO_ANSWER_TEXT)}); }).then(read);
+}
 function plan(extra) {
   var body = { scope: ctx.scope, targetId: ctx.targetId };
   Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
-  return fetch(planUrl, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body) }).then(read);
+  return send(planUrl, 'POST', headers, body);
 }
 function sendAll(requests) {
   return requests.reduce(function (chain, r) {
@@ -43,7 +49,7 @@ function sendAll(requests) {
       var h = {};
       Object.keys(headers).forEach(function (k) { h[k] = headers[k]; });
       Object.keys(r.headers || {}).forEach(function (k) { h[k] = r.headers[k]; });
-      return fetch(r.url, { method: r.method, credentials: 'same-origin', headers: h, body: JSON.stringify(r.body) }).then(read);
+      return send(r.url, r.method, h, r.body);
     });
   }, Promise.resolve());
 }
@@ -73,6 +79,9 @@ status.setAttribute('style', 'margin:4px 0');
 [summary, help, area, save, status].forEach(function (node) { details.appendChild(node); });
 box.appendChild(details);
 var loaded = false;
+var stored = ''; // the text of the last answer: anything else in the box is not saved yet
+function unsaved() { return loaded && area.value !== stored; }
+window.addEventListener('beforeunload', function (event) { if (unsaved()) { event.preventDefault(); event.returnValue = ''; } });
 function load() {
   loaded = true;
   status.textContent = 'Loading…';
@@ -82,13 +91,16 @@ function load() {
       save.disabled = true;
       return;
     }
-    area.value = typeof reply.customStyling === 'string' ? reply.customStyling : '';
+    area.value = stored = typeof reply.customStyling === 'string' ? reply.customStyling : '';
     status.textContent = '';
     save.disabled = false;
-  }).catch(function (error) { loaded = false; status.textContent = error.message; });
+  }).catch(function (error) {
+    loaded = false;
+    status.textContent = error.message === ${JSON.stringify(CUSTOM_STYLING_NO_ANSWER_TEXT)} ? 'It could not be loaded. Close and open this box to try again.' : error.message;
+  });
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
-area.addEventListener('input', function () { if (!save.disabled) status.textContent = 'Not saved yet.'; });
+area.addEventListener('input', function () { if (!save.disabled) status.textContent = unsaved() ? 'Not saved yet.' : ''; });
 save.addEventListener('click', function () {
   var text = String(area.value == null ? '' : area.value);
   save.disabled = true;
@@ -97,6 +109,7 @@ save.addEventListener('click', function () {
     .then(function (reply) { return sendAll((reply && reply.requests) || []); })
     .then(function () {
       save.disabled = false;
+      stored = text;
       status.textContent = area.value === text ? 'Saved.' : 'Saved, but not what you typed since. Save again to keep it.';
     })
     .catch(function (error) { save.disabled = false; status.textContent = error.message; });
