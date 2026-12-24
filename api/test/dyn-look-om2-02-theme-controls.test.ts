@@ -290,6 +290,66 @@ describe.skipIf(!hasSqlite)("OM2-02 · old theme controls and the look", () => {
     expect((await ok("GET", "/themes/" + themeId)).item.typography.headline_px).toBe(56);
   });
 
+  // A funnel whose theme was made before the looks: what a person sees of it.
+  const OLD: Obj = { typography: { headline_px: 40 }, button_defaults: { min_height: "m", min_height_px: 56, casing: "upper", padding_px: 12 } };
+  it.each(["a funnel's own values beside its saved theme", "a saved theme"])("%s with old values: opened and saved untouched it stays, and so does its page; a changed one is shown again and drawn", async name => {
+    const home = homes[name]!, saved = name === "a saved theme";
+    const seed = (values: Obj) => saved ? putTheme(lay(copy(plain), values)) : putFunnel({ theme_id: themeId, engine: "dyn", ...values });
+    const bare = await page();
+    seed(OLD);
+    // The page counts its saves.
+    const uncounted = (html: string) => html.replace(/ data-content-version="\d+"/, "").replace(/"(content_version|config_signature|signature|version)":("[^"]*"|\d+)/g, '"$1":0');
+    const before = sorted(home.stored()), drawn = await page();
+    expect(drawn).not.toBe(bare);
+    await home.save(copy(OLD));
+    expect(sorted(home.stored())).toBe(before);
+    expect(uncounted(await page())).toBe(uncounted(drawn));
+    await home.save(lay(copy(OLD), { typography: { headline_px: 48 } }));
+    expect(home.stored().looks).toEqual({ headline: { "text.size": 48 } });
+    expect(home.stored().button_defaults).toEqual(OLD.button_defaults);
+    expect((await home.shown()).typography.headline_px).toBe(48);
+    const now = await page();
+    expect(now).not.toBe(drawn);
+    expect(now).toMatch(/h1\.lg-headline[^{}]*\{[^}]*font-size:48px!important/);
+  });
+
+  it("a step stored under an exact number comes back when the number is emptied, also after a new number was typed", async () => {
+    const save = (button_defaults: Obj) => ok("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: themeId, button_defaults } });
+    putFunnel({ theme_id: themeId, engine: "dyn", button_defaults: { min_height: "m" } });
+    const step = await page();
+    await save({ min_height: "m", min_height_px: 56 });
+    expect(await page()).not.toBe(step);
+    const shown = (await ok("GET", `/funnels/${funnel}/theme`)).own.button_defaults;
+    expect(shown.min_height_px).toBe(56);
+    const { min_height_px: _, ...rest } = shown;
+    await ok("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: themeId, ...(Object.keys(rest).length && { button_defaults: rest }) } });
+    expect((await ok("GET", `/funnels/${funnel}/theme`)).own?.button_defaults?.min_height).toBe("m");
+    expect(own()).toEqual({ theme_id: themeId, engine: "dyn", button_defaults: { min_height: "m" } });
+  });
+
+  it("an older funnel reads only the old place: its own value and its saved theme's stay there and are drawn", async () => {
+    putFunnel({ theme_id: themeId });
+    const bare = await page();
+    await ok("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: themeId, button_defaults: { min_height_px: 71 } } });
+    expect(own()).toEqual({ theme_id: themeId, button_defaults: { min_height_px: 71 } });
+    const drawn = await page();
+    expect(drawn).not.toBe(bare);
+    expect(drawn).toContain("min-height:71px");
+    putFunnel({ theme_id: themeId });
+    await ok("PATCH", "/themes/" + themeId, { typography: { headline_px: 56 } });
+    expect(theme().looks).toBeUndefined();
+    expect(await page()).toContain("font-size:56px");
+  });
+
+  it("a theme an older and a newer funnel share: the older one's page draws the pick from the old place", async () => {
+    putFunnel({ theme_id: themeId });
+    putFunnel({ theme_id: themeId, engine: "dyn" }, second);
+    homes["a saved theme"]!.seed(looksOf("headline", one("text.size")(40)));
+    await ok("PATCH", "/themes/" + themeId, { typography: { headline_px: 56 } });
+    expect(theme().typography.headline_px).toBe(56);
+    expect(await page()).toContain("font-size:56px");
+  });
+
   it("a theme only older funnels use is saved as before", async () => {
     putFunnel({});
     putFunnel({ theme_id: themeId }, second);
