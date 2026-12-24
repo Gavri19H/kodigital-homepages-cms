@@ -15,6 +15,9 @@
 // field of the same value (model.ts); the monitor button on a value edits its "@desktop" twin. The shell stores nothing: the caller saves.
 import type { LookPanelRole, shadowEdit } from "./model";
 
+/** key -> sentences for a row that holds a value: the first one that is so. One with a `key` is so while the panel holds that value. */
+export type LookSays = Record<string, { text: string; key?: string; is?: unknown }[]>;
+
 export interface LookTabsOptions {
   role: string;
   model: LookPanelRole;
@@ -22,6 +25,7 @@ export interface LookTabsOptions {
   grey?: Record<string, unknown>;
   /** key -> a sentence under a stored value, shown while that value stands in the row. */
   notes?: Record<string, string>;
+  says?: LookSays;
   /** `takenBack`: the null takes an edit back and never clears a setting of another panel that lies below. */
   onChange(key: string, value: unknown, takenBack?: boolean): void;
   /** Save must be a press target before leaving a number commits it. */
@@ -523,6 +527,12 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
         var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
         if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
+        var said = held().length && o.says && (o.says[k.key] || []).filter(function (one) {
+          return !one.key || [one.key, one.key + DESKTOP, one.key + "@phone"].some(function (name) {
+            return values[name] !== undefined && (one.is === undefined || values[name] === one.is);
+          });
+        })[0];
+        if (said) holder.appendChild(el("span", { "data-look-note": "" }, said.text));
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }

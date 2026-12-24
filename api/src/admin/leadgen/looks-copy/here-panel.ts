@@ -11,6 +11,7 @@ export function hereTabs(host: any, o: {
   onTyping?(active: boolean): void;
   onRedraw?(): void;
   kinds?: unknown;
+  says?: unknown;
 }, lookTabs: Function): void {
   var values: Record<string, unknown> = {};
   Object.keys(o.view.values || {}).forEach(function (k) { values[k] = o.view.values[k]; });
@@ -63,7 +64,7 @@ export function hereTabs(host: any, o: {
   }
 
   lookTabs(host, {
-    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds,
+    role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds, says: o.says,
     onTyping: o.onTyping,
     onRedraw: function () { mark(); o.onRedraw?.(); },
     onChange: function (key: string, value: unknown) {

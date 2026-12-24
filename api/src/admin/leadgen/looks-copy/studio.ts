@@ -251,7 +251,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const still = all().find(same({ ...at, edits: {} })), values = { ...data.values, ...still?.edits };
       for (const key of Object.keys(values)) if (values[key] === null) delete values[key];
       draw(tabs, {
-        role, model, kinds,
+        role, model, kinds, says: data.says,
         view: { values, grey: data.grey, dots: Object.keys(values) },
         onTyping(active) { typing = active; unsettled(); },
         onChange(key, value) {

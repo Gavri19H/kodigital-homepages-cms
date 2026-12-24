@@ -10,6 +10,7 @@
 // nothing to edit.
 // Mounts (draw-api §10 CR-S9-7): "theme-look-top" and "theme-look-end", two empty boxes at the top and the end of the
 // panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
+import { chartLabelsSay } from "./chart-box";
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { lookPanelKinds, shadowEdit, type LookPanelRole } from "./model";
@@ -136,7 +137,7 @@ export function lookPanelScript(): string {
       });
     }, Promise.resolve());
   }
-  var reloads = [];
+  var reloads = [], charts;
   function kind(k) {
     var item = el('div', { 'data-look-kind': k.role });
     var head = el('button', { type: 'button', 'data-look-kind-toggle': k.role, 'aria-expanded': 'false' }, k.label);
@@ -170,7 +171,7 @@ export function lookPanelScript(): string {
         Object.keys(pending).forEach(function (key) { delete said[key]; });
         if (model.levels) overlay(model.levels.own);
         if (keepEditing && keepEditing(values, !!Object.keys(pending).length, model.levels)) return true;
-        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
+        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, says: reply.says, kinds: lookKinds, shadowEdit: shadowEdit, scope: 'theme',
           onTyping: function (active) { typing = active; ready(); },
           onChange: function (key, value, takenBack) {
             pending[key] = value;
@@ -181,7 +182,9 @@ export function lookPanelScript(): string {
         });
       });
     }
-    reloads.push(function () { if (model) load().catch(function (error) { status.textContent = error.message; }); });
+    function reload() { if (model) load().catch(function (error) { status.textContent = error.message; }); }
+    reloads.push(reload);
+    if (k.role === 'chart_drawing') charts = reload;
     head.addEventListener('click', function () {
       open = !open;
       body.hidden = !open;
@@ -203,6 +206,8 @@ export function lookPanelScript(): string {
         return sendAll(reply.requests || []).then(function () {
           // The reset took a Cards setting away: its open row reads the funnel again.
           if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
+          // The sentence beside a chart's area colour speaks of the labels too.
+          if (k.role === 'chart_label' && charts) charts();
           if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
           pending = Object.assign(refused.pending, pending);
           unsure = true;
@@ -257,6 +262,29 @@ export function lookPanelScript(): string {
       return report;
     });
   };
+  // Theme > Charts picks the area colour and the labels side by side: the same sentence there, as long as both are set.
+  var chartScreen = document.querySelector('[data-insp-entry="theme-charts"]'), chartEngine, chartBoxDrawn;
+  function chartPick(suffix) {
+    var row = chartScreen && chartScreen.querySelector('[data-insp-control="theme-charts/charts/' + suffix + '"]');
+    return row && { row: row, select: row.querySelector('select') };
+  }
+  function chartSays() {
+    var area = chartPick('fill-under-a-line'), labels = chartPick('labels');
+    if (!area || !labels || !area.select || !labels.select) return;
+    var line = area.row.querySelector('[data-look-note]');
+    if (line) area.row.removeChild(line);
+    if (!area.select.value || !labels.select.value) return;
+    if (!chartEngine) {
+      // The older page engine draws no box.
+      chartEngine = Array.isArray(window.__LG_THEME_FUNNELS__) || typeof inspector.funnelContext !== 'function' ? Promise.resolve({})
+        : inspector.funnelContext().then(function (row) { return row && row.public_id ? call('POST', api + '/looks/plan', { scope: 'funnel', targetId: row.public_id }) : { engine: 'classic' }; });
+      chartEngine = chartEngine.then(function (reply) { chartBoxDrawn = reply.engine !== 'classic'; }, function () { chartEngine = undefined; chartBoxDrawn = false; });
+      chartEngine.then(function () { if (chartBoxDrawn) chartSays(); });
+      return;
+    }
+    if (chartBoxDrawn) area.row.appendChild(el('p', { 'class': 'form-help', 'data-look-note': '' }, ${jsonForScriptTag(chartLabelsSay("theme"))}));
+  }
+  if (chartScreen && typeof chartScreen.addEventListener === 'function') chartScreen.addEventListener('change', chartSays);
   ['populate', 'openView'].forEach(function (method) {
     var open = inspector[method];
     if (typeof open !== 'function') return;
@@ -265,6 +293,9 @@ export function lookPanelScript(): string {
       // The panel never breaks the editor: a failure stays in the panel.
       if (entry === 'part-defaults') {
         try { boot(record); } catch (error) { if (typeof console !== 'undefined') console.error('Look panel', error); }
+      }
+      if (entry === 'theme-charts') {
+        try { chartSays(); } catch (error) { if (typeof console !== 'undefined') console.error('Look panel', error); }
       }
       return result;
     };

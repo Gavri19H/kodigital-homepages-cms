@@ -5,11 +5,12 @@
 // included) and frame_config_json with its saved theme (scope "funnel", D9/B3: the funnel's own looks beside theme_id);
 // or (scope "part", CR-S6-11) the section (targetId) and its part `part: { partType, partIndex }` (the partIndex-th
 // node of that type, document order), with the funnel it is edited in (funnelId; absent = the one funnel placing the
-// section) — and answers { scope, targetId, engine, part?, funnelId?, role?, model?, values?, grey?, sources?, notes?, requests? }.
+// section) — and answers { scope, targetId, engine, part?, funnelId?, role?, model?, values?, grey?, sources?, notes?, says?, requests? }.
 // engine = the funnel's page engine (null for a saved theme or a section no funnel places); with `role`: the panel model,
 // values = effectiveLook at that scope (part: the part's own keys and old fields only), grey (part only) = what the part
 // draws without its own values (funnel's own > saved theme), sources = lookSources over every level; with `changes`:
 // requests from saveLooks and any refused settings. notes = a sentence per value the funnel's Cards settings supply.
+// says = why the box around a chart stays, beside its area colour (chart-box.ts).
 // The browser sends them in order (a part save carries the revision
 // as If-Match). An older-engine funnel's looks are not edited: changes there are refused (409).
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
@@ -34,6 +35,7 @@ import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-hand
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
 import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
+import { chartBoxSays, type ChartLevel } from "./chart-box";
 import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
 
 type Obj = Record<string, unknown>;
@@ -51,7 +53,7 @@ export const CARDS_NOTE = "From this funnel's Cards setting. Reset removes it th
 export const NO_FUNNEL_REFUSAL = "No funnel uses this section yet, so the looks of its parts can't be changed here.";
 
 /** A funnel's stored looks as the funnel scope reads them; null when the funnel is not found. */
-async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: LeadgenFunnelRow; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks } | null> {
+async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: LeadgenFunnelRow; id: string; engine: Engine; current: Obj; src: StoredLooks; below: StoredLooks; saved: unknown } | null> {
   const funnel = await resolveFunnelRow(c.env.DB, idParam);
   if (funnel === null) return null;
   const id = funnel.public_id;
@@ -63,9 +65,10 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: Lead
   const frame: Obj = isObj(storedFrame) ? storedFrame : {};
   const savedId = typeof theme["theme_id"] === "string" ? theme["theme_id"] : null;
   // D9/B3: the saved theme with the funnel's own values beside theme_id on top (what this funnel draws).
-  const saved = withFunnelOwnValues(savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId), theme);
+  const record = savedId === null ? null : await getThemeRecord(c.env.CACHE, savedId);
+  const saved = withFunnelOwnValues(record, theme);
   return {
-    row: funnel, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
+    saved: record, row: funnel, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
       old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks, MAP_ROWS, looksOf(theme), theme),
@@ -140,15 +143,22 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   /** Funnel scope: the funnel's own level, and the levels under it. */
   let levels: { own: StoredLooks; below: StoredLooks } | undefined;
   const reply: Obj = {};
+  /** Every level under the page, the nearest first. */
+  const charts: ChartLevel[] = [];
+  const pageLevels = (theme: unknown, saved: unknown) => {
+    for (const [name, record] of [["funnel", theme], ["theme", saved]] as const) if (isObj(record)) charts.push({ name, looks: looksOf(record), dyn: record["dyn"] });
+  };
   if (scope === "theme") {
     const record = await getThemeRecord(c.env.CACHE, id);
     if (record === null) return c.json({ error: "Not Found" }, 404);
     current = record;
+    pageLevels(undefined, record);
     src = { savedTheme: looksOf(record), old: { theme: { theme: record } }, rows: MAP_ROWS };
   } else if (scope === "funnel") {
     const funnel = await readFunnel(c, id);
     if (funnel === null) return c.json({ error: "Not Found" }, 404);
     ({ id, engine, current, src, row: opened } = funnel);
+    pageLevels(funnel.current["theme"], funnel.saved);
     levels = {
       own: { funnelTheme: src.funnelTheme, old: { funnel: src.old?.funnel }, rows: MAP_ROWS },
       below: funnel.below,
@@ -200,6 +210,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     rows = MAP_ROWS.map(r => rowFor(r, at.node));
     if (entry) partRows = rowsFor(entry).map(r => rowFor(r, at.node));
     const nodeLooks = isObj(at.node.look) ? at.node.look as Looks : undefined;
+    charts.push({ name: "part", looks: nodeLooks });
+    if (funnel) pageLevels(funnel.current["theme"], funnel.saved);
     own = { node: nodeLooks, old: { part: partOld }, rows: MAP_ROWS };
     src = { ...grey, node: nodeLooks, old: { ...grey.old, part: partOld } };
     // draw-api §4: a part save sends the section revision it opened (the GET's ETag) as If-Match.
@@ -221,6 +233,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
       ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
+      ...(role === "chart_drawing" && engine !== "classic" && { says: chartBoxSays(charts, scope) }),
     });
   }
   if (changes !== undefined) {
