@@ -75,7 +75,7 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
     for (const id of ["lg-pb-tree", "lg-pb-editor", "lg-pb-validation", "lg-parse-rows"]) { const el = d.getElementById(id); if (el) read(el); }
     return [...new Set(out)];
   });
-  const field = (name: string) => page.locator('#lg-pb-tree [role="treeitem"]').filter({ hasText: name }).last();
+  const field = (name: string) => page.locator(`#lg-pb-tree [data-pb-select="${name}"]`);
 
   it("what stands beside a problem is a plain sentence", () => {
     expect(Object.entries(PAYLOAD_SCHEMA_ERROR_HINTS).filter(([, says]) => CODE.test(says))).toEqual([]);
@@ -113,12 +113,12 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
   it.each([390, 1280])("no code language on the screen, a group is called a group, and a new version stores the same, at %i", async width => {
     await open(width);
     const before = stored();
-    await field("contact").first().evaluate((el: any) => el.click());
+    await field("contact").evaluate((el: any) => el.click());
     const type = page.locator('#lg-pb-editor [data-pb-field="type"]');
     await expect.poll(() => type.count()).toBe(1);
     expect(await type.locator("option:not([data-legacy-only])").allInnerTexts()).toEqual(["Text", "Number", "Yes or no", "Date", "Group of fields", "List"]);
     expect(await type.inputValue()).toBe("object");
-    await field("last").first().evaluate((el: any) => el.click());
+    await field("last").evaluate((el: any) => el.click());
     const pattern = page.locator('#lg-pb-editor [data-pb-field="free_text_pattern"]');
     await expect.poll(async () => await pattern.count() ? pattern.inputValue() : "").toBe("letters_hyphen_apostrophe");
     expect(await pattern.locator("option:checked").innerText()).toBe("Letters, hyphens and apostrophes");
@@ -161,7 +161,7 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
   }, WIDE);
 
   it.each([390, 1280])("a change and a Type that disagree: the sentence names what doesn't fit, following it keeps the change, at %i", async width => {
-    const good = stored(), list = JSON.parse(good) as Obj, count = { path: "price", name: "price", type: "string", source: "static", value: "170000", transform: [{ kind: "toNumber" }] };
+    const good = stored(), list = JSON.parse(good) as Obj, count = { path: "price", name: "price", type: "string", source: "answer", transform: [{ kind: "toNumber" }] };
     list.root.children.push(count);
     db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ? WHERE id = (SELECT MAX(id) FROM leadgen_offer_payload_schemas)").run(JSON.stringify(list));
     try {
