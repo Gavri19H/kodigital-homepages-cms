@@ -1,6 +1,6 @@
 import { parseJsonColumn } from "../../../../admin/leadgen/offers-handlers";
-import type { DynCloneStep } from "../registry";
-import { projectPopups } from "./popups-model";
+import { copyNotUnderstood, type DynCloneStep } from "../registry";
+import { projectPopups, validatePopups } from "./popups-model";
 
 export const popupsCloneStep: DynCloneStep = {
   lane: "l7",
@@ -15,7 +15,9 @@ export const popupsCloneStep: DynCloneStep = {
       });
     if (!source) return [];
 
-    const { rules } = projectPopups(parseJsonColumn(source.json));
+    const stored = parseJsonColumn(source.json);
+    if (validatePopups(stored).length) throw copyNotUnderstood("pop-up rules", "their pop-ups and screens");
+    const { rules } = projectPopups(stored);
     const publicIds = [...new Set(rules.flatMap(rule => [rule.popup, ...rule.where]))];
     const updates: D1PreparedStatement[] = [];
     const tokens: string[] = [];

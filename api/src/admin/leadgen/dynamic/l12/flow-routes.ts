@@ -2,7 +2,7 @@ import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key
 import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
-import { flowArea, L12_AREA, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
+import { flowArea, L12_AREA, readStoredL12, type L12Screen, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { OPENED_WITH_BACK_FIELD } from "../../../../public/leadgen/dynamic/l12/rules";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
@@ -210,21 +210,14 @@ async function quoteQuestions(db: D1Database, quoteId: number) {
 // The visitor's page may take a record it can't read for none; an editor may not, or its next save replaces all of it.
 // Answers the record, null for none, or the refusal to send.
 async function readFlow(c: AdminContext, quoteId: number): Promise<{ settings: L12Settings; json: string } | null | Response> {
-  let row: { json: string } | null;
-  try {
-    row = await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-      .bind(quoteId, L12_AREA).first<{ json: string }>();
-  } catch (error) {
-    // A database from before migration 0084 has no Flow settings.
-    if (/no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i.test(String(error))) return null;
+  let stored: Awaited<ReturnType<typeof readStoredL12>>;
+  try { stored = await readStoredL12(c.env.DB, quoteId); } catch {
     return c.json({ error: "The Flow settings of this funnel could not be read just now. Nothing was changed. Try again." }, 503);
   }
-  if (!row) return null;
-  const settings: unknown = parseJsonColumn(row.json);
-  if (flowArea.validate(settings).length) {
-    return c.json({ error: "The stored Flow settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." }, 409);
-  }
-  return { settings: settings as L12Settings, json: row.json };
+  if (!stored) return null;
+  const { settings, json } = stored;
+  if (!settings) return c.json({ error: "The stored Flow settings of this funnel can't be read. They stay as they are, and nothing can be saved over them here." }, 409);
+  return { settings, json };
 }
 
 async function getFlow(c: AdminContext): Promise<Response> {

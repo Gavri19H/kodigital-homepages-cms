@@ -1,15 +1,17 @@
-import { registerDynCloneStep, type DynCloneStep } from "../registry";
-import { readL12SettingsRow } from "./area";
+import { copyNotUnderstood, registerDynCloneStep, type DynCloneStep } from "../registry";
+import { readStoredL12 } from "./area";
 
 const cloneFlow: DynCloneStep = {
   lane: "l12",
   name: "l12-flow",
   async onQuoteCopy(db, { fromQuoteId, toQuoteId, sectionIdMap }) {
-    const source = await readL12SettingsRow(db, fromQuoteId);
-    const links = source?.settings.links ?? [];
-    const screens = source?.settings.screens ?? [];
+    const source = await readStoredL12(db, fromQuoteId);
+    // Copied as it is, its links and screen settings would go on naming the ORIGINAL's screens, and nobody would be told.
+    if (source && !source.settings && sectionIdMap.size) throw copyNotUnderstood("Flow settings", "its links and screen settings");
+    const links = source?.settings?.links ?? [];
+    const screens = source?.settings?.screens ?? [];
     // A/B tests are never copied, so the copy starts without A/B version names.
-    const dropNames = source?.settings.ab_names ? [db.prepare(`UPDATE leadgen_dyn_quote_settings
+    const dropNames = source?.settings?.ab_names ? [db.prepare(`UPDATE leadgen_dyn_quote_settings
       SET json = json_remove(json, '$.ab_names') WHERE quote_id = ? AND area = 'flow'`).bind(toQuoteId)] : [];
     if (sectionIdMap.size === 0 || !source || (!links.length && !screens.length)) return dropNames;
     // Every place a screen id is stored: link screens, screen rows and their Back screens.
