@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ga4HeadSnippet } from "../src/public/leadgen/serve";
 import { browserArgs } from "./helpers/browser-args";
 
+declare const window: any, location: any, history: any, document: any;
 const id = "G-QUOTE123", site = "https://quotes.example/lg/home";
 
 /** Google's script as documented (an event's value, then config's, then the page's own; ga-disable stops a send). Where the
@@ -32,7 +33,7 @@ function fakeGoogle(measurementId: string) {
   w.dataLayer.push = (call: ArrayLike<unknown>) => run(Array.from(call));
   for (const name of ["pushState", "replaceState"] as const) {
     const original = history[name];
-    history[name] = function (...args) { original.apply(this, args); moved(); };
+    history[name] = function (this: unknown, ...args: unknown[]) { original.apply(this, args); moved(); };
   }
   addEventListener("popstate", moved);
   w.googleRuns = true;
