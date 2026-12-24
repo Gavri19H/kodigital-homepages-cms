@@ -131,7 +131,7 @@ const CONTENT: Record<string, string[]> = { "part-picture": ["logoMediaId"], "pa
   "part-table": ["columns", "rows"], "part-trust": ["items"], "part-timer": ["timer_id"] };
 /** The part as Studio adds it, prepared as check 7 does. An empty part is not shown: it gets the content of the fixture's part. */
 function plainPart(entry: string, own: Obj): Obj {
-  if (!Object.hasOwn(ADD_PART_TYPES, entry)) return own;
+  if (entry === "part-iconlist" || !Object.hasOwn(ADD_PART_TYPES, entry)) return own; // trial: the list of the fixture
   const part = makePart(entry, 1) as Obj;
   prepare[entry]?.(part as never);
   if (own.children?.length && !part.children?.length) part.children = structuredClone(own.children);
