@@ -75,7 +75,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
 
     // Opened again, the menu still names it.
     await button(width);
-    await editor.page.waitForFunction(sel => document.querySelector<HTMLSelectElement>(sel)?.selectedOptions[0]?.textContent === "Open · Checkout sheet", `${TAP} select`);
+    await editor.page.waitForFunction(sel => (globalThis as any).document.querySelector(sel)?.selectedOptions[0]?.textContent === "Open · Checkout sheet", `${TAP} select`);
     // And a tap opens it, over the page.
     const page = await visitor(width);
     await page.locator('[data-lg-dyn-id="q_plans_here"]').getByText("Option A").click();
@@ -112,7 +112,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     await editor.open("part-scratch", width);
     await editor.tab("Content");
     const shown = editor.page.locator('[data-insp-control="part-scratch/action/pop-up"] select');
-    await editor.page.waitForFunction(() => document.querySelector<HTMLSelectElement>('[data-insp-control="part-scratch/action/pop-up"] select')?.selectedOptions[0]?.textContent === "Reward sheet");
+    await editor.page.waitForFunction(() => (globalThis as any).document.querySelector('[data-insp-control="part-scratch/action/pop-up"] select')?.selectedOptions[0]?.textContent === "Reward sheet");
     expect(await shown.inputValue()).toBe(sheet.public_id);
     expect(editor.errors).toEqual([]);
   }, 90_000);
