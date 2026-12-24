@@ -1,11 +1,16 @@
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
+import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
 const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}";
+
+// "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
+// scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.
+const placePack = (LG_DYN_PACKS["l3-place"]?.js ?? "").replace(/<\/script/gi, "<\\/script");
 
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
@@ -166,6 +171,19 @@ export const module = {
         }
       });
     }
+    var place = (function () {
+      var hooks;
+      var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } },
+        getComputedStyle: function (el) { return window.getComputedStyle(el); }, addEventListener: function () {} };
+      (function (window) { ${placePack} })(page);
+      return hooks;
+    })();
+    function spaceParts(doc) {
+      if (place) Array.prototype.forEach.call(doc.querySelectorAll('[data-lg-part-space]'), function (part) {
+        var section = part.closest('[data-lg-section]') || part.closest('.lg-preview');
+        if (section) place.decorateSection(null, section);
+      });
+    }
     function editImages(doc) {
       if (editor.hidden) return;
       Array.prototype.forEach.call(doc.querySelectorAll('[data-l9-priced] img[data-l9-src]'), function (image) {
@@ -213,6 +231,7 @@ export const module = {
         region.style.maxWidth = Math.max(0, available) + 'px';
       }
       layoutPins(doc);
+      spaceParts(doc);
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
       if (frame === canvas) {
@@ -235,7 +254,7 @@ export const module = {
       doc.head.appendChild(style);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {
-          if (!editor.hidden) { editImages(doc); layoutPins(doc); }
+          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
