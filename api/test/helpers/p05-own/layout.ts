@@ -63,7 +63,7 @@ async function placementSave({ w, openControl, rowOn, drawn }: OwnKit, row: MapR
 }
 
 /** Height on the parts whose text box, answers or button have a height setting of their own ("Box height", "Answer height", "Size") on the same
- *  field: a step is saved as that setting's look, a dragged height in the old field. One part goes through all of them, each saved and loaded
+ *  field: a step and a dragged height are saved as that setting's look (the drag of a whole name or address in the old field). One part goes through all of them, each saved and loaded
  *  again: nothing of the last choice may win over the next. After each it is drawn, in every place, as the part that stores only that height
  *  in the old field; after Auto it is the part it was. */
 const SHARED = /^part-(address|amount|button|car|date|email|free-text|multi-select|name|number|phone|picture-answers|zip)\/style\/more-style\/height$/;
@@ -79,8 +79,12 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
     return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } };
   };
   const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
+  // The name and the address stretch as a whole: only an edge below their own boxes shows.
+  const whole = /part-(name|address)\//.test(row.control), DRAG = whole ? 480 : 240;
+  /** The height of the last save, wherever it is kept, as the panel shows it. */
+  const pxOf = (node: Obj): number => node.design_overrides?.size?.height?.custom_px ?? Object.values(node.look ?? {}).map((l: any) => l["size.min_height"]).find(v => typeof v === "number");
   let now = withHeight();
-  for (const [option, height] of [["Small", "small"], ["Custom (drag the edge)", { custom_px: 240 }], ["Large", "large"], ["Medium", "medium"], ["Auto", undefined]] as const) {
+  for (const [option, height] of [["Small", "small"], ["Custom (drag the edge)", { custom_px: DRAG }], ["Large", "large"], ["Medium", "medium"], ["Auto", undefined]] as const) {
     const r: OwnSaveResult = { control: row.control, option, faults: [], effect: [], apart: [] }, open: Page[] = [];
     out.push(r);
     try {
@@ -98,23 +102,26 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
         await openControl(row, now, qid);
         const wrong = await shows();
         if (wrong) r.faults.push(`after a reload ${wrong}`);
-        const node = nodes(parse(now.section.content_json).components).find(n => String(n.question_id) === qid)!, px = node.design_overrides?.size?.height?.custom_px;
+        const node = nodes(parse(now.section.content_json).components).find(n => String(n.question_id) === qid)!, px = pxOf(node);
         if (option === "Auto" && partOf(now) !== partOf(withHeight())) r.faults.push(`Auto leaves ${JSON.stringify([node.design_overrides, node.look])}`);
         // What was dragged is what the record holds, to the 4 px of the handle.
-        if (typeof height === "object" && !(Math.abs(px - height.custom_px) <= 4)) r.faults.push(`dragged to 240 px, stored ${JSON.stringify([node.design_overrides, node.look])}`);
+        if (typeof height === "object" && !(Math.abs(px - height.custom_px) <= 4)) r.faults.push(`dragged to ${DRAG} px, stored ${JSON.stringify([node.design_overrides, node.look])}`);
         const docs = await w.draw(row.entry, now), old = await w.draw(row.entry, withHeight(typeof height === "object" ? { custom_px: px } : height)), bare = await w.draw(row.entry, withHeight());
         const shoot = async (html: string, width: (typeof WIDTHS)[number]) => { const p = await cam.open(html, width, false); open.push(p);
           await p.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
           await p.waitForTimeout(400);
           return cam.read(p, roots); };
+        // A number with units is drawn in boxes of its script, which an old height never reached: there the drag has to show, and Auto take it back.
+        const units = !!base.props?.dyn?.units && typeof height === "object";
         for (const width of WIDTHS) for (const place of PLACES) {
           const a = await shoot(docs[place], width), b = await shoot(old[place], width);
           const box = (s: Shot) => JSON.stringify(s.seen[0]!.rect);
           if (!a.seen[0]!.rect) { r.faults.push(`not drawn on ${place} ${width}`); continue; }
           // The steps are drawn as the look of the neighbouring setting, which has its own proof (box-height, answer-height, size).
-          if (typeof height !== "string" && (box(a) !== box(b) || await pixelsApart(a, b, 0))) r.faults.push(`${place} ${width}: drawn ${box(a)}, the old field ${box(b)}`);
+          if (typeof height !== "string" && !units && (box(a) !== box(b) || await pixelsApart(a, b, 0))) r.faults.push(`${place} ${width}: drawn ${box(a)}, the old field ${box(b)}`);
           if (place === "page" && box(a) !== box(await shoot(bare.page, width))) r.effect.push(`page ${width}`);
         }
+        if (option !== "Auto" && r.effect.length !== WIDTHS.length) r.faults.push(`the page keeps its height (${r.effect.join(", ") || "at both widths"})`);
       });
     } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
     finally { await Promise.all(open.map(p => p.context().close())); }
