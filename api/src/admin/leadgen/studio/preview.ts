@@ -295,7 +295,9 @@ export const module = {
       style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss + pickedPhoneCss)} +
         '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
         // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
-        '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}';
+        '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}' +
+        // A pinned Continue gets no script here. On the page that script lifts its screen over the footer (l3/client/stick.ts).
+        '.lg-frame-slot.lg-frame-slot:has([data-lg-pin="bottom"]){z-index:2}';
       doc.head.appendChild(style);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {

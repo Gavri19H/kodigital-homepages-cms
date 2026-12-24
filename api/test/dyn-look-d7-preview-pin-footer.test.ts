@@ -1,5 +1,5 @@
 // Order 93 (S0, REQUESTS "footer over a button pinned to the bottom"): Preview draws the funnel's footer now, so a button pinned to the
-// bottom must stay in sight over it there too, as on the visitor's page. The canvas has its own case (P06).
+// bottom must stay in sight over it there too, as on the visitor's page and on the canvas.
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { FUNNEL } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, text, WIDTHS, type Both } from "./helpers/dyn-look-editor-page";
