@@ -40,7 +40,7 @@ it.each([
   const reply = await w.call("PUT", path + "/frame", { frame_config_json: { ...frame, progress } });
   expect(reply.status).toBe(status);
   if (status === 409) {
-    expect(reply.json.error).toBe("This save would switch the funnel's engine");
+    expect(reply.json.error).toMatch(/^This save would switch the funnel's engine/);
     expect(reply.json.funnels).toContain(older.public_id);
     expect(storedInputs(w)).toBe(before);
   } else {

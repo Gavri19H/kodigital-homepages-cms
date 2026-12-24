@@ -117,13 +117,13 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
   function cardRow(card, index) {
     var node = el('section', { 'data-lg-looks-compare-card': String(card.section_public_id),
       style: 'margin:0 0 16px;border-top:1px solid #ddd;padding-top:8px' });
-    node.appendChild(el('h4', { style: 'margin:0 0 8px' }, 'Card ' + (index + 1) + ' · ' + card.section_public_id));
+    node.appendChild(el('h4', { style: 'margin:0 0 8px' }, 'Card ' + (index + 1) + ' · ' + (card.section_name || card.section_public_id)));
     var row = el('div', { style: 'display:flex;flex-wrap:wrap;gap:12px' });
     var frames = {};
     [['classic', older], ['dyn', newer]].forEach(function (pair) {
       var side = el('figure', { 'data-lg-looks-compare-engine': pair[0], style: 'margin:0' });
       side.appendChild(el('figcaption', { style: 'font-weight:600;margin:0 0 4px' }, pair[1]));
-      var frame = el('iframe', { sandbox: 'allow-same-origin', title: pair[1] + ' · ' + card.section_public_id,
+      var frame = el('iframe', { sandbox: 'allow-same-origin', title: pair[1] + ' · ' + (card.section_name || card.section_public_id),
         style: 'width:390px;max-width:100%;height:640px;border:1px solid #ccc;background:#fff' });
       side.appendChild(frame);
       row.appendChild(side);
@@ -217,11 +217,11 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
       throw error;
     });
   }
-  function confirmStep(area, shownToken) {
+  function confirmStep(area, shownToken, funnelName) {
     var move = el('button', { type: 'button', 'data-lg-looks-move-confirm': '' }, ${JSON.stringify(LOOKS_MOVE_CONFIRM_BUTTON)});
     var result = el('p', { role: 'status', 'data-lg-looks-move-result': '' });
     move.addEventListener('click', function () {
-      if (!window.confirm('Move ' + id + ' to the new engine? Live pages will use the new engine.')) return;
+      if (!window.confirm('Move ' + (funnelName || 'this funnel') + ' to the new engine? Live pages will use the new engine.')) return;
       move.disabled = true;
       result.textContent = 'Moving…';
       request('POST', '/dyn/looks-move/' + encodeURIComponent(id), { token: shownToken }).then(function (reply) {
@@ -288,7 +288,7 @@ export const looksMoveCompareScript = `function looksMoveCompare(host, funnelId,
       }
       status.textContent = 'Every card this funnel shows is drawn in both engines (' + cards.length +
         '). Check them, then move.';
-      confirmStep(area, body.token);
+      confirmStep(area, body.token, body.funnel_name);
     });
   }).catch(function (error) {
     if (!current()) return;

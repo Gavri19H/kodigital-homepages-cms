@@ -84,7 +84,7 @@ describe.skipIf(!hasSqlite)("a new, empty funnel is on the newer engine", () => 
     expect(await engine(funnel)).toBe("classic");
     const refused = await place(funnel, await section(BIG_NUMBER, NEXT));
     expect(refused.status).toBe(409);
-    expect(refused.json).toMatchObject({ error: "This save would switch the funnel's engine", funnels: [funnel.public_id] });
+    expect(refused.json).toMatchObject({ error: expect.stringMatching(/^This save would switch the funnel's engine: ".* · .*" still runs the older engine, so press Move/), funnels: [funnel.public_id] });
     expect(stored(funnel)).toBeNull();
   });
 

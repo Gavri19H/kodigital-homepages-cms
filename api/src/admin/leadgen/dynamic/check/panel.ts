@@ -58,8 +58,11 @@ export const checkPanelScript = `
           line.appendChild(quote);
         }
         var fix = document.createElement(row.fix_url ? 'a' : 'button');
-        if (row.fix_url) { fix.setAttribute('href', row.fix_url); }
-        else { fix.setAttribute('type', 'button'); }
+        if (row.fix_url) {
+          fix.setAttribute('href', row.fix_url);
+          // What stops a save leads away from a page with unsaved work, so it opens beside it.
+          if (level === 'block') { fix.setAttribute('target', '_blank'); fix.setAttribute('rel', 'noopener'); }
+        } else { fix.setAttribute('type', 'button'); }
         fix.className = 'studio-link-btn';
         fix.setAttribute('data-check-fix', '');
         fix.textContent = 'Fix ›';

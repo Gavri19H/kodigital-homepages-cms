@@ -19,6 +19,7 @@
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
@@ -5779,12 +5780,17 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (isRowFlow(host)) { p.style.flex = '1 0 100%'; }
     host.insertBefore(p, before);
   }
-  function showInlineErr(nearEl, msg) {
+${ENGINE_WAY_SCRIPT}
+  function showInlineErr(nearEl, msg, body) {
     clearInlineErrs();
+    var saved = document.getElementById('lg-quote-ok');
+    if (saved) { saved.hidden = true; } // "Saved." of an earlier save doesn't stand above a refusal
     var p = document.createElement('div');
     p.className = 'lg-board-inline-err';
     p.setAttribute('role', 'alert');
     p.appendChild(document.createTextNode(msg));
+    var way = body && engineWay(body);
+    if (way) { p.appendChild(way); }
     placeInlineErr(p, nearEl);
     if (p.scrollIntoView) { p.scrollIntoView({ block: 'nearest' }); }
   }
@@ -5876,7 +5882,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var refusedCol = ancestorWithAttr(nearEl, 'data-funnel-col');
         dropProvisional(refusedCol);
         unhideProvisional(refusedCol);
-        showInlineErr(nearEl, firstFieldError(res.body));
+        showInlineErr(nearEl, firstFieldError(res.body), res.body);
         return;
       }
       reloadPage();
@@ -5910,8 +5916,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
         suppressNextLibClick = false;
-        if (onError) { onError(firstFieldError(res.body)); return; }
-        showInlineErr(nearEl, firstFieldError(res.body)); return;
+        if (onError) { onError(firstFieldError(res.body), res.body); return; }
+        showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
       }
       reloadPage();
     });
@@ -6056,19 +6062,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     var ordinal = maxOrdinal + 1;
     req('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
   function duplicateFunnel(pub) {
     req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
   function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -6081,7 +6087,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -6104,7 +6110,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   function deleteFunnel(pub) {
     req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -6324,7 +6330,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var next = nameEl.textContent.replace(/^\\s+|\\s+$/g, '');
       if (!commit || next === '' || next === original) { nameEl.textContent = original; return; }
       req('PATCH', API + '/funnels/' + encodeURIComponent(funnelPub), { funnel_name: next }).then(function (res) {
-        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body)); return; }
+        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body), res.body); return; }
         reloadPage();
       });
     }
@@ -6431,7 +6437,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       // every 200 closed the new tab behind a generic "Something went wrong".
       var p = (res.body && res.body.preview) || null;
       var body = p ? (p.desktop || p.html || '') : '';
-      if (!res.ok || !body) { if (w) { w.close(); } showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok || !body) { if (w) { w.close(); } showInlineErr(null, firstFieldError(res.body), res.body); return; }
       // Markup + chrome CSS arrive separately, so the tab needs a document
       // around them. Static title: no author string is interpolated here.
       var doc = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
@@ -6699,6 +6705,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     saveFunnel(funnelModel, nearEl, before);
   }
   function addSectionToShared(sectionPublicId, nearEl) {
+    // The message stands in the page's card, not inside the narrow "+ section" button.
+    if (nearEl && nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section')) { nearEl = nearEl.parentNode; }
     var put = sharedSlotsToPut();
     put.push({ kind: 'fixed', section_id: sectionPublicId });
     saveSharedSlots(put, nearEl);
@@ -6806,8 +6814,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
-            if (onError) { onError(firstFieldError(res.body)); return; }
-            showInlineErr(null, firstFieldError(res.body)); return;
+            if (onError) { onError(firstFieldError(res.body), res.body); return; }
+            showInlineErr(null, firstFieldError(res.body), res.body); return;
           }
           reloadPage();
         });
@@ -6862,8 +6870,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // use). Success reloads the page (ctx.save's own tail), which tears the
     // dialog down.
     hide(err);
-    abCtx.save({ kind: 'ab', allocations: allocations }, function (msg) {
-      showErr(abDialog.querySelector('[data-ab-error]'), msg);
+    abCtx.save({ kind: 'ab', allocations: allocations }, function (msg, body) {
+      var err = abDialog.querySelector('[data-ab-error]'); var way = body && engineWay(body);
+      showErr(err, msg);
+      if (way) { err.appendChild(way); }
     });
   }
   function revertAbToFixed() {
@@ -6994,8 +7004,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // same [data-ruled-error] line the client-side checks above use). Success
     // reloads the page (ctx.save's own tail), which tears the dialog down.
     hide(err);
-    ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg) {
-      showErr(ruledDialog.querySelector('[data-ruled-error]'), msg);
+    ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg, body) {
+      var err = ruledDialog.querySelector('[data-ruled-error]'); var way = body && engineWay(body);
+      showErr(err, msg);
+      if (way) { err.appendChild(way); }
     });
   }
   function revertRuledToFixed() {
