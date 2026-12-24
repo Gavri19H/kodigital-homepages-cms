@@ -1254,13 +1254,14 @@ function themeLibraryClientScript(): string {
       button.type = 'button'; button.className = 'btn btn-sm btn-outline'; button.textContent = caption;
       button.addEventListener('click', run); parent.appendChild(button);
     }
-    function safe(page, run) {
+    // identity: what the press belongs to, when the page behind it could not be read again.
+    function safe(page, run, identity) {
       if (page.themeScreenBusy) return;
       page.themeScreenBusy = true;
       var generation = epoch;
       return Promise.resolve(pendingRead).then(function () {
         if (page.hidden || generation !== epoch) return;
-        if (boundTarget !== JSON.stringify(target())) return loadPage(page, false);
+        if ((identity || boundTarget) !== JSON.stringify(target())) return loadPage(page, false);
         return run();
       }).catch(function (error) {
         if (generation === epoch) {
@@ -1347,7 +1348,7 @@ function themeLibraryClientScript(): string {
             if (JSON.stringify(target()) !== identity) return;
             if (text) status(templatesPage, text);
             if (undo) addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
-              safe(templatesPage, function () { return request(path, 'POST', { undo: undo }).then(function () { park(null); return refresh(); }); });
+              safe(templatesPage, function () { return request(path, 'POST', { undo: undo }).then(function () { park(null); return refresh(); }); }, identity);
             });
           });
         }

@@ -316,21 +316,25 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
 });
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("Apply template on the screen, at %i", width => {
-  let w: Awaited<ReturnType<typeof world>>, browser: Browser, context: BrowserContext, page: Page, cut = false;
+  let w: Awaited<ReturnType<typeof world>>, browser: Browser, context: BrowserContext, page: Page, cut = false, offline: "" | "after the cut" | "now" = "";
   beforeAll(async () => { browser = await chromium.launch(); });
   afterAll(async () => { await browser?.close(); });
   beforeEach(async () => {
     w = await world();
-    cut = false;
+    cut = false; offline = "";
     context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
     context.setDefaultTimeout(15_000);
     await context.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+      if (offline === "now" && url.pathname.startsWith(API)) return route.abort("connectionreset");
       const res = await w.ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
       const body = Buffer.from(await res.arrayBuffer());
       // The server has done its work; the answer never arrives.
-      if (cut && url.pathname.endsWith("/apply-template") && !req.postData()?.includes("dry_run")) { cut = false; return route.abort("connectionreset"); }
+      if (cut && url.pathname.endsWith("/apply-template") && !req.postData()?.includes("dry_run")) {
+        cut = false; if (offline) offline = "now";
+        return route.abort("connectionreset");
+      }
       await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
     });
     context.on("page", p => p.on("dialog", d => { d.accept().catch(() => {}); }));
@@ -409,6 +413,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const said = page.locator('[data-insp-entry="theme-templates"] [data-theme-screen-status]');
     await expect.poll(() => said.innerText()).toMatch(UNSURE);
     expect(w.row(), "the server did it").not.toEqual(before);
+    await undoWorks(said.locator("button", { hasText: "Undo" }), before);
+  }, 90_000);
+
+  it("Settings: the answer is cut and the panel can't be read after it either; once the line is back, the first press on Undo undoes", async () => {
+    const before = w.row();
+    await open("?screen=theme-templates");
+    const panel = page.locator('[data-insp-entry="theme-templates"]');
+    await panel.locator("summary", { hasText: "Apply dialog" }).click();
+    await panel.locator('[data-insp-option="All versions of this funnel"]').click();
+    cut = true; offline = "after the cut";
+    await panel.locator('[data-insp-control$="this-funnel-uses"] select').selectOption({ label: "Thin bar" });
+    const said = panel.locator("[data-theme-screen-status]");
+    await expect.poll(() => said.innerText()).toMatch(UNSURE);
+    expect(offline, "the re-read failed too").toBe("now");
+    expect(w.row(), "the server did it").not.toEqual(before);
+    offline = "";
     await undoWorks(said.locator("button", { hasText: "Undo" }), before);
   }, 90_000);
 
