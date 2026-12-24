@@ -252,8 +252,20 @@ export const module: StudioModule = {
     // The panel's title says the same name as the row.
     window.__studio.partTitle = function (node) {
       var name = plainName(node, entryName(node)), words = wordsText(rowWords(node, name)).replace(valueToken, 'Value');
-      return words ? name + ' · ' + words : name;
+      return (words ? name + ' · ' + words : name) + alikeNumber(node);
     };
+    // Two parts with the same name and words (two visuals without text) are told apart by a number, from the second on.
+    var alikeSeen = Object.create(null), numbersById = Object.create(null);
+    function countAlike(node, name, words) {
+      var key = name + '\n' + wordsText(words).replace(valueToken, 'Value');
+      alikeSeen[key] = (alikeSeen[key] || 0) + 1;
+      if (node.question_id) numbersById[node.question_id] = alikeSeen[key];
+      return alikeSeen[key];
+    }
+    function alikeNumber(node) {
+      var number = own(numbersById, node.question_id) ? numbersById[node.question_id] : 1;
+      return number > 1 ? ' ' + number : '';
+    }
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
       if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
@@ -517,6 +529,13 @@ export const module: StudioModule = {
           paintWords(label, words);
           if (words.some(function (part) { return part.text.search(valueToken) !== -1; })) valueRows.push({ label: label, words: words });
         }
+        var number = countAlike(node, name, words);
+        if (number > 1) {
+          var mark = document.createElement('span');
+          mark.setAttribute('data-outline-number', '');
+          mark.textContent = ' ' + number;
+          label.appendChild(mark);
+        }
         label.setAttribute('aria-keyshortcuts', entry && node.question_id ? 'Enter Alt+ArrowUp Alt+ArrowDown' : 'Enter');
         var drawn = drawLine(item, label, 'part', entry && node.question_id, node, name), row = drawn.line;
         var badge = outer.conditional || node.conditional ? 'when' : dynOf(node).count_up ? 'count up' : '';
@@ -556,6 +575,8 @@ export const module: StudioModule = {
       rowsByPath = Object.create(null);
       namesById = Object.create(null);
       ownerIds = Object.create(null);
+      alikeSeen = Object.create(null);
+      numbersById = Object.create(null);
       valueRows = [];
       parts.textContent = '';
       var foundCurrent = false;
@@ -850,6 +871,7 @@ export const module: StudioModule = {
         title.appendChild(document.createElement('span')).setAttribute('data-outline-words', '');
         paintWords(title, words);
       }
+      title.appendChild(document.createTextNode(alikeNumber(node)));
       title.setAttribute('title', title.textContent);
       head.textContent = '';
       head.appendChild(icon);
