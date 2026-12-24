@@ -10,7 +10,7 @@ import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const ORIGIN = "https://studio.test", API = "/api/admin/leadgen";
-const SENTENCE = "The server did not answer. Nothing was changed as far as we know. Reload the page to check.";
+const SENTENCE = "The server did not answer. Reload to see what is stored.";
 const html = "<!doctype html><title>Sign in</title><p>Sign in";
 const answers: Record<string, (route: Route) => Promise<void>> = {
   "no answer": route => route.abort("connectionrefused"),
@@ -77,6 +77,36 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
     Deactivate: { tab: "activation", ready: async () => {}, press: "[data-deactivate]", request: ["DELETE", /\/activation\/main$/], said: "#lg-quote-error" },
     "Save flow": { tab: "dyn-flow", ready: async () => {}, press: "[data-l12-flow] [data-l12-save]", request: ["PUT", /\/l12\/flow$/], said: "[data-l12-flow] [data-l12-status]" },
   } as const;
+  const twoVersions = async () => {
+    const { public_id } = await experiment();
+    await send("POST", `/experiments/${public_id}/start`);
+    await send("POST", `/variants/${quote.funnels[0]!.variants[0]!.public_id}/fork`);
+    await send("POST", `/experiments/${public_id}/stop`);
+  };
+  // These callers show no failure of their own; their page is read again for each answer.
+  const silentButtons = {
+    "Save allocations": { ready: experiment, press: "#lg-save-allocations", request: ["PUT", /\/variants\/[^/]+$/] },
+    "Delete version": { ready: twoVersions, press: "[data-delete-variant]", request: ["DELETE", /\/variants\/[^/]+$/] },
+  } as const;
+  it.each(Object.keys(silentButtons) as (keyof typeof silentButtons)[])("%s says so in the page's error line", async name => {
+    const { ready, press, request: [method, path] } = silentButtons[name];
+    await ready();
+    await open("ab");
+    const message = page.locator("#lg-quote-error").first();
+    for (const [kind, answer] of Object.entries(answers)) {
+      // Delete takes a 200 without readable content as done.
+      if (kind === "a cut JSON answer" && name === "Delete version") continue;
+      fail = undefined;
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      // "Only the answer is lost": the change is stored and the sentence is still true.
+      fail = { method, path, answer };
+      await page.locator(press).first().evaluate((el: any) => el.click());
+      await page.waitForTimeout(200);
+      expect.soft((await message.textContent())?.trim(), kind).toBe(SENTENCE);
+      expect.soft(await message.isVisible(), kind).toBe(true);
+    }
+  }, 60_000);
 
   it.each(Object.keys(buttons) as (keyof typeof buttons)[])("%s says so, keeps what was typed and works again", async name => {
     const { tab, ready, press, request: [method, path], said } = buttons[name];
