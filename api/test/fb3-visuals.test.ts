@@ -97,6 +97,7 @@ function draw(node: Part, width: number, answers: Record<string, unknown> = {}, 
   Object.assign(host, { dispatchEvent: (event: Event) => events.push(event.type) });
   function element(name: string) {
     const el = doc.createElement(name);
+    Object.defineProperty(el.style, "setProperty", { value: (key: string, value: string) => { el.style[key.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = value; } });
     if (name === "div" && node.props.line?.callout) Object.assign(el, { offsetWidth: 116, offsetHeight: 30 });
     if (name === "svg") Object.assign(el, { getBoundingClientRect: () => ({ width: width - 40 }) });
     if (name === "text") Object.assign(el, { getComputedTextLength: () => el.textContent.length * 6 });

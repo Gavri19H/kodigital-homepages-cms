@@ -851,6 +851,18 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         }
       }
     }
+    // The running value has no size of its own, but the chart's words have one ("Different here", a look): that is what the page draws.
+    if (input && id === 'part-line-chart/style/running-value-size') {
+      var words = record && record.look && record.look.chart_label && record.look.chart_label['text.size'];
+      var taken = stored === undefined && typeof words === 'number' ? words : undefined;
+      var says = field.querySelector('[data-insp-taken]');
+      if (taken === undefined) { input.removeAttribute('placeholder'); if (says) says.parentNode.removeChild(says); }
+      else {
+        input.setAttribute('placeholder', String(taken));
+        if (!says) { says = document.createElement('small'); says.setAttribute('data-insp-taken', ''); field.appendChild(says); }
+        says.textContent = taken + ' px now, the size of all words in this chart. Type a number to give the running value its own.';
+      }
+    }
     if (type === 'chips' || type === 'pics') press(field, value, binding.multi);
     else if (input && type === 'toggle') {
       input.checked = binding.presence ? stored !== undefined

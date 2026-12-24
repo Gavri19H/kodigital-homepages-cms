@@ -6,12 +6,19 @@ import type { Check7Harness } from "./helpers/dyn-look-check7-pages";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { contentJsonWithOldLooks, nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
 import { validateLook, type Looks } from "../src/public/leadgen/look/shape";
+import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { miniDocument } from "./helpers/mini-dom";
+import { Script } from "node:vm";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 ensureDynamicRegistered();
+const ALL = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/dyn-look-p05-allparts.json"), "utf8")) as { screens: { entry: string; section: { content_json: { components: any[] } } }[] };
 const plans = (own: Obj, look?: Obj): Obj => ({ type: "Checkout", question_id: "q", props: { show: { plans: true, payment: false }, plan_cards_look: own }, ...look && { look: { answer_list: look } } });
 const LEVELS = { part: (look: Obj): [Obj | undefined, Obj] => [look, {}], funnel: (look: Obj): [undefined, Obj] => [undefined, { funnel: { answer_list: look } }],
   theme: (look: Obj): [undefined, Obj] => [undefined, { saved: { answer_list: look } }] };
-const drawn = (node: Obj, levels: Obj = {}): Obj => (nodesWithOldLooks([node], levels as { saved?: Looks; funnel?: Looks })[0] as Obj).look?.answer_list ?? {};
+const drawn = (node: Obj, levels: Obj = {}): Obj => (nodesWithOldLooks([node], levels as { saved?: Looks; funnel?: Looks })[0] as any).look?.answer_list ?? {};
 
 describe.each(Object.keys(LEVELS) as (keyof typeof LEVELS)[])("a look on the %s", level => {
   // Release 1's form, and today's.
@@ -42,17 +49,32 @@ it("nothing changes, not a byte, without the own value, without such a look, or 
   expect(JSON.parse(contentJsonWithOldLooks(stored, {}) as string).components[0].look.answer_list["place.layout@desktop"]).toBe("row");
 });
 
+it.each([["row", "side_side", "one_under_another"], ["stack", "one_under_another", "side_side"]])("release 1's plan columns (%s alone) are shown, stay as stored, and can be changed and taken back", (look, own, other) => {
+  const node = plans({}, { "place.layout@desktop": look, "place.gap": 8 }), stored = { components: [node] };
+  const saved = (edit: (p: any) => void): any => { const view = structuredClone(partReadBack(stored)) as { components: any[] }; edit(view.components[0]);
+    return (writePartEdits(partWithoutEchoes(stored, view), partLookEdits(stored, view, undefined, true)) as { components: any[] }).components[0]; };
+  expect((partReadBack(stored) as { components: any[] }).components[0].props.plan_cards_look).toEqual({ columns_desktop: own });
+  expect(saved(p => { p.props.name = "New"; }).look, "no conversion").toEqual(node.look);
+  expect(saved(p => { p.props.plan_cards_look.columns_desktop = other; }).look.answer_list["place.layout@desktop"]).toBe(other === "side_side" ? "row" : undefined);
+  expect(saved(p => { delete p.props.plan_cards_look.columns_desktop; }).look).toEqual({ answer_list: { "place.gap": 8 } });
+});
+
+it("today's two keys are read as the choice they are", () => {
+  const read = (look: Obj) => (partReadBack({ components: [plans({}, look)] }) as { components: any[] }).components[0].props.plan_cards_look.columns_desktop;
+  expect([read({ "place.layout": "stack" }), read({ "place.layout": "stack", "place.layout@desktop": "row" })]).toEqual(["one_under_another", "side_side"]);
+});
+
 describe("the running value of a line chart", () => {
   const TIMEOUT = 300_000;
-  const chart = (px?: number, look?: number): Obj => ({ type: "Visual", question_id: "q_line", props: { kind: "line", start: { num: 0 }, end: { num: 100 }, fill: { mode: "value", seconds: 0.3, show: "none" },
-    line: { shape: "straight", points: 4, labels: "ends", travelling_dot: true, running_value: true }, dyn: { chart: { running_position: "below", line_draws: "instant", ...px && { running_px: px } } } },
+  const sample = ALL.screens.find(screen => screen.entry === "part-line-chart")!.section.content_json.components[1]!;
+  const chart = (px?: number, look?: number): Obj => ({ ...sample, question_id: "q_line", layout: undefined, props: { ...sample.props, dyn: { chart: { running_position: "below", line_draws: "instant", ...px && { running_px: px } } } },
     ...look && { look: { chart_label: { "text.size": look } } } });
   const CASES = { ownalone: chart(28), lookalone: chart(undefined, 40), both: chart(28, 40), neither: chart() };
   let h: Check7Harness;
   beforeAll(async () => { h = await dressed({}, {}, Object.entries(CASES).map(([name, node]) => ({ name, mode: "page" as const, components: [node] }))); }, TIMEOUT);
   afterAll(close, TIMEOUT);
   it.each(WIDTHS)("its own size counts beside a size for all words, %i", async width => {
-    const sizes: Obj = {};
+    const sizes: Record<string, number[]> = {};
     for (const name of Object.keys(CASES)) {
       const page = await opened(await html(h, "page", name), width);
       try {
@@ -70,4 +92,21 @@ describe("the running value of a line chart", () => {
     expect(sizes.both[1], "the chart's other words keep the look").toBe(sizes.lookalone[1]);
     expect(sizes.neither[0]).not.toBe(28);
   }, TIMEOUT);
+});
+
+it("the running value's field names the size the page draws until it has one of its own", () => {
+  const node: any = { type: "Visual", question_id: "q", props: { kind: "line" }, look: { chart_label: { "text.size": 30 } } }, id = "part-line-chart/style/running-value-size";
+  const document = miniDocument(renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, { entries: ["part-line-chart"] })), window = {} as { __LG_INSPECTOR__: any };
+  new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => node });
+  const ui = window.__LG_INSPECTOR__, field = () => document.querySelector(`[data-insp-control="${id}"]`)!, input = () => field().querySelector("[data-insp-input]")!;
+  ui.populate("part-line-chart", node);
+  expect([input().value, input().getAttribute("placeholder")]).toEqual(["", "30"]);
+  expect(field().textContent).toContain("30 px now, the size of all words in this chart");
+  expect(ui.collect(node).changed, "shown, not stored").toBe(false);
+  input().value = "22"; input().fire("input"); input().fire("change");
+  const own = ui.collect(node).record;
+  expect([own.props.dyn.chart.running_px, own.look]).toEqual([22, node.look]);
+  ui.populate("part-line-chart", own);
+  expect([input().value, input().hasAttribute("placeholder")]).toEqual(["22", false]);
+  expect(field().textContent).not.toContain("px now");
 });
