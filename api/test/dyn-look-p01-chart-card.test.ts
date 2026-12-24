@@ -11,6 +11,8 @@ import { drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 
 type Obj = Record<string, any>;
 const TIMEOUT = 120_000;
+/** The test page's own theme has Charts > Labels, and with it a box stays painted: these charts stand under a theme without any. */
+const NO_LABELS: Obj = {};
 let browser: Browser, page: Page, html = "";
 beforeAll(async () => {
   browser = await chromium.launch();
@@ -56,7 +58,8 @@ describe.each([390, 1280])("at %i px", width => {
     const part = { ...makePart(entry, 1) } as Obj, host = `div.lg-dyn-visual--${kind}`;
     delete part.look;
     // The page can hold charts of other screens: the one that carries the look, and the same one without it.
-    const before = await all(part, host, width), after = await all({ ...part, look: { chart_drawing: { "box.fill.colour": "#12AB34" } } }, host, width);
+    const draw = (node: Obj) => all(node, host, width, undefined, undefined, "page", NO_LABELS);
+    const before = await draw(part), after = await draw({ ...part, look: { chart_drawing: { "box.fill.colour": "#12AB34" } } });
     const at = after.findIndex(el => el.own), drawn = after[at]!, plain = before[at]!;
     expect(after.filter(el => el.own)).toHaveLength(1);
     expect(after).toHaveLength(before.length);
@@ -75,14 +78,14 @@ describe.each([390, 1280])("at %i px", width => {
     ["a label colour of the part over the funnel's area colour", { chart_label: { "text.colour": "#FFFFFF" } }, { chart_drawing: AREA }],
   ])("the box keeps the area colour behind it: %s", async (_name, look, funnel, dyn) => {
     for (const place of ["page", "canvas"] as const) {
-      const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width, funnel as Looks | undefined, undefined, place, dyn)).filter(el => el.own);
+      const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width, funnel as Looks | undefined, undefined, place, dyn ?? NO_LABELS)).filter(el => el.own);
       expect(drawn.map(el => el.box), place).toEqual(["rgb(18, 171, 52)"]);
     }
   }, TIMEOUT);
 
   it("a label background with a label colour stays", async () => {
     const look = { chart_label: { "box.fill.colour": "#12AB34", "text.colour": "#FFFFFF" } };
-    const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width)).filter(el => el.own);
+    const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width, undefined, undefined, "page", NO_LABELS)).filter(el => el.own);
     expect(drawn.map(el => [el.box, el.words])).toEqual([["rgb(18, 171, 52)", "rgb(255, 255, 255)"]]);
   }, TIMEOUT);
 
