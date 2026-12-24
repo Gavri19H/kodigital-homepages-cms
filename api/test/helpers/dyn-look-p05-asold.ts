@@ -125,9 +125,10 @@ function plainTheme(s: Stored): Stored {
   return { ...s, theme: { ...theme, controls: { field_height, button_size, corners }, typography: { headline_font, body_font, base_px }, dyn: {} }, funnelTheme: { ...funnelTheme, engine: "dyn" } };
 }
 
-/** Content without which an added part draws nothing. It is no look: a mapped setting never stands here. */
+/** Content without which an added part, or a setting of it (tiles, links), draws nothing. It is no look: a mapped setting never stands here. */
 const CONTENT: Record<string, string[]> = { "part-picture": ["logoMediaId"], "part-beforeafter": ["logoMediaId", "dyn.compare.right"],
-  "part-table": ["columns", "rows"], "part-trust": ["items"], "part-timer": ["timer_id"] };
+  "part-table": ["columns", "rows"], "part-trust": ["items"], "part-timer": ["timer_id"],
+  "part-highlight": ["label", "tiles_under_number"], "part-legal": ["html"] };
 /** The part as Studio adds it, prepared as check 7 does. An empty part is not shown: it gets the content of the fixture's part. */
 function plainPart(entry: string, own: Obj): Obj {
   if (!Object.hasOwn(ADD_PART_TYPES, entry)) return own;

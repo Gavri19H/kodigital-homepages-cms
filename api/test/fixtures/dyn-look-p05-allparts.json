@@ -2345,6 +2345,17 @@
         "number": {
          "num": 150
         },
+        "label": "Points",
+        "tiles_under_number": [
+         {
+          "label": "Age",
+          "value": "42"
+         },
+         {
+          "label": "Goal",
+          "value": "70"
+         }
+        ],
         "dyn": {
          "motion": {
           "enter": "fade_up",
@@ -2368,7 +2379,7 @@
           "seconds": 1.5
          }
         },
-        "look": "card",
+        "look": "solid_panel",
         "tiles_per_row": 2,
         "inside_tile": "label_above_value_icon",
         "panel_colour": "surface_wash"
@@ -2875,7 +2886,7 @@
        "type": "LegalNote",
        "question_id": "q_allparts_61",
        "props": {
-        "html": "Copy for LegalNote",
+        "html": "Read our <a href=\"/terms\">terms</a> first.",
         "dyn": {
          "motion": {
           "enter": "fade_up",
