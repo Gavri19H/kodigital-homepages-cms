@@ -56,6 +56,9 @@ it("the full editor's drawings carry a pinned group's mark, the first one and ev
   expect(renderSectionComponents([bar], design, { ...words, classic_studio: false } as never)).toContain(mark);
   expect(studioCanvasDocument({ components: [bar] }, design, words as never, undefined, true)).not.toContain(mark);
   expect(renderSectionComponents([bar], design, words as never)).not.toContain(mark);
+  const button = { type: "ContinueButton", question_id: "q_go", props: { label: "Go", dyn: { stick: { to: "bottom" } } } } as never;
+  expect(studioCanvasDocument({ components: [button] }, design, words as never)).toContain('data-lg-stick="bottom"');
+  expect(renderSectionComponents([button], design, words as never)).not.toContain('data-lg-stick="bottom"');
 });
 
 describe.skipIf(!hasSqlite)("a picture's width", () => {
@@ -74,6 +77,34 @@ describe.skipIf(!hasSqlite)("a picture's width", () => {
       expect.soft(near(box[2]!, room[2]! * share), `${where}: box ${box[2]} of ${room[2]}`).toBe(true);
       expect(inside.length, where).toBeGreaterThan(0);
       for (const img of inside) expect.soft(near(img[2]!, box[2]!), `${where}: picture ${img[2]}, box ${box[2]}`).toBe(true);
+    }
+  }, 300_000);
+  it("a width for one screen size leaves the other as it was; fill takes the room it has", async () => {
+    const was = await seen(picture({})), desktop = await seen(picture({ look: { "size.width@desktop": "120px" } })), phone = await seen(picture({ look: { "size.width@phone": "120px" } }));
+    const fill = await seen(picture({ look: { "size.width": "fill" } }));
+    for (const where of EVERYWHERE) {
+      const wide = where.endsWith("1280");
+      expect.soft(desktop[where]!.box, `${where}: only for the computer`).toEqual(wide ? [expect.any(Number), was[where]!.box[1], 120] : was[where]!.box);
+      expect.soft(phone[where]!.box, `${where}: only for the phone`).toEqual(wide ? was[where]!.box : [expect.any(Number), was[where]!.box[1], 120]);
+      expect.soft(near(fill[where]!.box[2]!, fill[where]!.room[2]!), `${where}: fill ${fill[where]!.box[2]} of ${fill[where]!.room[2]}`).toBe(true);
+    }
+  }, 300_000);
+  // The role also draws the header's logo, whose width is a setting of its own.
+  it.each(["300px", "100%"])("%s for every picture of the funnel or the theme leaves the header's logo alone", async width => {
+    const pic = picture({}), logo = ".lg-frame-header img.lg-logo-img";
+    const box = ({ roots }: { roots: string[] }) => roots.map(root => {
+      const el = (globalThis as any).document.querySelector(root); if (!el || !el.getClientRects().length) return null;
+      const r = el.getBoundingClientRect(); return { box: [[r.left, r.top, r.width, r.height].map(n => String(Math.round(n * 10) / 10))] };
+    });
+    const draw = async (more: Obj) => await measure([ROOT(pic.question_id), logo], lookFixture({ parts: [pic, part("part-text", 9) as Obj],
+      frame: { header: { enabled: true, logo_source: "manual", logo_media_id: "check7/logo.webp" } }, ...more }), box as never) as Record<string, (Drawing | null)[]>;
+    const was = await draw({}), funnel = await draw({ funnelLooks: { picture: { "size.width": width } } }), theme = await draw({ theme: { looks: { picture: { "size.width": width } } } });
+    for (const where of EVERYWHERE.filter(place => !place.startsWith("canvas"))) { // the canvas draws the screen without its header
+      console.log("LOGO", width, where, JSON.stringify([was[where]?.[1], funnel[where]?.[1], theme[where]?.[1], funnel[where]?.[0]]));
+      expect(was[where]?.[1], `${where}: the logo is drawn`).toBeTruthy();
+      expect.soft(funnel[where]![1], `${where}: the funnel's width`).toEqual(was[where]![1]);
+      expect.soft(theme[where]![1], `${where}: the theme's width`).toEqual(was[where]![1]);
+      expect.soft(funnel[where]![0], `${where}: the screen's picture does take it`).not.toEqual(was[where]![0]);
     }
   }, 300_000);
   it.each(["start", "end"])("a part sent to the %s keeps its side with a width", async align => {

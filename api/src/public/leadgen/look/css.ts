@@ -871,6 +871,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
+    // The header's logo is drawn as a picture too, but its width is its own setting (role header_logo): one for the pictures of the
+    // screens would move it to the middle of a wide box, or give it the whole row.
+    if (def.id === "picture" && el.sel === ".lg-frame-header img.lg-logo-img") decls = decls.filter(([p]) => p !== "width");
     // A picture's width counts once, on its box, which the picture fills; the box never gets wider than its place. As with a field, it
     // stands in the middle unless a side was chosen: here at any level, by the box of its part, or in the older Alignment, which the page
     // writes on the picture itself (r6-p05/picture-display.ts).

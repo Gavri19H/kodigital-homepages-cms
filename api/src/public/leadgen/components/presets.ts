@@ -6098,9 +6098,9 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
       attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
     }
   }
-  // On the page the l3-stick pack marks a pinned group once it runs. The full editor's canvas runs no pack, and the look role
+  // On the page the l3-stick pack marks a pinned group or Continue button once it runs. The full editor's canvas runs no pack, and the look role
   // pinned_bar is written for that mark: here the editor's own drawings carry it. The page and the classic Studio never do.
-  if (ctx?.classic_studio === false && L3_CONTAINER_TYPES.some(type => type === node.type)) {
+  if (ctx?.classic_studio === false && [...L3_CONTAINER_TYPES, "ContinueButton"].some(type => type === node.type)) {
     const edge = stickOption.project((options as Record<string, unknown>).stick, node)?.to;
     if (edge) attrs.set("data-lg-stick", edge);
   }
