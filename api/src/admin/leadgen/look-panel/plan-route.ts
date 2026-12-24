@@ -158,8 +158,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     id = row.public_id;
     const section = sectionRowToApi(row);
     if (draft !== undefined) {
-      try { section["content_json"] = await draftAsStored(c, row, draft as Obj); }
-      catch (error) { return bad("draft", (error as Error).message); }
+      // A value typed halfway on another part can't be filed yet (the canvas has the same way round it): the draft as it stands.
+      section["content_json"] = await draftAsStored(c, row, draft as Obj).catch(() => draft);
     }
     const at = locatePart(section, partType, partIndex);
     // The editor counts the parts it shows. One that is not saved yet, or stands elsewhere since the last save, is another

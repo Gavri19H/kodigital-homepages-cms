@@ -159,7 +159,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     return { reply: plan.reply, names, message: await status.innerText() };
   }
 
-  async function retained(refused: Changes) {
+  async function retained(refused: Changes, save = panel.locator("[data-look-save]")) {
     for (const [key, value] of Object.entries(refused)) {
       expect(await field(key).isVisible(), key).toBe(true);
       expect.soft(await field(key).inputValue(), key).toBe(String(value));
@@ -198,7 +198,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     expect(await stored()).toEqual(expected);
     expect(message).toBe("Saved." + (part ? refresh : ""));
   }
-  return { edit, partial, refusedOnly, succeed, page, status, stored, writes };
+  return { edit, partial, refusedOnly, succeed, retained, expectedStatus, plans, page, status, stored, writes };
 }
 
 it.each(widths)("B6 · %i px · Button saves the fill, explains the border refusal and retries only the corrected width", async width => {
@@ -215,8 +215,13 @@ it.each(widths)("B6 · %i px · Different here keeps the headline size for corre
   await panel.page.locator("#lg-section-save").click();
   await panel.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor({ state: "visible" });
   expect([await panel.stored(), panel.writes]).toEqual([undefined, []]);
+  const names = new Map([["text.size", "Text size"]]), reasons = panel.expectedStatus(panel.plans.at(-1)!.reply, names, false);
+  expect(await panel.status.innerText()).toBe(reasons);
+  expect((await panel.page.locator("#lg-section-error").innerText()).endsWith(": " + reasons)).toBe(true);
+  await panel.retained({ "text.size": 999 }, panel.page.locator("#lg-section-save"));
   await panel.edit({ "text.size": 28 });
   await saveSection(panel.page);
+  await panel.page.locator("[data-insp-save-status]").filter({ hasText: /^Saved\.$/ }).waitFor({ state: "visible" });
   expect(await panel.stored()).toEqual({ ...colour, "text.size": 28 });
 }, 60_000);
 

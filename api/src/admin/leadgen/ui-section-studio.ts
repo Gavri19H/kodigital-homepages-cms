@@ -5056,8 +5056,16 @@ ${ENGINE_WAY_SCRIPT}
       status.textContent = message;
       status.hidden = !message;
     }
+    // The page loads again after a good save: the new page says so, until the next change.
+    var justSaved = '';
+    try {
+      if (window.sessionStorage.getItem('lg-section-saved') === String(state.public_id)) { justSaved = 'Saved.'; }
+      window.sessionStorage.removeItem('lg-section-saved');
+    } catch (storageError) { /* the word is only a courtesy */ }
+    if (justSaved) { feedback(justSaved); }
     function paint(changes) {
       var off = changes.length === 0 && !typingHere;
+      if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
@@ -5071,6 +5079,11 @@ ${ENGINE_WAY_SCRIPT}
     }
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
+      // The copy takes the edits along, so it asks what Save asks first.
+      var ready = true;
+      emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message); },
+        wait: function (work) { ready = false; work.then(function () { editCopy(row); }); } });
+      if (!ready) { return; }
       copying = true;
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
       feedback('');
@@ -5170,7 +5183,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback('');
+          feedback(justSaved);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
@@ -5599,6 +5612,7 @@ ${ENGINE_WAY_SCRIPT}
     },
     selected: selectedNode,
     select: selectComponent,
+    nameOf: function (node) { return typeof typeLabel === 'function' ? typeLabel(node.type) : node.type; },
     // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
     typing: function (active) {
       if (typingHere === active) { return; }
@@ -6196,7 +6210,10 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     if (selectedQuestionId !== null && findRef(selectedQuestionId) === null) { selectedQuestionId = null; }
     refreshAfterHistory();
   }
-  function historyUndo() {
+  function historyUndo() {${inspector ? `
+    var held = false;
+    emitStudioEvent('before-undo', { taken: function () { held = true; }, wait: function (work) { held = true; work.then(historyUndo); } });
+    if (held) { return true; }` : ""}
     if (undoStack.length === 0) { return false; }
     redoStack.push(lastSnapshot);
     restoreSnapshot(undoStack.pop());
@@ -22417,6 +22434,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
         }
+        try { window.sessionStorage.setItem('lg-section-saved', String(res.body && res.body.public_id)); } catch (storageError) { /* as above */ }
 ` : ""}        if (res.body && res.body.public_id) {
           // OWNER 2026-09-28: come back to the question (and tab) being edited,
           // not the first question

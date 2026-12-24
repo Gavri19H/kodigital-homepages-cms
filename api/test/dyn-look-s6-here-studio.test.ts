@@ -25,7 +25,8 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
     const reply = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (url === plan) {
       if (mode === "mixed" && body.changes) return reply({ error: OLDER_ENGINE_REFUSAL }, 409);
-      if (mode === "refused" && body.changes) return reply({ error: "Too large.", refused: [{ key, reason: "Too large." }] }, 400);
+      if (mode === "offline" && body.changes) throw new Error("No connection.");
+      if (mode === "refused" && body.changes?.[key] > 10) return reply({ error: "Too large.", refused: [{ key, reason: "Too large." }] }, 400);
       const target = { section: { ...section, content_json: body.draft }, part: body.part, role: body.role, savedTheme: { answer_card: { [key]: 4 } } };
       const requests: any = body.changes && herePlan(target, body.changes);
       if (body.changes && during) { const once = during; during = undefined; once(inDraft()); }
@@ -40,12 +41,14 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
   const root = fakeDocument().createElement("div");
   const events: Record<string, Function> = {};
   let selected: typeof node | null = null;
-  const studio = { selected: () => selected && inDraft(), state: () => ({ public_id: targetId, content }),
+  let picked = "chosen";
+  const find = (qid: string) => { let hit: any; (function visit(nodes: any[]) { nodes.forEach(n => { if (n.question_id === qid) hit = n; visit(n.children || []); }); })(section.content_json.components); return hit; };
+  const pick = (qid: string) => { picked = qid; events.select!(); };
+  const studio = { selected: () => selected && find(picked), select: pick, nameOf: (n: any) => n.type, state: () => ({ public_id: targetId, content }),
     draftSection: () => ({ content: structuredClone(section.content_json) }),
     typing: (active: boolean) => { unsettled.push(active); },
     replacePart(qid: string, next: any) {
-      const node = inDraft();
-      expect(node.question_id).toBe(qid);
+      const node = find(qid);
       for (const name of Object.keys(node)) delete node[name];
       Object.assign(node, next);
       events.change!();
@@ -61,11 +64,11 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
   selected = structuredClone(node);
   events.select!();
   await tick();
-  return { root, calls, inDraft, events, unsettled };
+  return { root, calls, inDraft, find, pick, events, unsettled, connect() { mode = "dyn"; } };
 }
 /** The answer part with its answer card chosen, whichever element the panel opens on. */
 async function mount(mode = "dyn", own = false, during?: During) {
-  const { root, calls, inDraft, events, unsettled } = await select(mode, own, part.partType, during);
+  const { root, calls, inDraft, find, pick, events, unsettled, connect } = await select(mode, own, part.partType, during);
   const picker = one(root, "data-here-role");
   expect(picker.children.filter(c => c.value === "answer_card")).toHaveLength(1);
   if (mode !== "classic" && picker.value !== "answer_card") {
@@ -80,16 +83,28 @@ async function mount(mode = "dyn", own = false, during?: During) {
     let stopped: string | undefined, waited: Promise<unknown> | undefined;
     const press = () => events["before-save"]!({ cancel(message: string) { stopped = message; }, wait(work: Promise<unknown>) { waited = work; } });
     press();
-    if (waited) { await waited; press(); }
+    while (waited) { const work = waited; waited = undefined; await work; press(); }
+    await tick();
     return stopped;
   };
-  return { root, calls, field, row, save, inDraft, unsettled, edit() { const input = field(); input.value = "12"; input.fire("change"); } };
+  /** Undo as the editor presses it: true when the panel had something to take back or to wait for. */
+  const undo = async () => {
+    let first = true, taken = false, waited: Promise<unknown> | undefined;
+    const press = () => events["before-undo"]!({ taken() { taken = true; }, wait(work: Promise<unknown>) { waited = work; } });
+    press();
+    if (waited) { first = false; await waited; waited = undefined; press(); }
+    await tick();
+    return { waited: !first, taken };
+  };
+  return { root, calls, field, row, save, undo, find, pick, connect, inDraft, unsettled, edit() { const input = field(); input.value = "12"; input.fire("change"); } };
 }
 
 it("reads a nested selection in stored order and shows the theme in grey without a dot", async () => {
   const { calls, field, root } = await mount();
   expect(calls.at(-1)).toMatchObject({ method: "POST", url: plan });
-  expect(calls.at(-1).body).toMatchObject({ scope: "part", targetId, part, funnelId: "fun-example", role: "answer_card", draft: { components: [{ question_id: "first" }, {}] } });
+  const { draft, ...asked } = calls.at(-1).body;
+  expect(asked).toEqual({ scope: "part", targetId, part, funnelId: "fun-example", role: "answer_card" });
+  expect(draft.components.map((c: any) => c.question_id ?? c.children.length)).toEqual(["first", 2]);
   expect(having(root, "data-look-save")).toHaveLength(0);
   expect(calls.every(c => c.url === plan && !c.body.changes)).toBe(true);
   expect(field().getAttribute("placeholder")).toBe("4 px");
@@ -144,12 +159,50 @@ it("keeps what was edited elsewhere in the part while the server worked it out",
   expect(calls.filter(c => c.body.changes)).toHaveLength(2);
 });
 
-it("names a refused value, keeps it on screen and stops every Save until it is put right", async () => {
-  const { edit, save, root, field, inDraft, unsettled } = await mount("refused");
-  edit();
-  for (const _ of [1, 2]) expect(await save()).toMatch(/^Different here: .*Too large\./);
-  expect(one(root, "data-look-status").textContent).toContain("Too large.");
-  expect([field().value, inDraft().look, unsettled.at(-1)]).toEqual(["12", undefined, true]);
+const other = async (p: Awaited<ReturnType<typeof mount>>) => { p.pick("second"); await tick(); await tick(); p.pick("first"); await tick(); await tick(); };
+
+it("names a refused value, keeps it on screen, tries it again and stops every Save until it is put right", async () => {
+  const p = await mount("refused");
+  p.edit();
+  for (const tries of [2, 3]) {
+    expect(await p.save()).toBe("Different here: ButtonAnswerGroup: Corners: Too large.");
+    expect(p.calls.filter(c => c.body.changes)).toHaveLength(tries); // when made, then once more at each Save
+  }
+  expect(one(p.root, "data-look-status").textContent).toContain("Too large.");
+  expect([p.field().value, p.inDraft().look, p.unsettled.at(-1)]).toEqual(["12", undefined, true]);
+  const input = p.field(); input.value = "9"; input.fire("change");
+  expect(await p.save()).toBeUndefined();
+  expect([p.inDraft().look, p.unsettled.at(-1)]).toEqual([{ answer_card: { [key]: 9 } }, false]);
+});
+
+it.each(["refused", "offline"])("a %s value outlives picking two other parts: Save goes back to it and names it", async mode => {
+  const p = await mount(mode);
+  p.edit();
+  await other(p);
+  expect(p.unsettled.at(-1)).toBe(true);
+  expect(await p.save()).toMatch(/^Different here: ButtonAnswerGroup: /);
+  await tick();
+  expect([p.field().value, p.inDraft().look]).toEqual(["12", undefined]);
+  expect(one(p.root, "data-look-status").textContent).toMatch(mode === "refused" ? /Too large\./ : /No connection\./);
+  if (mode === "offline") {
+    await other(p);
+    p.connect();
+    expect(await p.save()).toBeUndefined(); // the connection is back: Save itself takes it along
+    expect(p.inDraft().look).toEqual({ answer_card: { [key]: 12 } });
+  }
+});
+
+it("Undo waits for a value on its way, and takes a refused one back first", async () => {
+  const good = await mount();
+  good.edit();
+  expect(await good.undo()).toEqual({ waited: true, taken: false }); // then the editor's own Undo takes the step of 12 back
+  expect(good.inDraft().look).toEqual({ answer_card: { [key]: 12 } });
+  const bad = await mount("refused");
+  bad.edit();
+  expect(await bad.undo()).toEqual({ waited: true, taken: true });
+  await tick();
+  expect([bad.unsettled.at(-1), await bad.save()]).toEqual([false, undefined]);
+  expect(await bad.undo()).toEqual({ waited: false, taken: false });
 });
 
 it("resets with null, removes the dot and reads back grey", async () => {

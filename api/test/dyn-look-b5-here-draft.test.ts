@@ -3,6 +3,7 @@
 import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
+import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const PART = "part-headline", ROLE = "headline", KEY = "text.size";
@@ -59,14 +60,101 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     expect(stored()).toBe(33);
   }, 90_000);
 
-  it("a number typed and taken back leaves nothing to save", async () => {
+  // From dyn-look-p01-save-keep ("press straight after typing", Different here), with the Save that is left.
+  it("Save pressed straight after a number: nothing moves under the pointer, one request, one write", async () => {
+    await open();
+    await type("12", false);
+    const tabs = panel().locator("[data-look-tabs]"), save = editor.page.locator("#lg-section-save"), at = (await save.boundingBox())!;
+    const before = await tabs.innerHTML(), plans = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes);
+    expect(await save.isEnabled(), "the first press must reach Save").toBe(true);
+    await editor.page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await editor.page.mouse.down();
+    await editor.page.waitForTimeout(400);
+    expect(await tabs.innerHTML() === before, "no Reset, dot, note or neighbour changed under the pointer").toBe(true);
+    expect([await save.isEnabled(), patches().length]).toEqual([true, 0]);
+    const loaded = editor.page.waitForEvent("load"), all = editor.page.locator("[data-insp-save-all]");
+    await editor.page.mouse.up();
+    if (await Promise.race([loaded.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+    await loaded;
+    expect(plans().map(w => JSON.parse(w.body).changes)).toEqual([{ [KEY]: 12 }]);
+    expect([patches().length, stored()]).toEqual([1, 12]);
+    await editor.open(PART, width); await editor.tab("Style"); await ready();
+    const row = panel().locator(`[data-look-key="${KEY}"]`);
+    expect([await box().inputValue(), await row.locator("[data-look-reset]").evaluate((el: any) => el.hidden), await row.locator("[data-here-dot]").count()]).toEqual(["12", false, 1]);
+  }, 90_000);
+
+  const pickPart = (which: "first" | "last") => editor.page.locator("[data-outline-qid] [data-outline-row]")[which]().evaluate((el: any) => el.click());
+  it("a refused value, then two other parts: Save is stopped, says why, goes back to it, and the right one is stored", async () => {
+    await open();
+    await type("999", false);
+    await pickPart("last");
+    await editor.page.waitForTimeout(500);
+    await pickPart("first");
+    await editor.page.waitForTimeout(500);
+    expect(await saveOn()).toBe(true);
+    await editor.page.locator("#lg-section-save").click();
+    await editor.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor();
+    await editor.tab("Style");
+    await expect.poll(() => box().inputValue()).toBe("999");
+    expect([patches(), stored()]).toEqual([[], undefined]);
+    await type("27");
+    await editor.save();
+    expect(stored()).toBe(27);
+    await editor.page.locator("[data-insp-save-status]").filter({ hasText: /^Saved\.$/ }).waitFor();
+  }, 90_000);
+
+  it("Undo pressed straight from the field takes the number back, not the words before it", async () => {
+    await open();
+    await editor.tab("Content");
+    const words = editor.page.locator(`[data-insp-entry="${PART}"]:visible`).locator("textarea:visible, input[type=text]:visible").first();
+    await words.fill("Kept words");
+    await words.blur();
+    await editor.tab("Style"); await ready();
+    const was = await box().inputValue();
+    await type("31", false);
+    await editor.page.locator('[data-studio-act="undo"], [data-studio-undo], [data-act="undo"]').first().evaluate((el: any) => { el.ownerDocument.activeElement.blur(); el.click(); });
+    await expect.poll(() => box().inputValue()).toBe(was);
+    await editor.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.redo());
+    await expect.poll(() => box().inputValue()).toBe("31");
+    await editor.save();
+    expect([stored(), JSON.stringify(editor.part(PART)).includes("Kept words")]).toEqual([31, true]);
+  }, 90_000);
+
+  it("Edit a copy asks the same: a refused value stops it, and no copy is made", async () => {
+    await open();
+    await type("999");
+    const copies = () => editor.writes.filter(w => w.path.endsWith("/duplicate"));
+    await editor.page.locator("[data-insp-edit-copy]").evaluate((el: any) => el.click());
+    const choice = editor.page.locator("[data-insp-copy-variants] button").first();
+    if (await choice.count()) await choice.evaluate((el: any) => el.click());
+    await editor.page.locator("[data-insp-save-status]").filter({ hasText: /^Different here: .*size/i }).waitFor();
+    expect(copies()).toEqual([]);
+  }, 90_000);
+
+  it("a section saved elsewhere meanwhile: Save sends the opened version, is refused and the value stays", async () => {
+    await open();
+    await type("25");
+    await expect.poll(saveOn).toBe(true);
+    const other = editor.part(PART); other.props = { ...other.props, dyn: { ...other.props?.dyn } }; other.look = { [ROLE]: { [KEY]: 19 } };
+    editor.setPart(PART, other);
+    const sent = editor.page.waitForResponse(res => res.request().method() === "PATCH");
+    await editor.page.locator("#lg-section-save").click();
+    const all = editor.page.locator("[data-insp-save-all]");
+    if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+    const reply = await sent;
+    expect([reply.status(), !!reply.request().headers()["if-match"]]).toEqual([412, true]);
+    await editor.page.locator("#lg-section-error").filter({ hasText: SECTION_CHANGED_MESSAGE }).waitFor();
+    expect([stored(), await box().inputValue()]).toEqual([19, "25"]);
+  }, 90_000);
+
+  it("a number typed and taken back leaves nothing to save and asks nothing", async () => {
     await open();
     const was = await box().inputValue();
     await type("33", false);
     await expect.poll(saveOn).toBe(true);
     await type(was);
     await expect.poll(saveOn).toBe(false);
-    expect([stored(), patches()]).toEqual([undefined, []]);
+    expect([stored(), editor.writes.filter(w => w.method === "PATCH" || JSON.parse(w.body || "{}").changes)]).toEqual([undefined, []]);
   }, 90_000);
 
   it("words changed above and a value here, typed as a person does: both stored", async () => {

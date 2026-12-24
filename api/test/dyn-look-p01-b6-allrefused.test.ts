@@ -77,14 +77,15 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
     observer.observe(node, { childList: true, characterData: true, subtree: true });
     return () => { observer.disconnect(); return messages; };
   });
-  // Each edit is tried as it is made, together with the one refused before it. Save then asks nothing new.
+  // Each edit is tried as it is made, together with the one refused before it. Save tries both again, unchanged.
   await expect.poll(() => plans.length).toBe(2);
   await expect.poll(() => save.isEnabled()).toBe(true);
-  for (const _attempt of [1, 2]) {
+  for (const attempt of [1, 2]) {
     await save.click();
+    await expect.poll(() => plans.length).toBe(2 + attempt);
     await said.filter({ hasText: /^Different here: / }).waitFor({ state: "visible" });
-    expect(plans).toHaveLength(2);
-    const plan = plans[1]!;
+    expect(plans).toHaveLength(2 + attempt);
+    const plan = plans[1 + attempt]!;
     expect(plan.sent).toMatchObject({
       scope: "part", targetId: SEC.a, role: "headline", part: { partType: "QuestionHeadline", partIndex: 1 },
     });
@@ -99,7 +100,8 @@ it.each([390, 1280])("B6 · %i px · Different here names both refusals and retr
       return reason.toLowerCase().includes(name.toLowerCase()) ? reason : name + ": " + reason;
     });
     expect.soft(await status.innerText()).toBe(reasons.join(" "));
-    expect.soft(await said.innerText()).toBe("Different here: " + reasons.join(" "));
+    expect.soft(await said.innerText()).toMatch(/^Different here: [^:]+: /);
+    expect.soft((await said.innerText()).endsWith(": " + reasons.join(" "))).toBe(true);
     expect(writes).toEqual([]);
     expect(stored()).toEqual(before);
     for (const [key, value] of Object.entries(bad)) {

@@ -141,7 +141,7 @@ describe.skipIf(!hasSqlite)("a number box left half typed", () => {
       expect(await box.evaluate((el: any) => el.validity.badInput)).toBe(true);
       await leave();
       expect(await box.evaluate((el: any) => [el.value, el.validity.badInput])).toEqual([was, false]);
-      expect([await panel.locator("[data-look-save]").count(), await page.locator("#lg-section-save").isEnabled()]).toEqual([0, false]);
+      expect([await panel.locator("[data-look-save]").count() > 0, await page.locator("#lg-section-save").isEnabled()]).toEqual([false, false]);
       expect(editor.part(E).look).toBe(undefined);
     });
   });
