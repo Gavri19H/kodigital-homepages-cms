@@ -137,7 +137,9 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
       // What the funnel holds beside the fill goes with the press: a second colour, a value for phones.
       start.funnelTheme.looks = { popup: { "box.fill.colour": "#ff0000", "box.fill.type": "gradient", "box.fill.colour2": "#000000", "box.fill.colour@phone": "#0000ff", "text.colour@phone": "#ff0000" } };
       await w.stored(row.entry, start, async () => {
-        const page = await openView(row, w.read(row.entry)), asked: string[] = [];
+        // The row appears once the view knows its funnel: the tab is found by a row that stands there from the start.
+        const page = await openView({ ...row, control: `${row.entry}/style/more-placement/height` }, w.read(row.entry)), asked: string[] = [];
+        await rowOn(page, row.control).waitFor({ state: "visible", timeout: 15_000 });
         page.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); });
         await rowOn(page, row.control).getByRole("button", { name: "Use for whole funnel", exact: true }).click();
         await page.getByText(/Saved (for the whole funnel|as the funnel default)/).first().waitFor({ timeout: 15_000 });
@@ -159,7 +161,7 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
             try {
               if (toast) { await view.locator("button[data-lg-choice]").filter({ visible: true }).first().click({ timeout: 5_000 }); await cam.run(view, 1000); }
               const el = view.locator(toast ? "[data-l2-toast]" : `[data-lg-section-id="${id}"]`).filter({ visible: true }).first();
-              const [seen, ink] = await el.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundImage === "none" ? c.backgroundColor : /rgba?\([^)]*\)/.exec(c.backgroundImage)?.[0] ?? c.backgroundImage, c.color]; });
+              const [seen, ink] = await el.evaluate((e: any) => { const c = e.ownerDocument.defaultView.getComputedStyle(e); return [c.backgroundImage === "none" ? c.backgroundColor : /rgba?\([^)]*\)/.exec(c.backgroundImage)?.[0] ?? c.backgroundImage, c.color]; });
               if (fill === null) { const ratio = contrast(seen!, ink!); if (ratio < 4.5) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, ${ratio.toFixed(2)} : 1`); else r.effect.push(`${name} ${width}: ${ratio.toFixed(1)} : 1`); }
               else if (seen !== fill || ink !== WHITE) r.faults.push(`${name}, ${width}: ${seen} with ${ink}, not ${fill} with ${WHITE}`);
               else r.effect.push(`${name} ${width}`);
@@ -177,7 +179,7 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
             const view = await cam.open(docs.page, width, !message);
             try {
               if (message) { await view.locator("button[data-lg-choice]").filter({ visible: true }).first().click({ timeout: 5_000 }); await cam.run(view, 1000); }
-              const seen = await view.locator(message ? "[data-l2-toast]" : `[data-lg-section-id="${its}"]`).filter({ visible: true }).first().evaluate(e => getComputedStyle(e).backgroundColor);
+              const seen = await view.locator(message ? "[data-l2-toast]" : `[data-lg-section-id="${its}"]`).filter({ visible: true }).first().evaluate((e: any) => e.ownerDocument.defaultView.getComputedStyle(e).backgroundColor);
               if (seen !== GREEN) r.faults.push(`${entry}, ${width}: ${seen}, not ${GREEN}`);
               else r.effect.push(`${entry} ${width}`);
             } finally { await view.context().close(); }
