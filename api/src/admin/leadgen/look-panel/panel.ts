@@ -144,7 +144,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {};
+    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing, seen = {}, sent = {};
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -157,6 +157,7 @@ export function lookPanelScript(): string {
         notes = reply.notes || {};
         var values = reply.values || {};
         seen = Object.assign({}, values);
+        sent = {};
         function overlay(target) {
           Object.keys(pending).forEach(function (key) {
             if (pending[key] === null) delete target[key]; else target[key] = pending[key];
@@ -204,15 +205,20 @@ export function lookPanelScript(): string {
         var now = reply.values || seen; // a refused plan reads nothing
         var clash = Object.keys(changes).some(function (key) {
           var stored = JSON.stringify(now[key]);
-          return stored !== JSON.stringify(seen[key]) && stored !== JSON.stringify(changes[key] === null ? undefined : changes[key]);
+          function same(from) { return stored === JSON.stringify(from[key] === null ? undefined : from[key]); }
+          return !same(seen) && !same(changes) && !(key in sent && same(sent)); // sent: stored by this panel, its answer got lost
         });
         seen = Object.assign({}, now);
         if (clash) throw new Error('Someone else changed this setting. Save again to use yours.');
         var refused = refusals(model, reply, changes);
+        sent = Object.assign({}, changes);
         return sendAll(reply.requests || []).then(function () {
           // The reset took a Cards setting away: its open row reads the funnel again.
           if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
           if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
+          // What was taken is stored by this panel: another edit of it is no clash, and only what is still open is sent again.
+          Object.keys(changes).forEach(function (key) { if (!(key in refused.pending)) seen[key] = changes[key] === null ? undefined : changes[key]; });
+          sent = {};
           pending = Object.assign(refused.pending, pending);
           unsure = true;
           status.textContent = refused.message;
