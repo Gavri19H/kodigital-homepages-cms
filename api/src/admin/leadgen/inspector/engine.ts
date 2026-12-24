@@ -37,9 +37,9 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
-import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { clearedByNull } from "../../../public/leadgen/look/write-through";
-import { rowFor, rowRoles } from "../../../public/leadgen/look/project";
+import { exclusivePartners, rowFor, rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -56,7 +56,29 @@ const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><inpu
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
 function mergedBindings(): Record<ControlId, DesignBinding> {
-  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  const bindings = withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  for (const [id, fields] of Object.entries(overruledSteps())) {
+    const binding = bindings[id];
+    if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
+  }
+  return bindings;
+}
+
+/** Controls with steps → the paths of the number fields of the same part that draw the same property and win over them.
+ *  Only pairs of which one row has no look value: where both have one, the read-back names the step (unmatched_presets). */
+export function overruledSteps(rows: readonly MapRow[] = MAP_ROWS): Record<ControlId, string[]> {
+  const out: Record<ControlId, string[]> = {};
+  const scalars = rows.filter(row => row.role !== "" && row.binding?.kind === "scalar" && row.binding.owner === "part");
+  const drawn = (row: MapRow) => row.draws ?? rowRoles(row).flatMap(role => rowKeys(row, role));
+  // A Text is drawn in another role per kind, so one shared role is enough.
+  const roles = (row: MapRow) => [row.role, ...rowRoles(row), ...Object.values(row.role_by_node ?? {})];
+  for (const steps of scalars.filter(row => row.binding.valueMap?.length)) for (const field of scalars) {
+    if (field.binding.valueMap?.length || field.entry !== steps.entry || !(steps.draws || field.draws)) continue;
+    const keys = drawn(field);
+    if (roles(steps).some(role => roles(field).includes(role))
+      && drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k)))) (out[steps.control] ??= []).push(field.binding.path);
+  }
+  return out;
 }
 
 // X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
@@ -808,7 +830,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
-    if (stored === undefined && unmatchedPreset(record, id)) {
+    if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;
     }
@@ -2342,13 +2364,14 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
-/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). A kind of text
- *  with an element of its own (role_by_node) has its own entry, "<control>@<kind>". */
+/** W28: the look keys each of a part's preset controls draws, per role, with the rivals that would win over them (dropUnmatchedLook
+ *  in the client: picking the default takes both out). A kind of text with an element of its own (role_by_node) has its own
+ *  entry, "<control>@<kind>". */
 function presetLooks(): Record<string, Record<string, string[]>> {
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role)]));
+    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role).flatMap(key => [key, ...exclusivePartners(key)])]));
     out[row.control] = { ...out[row.control], ...keysOf(row) };
     for (const kind of Object.keys(row.role_by_node ?? {})) out[`${row.control}@${kind}`] = keysOf(rowFor(row, { type: "TextBlock", props: { role: kind } }));
   }

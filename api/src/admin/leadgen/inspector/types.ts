@@ -121,6 +121,10 @@ export interface ScalarBinding extends BindingTarget {
   /** Older places of the same choice, read while `path` holds nothing; any pick removes them. Not in valueMap, because the
    *  look map copies that list and would then draw the old place as a look value. */
   older?: readonly { path: string; option: string; stored: unknown }[];
+  /** Set by the engine (overruledSteps) on a control with steps: the number fields that win over it. While one holds a
+   *  value no step is marked; the stored step stays, so it is marked again when the field is emptied. Picking a step
+   *  empties them. */
+  overruledBy?: readonly string[];
   /** WC-3: catalogue options with no storage yet. Drawn disabled ("Not available yet"); need no stored mapping. */
   unavailable?: readonly string[];
   /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores
