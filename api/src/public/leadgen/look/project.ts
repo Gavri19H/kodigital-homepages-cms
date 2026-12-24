@@ -70,7 +70,7 @@ const NEW: Readonly<Record<LookScope, (s: StoredLooks) => Looks | undefined>> = 
   part: s => s.node, funnel: s => s.funnelTheme, theme: s => s.savedTheme,
 };
 /** Which binding owners each level holds, and in which record of its OldFieldSource (the same reading as saveLooks
- *  and dyn-look-i3-one-owner). Owner "theme" inside the funnel's own theme_json = its dyn.* paths only (C-34).
+ *  and dyn-look-i3-one-owner). Owner "theme" inside the funnel's own theme_json = the funnel's own value, on every path (D9).
  *  Other owners (quote-area:*, offer, …) are not look storage. */
 const OWNERS: Readonly<Record<LookScope, Readonly<Record<string, keyof OldFieldSource>>>> = {
   part: { part: "node", section: "section" },
@@ -226,11 +226,10 @@ function legacyValues(row: MapRow, stored: unknown) {
 /** Read every independent leaf before adding constants so a primary always wins a collision. */
 function project(row: MapRow, record: unknown, role = row.role, level: LookScope = row.binding?.owner === "frame" ? "funnel" : "part",
   join?: ReturnType<typeof legacyJoin>) {
-  const dynOnly = level === "funnel" && row.binding?.owner === "theme";
   const membership = isRowMembership(row.binding);
   const read = (path: string) => {
     if (membership) return path === "layout.row" ? join : undefined;
-    return dynOnly && !path.startsWith("dyn.") ? undefined : readPath(record, path);
+    return readPath(record, path);
   };
   let stored: unknown;
   const primary: { role: RoleId; key: LookKey; value: unknown }[] = [];
