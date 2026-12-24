@@ -304,6 +304,22 @@
      "text.weight": 600
     }
    }
+  },
+  {
+   "items": [
+    "B245"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/panel-colour$"
+   },
+   "role": "highlight",
+   "look_kind": "value",
+   "look": [
+    "box.fill.colour"
+   ],
+   "companions": {
+    "text.colour": "auto"
+   }
   }
  ]
 }

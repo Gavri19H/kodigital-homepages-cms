@@ -57,6 +57,34 @@ describe("Highlight: a choice kept as a look value draws the old setting's page"
   });
 });
 
+describe("Highlight: panel colour", () => {
+  const panel = (colour: string, kind = "solid_panel") => highlight({ look: kind, panel_colour: colour });
+  it.each(["accent", "card_background", "own_1b3a5c", "own_f5f5f5"])("%s: the fill, with a text colour that reads on it", colour => {
+    const { "place.variant": _, ...value } = look("part-highlight", "highlight", panel(colour));
+    const own = colour.startsWith("own_") ? "#" + colour.slice(4) : colour;
+    expect(value).toEqual({ "box.fill.colour": own, "text.colour": "auto" });
+    expect(validateLook({ highlight: value }, "part")).toEqual([]);
+    const css = on(drawn({ highlight: value as never }), "[data-hl-look=solid_panel]").toLowerCase();
+    // The old box says the same fill and, for an own colour, the same black or white.
+    const old = /<figure [^>]*style="([^"]*)"/.exec(renderHighlight(panel(colour) as never))![1]!.toLowerCase();
+    if (colour.startsWith("own_")) {
+      expect(old).toContain("background-color:#" + colour.slice(4));
+      expect(css).toContain("background-color:#" + colour.slice(4));
+      const ink = /;color:(#\w+)$/.exec(old)![1]!;
+      expect(css).toContain("color:" + ink);
+    } else {
+      expect(old).toContain(`--lg-dyn-role-${colour}`);
+      expect(css).toContain(`background-color:var(--lg-dyn-role-${colour}`);
+      expect(css).toContain(`color:var(--lg-dyn-ink-on-${colour}`);
+    }
+  });
+  it("is not drawn on another look, as before", () => {
+    expect(renderHighlight(panel("accent", "card") as never)).not.toContain("role-accent");
+    const css = drawn({ highlight: { "box.fill.colour": "accent", "text.colour": "auto" } });
+    expect([...css.matchAll(/([^{}]+)\{/g)].filter(m => m[1]!.includes("lg-dyn-highlight")).every(m => m[1]!.includes("[data-hl-look=solid_panel]"))).toBe(true);
+  });
+});
+
 describe("Legal line: its links", () => {
   const legal = (value: Record<string, unknown>): Node => ({ type: "LegalNote", question_id: "q_2", props: { html: "See <a href=\"/terms\">terms</a>", dyn: { legal: value } } });
   const LINKS = ["div.lg-legal a", "div.lg-legal .lg-legal-link", "div.lg-legal [data-l2-link]"];

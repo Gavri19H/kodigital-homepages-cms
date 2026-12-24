@@ -37,8 +37,10 @@ export const role: RoleDef = {
     { part: "part-iconlist", selector: `${LIST_LINE} ${STRUCK}` },
     { part: "part-iconlist", selector: `${LIST_LINE} ${PLAIN_BOLD}` },
     { part: "part-iconlist", selector: `${LIST_LINE} ${UNDERLINED}` },
-    // The Highlight part's own box (dynamic/highlight/render.ts:73): its look and, on its tile row, the tiles per row.
+    // The Highlight part's own box (dynamic/highlight/render.ts:73): its look, the tiles per row on its tile row, and its colour.
     { part: "part-highlight", selector: "figure.lg-dyn-highlight", only: ["place.variant"] },
     { part: "part-highlight", selector: "figure.lg-dyn-highlight [data-hl-tile-row]", only: ["place.columns"] },
+    // Panel colour is drawn on a solid panel only, with a text colour that reads on it (render.ts:56).
+    { part: "part-highlight", selector: "figure.lg-dyn-highlight[data-hl-look=solid_panel]", only: ["box.fill.colour", "text.colour"] },
   ],
 };
