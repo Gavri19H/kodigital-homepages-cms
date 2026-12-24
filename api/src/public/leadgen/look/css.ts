@@ -316,6 +316,7 @@ export const LOOK_CSS_TABLE: {
       ? `${px(v.x as number)} ${px(v.y as number)} ${px(v.blur as number)} ${px(v.spread as number)} ${colour(v.colour as LookValue)}`
       : "none"]],
     text_colour: v => [["color", colour(v)]],
+    text_weight: v => [["font-weight", String(v)]],
     opacity: v => [["opacity", String(v)]],
     scale: v => [["transform", `scale(${Number(v)})`]],
     tick: v => [["--lg-look-tick", String(v)]],
