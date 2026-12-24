@@ -9,6 +9,7 @@ import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { markNewerEngine } from "./dyn-look-engine-marker";
 import { VEHICLE_LIVE_KEY, vehicleMakesKey } from "../../src/leadgen/vehicles/format";
 import { FUNNEL, SEC, seed } from "./dyn-look-s6-apply";
+import { themesThere } from "./dyn-look-theme-there";
 import { ctxCapture, makeKvStub } from "./leadgen-analytics-harness";
 import { addSite, call, env } from "./x06-a2-sqlite";
 
@@ -39,6 +40,7 @@ export async function startBoth({ cars = false } = {}) {
   const bindings = { ...env(db), CACHE: saved, ...(cars && { MEDIA }) };
   /** The page and the editor read the same saved themes; nothing else is kept from one request to the next. */
   const visits = async () => {
+    await themesThere(db, bindings.CACHE);
     const { kv } = makeKvStub(), themes = await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY);
     if (themes) await kv.put(LEADGEN_THEMES_KV_KEY, themes);
     return kv;
