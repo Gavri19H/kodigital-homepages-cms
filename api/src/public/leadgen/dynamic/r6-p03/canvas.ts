@@ -141,6 +141,8 @@ export const questionCanvasScript = `
       observer=new window.MutationObserver(schedule); observer.observe(canvas,{subtree:true,childList:true});
       watched=canvas;
     }
+    // Reading the section reports a change, and a change comes back here: read it only where a field is dressed.
+    if (!canvas.querySelector('input[data-lg-input]')) return;
     var state=api.studio.draftSection ? api.studio.draftSection() : api.studio.state();
     decorate(canvas,state && state.content && state.content.components);
   }
