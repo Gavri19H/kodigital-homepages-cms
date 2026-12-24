@@ -96,7 +96,8 @@ export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
 
 // A window whose list already carries every stored field (rules). Before the save it reads the list again: a setting changed
 // here that is another now than when the window opened is said once, and the next Save counts, also for a field put back to
-// its opening value. What is typed while the save runs stays open, unsaved.
+// its opening value. What is typed while the save runs stays open, unsaved. After a lost answer the next Save first looks
+// whether the rule was stored, so a new rule is never made twice.
 // `d` is the dialog: list and one(id) are its addresses, read() its fields, view(item) a stored rule in the words of read(),
 // together(body, all) adds the settings that only make sense as a group, open() the opening still on the screen or null.
 export const RULE_SAVE = `function lgRuleOpened(rule, body) {
@@ -115,9 +116,17 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
     var sent = d.read(), body;
     function here() { return d.open() === mine; }
     function say(text) { if (here()) { d.say(text); } else { d.outside(text); } }
-    Promise.resolve().then(function () {
+    // The first answer was lost: is the new rule there after all?
+    var ready = mine.lost && !mine.rule ? lgRuleItems(d.list).then(function (items) {
+      var made = items.filter(function (item) {
+        var stored = d.view(item);
+        return mine.known.indexOf(item.public_id) < 0 && Object.keys(mine.lost).every(function (key) { return lgSame(stored[key], mine.lost[key]); });
+      })[0];
+      if (made) { mine.rule = made; mine.body = mine.lost; if (here()) { d.editing(made.public_id); } }
+    }) : Promise.resolve();
+    ready.then(function () {
       body = d.together(lgChangedOnly(sent, mine.body), sent);
-      if (!mine.rule) { return []; }
+      if (!mine.rule) { mine.known = mine.known || d.known(); return []; }
       return lgRuleItems(d.list).then(function (items) {
         var item = items.filter(function (one) { return one.public_id === mine.rule.public_id; })[0];
         if (!item) { return []; } // deleted since: the save itself says so
