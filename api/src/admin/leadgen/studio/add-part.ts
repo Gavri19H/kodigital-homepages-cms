@@ -1,4 +1,5 @@
 import { embedFn } from "../embed-fn";
+import { originalName } from "../../../leadgen/copy-name";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
@@ -459,6 +460,7 @@ export const module: StudioModule = {
       if (inspector.openView) inspector.openView('part-answer-toast', node, {});
     }
     var accountForm = ${P14_ES5.registrationParts};
+    var originalName = ${embedFn(originalName)};
     function addAccount(button) {
       var components = studio.state().content.components;
       var form = accountForm(components);
@@ -467,7 +469,7 @@ export const module: StudioModule = {
         (function walk(nodes) {
           (nodes || []).forEach(function (node) {
             if (!node) return;
-            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)$/i.test(node.internal_field || ''))) has.NameFieldsGroup = true;
+            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)$/i.test(originalName(node.internal_field || '')))) has.NameFieldsGroup = true;
             if (node.type === 'EmailInputQuestion') has.EmailInputQuestion = true;
             var act = node.props && node.props.dyn && node.props.dyn.button_action;
             if (node.type === 'ContinueButton' && (!act || act.do === 'continue')) has.ContinueButton = true;
