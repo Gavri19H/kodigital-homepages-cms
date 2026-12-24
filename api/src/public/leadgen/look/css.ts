@@ -56,6 +56,8 @@ export interface LookCssOptions {
   design?: EffectiveFunnelDesign;
   /** X41 only removes the design's default question-card fill. */
   hasCardBackground?: boolean;
+  /** The part stores an older badge text colour (l9/badge.ts), which its box carries: the badge keeps that one. */
+  badgeText?: boolean;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -80,7 +82,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground">;
+type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground" | "badgeText">;
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -732,7 +734,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
-          hasCardBackground: opts.hasCardBackground,
+          hasCardBackground: opts.hasCardBackground, badgeText: opts.badgeText,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k, stored) && stored.has(k),
@@ -931,9 +933,14 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
     }
-    // A plan badge's words follow its colour, as with the older colour (l9/badge.ts badgeColours).
-    const badge = partScope && el.sel.endsWith("[data-l9-badge]") && c.has("box.fill.colour") ? c.get("box.fill.colour") : undefined;
-    if (badge !== undefined) decls = [...decls, ["--lg-dyn-ink-checkout-badge", ownColourInk(String(badge).replace(/^#/, "own_")) ?? "initial"]];
+    // A plan badge's words follow its colour: black or white on an own one, on a theme colour the ink the theme works out
+    // for it (theme-dyn.ts themeInks; the ribbon's is the one for the accent), or the button's words where it has none.
+    if (partScope && !c.badgeText && el.sel.endsWith("[data-l9-badge]") && c.has("box.fill.colour")) {
+      const badge = String(c.get("box.fill.colour"));
+      const ink = ownColourInk(badge.replace(/^#/, "own_")) ?? (isFunnelColour(badge) ?
+        `var(--lg-dyn-ink-${badge === "accent" ? "checkout-ribbon" : `on-${badge}`},${funnelColourCss("button_primary_text")})` : undefined);
+      if (ink) decls = [...decls, ["--lg-dyn-ink-checkout-badge", ink]];
+    }
     // The add-on's button is a block when its width is set (l9/plan-css.ts addonActionStyles): only a block stands in the middle.
     if (partScope && el.sel === ".lg-btn[data-l9-add]" && (c.has("size.width") || c.has("size.max_width"))) decls = [...decls, ["display", "block"]];
     const edge = el.fixedEdge;
@@ -1336,13 +1343,17 @@ const partScopeOf = (id: string) => `[data-lg-look="${id}"]`;
 // A part with only a phone or desktop override still needs its scope tag.
 const PROBE_BREAKPOINTS: LookBreakpoints = getFunnelDesign().breakpoints;
 
+const hasBadgeText = ({ props }: Record<string, unknown>) =>
+  isObj(props) && isObj(props.plan_cards_look) && isFunnelColour(props.plan_cards_look.badge_text_colour);
+
 /** The part-scope tag of a section component node: {} when it has no look or nothing in it is drawable (bytes
  *  unchanged); else { "data-lg-look": <12-hex hash of node.look's canonical JSON> } — the same look gives the same id in
  *  every place, so two parts with the same look share rules safely. */
 export function lookAttrs(node: { look?: Looks }, opts: Pick<LookCssOptions, "roles"> = {}): Record<string, string> {
   const look = isObj(node) ? node.look : undefined;
   if (!isObj(look)) return {};
-  const id = lookId(look);
+  // A badge draws differently beside an older text colour, so the same look then has an id of its own.
+  const id = lookId(isObj(look.chip) && hasBadgeText(node as Record<string, unknown>) ? { ...look, badgeText: true } : look);
   // Probe before choosing a design. A conditional alignment alone can require the part tag.
   const probe = { partScope: partScopeOf(id), roles: opts.roles };
   return drawLooks("", look, PROBE_BREAKPOINTS, probe, roleRules, true) ? { "data-lg-look": id } : {};
@@ -1445,7 +1456,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   }
   let css = "";
   for (const [id, { node, layoutPart }] of parts) {
-    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
+    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
