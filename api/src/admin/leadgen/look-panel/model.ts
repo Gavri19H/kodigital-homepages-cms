@@ -116,10 +116,14 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
   } else if (levels.cards && !size && own[key] === undefined && !(stored && (stored[key] !== undefined || stored[mark] !== undefined))) {
     // The Cards shadow goes, and with it the single numbers the funnel stored on it: alone they would draw a halo.
     delete levels.cards;
-    if (stored) levels.stored = {};
+    var left = levels.stored = Object.assign({}, stored);
+    names.forEach(function (name) { if (own[name] === undefined) out[name] = null; }); // all of them came from Cards
     ["", "@phone", "@desktop"].forEach(function (end) {
       var held = names.filter(function (name) { return own[name + end] !== undefined; });
-      if (held.length < 5 && own[STEP + end] === undefined) held.forEach(function (name) { out[name + end] = null; });
+      if (held.length < 5 && own[STEP + end] === undefined) held.forEach(function (name) {
+        out[name + end] = null;
+        delete left[name + end]; // gone for good: a later edit is not taken back to it
+      });
     });
   }
   return out;

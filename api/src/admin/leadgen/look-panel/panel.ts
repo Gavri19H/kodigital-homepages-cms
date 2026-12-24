@@ -144,7 +144,7 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, back = {}, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
+    var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
@@ -161,7 +161,9 @@ export function lookPanelScript(): string {
             if (pending[key] === null) delete target[key]; else target[key] = pending[key];
           });
         }
-        if (model.levels) model.levels.stored = Object.assign({}, model.levels.own);
+        server = model.levels && Object.assign({}, model.levels.own);
+        if (server) model.levels.stored = Object.assign({}, server);
+        Object.keys(back).forEach(function (key) { if (!(key in pending)) delete back[key]; });
         unsure = false;
         overlay(values);
         var said = Object.assign({}, notes);
@@ -172,7 +174,7 @@ export function lookPanelScript(): string {
           onTyping: function (active) { typing = active; ready(); },
           onChange: function (key, value, takenBack) {
             pending[key] = value;
-            back[key] = !!takenBack;
+            back[key] = !!takenBack && back[key] !== false; // a Cards setting taken away stays so until the next reading
             ready();
             status.textContent = '';
           }
@@ -191,8 +193,7 @@ export function lookPanelScript(): string {
       if (saving || !Object.keys(changes).length) return;
       pending = {};
       // What was taken back to the stored value is nothing to write, unless the last save failed in part or its answer got lost: then what is stored was not read again.
-      var stored = !unsure && model.levels && model.levels.stored;
-      if (stored) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== stored[e[0]]; }));
+      if (server && !unsure) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== server[e[0]]; }));
       if (!Object.keys(changes).length) { status.textContent = 'Saved.'; ready(); return; }
       var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;

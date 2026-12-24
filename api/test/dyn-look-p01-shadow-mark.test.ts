@@ -720,3 +720,46 @@ describe("taken back in the same visit: everything is as it was stored before", 
     expect(now(f)).toEqual({ look: {}, cards: undefined, drawn: `${picture(steps.sm!)} | ${picture(steps.sm!)}` });
   });
 });
+
+// Second reading of the same review (cff388b49), M2: after the Reset of Cards' own number the panel still knows what is stored.
+describe("Reset of Cards' number beside a shadow of the funnel's own for computers", () => {
+  const themes: [string, LookValues][] = [["no theme shadow", {}], ["the theme's step", { [step]: "sm" }], ["the theme's numbers", five(1, 2, 13, 0, "#224466")]];
+  const computers: [string, LookValues][] = [["a step", { [step + desk]: "xl" }], ["five with the mark", at({ ...steps.md, [blur]: 40, ...own })], ["five numbers", at({ ...steps.md, [blur]: 40 })], ["one number", { [blur + desk]: 40 }]];
+  const all = (v: Visit) => { for (const key of [step, ...keys]) v.reset(key + desk); };
+  type F = Awaited<ReturnType<typeof setup>>;
+  const now = (f: F) => ({ look: f.record(), cards: f.stored().card_defaults, drawn: f.drawn() });
+  const boxes = (v: Visit) => ["", desk].flatMap(end => [step, ...keys].map(key => v.box(key + end)));
+  describe.each(themes)("over %s", (_, below) => {
+    const bare = () => setup("column", below);
+    it.each(computers.flatMap(([say, look]) => ([["x first", true], ["the computer first", false]] as const).map(([order, first]) => ({ say, look, order, first }))))("$say, $order: all gone", async ({ look, first }) => {
+      const f = await setup("column", below, { cards: "lg", funnel: look }), v = await f.visit(), empty = await bare();
+      if (first) { v.reset(x); all(v); } else { all(v); v.reset(x); }
+      expect.soft(await v.save()).toBe("Saved.");
+      expect.soft(now(f)).toEqual(now(empty));
+      expect.soft(boxes(await f.visit())).toEqual(boxes(await empty.visit()));
+    });
+    it.each(computers.slice(0, 3))("%s: a computer number changed after it and taken back is the stored shadow", async (_say, look) => {
+      const f = await setup("column", below, { cards: "lg", funnel: look }), v = await f.visit(), only = await setup("column", below, { funnel: look });
+      v.reset(x);
+      v.type(blur + desk, 50);
+      v.reset(blur + desk);
+      await v.save();
+      expect.soft(now(f)).toEqual(now(only));
+    });
+    it.each([["x typed", (v: Visit) => v.type(x, 8)], ["the chip Small", (v: Visit) => v.press("part-defaults/cards/shadow", "Small")]] as const)("Reset x, then %s and taken back: Cards is gone, as pressed", async (_say, act) => {
+      const f = await setup("column", below, { cards: "lg", funnel: { [blur]: 40 } }), v = await f.visit();
+      v.reset(x);
+      act(v);
+      for (const key of keys) v.reset(key);
+      await v.save();
+      expect.soft(now(f)).toEqual(now(await bare()));
+    });
+  });
+  it("Reset x, then another number in that box: Cards is gone and the number is stored", async () => {
+    const f = await setup("column", {}, { cards: "lg", funnel: { [blur]: 40 } }), v = await f.visit();
+    v.reset(x);
+    v.type(x, 8);
+    await v.save();
+    expect(now(f)).toMatchObject({ look: { [x]: 8 }, cards: undefined });
+  });
+});
