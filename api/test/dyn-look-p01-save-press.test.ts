@@ -493,6 +493,83 @@ describe("4 · Two overlapping saves of one record", () => {
   });
 });
 
+describe("4 · A refused half of a save that others overlap", () => {
+  const field = (p: Page, id: string) => p.get(p.control(id));
+  const CORNERS = "theme-popups/pop-up-frame/corners", NAME = "theme-library/library/theme-name", WEIGHT = "theme-fonts/fonts/heading-weight";
+  async function pick(p: Page, id: string, option: string) {
+    await p.open(id.split("/")[0]!);
+    press(field(p, id).querySelector('[data-insp-option="' + option + '"]')!);
+  }
+  async function rename(p: Page, to: string) { await p.open("theme-library"); change(field(p, NAME).querySelector("input")!, to); }
+  const name = (p: Page) => p.stored().library.sample.name;
+  it("the shared half stored, the name put back and saved again without luck: it is still a change, and the next Save stores it", async () => {
+    const p = await page("Quote", { assigned: true });
+    await rename(p, "Renamed");
+    await pick(p, CORNERS, "Square");
+    let ownHalf = true, all = true;
+    p.on.before = async call => {
+      if (ownHalf && /^PUT funnels\/[^/]+\/theme/.test(call)) { ownHalf = false; await p.hold(); throw new Error(LOST); }
+      if (!ownHalf && all && /^(PUT|PATCH) /.test(call)) throw new Error(LOST);
+    };
+    press(p.header());
+    await p.settle();
+    expect(p.held(), p.writes().join("\n")).toBe(1);
+    expect(name(p)).toBe("Renamed");
+    await rename(p, "Sample");
+    p.save();
+    await p.settle();
+    await p.release();
+    expect.soft(p.said()).toContain("The shared theme is saved. The settings of this funnel only are not saved: ");
+    expect.soft(name(p)).toBe("Renamed");
+    expect.soft(p.left()).toEqual(["theme: dyn.popups.corner, name"]);
+    all = false;
+    press(p.header());
+    await p.settle();
+    expect.soft(name(p), p.said()).toBe("Sample");
+    expect.soft(p.stored().funnel.dyn?.popups?.corner).toBe("none");
+    expect(p.left()).toEqual([]);
+  });
+  it("two half-stored saves: each says what it stored itself, and a value put back is stored", async () => {
+    const p = await page("Quote", { own: { dyn: { popups: { corner: "none" } } } });
+    const corner = () => p.stored().funnel.dyn?.popups?.corner;
+    await p.open("theme-fonts");
+    const weights = field(p, WEIGHT).querySelectorAll("[data-insp-option]");
+    press(weights.find(b => b.getAttribute("aria-pressed") !== "true")!);
+    await pick(p, CORNERS, "Large");
+    let first = true;
+    p.on.before = async call => { if (first && /^PUT funnels\/[^/]+\/theme/.test(call)) { first = false; await p.hold(); } };
+    press(p.header());
+    await p.settle();
+    expect(p.held(), p.writes().join("\n")).toBe(1);
+    await pick(p, CORNERS, "Square");
+    p.save();
+    await p.settle();
+    await p.release();
+    expect.soft(p.said()).toContain("Saved: Corners. Not saved: Heading weight. ");
+    expect.soft(p.main()).toContain("Saved: Corners. Not saved: Heading weight. ");
+    expect.soft(corner(), JSON.stringify(p.bodies)).toBe("none");
+    expect(p.left()).toEqual(["theme: typography.headline_weight"]);
+  });
+  it("the first half-stored, the second lost: the second doesn't claim the first one's half", async () => {
+    const p = await page("Quote", { own: { dyn: { popups: { corner: "none" } } } });
+    await p.open("theme-fonts");
+    press(field(p, WEIGHT).querySelectorAll("[data-insp-option]").find(b => b.getAttribute("aria-pressed") !== "true")!);
+    await pick(p, CORNERS, "Large");
+    let n = 0;
+    p.on.before = async call => { if (/^PUT funnels\/[^/]+\/theme/.test(call)) { if (n++) throw new Error(LOST); await p.hold(); } };
+    press(p.header());
+    await p.settle();
+    await pick(p, CORNERS, "Square");
+    p.save();
+    await p.settle();
+    await p.release();
+    expect.soft(p.said()).toContain("Saved: Corners. Not saved: Heading weight. ");
+    expect.soft(p.main()).toContain(LOST);
+    expect.soft(p.main()).not.toContain("Saved: Corners");
+    expect(p.left()).toEqual(["theme: dyn.popups.corner, typography.headline_weight"]);
+  });
+});
+
 describe("5 · After a timeout", () => {
   async function send(method: string, address: string, body: object, arrives = true) {
     const p = await page("Themes");

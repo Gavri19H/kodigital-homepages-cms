@@ -921,7 +921,6 @@ export function studioRecordsScript(): string {
     });
   }
   // What needs a saved theme stays pending and says why; everything else in the same Save is stored.
-  var inlineStored = [];
   function showInlineRefusals(changes) {
     var messages = [];
     var previous = root.querySelectorAll('[data-insp-inline-refusal]');
@@ -956,8 +955,9 @@ export function studioRecordsScript(): string {
       var before = inspector.changes();
       var refusals = showInlineRefusals(before);
       if (!refusals.length) return saveOwners(options);
-      inlineStored = [];
       return saveOwners(options).then(function (report) {
+        // Of this save alone: another one can run in between.
+        var inlineStored = [].concat.apply([], report.failed.map(function (failure) { return failure.stored || []; }));
         inspector.refreshChanges(true);
         var left = inspector.changes();
         function names(list) {
@@ -1097,7 +1097,6 @@ export function studioRecordsScript(): string {
             var rest = JSON.parse(JSON.stringify(record));
             blocked.forEach(function (path) { copyPath(rest, loaded || {}, path.split('.'), 0); });
             return Promise.resolve(write(rest, allowed)).then(function () {
-              inlineStored = allowed;
               refusal.stored = { record: rest, paths: allowed };
               throw refusal;
             });

@@ -1923,6 +1923,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     owner.record = cloneRecord(change.record);
     owner.paths = new Map();
     rebaseProvider(owner);
+    // Every save that still waits starts from what is stored by now.
+    function nowStored(record, paths) {
+      owner.saves.forEach(function (waiting) {
+        var stored = cloneRecord(waiting.snapshot);
+        paths.forEach(function (path) { writePath(stored, path, readPath(record, path), waiting.snapshot); });
+        waiting.snapshot = stored;
+      });
+    }
     return start.then(function () {
       var saves = window.__LG_INSPECTOR__.lookSaves;
       if (saves && (halted() || saves.stopped())) throw Object.assign(new Error(saves.partly(report.saved, [owner.name])), { partly: report.saved.length > 0 });
@@ -1937,26 +1945,17 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }).then(function () {
       report.saved.push(owner.name);
       owner.saves.splice(owner.saves.indexOf(slot), 1);
-      if (owner.saving !== slot) {
-        owner.saves.forEach(function (later) {
-          slot.sent.forEach(function (path) { writePath(later.snapshot, path, readPath(slot.record, path), slot.record); });
-        });
-        return;
-      }
+      if (owner.saving !== slot) { nowStored(slot.record, slot.sent); return; }
       owner.saving = null;
       var session = sessions[owner.name];
       if (session && session.owner === owner && !session.state.touched.size) showOwner(owner.name, startSession(owner));
     }, function (error) {
-      // A later save of the same record holds these edits as well.
-      if (owner.saving !== slot) { owner.saves.splice(owner.saves.indexOf(slot), 1); throw error; }
       var session = sessions[owner.name];
       if (session && session.owner !== owner) session = null;
       // What a half-stored write did store is the new baseline: a value put back since is a change again.
-      if (error && error.stored) {
-        var stored = cloneRecord(owner.saving.snapshot);
-        error.stored.paths.forEach(function (path) { writePath(stored, path, readPath(error.stored.record, path), owner.saving.snapshot); });
-        owner.saving.snapshot = stored;
-      }
+      if (error && error.stored) nowStored(error.stored.record, error.stored.paths);
+      // A later save of the same record holds the rest of these edits as well.
+      if (owner.saving !== slot) { owner.saves.splice(owner.saves.indexOf(slot), 1); throw error; }
       // Fold writes made on intervening panels back into the loaded record.
       // The active panel keeps its inputs and retries them with this baseline.
       var pending = changedPaths(owner, owner.record, owner.record, session ? session.selectionWrites : owner.paths);
@@ -1985,6 +1984,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           if (error.timedOut) timedOut = true;
           var failure = { owner: name, message: String(error && error.message || error) };
           if (error && error.partly) failure.partly = true;
+          if (error && error.stored) failure.stored = error.stored.paths;
           report.failed.push(failure);
         }
         if (!(options && options.start) && (!saves || (options && options.inTurn))) {
