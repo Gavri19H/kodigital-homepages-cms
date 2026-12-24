@@ -134,6 +134,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   async function settle() {
     for (;;) {
       await pressed;
+      // Worked out on a row that already holds a running Save, what that Save stores would look like no change and be lost.
+      await studio.saving?.();
       const h = live().find(one => reasons[id(one)] === undefined);
       if (!h) return;
       const node = () => partOf(h.qid).node, seen = JSON.stringify(node());

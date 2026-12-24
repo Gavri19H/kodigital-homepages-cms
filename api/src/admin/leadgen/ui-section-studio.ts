@@ -5510,12 +5510,13 @@ ${ENGINE_WAY_SCRIPT}
       if (selectedNode()) { inspectorApi.select(selectedNode()); }
     });
   }
-  var saveInFlight = false;
+  var saveInFlight = false, saveEnds;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
-    return submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+    saveEnds = submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
+    return saveEnds;
   }
   function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
@@ -5644,6 +5645,8 @@ ${ENGINE_WAY_SCRIPT}
     // Values typed in a panel that the server has not worked out yet, or refused. They are part of the page's history: one
     // step at the moment they are typed ("join": the same step as the one before), and the answer is no step of its own.
     waiting: function () { return hereWaiting; },
+    // Over when the running Save has its answer and the stored parts are taken over, or when it was refused or lost.
+    saving: function () { return saveInFlight ? saveEnds.catch(function () {}) : undefined; },
     hold: function (list, join) {
       hereWaiting = list;
       if (join) { inspectorApi.draftInPlace(historyAbsorb, true); return; }

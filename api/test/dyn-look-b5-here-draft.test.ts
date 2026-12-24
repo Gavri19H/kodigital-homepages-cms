@@ -495,6 +495,86 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
       expect([stored(), aligned()]).toEqual([undefined, true]);
     }, 90_000);
 
+    // S0 4246: the Save is written and only its answer is late. A question asked then is worked out on the row that already
+    // holds the Save, so a setting just stored looks like no change there and its value would go with the answer.
+    const bold = () => editor.page.locator(`[data-insp-control="${PART}/style/weight"]:visible [data-insp-option="Bold"]`).click();
+    const weight = () => editor.part(PART).look?.[ROLE]?.["text.weight"];
+    const questions = () => editor.writes.filter(w => w.path.endsWith("/looks/plan") && JSON.parse(w.body).changes).length;
+    /** The words as the canvas draws them: size and weight. */
+    const drawnAs = async () => (await Promise.all(editor.page.frames().map(frame => frame.locator("h1, h2, .lg-headline").evaluateAll((els: any[]) => els.map(el => { const css = (globalThis as any).getComputedStyle(el); return css.fontSize + " " + css.fontWeight; })).catch(() => [] as string[])))).flat();
+    /** One Save whose answer is held back until let go; then it is the server's own, a refusal (nothing written) or none at all. */
+    const lateAnswer = async (ends: "stored" | "refused" | "lost before it was written" | "lost after it was written") => {
+      let go = () => {}, held = 0; const gate = new Promise<void>(done => { go = done; });
+      await editor.page.route("**/sections/lgs_*", async route => {
+        if (held || route.request().method() !== "PATCH") return route.fallback();
+        if (ends === "refused" || ends === "lost before it was written") {
+          held++; await gate;
+          return ends === "refused" ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Busy. Try again."}' }) : route.abort();
+        }
+        const fulfill = route.fulfill.bind(route); // the server has written by the time it answers
+        route.fulfill = async options => { held++; await gate; return ends === "stored" ? fulfill(options) : route.abort(); };
+        return route.fallback();
+      });
+      await press();
+      const all = editor.page.locator("[data-insp-save-all]");
+      await expect.poll(async () => { if (await all.isVisible()) await all.click(); return held; }).toBe(1);
+      /** Lets the answer go 600 ms later; gives the number of questions asked until then. */
+      return async () => { await editor.page.waitForTimeout(600); const asked = questions(); go(); return asked; };
+    };
+    const reopened = async () => { await editor.open(PART, width); await editor.tab("Style"); await ready(); };
+
+    it("typed while the answer of a written Save is late: what that Save stored stays, the next stores both", async () => {
+      await fresh(); await bold();
+      const answered = await lateAnswer("stored");
+      const first = weight();
+      await type("28");
+      const asked = await answered();
+      await expect.poll(saveOn).toBe(true);
+      await expect.poll(questions).toBe(1);
+      expect(await box().inputValue()).toBe("28");
+      await editor.save();
+      expect({ first, weight: weight(), size: stored() }).toEqual({ first: 700, weight: 700, size: 28 });
+      expect(asked, "questions while the Save ran").toBe(0);
+      await reopened();
+      expect([await box().inputValue(), await box("text.weight").inputValue()]).toEqual(["28", "700"]);
+      await expect.poll(drawnAs, { timeout: 15_000 }).toContain("28px 700");
+    }, 90_000);
+
+    it.each(["refused", "lost before it was written"] as const)("typed while a Save runs whose answer is %s: the value stands, the next Save stores both", async ends => {
+      await fresh(); await bold();
+      const answered = await lateAnswer(ends);
+      await type("28");
+      expect(await answered(), "questions while the Save ran").toBe(0);
+      await expect.poll(saveOn).toBe(true);
+      expect([await box().inputValue(), weight(), stored()]).toEqual(["28", undefined, undefined]);
+      await editor.save();
+      expect([weight(), stored()]).toEqual([700, 28]);
+    }, 90_000);
+
+    // The page never learned the new version of the section, so the server refuses its next Save aloud (section-revision.ts).
+    it("typed while a Save runs that was written but whose answer is lost: the value stands, the next Save says to reload, Bold stays", async () => {
+      await fresh(); await bold();
+      const answered = await lateAnswer("lost after it was written");
+      await type("28");
+      expect(await answered(), "questions while the Save ran").toBe(0);
+      await expect.poll(saveOn).toBe(true);
+      expect([await box().inputValue(), weight()]).toEqual(["28", 700]);
+      await press();
+      const all = editor.page.locator("[data-insp-save-all]"), said = editor.page.locator("#lg-section-error").filter({ hasText: SECTION_CHANGED_MESSAGE });
+      await expect.poll(async () => { if (await all.isVisible()) await all.click(); return said.count(); }).toBe(1);
+      expect([await box().inputValue(), weight(), stored()]).toEqual(["28", 700, undefined]);
+    }, 90_000);
+
+    it("typed and taken back with Undo while the answer of a written Save is late: nothing is asked, Bold stays", async () => {
+      await fresh(); await bold();
+      const answered = await lateAnswer("stored"), loaded = editor.page.waitForEvent("load");
+      await type("28");
+      await act("undo");
+      await answered();
+      await loaded;
+      expect([weight(), stored(), questions()]).toEqual([700, undefined, 0]);
+    }, 90_000);
+
     it("the answer for one field arrives while the person types in the next: focus and digits stay, both are stored", async () => {
       await fresh();
       const answer = await hold("answer");
