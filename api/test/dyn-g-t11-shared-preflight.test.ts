@@ -116,7 +116,8 @@ function seedSection(h: H, publicId: string, name: string, q: string): void {
       publicId,
       name,
       name,
-      JSON.stringify({ components: [{ type: "TwoButtonYesNo", question_id: q, internal_field: "insured", props: { yesLabel: "Yes", noLabel: "No" } }] }),
+      JSON.stringify({ components: [{ type: "TwoButtonYesNo", question_id: q, internal_field: "insured", props: { yesLabel: "Yes", noLabel: "No" } },
+        { type: "ContinueButton", question_id: q + "_next", props: { label: "Continue" } }] }),
     );
 }
 

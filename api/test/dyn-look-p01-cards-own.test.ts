@@ -157,7 +157,10 @@ describe.each(["funnel", "theme"] as const)("%s · Cards", scope => {
     const card_defaults = { [key]: value };
     expect(changed).toEqual({ ...original, [scope]: { ...original[scope], card_defaults } });
     expect.soft((await editor.panel()).values).toEqual(panel.values);
-    expect.soft(JSON.stringify(panel.model)).not.toContain(id);
+    // The Column's own chips are named after the two Cards settings with steps (6588df3e, S0 row 4021); they write the Column's look.
+    const chips = panel.model.tabs.flatMap((t: { presets?: { control: string }[] }) => t.presets ?? []).map((p: { control: string }) => p.control);
+    expect.soft(chips).toEqual(["part-defaults/cards/corners", "part-defaults/cards/shadow"]);
+    expect.soft(JSON.stringify(panel.model).split(id)).toHaveLength(chips.includes(id) ? 2 : 1);
     await classic.press(id, value);
     for (const [i, frame] of frames.entries()) {
       const drawn = await editor.draw(frame), old = await classic.draw(frame);

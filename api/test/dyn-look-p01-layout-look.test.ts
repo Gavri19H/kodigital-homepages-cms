@@ -425,6 +425,7 @@ it("whole HTML of every committed fixture funnel and version is byte-identical t
       }
     }
     expect([funnels.length, pages.length]).toEqual([22, 25]);
-    expect(digest(pages.join("\n"))).toBe("21d95327e05b56808382cfac6ce14f8dac6995f26ba9862313d7cf773bda3da0");
+    // 24 Dec, joined cut: 25 of 25 pages as at 439db97ec, letter for letter, once the file names of the page scripts are set aside.
+    expect(digest(pages.join("\n"))).toBe("710f7716d7bd957e0a4ed149065f537d5aa6d7307facb1ff6520ef4a7d4b67a7");
   } finally { fixture.close(); }
 });

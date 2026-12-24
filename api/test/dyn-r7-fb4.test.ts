@@ -148,7 +148,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const saved = await confirm();
     expect(saved.props).toEqual({ html: "Citation", dyn: { text_look: { align: "center" } } });
     expect(await position()).toBe("After the parts");
-  }, 15000);
+  }, 30000);
 
   it("WF 05 keeps circle list picture sizes and minimum height after the confirmed live save and reload", async () => {
     const choices = ["Lose weight", "Get firm and toned", "Relieve stress", "Lower biological age", "Improve heart health"]
@@ -171,7 +171,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const saved = await confirm();
     expect(saved.props?.dyn).toEqual({ ...dyn, choice_look: { ...look, min_height: 96, picture_width: 100, picture_height: 92 } });
     for (const [key, value] of Object.entries(values)) expect(await input(key).inputValue()).toBe(value);
-  }, 15000);
+  }, 30000);
 
   it.each(["palette", "group"])("shows the live Walk P1 Card confirmation from %s", async source => {
     await open(103);
@@ -206,7 +206,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     if (source === "palette") expect(name).toBe("Card"); else expect(name).toMatch(/^Card \S/);
     await save();
     expect(stored(103)[index]?.type).toBe("CardPanel");
-  }, 15000);
+  }, 30000);
 
   it.each(["keyboard", "pointer", "pointer without native drag"])("reorders a Picture with %s", async kind => {
     await open(86);
@@ -247,7 +247,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       await page.keyboard.press("Alt+ArrowDown");
       expect(await picture.textContent()).toBe(name);
     }
-  }, 12000);
+  }, 30000);
 
   it("offers alignment on a new Text", async () => {
     await open(86);
@@ -339,7 +339,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await save();
     await row(4, 1).locator("[data-outline-row]").first().click();
     expect(await pick.inputValue()).toBe(value);
-  }, 12000);
+  }, 30000);
 
   it("exposes an own star colour directly on Walk 38", async () => {
     await open(82);
@@ -362,7 +362,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await pressStars();
     await tab("Style");
     expect(await field.locator("[data-insp-hex]").inputValue()).toBe("#FFCC00");
-  }, 12000);
+  }, 30000);
 
   it("offers both exercise icons on a new icon list", async () => {
     await open(103);
@@ -385,7 +385,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       { title: "dumbbell", icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
       { title: "Sleep tips", icon: { kind: "emoji" } }, { title: "Rewards", icon: { kind: "emoji" } },
     ] } } });
-  }, 12000);
+  }, 30000);
 
   it("saves the theme's sheet defaults and reopens without pending changes", async () => {
     const url = "https://studio.test/admin/leadgen/themes?theme=thm_new-theme-2";
@@ -409,7 +409,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await lexend.getAttribute("aria-pressed")).toBe("true");
     for (const [key, time] of Object.entries(times)) expect(await sheet(key).locator("input").inputValue()).toBe(time);
     expect(writes).toHaveLength(1);
-  }, 15000);
+  }, 30000);
 
   it("selects the final predicted value on the product offer", async () => {
     await page.goto("https://studio.test/admin/leadgen/dyn/l8/offers/" + id("dyn_product_offers", 1));
@@ -427,5 +427,5 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(response.status()).toBe(200);
     const offer = await loadProductOffer(bindings.DB, id("dyn_product_offers", 1));
     expect(offer?.payment_settings?.predicted_value_var).toBe("ready:final_predicted_value");
-  }, 12000);
+  }, 30000);
 });

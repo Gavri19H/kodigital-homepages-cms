@@ -4,6 +4,7 @@ import { afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import type { LookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
+import { MARGIN_SPACING } from "../src/public/leadgen/look/reader";
 import { saveLooks } from "../src/public/leadgen/look/save";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { popupLookCss } from "../src/public/leadgen/dynamic/r6-p09/model";
@@ -194,8 +195,18 @@ for (const row of parts) it(row.entry + " · lone and shared at 390 and 1280", (
         continue;
       }
       const saved = pick(row, part, step);
-      expect(draw(saved), label).toEqual(prior);
       expect(saved.look).toEqual({ [row.role]: pair(sizes[index]!) });
+      if (MARGIN_SPACING.has(row.entry)) {
+        // As release 1 (adc461aa): margins of the part itself, the page script touches no edge.
+        const drawn = draw(saved);
+        expect(drawn.section, label).not.toContain(" data-lg-part-space=");
+        expect(drawn.edges, label).toEqual([[], []]);
+        const html = page([saved]), id = html.match(/ data-lg-look="([a-f0-9]+)"/)?.[1];
+        expect(html.split("}").filter(r => r.includes(`[data-lg-look="${id}"]`)).join("}"), label)
+          .toContain("margin-top:" + (index ? length : "0") );
+        continue;
+      }
+      expect(draw(saved), label).toEqual(prior);
       if (step === "m") {
         for (const edges of prior.edges) {
           expect(edges.some(([, , v]) => v === (shared ? "1.25rem" : "1rem")), "theme scale").toBe(true);
@@ -337,6 +348,17 @@ it("a placement width and a join do not turn the spacing preset into a second bo
     const after = { ...part, look: { slot: { ...slot, ...pair("md") } } };
     const draw = (node: object) => measure(page(shared ? [node, next] : [node]), shared);
     expect(draw(after)).toEqual(draw(before));
+  }
+});
+
+it("a preset on a part that release 1 drew with margins leaves the 30 px typed on its neighbour, in both orders", () => {
+  expect(parts.filter(r => MARGIN_SPACING.has(r.entry))).toHaveLength(23);
+  for (const row of parts.filter(r => MARGIN_SPACING.has(r.entry))) {
+    const none = pick(row, makePart(row.entry, 1), "none");
+    const text = (key: string) => ({ ...makePart("part-text", 2), look: { body_text: { [key]: 30 } } });
+    for (const list of [[none, text("place.above")], [text("place.below"), none]]) {
+      expect(measure(page(list), false).edges, row.entry).toEqual([[], []]);
+    }
   }
 });
 

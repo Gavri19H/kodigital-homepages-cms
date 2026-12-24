@@ -54,9 +54,9 @@ function pick(node: LeadgenComponentNode, control: string, value: unknown, live 
   return collect(state, spec.bindings, key => key === control ? value : unexpected(key), unexpected);
 }
 
-it("claims all 59 catalogue controls once, including shared widget covers and a dependency for each pending row", () => {
+it("claims all 60 catalogue controls once, including shared widget covers and a dependency for each pending row", () => {
   const ids = allControlsOf([entry.id]);
-  expect(ids).toHaveLength(59); // CR-S8-11 (CONTRACT §8 F8)
+  expect(ids).toHaveLength(60); // CR-S8-11 (CONTRACT §8 F8); +1 B5: the approved setting content/question-label (S0, REQUESTS.csv lines 2794 and 4075)
   expect(ids).toEqual(drawn.map(control => control.id));
   const claims: string[] = [];
   for (const [host, binding] of Object.entries(spec.bindings)) {

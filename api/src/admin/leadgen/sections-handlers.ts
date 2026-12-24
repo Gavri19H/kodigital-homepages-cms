@@ -64,7 +64,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // the store — this handler only reads it, never writes).
 import { followTheme, resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
 import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
-import { readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
+import { readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
@@ -2424,8 +2424,8 @@ async function resolveSectionPreviewFrame(
   // the Themes canvas uses — the Themes tab's section chooser previews ANY
   // active section, including ones that belong to no variant, so it cannot
   // use the variant endpoint (which 400s "section_public_id is not a section
-  // of this variant"). Validated with the SAME display reader the stored
-  // column takes: structurally invalid → 400 (never a silent fallback);
+  // of this variant"). Validated like its save, but for what the
+  // funnel already stores (sentThemeProblems): structurally invalid → 400 (never a silent fallback);
   // absent → the funnel's STORED theme_json, byte-identical to today.
   let draftTheme: Record<string, unknown> | null = null;
   if (raw["draft_theme"] !== undefined && raw["draft_theme"] !== null) {
@@ -2446,6 +2446,8 @@ async function resolveSectionPreviewFrame(
     .bind(funnelPublicId)
     .first<LeadgenFunnelRow>();
   if (funnel === null) return { kind: "not_found" };
+  const refused = draftTheme === null ? [] : sentThemeProblems(draftTheme, parseJsonColumn(funnel.theme_json));
+  if (refused.length) return { kind: "invalid", fields: { "frame_context.draft_theme": refused.map(p => p.message).join(" ") } };
 
   // Optional variant — must belong to THIS funnel (layer-3 overrides + the
   // §11.1 progress total ride the variant).
@@ -2831,7 +2833,7 @@ async function previewRuntimeScripts(
 // The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
 // there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
 const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
-const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
+export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
   `:is(${hintBox},${ownHint},${ownHint}-link){position:absolute;z-index:5;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap}` +
   `${ownHint}-link{margin-top:40px!important}`;
 

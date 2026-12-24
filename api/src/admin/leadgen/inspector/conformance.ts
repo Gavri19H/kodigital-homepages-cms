@@ -180,6 +180,12 @@ function expectedSelection<T extends Fields>(record: T, paths: readonly string[]
       writes.push(key);
     }
   }
+  // Any pick empties the older places of the same choice (types.ts `older`); their parents stay.
+  for (const older of new Set(binding?.older?.map(item => item.path))) {
+    if (readPath(record, older) === undefined) continue;
+    edited = withValue(edited, older, undefined);
+    writes.push(older);
+  }
   for (const other of paths) {
     if (value !== undefined && (path === other || path.startsWith(other + "."))) continue;
     const current = readPath(record, other);

@@ -27,6 +27,7 @@ function section(name: string, components: unknown[], display_mode = "screen") {
 }
 
 const text = (words: string) => ({ type: "TextBlock", question_id: "text", props: { text: words } });
+const goOn = { type: "ContinueButton", question_id: "continue" };
 const popup = (name: string) => section(name, [text(name)], "popup");
 const button = (action: Record<string, string>) => ({
   type: "ContinueButton", question_id: "details", props: { label: "Details", dyn: { button_action: action } },
@@ -177,8 +178,8 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
   });
 
   it("renders the four resolved branding values and a settings link for each site with an activation record", async () => {
-    const start = await section("Start", [{ type: "TwoButtonYesNo", question_id: "start", internal_field: "start", answer_type: "boolean" }]);
-    const quote = await newQuote(await section("Membership", [text("Members")]));
+    const start = await section("Start", [{ type: "TwoButtonYesNo", question_id: "start", internal_field: "start", answer_type: "boolean" }, goOn]);
+    const quote = await newQuote(await section("Membership", [text("Members"), goOn]));
     await request("PUT", "/quotes/" + quote.id + "/shared-page", { sections: [{ section_id: start.id }] });
     for (const site of ["members", "paused", "unused"]) addSite(db, site, site, "finance");
     const branding = await call(db, "PATCH", "/api/admin/settings", { site_id: "members", updates: {

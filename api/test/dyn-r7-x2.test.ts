@@ -125,7 +125,7 @@ it("X2 Walk named steps tick real screens, move a screen between steps, save and
   expect(last.querySelectorAll(box(first.public_id)).map(i => i.checked)).toEqual([true, false]);
   // The earlier panel must not overwrite this second editor's membership change.
   check(1, first.public_id);
-  expect((await ui.saveOwners()).failed[0]?.message).toMatch(/Another editor changed/);
+  expect((await ui.saveOwners()).failed[0]?.message).toMatch(/changed in another tab or by someone else/);
   const afterConflict = (await open("theme-progress")).field(id);
   expect(afterConflict.querySelectorAll(box(first.public_id)).map(i => i.checked)).toEqual([true, false]);
   expect(afterConflict.querySelectorAll(box(fourth.public_id)).map(i => i.checked)).toEqual([false, false]);

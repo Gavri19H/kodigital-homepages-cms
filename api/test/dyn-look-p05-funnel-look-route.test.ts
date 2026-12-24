@@ -130,6 +130,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("W20: the 
     it("the value comes from the stored part, not from what the page sends", async () => {
       expect((await ask(email({ look: { [BORDER]: "accent" } }))).json.changes).toEqual([funnelChange("input", { [KEY]: "brand_primary" })]);
     });
+    it("Alignment says where the part sits: Email keeps it in the quote's old store as today, Button keeps it on the part", async () => {
+      const mail = (await ask(stored("part-email", { [BORDER]: "brand_primary", "layout.align": "end" }))).json as Obj;
+      expect(mail.changes).toEqual([funnelChange("input", { [KEY]: "brand_primary" })]);
+      expect(mail.clearOld?.after?.["part-email"]).toEqual({ "layout.align": "end" });
+      const button = (await ask(stored("part-button", { [FILL]: "accent", "props.dyn.button_style.align": "right" }))).json as Obj;
+      expect(button.changes?.map((c: Obj) => [c.scope, c.changes])).toEqual([["funnel", { "box.fill.colour": "accent" }]]);
+    });
     it("Button, colour only: one change for the funnel and one for the part", async () => {
       looksOf(second, { button: { "box.fill.colour": "accent" } });
       expect(await ask(stored("part-button", { [FILL]: "accent" }))).toEqual({ status: 200, json: { changes: [

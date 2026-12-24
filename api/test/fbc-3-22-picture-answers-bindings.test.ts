@@ -89,10 +89,10 @@ function openStudio(copy = copiedGrid(), aiPictures = true) {
   return { document, studio, inspector: window.__LG_INSPECTOR__!, field };
 }
 
-it("accounts for all 102 real controls exactly once, including every shared widget cover", () => {
+it("accounts for all 103 real controls exactly once, including every shared widget cover", () => {
   const ids = controls.map(c => c.id);
   expect(engine.allControlsOf([entry.id])).toEqual(ids);
-  expect(ids).toHaveLength(102); // CR-S8-12 (CONTRACT §8 F8)
+  expect(ids).toHaveLength(103); // CR-S8-12 (CONTRACT §8 F8); +1 B5: the approved setting content/question-label (S0, REQUESTS.csv lines 2794 and 4075)
   expect(ids).toContain("part-picture-answers/style/minimum-answer-height");
   expect(ids).toContain("part-picture-answers/style/corner-radius");
   expect(ids).toContain("part-picture-answers/style/card-shadow");
