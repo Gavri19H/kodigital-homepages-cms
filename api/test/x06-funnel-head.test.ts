@@ -169,11 +169,11 @@ describeDb("funnel page head (owner Q4)", () => {
     const parsed = JSON.parse(config![1]!) as { funnel_name?: string };
     // the config the engine reads (and analytics carries) keeps the internal name
     expect(JSON.stringify(parsed)).toContain(JSON.stringify(funnelNameOf(sdb)).slice(1, -1));
-    if (kind === "older") expect(head.match(/<script src="\/lg\/runtime\/23\.js" defer onerror="[^"]+"><\/script>/g)).toHaveLength(1);
+    if (kind === "older") expect(head.match(/<script src="\/lg\/runtime\/24\.js" defer onerror="[^"]+"><\/script>/g)).toHaveLength(1);
     // The newer page's tag has no second try after a failed load (proposed as F4).
     else expect(head.split(`<script src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}" defer`)).toHaveLength(2);
-    expect(body).not.toContain(kind === "older" ? 'src="/lg/runtime/23.js"' : LG_DYN_ENGINE_FILE);
-    expect(LEADGEN_TEMPLATE_VERSION).toBe(23);
+    expect(body).not.toContain(kind === "older" ? 'src="/lg/runtime/24.js"' : LG_DYN_ENGINE_FILE);
+    expect(LEADGEN_TEMPLATE_VERSION).toBe(24);
   });
 
   it("the second request is served from the cache with the same head", async () => {

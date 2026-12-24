@@ -1,3 +1,4 @@
+import { withNumber23 } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -270,7 +271,7 @@ function checkHashes(pages: Rendered) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
-    const html = themed ? today : withLogoChip(today); // a page with a saved theme never had the chip
+    const html = withNumber23(themed ? today : withLogoChip(today)); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;
