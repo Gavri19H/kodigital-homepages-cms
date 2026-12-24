@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
@@ -256,7 +257,7 @@ it("inherits the muted role and display scale and validates live values", () => 
 
 it.skipIf(!hasBrowser)("scopes computed live values to just the edited field", async () => {
   const { first, visitor, preview } = liveValueStyles();
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage({ javaScriptEnabled: false });
     await page.route("**/*", route => route.abort());

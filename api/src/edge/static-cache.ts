@@ -2,6 +2,8 @@ import { LEADGEN_TEMPLATE_VERSION } from "../cache/cache-keys";
 import type { Env } from "../env";
 import { PUBLIC_FONT_FILES } from "../public/assets/public-fonts.generated";
 import { sha256Hex } from "../public/leadgen/auction/parse";
+import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../public/leadgen/dynamic/client/dyn-engine.generated";
+import { LG_DYN_PACKS } from "../public/leadgen/dynamic/packs.generated";
 import { LEADGEN_FONT_FILES } from "../public/leadgen/designs/fonts.generated";
 import { LEADGEN_RUNTIME_JS } from "../public/leadgen/runtime/engine-bundle.generated";
 import { leadgenPublicRouter } from "../public/leadgen/runtime-routes";
@@ -17,6 +19,18 @@ const assetPaths = [
 ];
 const assetSetHash = sha256Hex(assetPaths.join("\n"));
 const hostAssetFills = new Map<string, Promise<void> | true>();
+const scriptHeaders = {
+  "Content-Type": "text/javascript; charset=utf-8",
+  "Cache-Control": "public, max-age=31536000, immutable",
+  "X-Content-Type-Options": "nosniff",
+};
+const dynBase = "/lg/runtime/dyn/";
+const dynFiles = new Map([[dynBase + LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS],
+  ...Object.values(LG_DYN_PACKS).map(pack => [dynBase + pack.file, pack.js] as const)]);
+const payPack = dynBase + LG_DYN_PACKS["l10"]?.file;
+// Only the payment replies name these (l10/index.ts, l10/server/intent.ts): they go with every page that can pay.
+const payReplyPacks = Object.entries(LG_DYN_PACKS).filter(([name]) => name.startsWith("l10-")).map(([, pack]) => dynBase + pack.file);
+const pageMarkersDone = new Set<string>(); // finished pages only: another visitor's open work may never end
 const legacyFontPaths = new Set([
   ...Array.from(PUBLIC_FONT_FILES.keys(), path => path.replace("/lg/runtime/fonts/", "/assets/fonts/")),
   ...Array.from(LEADGEN_FONT_FILES.keys(), path => path.replace("/lg/runtime/lgfonts/", "/lg/fonts/")),
@@ -40,13 +54,7 @@ export function seedStaticAssets(origin: string, env: Env): Promise<void> | unde
     // The font and public bundle handlers are local and run before site lookup.
     // Build the quote runtime directly to avoid its site-specific middleware.
     const router = LEADGEN_FONT_FILES.has(path) ? leadgenPublicRouter : publicRouter;
-    const response = path === runtimePath ? new Response(LEADGEN_RUNTIME_JS, {
-      headers: {
-        "Content-Type": "text/javascript; charset=utf-8",
-        "Cache-Control": "public, max-age=31536000, immutable",
-        "X-Content-Type-Options": "nosniff",
-      },
-    }) : await router.request(key, undefined, env);
+    const response = path === runtimePath ? new Response(LEADGEN_RUNTIME_JS, { headers: scriptHeaders }) : await router.request(key, undefined, env);
     if (response.status !== 200) throw new Error("Missing static asset " + path);
     await cache.put(key, response);
   })).then(results => {
@@ -57,6 +65,38 @@ export function seedStaticAssets(origin: string, env: Env): Promise<void> | unde
   });
   hostAssetFills.set(memoKey, fill);
   return fill;
+}
+
+/** The engine files this page names go into the shared cache before the page goes out: during a release a server that
+ *  doesn't know them yet can answer for them. Never fails: without them the page is as good as it was. */
+export async function seedPageFiles(origin: string, html: string): Promise<void> {
+  try {
+    if (typeof caches === "undefined" || !html.includes(dynBase)) return;
+    const named = new Set(html.match(/\/lg\/runtime\/dyn\/[\w.-]+\.js/g));
+    if (named.has(payPack)) for (const path of payReplyPacks) named.add(path);
+    const paths = [...named].filter(path => dynFiles.has(path)).sort();
+    // One marker says that all of them are there, so the next server process asks once, not once per file. No route serves
+    // its address. It ends after an hour, before the files do: one the cache has thrown out is then written again.
+    const marker = origin + "/__edge/page-files/" + sha256Hex(paths.join("\n"));
+    if (pageMarkersDone.has(marker)) return;
+    const cache = caches.default;
+    const there = async (key: string) => {
+      const hit = await cache.match(key);
+      if (hit) void hit.body?.cancel().catch(() => {});
+      return hit !== undefined;
+    };
+    if (!await there(marker)) {
+      const files = await Promise.allSettled(paths.map(async path => {
+        const key = origin + path;
+        if (!await there(key)) await cache.put(key, new Response(dynFiles.get(path), { headers: scriptHeaders }));
+      }));
+      if (files.some(file => file.status === "rejected")) return; // a later page tries again
+      await cache.put(marker, new Response("ok", { headers: { "Cache-Control": "max-age=3600" } }));
+    }
+    pageMarkersDone.add(marker);
+  } catch {
+    // The page goes out without them.
+  }
 }
 
 export async function serveStatic(

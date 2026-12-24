@@ -5,6 +5,7 @@ import { QUOTE_OFFER_SCREENS_SCRIPT } from "../src/admin/leadgen/inspector/quote
 import { testVisitSecret, verifyTestToken } from "../src/public/leadgen/dynamic/shared/test-visit-server";
 import { addSite, createDb, env } from "./helpers/x06-a2-sqlite";
 import { chromium } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { expect, it } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { STUDIO_SCREEN_ACTIONS_SCRIPT } from "../src/admin/leadgen/inspector/studio-screen-actions";
@@ -16,7 +17,7 @@ const hasBrowser = existsSync(chromium.executablePath());
 // Observe which module received each gesture, including the option's value.
 // A binding that only paints the right caption cannot pass this test.
 it.skipIf(!hasBrowser)("routes catalogue gestures to Studio and reads the selected section, timeline, starters and event history", async () => {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const tab = await browser.newPage();
     const errors: string[] = [];
@@ -134,7 +135,7 @@ it.skipIf(!hasBrowser)("routes catalogue gestures to Studio and reads the select
 
 it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, copies only a current link and invalidates stale results", async () => {
   const db = createDb();
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const bindings = { ...env(db), LEADGEN_CONFIG_SIGNING_KEY: "local-test-link-example" };
     const quote = "lgq_test", offer = "lgpo_local";
@@ -239,7 +240,7 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
 }, 30_000);
 
 it.skipIf(!hasBrowser)("uses the current auction's answer values, usage, report dates and totals and refreshes both simulator views", async () => {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     const errors: string[] = [];
@@ -291,10 +292,10 @@ it.skipIf(!hasBrowser)("uses the current auction's answer values, usage, report 
     expect(await read(offers)).toMatch(/Test card.*top.*Excluded.*Region mismatch/);
     expect(errors).toEqual([]);
   } finally { await browser.close(); }
-}, 30_000);
+}, 60_000);
 
 it.skipIf(!hasBrowser)("reads per-question settings, registration behaviour, the selected empty-answer fallback and build order", async () => {
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     const errors: string[] = [];

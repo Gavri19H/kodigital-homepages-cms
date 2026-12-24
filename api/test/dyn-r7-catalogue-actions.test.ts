@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { placementFunnelChoices, renderSectionPlacementDialog } from "../src/admin/leadgen/sections-list-shared";
 import { STUDIO_LIBRARY_SCRIPT } from "../src/admin/leadgen/inspector/studio-library";
 import { chromium } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { runInNewContext, Script } from "node:vm";
 import { expect, it } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -248,7 +249,7 @@ it.skipIf(!hasBrowser)("follows every catalogue link, including the active versi
 
   const html = renderInspectorV2({ sectionPublicId: null, quoteId: 16, live: true },
     { entries: [...new Set(ids.map(id => id.split("/")[0]!))] });
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     const origin = "https://catalogue.invalid/admin/leadgen/quotes/example/edit";
@@ -285,7 +286,7 @@ it.skipIf(!hasBrowser)("follows every catalogue link, including the active versi
 
 it.skipIf(!hasBrowser)("filters the Studio library, reads the picked section's usage and moves the analytics window without writing", async () => {
   const db = await openCatalogue();
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const page = await browser.newPage();
     const errors: string[] = [];
