@@ -1,7 +1,5 @@
 import type { InspectorWidgetDef } from "../../../../admin/leadgen/inspector/types";
 import { ICON_LIST_ICONS } from "../iconlist/icons";
-import { iconListCss } from "../iconlist/client/css";
-import { iconlistStyleCss } from "./iconlist-styles";
 
 const itemsPath = "props.dyn.icon_list.items";
 const iconNames = Object.keys(ICON_LIST_ICONS).filter(name => name !== "none");
@@ -21,85 +19,7 @@ export const iconlistWidget: InspectorWidgetDef = {
     html: () => "",
     script: String.raw`
   var path = ${JSON.stringify(itemsPath)};
-  var glyphs = ${JSON.stringify(ICON_LIST_ICONS)};
   var icons = ${JSON.stringify(iconNames)};
-
-  // Canvas markup is replaced by the section preview endpoint. Rich items
-  // belong to the existing icon_list group, including when it is the only
-  // saved group and no P05 look is present to run a previewMarkup hook.
-  function bindIconCanvas() {
-    var frame = document.getElementById('lg-studio-canvas-frame');
-    if (!frame || typeof MutationObserver === 'undefined' || typeof findRef !== 'function') return;
-    var observer;
-    function connect() {
-      if (observer) observer.disconnect();
-      var doc = frame.contentDocument;
-      var region = doc && doc.getElementById('lg-studio-canvas-render');
-      if (!region) return;
-      function paint() {
-        var roots = region.querySelectorAll('p.lg-text-list[data-question-id]');
-        Array.prototype.forEach.call(roots, function (root) {
-          if (root.hasAttribute('data-p05-list-preview')) return;
-          var ref = findRef(root.getAttribute('data-question-id'));
-          var dyn = ref && ref.node.props && ref.node.props.dyn;
-          var options = dyn && dyn.icon_list;
-          // A list with P05 settings is drawn by its previewMarkup (data-p05-list-preview).
-          if (!options || !Array.isArray(options.items)) return;
-          var style = dyn.icon_list_style || {};
-          var original = root.querySelector('.lg-text-li');
-          var fallback = original && original.children[0];
-          if (!original || !fallback) return;
-          var css = doc.getElementById('lg-p05-canvas-list-css');
-          if (!css) {
-            css = doc.createElement('style');
-            css.id = 'lg-p05-canvas-list-css';
-            css.textContent = ${JSON.stringify(iconListCss() + iconlistStyleCss)};
-            doc.head.appendChild(css);
-          }
-          root.setAttribute('data-p05-list-preview', '');
-          {
-            root.textContent = '';
-            options.items.slice(0, style.max || 50).forEach(function (item) {
-              var row = original.cloneNode(false);
-              var icon = item.icon || {};
-              var marker = doc.createElement('span');
-              marker.className = 'lg-l2-media';
-              marker.setAttribute('aria-hidden', 'true');
-              if (icon.kind === 'emoji') marker.textContent = icon.emoji;
-              else if (icon.kind === 'icon' && Object.prototype.hasOwnProperty.call(glyphs, icon.icon)) {
-                marker.innerHTML = glyphs[icon.icon]; // Only the vendored catalogue supplies this SVG.
-              } else if (icon.kind === 'picture' && typeof icon.media === 'string' && !/[:?#\\]/.test(icon.media) &&
-                  icon.media.split('/').every(function (s) { return s && s !== '.' && s !== '..'; })) {
-                var image = doc.createElement('img');
-                image.setAttribute('alt', '');
-                image.setAttribute('src', '/media/' + icon.media);
-                marker.appendChild(image);
-              }
-              row.appendChild(marker.textContent || marker.children.length ? marker : fallback.cloneNode(true));
-              var copy = doc.createElement('span');
-              var title = doc.createElement('strong');
-              title.textContent = item.title;
-              copy.appendChild(title);
-              if (item.line) {
-                copy.appendChild(doc.createElement('br'));
-                var sub = doc.createElement('span');
-                sub.textContent = item.line;
-                copy.appendChild(sub);
-              }
-              row.appendChild(copy);
-              root.appendChild(row);
-            });
-          }
-        });
-      }
-      observer = new MutationObserver(paint);
-      observer.observe(region, { childList: true });
-      paint();
-    }
-    frame.addEventListener('load', connect);
-    Promise.resolve().then(connect);
-  }
-  bindIconCanvas();
 
   function control(tag, label) {
     var el = document.createElement(tag);

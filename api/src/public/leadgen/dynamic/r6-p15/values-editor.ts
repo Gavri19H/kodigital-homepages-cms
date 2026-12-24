@@ -314,7 +314,10 @@ export const VALUES_WIDGET_SCRIPT = `
     guarded(nativeCalc, confirmCalc);
     guarded(nativeTimer, confirmTimer);
     var save = guarded(nativeSave, function () {
+      var wasOpen = !timerEditor.hidden, row = selectedTimer, count = vars.settings ? vars.settings.timers.length : 0;
       if (waiting || !confirmCalc() || !confirmTimer() || !settingsChanged() || nativeSave.disabled) return;
+      // The timer whose form was open: a refused save opens it again (variables-tab.ts).
+      vars.typedTimer = wasOpen && (row || vars.settings.timers[count]) || null;
       submittedFrom = vars.data.settings;
       waiting = true;
       nativeSave.click();

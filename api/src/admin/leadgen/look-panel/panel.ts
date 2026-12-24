@@ -37,7 +37,7 @@ export function registerLookPanelMount(mount: LookPanelMount): void {
 
 /** The sentence an older-engine funnel shows instead of the panel. */
 export const LOOK_PANEL_OLDER_ENGINE_TEXT =
-  "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
+  "Looks are drawn only by the newer page engine. A version of this funnel still runs on the older engine, so there is nothing to change here.";
 
 /** Both panels use the labels from the model the person edited, even on a 400 without a model. */
 export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string; held?: boolean }[]; requests?: unknown[] },

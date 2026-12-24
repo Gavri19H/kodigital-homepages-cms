@@ -37,6 +37,8 @@ import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/eng
 import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
 import { applyQuotePartLooks } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { withPlainMediaUrls } from "../../public/templates/responsive-img";
+import { takeCleared } from "../../public/leadgen/look/write-through";
+import { frameLooksThrough } from "./frame-handlers";
 import { CLONE_PUBLIC_ID_SQL, loadPreviewHeader, nextCloneId, prepareSectionDuplicate, renderPreviewHeader, retryCloneIdConflict, versionAsks, withOwnQuestions } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
@@ -118,7 +120,7 @@ import { vehicleSnapshotFieldOf } from "../../leadgen/vehicles/props";
 import type { LeadgenPayloadNodeType, LeadgenTransformStep } from "../../leadgen/payload";
 import { getFunnelDesign, FUNNEL_DESIGNS } from "../../public/leadgen/designs/registry";
 import type { FunnelDesign } from "../../public/leadgen/designs/registry";
-import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR } from "../../public/leadgen/designs/default-funnel/styles";
+import { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import {
   renderProgressBar,
   renderSectionComponents,
@@ -151,7 +153,7 @@ import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } fr
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
   validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
-  registeredFrameProgressStyle, hasQuestionCardChoice,
+  registeredFrameProgressStyle,
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -191,7 +193,7 @@ import type {
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
 import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
-import { dynRoleVarsCss, funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
+import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
 // can never drift from the runtime resolver's bucketing).
@@ -1814,15 +1816,15 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
   // One atomic batch: quote → funnel (linked by the just-inserted quote's
   // public_id) → single active variant (linked by the funnel's public_id). This
   // core batch touches ONLY pre-rework columns, so it applies on any leadgen
-  // schema (some money-path harnesses still replay only 0036–0044).
+  // schema (some money-path harnesses still replay only 0036–0044; theme_json is 0041: a new funnel is born on the newer engine).
   const [insertedQuote] = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
        VALUES (?, ?, ?, ?, ?)`,
     ).bind(quotePublicId, value.quote_name, value.activity, JSON.stringify(value.verticals), storedQuoteStatus(value.status)),
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status)
-       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active')`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, theme_json)
+       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active', '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quotePublicId, funnelName),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -2484,11 +2486,11 @@ export async function createQuoteFunnelHandler(c: AdminContext): Promise<Respons
   // funnel's template per M5 effectiveFrame: variant.ftid ?? funnel.ftid).
   const defaultTemplateId = await resolveDefaultFrameTemplateId(c.env.DB, quote.public_id);
   // Rework M4 (§4.3-1): funnels are unlimited; a new funnel appends to the board
-  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A').
+  // (display_order = MAX+1). Rework M1: seed its single active variant (label 'A'). Born on the newer engine, as in createQuoteHandler.
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id)
-       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?)`,
+      `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status, display_order, frame_template_id, theme_json)
+       VALUES (?, ?, ?, 'active', (SELECT COALESCE(MAX(display_order), 0) + 1 FROM leadgen_funnels WHERE quote_id = ?), ?, '{"engine":"dyn"}')`,
     ).bind(funnelPublicId, quote.id, funnelName, quote.id, defaultTemplateId),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnel_variants
@@ -6306,16 +6308,16 @@ export function renderComposedVariantPreview(
     headerNodes = parseSectionComponents(header[0].section.content_json);
     headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes);
   }
-  // Play draws the visitor's frame slot for every frame composition. Only the dynamic frame CSS depends on frameLayout.
-  const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
-  const markup = hasHeaderParts
+  const markup = dynamicPage
     ? resolved.sections.map(({ section }) => ({ nodes: parseSectionComponents(section.content_json) })) : undefined;
-  const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) +
-    (markup && composition ? dynamicPageCss(liveConfig, input.themeRecord ?? null, composition.effectiveTokens.roles,
-      framePacks, dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)),
-      funnelOwnDyn(frameSource.theme_json), effectiveDesign, { ...looks, parts: headerNodes.concat(markup.flatMap(screen => screen.nodes)) })
-      : frameLayout ? dynRoleVarsCss(composition.effectiveTokens.roles) + dynFrameCss(composition.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) : "") +
+  // A page on the newer engine carries the visitor's own sheet (serve.ts dynamicPageCss), with or without header parts:
+  // the saved looks, the dimmed Continue, the flat phone background and the sticky-area columns are drawn there.
+  const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) +
+    dynamicPageCss(liveConfig, input.themeRecord ?? null, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
+      dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
+      funnelOwnDyn(frameSource.theme_json), effectiveDesign,
+      { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
     (input.adminPreview ? answerMediaPreviewCss(input.sections.flatMap(s => componentsOfContentJson(s.content_json)), !dynamicPage, effectiveDesign) : "");
 
@@ -6528,7 +6530,9 @@ async function composedVariantPreviewResponse(
       fields["draft_frame_config"] = "draft_frame_config must be a JSON object or null";
     } else {
       const theme = body["draft_theme"] === undefined ? owner.funnel.theme_json : body["draft_theme"];
-      const v = validateFrameConfig(frameForValidation(raw, theme));
+      const sent = structuredClone(raw);
+      takeCleared(sent); // "Follow the template" is sent as null; frameLooksThrough below still needs it in raw
+      const v = validateFrameConfig(frameForValidation(sent, theme));
       problems.push(...v.problems);
       if (v.config !== null) draftFrameConfig = raw;
     }
@@ -6639,6 +6643,16 @@ async function composedVariantPreviewResponse(
   }
   if (problems.some((p) => p.severity === "error")) {
     return c.json({ error: "Validation failed", problems }, 400);
+  }
+
+  // An unsaved frame is drawn as its save would store it: a changed setting replaces its look (frame-handlers.ts PUT), and
+  // an unsaved theme keeps the funnel's looks, as the theme save does. Else the older saved look would win on the canvas.
+  if (draftFrameConfig || draftTheme !== undefined) {
+    const through = draftFrameConfig ? await frameLooksThrough(c, owner.funnel, draftFrameConfig) : undefined;
+    const theme = parseJsonColumn(through ?? owner.funnel.theme_json ?? null);
+    const looks = isRecord(theme) ? theme["looks"] : undefined;
+    if (draftTheme === undefined) { if (through && isRecord(theme)) draftTheme = theme; }
+    else if (looks !== undefined && draftTheme?.["looks"] === undefined) draftTheme = { ...draftTheme, looks };
   }
 
   // R2 P3 BLOCKER FIX (leg 3 of 3): the SAME saved-template row the live serve

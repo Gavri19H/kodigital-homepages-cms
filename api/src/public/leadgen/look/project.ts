@@ -31,7 +31,23 @@ export { companionTargets, rowLookKey } from "./binding-fields";
 
 // The first key excludes each remaining key, which can coexist with one another.
 const partners = new Map<LookKey, LookKey[]>();
+const replacing = new Map<LookKey, LookKey[]>();
+/** The page draws this value in its own markup, not by a style rule. */
+export function drawnInMarkup(key: LookKey): boolean {
+  return (LOOK_SHAPE.values[key] as { reader?: string } | undefined)?.reader === "markup";
+}
 for (const group of shape.exclusive_pairs) {
+  // A value drawn by the page's own markup counts at every width, so it excludes the others at every width.
+  if (drawnInMarkup(group[0]!)) {
+    const others = group.slice(1).flatMap(other => ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => other + suffix));
+    partners.set(group[0]!, others);
+    // The other way only a value for every width does: one for the computer or the phone leaves the rest of the page as it is.
+    for (const other of group.slice(1)) partners.set(other, [group[0]!]);
+    for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) for (const other of group.slice(1)) {
+      replacing.set(other + suffix, [group[0]!, ...group.slice(1).flatMap(key => suffix ? [key, key + suffix] : [key])]);
+    }
+    continue;
+  }
   for (const suffix of ["", shape.phone.suffix, shape.desktop.suffix]) {
     const key = group[0]! + suffix;
     const others = group.slice(1).map(other => other + suffix);
@@ -42,6 +58,12 @@ for (const group of shape.exclusive_pairs) {
 
 export function exclusivePartners(key: LookKey): readonly LookKey[] {
   return partners.get(key) ?? [];
+}
+
+/** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
+ *  markup, and a width for the same screens, the key itself included. Empty for every other key. */
+export function replacedBy(key: LookKey): readonly LookKey[] {
+  return replacing.get(key) ?? [];
 }
 
 /** The old-field records of one level, as stored today: the part's component node and section record, the funnel's

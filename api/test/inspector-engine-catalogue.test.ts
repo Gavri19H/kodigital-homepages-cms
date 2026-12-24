@@ -82,9 +82,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
   // Type. Net -6; 19 marked new (the renamed toggle included). #11 review: the Rules tab's "Rules for" picker goes (the
   // share page's trail says which share is open): -1.
   // S7 F4 (CR-S7-1): Pixel tab Platform, Name, Script address, Pixel ID: +4.
-  expect(controls).toHaveLength(3648); // CR-S8-10 (CONTRACT §8 F8): +5 "when-picked-set"; +1 CRB-006, Choice's answer type (S0, REQUESTS.csv line 2190)
+  expect(controls).toHaveLength(3650); // +1 the Icon list's space between icon and words, +1 the progress row's width on desktop (S0, 24 Dec); CR-S8-10 (CONTRACT §8 F8): +5 "when-picked-set"; +1 CRB-006, Choice's answer type (S0, REQUESTS.csv line 2190)
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(708); // CR-S8-10 (CONTRACT §8 F8)
+  expect(added).toHaveLength(710); // CR-S8-10 (CONTRACT §8 F8)
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
     ...["choice", "picture-answers", "multi-select", "yes-no", "car"].flatMap(part =>
       ["exact-card-width", "exact-card-height", "card-colour"].map(row => "part-" + part + "/style/" + row)),
@@ -92,7 +92,7 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
     "part-picture/style/column-width", "part-beforeafter/style/column-width", "part-subheadline/style/exact-size",
     "part-slider/style/number-size", "part-slider/style/number-colour",
     "part-number/style/number-size", "part-number/style/number-colour", "part-amount/style/number-size", "part-amount/style/number-colour",
-    "theme-progress/look/sticky-row-minimum-height", "theme-progress/look/space-above-sticky-row",
+    "theme-progress/look/width-on-desktop", "theme-progress/look/sticky-row-minimum-height", "theme-progress/look/space-above-sticky-row",
     "theme-progress/look/sticky-row-vertical-padding", "part-number/style/live-value-size",
     "part-number/style/live-value-colour", "part-number/style/space-above-live-value", "part-number/style/space-below-live-value",
     "part-picture/style/allow-picture-past-padding", "fn-board/funnel-settings/show-lander-as-a-pop-up-on-dynamic-pages",

@@ -9,7 +9,7 @@ import { lookEntryOf } from "../src/public/leadgen/dynamic/r6-m02/looks";
 import { validateLook } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { oldFieldOf, rowFor } from "../src/public/leadgen/look/project";
-import { PART_ENTRIES } from "../src/public/leadgen/look/save";
+import { groupsOfKind, PART_ENTRIES } from "../src/public/leadgen/look/save";
 import { frameReadBack, frameWithoutEchoes, partReadBack, partWithoutEchoes, shownField } from "../src/public/leadgen/look/write-through";
 
 type Obj = Record<string, unknown>;
@@ -33,7 +33,7 @@ function nodeOf(entry: string) {
     for (const clause of path?.split("&") ?? []) {
       if (clause.startsWith("!")) continue;
       const [field, value] = clause.split("=");
-      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? (/^props\.dyn\.\w+$/.test(field!) ? {} : true));
     }
     if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }
@@ -87,7 +87,9 @@ describe("every group the read-back fills", () => {
     expect(JSON.stringify(partWithoutEchoes(before, structuredClone(view))), "nothing touched").toBe(JSON.stringify(before));
     delete get(view.components[0], group).b5_own;
     const out = partWithoutEchoes(before, view) as typeof view, expected = structuredClone(before);
-    delete get(expected.components[0], group.slice(0, group.lastIndexOf(".")))[group.split(".").at(-1)!];
+    // The group that makes the part its kind stays, emptied (save.ts groupsOfKind; S0-0046, P01's word C-0039).
+    if (groupsOfKind(before.components[0]!).includes(group)) delete get(expected.components[0], group).b5_own;
+    else delete get(expected.components[0], group.slice(0, group.lastIndexOf(".")))[group.split(".").at(-1)!];
     expect(out).toEqual(expected);
     // Stored empty and not touched: as stored.
     const empty = opened(row, {});

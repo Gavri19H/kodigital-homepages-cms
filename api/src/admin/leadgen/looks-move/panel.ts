@@ -44,5 +44,12 @@ button.addEventListener('click', function () {
 wrap.appendChild(notice);
 wrap.appendChild(button);
 box.appendChild(wrap);
-box.appendChild(view);`,
+box.appendChild(view);
+// A refused save leads here (look/engine-guard.ts fix_url): show the tab this button stands in, ready to press.
+if (/[?&]move=engine(&|$)/.test(window.location.search)) {
+  var tab = box.closest('[data-insp-entry]').querySelector('[data-insp-tab-btn="Answers"]');
+  if (tab) tab.click();
+  button.scrollIntoView({ block: 'center' });
+  button.focus();
+}`,
 };

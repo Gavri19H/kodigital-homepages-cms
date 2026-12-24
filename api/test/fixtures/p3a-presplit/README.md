@@ -312,3 +312,8 @@ QUOTE_RULES_SCRIPT (RULE_GONE_TEXT shared by the rail and the modal save).
 2026-12-24 (one cursor rule for every editor window): the page shell carries one
 more script, before the clip reveal. Inserted as text, the same 92 lines in each of
 the five full pages here; no other line changed.
+
+2026-12-24 (Apply template and Undo, second round): `editor-full.html`, `editor-panel-templates.html` and
+`editor-panel-themes.html` carry the way back that waits before the press, the revision the press sends back, the
+error that says whether the server refused, and the message beside "+ section" in the page's card. Only those lines
+were put in; `dyn-f-quote-golden.html` has the same ones.

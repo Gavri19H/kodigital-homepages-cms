@@ -1,3 +1,4 @@
+import { iconListItemsCss } from "../iconlist/client/css";
 import { cfTransform } from "../../../templates/responsive-img";
 import { escAttr } from "../../../templates/esc";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
@@ -575,5 +576,5 @@ export function answerMediaPreviewCss(
   return (tiles || usesAnswerMedia(nodes, false, rows) ? mediaCss(tiles, classic) : "") +
     (!classic && usesLayoutFit(nodes) ? layoutFitCss : "") +
     (usesLook(nodes) ? classic ? classicChoiceLookCss() : choiceLookCss() : "") +
-    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn, tick));
+    (usesPictureCropOrEdge(nodes) ? picturePreviewCss : "") + iconListItemsCss(nodes) + trustPreviewCss(nodes) + (classic ? "" : answerCardCss(nodes, theme, undefined, themeDyn, tick));
 }

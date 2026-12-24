@@ -196,6 +196,7 @@ import {
 // v3.1 §3 design tokens — the ONLY color/type/spacing/radius/geometry values
 // the re-chromed shell may use; sourced here so the Gate-1b token audit can
 // verify every computed style traces to this single module (contract §13).
+import { ENGINE_WAY_SCRIPT } from "./looks-move/engine-way";
 import { STUDIO_COLOR, STUDIO_GEOMETRY, STUDIO_RADIUS, STUDIO_TYPE } from "./studio-tokens";
 // F18 Vehicle database: which component types may take their choices from the
 // vehicle list (the island gets the same sets as one JSON literal).
@@ -4862,6 +4863,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   InspectorContext & { lazyWidgetsUrl?: string; modules?: typeof studioModules }): string {
   return `
   var studioListeners = Object.create(null);
+${ENGINE_WAY_SCRIPT}
   function emitStudioEvent(event, detail) {
     (studioListeners[event] || []).forEach(function (fn) {
       try { fn(detail); } catch (err) { console.error('Studio event', event, err); }
@@ -4870,6 +4872,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
+  var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
       emitStudioEvent('before-save', { cancel: function (message) {
@@ -5098,7 +5101,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           return reply.json().then(function (saved) {
             if (reply.ok) { return openCopy(); }
             throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
-              (saved.error || 'Save failed') + '. Save again to keep them in the copy.');
+              (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
           });
         });
       }).catch(function (error) {
@@ -5113,6 +5116,30 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         feedback(error.message);
       });
     }
+    function addCopyChoice(row) {
+      var choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'btn btn-sm btn-outline';
+      var label = row.funnel_name + ' · ' + row.variant_label;
+      choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
+      choice.addEventListener('click', function () { editCopy(row); });
+      choices.appendChild(choice);
+    }
+    // After a save refused because of an older funnel: only the funnels a copy helps, live or not. The funnel (or the
+    // quote) this page was opened from comes first; when that leaves one, the press makes its copy at once.
+    offerEngineCopy = function (rows) {
+      if (saveBusy() || copying) { return; }
+      var from = new URLSearchParams(window.location.search);
+      [['funnel_public_id', 'funnel'], ['quote_public_id', 'quote_id']].forEach(function (key) {
+        var mine = rows.filter(function (row) { return row[key[0]] === from.get(key[1]); });
+        if (mine.length) { rows = mine; }
+      });
+      while (choices.firstChild) { choices.removeChild(choices.firstChild); }
+      rows.forEach(addCopyChoice);
+      error.hidden = saveAll.hidden = true;
+      notice.hidden = picker.hidden = cancel.hidden = false;
+      if (rows.length === 1) { editCopy(rows[0]); } else { choices.firstChild.focus(); }
+    };
     // Replace the classic usage reader in V2 so the scope header and Save
     // guard share the very same GET. No Save-time read for an untouched form.
     loadUsage = function () {
@@ -5128,16 +5155,13 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           notice.hidden = !liveCount;
           if (liveCount) {
             var names = new Map();
-            rows.forEach(function (row) {
-              names.set(row.funnel_public_id, row.funnel_name);
-              var choice = document.createElement('button');
-              choice.type = 'button';
-              choice.className = 'btn btn-sm btn-outline';
-              var label = row.funnel_name + ' · ' + row.variant_label;
-              choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
-              choice.addEventListener('click', function () { editCopy(row); });
-              choices.appendChild(choice);
+            // The server copies only a section on a version's own page; on a quote's shared first page there is no such button.
+            var own = rows.filter(function (row) {
+              return usageRows.some(function (used) { return used.variant_public_id === row.variant_public_id; });
             });
+            copy.hidden = !own.length;
+            rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
+            (own.length ? own : rows).forEach(addCopyChoice);
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
@@ -22302,12 +22326,14 @@ ${inspector ? "" : `
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed'; }
+          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
+            var way = engineWay(res.body, offerEngineCopy);
+            if (way) { errEl.appendChild(way); }` : ""} }
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
           routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
-          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields });` : ""}
+          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}

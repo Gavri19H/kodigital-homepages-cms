@@ -571,6 +571,7 @@ const headerProgressBindings: Record<string, Binding> = {
   [look + "position-on-phones"]: frameField("mobile.progress_position", { absentOption: "Same", valueMap: phonePositions }),
   [look + "thickness"]: frameField("progress.thickness", { valueMap: choices({ Thin: "s", Medium: "m", Thick: "l" }) }),
   [look + "width"]: frameField("progress.width", { valueMap: choices({ "Content width": "content", "Full width": "full" }) }),
+  [look + "width-on-desktop"]: keyedField("KR7-K5-08", "frame", { absentOption: "", number: { min: 1, step: 1 } }),
   [look + "stays-on-top-while-scrolling"]: frameField("progress.sticky", { absentOption: "Frame default" }),
   [look + "sticky-row-minimum-height"]: keyedField("KR7-K5-05", "frame", { absentOption: "", number: { min: 1, step: 1 } }),
   [look + "space-above-sticky-row"]: keyedField("KR7-K5-06", "frame", { absentOption: "", number: { min: 0, step: 1 } }),
@@ -1212,10 +1213,12 @@ function themeLibraryClientScript(): string {
     }
     function sameId(a, b) { return a != null && b != null && String(a) === String(b); }
     function byId(rows, id) { return rows.find(function (r) { return sameId(r.public_id, id) || sameId(r.id, id); }); }
-    function request(path, method, body) {
+    function request(path, method, body, revision) {
+      var headers = body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' };
+      if (revision) headers['If-Match'] = revision;
+      if (body && body.dry_run) headers['X-Look-Version'] = '1'; // asks for the revision to send back
       return libraryRequest(api + path, { method: method || 'GET', credentials: 'same-origin',
-        headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body) });
+        headers: headers, body: body === undefined ? undefined : JSON.stringify(body) });
     }
     function status(page, text) {
       var out = page.querySelector('[data-theme-screen-status]');
@@ -1252,13 +1255,14 @@ function themeLibraryClientScript(): string {
       button.type = 'button'; button.className = 'btn btn-sm btn-outline'; button.textContent = caption;
       button.addEventListener('click', run); parent.appendChild(button);
     }
-    function safe(page, run) {
+    // identity: what the press belongs to, when the page behind it could not be read again.
+    function safe(page, run, identity) {
       if (page.themeScreenBusy) return;
       page.themeScreenBusy = true;
       var generation = epoch;
       return Promise.resolve(pendingRead).then(function () {
         if (page.hidden || generation !== epoch) return;
-        if (boundTarget !== JSON.stringify(target())) return loadPage(page, false);
+        if ((identity || boundTarget) !== JSON.stringify(target())) return loadPage(page, false);
         return run();
       }).catch(function (error) {
         if (generation === epoch) {
@@ -1333,7 +1337,30 @@ function themeLibraryClientScript(): string {
         if (generation !== epoch || scope !== templateScope || JSON.stringify(target()) !== identity) return;
         var label = templateName(next) || 'the inherited template';
         if (!window.confirm(['Apply ' + label + ' to ' + scope.toLowerCase() + '?'].concat(draft.confirmations || []).join('\\n'))) return;
-        return request(path, 'POST', body).then(refresh);
+        // The way back waits in this tab before the press goes out, where the Layout view looks for it after a reload.
+        var key = 'lg-tpl-apply-undo', earlier = null;
+        try { earlier = window.sessionStorage.getItem(key); } catch (e) { /* no storage: the button below still holds it */ }
+        function park(value) {
+          try { if (value) window.sessionStorage.setItem(key, value); else window.sessionStorage.removeItem(key); } catch (e) { /* as above */ }
+        }
+        if (draft.undo_after) park(JSON.stringify({ funnel: funnel.public_id, undo: draft.undo_after, unsure: true }));
+        function offerUndo(text, undo, failed) {
+          return Promise.resolve(refresh()).catch(function (e) { if (!failed) throw e; }).then(function () {
+            if (JSON.stringify(target()) !== identity) return;
+            if (text) status(templatesPage, text);
+            if (undo) addButton(templatesPage.querySelector('[data-theme-screen-status]'), 'Undo', function () {
+              safe(templatesPage, function () { return request(path, 'POST', { undo: undo }).then(function () { park(null); return refresh(); }); }, identity);
+            });
+          });
+        }
+        return request(path, 'POST', body, draft.revision).then(function (saved) {
+          if (draft.undo_after) park(null);
+          return offerUndo(saved && saved.undo && 'Template applied. ', saved && saved.undo);
+        }, function (error) {
+          if (error.refused) { park(earlier); throw error; }
+          // The page may not be readable now either; the sentence and the way back stand all the same.
+          return offerUndo('The answer did not arrive, so the template may or may not be applied. ', draft.undo_after, true);
+        });
       }).finally(paintTemplates);
     }
     function saveFrame(ctx) {
@@ -1906,6 +1933,11 @@ function pageFrameClientScript(): string {
     keep(actionId, [actionButtons, preview]);
 
     function effective() { var state = slot(imageId).frameState; return state && state.effective || {}; }
+    // The theme's own colour, not stored: "Theme: Page", not "Page".
+    function themeOption(input, path, value) {
+      var state = slot(imageId).frameState, option = input.querySelector('[data-insp-absent]');
+      return option && option.getAttribute('data-insp-colour') === value && read(state && state.record, path) === undefined && option;
+    }
     function paintDefaults(reset) {
       var frame = effective();
       var base = defaults[frame.template] || defaults[${jsonForScriptTag(DEFAULT_FRAME_TEMPLATE_ID)}];
@@ -1931,8 +1963,9 @@ function pageFrameClientScript(): string {
           });
         } else {
           var input = row.querySelector('[data-insp-input]');
+          var themed = themeOption(input, path, value);
           if (input.getAttribute('type') === 'checkbox') input.checked = value === true;
-          else input.value = String(value);
+          else input.value = themed ? themed.value : String(value);
         }
       });
     }
@@ -1970,7 +2003,9 @@ function pageFrameClientScript(): string {
           if (choice) draft[key] = choice.stored;
         } else {
           var input = row.querySelector('[data-insp-input]');
-          draft[key] = input.getAttribute('type') === 'checkbox' ? input.checked : input.value;
+          var absent = input.querySelector('[data-insp-absent]');
+          draft[key] = input.getAttribute('type') === 'checkbox' ? input.checked
+            : absent && input.value === absent.value ? absent.getAttribute('data-insp-colour') : input.value;
         }
       });
       Object.keys(areas).forEach(function (label) {
@@ -2497,7 +2532,32 @@ function headerProgressClientScript(): string {
       var mediaField = field(mediaId);
       var slot = mediaField.querySelector('[data-insp-widget-slot]');
       var state, edited = new Set();
-      function remember(event) { edited.add(event.target.closest('[data-insp-control]')); }
+      function remember(event) {
+        var row = event.target.closest('[data-insp-control]');
+        edited.add(row);
+        if (!row || event.type !== 'click' || !event.target.closest('[data-insp-option]')) return;
+        note(row, '');
+        // Content, Full and the number for the computer are one setting: the pick empties the number typed before it.
+        if (row.getAttribute('data-insp-control') !== ${jsonForScriptTag(look + "width")}) return;
+        var number = field(${jsonForScriptTag(look + "width-on-desktop")}), input = number.querySelector('[data-insp-input]');
+        edited.add(number);
+        if (!input.value) return;
+        input.value = '';
+        inspector.onInput(${jsonForScriptTag(look + "width-on-desktop")});
+      }
+      // What the page draws while the setting is out of force ("In force: 430px on desktop. ...").
+      function note(row, text) {
+        var line = row.querySelector('[data-insp-in-force]');
+        if (!line && !text) return;
+        if (!line) {
+          line = document.createElement('p');
+          line.className = 'form-help';
+          line.setAttribute('data-insp-in-force', '');
+          row.appendChild(line);
+        }
+        line.textContent = text;
+        line.hidden = !text;
+      }
       panel.addEventListener('input', remember);
       panel.addEventListener('change', remember);
       panel.addEventListener('click', remember);
@@ -2512,6 +2572,7 @@ function headerProgressClientScript(): string {
         Array.prototype.forEach.call(panel.querySelectorAll('[data-insp-control]'), function (row) {
           var binding = bindings[row.getAttribute('data-insp-control')];
           if (!binding || binding.kind !== 'scalar' || binding.owner !== 'frame' || edited.has(row)) return;
+          note(row, (state.unmatched.notes || {})[row.getAttribute('data-insp-control')] || '');
           // An absent phone override displays Same, independent of the desktop value.
           if (binding.path.indexOf('mobile.') === 0 || row.querySelector('[data-insp-custom-kept]')) return;
           var value = read(effective, binding.path);
@@ -2522,12 +2583,19 @@ function headerProgressClientScript(): string {
           if (value == null) return;
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
+            var ownLook = state.unmatched.indexOf(row.getAttribute('data-insp-control')) !== -1; // none of the options
             if (choice) Array.prototype.forEach.call(row.querySelectorAll('[data-insp-option]'), function (button) {
-              button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === choice.option));
+              // Without a value of its own the setting shows the template's value, and that it follows the template.
+              var option = button.getAttribute('data-insp-option');
+              button.setAttribute('aria-pressed', String(!ownLook && (option === choice.option ||
+                (option === 'Follow the template' && read(state.record, binding.path) === undefined))));
             });
           } else {
             var input = row.querySelector('[data-insp-input]');
+            var absent = input.querySelector('[data-insp-absent]');
             if (row.getAttribute('data-insp-type') === 'toggle') input.checked = value === true;
+            // The theme's own colour, not stored: "Theme: Page", not "Page".
+            else if (absent && absent.getAttribute('data-insp-colour') === value && read(state.record, binding.path) === undefined) input.value = absent.value;
             else input.value = String(value);
           }
         });

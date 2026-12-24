@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as engine from "../src/public/leadgen/look/engine";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
@@ -20,7 +20,9 @@ async function createFunnel() {
     quote_name: "Test", activity: section.activity, verticals: [section.vertical],
   });
   expect(quote.status).toBe(201);
-  return (quote.json.funnels as { public_id: string }[])[0]!.public_id;
+  const id = (quote.json.funnels as { public_id: string }[])[0]!.public_id;
+  await markOlderEngine(db, id); // these cases start on an older funnel; a new one is born on the newer engine
+  return id;
 }
 
 beforeEach(async () => {

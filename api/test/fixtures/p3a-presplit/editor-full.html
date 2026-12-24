@@ -1564,6 +1564,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   // per thing), interpolated from the one server map so the pill, the
   // apply-confirm sentences and the tiles cannot drift.
   var PROGRESS_LABELS = {"hidden":"No progress bar","bar":"Bar","dots":"Dots","numbered":"Numbered","percent":"Percent","icon_on_track":"Icon on track"};
+  // The page frame's settings by their path, in the words of their panel (A/B dialog).
+  var SETTING_NAMES = {"header.enabled":"Show the header","header.logo_alt":"Header logo description for screen readers","header.logo_size":"Header logo size","mobile.logo_size":"Header logo size on phones","header.row_height_px":"Header row height","header.logo_align":"Header alignment","header.brand_name_mode":"Header brand name","header.brand_name":"Header brand name","header.sticky":"Header stays on top while scrolling","header.background_role":"Header background","header.secure_badge.enabled":"Header secure badge","header.secure_badge.text":"Header badge text","progress.style":"Progress style","progress.icon":"Progress marker icon on track","progress.color_role":"Progress colour","progress.show_label":"Show the progress label","progress.label_active":"Progress active and completed steps","progress.label_upcoming":"Progress upcoming steps","progress.align":"Progress alignment","progress.position":"Progress position","mobile.progress_position":"Progress position on phones","progress.thickness":"Progress thickness","progress.width":"Progress width","progress.width_desktop_px":"Progress width on desktop","progress.sticky":"Progress stays on top while scrolling","progress.row_height_px":"Progress sticky row minimum height","progress.row_margin_top_px":"Progress space above sticky row","progress.row_padding_px":"Progress sticky row vertical padding","background.role":"Background colour","background.style":"Background style","section_slot.max_width_px":"Content area width on desktop","mobile.side_margin_px":"Content area side margin on phones","section_slot.align":"Content area alignment","section_slot.card":"Content area card around the questions","section_slot.padding":"Content area padding","back.style":"Back button look","back.label":"Back button label","back.history_fallback":"On the first screen go back to the previous page","disclosure.enabled":"Show the disclosure","disclosure.location":"Disclosure where it goes","disclosure.link_label":"Disclosure link label","disclosure.text":"Disclosure text","trust_strip.enabled":"Trust strip logos","trust_strip.source":"Trust strip logos from","benefit_bar.enabled":"Benefit bar","footer.enabled":"Show the footer","footer.palette_scope.background":"Footer background","footer.palette_scope.text":"Footer text","footer.palette_scope.link":"Footer links","footer.typography_scope.size":"Footer text size","footer.link_underline":"Footer underline links","footer.link_separator":"Footer between links","footer.block_gap":"Footer space between blocks","redirect.badge_on":"Show the redirect badge","redirect.badge_text":"Redirect badge","redirect.headline":"Redirect headline","redirect.message_on":"Show the redirect message","redirect.message":"Redirect message","redirect.countdown_line":"Redirect countdown line","redirect.stay_label":"Redirect stay here label","redirect.corners":"Redirect corners","redirect.headline_size":"Redirect headline size","redirect.shadow":"Redirect shadow","redirect.animation":"Redirect animation","redirect.animation_role":"Redirect animation colour","redirect.track_role":"Redirect animation track","redirect.animation_size":"Redirect animation size","redirect.show_seconds":"Show the redirect seconds","redirect.only_headline":"Animation only version headline","redirect.only_message":"Animation only version message","redirect.only_link":"Animation only version link text"};
   function progressStyleLabel(v) {
     return (v !== null && v !== undefined && PROGRESS_LABELS[v]) ? PROGRESS_LABELS[v] : String(v);
   }
@@ -2009,6 +2011,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     var stored = (boot.frame && boot.frame.frame_config) || {};
     if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
+      // "Same" sends null, as the save does (funnel.ts writeConfigValue).
+      ['mobile.logo_size', 'mobile.progress_position'].forEach(function (key) {
+        if (getPath(stored, key) && !getPath(myFrame, key)) { setPath(body.draft_frame_config, key, null); }
+      });
     }
     var draftTheme = currentDraftTheme();
     if (draftTheme !== undefined) { body.draft_theme = draftTheme; }
@@ -3254,7 +3260,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     applyChosenTemplate = choice;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', Accept: 'application/json' },
+      headers: { 'content-type': 'application/json', Accept: 'application/json', 'X-Look-Version': '1' }, // asks for the revision too
       body: JSON.stringify(Object.assign({ dry_run: true }, body))
     }).then(function (res) {
       if (applyChosenTemplate !== choice || targetFunnel !== targetFunnelPublicId()) { return; }
@@ -3263,6 +3269,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         return;
       }
       choice.ready = true;
+      choice.revision = res.body.revision;
+      choice.undo = res.body.undo_after;
       hideError('lg-tpl-apply-error');
       paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
       applyDialogShowState('confirm');
@@ -3320,8 +3328,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     for (i = 0; i < layers.length; i++) { if (getPath(layers[i], path) !== undefined) { return true; } }
     return false;
   }
-  // Every leaf that would move on the new arm, counted. Deliberately a COUNT
-  // and not a sentence: designs/frames.ts computeTemplateApply already owns the
+  // Every leaf that would move on the new arm, counted and named (S0, 24 Dec).
+  // Names only, not a sentence per leaf: designs/frames.ts computeTemplateApply already owns the
   // operator register for "what changes" (the apply dialog paints its words
   // above), and a second set of sentences here would be two wordings for one
   // event — the drift this slice exists to remove. Walks the template's OWN
@@ -3333,7 +3341,12 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     if (typeof a !== 'object' && typeof b !== 'object') { return false; }
     return JSON.stringify(a) === JSON.stringify(b);
   }
-  function countArmChanges(cand, prefix, acc) {
+  function settingName(path) {
+    if (SETTING_NAMES[path]) { return SETTING_NAMES[path]; }
+    var words = path.replace(/[._]/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  function countArmChanges(cand, prefix, acc, names) {
     var cur = currentEffectiveFrame();
     var key;
     var path;
@@ -3343,10 +3356,11 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       if (prefix === '' && (key === 'template' || key === 'version')) { continue; }
       path = prefix === '' ? key : prefix + '.' + key;
       value = cand[key];
-      if (isRecord(value)) { acc = countArmChanges(value, path, acc); continue; }
+      if (isRecord(value)) { acc = countArmChanges(value, path, acc, names); continue; }
       if (value === undefined) { continue; }
       if (pinnedAbove(path)) { continue; }
       if (sameLeaf(getPath(cur, path), value)) { continue; }
+      if (names) { names.push(settingName(path)); }
       acc = acc + 1;
     }
     return acc;
@@ -3376,6 +3390,56 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         box.appendChild(card);
       }(templates[i]));
     }
+  }
+  // An apply that replaced the person's looks can be undone. The page reloads after it, so the way back waits in this tab (as funnel.ts flashAfterReload).
+  // It is parked BEFORE the press goes out ("unsure" until the answer arrives), so a lost answer can't take it away.
+  // Shown once. The server refuses it when the funnel was changed since, or the template never arrived.
+  var APPLY_UNDO_KEY = 'lg-tpl-apply-undo';
+  function parkedApplyUndo() { try { return window.sessionStorage.getItem(APPLY_UNDO_KEY); } catch (eUndoRead) { return null; } }
+  function parkApplyUndo(funnel, undo, unsure) {
+    if (!undo) { return; }
+    try { window.sessionStorage.setItem(APPLY_UNDO_KEY, JSON.stringify({ funnel: funnel, undo: undo, unsure: unsure })); } catch (eUndoSet) {}
+  }
+  function putBackApplyUndo(parked) {
+    try { if (parked) { window.sessionStorage.setItem(APPLY_UNDO_KEY, parked); } else { window.sessionStorage.removeItem(APPLY_UNDO_KEY); } } catch (eUndoBack) {}
+  }
+  function showApplyUndo() {
+    var saved = null;
+    try {
+      saved = JSON.parse(window.sessionStorage.getItem(APPLY_UNDO_KEY) || 'null');
+      window.sessionStorage.removeItem(APPLY_UNDO_KEY);
+    } catch (eUndoGet) { saved = null; }
+    var openBtn = byId('lg-tpl-apply-btn');
+    if (!saved || !openBtn || saved.funnel !== targetFunnelPublicId()) { return; }
+    var line = document.createElement('span');
+    line.setAttribute('role', 'status');
+    line.appendChild(text(saved.unsure ? 'The template may have been applied. ' : 'Template applied. '));
+    var btn = document.createElement('button');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('id', 'lg-tpl-apply-undo-btn');
+    btn.className = 'btn btn-outline btn-sm';
+    btn.appendChild(text('Undo'));
+    btn.addEventListener('click', function () {
+      var targetFunnel = targetFunnelPublicId();
+      if (targetFunnel !== saved.funnel) {
+        showError('lg-tpl-bar-error', 'Choose the funnel you applied the template to, then press Undo.');
+        return;
+      }
+      btn.disabled = true;
+      fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ undo: saved.undo })
+      }).then(function (res) {
+        if (!res.ok) { btn.disabled = false; showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Undo failed.'); return; }
+        window.location.reload();
+      }).catch(function () {
+        btn.disabled = false;
+        showError('lg-tpl-bar-error', 'Undo failed.');
+      });
+    });
+    line.appendChild(btn);
+    openBtn.parentNode.appendChild(line);
   }
   function wireApplyDialog() {
     var openBtn = byId('lg-tpl-apply-btn');
@@ -3426,18 +3490,24 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
           return;
         }
         confirmBtn.disabled = true;
+        var headers = { 'content-type': 'application/json', Accept: 'application/json' };
+        if (choice.revision) { headers['If-Match'] = choice.revision; }
+        var parked = parkedApplyUndo();
+        parkApplyUndo(targetFunnel, choice.undo, true);
+        function unsure() {
+          confirmBtn.disabled = false;
+          showError('lg-tpl-apply-error', 'The answer did not arrive, so the template may or may not be applied. Reload to see.' + (choice.undo ? ' Undo is there after the reload.' : ''));
+        }
         fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', Accept: 'application/json' },
+          method: 'POST', credentials: 'same-origin', headers: headers,
           body: JSON.stringify(choice.body)
         }).then(function (res) {
+          if (res.status >= 500 || (res.ok && !res.body)) { unsure(); return; }
           confirmBtn.disabled = false;
-          if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
+          if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
+          parkApplyUndo(targetFunnel, res.body && res.body.undo);
           window.location.reload();
-        }).catch(function () {
-          confirmBtn.disabled = false;
-          showError('lg-tpl-apply-error', 'Apply failed.');
-        });
+        }).catch(unsure);
       });
     }
   }
@@ -3476,12 +3546,13 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       el.appendChild(text('This funnel already uses this template \u2014 both arms would look the same.'));
       return;
     }
-    var total = countArmChanges(chosen.frame_json || {}, '', 0);
+    var names = [];
+    var total = countArmChanges(chosen.frame_json || {}, '', 0, names);
     if (total === 0) {
       el.appendChild(text('Nothing this template sets would change on the new arm \u2014 this funnel\u2019s own saved layout settings already decide those.'));
       return;
     }
-    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting.' : ' layout settings.')));
+    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting: ' : ' layout settings: ') + names.join(', ') + '.'));
   }
   function findTemplateByDbId(dbId) {
     var i;
@@ -3872,6 +3943,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     populateSectionPicker(); // triggers the first canvas render on resolve
     wireTemplateBar();
     wireApplyDialog();
+    showApplyUndo();
     wireAbTemplatesDialog();
     loadTemplates();
     loadQuoteDefaultTemplate();
@@ -4343,7 +4415,9 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         if (!response.ok) {
           var fields = data.fields || {};
           var detail = Object.keys(fields).map(function (key) { return fields[key]; }).join(' ');
-          throw new Error(detail || data.error || 'Could not read or save the theme.');
+          var refused = new Error(detail || data.error || 'Could not read or save the theme.');
+          refused.refused = response.status < 500; // the server said no; any other failure leaves open what it did
+          throw refused;
         }
         return data;
       });
@@ -7201,7 +7275,7 @@ if (!document.getElementById('toast-animations')) {
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
-        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
+        getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       var step1 = frameDirty
         ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
         : Promise.resolve({ ok: true, body: null });
@@ -7210,6 +7284,10 @@ if (!document.getElementById('toast-animations')) {
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
+        if (clearedPhoneFrame && getPath(workingFrame, 'mobile.logo_size') === null) { // taken back and saved
+          clearPath(workingFrame, 'mobile.logo_size');
+          if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
         if (res1.body !== null) { frameDirty = false; }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
@@ -7444,9 +7522,13 @@ if (!document.getElementById('toast-animations')) {
     var group = path.split('.')[0];
     var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
     if (path === 'mobile.logo_size' && value === null) {
-      if (getPath(target, path) === undefined) { return; }
-      clearPath(target, path);
-      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      if (getPath(target, path) == null) { return; }
+      // The funnel's size is a look: the save must say it was taken back (null), a missing field is no reset.
+      if (target === workingFrame) { setPath(target, path, null); }
+      else {
+        clearPath(target, path);
+        if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      }
       // Reopening the tab must not restore the deleted funnel size from the boot projection.
       if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
     } else {
@@ -8175,15 +8257,21 @@ if (!document.getElementById('toast-animations')) {
     }
     return shown;
   }
+  // The settings whose own look is none of their options: no choice is pressed until the person picks one.
+  var FRAME_FIELD_OF = {"theme-header/header/show-the-header":"header.enabled","theme-header/header/logo-size":"header.logo_size","theme-header/header/logo-size-on-phones":"mobile.logo_size","theme-header/header/header-row-height":"header.row_height_px","theme-header/header/alignment":"header.logo_align","theme-header/header/brand-name":"header.brand_name_mode","theme-header/header/header-background":"header.background_role","theme-header/extras/secure-badge":"header.secure_badge.enabled","theme-progress/look/colour":"progress.color_role","theme-progress/look/show-the-label-e-g-step-2-of-5":"progress.show_label","theme-progress/look/active-and-completed-steps":"progress.label_active","theme-progress/look/upcoming-steps":"progress.label_upcoming","theme-progress/look/alignment":"progress.align","theme-progress/look/position":"progress.position","theme-progress/look/position-on-phones":"mobile.progress_position","theme-progress/look/thickness":"progress.thickness","theme-progress/look/width":"progress.width","theme-progress/look/width-on-desktop":"progress.width_desktop_px","theme-progress/look/sticky-row-minimum-height":"progress.row_height_px","theme-progress/look/space-above-sticky-row":"progress.row_margin_top_px","theme-progress/look/sticky-row-vertical-padding":"progress.row_padding_px","theme-frame/footer/background":"footer.palette_scope.background","theme-frame/footer/text":"footer.palette_scope.text","theme-frame/footer/font":"footer.typography_scope.font_family"};
+  function unmatchedFrameFields() {
+    return (frameState.unmatched_presets || []).map(function (id) { return FRAME_FIELD_OF[id]; })
+      .filter(function (path) { return path && getPath(workingFrame, path) == null; });
+  }
   function populateAllControls() {
-    var eff = clientEffective();
+    var eff = clientEffective(), unmatched = unmatchedFrameFields();
     var controls = root.querySelectorAll('[data-frame-key]');
     var i;
     for (i = 0; i < controls.length; i++) {
       var el = controls[i];
       var val = getPath(eff, el.getAttribute('data-frame-key'));
       if (el.type === 'checkbox') { el.checked = val === true; }
-      else if (el.type === 'radio') { el.checked = String(val) === el.value; }
+      else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { el.value = val === null || val === undefined ? '' : String(val); }
     }
     var manual = root.querySelector('[data-manual-logo]');
@@ -11283,19 +11371,47 @@ if (!document.getElementById('toast-animations')) {
   function placeInlineErr(p, nearEl) {
     if (!nearEl || !nearEl.parentNode) { board.insertBefore(p, board.firstChild); return; }
     var host = nearEl.parentNode; var before = nearEl.nextSibling;
-    if (isRowFlow(host)) {
+    // "+ section" is too narrow to hold the message: it takes a whole row of the page's card.
+    if (isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
       host = (nearEl.querySelector ? nearEl.querySelector('.lg-col-body') : null) || nearEl;
       before = host.firstChild;
     }
     if (isRowFlow(host)) { p.style.flex = '1 0 100%'; }
     host.insertBefore(p, before);
   }
-  function showInlineErr(nearEl, msg) {
+
+  function engineWay(body, editCopy) {
+    if (!body || !body.fix_url) { return null; }
+    var saved = document.getElementById('lg-quote-ok');
+    if (saved) { saved.hidden = true; } // the green "Saved." of an earlier save doesn't stand beside a refusal
+    var copies = (editCopy && body.copy_for) || [];
+    var way = document.createElement(copies.length ? 'button' : 'a');
+    if (copies.length) {
+      way.setAttribute('type', 'button');
+      way.textContent = 'Edit a copy';
+      way.addEventListener('click', function () { editCopy(copies); });
+    } else {
+      way.setAttribute('href', body.fix_url);
+      way.setAttribute('target', '_blank');
+      way.setAttribute('rel', 'noopener');
+      way.textContent = 'Move to the new engine';
+    }
+    way.className = 'btn btn-sm btn-outline';
+    way.setAttribute('data-engine-way', '');
+    way.setAttribute('style', 'margin-left:8px;border:1px solid currentColor'); // a button also on the red box, which takes the outline away
+    return way;
+  }
+
+  function showInlineErr(nearEl, msg, body) {
     clearInlineErrs();
+    var saved = document.getElementById('lg-quote-ok');
+    if (saved) { saved.hidden = true; } // "Saved." of an earlier save doesn't stand above a refusal
     var p = document.createElement('div');
     p.className = 'lg-board-inline-err';
     p.setAttribute('role', 'alert');
     p.appendChild(document.createTextNode(msg));
+    var way = body && engineWay(body);
+    if (way) { p.appendChild(way); }
     placeInlineErr(p, nearEl);
     if (p.scrollIntoView) { p.scrollIntoView({ block: 'nearest' }); }
   }
@@ -11387,7 +11503,7 @@ if (!document.getElementById('toast-animations')) {
         var refusedCol = ancestorWithAttr(nearEl, 'data-funnel-col');
         dropProvisional(refusedCol);
         unhideProvisional(refusedCol);
-        showInlineErr(nearEl, firstFieldError(res.body));
+        showInlineErr(nearEl, firstFieldError(res.body), res.body);
         return;
       }
       reloadPage();
@@ -11421,8 +11537,8 @@ if (!document.getElementById('toast-animations')) {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
         suppressNextLibClick = false;
-        if (onError) { onError(firstFieldError(res.body)); return; }
-        showInlineErr(nearEl, firstFieldError(res.body)); return;
+        if (onError) { onError(firstFieldError(res.body), res.body); return; }
+        showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
       }
       reloadPage();
     });
@@ -11567,19 +11683,19 @@ if (!document.getElementById('toast-animations')) {
     }
     var ordinal = maxOrdinal + 1;
     req('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
   function duplicateFunnel(pub) {
     req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
   function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -11592,7 +11708,7 @@ if (!document.getElementById('toast-animations')) {
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -11615,7 +11731,7 @@ if (!document.getElementById('toast-animations')) {
   function deleteFunnel(pub) {
     req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -11817,7 +11933,7 @@ if (!document.getElementById('toast-animations')) {
       var next = nameEl.textContent.replace(/^\s+|\s+$/g, '');
       if (!commit || next === '' || next === original) { nameEl.textContent = original; return; }
       req('PATCH', API + '/funnels/' + encodeURIComponent(funnelPub), { funnel_name: next }).then(function (res) {
-        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body)); return; }
+        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body), res.body); return; }
         reloadPage();
       });
     }
@@ -11924,7 +12040,7 @@ if (!document.getElementById('toast-animations')) {
       // every 200 closed the new tab behind a generic "Something went wrong".
       var p = (res.body && res.body.preview) || null;
       var body = p ? (p.desktop || p.html || '') : '';
-      if (!res.ok || !body) { if (w) { w.close(); } showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok || !body) { if (w) { w.close(); } showInlineErr(null, firstFieldError(res.body), res.body); return; }
       // Markup + chrome CSS arrive separately, so the tab needs a document
       // around them. Static title: no author string is interpolated here.
       var doc = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
@@ -12299,8 +12415,8 @@ if (!document.getElementById('toast-animations')) {
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
-            if (onError) { onError(firstFieldError(res.body)); return; }
-            showInlineErr(null, firstFieldError(res.body)); return;
+            if (onError) { onError(firstFieldError(res.body), res.body); return; }
+            showInlineErr(null, firstFieldError(res.body), res.body); return;
           }
           reloadPage();
         });
@@ -12355,8 +12471,10 @@ if (!document.getElementById('toast-animations')) {
     // use). Success reloads the page (ctx.save's own tail), which tears the
     // dialog down.
     hide(err);
-    abCtx.save({ kind: 'ab', allocations: allocations }, function (msg) {
-      showErr(abDialog.querySelector('[data-ab-error]'), msg);
+    abCtx.save({ kind: 'ab', allocations: allocations }, function (msg, body) {
+      var err = abDialog.querySelector('[data-ab-error]'); var way = body && engineWay(body);
+      showErr(err, msg);
+      if (way) { err.appendChild(way); }
     });
   }
   function revertAbToFixed() {
@@ -12487,8 +12605,10 @@ if (!document.getElementById('toast-animations')) {
     // same [data-ruled-error] line the client-side checks above use). Success
     // reloads the page (ctx.save's own tail), which tears the dialog down.
     hide(err);
-    ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg) {
-      showErr(ruledDialog.querySelector('[data-ruled-error]'), msg);
+    ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg, body) {
+      var err = ruledDialog.querySelector('[data-ruled-error]'); var way = body && engineWay(body);
+      showErr(err, msg);
+      if (way) { err.appendChild(way); }
     });
   }
   function revertRuledToFixed() {

@@ -656,7 +656,7 @@ export const module: StudioModule = {
       if (check.section !== currentSection() || check.count === null || pendingCard) return;
       if (check.count === 0) { add(); return; }
       var message = 'This screen is live in ' + check.count +
-        (check.count === 1 ? ' funnel.' : ' funnels.') + ' A card brings in shared fixes. Add it?';
+        (check.count === 1 ? ' funnel.' : ' funnels.') + ' Once you save, visitors see the card there. Add it?';
       if (!dialog || typeof dialog.showModal !== 'function') {
         if (window.confirm(message)) add();
         return;

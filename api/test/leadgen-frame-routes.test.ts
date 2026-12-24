@@ -25,6 +25,7 @@ import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { Env } from "../src/env";
 import { FRAME_TEMPLATE_IDS } from "../src/public/leadgen/designs/frames";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -573,9 +574,10 @@ describeDb("theme routes — GET/PUT /funnels/:id/theme (04 §4.8 + 09 §9.2)", 
     expect(variantVersion(h, seed.controlPublicId)).toBe(versionAfterFirst + 1);
   });
 
-  it("PUT with an invalid theme → 400 + problems; not persisted (14 §14.3)", async () => {
+  it.each(["older", "newer"] as const)("PUT with an invalid theme → 400 + problems; not persisted (14 §14.3) (%s funnel)", async kind => {
     const h = newHarness();
     const seed = await seedQuote(h);
+    if (kind === "older") await markOlderEngine(h.sdb, seed.funnelPublicId); // nothing stored; a new funnel stores its engine
     const put = await admin.request(
       `${API}/funnels/${seed.funnelPublicId}/theme`,
       jsonInit("PUT", { theme_json: { palette: { bogus_role: "#111111" }, scales: { radius: "circle" } } }),
@@ -586,7 +588,7 @@ describeDb("theme routes — GET/PUT /funnels/:id/theme (04 §4.8 + 09 §9.2)", 
     const paths = body.problems.filter((p) => p.severity === "error").map((p) => p.path);
     expect(paths).toContain("theme.palette.bogus_role");
     expect(paths).toContain("theme.scales.radius");
-    expect(funnelColumn(h, seed.funnelId, "theme_json")).toBeNull();
+    expect(funnelColumn(h, seed.funnelId, "theme_json")).toBe(kind === "older" ? null : '{"engine":"dyn"}');
   });
 });
 

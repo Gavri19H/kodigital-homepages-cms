@@ -117,7 +117,7 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
-import { affectedFunnels, engineSwitchRefusal, funnelEngines, rowAfterSave } from "../../public/leadgen/look/engine-guard";
+import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { partLookEdits, partLookRows, partReadBack, partWithoutEchoes, writePartEdits } from "../../public/leadgen/look/write-through";
@@ -2543,6 +2543,9 @@ async function resolveSectionPreviewFrame(
   // funnel's stored theme_json for THIS render only (nothing persists) —
   // including for the winning-theme_id resolution, so a draft that is itself
   // a {theme_id} reference still fetches + composes its KV record.
+  // An unsaved theme without looks of its own keeps the funnel's, as the theme save does (the version preview too).
+  const ownLooks = previewObject(funnel.theme_json)?.["looks"];
+  if (draftTheme !== null && draftTheme["looks"] === undefined && ownLooks !== undefined) draftTheme = { ...draftTheme, looks: ownLooks };
   const effectiveThemeJson = draftTheme !== null ? JSON.stringify(draftTheme) : funnel.theme_json;
   const funnelTheme = draftTheme ?? previewObject(funnel.theme_json);
   const naturalThemeId = winningThemeId(funnelTheme, parseJsonColumn(variant?.frame_overrides_json ?? null));
@@ -4449,12 +4452,22 @@ export const INSPECTOR_WIDGETS_CACHE_CONTROL = "private, max-age=31536000, immut
 // dyn groups, the frame's progress packs). The funnel's own dyn group never counts. A funnel with no served version
 // has no live page to keep, so it edits as a dyn-engine funnel. The editor hides the settings only the dyn engine
 // draws on a classic funnel.
-export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> {
+// An A/B test can have versions on both engines, so there are two questions: this answer is "newer" only when EVERY version
+// is (the refusal, the Move button); funnelDrawsLooks when ANY is (what a saved look or page setting has to reach).
+export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, funnelPublicId: string, any = false): Promise<boolean | null> {
   const page = await funnelPageEngine(db, cache, funnelPublicId);
   if (page === null) return null;
-  if (!page.config) return true;
-  return decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
+  if (page.marker === true) return true; // on every version
+  const served = !page.config || decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
+  if (page.config && served === any) return served; // the served version alone settles it
+  const funnel = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(funnelPublicId).first<{ id: number }>();
+  if (funnel === null) return served;
+  const whole = any ? (await funnelsDrawingLooks(db, { CACHE: cache }, [funnel.id])).get(funnelPublicId)
+    : (await funnelEngines(db, { CACHE: cache }, [funnel.id])).get(funnelPublicId);
+  return whole === undefined ? served : whole === true || whole === "dyn";
 }
+export const funnelDrawsLooks = (db: D1Database, cache: KVNamespace, funnelPublicId: string): Promise<boolean | null> =>
+  funnelRunsDynEngine(db, cache, funnelPublicId, true);
 
 /** The visitor page's own engine inputs (serve.ts renderFunnelShell's): its live config, the winning saved theme's dyn
  *  groups, the frame's progress packs and the funnel's marker; null when the funnel is not found. R-h′: the editor's

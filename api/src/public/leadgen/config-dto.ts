@@ -26,6 +26,7 @@
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
 import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model";
+import { iconListTextUnused } from "./dynamic/l3/options";
 import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
 import { decideEngine, readEngineMarker, type EngineInput } from "./look/engine";
 import type { Looks } from "./look/shape";
@@ -639,6 +640,11 @@ function projectInSection(
   }) ?? (groupPattern || gridRequired ? {} : undefined);
   if (dyn === undefined) delete component.dyn;
   else component.dyn = dyn;
+  // A text that is not the list's words stays out of the page (presets.ts iconListText).
+  if (component.props && iconListTextUnused(node)) {
+    component.props = { ...component.props };
+    delete component.props.text;
+  }
   return component;
 }
 

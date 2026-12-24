@@ -1837,6 +1837,8 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
+      // The sentence and its button stand under Save; the list of checks only names the reason and leads there.
+      if (body.fix_url) return [{ level: 'block', field: '', qid: null, message: 'Not saved: a funnel still runs the older engine.', fix_url: body.fix_url }];
       if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
       return keys.map(function (field) {
         var part = partForField(content, field);
@@ -1876,7 +1878,7 @@ export const module: StudioModule = {
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
         var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
-        if (!rows) { messages.push(text); return; }
+        if (!rows) { if (!issue.fix_url) messages.push(text); return; }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
           mark.setAttribute('data-outline-issue', '');

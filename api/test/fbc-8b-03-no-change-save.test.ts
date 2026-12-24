@@ -4,6 +4,7 @@ import type { Env } from "../src/env";
 import type { ThemeRecord } from "../src/public/leadgen/designs/theme";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import liveFunnels from "./fixtures/fbc-8a-live-themes.json";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -21,6 +22,7 @@ describe.skipIf(!hasSqlite)("theme and frame saves", () => {
   let db: SqliteDb;
   let bindings: Env;
   let funnelId: number;
+  let funnelPublicId: string;
 
   async function request<T = Record<string, unknown>>(method: string, path: string, body?: unknown, status = 200) {
     const res = await admin.request("/api/admin/leadgen" + path, {
@@ -36,10 +38,10 @@ describe.skipIf(!hasSqlite)("theme and frame saves", () => {
   beforeEach(async () => {
     db = createDb();
     bindings = { ...env(db), CACHE: makeKvStub().kv };
-    const quote = await request<{ funnels: { id: number }[] }>("POST", "/quotes", {
+    const quote = await request<{ funnels: { id: number; public_id: string }[] }>("POST", "/quotes", {
       quote_name: "Theme consumer", activity: "quote_funnel", verticals: ["life"],
     }, 201);
-    funnelId = quote.funnels[0]!.id;
+    ({ id: funnelId, public_id: funnelPublicId } = quote.funnels[0]!);
   });
 
   afterEach(() => {
@@ -116,7 +118,8 @@ describe.skipIf(!hasSqlite)("theme and frame saves", () => {
     }
   });
 
-  it("stores one edited inline theme and bumps the active variant once", async () => {
+  it.each(["older", "newer"] as const)("stores one edited inline theme and bumps the active variant once (%s funnel)", async kind => {
+    if (kind === "older") await markOlderEngine(db, funnelPublicId); // nothing stored; a new funnel stores its engine
     const path = `/funnels/${funnelId}/theme`;
     await request("PUT", path, { theme_json: { palette: {} } });
     const before = funnelState();
@@ -126,7 +129,7 @@ describe.skipIf(!hasSqlite)("theme and frame saves", () => {
 
     expect(saved).toMatchObject({ theme, effective_tokens: theme.palette, bumped_variants: 1 });
     expect(funnelState()).toEqual({
-      ...before, theme_json: JSON.stringify(theme), writes: before.writes + 2, content_version: before.content_version + 1,
+      ...before, theme_json: JSON.stringify({ ...theme, ...(kind === "newer" && { engine: "dyn" }) }), writes: before.writes + 2, content_version: before.content_version + 1,
     });
   });
 });

@@ -28,7 +28,7 @@ vi.mock(import("../src/public/leadgen/look/map/index"), async original => {
     desktop: false, why: "", owner: "S2",
   }));
   for (const [key, path] of [["place.region", "progress.position"], ["place.variant", "progress.style"]] as const) {
-    rows.push({ control: key, entry: "theme-progress", role: "progress_row", kind: "look", look_kind: "value",
+    rows.push({ control: `theme-progress/look/${key}`, entry: "theme-progress", role: "progress_row", kind: "look", look_kind: "value",
       look: [key], binding: { owner: "frame", path, valueMap: [] }, options: {}, desktop: false, why: "", owner: "S2" });
   }
   return { ...await original(), MAP_ROWS: rows };

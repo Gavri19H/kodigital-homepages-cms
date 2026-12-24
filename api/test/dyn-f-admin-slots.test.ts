@@ -97,7 +97,9 @@ describe("empty admin registries", () => {
     // (ui-auctions.ts saveBanner, that script only); e36fb48f… before. Then a refused offer list says why
     // (saveParticipating, that script only); 6bc6893d… before.
     [auctionPath, "48307398523f52b3e50edbc3fee5d803105d229251a2bd65e03f52d5ffe10fae"],
-    ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
+    // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
+    // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
+    ["templates", "d02173c1e56d3dd19370e4dd0e20b6002f71d75cd96b78da470cbb4ab591ac39"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));

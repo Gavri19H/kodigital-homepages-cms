@@ -21,6 +21,7 @@ import {
   type LookValue, type LookValues, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
+import { frameDrawn } from "../../src/public/leadgen/look/shape";
 import { bindingFields, indexedField, isRowMembership } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { bindingHomes, itemMembers } from "../../src/public/leadgen/look/project";
@@ -414,14 +415,20 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     markup: true, props: ["drawing kind"], samples: [...new Set(Object.values(variants).flat())],
     want: (v, el) => el.role === "progress_track" ? String(v) : variantDrawings[String(v)],
   },
+  // The frame's own code draws these two; the extras strip below the logo keeps its own height.
+  "size.row_height": { props: ["min-height"], samples: [48, 64], want: (v, el) => /extras/.test(el.sel) ? undefined : px(v) },
+  "size.row_width": { props: ["max-width"], samples: ["content", "full"],
+    drawn: css => css["max-width"] === "100%" ? "full" : pixels(css["max-width"]) ? "content" : css["max-width"] ?? "", want: String },
   "place.segment_count": { markup: true, props: ["cells per track"], samples: [5, 7], want: String },
   "place.content_align": {
     props: ["justify-content", "align-items", "text-align", "flex-direction"], samples: ["right", "left", "center"],
     drawn: (css, el) => {
+      if (el?.role === "header_row") return css["justify-content"] ?? "";
       const card = el?.role ? el.role.endsWith("_card") && !el.sel.includes(".lg-btn") : css["flex-direction"]?.startsWith("column");
       return `${css[card ? "align-items" : "justify-content"]} ${css["text-align"]}`;
     },
-    want: v => `${v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center"} ${v}`,
+    // The header's frame moves the logo in its own box, not the text.
+    want: (v, el) => (v === "left" ? "flex-start" : v === "right" ? "flex-end" : "center") + (el.role === "header_row" ? "" : ` ${v}`),
   },
   "place.bleed": {
     props: ["width", "padding-left", "padding-right", "margin-left", "margin-right", "min-width"],
@@ -1619,6 +1626,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
   if (typeof targets === "string") return targets;
   return targets.filter(el => {
     if (el.only && !el.only.includes(key)) return false;
+    if (key === "place.content_align" && el.role && frameDrawn(el.role, key)) return !!el.only;
     if (el.role && indexedField(el.role, key)?.scope === "funnel") return el.item !== undefined;
     if (key === "box.fit") return Object.hasOwn(el.css, "object-fit");
     if (key === "box.overlay.height" || key === "box.overlay.stop") return !!el.only && el.pseudo === "::before";
@@ -1648,6 +1656,9 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     results.set(key, { ok: false, message: previous?.ok === false ? previous.message + " / " + message : message });
   };
   const arg = measureArgs(role, [...new Set(keys.flatMap(key => checkOf(key)?.props ?? []))].filter(p => !markupProps.includes(p)));
+  if (frameDrawn(role.id, "place.content_align")) {
+    arg.elements.push({ part: "frame", selector: ".lg-frame-header .lg-header-inner", pseudo: "", only: ["place.content_align"], props: ["justify-content"] });
+  }
   const variantPart = arg.elements.find(e => e.only?.includes("place.variant"))?.part;
   for (const key of markupKeys) {
     const field = indexedField(role.id, key), check = checkOf(key)!;
@@ -1768,6 +1779,8 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
     ["state.stuck.above", "state.stuck.min_height", "state.stuck.pad_y", "state.stuck.left", "state.stuck.right",
       "state.stuck.below", "state.stuck.max_width"],
     ["box.visible"],
+    // The frame writes these on the properties of size.min_height and size.max_width.
+    ["size.row_height", "size.row_width"],
     ["state.no_step.visible"],
     ...markupKeys.map(key => [key]),
     ...keys.filter(key => checkOf(key)?.needs).map(key => [key]),
@@ -1901,6 +1914,11 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
       // A successful redraw cannot prove a change if the state was unreachable on the original page.
       const before = elementsFor(key, original);
       if (typeof before === "string") { fail(key, `${missing}saved ${what}, but on the baseline ${before}`); continue; }
+      if (key === "box.visible" && v === false && frameDrawn(role.id, key) && !els.length) { // the frame leaves the element out
+        if (before.some(el => el.visible)) results.set(key, { ok: true, message: `${what}: ${before.length} element(s) gone from the page` });
+        else fail(key, `${what}: not visible without the look either, so the check proves nothing`);
+        continue;
+      }
       const members = frameItems(key);
       if (members && (before.length !== members.length || !members.every(m => before.some(el => el.item === m.index)) ||
         before.some((el, i) => el.item !== els[i]?.item || !drawnOf(check, el, v) || !drawnOf(check, els[i]!, v)))) {
