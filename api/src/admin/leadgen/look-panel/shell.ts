@@ -531,7 +531,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           if (values[key()] === true) {
             holder.appendChild(el("span", { "data-look-note": "" }, "Works for a part that stands alone in its row."));
             // css-v2/placement.ts ROWS: a Grid counts as side by side at every width, also with one column.
-            holder.appendChild(el("span", { "data-look-limit": "" }, "In a Grid box it does nothing."));
+            holder.appendChild(el("span", { "data-look-note": "" }, "In a Grid box it does nothing."));
           }
           // The desktop block comes later on the page, so a width set there wins over a choice made for all sizes.
           if (values[k.key] !== undefined && values[k.key + DESKTOP] === undefined && values["size.width" + DESKTOP] !== undefined) {
