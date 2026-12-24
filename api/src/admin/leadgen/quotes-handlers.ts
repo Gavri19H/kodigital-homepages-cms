@@ -2629,6 +2629,9 @@ const A5_DELETE_DEFAULT_FUNNEL = (funnel: string): string =>
 const A5_DELETE_RULE_TARGET = (funnel: string, rule: string): string =>
   `Can't delete '${funnel}': it is the target of rule '${rule}'.`;
 
+const DELETE_RUNNING_TEST = (funnel: string, test: string): string =>
+  `Can't delete '${funnel}': its A/B test '${test}' is running. Stop the test first.`;
+
 // DELETE /funnels/:id — §4.3-14 delete guards + a real cascade. A funnel cannot
 // be deleted while it is the quote's default OR the target of any ENABLED
 // (status='active') quote routing rule; the 409 names EVERY blocker with the
@@ -2657,6 +2660,10 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
   for (const r of targeting.results ?? []) {
     blockers.push(A5_DELETE_RULE_TARGET(funnel.funnel_name, r.rule_name));
   }
+  const test = await c.env.DB.prepare("SELECT name FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id)
+    .first<{ name: string }>();
+  if (test) blockers.push(DELETE_RUNNING_TEST(funnel.funnel_name, test.name));
   if (blockers.length > 0) {
     return c.json({ error: "funnel_delete_blocked", funnel: funnel.public_id, blockers }, 409);
   }

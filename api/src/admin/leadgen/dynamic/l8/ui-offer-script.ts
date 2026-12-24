@@ -335,6 +335,7 @@ function offerEditorScript(searchIds: boolean): string {
     var name = row.getAttribute('data-l8-key');
     var input = row.querySelector('input[type="password"]');
     var message = row.querySelector('[data-l8-key-status]');
+    if (!save && !window.confirm('Remove the key \u201c' + row.querySelector('label').textContent.trim() + '\u201d for good? What uses it stops working until you enter it again.')) return;
     var ownerUrl = '/api/admin/leadgen/dyn/vault/product_offer/' + encodeURIComponent(offerId);
     var options = { method: save ? 'PUT' : 'DELETE', credentials: 'same-origin' };
     if (save) {

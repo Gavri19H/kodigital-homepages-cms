@@ -2840,6 +2840,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       });
     });
     addItem('Delete', function () {
+      if (!window.confirm('Delete the template \u201c' + (tpl ? tpl.name : '') + '\u201d for good? Its settings are gone and nobody can bring them back.')) { return; }
       hideError('lg-tpl-delete-guard');
       fetchJson(LG_API + '/frame-template-records/' + encodeURIComponent(publicId), {
         method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }

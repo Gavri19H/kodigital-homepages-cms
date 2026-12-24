@@ -268,13 +268,11 @@ function renderQuoteListRow(q: QuoteListItem, builder: boolean): string {
   const verticals = Array.isArray(q.verticals_json) ? q.verticals_json.join(", ") : "";
   const name = escapeHtml(q.quote_name);
   // Round-4 A-2 (row R4-02/R4-38): Edit stays a direct link; Duplicate/Usage/
-  // Archive-or-Reactivate/Delete move into the shared kebab (renderKebabOpen/
+  // Archive-or-Reactivate move into the shared kebab (renderKebabOpen/
   // KEBAB_CLOSE, layout.ts — the offers-tab pattern promoted). Archive/
   // Reactivate are the PATCH {status} leg (patchQuoteHandler already accepts
-  // "status"; never blocked) — Delete is the SEPARATE guarded DELETE
-  // /quotes/:id (deleteQuoteHandler 409s "This quote has live history —
-  // archive it instead" when site_activations/analytics_rows exist, else it
-  // also archives). Duplicate → POST /quotes/:id/duplicate; Usage → GET
+  // "status"; never blocked). No "Delete" here: DELETE /quotes/:id only archives
+  // too (S0 row 3947). Duplicate → POST /quotes/:id/duplicate; Usage → GET
   // /quotes/:id/usage (new inline panel below, mirrors the Sections pattern).
   const archiveOrReactivate =
     q.status === "archived"
@@ -298,8 +296,7 @@ function renderQuoteListRow(q: QuoteListItem, builder: boolean): string {
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="${escapeHtml(q.public_id)}" data-entity-name="${name}">Duplicate</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="${builder ? "Independent screens" : "The copy gets its own screens, so editing it never changes this funnel"}">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="${escapeHtml(q.public_id)}" aria-expanded="false">Usage</button>
-    ${archiveOrReactivate}
-    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="${escapeHtml(q.public_id)}" data-entity-name="${name}">Delete</button>${KEBAB_CLOSE}
+    ${archiveOrReactivate}${KEBAB_CLOSE}
   </div></td>
 </tr>
 <tr class="lg-usage-row" data-quote-usage-row="${escapeHtml(q.public_id)}" hidden>
@@ -431,7 +428,7 @@ const QUOTE_LIST_SCRIPT = `
     var archiveId = el.getAttribute('data-quote-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this funnel?')) { return; }
+      if (!window.confirm('Archive \\u201c' + (el.getAttribute('data-entity-name') || 'this funnel') + '\\u201d? It stays in this list and can be reactivated.')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -458,21 +455,6 @@ const QUOTE_LIST_SCRIPT = `
         if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
         window.location.reload();
       }).catch(function () { window.alert('Reactivate request failed'); });
-      return;
-    }
-    var deleteId = el.getAttribute('data-quote-delete');
-    if (deleteId) {
-      if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      var deleteName = el.getAttribute('data-entity-name') || 'this funnel';
-      if (!window.confirm('Delete ' + deleteName + '?')) { return; }
-      fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(deleteId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || ('Delete failed (' + res.status + ')')); return; }
-        window.location.reload();
-      }).catch(function () { window.alert('Delete request failed'); });
       return;
     }
     var usageId = el.getAttribute('data-quote-usage');

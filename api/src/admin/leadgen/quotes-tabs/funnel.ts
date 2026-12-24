@@ -562,7 +562,7 @@ function renderBoardMenus(): string {
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-board-guard-title">Can't delete this funnel</h3></div>
       <div class="lg-board-guard-body" data-board-guard-body></div>
-      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button></div>
+      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button><button type="button" class="btn btn-danger" data-board-guard-delete hidden>Delete for good</button></div>
     </div>
   </div>
   <div class="lg-template-menu lg-hidden" data-template-menu role="menu"></div>`;
@@ -6210,7 +6210,8 @@ ${ENGINE_WAY_SCRIPT}
       reloadPage();
     });
   }
-  function renderGuard(blockers) {
+  // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
+  function renderGuard(blockers, title, remove) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -6223,10 +6224,27 @@ ${ENGINE_WAY_SCRIPT}
       row.appendChild(document.createTextNode(list[i]));
       bodyEl.appendChild(row);
     }
+    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
+    closeBtn.textContent = remove ? 'Cancel' : 'Close';
+    deleteBtn.hidden = !remove;
+    deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
     show(guard);
+    closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
   function deleteFunnel(pub) {
+    var f = funnelByPublic(pub), pages = (f && f.pages) || [], screens = 0;
+    if (!f) { return; }
+    function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+    pages.forEach(function (page) { (page.slots || []).forEach(function (slot) { screens += (slot.section_ids || []).length; }); });
+    renderGuard([
+      'It has ' + count(f.arms || 1, 'version') + '. The version on the board has ' + count(pages.length, 'page') + ' with ' + count(screens, 'screen') + '.',
+      'All versions, their pages, their rules and their A/B tests are gone for good. Nobody can bring them back.',
+      'The screens themselves stay in Sections.'
+    ], 'Delete \u201c' + f.name + '\u201d for good?', function () { removeFunnel(pub); });
+  }
+  function removeFunnel(pub) {
     req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }

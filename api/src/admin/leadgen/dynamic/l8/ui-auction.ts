@@ -327,6 +327,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   rules.addEventListener('click', function (e) {
     if (!e.target.hasAttribute('data-l8-remove-rule')) { return; }
     var row = e.target.closest('[data-l8-rule]');
+    if (!window.confirm('Remove this rule for good?\\n\\n' + row.querySelector('span').textContent)) { return; }
     request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
       rules.removeChild(row);
       byId('l8-no-rules').hidden = !!rules.querySelector('[data-l8-rule]');
