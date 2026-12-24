@@ -496,11 +496,13 @@ function self(el: El, tag = ""): string {
   const end = firstCompoundEnd(el.sel);
   return el.sel.slice(0, end) + tag + el.sel.slice(end);
 }
-/** What a question draws beside its tagged element (presets.ts): the label right before it, or before a tile style or the
- *  dropdown's box; in a text field's box (.lg-field-boxed, one question each) the label and the error text, whatever the
- *  page scripts put around the field there. No more specificity than an element inside the tagged part. */
+/** The editor's own box around the part the maker chose (ui-section-studio.ts ensureSelectionWrap). */
+const CHOSEN = "[data-selection-wrap]";
+/** What a question draws beside its tagged element (presets.ts): the label right before it, or before a tile style, the
+ *  dropdown's box or the editor's; in a text field's box (.lg-field-boxed, one question each) the label and the error
+ *  text, whatever the page scripts put around the field there. No more specificity than an element inside the tagged part. */
 const BESIDE: readonly (readonly [string, (el: string, tag: string) => string[]])[] = [
-  [".lg-label", (el, tag) => [`${el}:has(+ ${tag},+ style + ${tag},+ :where(.lg-field-boxed) > ${tag})`,
+  [".lg-label", (el, tag) => [`${el}:has(+ ${tag},+ style + ${tag},+ :where(.lg-field-boxed) ${tag},+ :where(${CHOSEN}) > ${tag},+ style + :where(${CHOSEN}) > ${tag})`,
     `:where(.lg-field-boxed):has(${tag}) > ${el}`]],
   ["p.lg-error", (el, tag) => [`:where(.lg-field-boxed):has(${tag}) > ${el}`]],
 ];
