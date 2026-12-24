@@ -77,3 +77,16 @@ for (const width of [1280, 390]) it(`card 007's own settings, both heights clear
   await editor.save();
   expect(layout(entry)).toBeUndefined();
 }, 240_000);
+for (const width of [1280, 390]) it(`card 007's own settings, a height typed, saved, cleared: Save works, ${width}`, async () => {
+  const entry = "part-multi-select", node = card007(editor.part(entry));
+  delete (node.props.dyn as any).choice_look;
+  editor.setPart(entry, node);
+  await editor.open(entry, width);
+  await type(entry, "minimum-answer-height", "67");
+  await editor.save();
+  expect(layout(entry)).toEqual({ min_height: 67 });
+  await editor.open(entry, width);
+  await type(entry, "minimum-answer-height", "");
+  await editor.save();
+  expect(layout(entry)).toBeUndefined();
+}, 240_000);
