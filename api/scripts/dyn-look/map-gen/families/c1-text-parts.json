@@ -153,6 +153,25 @@
      "text.decoration": "none"
     }
    }
+  },
+  {
+   "match": {
+    "control": "^part-table\\/style\\/text-size$"
+   },
+   "role": "body_text",
+   "look_kind": "preset",
+   "look": [
+    "text.scale"
+   ],
+   "options": {
+    "small": {
+     "text.scale": 0.875
+    },
+    "medium": {
+     "text.scale": 1
+    }
+   },
+   "desktop": false
   }
  ]
 }
