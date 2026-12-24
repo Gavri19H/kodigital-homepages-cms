@@ -118,6 +118,28 @@ export const RULE_OPENED = `function lgWithOpened(body, rule) {
     return body;
   }`;
 
+// The page's list of rules after a write: the answer goes into it at once, so Edit never shows the rule as it was before.
+// Drawn again, a row that reads the same stays the same element: a press on it is not lost.
+export const RULE_LIST = `function lgRuleStored(list, item) {
+    var known = false;
+    if (!item || !item.public_id) { return list; }
+    list = list.map(function (one) { if (one.public_id !== item.public_id) { return one; } known = true; return item; });
+    return known ? list : list.concat([item]);
+  }
+  function lgRuleGone(list, pub) { return list.filter(function (one) { return one.public_id !== pub; }); }
+  function lgRuleRedraw(box, made) {
+    var at = {}, i;
+    made.forEach(function (row) { at[row.getAttribute('data-rule-public-id')] = row; });
+    Array.prototype.slice.call(box.childNodes).forEach(function (old) {
+      var pub = old.getAttribute && old.getAttribute('data-rule-public-id'), row = at[pub];
+      if (!row) { box.removeChild(old); }
+      else if (old.className === row.className && old.innerHTML === row.innerHTML) { made[made.indexOf(row)] = old; }
+      else { box.replaceChild(row, old); }
+    });
+    for (i = 0; i < made.length && box.childNodes[i] === made[i]; i++) { /* already in its place */ }
+    for (; i < made.length; i++) { box.appendChild(made[i]); }
+  }`;
+
 export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
     var out = {};
     Object.keys(now).forEach(function (key) {
@@ -150,14 +172,16 @@ export const RULE_TOLD = `var lgRuleValue = ${embedFn(ruleValue)};
   }`;
 
 // A window whose list already carries every stored field (rules). Before the save it reads the list again: a setting changed
-// here that is another now than when the window opened is said once, by its name and new value, and the next Save counts, also for a field put back to
-// its opening value. What is typed while the save runs stays open, unsaved. After a lost answer the next Save first looks
+// here that is another now than this person last saw is said once, by its name and new value, and the next Save counts. What the person touched
+// (lgRuleTouched) is sent whatever its value, also put back to its opening one; only a setting that was said counts as seen anew. What is typed while the save runs stays open, unsaved. After a lost answer the next Save first looks
 // whether the rule was stored, so a new rule is never made twice.
 // `d` is the dialog: list and one(id) are its addresses, read() its fields, view(item) a stored rule in the words of read(),
 // together(body, all) adds the settings that only make sense as a group, open() the opening still on the screen or null.
-export const RULE_SAVE = `function lgRuleOpened(rule, body) {
-    return { rule: rule ? JSON.parse(JSON.stringify(rule)) : null, body: body, saving: false, lost: null, known: null };
+export const RULE_SAVE = `${RULE_LIST}
+  function lgRuleOpened(rule, body) {
+    return { rule: rule ? JSON.parse(JSON.stringify(rule)) : null, body: body, touched: {}, saving: false, lost: null, known: null };
   }
+  function lgRuleTouched(mine, keys) { if (mine) { keys.forEach(function (key) { mine.touched[key] = true; }); } }
   ${RULE_OPENED}
   ${RULE_TOLD}
   function lgRuleItems(url) {
@@ -170,7 +194,9 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
   function lgRuleSave(mine, d, again) {
     if (mine.saving && !again) { return; }
     mine.saving = true;
-    var sent = d.read(), told = {}, body;
+    var sent = d.read(), told = {}, body = {}, touched = Object.keys(mine.touched);
+    mine.touched = {}; // from here on: what is touched while the save runs
+    function unsaved() { lgRuleTouched(mine, touched.concat(Object.keys(body))); }
     function here() { return d.open() === mine; }
     function say(text) { if (here()) { d.say(text); } else { d.outside(text); } }
     // The first answer was lost: is the new rule there after all?
@@ -182,19 +208,25 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
       if (made) { mine.rule = made; mine.body = mine.lost; if (here()) { d.editing(made.public_id); } }
     }) : Promise.resolve();
     return ready.then(function () {
-      body = d.together(lgChangedOnly(sent, mine.body), sent);
+      body = lgChangedOnly(sent, mine.body);
+      touched.forEach(function (key) { if (key in sent) { body[key] = sent[key]; } });
+      body = d.together(body, sent);
       if (!mine.rule) { mine.known = mine.known || d.known(); return []; }
       return lgRuleItems(d.list).then(function (items) {
         var item = items.filter(function (one) { return one.public_id === mine.rule.public_id; })[0];
         if (!item) { return []; } // deleted since: the save itself says so
-        var now = d.view(item), was = d.view(mine.rule);
-        mine.rule = item;
+        var now = d.view(item), seen = d.view(mine.rule);
         return Object.keys(body).filter(function (key) {
-          return !lgRuleSame(key, now[key], was[key]) && !lgRuleSame(key, now[key], body[key]) && !(mine.lost && lgRuleSame(key, now[key], mine.lost[key]));
-        }).map(function (key) { delete mine.body[key]; told[key] = now[key]; return key; });
+          if (lgRuleSame(key, now[key], seen[key])) { return false; }
+          mine.rule[key] = item[key]; // said below, or our own: only these count as seen from now on
+          if (lgRuleSame(key, now[key], body[key]) || (mine.lost && lgRuleSame(key, now[key], mine.lost[key]))) { return false; }
+          told[key] = now[key];
+          return true;
+        });
       });
     }).then(function (clash) {
       if (clash.length) {
+        unsaved();
         var text = lgRuleTold(clash, told, d.select);
         say(here() ? text + ' Save again to use yours.' : 'The rule was not saved. ' + text);
         return;
@@ -204,19 +236,20 @@ export const RULE_SAVE = `function lgRuleOpened(rule, body) {
       return fetch(pub ? d.one(pub) : d.list, { method: pub ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pub ? lgWithOpened(body, mine.rule) : body) })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
         .then(function (res) {
-          if (res.status < 500) { mine.lost = null; } // a 500 can come after the rule was stored: like a lost answer
+          if (res.status < 500) { mine.lost = null; } else { d.stored(null); } // a 500 can come after the rule was stored: like a lost answer
+          if (!res.ok) { unsaved(); }
           if (res.status === 412 && !again) { return lgRuleSave(mine, d, true); } // changed since the list was read: read again, then say it
           if (!res.ok) { say(d.reason(res, !!pub)); return; }
           if (here()) {
             if (lgSame(d.read(), sent)) { d.close(); }
             else {
-              mine.rule = res.body;
+              if (mine.rule) { Object.keys(body).forEach(function (key) { mine.rule[key] = res.body[key]; }); } else { mine.rule = res.body; }
               mine.body = sent;
               d.editing(res.body.public_id);
               d.say('Rule saved. What you typed since then is not saved yet.');
             }
           }
-          d.stored();
+          d.stored(res.body);
         });
-    }).then(null, function () { say('The server did not answer. Reload to see what is stored.'); }).then(function () { mine.saving = false; });
+    }).then(null, function () { unsaved(); d.stored(null); say('The server did not answer. Reload to see what is stored.'); }).then(function () { mine.saving = false; });
   }`;

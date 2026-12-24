@@ -85,11 +85,12 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   // answer was lost, or one that isn't sent, is nobody's clash.
   function changedSince(body, before, refusal) {
     return fetch(url, {credentials:'same-origin'}).then(function (reply) { return reply.json(); }).then(function (list) {
-      var now = (list.items || []).filter(function (rule) { return rule.public_id === id; })[0], was = saved;
+      var now = (list.items || []).filter(function (rule) { return rule.public_id === id; })[0];
       if (!now) throw new Error(refusal);
-      saved = now;
       var keys = Object.keys(body).filter(function (key) {
-        return key !== 'opened' && !lgRuleSame(key,now[key],was[key]) && !lgRuleSame(key,now[key],body[key]) && !(before && key in before && lgRuleSame(key,now[key],before[key]));
+        if (key === 'opened' || lgRuleSame(key,now[key],saved[key])) return false;
+        saved[key] = now[key]; // said below, or our own: only these count as seen from now on
+        return !lgRuleSame(key,now[key],body[key]) && !(before && key in before && lgRuleSame(key,now[key],before[key]));
       });
       if (keys.length) throw new Error(lgRuleTold(keys,now,function (key) { return key === 'target_offer_id' ? input(key) : null; }) + ' Save again to use yours.');
       again();
