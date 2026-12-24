@@ -281,11 +281,13 @@ export const putPopupSettingsRoute: DynAdminRoute = {
     const db = c.env.DB;
     const stored = await storedPopupRow(db, id), before = stored?.json ?? null;
     // What is stored already is a saved state, whatever version was sent: the answer to that save may have been lost.
-    const guarded = before !== json && await guardRecord(c, before);
+    // An empty list is stored as no row.
+    const same = before === json || (before === null && !rules.length);
+    const guarded = !same && await guardRecord(c, before);
     if (guarded instanceof Response) return guarded;
-    // A page opened before the rules had a version sends none. Its list may lack a rule made since, which stays.
-    if (c.req.header("If-Match") === undefined &&
-        projectPopups(parseJsonColumn(before)).rules.some(rule => !rules.some(sent => sent.id === rule.id))) return staleRecord(c);
+    // A page opened before the rules had a version sends none. It can't know a rule the action menus made since: that one stays.
+    if (c.req.header("If-Match") === undefined && projectPopups(parseJsonColumn(before)).rules.some(rule =>
+      rule.id.startsWith("menu-") && !rules.some(sent => sent.id === rule.id))) return staleRecord(c);
     if (!rules.length) {
       if (stored && stored.json !== json) {
         // Slice 3.1d: a save that would switch a funnel's engine is refused.
