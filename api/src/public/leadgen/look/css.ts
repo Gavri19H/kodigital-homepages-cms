@@ -36,7 +36,7 @@ import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
-import { write as writePlacement } from "./css-v2/placement";
+import { write as writePlacement, writeEdge } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { rowsForKey } from "./map/index";
@@ -820,7 +820,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const resting = (s: string) => s + ':where(:not(:focus,[aria-invalid="true"]))';
     out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
   }
-  baseDecls.push(...writeBox(c), ...writePlacement(c));
+  baseDecls.push(...writeBox(c), ...writePlacement(c, true));
+  const edges = writeEdge(c);
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
@@ -859,14 +860,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
-    if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
+    if (el.sizedItem === "shrink" && c.has("size.width") && (edges.length || !c.has("place.bleed"))) {
       decls = [...decls, ["flex-shrink", String(c.get("size.width")).endsWith("px") ? "0" : "1"]];
     } else if (el.sizedItem === "pair" && c.has("size.width") && c.get("size.basis") === undefined) {
       // Side by side on one row: each grows to the set width at most.
       const width = decls.find(([p]) => p === "width")![1];
       decls = [...decls, ["flex", "1 1 0"], ["max-width", width === "auto" ? "none" : width]];
-    } else if (el.sizedItem && el.sizedItem !== "shrink" && c.get("size.basis") === undefined &&
-        (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
+    } else if (el.sizedItem && el.sizedItem !== "shrink" && c.get("size.basis") === undefined && c.has("size.width")) {
       decls = [...decls, ["flex", "none"]];
     }
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
@@ -905,6 +905,15 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // Pull-up overlaps the preceding part, never the rows of the list (gaps cannot be negative).
     const gap = above[1].startsWith("calc(-") ? "0" : above[1];
     out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", gap]]));
+  }
+  // Edge to edge, only where the element stands alone in its row. After the rules above, so it wins over an exact width there.
+  const phoneMax = c.design?.breakpoints.mobileMax;
+  for (const [where, decls, onPhone] of edges) for (const el of els) {
+    if (onPhone && !phoneMax) continue;
+    // A share of a flex row gives up its basis, unless the author set one.
+    const share = (el.sizedItem === "share" || (el.sizedItem === "pair" && !c.has("size.width"))) && c.get("size.basis") === undefined;
+    const css = rule(forms(scope, { ...el, sel: el.sel + where }, partScope), share ? [...decls, ["flex", "none"]] : decls);
+    out.push(onPhone ? `@media (max-width: ${phoneMax}){${css}}` : css);
   }
   // One role selector can cover several theme rules. Keep their specificity equal so an exact size
   // in a later pass or on a part can still replace the scaled size.
