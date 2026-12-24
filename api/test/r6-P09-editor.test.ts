@@ -68,7 +68,7 @@ function between(script: string, start: string, end: string) {
   return script.slice(from, to);
 }
 
-function studio(quoteId: number | null) {
+function studio(quoteId: number | null, lost = false) {
   const content: StudioSectionView["content"] = JSON.parse(row.content_json);
   const view = { ...row, content, address_validation_enabled: !!row.address_validation_enabled };
   const blob = { public_id: row.public_id, content, answer_maps: [], selected_offers: [], continue_mode: row.continue_mode,
@@ -107,6 +107,7 @@ function studio(quoteId: number | null) {
       return Promise.resolve(Response.json({ funnels: [{ quote_id: 17, quote_public_id: "lgq_x", name: "Walk-fit", looks }] }));
     }
     if (url === `${api}/dyn/r6-m02/popup-press?quote=17`) {
+      if (lost) return Promise.reject(new TypeError("Failed to fetch"));
       return Promise.resolve(Response.json({ funnels: [{ quote_id: 17, quote_public_id: "lgq_x", name: "Walk-fit", looks: {} }] }));
     }
     // FULL-INT: other merged mechanisms read in the background on the same panel (M08 funnel links).
@@ -314,6 +315,32 @@ it("U346: the press takes the panel colour along, unsaved too, in one request wi
       { colour: "button_primary_bg", look: more ? { "dyn.popup_part.button_look": "outline" } : {} }]]);
     if (more) expect(look.textContent).toContain("The shape stays on this pop-up only.");
   }
+});
+
+it("U346: an answer that never comes is said as that, in both directions", async () => {
+  for (const button of ["Use for whole funnel", "Take the colour back"]) {
+    const ui = studio(17, true);
+    await ui.openPopup();
+    await vi.waitFor(() => expect(ui.field(control("style/panel-colour")).querySelector("select")).toBeTruthy(), wait);
+    const select = ui.field(control("style/panel-colour")).querySelector("select")!;
+    select.value = "button_primary_bg";
+    select.fire("change");
+    const look = ui.field(control("style/look-for-the-whole-funnel"));
+    await vi.waitFor(() => expect(look.textContent).toContain("Parts with their own look keep it."), wait);
+    look.querySelectorAll("button").find(b => b.textContent === button)!.click();
+    await vi.waitFor(() => expect(look.textContent).toContain("No answer came, so it may be saved or not."), wait);
+  }
+});
+
+it("U346: Take the colour back says first that it is for every funnel, and sends no look", async () => {
+  const ui = studio(17);
+  await ui.openPopup();
+  const look = ui.field(control("style/look-for-the-whole-funnel"));
+  await vi.waitFor(() => expect(look.textContent).toContain("Parts with their own look keep it."), wait);
+  look.querySelectorAll("button").find(b => b.textContent === "Take the colour back")!.click();
+  await vi.waitFor(() => expect(look.textContent).toContain("Taken back in all funnels of Walk-fit."), wait);
+  const sent = ui.fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(sent.map(([url, init]) => [url, JSON.parse(String(init!.body))])).toEqual([["/api/admin/leadgen/dyn/r6-m02/popup-press?quote=17", { look: {}, colour: null }]]);
 });
 
 it("FULL-FD: Saved looks use the component-presets list (M01): Save posts the look, Apply lists only pop-up looks", async () => {

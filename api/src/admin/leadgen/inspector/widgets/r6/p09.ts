@@ -111,7 +111,7 @@ const script = String.raw`
       return reply.text().then(function (text) {
         var body = null;
         try { body = text ? JSON.parse(text) : null; } catch (_) {}
-        if (!reply.ok) throw new Error((body && body.error) || ('HTTP ' + reply.status));
+        if (!reply.ok) throw Object.assign(new Error((body && body.error) || ('HTTP ' + reply.status)), { answered: true });
         return body;
       });
     });
@@ -857,6 +857,7 @@ const script = String.raw`
         var row2 = p09El(slot, 'div', undefined, 'r6p09-row');
         var useLook = p09Button(row2, '${USE_CAPTION}');
         var back = p09Button(row2, '${RESET_CAPTION}');
+        var takeBack = p09Button(row2, 'Take the colour back');
         var which = p09El(slot, 'select', undefined, 'form-select');
         which.setAttribute('aria-label', 'Funnel to use this look');
         which.hidden = true;
@@ -886,8 +887,8 @@ const script = String.raw`
             return;
           }
           var label = target.name || ('Funnel ' + target.quote_id);
-          if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.'
-            + (colour ? ' This also colours messages after an answer and exit offers that have no colour of their own.' : ''))) return;
+          if (!window.confirm('Use this look for every pop-up in all funnels of ' + label + '? Pop-ups with a Panel colour of their own keep it.'
+            + (colour ? ' A colour set by hand in one of these funnels is replaced. This also colours their messages after an answer and exit offers that have no colour or look of their own.' : ''))) return;
           note.textContent = 'Saving…';
           // The panel colour stands in the pop-up's rule: it is stored as the funnel's own look, in one save with the rest.
           p09Request('/dyn/r6-m02/' + (colour ? 'popup-press' : 'part-looks') + '?quote=' + encodeURIComponent(target.quote_id), {
@@ -898,22 +899,37 @@ const script = String.raw`
             if (saved) target.looks = saved.looks;
             showDefault();
             note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.' + (rule.shape ? ' The shape stays on this pop-up only.' : '');
-          }).catch(function (error) { note.textContent = 'Could not save the funnel default. ' + error.message; });
+          }).catch(function (error) { note.textContent = error.answered ? 'Could not save the funnel default. ' + error.message
+            : 'No answer came, so it may be saved or not. Reload the page before you press again.'; });
         }
-        useLook.addEventListener('click', function () {
+        function backTo(target) {
+          var label = target.name || ('Funnel ' + target.quote_id);
+          if (!window.confirm('Take the colour back in all funnels of ' + label + '? Pop-ups, exit offers and messages without a colour of their own show the theme again. A colour set by hand in one of these funnels goes too.')) return;
+          note.textContent = 'Saving…';
+          p09Request('/dyn/r6-m02/popup-press?quote=' + encodeURIComponent(target.quote_id), { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ look: {}, colour: null }) }).then(function (body) {
+            note.textContent = (body && body.none ? 'No funnel of ' + label + ' has a colour from this button.' : 'Taken back in all funnels of ' + label + '.')
+              + (body && body.panel ? ' A Panel colour in a funnel’s own theme stays.' : '');
+          }).catch(function (error) { note.textContent = error.answered ? 'Could not take the colour back. ' + error.message
+            : 'No answer came, so it may be saved or not. Reload the page before you press again.'; });
+        }
+        var pick = promote;
+        takeBack.addEventListener('click', function () { pick = backTo; choose(); });
+        useLook.addEventListener('click', function () { pick = promote; choose(); });
+        function choose() {
           if (!funnels) { note.textContent = 'Loading the funnel…'; return; }
           if (!funnels.length) { note.textContent = 'Add this pop-up to a funnel first.'; return; }
-          if (funnels.length === 1) { promote(funnels[0]); return; }
+          if (funnels.length === 1) { pick(funnels[0]); return; }
           // Several funnels use the pop-up: the person picks one; nothing is written before the pick.
           which.textContent = '';
           p09El(which, 'option', 'Pick the funnel…').value = '';
           funnels.forEach(function (f) { p09El(which, 'option', f.name || ('Funnel ' + f.quote_id)).value = String(f.quote_id); });
           which.hidden = false;
-        });
+        }
         which.addEventListener('change', function (event) {
           event.stopPropagation();
           var target = (funnels || []).filter(function (f) { return String(f.quote_id) === which.value; })[0];
-          if (target) { which.hidden = true; promote(target); }
+          if (target) { which.hidden = true; pick(target); }
         });
         back.addEventListener('click', function () {
           if (!Object.keys(p09CurrentLook(record)).length) { note.textContent = 'This pop-up already uses the funnel default.'; return; }

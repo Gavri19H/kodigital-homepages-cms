@@ -320,6 +320,7 @@ export function oldFieldOf(row: MapRow, record: unknown): { stored: unknown; loo
 /** First valid value per key or item. A mixed key reports its highest-precedence contributor. */
 function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; source: LookSource }> {
   const out = new Map<LookKey, { value: LookValue; source: LookSource }>();
+  let filled: LookScope | undefined; // popup: the level its fill comes from
   const excluded = new Map<LookKey, LookScope>();
   const offer = (key: LookKey, value: unknown, level: LookScope, source: LookSource) => {
     const prior = out.get(key);
@@ -343,6 +344,11 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       value = { items };
     } else if (prior) return;
     if (validateLook({ [role]: { [key]: value } }, level, true).length) return;
+    // The page drops a pop-up's farther colour whole when a nearer level sets the fill (css.ts mergeThemeLooks): so does the panel.
+    if (role === "popup" && POPUP_COLOUR.test(key)) {
+      if (filled !== undefined && filled !== level) return;
+      if (key === "box.fill.colour") filled = level;
+    }
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
     for (const other of [...exclusivePartners(key), ...widthsUnder(role, key)]) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;
@@ -384,6 +390,9 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
   }
   return out;
 }
+
+/** The keys that make a pop-up's colour: fill, second colour, text, each at every width. */
+export const POPUP_COLOUR = /^(box\.fill\.|text\.colour)/;
 
 /** The effective look of `role` at one place: every key some level supplies, by precedence; design default = absent.
  *  The panel's view (old fields included through the mapping); old fields still draw through today's code. */

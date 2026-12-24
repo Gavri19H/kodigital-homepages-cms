@@ -572,8 +572,8 @@ registerInspectorWidget({
     return fetch('/api/admin/leadgen/' + path, init).then(function (response) {
       if (seen) seen.tag = response.headers.get('ETag');
       return response.json().catch(function () { return null; }).then(function (body) {
-        if (!response.ok) throw new Error([(body && (body.error || body.message)) || ('HTTP ' + response.status)]
-          .concat(body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }) : []).join(' '));
+        if (!response.ok) throw Object.assign(new Error([(body && (body.error || body.message)) || ('HTTP ' + response.status)]
+          .concat(body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }) : []).join(' ')), { answered: true });
         return body;
       });
     });
@@ -640,6 +640,32 @@ registerInspectorWidget({
       if (item && words[at]) item.textContent = words[at];
     });
   }
+  // Takes the funnel's colour for messages, pop-ups and exit offers out of its own look; nothing else of the look or of this part changes.
+  function funnelColourBack(view) {
+    var context = window.__LG_INSPECTOR__.funnelContext, sending = false;
+    tSay(view, 'Finding the funnel…');
+    (context ? context() : Promise.resolve(null)).then(function (funnel) {
+      if (!funnel) return 'Add this section to a funnel first.';
+      var name = funnel.funnel_name || funnel.public_id;
+      if (!window.confirm('Take the colour back in ' + name + '? Its messages, pop-ups and exit offers without a colour of their own show the theme again.')) return '';
+      tSay(view, 'Saving…');
+      var url = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme', version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
+      return libraryCall(url + '?looks=1', { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
+        var gone = popupColourLook(null, (reply.looks || {}).popup);
+        var popups = ((reply.theme || {}).dyn || {}).popups, stays = popups && popups.panel_colour ? ' The Panel colour in its theme stays.' : '';
+        if (!Object.keys(gone).length) return 'This funnel has no colour from this button.' + stays;
+        sending = true;
+        return libraryCall(url, { method: 'PUT', credentials: 'same-origin',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
+          body: JSON.stringify({ looks: { popup: gone } }) }).then(function () {
+          if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
+          return 'Taken back for the whole funnel.' + stays;
+        });
+      });
+    }).then(function (text) { tSay(view, text); }, function (error) {
+      tSay(view, sending && !(error && error.answered) ? 'No answer came, so it may be saved or not. Reload the page before you press again.' : (error && error.message) || 'Could not save. Try again.');
+    });
+  }
   function funnelLook(view, reset) {
     var toast = toastRead(view);
     if (reset) {
@@ -648,7 +674,7 @@ registerInspectorWidget({
       Object.keys(toastColours).forEach(function (key) { delete view.toast[key]; });
       delete view.toast.text_size_px;
       toastShow(view);
-      tSay(view, 'Follows the theme now. Save to keep it.');
+      tSay(view, 'Follows the funnel and the theme now. Save to keep it.');
       toastEdit(view);
       return;
     }
@@ -664,11 +690,12 @@ registerInspectorWidget({
     // and 1397): beside its saved theme, never in it.
     var context = window.__LG_INSPECTOR__.funnelContext;
     tSay(view, 'Finding the funnel…');
+    var sending = false;
     (context ? context() : Promise.resolve(null)).then(function (funnel) {
       if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
       var name = funnel.funnel_name || funnel.public_id;
-      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.'
-        + (colour ? ' This also colours pop-ups and exit offers that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
+      if (!window.confirm('Use this look for every answer toast in ' + name + '? Messages with a colour or look of their own keep it.'
+        + (colour ? ' This also colours the pop-ups and exit offers of this funnel that have no colour of their own.' : ''))) { tSay(view, ''); return null; }
       tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
       // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
@@ -685,10 +712,11 @@ registerInspectorWidget({
           var body = funnelOwnBody(reply, record, picked.length ? { dyn: { toast: values } } : {});
           // One save: the look stands beside the message's own settings in the funnel's theme.
           if (colour) {
-            var popup = Object.assign({}, (reply.looks || {}).popup, popupColourLook(colour));
-            if (popup['text.colour'] === null) delete popup['text.colour'];
+            var had = (reply.looks || {}).popup, popup = Object.assign({}, had, popupColourLook(colour, had));
+            Object.keys(popup).forEach(function (key) { if (popup[key] === null) delete popup[key]; });
             body.theme_json.looks = Object.assign({}, reply.looks, { popup: popup });
           }
+          sending = true;
           return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
             headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
             body: JSON.stringify(body) });
@@ -698,7 +726,7 @@ registerInspectorWidget({
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
       tSay(view, 'Saved for the whole funnel.' + stays);
-    }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
+    }, function (error) { tSay(view, sending && !(error && error.answered) ? 'No answer came, so it may be saved or not. Reload the page before you press again.' : (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {
     mount: function (slot, ctx) {
@@ -771,7 +799,11 @@ registerInspectorWidget({
       // studio-records.ts hides "Look for the whole funnel" on entries without funnel-default targets; this widget
       // writes the toast's funnel default (the theme's Short messages) itself.
       var whole = view.rows[T + 'style/look-for-the-whole-funnel'];
-      if (whole) { whole.hidden = false; funnelLabels(whole); }
+      if (whole) {
+        whole.hidden = false;
+        funnelLabels(whole);
+        if (!whole.querySelector('[data-r6-toast-own]')) tButton(whole, 'Take the colour back', '', function () { funnelColourBack(slot.answerToast); });
+      }
       tSay(view, '');
       drawRaw(view, null);
       drawFollows(view, record);

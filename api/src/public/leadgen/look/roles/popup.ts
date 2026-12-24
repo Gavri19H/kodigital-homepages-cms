@@ -13,16 +13,17 @@ import type { RoleDef } from "../roles";
 // A message draws its fill and its words from its own two variables (after-answer.ts css): at the top or the bottom of the screen
 // the fill is a layer over the card's colour, which a background-color would stay under. A question's own bar colour or look sets
 // the same variables on its message (r6-p11/toast-model.ts toastStyle) and so counts before this one.
-const message = { "background-color": "--lg-dyn-toast-bg", color: "--lg-dyn-toast-fg" } as const;
+// A look's two-colour fill is a picture over both, so it stays off a message that sets them.
+const message = { asVars: { "background-color": "--lg-dyn-toast-bg", color: "--lg-dyn-toast-fg" }, ownColour: '[style*="--lg-dyn-toast-bg:"]' } as const;
 
 export const role: RoleDef = {
   id: "popup", label: "Pop-up", owner: "S5",
   elements: [
     // The mark the pop-up's script sets when its rule has a Panel colour (l7/client/popup.ts): that colour counts before a look.
-    { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]", ownColour: "data-lg-dyn-panel" },
+    { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]", ownColour: "[data-lg-dyn-panel]" },
     { part: "page", selector: ".lg-dyn-popup-host > .lg-dyn-popup-backdrop", only: ["box.backdrop_blur"] },
-    { part: "page", selector: "[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)", fixedEdge: "bottom", asVars: message },
-    { part: "page", selector: "[data-l2-toast=top]", fixedEdge: "top", asVars: message },
-    { part: "page", selector: "[data-l2-toast=inline]", asVars: message },
+    { part: "page", selector: "[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)", fixedEdge: "bottom", ...message },
+    { part: "page", selector: "[data-l2-toast=top]", fixedEdge: "top", ...message },
+    { part: "page", selector: "[data-l2-toast=inline]", ...message },
   ],
 };
