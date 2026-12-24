@@ -10,5 +10,7 @@ export const role: RoleDef = {
   id: "helper_text", label: "Helper text", owner: "S3",
   elements: [
     { part: "part-text", selector: "p.lg-helper" },
+    // Highlight: the small label of each tile (dynamic/highlight/render.ts:35).
+    { part: "part-highlight", selector: "[data-hl-tile-label]" },
   ],
 };

@@ -1,0 +1,127 @@
+{
+ "plan": "C1",
+ "family": "text-parts",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "B237"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/number-size$"
+   },
+   "role": "big_number",
+   "look_kind": "preset",
+   "look": [
+    "text.size"
+   ],
+   "options": {
+    "large": {
+     "text.size": 32
+    },
+    "extra_large": {
+     "text.size": 40
+    },
+    "huge": {
+     "text.size": 48
+    }
+   },
+   "old_writes": {
+    "large": {
+     "props.dyn.highlight_style.number_size": "large"
+    },
+    "extra_large": {
+     "props.dyn.highlight_style.number_size": "extra_large"
+    },
+    "huge": {
+     "props.dyn.highlight_style.number_size": "huge"
+    }
+   }
+  },
+  {
+   "items": [
+    "B238"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/number-weight$"
+   },
+   "role": "big_number",
+   "look_kind": "preset",
+   "look": [
+    "text.weight"
+   ],
+   "options": {
+    "light": {
+     "text.weight": 300
+    },
+    "regular": {
+     "text.weight": 400
+    },
+    "semi_bold": {
+     "text.weight": 600
+    },
+    "bold": {
+     "text.weight": 700
+    },
+    "extra_bold": {
+     "text.weight": 800
+    },
+    "black": {
+     "text.weight": 900
+    }
+   },
+   "old_writes": {
+    "light": {
+     "props.dyn.highlight_style.number_weight": "light"
+    },
+    "regular": {
+     "props.dyn.highlight_style.number_weight": "regular"
+    },
+    "semi_bold": {
+     "props.dyn.highlight_style.number_weight": "semi_bold"
+    },
+    "bold": {
+     "props.dyn.highlight_style.number_weight": "bold"
+    },
+    "extra_bold": {
+     "props.dyn.highlight_style.number_weight": "extra_bold"
+    },
+    "black": {
+     "props.dyn.highlight_style.number_weight": "black"
+    }
+   }
+  },
+  {
+   "items": [
+    "B244"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/tile-labels$"
+   },
+   "role": "helper_text",
+   "look_kind": "preset",
+   "look": [
+    "text.case",
+    "text.letter_spacing"
+   ],
+   "options": {
+    "normal": {
+     "text.case": "none",
+     "text.letter_spacing": 0
+    },
+    "caps_spaced": {
+     "text.case": "upper",
+     "text.letter_spacing": "0.1em"
+    }
+   },
+   "old_writes": {
+    "normal": {
+     "props.dyn.highlight_style.tile_labels": "normal"
+    },
+    "caps_spaced": {
+     "props.dyn.highlight_style.tile_labels": "caps_spaced"
+    }
+   }
+  }
+ ]
+}
