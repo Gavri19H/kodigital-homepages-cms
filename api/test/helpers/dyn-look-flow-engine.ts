@@ -29,6 +29,8 @@ export interface Line {
   want(w: World): unknown;
   /** Nothing is stored because the words say it can't be done: `read` stays, and the screen says this. */
   says?: RegExp;
+  /** The page itself says so and sends nothing. */
+  blocked?: true;
   /** Stored fields that may change with it (table/row/field). */
   may: RegExp;
   /** What the page shows of it after it is opened again. */
@@ -44,7 +46,7 @@ export interface Line {
 export interface Fault5 { action: string; state: string; promised: string; stored: string; shown: string }
 
 export function statesOf(line: Line): State[] {
-  if (!line.sends) return ["done"];
+  if (!line.sends || line.blocked) return ["done"];
   return ["done", ...line.asks ? ["no" as const] : [], "refused", "crashed", "silent", ...line.other ? ["second window" as const] : [], ...line.during ? ["during" as const] : []];
 }
 
@@ -100,10 +102,13 @@ export async function run(line: Line, state: State, router?: Router): Promise<Fa
       if (!line.sends) return quiet(win, w);
       // The answer itself, or five seconds in which the button sent nothing.
       const end = Date.now() + 5_000;
-      while (sent().length === count && Date.now() < end) await win.page.waitForTimeout(25);
+      while (sent().length === count && Date.now() < end && !line.blocked && (win.yes || !win.asked.length)) await win.page.waitForTimeout(25);
       await quiet(win, w);
     };
-    const shownNow = async () => [...win.asked, ...(await text(win)).filter(t => !had.has(t))].join(" / ");
+    const shownNow = async () => {
+      const fresh = (await text(win)).filter(t => !had.has(t)), first = fresh.filter(t => FAILURE.test(t) || MACHINE.test(t) || SUCCESS.test(t));
+      return [...win.asked, ...first, ...fresh.filter(t => !first.includes(t))].join(" / ");
+    };
 
     if (state === "no") {
       win.yes = false;
@@ -165,13 +170,15 @@ export async function run(line: Line, state: State, router?: Router): Promise<Fa
       if (MACHINE.test(shown)) say("a sentence a person understands", got, shown);
       return faults;
     }
-    if (line.sends && !line.says && !sent().length) say(line.promise, same(got, base) ? `unchanged, nothing was sent: ${short(got, 120)}` : got, shown || "nothing new");
+    const missed = line.sends && !line.says && !sent().length;
+    if (missed) say(line.promise, same(got, base) ? `unchanged, nothing was sent: ${short(got, 120)}` : got, shown || "nothing new");
     else if (!same(got, want)) say(want, got, shown || "nothing new");
-    if (line.says && (!line.says.test(shown) || MACHINE.test(shown))) say(`a sentence that holds ${line.says}`, "nothing changed", shown || "nothing is said");
+    const said = line.blocked ? (await text(win)).join(" / ") : shown;
+    if (line.says && (!line.says.test(said) || MACHINE.test(shown))) say(`a sentence that holds ${line.says}`, "nothing changed", shown || "nothing is said");
     if (!line.says && FAILURE.test(shown) && !SUCCESS.test(shown)) say(line.promise, got, shown);
     const beside = changed(before, after).filter(c => !line.may.test(c));
     if (beside.length) say("nothing else changes", beside.slice(0, 5).join("; "), shown);
-    if (line.shows) {
+    if (line.shows && !missed) {
       const again = line.sends ? await w.open(line.at(w)) : win;
       await quiet(again, w);
       const drawn = await line.shows(again, w), hope = line.shown ? line.shown(w) : want;

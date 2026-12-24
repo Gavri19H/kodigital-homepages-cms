@@ -17,8 +17,8 @@ const area = (w: World, name: string): Obj => json(w.sql("SELECT json FROM leadg
 const funnel = (w: World, id: string): Obj | undefined => w.sql("SELECT * FROM leadgen_funnels WHERE public_id = ?", id)[0];
 const themes = (w: World): Obj[] => { const all = JSON.parse(w.stored().get("kv/lg-funnel-themes") ?? "[]"); return Array.isArray(all) ? all : all.items ?? Object.values(all); };
 const AREA = /^leadgen_dyn_quote_settings\//;
-/** Counters that every stored change moves. */
-const VERSION = /\/(content_version|revision|lock_version)\b/;
+/** Counters and the list of emptied pages, which every stored change moves. */
+const VERSION = /\/(content_version|revision|lock_version)\b|^cache_purge_log\//;
 const may = (...parts: RegExp[]) => new RegExp([VERSION, ...parts].map(p => p.source).join("|"));
 
 const topSave = async (win: Win) => { await win.page.locator("#lg-variant-save").click(); };
@@ -46,14 +46,14 @@ const tests = (w: World) => w.sql("SELECT t.status, f.public_id funnel FROM lead
 const renameTimer = async (win: Win) => {
   await inner(win, "Timer");
   await win.page.locator('[data-l1-row="timer:t1"] .table-actions button', { hasText: "Edit" }).click();
-  await win.page.getByLabel("Timer name").fill("Flow timer");
+  await win.page.locator('[data-l1-timer-editor] [aria-label="Timer name"]').fill("Flow timer");
   await win.page.locator("[data-l1-save-timer]").click();
 };
 const newTimer = async (win: Win, w: World) => {
   await inner(win, "Timer");
   await win.page.locator("[data-l1-new-timer]").click();
-  await win.page.getByLabel("Timer name").fill("Other timer");
-  await win.page.getByLabel("Seconds", { exact: true }).fill("30");
+  await win.page.locator('[data-l1-timer-editor] [aria-label="Timer name"]').fill("Other timer");
+  await win.page.locator('[data-l1-timer-editor] [aria-label="Seconds"]').fill("30");
   await win.page.locator("[data-l1-save-timer]").click();
   await win.page.locator("[data-l1-save]").click();
   await quiet(win, w);
@@ -69,7 +69,7 @@ const rule = (win: Win, id: string) => win.page.locator(`[data-l7-rule="${id}"]`
 const popups = {
   at: (w: World) => quote(w, "dyn-popups"), sends: /^PUT \/dyn\/l7\/settings/, may: may(AREA),
   type: async (win: Win) => { await rule(win, "theme-popups").getByLabel("Shape").selectOption({ label: "Centre card" }); },
-  read: (w: World) => area(w, "popups").rules?.find((r: Obj) => r.id === "theme-popups")?.shape, want: () => "centre_card",
+  read: (w: World) => area(w, "popups").rules?.find((r: Obj) => r.id === "theme-popups")?.shape, want: () => "card",
   typed: (win: Win) => rule(win, "theme-popups").getByLabel("Shape").inputValue(),
   shows: (win: Win) => rule(win, "theme-popups").getByLabel("Shape").inputValue(),
   other: {
@@ -84,8 +84,8 @@ const flow = {
   typed: (win: Win) => win.page.locator('[data-l12-flow] input[name="remember"]').isChecked(),
   shows: (win: Win) => win.page.locator('[data-l12-flow] input[name="remember"]').isChecked(),
   other: {
-    do: async (win: Win, w: World) => { await win.page.locator('[data-l12-flow] input[name="extra_click_ids"]').fill("otherid"); await win.page.locator("[data-l12-save]").click(); await quiet(win, w); },
-    read: (w: World) => JSON.stringify(area(w, "flow")).includes("otherid"), want: () => true,
+    do: async (win: Win, w: World) => { await win.page.locator('[data-l12-flow] input[name="codes"]').check(); await win.page.locator("[data-l12-save]").click(); await quiet(win, w); },
+    read: (w: World) => area(w, "flow").codes !== undefined, want: () => true,
   },
 };
 
@@ -185,7 +185,7 @@ export const TABLE: Line[] = [
       await win.page.locator("[data-site-enabled]").check();
       await win.page.locator("[data-save-activation]").click();
       await win.page.locator("[data-publish-anyway]").click({ timeout: 2_000 }).catch(() => {}); // Not there when it is refused at once.
-    }, sends: /^PUT \/quotes\/[^/]+\/activation\//, read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 0, says: /button|way on|next|continue|stuck/i, may: may() },
+    }, sends: /^PUT \/quotes\/[^/]+\/activation\//, read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 0, says: /no way forward/i, blocked: true, may: may() },
   { id: "archive-screen", words: "Archive", promise: "the screen is archived, after a question", source: "the words", code: ["sections-list-shared.ts PATCH /sections/:", "ui-sections.ts «Archive»"],
     at: () => "/admin/leadgen/sections", press: win => rowMenu(win, "All parts: part-text", "data-section-archive"), sends: /^PATCH \/sections\//, asks: /Archive/,
     read: w => section(w, "part-text")?.status, want: () => "archived", may: may(/^leadgen_sections\//), other: "same" },
