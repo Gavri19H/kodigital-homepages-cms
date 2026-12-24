@@ -2,8 +2,8 @@
 //   POST /api/admin/leadgen/dyn/r6-m02/funnel-look { funnel, section, entry, question_id, look, unsaved, save }
 //     -> { today: true }          no listed kind on this part, or nothing of it to carry: the box sends today's save
 //     -> { changes, clearOld? }   what the press will save; the box asks first, then sends the same with save: true
-// Writes nothing yet: saveLooks takes clearOld with P01's S1-29, and save: true runs it here. The part is
-// read as it is stored, so with unsaved edits a listed kind is refused (REQUESTS, S0:
+//     -> { ok: true }             with save: true, when everything is stored; a refusal or a conflict stores nothing
+// The part is read as it is stored, so with unsaved edits a listed kind is refused (REQUESTS, S0:
 // "Save the section first, then use its look."); a part that is only in the editor is an unsaved edit too.
 import { declareElements } from "../../look/roles";
 import type { DynAdminRoute } from "../registry";
@@ -11,6 +11,7 @@ import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
 import FUNNEL_LOOK_ROLES from "../../look/funnel-look-roles.json";
 import { MAP_ROWS } from "../../look/map/index";
+import { saveLooks } from "../../look/save";
 import type { Looks, RoleId } from "../../look/shape";
 import type { PartLooks } from "./funnel-look";
 import { funnelLookSave } from "./press";
@@ -81,13 +82,22 @@ export const funnelLookRoute: DynAdminRoute = {
       sharing: others.filter(f => f.shows).map(f => ownFunnelLooks(f.theme_json)),
     });
     if (!save) return c.json({ today: true });
-    const notYet = (status: 409 | 501) => c.json({ error: "This look can't be used for the whole funnel yet." }, status);
-    if (save === "lost") return notYet(409);
+    if (save === "lost") return c.json({ error: "This look can't be used for the whole funnel yet." }, 409);
     // A pop-up rule or screen already puts the page on the newer engine (engine-guard.ts affectedFunnels).
     if (placed.length && !(await sectionOnNewerEngine(c, section))) return c.json({ error: "This funnel runs on the older page engine, so its looks can't be changed here." }, 409);
     // The old store is the last write of the press: what it would refuse is refused here, before the first one.
     const issues = save.clearOld ? await partLooksChangeIssues(save.clearOld.before, save.clearOld.after) : [];
     if (issues.length) return c.json({ error: "Check the funnel look.", issues }, 400);
-    return body?.["save"] === true ? notYet(501) : c.json(save);
+    if (body?.["save"] !== true) return c.json(save);
+    // The same routes the editor's own saves use, in-process: they check, keep the versions and clear the cache.
+    const { default: leadgenApi } = await import("../../../../admin/leadgen/router");
+    const { adminExecutionCtx } = await import("../../../../admin/workflow-api");
+    const done = await saveLooks(save.changes, {
+      scope: "funnel", admin: "", clearOld: save.clearOld,
+      fetch: async (url, init) => leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
+    });
+    if (done.ok) return c.json({ ok: true });
+    if (done.conflict) return c.json({ error: "Someone else changed this funnel or section. Reload the page and try again." }, done.conflict.status);
+    return c.json({ error: done.refused.map(r => r.reason).join(" ") || "Could not save the look. Try again." }, 400);
   },
 };
