@@ -133,7 +133,12 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
       }
       // The part's own new key wins: nothing lifted over it.
       const owned = [{ ...node, look: { [row.role]: other } }];
-      expect(nodesWithOldLooks(owned, { saved: { [row.role]: other } })).toBe(owned);
+      const beside = nodesWithOldLooks(owned, { saved: { [row.role]: other } }) as Obj[];
+      // S0-0129: Columns on desktop keeps its own save, and its own value counts before a look, one of the part's own too.
+      if (row.control === "part-plan-cards/style/columns-on-desktop") {
+        expect(other, "the look says something else").not.toMatchObject(mine);
+        expect((beside[0]!.look as Record<string, Obj>)[row.role]).toMatchObject(mine);
+      } else expect(beside).toBe(owned);
       // Through a stored content_json (the page) and children.
       const json = JSON.stringify({ components: [{ type: "Group", children: [node] }] });
       const out = contentJsonWithOldLooks(json, { saved: { [row.role]: other } }) as string;

@@ -108,7 +108,9 @@ afterAll(closePages);
 describe("a part's own old setting wins over the funnel's look", () => {
   it("every setting is asked", () => {
     expect(CASES.length).toBeGreaterThan(230);
-    expect(ASKED.filter(a => !CASES.some(c => c.name === a.name && Object.keys(c.other).length)).map(a => a.name)).toEqual([]);
+    // S0-0129: Columns on desktop keeps its own save, and no other setting stores another value for that key, so there is none to give the
+    // funnel. That its own value counts before a look is asked in dyn-look-c1-setting-first and dyn-look-b2-precedence.
+    expect(ASKED.filter(a => !CASES.some(c => c.name === a.name && Object.keys(c.other).length)).map(a => a.name)).toEqual(["part-plan-cards/style/columns-on-desktop"]);
   });
 
   it("every setting is in one quarter, and the quarters together see at least 170 settings", () => {

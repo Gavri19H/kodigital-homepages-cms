@@ -346,7 +346,8 @@ describe.skipIf(!hasSqlite)("legal links on the CMS routes", () => {
     db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(popup.popup);
     const change = (part: ReturnType<typeof note>) => call(db, "PATCH", sections + "/" + created.json.id, { content_json: { components: [part] } });
     const stored = () => (db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(created.json.id) as { content_json: string }).content_json;
-    const says = "A link opens a pop-up that no longer exists. Choose another one.", at = "components[0].props.dyn.legal.links[3].popup";
+    // The same words for an archived pop-up and a deleted one, as at an answer and at the end of a part (dyn-look-b6-destinations).
+    const says = "A link opens a pop-up that is archived or no longer exists. Choose another one.", at = "components[0].props.dyn.legal.links[3].popup";
 
     const edited = note(legal, html + " New words.");
     const saved = await change(edited);
