@@ -1338,26 +1338,51 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
   return page[own] === undefined && page[own + suffix] === undefined;
 }
 
+/** Two looks hold a value of the same kind (a size, a colour, a side's space), on whatever element and at whatever width. */
+function looksMeet(a: Looks, b: Looks): boolean {
+  const kinds = (looks: Looks) => new Set(Object.values<unknown>(looks).flatMap(values => isObj(values)
+    ? Object.keys(values).filter(key => values[key] != null).flatMap(key => { const base = key.split("@")[0]!; return [base, ...exclusivePartners(base)]; })
+      .map(key => key.split(".").slice(0, 2).join(".")) : []));
+  const mine = kinds(a);
+  return [...kinds(b)].some(kind => mine.has(kind));
+}
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
   opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels } = {}): string {
   // A leaf and a layout can share a slot look. Keep first-use order, but restrict the
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
-  const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
-  const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
+  // `around`: the looks of the parts around one, of which any holds a value it holds too. Its rule stands behind theirs.
+  const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean; around: Set<string> }>();
+  type Outer = { id: string; look: Looks };
+  const stack: { node: unknown; outer: readonly Outer[] }[] = (Array.isArray(nodes) ? [...nodes].reverse() : [nodes]).map(node => ({ node, outer: [] }));
   while (stack.length) {
-    const node = stack.pop();
+    const { node, outer } = stack.pop()!;
     if (!isObj(node)) continue;
+    let within = outer;
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined) {
       const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
-      if (layoutPart || !parts.has(id)) parts.set(id, { node, layoutPart });
+      const around = parts.get(id)?.around ?? new Set<string>(), look = node.look as Looks;
+      if (layoutPart || !parts.has(id)) parts.set(id, { node, layoutPart, around });
+      for (const o of outer) if (o.id !== id && looksMeet(o.look, look)) around.add(o.id);
+      within = [...outer, { id, look }];
     }
-    if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+    if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push({ node: node.children[i], outer: within });
   }
+  // First use decides the order, and a look waits for the ones around it. Of two that stand in each other the first stays first.
+  const ordered = new Set<string>(), waiting = new Set<string>();
+  const place = (id: string): void => {
+    if (ordered.has(id) || waiting.has(id)) return;
+    waiting.add(id);
+    parts.get(id)!.around.forEach(place);
+    ordered.add(id);
+  };
+  for (const id of parts.keys()) place(id);
   let css = "";
-  for (const [id, { node, layoutPart }] of parts) {
+  for (const id of ordered) {
+    const { node, layoutPart } = parts.get(id)!;
     const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
