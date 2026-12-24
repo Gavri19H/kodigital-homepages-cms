@@ -120,7 +120,7 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
     expect((await request("PUT", "flow", publicId, settings)).status).toBe(200);
     const prepare = bindings.DB.prepare.bind(bindings.DB);
     const broken = { ...bindings, DB: new Proxy(bindings.DB, { get: (db, key) => key === "prepare"
-      ? (sql: string) => prepare(/^\s*SELECT json FROM leadgen_dyn_quote_settings/.test(sql) ? "SELECT json FROM leadgen_dyn_quote_settings WHERE ? = ? AND json_extract('{', '$') = 1" : sql)
+      ? (sql: string) => prepare(/^\s*SELECT json FROM leadgen_dyn_quote_settings/.test(sql) ? "SELECT json FROM leadgen_dyn_quote_settings WHERE ? <> ? AND json_extract('{', '$') = 1" : sql)
       : Reflect.get(db, key) as unknown }) } as Env;
     for (const [method, body] of [["GET", undefined], ["PUT", { v: 1, links: settings.links }]] as const) {
       const res = await request(method, "flow", publicId, body, broken);
