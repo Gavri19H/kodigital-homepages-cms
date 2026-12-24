@@ -40,7 +40,8 @@ describe.skipIf(!hasSqlite)("a named choice and an exact number that are one val
     ].sort());
   });
 
-  describe.each(PAIRS.map(pair => [pair.name, pair] as const))("%s", (_name, pair) => {
+  // The two pairs with a colour are pressed in dyn-look-b5-theme-then-colour.test.ts: a colour is picked from a list, not typed.
+  describe.each(PAIRS.filter(pair => Object.values(pair.px).every(px => typeof px === "number")).map(pair => [pair.name, pair] as const))("%s", (_name, pair) => {
     const entry = pair.name.split("/")[0]!, names = Object.keys(pair.px), name = data.bindings[pair.name] as Obj, exact = data.bindings[pair.exact] as Obj;
     const LAST = pair.px[names.at(-1)!]!;
     const put = (part: Obj, path: string, value: unknown) => { const keys = path.split("."), leaf = keys.pop()!; keys.reduce<Obj>((o, k) => (o[k] ??= {}) as Obj, part)[leaf] = value; };

@@ -27,4 +27,17 @@ describe.skipIf(!hasSqlite)("Theme and a border colour in one save", () => {
       expect([order, await row("border-colour").locator("select").inputValue()]).toEqual([order, order === "theme first" ? typed : "Theme"]);
     }
   }, 120_000);
+
+  it("stored in the two older fields: the exact colour picked last is stored, and Theme last clears both", async () => {
+    for (const [last, wanted] of [["colour", NEW], ["theme", undefined]] as const) {
+      const part = editor.part("part-email"); delete part.look;
+      ((part.props.dyn ??= {}).field_appearance ??= {}).border_colour = OLD; (part.design_overrides ??= {}).border_color = "accent";
+      editor.setPart("part-email", part);
+      await editor.open("part-email", 1280); await editor.tab("Style");
+      if (last === "colour") { await theme(); await type("border-colour", NEW); } else { await type("border-colour", NEW); await theme(); }
+      await editor.save();
+      const now = editor.part("part-email");
+      expect([last, colour(now), now.design_overrides?.border_color]).toEqual([last, wanted, undefined]);
+    }
+  }, 120_000);
 });
