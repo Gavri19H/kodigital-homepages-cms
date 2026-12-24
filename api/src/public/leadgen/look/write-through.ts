@@ -510,16 +510,22 @@ function refusedNumber(content: unknown, { row, value, nodePath }: LookEdit): bo
   return !!group?.validate(node.props.dyn[key], node).some(issue => issue.path === field);
 }
 
-/** The keys of the stored `looks` that are the last choice of `row` and nothing else: the key the choices are about (its first one), and
- *  what that choice brought along. A value set by hand beside it stays (an inner space that is not the choice's own), and so does
- *  one that says nothing about the choice and belongs to a setting of its own as well (Width writes auto margins, Alignment too). */
+/** The keys of the stored `looks` that go when a value of `row` takes over that no look can say: the key its choices are about (its first
+ *  one), each value the last choice brought along that is still the choice's own, and a setting that excludes this one (an exact height
+ *  beside a dragged one: the last hand counts), with what it brought along. A value set by hand stays, and so does one that another
+ *  setting in use stands on (Alignment's margins, the box an exact width is measured on). */
 function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]): string[] {
   const main = row.look[0], options = Object.values(row.options);
-  if (!main || looks?.[main] === undefined) return [];
-  const choice = options.find(option => same(option[main], looks[main])), along = Object.keys(choice ?? {}).filter(key => key !== main);
-  if (!along.every(key => same(choice![key], looks[key]))) return [main];
-  return [main, ...along.filter(key => options.some(option => Object.hasOwn(option, key) && !same(option[key], choice![key]))
-    || !rows.some(other => other.control !== row.control && other.role === row.role && other.look.includes(key as never)))];
+  if (!main || !looks) return [];
+  const others = rows.filter(other => other.control !== row.control && other.role === row.role);
+  const partners = exclusivePartners(main).filter(key => looks[key] !== undefined), rivals = others.filter(other => other.look.some(key => partners.includes(key)));
+  const stoodOn = (key: string) => others.some(other => !rivals.includes(other) && ((other.look as readonly string[]).includes(key)
+    || (rowKeys(other).includes(key) && looks[other.look[0]!] !== undefined)));
+  const choice = options.find(option => same(option[main], looks[main])) ?? {};
+  const brought = Object.entries(choice).filter(([key, value]) => key !== main && same(value, looks[key])
+    && (options.some(option => Object.hasOwn(option, key) && !same(option[key], value)) || !stoodOn(key))).map(([key]) => key);
+  const theirs = rivals.flatMap(rival => Object.entries(rival.companions ?? {}).filter(([key, value]) => same(value, looks[key]) && !stoodOn(key)).map(([key]) => key));
+  return [...new Set([...looks[main] === undefined ? [] : [main], ...brought, ...partners, ...theirs])];
 }
 
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
