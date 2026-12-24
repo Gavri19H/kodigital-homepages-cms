@@ -90,9 +90,9 @@ it("a video without a first picture is drawn, without the word Image", () => {
 
 describe("a container that takes its first picture, and nobody chose that one", () => {
   const prize: LeadgenComponentNode = { type: "ImageBlock", question_id: "prize", props: { source: "media", logoMediaId: "prize.png", alt: "Prize" } };
-  const decorate = (dyn: object, hooks: typeof scratchHooks, first: LeadgenComponentNode) => {
-    const document = miniDocument(`<html><head></head><body>${visitor([{ type: "Stack", question_id: "holder", props: { dyn }, children: [first, prize, words] } as LeadgenComponentNode])}</body></html>`);
-    for (const el of document.querySelectorAll("[hidden]")) el.hidden = true; // as a browser reads the attribute
+  const decorate = (dyn: object, hooks: typeof scratchHooks, ...first: LeadgenComponentNode[]) => {
+    const document = miniDocument(`<html><head></head><body>${visitor([{ type: "Stack", question_id: "holder", props: { dyn }, children: [...first, prize, words] } as LeadgenComponentNode])}</body></html>`);
+    if (first.some(node => (node as { closed?: true }).closed)) document.querySelector('[data-question-id="chosen"]')!.hidden = true; // its condition is off
     const mount = (el: MiniNode) => Object.defineProperty(el, "parentElement", { get: () => el.parentNode, configurable: true });
     document.root.all().forEach(mount);
     const create = document.createElement;
@@ -109,6 +109,10 @@ describe("a container that takes its first picture, and nobody chose that one", 
     expect(pictures(chosen.document), "a chosen first picture is taken as the cover, or this case says nothing").toEqual([true, false]);
     const { document } = decorate({ scratch: { cover: "picture" } }, scratchHooks, pending());
     expect(document.querySelectorAll("img"), "the prize is there").toHaveLength(1);
+    // The first picture of all is switched off, the next one is empty: still not the prize.
+    const off = { ...prize, question_id: "off", props: { ...prize.props, dyn: { hidden: true } } };
+    expect(pictures(decorate({ scratch: { cover: "picture" } }, scratchHooks, off, pending()).document).at(-1), "a picture switched off before the empty one").toBe(false);
+    expect(pictures(decorate({ scratch: { cover: "picture" } }, scratchHooks, pending(), off).document).at(-1), "and after it").toBe(false);
     expect(pictures(document).at(-1), "and seen").toBe(false);
   });
   it("a picture behind the parts: the next picture doesn't go behind them", () => {
@@ -116,5 +120,24 @@ describe("a container that takes its first picture, and nobody chose that one", 
     expect(chosen.host.querySelectorAll("[data-lg-picture-background]"), "a chosen first picture does, or this case says nothing").toHaveLength(1);
     const { document } = decorate({ over_picture: { picture: "first" } }, pictureHooks, pending());
     expect(document.querySelector("[data-lg-picture-background]")).toBeNull();
+  });
+  it("a chosen picture whose condition is off when the script starts still goes behind the parts", () => {
+    const { host } = decorate({ over_picture: { picture: "first" } }, pictureHooks, { ...prize, question_id: "chosen", closed: true } as never);
+    expect(host.querySelectorAll("[data-lg-picture-background]")).toHaveLength(1);
+  });
+  const OF: Record<string, object> = { "a scratch card": { scratch: { cover: "picture" } }, "a picture behind the parts": { over_picture: { picture: "first" } } };
+  const FLAG = / data-lg-first-picture="empty"/;
+  it.each(Object.keys(OF).flatMap(name => ["Stack", "CardPanel"].map(type => [name, type] as const)))("%s in a %s: no element is left, so nothing takes a gap or a place", (name, type) => {
+    const holder = (...children: LeadgenComponentNode[]) => [{ type, question_id: "holder", props: { dyn: OF[name] }, children } as unknown as LeadgenComponentNode];
+    const plain = visitor(holder(words, prize)), empty = visitor(holder(pending(), words, prize));
+    expect(empty).toMatch(FLAG);
+    expect(empty.replace(FLAG, ""), "as if the empty picture were not in it").toBe(plain);
+    const place = (node: LeadgenComponentNode) => ({ ...node, layout: { row: "r1", width: "s" } }) as unknown as LeadgenComponentNode;
+    expect(visitor(holder(place(pending()), place(words), prize)), "side by side").not.toMatch(/<div class="lg-el"[^>]*><\/div>|data-question-id="empty"/);
+    expect(visitor(holder({ ...pending(), layout: { width: "s" } } as unknown as LeadgenComponentNode, words, prize)), "alone, with a width").not.toMatch(/<div class="lg-el"[^>]*><\/div>|data-question-id="empty"/);
+    // Nothing is said where the first picture is there, or where the editor draws its box.
+    expect(plain).not.toMatch(FLAG);
+    expect(visitor(holder(prize, pending()))).not.toMatch(FLAG);
+    expect(editor(holder(pending(), words, prize))).not.toMatch(FLAG);
   });
 });
