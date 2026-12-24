@@ -451,13 +451,15 @@ export function touchesLeadGenBranding(keys: Iterable<string>): boolean {
 // for that site_id only; zero activation rows → 0 changes (a no-op — exactly
 // the "when a LeadGen activation exists" contract clause). This RIDES the
 // existing activation_version axis (the same unixepoch() stamp the activation
-// PUT/DELETE handlers write) — no new cache axis.
+// PUT/DELETE handlers write) — no new cache axis. Only links that are on: one
+// that is off isn't served, gets a new stamp when it is switched on, and its
+// date says whether it was ever on (check/live.ts publishStateOf, contract X81).
 export async function bumpLeadGenActivationVersionForBranding(
   db: D1Database,
   siteId: string,
 ): Promise<number> {
   const result = await db
-    .prepare("UPDATE leadgen_site_quotes SET updated_at = unixepoch() WHERE site_id = ?")
+    .prepare("UPDATE leadgen_site_quotes SET updated_at = unixepoch() WHERE site_id = ? AND enabled = 1")
     .bind(siteId)
     .run();
   return Number(result.meta?.changes ?? 0);

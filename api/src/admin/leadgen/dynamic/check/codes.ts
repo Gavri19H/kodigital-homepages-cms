@@ -293,6 +293,13 @@ export const unknownValues: CheckRule = async (model, ctx) => {
   return [...findings.values()];
 };
 
+/** What a routing rule knows of the visit and a pop-up's rule doesn't, in words. */
+const VISIT_FACTS: ReadonlyMap<string, string> = new Map([
+  ["state", "the visitor's state"], ["device", "the visitor's device"], ["os", "the visitor's operating system"],
+  ["hour", "the hour of the visit"], ["weekday", "the weekday of the visit"], ["traffic_share", "the share of traffic"],
+  ["utm_source", "the UTM source of the link"], ["utm_medium", "the UTM medium of the link"],
+  ["utm_content", "the UTM content of the link"], ["utm_campaign", "the UTM campaign of the link"],
+]);
 /** Every rule of the funnel that asks for a question no screen of it asks (any more): routing rules, and the rules unknownValues reads. */
 export const deletedQuestions: CheckRule = async (model, { db }) => {
   const asked = new Set<string>();
@@ -302,17 +309,22 @@ export const deletedQuestions: CheckRule = async (model, { db }) => {
     for (const field of collectKnownAnswerFields(screen.nodes)) asked.add(field);
   }
   const findings = new Map<string, CheckFinding>();
-  const add = (where: string, who: string, ref: string, place: Partial<CheckFinding>) => {
+  const add = (where: string, who: string, ref: string, place: Partial<CheckFinding>,
+    message = `${who} asks for “${ref}”, but no screen of this funnel asks that question`) => {
     if (asked.has(ref)) return;
     const key = `deleted_question.${where}.${ref}`;
-    findings.set(key, { rule: "deleted_question", level: "block", key, ...place,
-      message: `${who} asks for “${ref}”, but no screen of this funnel asks that question` });
+    findings.set(key, { rule: "deleted_question", level: "block", key, ...place, message });
   };
   for (const { ref, site, question } of valueUses(model)) {
     if (!question) continue;
     const name = site.section && names.get(site.section);
-    add(site.where, site.context === "calculation" ? "A calculation" : `The “Show when” rule${name ? ` of “${name}”` : ""}`, ref, {
-      ...(site.section && { section: site.section, tab: "show when" as const }), ...(site.qid && { qid: site.qid }) });
+    const place = { ...(site.section && { section: site.section, tab: "show when" as const }), ...(site.qid && { qid: site.qid }) };
+    const fact = site.where.startsWith("popup.") && VISIT_FACTS.get(ref);
+    if (fact) {
+      add(site.where, "", ref, place, `The rule of the pop-up${name ? ` “${name}”` : ""} asks for ${fact}. A pop-up can't read that. Choose an answer instead.`);
+      continue;
+    }
+    add(site.where, site.context === "calculation" ? "A calculation" : `The “Show when” rule${name ? ` of “${name}”` : ""}`, ref, place);
   }
   const { results } = await db.prepare(`SELECT public_id, rule_name, conditions_json FROM leadgen_quote_routing_rules
     WHERE quote_id = ? AND status = 'active' ORDER BY priority, id`).bind(model.quote.id)

@@ -12,16 +12,16 @@ export async function isLiveQuote(db: D1Database, quoteId: number): Promise<bool
 
 export type PublishState = "live" | "paused" | "draft";
 
-/** Paused: it has a site link, all are off, and the link was changed after it was made, so it was not only prepared. */
+/** Paused: all its site links are off and one was on once. A link's date moves only while it is on or when it is switched (contract X81). */
 export async function publishStateOf(db: D1Database, quoteId: number): Promise<PublishState> {
   const row = await db.prepare("SELECT MAX(enabled) AS live, MAX(updated_at > created_at) AS paused FROM leadgen_site_quotes WHERE quote_id = ?")
     .bind(quoteId).first<{ live: number | null; paused: number | null }>();
   return row?.live ? "live" : row?.paused ? "paused" : "draft";
 }
 
-const STRANDS = new Set(["dead_end", "back_only", "nothing_after_payment"]);
+const STRANDS = new Set(["dead_end", "back_only", "nothing_after_payment", "email_before_checkout", "price_list_coupon"]);
 /** Whether a finding stops publishing. Missing payment keys always do. A live funnel is warned about the rest; a paused one is refused
- *  only for what leaves a visitor without a way on (contract X80); a draft for every "block". Publish and Studio's Checks both ask here. */
+ *  only for what leaves a visitor without a way on, or a buyer unable to pay (contract X80, X81); a draft for every "block". Publish and Studio's Checks both ask here. */
 export function publishLevel(rule: string, level: CheckLevel, state: PublishState): CheckLevel {
   if (level !== "block" || rule === "payment_keys" || state === "draft") return level;
   return state === "paused" && STRANDS.has(rule) ? "block" : "warning";

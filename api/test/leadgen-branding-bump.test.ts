@@ -523,6 +523,21 @@ describeDb("10 §10.2 — branding settings save bumps the activation_version ca
     expect(newKeys).toHaveLength(1);
     expect(newKeys[0]!.endsWith(`:${bumped}`), "the new key rides the bumped activation_version").toBe(true);
   });
+
+  // Contract X81: a link that is off keeps its date when the branding changes; switching it on stamps it, so nothing old is served.
+  it("branding changed while the link is off, then on again: the visitor gets the new logo", async () => {
+    const h = await seedActivated();
+    forceActivationVersion(h.sdb, "site-1", 1111);
+    const link = "/api/admin/leadgen/quotes/" + (h.sdb.prepare("SELECT public_id FROM leadgen_quotes").get() as { public_id: string }).public_id + "/activation/site-1";
+    expect(await (await app.request(`${TENANT_ORIGIN}/lg/${SLUG}`, {}, h.env)).text()).not.toContain(NEW_LOGO_URL);
+    expect((await admin.request(link, jsonInit("PUT", { enabled: false, slug: SLUG }), h.env)).status).toBe(200);
+    forceActivationVersion(h.sdb, "site-1", 1111);
+    expect((await patchSettings(h.env, "site-1", { logo_media_id: NEW_LOGO_KEY })).status).toBe(200);
+    expect(activationVersions(h.sdb, "site-1")).toEqual([1111]);
+    expect((await admin.request(link, jsonInit("PUT", { enabled: true, slug: SLUG }), h.env)).status).toBe(200);
+    expect(activationVersions(h.sdb, "site-1")[0]!).toBeGreaterThan(1111);
+    expect(await (await app.request(`${TENANT_ORIGIN}/lg/${SLUG}`, {}, h.env)).text()).toContain(NEW_LOGO_URL);
+  });
 });
 
 // ===========================================================================

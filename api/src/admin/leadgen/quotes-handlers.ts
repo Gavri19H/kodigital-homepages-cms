@@ -9234,9 +9234,11 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       .bind(siteId, quote.id, enabled ? 1 : 0, slug, overrides)
       .run();
   } else {
+    // Off before and after: the date stays, so a link that was only prepared never looks paused (contract X81).
     await c.env.DB.prepare(
-      `UPDATE leadgen_site_quotes SET enabled = ?, slug = ?, settings_overrides_json = ?, updated_at = unixepoch()
-       WHERE id = ?`,
+      `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
+         updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN unixepoch() ELSE updated_at END
+       WHERE id = ?4`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id)
       .run();
@@ -9276,7 +9278,7 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
   if (!existing) return c.json({ error: "Not Found" }, 404);
-  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ?")
+  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ? AND enabled = 1")
     .bind(existing.id)
     .run();
   // §28: deactivation changes whether the slug serves — the cached shell would
