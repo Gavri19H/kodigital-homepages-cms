@@ -81,3 +81,29 @@ it.each(["soft", "solid", "outline"])("picking the %s look marks the part change
   expect(JSON.stringify(kept)).toBe(before);
   expect(validateSectionContent({ components: [result.record] } as never).errors).toEqual([]);
 });
+
+// Order 95 (S0, REQUESTS row 2427): after Reset the toast's sentence names the whole funnel look when this funnel has
+// its own Short messages look, else the theme.
+it.each([
+  ["Follows the whole funnel look now. Save to keep it.", { theme: { theme_id: "t1", dyn: { toast: { style: "solid" } } }, own: { dyn: { toast: { style: "solid" } } } }],
+  ["Follows the whole funnel look now. Save to keep it.", { theme: { dyn: { toast: { style: "solid" } } } }],
+  ["Follows the theme now. Save to keep it.", { theme: { theme_id: "t1", dyn: { toast: { style: "solid" } } } }],
+  ["Follows the theme now. Save to keep it.", { theme: null }],
+  ["Reset. Save to keep it.", null],
+])("after Reset the toast says: %s", async (sentence, reply) => {
+  const node = structuredClone(realQuestion);
+  const document = miniDocument(renderInspectorV2({ live: true, quoteId: 16, sectionPublicId: "lgs_walk" }, { entries: [toast] }));
+  const window: any = { funnelContext: null };
+  const fetch = vi.fn(async (_url: string) => reply ? Response.json(reply) : new Response("no", { status: 500 }));
+  clientScript.runInNewContext({ document, window, fetch });
+  const client = window.__LG_INSPECTOR__;
+  client.funnelContext = async () => ({ public_id: "lgf_one", funnel_name: "One" });
+  client.populate(toast, node);
+  document.querySelector(`[data-insp-entry="${toast}"] [data-r6-toast-look="soft"]`)!.click();
+  const row = document.querySelector(`[data-insp-control="${toast}/style/look-for-the-whole-funnel"]`)!;
+  row.querySelectorAll("button").find(button => button.textContent === "Reset to theme")!.click();
+  const said = document.querySelector("[data-r6-toast-status]")!;
+  expect(client.collect(node).record.props?.dyn?.answer_toast).toBeUndefined();
+  await vi.waitFor(() => expect(said.textContent).toBe(sentence));
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/admin/leadgen/funnels/lgf_one/theme"]);
+});
