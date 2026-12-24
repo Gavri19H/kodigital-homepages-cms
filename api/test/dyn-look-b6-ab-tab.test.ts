@@ -266,6 +266,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await words().getByText("Version B is here now. The server’s answer was lost, so another window may have added it.").waitFor();
   }, 60_000);
 
+  it.each([["both answers are lost", "Version B is here now. The server’s answer was lost, so another window may have added it.", true], ["only the look afterwards is lost", "", false]] as const)(
+    "Add a version stores version B, but %s; pressed again: true words", async (_name, sentence, answerToo) => {
+      await toAdd();
+      let lose = true;
+      await page.route("**/ab", route => lose ? route.abort() : route.fallback());
+      loseAnswer = answerToo;
+      await add().click();
+      await expect.poll(async () => await said().textContent() === "The server did not answer. Try again." && await add().isEnabled()).toBe(true);
+      expect(whole()).toEqual(WHOLE);
+      lose = loseAnswer = false;
+      await add().click();
+      await add().waitFor({ state: "hidden" });
+      expect(await words().textContent()).toBe(sentence);
+      expect(whole()).toEqual(WHOLE);
+    }, 60_000);
+
   // S0, 24 December: a message is true. The second window takes over the first one's version, and says that it is not its own.
   it.each(["before the press", "in the middle of the press"])("Add a version in two windows, the other one %s: this one says whose version it is", async when => {
     await toAdd();
@@ -361,6 +377,18 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await running(first);
       expect((await call("PUT", `/variants/${await version(0)}`, { traffic_allocation_bp: 5000, lander_headline: "Hello" })).status).toBe(200);
       expect([whole(), await headline(0)]).toEqual([WHOLE, "Hello"]);
+    });
+    it("version B gets another name while the test starts: refused; a save without a name writes none back", async () => {
+      await running(first);
+      await stop();
+      const [a, b] = [await version(0), await version(1)], names = () => rows("SELECT public_id AS id, variant_label AS l FROM leadgen_funnel_variants ORDER BY id").filter(r => [a, b].includes(r.id)).map(r => r.l);
+      inBetween = start;
+      const answer = await call("PUT", `/variants/${b}`, { variant_label: "0" });
+      expect([answer.status, answer.body.error, names()]).toEqual([409, LOCKED, ["A", "B"]]);
+      await stop();
+      inBetween = () => send("PUT", `/variants/${b}`, { variant_label: "C" });
+      expect((await call("PUT", `/variants/${b}`, { lander_headline: "Hello" })).status).toBe(200);
+      expect(names()).toEqual(["A", "C"]);
     });
     it("version B is deleted while the test starts: refused, both versions stay with their pages", async () => {
       await running(first);

@@ -1561,8 +1561,8 @@ function equalSplitBp(n: number): number[] {
 // Σ==10000 for allowed live allocation edits) is unchanged.
 const RUNNING_TEST_ARM_LOCK_MESSAGE =
   "stop the running A/B test before changing its variants/labels";
-/** A write that checks once more puts no share where the check fails, so its whole batch fails with this. */
-const SHARE_REFUSED = /NOT NULL constraint failed: leadgen_funnel_variants\.traffic_allocation_bp\b/;
+/** A write that checks once more puts no share (or name) where the check fails, so its whole batch fails with this. */
+const SHARE_REFUSED = /NOT NULL constraint failed: leadgen_funnel_variants\.(traffic_allocation_bp|variant_label)\b/;
 const LAST_ACTIVE_VARIANT_MESSAGE = "Can't delete this variant: a funnel must have at least one active variant.";
 
 // Rework M1 (§4.3-10): "with no running test a funnel has exactly one active
@@ -5100,15 +5100,15 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     versionArgs.push(variant.funnel_id, s.id, s.activity, s.vertical, s.content_version, s.section_mapping_version,
       s.section_name, owner.quote.id, owner.quote.activity, owner.quote.verticals_json);
   }
-  // The share is written only when this save sent it: another window may have stored a new split since this request read the version.
-  // A changed share of a version in a running test fails the whole save (no value = NOT NULL), also when the test started meanwhile.
-  const shareSent = body["traffic_allocation_bp"] !== undefined;
-  const shareUpdate = shareSent ? `traffic_allocation_bp = CASE WHEN traffic_allocation_bp = ? OR status <> 'active'
-         OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, ` : "";
-  const scalarUpdate = placement ? "" : `variant_label = ?, ${shareUpdate}funnel_design_id = ?, auction_id = ?,
+  // Name and share are written only when this save sent them: another window may have stored new ones since this request read the version.
+  // A change of either in a running test fails the whole save (no value = NOT NULL), also when the test started meanwhile.
+  const armFields = ([["variant_label", variantLabel], ["traffic_allocation_bp", trafficBp]] as const).filter(([field]) => body[field] !== undefined);
+  const armUpdate = armFields.map(([field]) => `${field} = CASE WHEN ${field} = ? OR status <> 'active'
+         OR NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests t WHERE t.funnel_id = leadgen_funnel_variants.funnel_id AND t.status = 'running') THEN ? END, `).join("");
+  const scalarUpdate = placement ? "" : `${armUpdate}funnel_design_id = ?, auction_id = ?,
          lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
          lander_hero_media_url = ?, lander_cta_json = ?, `;
-  const scalarArgs = placement ? [] : [variantLabel, ...(shareSent ? [trafficBp, trafficBp] : []), designId, auctionId,
+  const scalarArgs = placement ? [] : [...armFields.flatMap(([, value]) => [value, value]), designId, auctionId,
     landerEnabled, landerHeadline, landerSub, landerBody, landerHeroUrl, landerCta];
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
