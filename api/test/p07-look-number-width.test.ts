@@ -62,10 +62,11 @@ async function ink(key: string): Promise<number> {
   }, shot);
 }
 /** "" when the page draws the whole text; else what is cut. */
+// The widened box lies over what stands beside it (the unit, the desktop button), so that the picture holds the box's own text only.
 async function cut(key: string): Promise<string> {
   const text = (await box(key).inputValue()) || (await box(key).getAttribute("placeholder"))!;
   const page = await ink(key);
-  await box(key).evaluate(el => { for (const [k, v] of [["width", "240px"], ["max-width", "none"], ["min-width", "240px"]]) (el as any).style.setProperty(k!, v!, "important"); });
+  await box(key).evaluate(el => { for (const [k, v] of [["width", "240px"], ["max-width", "none"], ["min-width", "240px"], ["position", "relative"], ["z-index", "9"], ["background-color", "#fff"]]) (el as any).style.setProperty(k!, v!, "important"); });
   const whole = await ink(key);
   expect(whole, `${key} draws "${text}" at all`).toBeGreaterThan(5);
   return page >= whole - 1 ? "" : `${key}: ${page} of ${whole} pixels of "${text}"`;
