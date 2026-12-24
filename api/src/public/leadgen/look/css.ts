@@ -37,7 +37,7 @@ import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
-import { write as writeStates } from "./css-v2/states";
+import { spinnerRing, write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
@@ -971,6 +971,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     decls.push(...writeStates(c, name));
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
+    const spinner = `state.${name}.spinner`;
+    if (c.has(spinner)) {
+      const rings = els.flatMap(el => el.pseudo ? [] : parts.flatMap(p => stateForms(scope, el, p, partScope)));
+      if (rings.length) out.push(rule(rings.map(s => s + "::after"), spinnerRing(c.get(spinner) === "show")));
+    }
     const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
     const labels = tick ? els.flatMap(el => el.tick ? parts.flatMap(p => stateForms(scope, el, p, partScope)).map(s => s + el.tick) : []) : [];
     if (tick && labels.length) out.push(rule(labels.map(s => s + "::before"), tick.before) + rule(labels.map(s => s + "::after"), tick.after));
@@ -1316,7 +1321,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
 // name once per sheet, outside responsive blocks. With "*" and no initial value an
 // unset property still reads as "" and var() keeps its fallback.
 function withLocalProperties(css: string): string {
-  const names = css.match(/(?<=[{;])--lg-look-(?:play-[\w-]+|off)(?=:)/g);
+  const names = css.match(/(?<=[{;])--lg-look-(?:play-[\w-]+|effect|spinner|off)(?=:)/g);
   if (!names) return css;
   return [...new Set(names)].map(name => `@property ${name}{syntax:"*";inherits:false}`).join("") + css;
 }
