@@ -152,6 +152,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     delete refusable[key];
     if (outside(base, value)) refusable[key] = value;
     else if (value === null || value === undefined) {
+      var shared: Form = end ? form(step, "") : {};
       var under = counts(step, end, true), from: any = replaced[step + end] ?? under.step, draws = drawn[step]![from];
       var left = names.filter(function (name) { return name !== base && own[name + end] !== undefined; });
       var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
@@ -159,7 +160,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       // Resetting the last different desktop size takes the colour with it, even if the colour differs.
       var resetSize = end === DESKTOP && base !== step && own[key] !== undefined && !/\.colour$/.test(base);
       follow = resetSize && sizes.every(function (name) {
-        return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? form(step, "").numbers?.[name] ?? 0);
+        return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? shared.numbers?.[name] ?? drawn[step]![shared.step as string]?.[name] ?? 0);
       });
       delete own[key];
       if (follow) takeBack();
@@ -177,6 +178,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       else if (draws && !none && left.length === names.length - 1 && left.some(function (name) { return !same(own[name + end], draws![name]); })) own[key] = draws[base];
       else takeBack();
       if (whole && broken(step, end)) takeBack();
+      // The last shared number is gone: what the panel had filled in over the step below for the computer goes too.
+      if (desktop && draws && ![step].concat(names).some(function (name) { return own[name] !== undefined; })) names.forEach(function (name) {
+        if (below[name + DESKTOP] === undefined && own[name + DESKTOP] === (/\.colour$/.test(name) ? draws![name] : 0)) delete own[name + DESKTOP];
+      });
     } else if (base === step) {
       clearNumbers(end);
       names.forEach(function (name) { delete refusable[name + end]; });
@@ -191,8 +196,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       own[key] = value;
     }
     if (refusable[key] === undefined) {
-      if (!follow && (end || !chip || base === step)) complete(step, end);
-      if (desktop) {
+      // Reset adds nothing to a line where this level has no number left.
+      var adds = function (at: string): boolean { return (value !== null && value !== undefined) || names.some(function (name) { return own[name + at] !== undefined; }); };
+      if (!follow && (end || !chip || base === step) && adds(end)) complete(step, end);
+      if (desktop && adds(DESKTOP)) {
         // A desktop box-shadow reads base numbers, not the base step. Missing lengths draw as zero.
         var after = form(step, "").numbers || {};
         names.forEach(function (name) {
