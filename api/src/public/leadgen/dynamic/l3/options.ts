@@ -21,6 +21,7 @@ export type HighlightOptions = { word_styles?: { words: string; how: "bold" | "u
 export type IconListOptions<Icon = Omit<AnswerMediaItem, "alt">> = {
   colour?: FunnelColour;
   icon_size?: "small" | "medium" | "large";
+  icon_gap_px?: number;
   columns_phones?: 1 | 2;
   ticks?: "shown" | "tick_one_one";
   items?: { title: string; line?: string; icon?: Icon }[];
@@ -1132,7 +1133,7 @@ function iconListItems(value: unknown, report: Report): IconListOptions<PublicMe
 }
 
 const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
-  "icon_list", null, ["TextBlock"], ["colour", "icon_size", "columns_phones", "ticks", "items"], (fields, report, node) => {
+  "icon_list", null, ["TextBlock"], ["colour", "icon_size", "icon_gap_px", "columns_phones", "ticks", "items"], (fields, report, node) => {
     if (!isRecord(node.props) || node.props.role !== "body") {
       report("", "List with icons is for Body text. Choose Body as the text role.");
       return undefined;
@@ -1141,6 +1142,9 @@ const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
     const projected: IconListOptions<PublicMediaItem> = {};
     if (icon_size === "small" || icon_size === "medium" || icon_size === "large") projected.icon_size = icon_size;
     else if (icon_size !== undefined) report("icon_size", "Choose Small, Medium or Large for the icons.");
+    const gap = numberField(fields, "icon_gap_px", n => Number.isInteger(n) && n >= 0 && n <= 60,
+      "The space between icon and words must be a whole number from 0 to 60 pixels.", report);
+    if (gap !== undefined) projected.icon_gap_px = gap;
     if (columns_phones === 1 || columns_phones === 2) projected.columns_phones = columns_phones;
     else if (columns_phones !== undefined) report("columns_phones", "Choose 1 or 2 columns on phones.");
     if (ticks === "shown" || ticks === "tick_one_one") projected.ticks = ticks;

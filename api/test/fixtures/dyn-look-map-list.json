@@ -1,6 +1,6 @@
 {
   "base": "8f862743c730cde13b28df452b3e5bca1950b656",
-  "count": 1715,
+  "count": 1716,
   "controls": [
     "part-button/style/look",
     "part-button/style/corners",
@@ -794,6 +794,7 @@
     "part-iconlist/style/look",
     "part-iconlist/style/columns-on-phones",
     "part-iconlist/style/icon-size",
+    "part-iconlist/style/space-between-icon-and-words",
     "part-iconlist/style/text-size",
     "part-iconlist/style/alignment",
     "part-iconlist/style/icon-colour",

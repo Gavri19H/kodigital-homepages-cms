@@ -34,5 +34,9 @@
  "theme-progress/look/width-on-desktop": {
   "hash": "b31144a2bcb853477f80cdfb68819ff3ed97d689a0235e2bef56e173ca44d140",
   "run": "b1-240608"
+ },
+ "part-iconlist/style/space-between-icon-and-words": {
+  "hash": "0bdce2b2df2083d37a84fdd166cd9b46f27a37a46c67a802a1d35ea2eedbe845",
+  "run": "b1-240644"
  }
 }

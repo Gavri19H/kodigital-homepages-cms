@@ -8,6 +8,9 @@ import * as iconlist from "../src/public/leadgen/dynamic/iconlist";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
 import * as l3 from "../src/public/leadgen/dynamic/l3";
 import { __resetDynamicRegistryForTests, packsFor, registerDynamicLanes, usesDynamic } from "../src/public/leadgen/dynamic/registry";
+import { LOOK_SCOPE, partLookSheet } from "../src/public/leadgen/look/css";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
+import { shownField, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 const { revealTimes } = await vi.importActual<{ revealTimes(count: number, gap?: number): number[] }>(
@@ -107,6 +110,28 @@ it("a list without items draws its text as before, byte for byte", () => {
   for (const settings of [{ colour: "accent" }, { colour: "accent", ticks: "tick_one_one" }]) {
     expect(renderSectionComponents([part(settings, "One\nTwo &amp; three")], defaultFunnelDesign)).toContain(`${li("One")}${li("Two &amp;amp; three")}</p>`);
   }
+});
+
+// S0, 24 Dec (REQUESTS 3147, card 025): one number; without it the row is as before.
+it("the space between icon and words is the number set, on a list with items and on one of plain lines", () => {
+  const gaps = (settings: Record<string, unknown>, text?: string) =>
+    [...renderSectionComponents([part(settings, text)], defaultFunnelDesign).matchAll(/class="lg-text-li"[^>]*;gap:([^"]+)"/g)].map(match => match[1]);
+  expect(gaps({ items })).toEqual(items.map(() => "0.5em"));
+  expect(gaps({ items, icon_gap_px: 14 })).toEqual(items.map(() => "14px"));
+  expect(gaps({ icon_gap_px: 0 }, "One\nTwo")).toEqual(["0px", "0px"]);
+  for (const wrong of [-1, 61, 2.5, "14"]) {
+    expect(validateSectionContent({ components: [part({ items, icon_gap_px: wrong })] } as never).errors.length, String(wrong)).toBeGreaterThan(0);
+    expect(gaps({ items, icon_gap_px: wrong })).toEqual(items.map(() => "0.5em"));
+  }
+});
+
+it("the space saved in the full editor is stored as the row's look, drawn over the row's own space, and shown again", () => {
+  const row = MAP_ROWS.find(entry => entry.control === "part-iconlist/style/space-between-icon-and-words")!;
+  const saved = writePartEdits({ components: [part({ items })] }, [{ row, value: 14, nodePath: [0] }]) as { components: LeadgenComponentNode[] };
+  const node = saved.components[0] as LeadgenComponentNode & { look?: object };
+  expect(node.look).toEqual({ body_text: { "place.gap": 14 } });
+  expect(partLookSheet(LOOK_SCOPE, [node], defaultFunnelDesign.breakpoints)).toMatch(/span\.lg-text-li[^{]*\{[^}]*gap:14px!important/);
+  expect(shownField(row, node as never, node.look)).toMatchObject({ path: "props.dyn.icon_list.icon_gap_px", stored: 14 });
 });
 
 it("draws the saved items in order using projected media, the themed fallback tick and literal text", async () => {

@@ -5207,9 +5207,10 @@ function iconListText(
   const tick =
     `<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="${esc(colour)}" stroke-width="3" ` +
     `stroke-linecap="round" stroke-linejoin="round" style="flex:none;align-self:center"><path d="M5 12l5 5L20 7"/></svg>`;
-  const row = (icon: string, copy: string) => `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em">${icon}${copy}</span>`;
   // The items are the list's only source: a text stored beside them (the sample a new list once came with) is not drawn.
-  const { items } = (iconListOption.project(list, node as unknown as Record<string, unknown>) ?? {}) as IconListOptions<PublicMediaItem>;
+  const { items, icon_gap_px: gap } = (iconListOption.project(list, node as unknown as Record<string, unknown>) ?? {}) as IconListOptions<PublicMediaItem>;
+  const row = (icon: string, copy: string) =>
+    `<span class="lg-text-li" role="listitem" style="display:flex;gap:${gap === undefined ? "0.5em" : gap + "px"}">${icon}${copy}</span>`;
   if (items) {
     return items.map(({ icon, title, line }) => row((icon && mediaHtml(icon, "s")) || tick,
       `<span style="overflow-wrap:anywhere"><strong>${esc(title)}</strong>${line ? `<br><span>${esc(line)}</span>` : ""}</span>`)).join("");
