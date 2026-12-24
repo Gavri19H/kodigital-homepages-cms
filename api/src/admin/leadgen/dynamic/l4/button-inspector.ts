@@ -597,8 +597,9 @@ ${v2 ? `      // showAction has updated the rows. Reveal the new choice's settin
       if (value.do === 'link') {
         var draft = readLinks();
         value.links = draft.links;
-        if (!value.links.other) return;
-        value.new_tab = newTab.checked;
+${v2 ? `        // No address yet: the choice stays in the part and the server refuses the save, as for a malformed address.
+        // Left out here, the save would say OK and the button would keep its action from before.
+` : "        if (!value.links.other) return;\n"}        value.new_tab = newTab.checked;
       }
       if (secret) {
         if (field('copied-label').value) value.copied_label = field('copied-label').value;
