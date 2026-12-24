@@ -194,6 +194,12 @@ it("adds screen and audience picks, updates each site's read-only link, copies i
   for (const copy of copies) copy.click();
   await settleRequests();
   expect(writeText.mock.calls).toEqual(updated.map(url => [url]));
+  // R7-341 "Copy says Copied", and a refused copy says what to do.
+  const notes = () => row.querySelectorAll("[data-l12-copied]").map(note => note.textContent);
+  expect(notes()).toEqual(["Could not copy; select the link and copy it.", "Copied"]);
+  screen.value = "lgs_goal";
+  screen.fire("change");
+  expect(notes()).toEqual(["", ""]);
   button(row, "Remove").click();
   expect(panel.querySelectorAll("[data-l12-link]")).toHaveLength(0);
 });
@@ -378,4 +384,38 @@ it("protects saved settings while the initial read is pending and if it fails", 
   panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   expect(writes("PUT")).toEqual([]);
+});
+
+// R7-341 "Test link covers every site": the first site's link stands in the field, each other site gets its own.
+it("shows a test link for every active site and copies each", async () => {
+  const { panel, fetch, writeText } = await openTab();
+  const links = [{ site: "walk.example", url: markedUrl }, { site: "root.example", url: "https://root.example/lg?lg_test=marked-fixture" }];
+  const answer = () => fetch.mockResolvedValueOnce(Response.json({ url: markedUrl, links, expires_at: "2026-12-14T10:11:12.000Z" }));
+  answer();
+  button(panel, "Make a test link").click();
+  await settleRequests();
+  expect(field(panel, "Test link").value).toBe(markedUrl);
+  const other = field(panel, "Test link for root.example");
+  expect(other.value).toBe(links[1]!.url);
+  const group = other.closest(".form-group")!;
+  button(group, "Copy link").click();
+  await settleRequests();
+  expect(writeText.mock.calls).toEqual([[links[1]!.url]]);
+  expect(group.querySelector("[data-l12-copied]")!.textContent).toBe("Copied");
+  answer(); // made again: no second copy of the list
+  button(panel, "Make a test link").click();
+  await settleRequests();
+  expect(namedFields(panel, "Test link for root.example")).toHaveLength(1);
+  field(panel, markVisit).fire("change");
+  expect(namedFields(panel, "Test link for root.example")).toHaveLength(0);
+});
+
+// R7-341: the days count only while progress is remembered.
+it.each([[undefined, true], [{ days: 45 }, false]])("with Remember progress %j the days field is off: %s", async (saved, off) => {
+  const { panel } = await openTab({ settings: { v: 1, ...(saved && { remember: saved }) } });
+  expect(field(panel, days).disabled).toBe(off);
+  const box = field(panel, remember);
+  box.checked = off;
+  box.fire("change");
+  expect(field(panel, days).disabled).toBe(!off);
 });
