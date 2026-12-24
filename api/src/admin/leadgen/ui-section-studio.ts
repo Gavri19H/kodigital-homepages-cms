@@ -4872,6 +4872,11 @@ ${ENGINE_WAY_SCRIPT}
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
+  var saveWaits = false;
+  function sayWaiting(message) {
+    var status = document.querySelector('[data-insp-save-status]');
+    if (status) { status.textContent = message; status.hidden = !message; }
+  }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
@@ -4880,11 +4885,15 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
         if (error) { error.textContent = message; error.hidden = false; }
-      }, wait: function (work) {
+        sayWaiting('');
+      }, wait: function (work, message) {
         // Something is still on its way into the section: this Save goes on by itself when it is there.
         event.preventDefault();
         event.stopImmediatePropagation();
-        work.then(function () { studioSaveButton.click(); });
+        if (saveWaits) { return; }
+        saveWaits = true;
+        sayWaiting(message);
+        work.then(function () { saveWaits = false; sayWaiting(''); studioSaveButton.click(); });
       } });
     }, true);
   }
@@ -5077,12 +5086,19 @@ ${ENGINE_WAY_SCRIPT}
         cancel.hidden = picker.hidden;
       }
     }
+    var copyWaits = false;
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
       // The copy takes the edits along, so it asks what Save asks first.
       var ready = true;
       emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message); },
-        wait: function (work) { ready = false; work.then(function () { editCopy(row); }); } });
+        wait: function (work, message) {
+          ready = false;
+          if (copyWaits) { return; }
+          copyWaits = true;
+          feedback(message);
+          work.then(function () { copyWaits = false; feedback(''); editCopy(row); });
+        } });
       if (!ready) { return; }
       copying = true;
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
@@ -5579,6 +5595,7 @@ ${ENGINE_WAY_SCRIPT}
     return out;
   }
   var typingHere = false;
+  var hereWaiting = [];
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -5621,15 +5638,29 @@ ${ENGINE_WAY_SCRIPT}
       if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(); }
       emitStudioEvent('change');
     },
-    // A part as a panel worked it out from draftSection (its pending edits included), as one Undo step.
-    replacePart: function (qid, part) {
+    // Values typed in a panel that the server has not worked out yet, or refused. They are part of the page's history: one
+    // step at the moment they are typed ("join": the same step as the one before), and the answer is no step of its own.
+    waiting: function () { return hereWaiting; },
+    hold: function (list, join) {
+      hereWaiting = list;
+      if (join) { historyAbsorb(); return; }
+      hideUndoToast(); // its Undo would take this value back, not the deleted part
+      lastPushFocus = null; // a finished value is a step, also in the box used before
+      historyPush();
+    },
+    // A part as the panel worked it out from draftSection (its pending edits included), and what still waits after it.
+    settle: function (list, qid, part) {
+      hereWaiting = list;
       var ref = findRef(qid);
-      if (!ref) { return false; }
-      Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
-      Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
-      if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
-      afterModelChange();
-      return true;
+      if (ref) {
+        Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
+        Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
+        if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+      }
+      historyAbsorb();
+      markDirty();
+      renderIssues();
+      scheduleCanvasRender();
     },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
@@ -5826,7 +5857,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!inspectorApi.saveOwners) { return; }
     ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !inspectorApi.collectOwners().length && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      if (!result.failed.length && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
@@ -6117,7 +6148,7 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
     });
   }
   // the "now uses …" repair notes as they stand (review 4: a Redo of the part
@@ -6203,7 +6234,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;
+    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -6211,10 +6242,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     if (selectedQuestionId !== null && findRef(selectedQuestionId) === null) { selectedQuestionId = null; }
     refreshAfterHistory();
   }
-  function historyUndo() {${inspector ? `
-    var held = false;
-    emitStudioEvent('before-undo', { taken: function () { held = true; }, wait: function (work) { held = true; work.then(historyUndo); } });
-    if (held) { return true; }` : ""}
+  function historyUndo() {
     if (undoStack.length === 0) { return false; }
     redoStack.push(lastSnapshot);
     restoreSnapshot(undoStack.pop());

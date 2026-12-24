@@ -67,20 +67,26 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0;
-  let typing = false, own = false, busy = 0, tried = false, showing = "", reload = () => {};
-  /** Values refused, or not worked out (no connection): per part and element, newest last. They stay in their fields, are
-   *  tried again with the next edit and at Save, and go only when the section takes them or they are taken back. */
-  let held: { qid: string; type: string; name: string; role: string; funnelId?: string; model: LookPanelRole; edits: Record<string, unknown>; message: string }[] = [];
-  const heldOf = (qid: string, role: string) => held.find(h => h.qid === qid && h.role === role);
-  let working: Promise<unknown> = Promise.resolve();
+  let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {};
+  /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
+   *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
+   *  and a part that is deleted and brought back need no rule of their own. */
+  type Waiting = { qid: string; type: string; name: string; role: string; funnelId?: string; edits: Record<string, unknown> };
+  const all = (): Waiting[] => studio.waiting();
+  /** Why a value was not taken, by the value itself. One without a reason has not been answered yet. */
+  const reasons: Record<string, string> = {}, models: Record<string, LookPanelRole> = {};
+  const id = (h: Waiting) => JSON.stringify([h.qid, h.role, h.edits]);
+  const same = (h: Waiting) => (other: Waiting) => other.qid === h.qid && other.role === h.role;
+  const live = () => { const content = studio.draftSection().content; return all().filter(h => partOf(h.qid, content).node); };
+  const SLOW = "The server gives no answer. Check your connection, then press Save again.";
   function add(parent: any, tag: string, text = "") {
     const node = root.ownerDocument.createElement(tag);
     node.textContent = text;
     return parent.appendChild(node);
   }
   async function call(url: string, method: string, body: unknown, headers?: Record<string, string>) {
-    const res = await win.fetch(url, { method, credentials: "same-origin", body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json", ...headers } });
+    const res = await win.fetch(url, { method, credentials: "same-origin", body: JSON.stringify(body), signal: win.AbortSignal?.timeout?.(15000),
+      headers: { "Content-Type": "application/json", ...headers } }).catch((error: Error) => { throw error.name === "TimeoutError" ? new Error(SLOW) : error; });
     if (res.ok && method === "PATCH") return;
     const data = await res.json().catch(() => null);
     if (method === "POST" && res.status === 400 && data?.refused?.length) return { refused: data.refused };
@@ -89,8 +95,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   }
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
   function unsettled() {
-    if (held.length) held = held.filter(h => partOf(h.qid).node); // a part taken out of the section takes its values along
-    studio.typing(typing || busy > 0 || held.length > 0);
+    const left = live();
+    studio.typing(typing || left.length > 0);
+    // The sentence of a stopped Save goes with the last value it speaks of.
+    const said = left.length ? null : root.ownerDocument.getElementById?.("lg-section-error");
+    if (said && /^Different here: /.test(said.textContent)) { said.textContent = ""; said.hidden = true; }
   }
   /** A part of the open section, and its place among the parts of its type: the same pre-order as locatePart, hidden parts too. */
   function partOf(qid: string, content = studio.draftSection().content): { node?: any; index: number } {
@@ -114,45 +123,62 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (data.engine === null) throw new Error(noFunnel);
     return data;
   }
-  /** Puts edits into the open section. Its own Save, Undo, canvas and question when leaving do the rest. */
-  async function put(at: Omit<(typeof held)[number], "edits" | "message">, changes: Record<string, unknown>) {
-    const before = heldOf(at.qid, at.role), edits = { ...before?.edits, ...changes };
-    let left: Record<string, unknown> | undefined, message = "";
-    try {
-      let reply: any, seen: string;
-      // The part was edited elsewhere while the server worked it out: ask again, or that edit would be lost.
-      do { seen = JSON.stringify(partOf(at.qid).node); reply = await plan(at.qid, at.type, at.funnelId, at.role, edits); }
-      while (JSON.stringify(partOf(at.qid).node) !== seen);
-      const refused = refusals(at.model, reply, edits);
-      if (!reply.node) throw new Error("No part came back.");
-      own = true;
-      try { studio.replacePart(at.qid, reply.node); } finally { own = false; }
-      if (refused) { left = refused.pending; message = refused.message.replace("Your other changes are saved.", "Your other changes are in the section."); }
-    } catch (error) {
-      left = edits;
-      message = (error as Error).message;
+  /** Puts every value that has no answer yet into the open section, one after the other. */
+  async function settle() {
+    for (;;) {
+      await pressed;
+      const h = live().find(one => reasons[id(one)] === undefined);
+      if (!h) return;
+      const node = () => partOf(h.qid).node, seen = JSON.stringify(node());
+      let reply: any, message = "", left: Record<string, unknown> | undefined;
+      try {
+        reply = await plan(h.qid, node().type, h.funnelId, h.role, h.edits);
+        const refused = refusals(models[h.role]!, reply, h.edits);
+        if (!reply.node) throw new Error("No part came back.");
+        if (refused) { left = refused.pending; message = refused.message.replace("Your other changes are saved.", "Your other changes are in the section."); }
+      } catch (error) {
+        reply = null;
+        message = (error as Error).message;
+      }
+      await pressed;
+      // Typed further, taken back, or the part edited elsewhere meanwhile: this answer is not about what stands there now.
+      const now = all().find(same(h));
+      if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
+      if (!reply) reasons[id(h)] = message;
+      else {
+        const rest = all().filter(one => one !== now);
+        if (left) { const kept = { ...h, edits: left }; reasons[id(kept)] = message; rest.push(kept); }
+        own = true;
+        try { studio.settle(rest, h.qid, reply.node); } finally { own = false; }
+      }
+      show(h.qid, h.role, message);
+      unsettled();
     }
-    held = held.filter(h => h !== before);
-    if (left) held.push({ ...at, edits: left, message });
-    show(at.qid, at.role, message);
+  }
+  let working: Promise<unknown> = Promise.resolve();
+  function start() {
+    if (running) return;
+    running = true;
+    working = Promise.resolve().then(settle).catch(() => {}).then(() => {
+      running = false;
+      if (live().some(h => reasons[id(h)] === undefined)) start(); else unsettled();
+    });
   }
   let show = (_qid: string, _role: string, _message: string) => {};
-  // The press that leaves a field lands on what stood under it: nothing here is redrawn until it is let go.
+  // The press that leaves a field lands on what stood under it: nothing here is redrawn until it is let go. As in the look
+  // panel (shell.ts): an opened list can swallow the release, then its pick or the next move without a button ends the press.
   let pressed: Promise<unknown> | undefined, letGo = () => {};
-  for (const [name, down] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]] as const) {
-    root.ownerDocument.addEventListener?.(name, () => {
-      letGo();
-      pressed = down ? new Promise<void>(done => { letGo = done; }) : undefined;
-    }, true);
-  }
-  function queue(work: () => Promise<unknown>) {
-    busy++;
-    working = working.then(() => pressed).then(work).catch(() => {}).then(() => { busy--; unsettled(); });
-    unsettled();
-  }
+  const press = (name: string, on: (event: any) => void) => root.ownerDocument.addEventListener?.(name, on, true);
+  press("pointerdown", () => { letGo(); pressed = new Promise<void>(done => { letGo = () => { pressed = undefined; done(); }; }); });
+  for (const name of ["pointerup", "pointercancel", "pointermove", "change"]) press(name, event => {
+    if (name === "pointermove" && event.buttons || name === "change" && event.target.tagName !== "SELECT") return;
+    const ends = letGo; // after the click that belongs to this press
+    if (pressed) win.setTimeout(() => ends(), 0);
+  });
   function select() {
     if (own) return; // the change came from here: the panel already shows it
     const turn = ++generation;
+    if (typing) { typing = false; unsettled(); } // the field being typed in goes with the panel
     reload = () => {};
     show = () => {};
     while (root.firstChild) root.removeChild(root.firstChild);
@@ -183,42 +209,51 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const text = drawn[entry];
     picker.value = text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
-    const waiting = held.filter(h => h.qid === qid).pop();
+    const waiting = all().filter(h => h.qid === qid && reasons[id(h)]).pop();
     if (waiting) picker.value = waiting.role; // what is still to be put right is what the panel opens on
     const tabs = add(root, "fieldset");
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
-    let changes: Record<string, unknown> = {};
-    let funnelId: string | undefined;
-    const lookNow = () => JSON.stringify((studio.selected() || {}).look || null);
+    let funnelId: string | undefined, loads = 0, step = false;
+    const lookNow = () => JSON.stringify(partOf(qid).node?.look || null);
     let shown = "";
-    show = (id, role, message) => { if (id === qid && role === picker.value) { shown = lookNow(); status.textContent = message; } };
+    show = (part, role, message) => { if (part === qid) { shown = lookNow(); if (role === picker.value) status.textContent = message; } };
     async function load() {
+      const mine = ++loads;
       picker.disabled = tabs.hidden = true;
       status.textContent = "Loading…";
-      shown = lookNow();
       const role = showing = picker.value;
-      const data = await plan(qid, partType, funnelId, role);
-      if (turn !== generation) return;
-      const model: LookPanelRole = data.model, still = heldOf(qid, role), values = { ...data.values, ...still?.edits };
-      const at = { qid, type: partType, name: studio.nameOf(selected), role, funnelId, model };
+      let data: any;
+      // An answer can put a value into the section meanwhile: what is drawn is what stands there now.
+      let asked;
+      do { asked = lookNow(); data = await plan(qid, partType, funnelId, role); } while (turn === generation && mine === loads && lookNow() !== asked);
+      if (turn !== generation || mine !== loads) return;
+      shown = asked;
+      const model: LookPanelRole = models[role] = data.model;
+      const at = { qid, type: partType, name: studio.nameOf(selected), role, funnelId };
+      const still = all().find(same({ ...at, edits: {} })), values = { ...data.values, ...still?.edits };
+      for (const key of Object.keys(values)) if (values[key] === null) delete values[key];
       draw(tabs, {
         role, model, kinds,
         view: { values, grey: data.grey, dots: Object.keys(values) },
         onTyping(active) { typing = active; unsettled(); },
         onChange(key, value) {
           typing = false;
+          const before = all().find(same({ ...at, edits: {} })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
+          delete reasons[id(next)];
+          own = true;
           // A chip gives several values in one go: they are one change, and one Undo step.
-          if (!Object.keys(changes).length) queue(() => { const edits = changes; changes = {}; return put(at, edits); });
-          changes[key] = value;
+          try { studio.hold([...all().filter(h => h !== before), next], step); unsettled(); } finally { own = false; }
+          if (!step) { step = true; Promise.resolve().then(() => { step = false; }); }
+          start();
         },
       }, shell);
       picker.disabled = tabs.hidden = false;
-      status.textContent = still ? still.message : "";
+      status.textContent = still && reasons[id(still)] || "";
     }
     function fail(error: Error) { status.textContent = error.message; }
     reload = () => { if (turn === generation && !tabs.hidden && !own && lookNow() !== shown) load().catch(fail); };
-    picker.addEventListener("change", () => { working = working.then(load).catch(fail); });
+    picker.addEventListener("change", () => { load().catch(fail); });
     picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
       if (turn !== generation) return;
@@ -230,30 +265,28 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // could not be worked out. What stays is said, with its part, and the page goes to it: never dropped in silence.
   studio.on("before-save", (event: any) => {
     if (typing) root.ownerDocument.activeElement?.blur();
-    if (!busy && held.length && !tried) {
-      held.slice().forEach(h => queue(() => put(h, {})));
-      queue(async () => { tried = true; });
+    const left = live();
+    const answered = left.every(h => reasons[id(h)] !== undefined);
+    if (left.length && answered && !tried) { left.forEach(h => { delete reasons[id(h)]; }); tried = true; }
+    if (left.some(h => reasons[id(h)] === undefined)) {
+      start();
+      event.wait(working, "Waiting for Different here: " + left.map(h => h.name).filter((name, i, names) => names.indexOf(name) === i).join(", ") + "…");
+      return;
     }
-    if (busy) { event.wait(working); return; }
     tried = false;
-    if (!held.length) return;
-    event.cancel("Different here: " + held.map(h => h.name + ": " + h.message).join(" "));
-    const last = held[held.length - 1]!;
+    if (!left.length) return;
+    event.cancel("Different here: " + left.map(h => h.name + ": " + reasons[id(h)]).join(" "));
+    const last = left[left.length - 1]!;
     if ((studio.selected() || {}).question_id !== last.qid) studio.select(last.qid);
     else if (showing !== last.role) select();
   });
-  // Undo takes back what was typed last: it waits for a value on its way, and a refused one is the first to go.
-  studio.on("before-undo", (event: any) => {
-    if (typing) root.ownerDocument.activeElement?.blur();
-    if (busy) { event.wait(working); return; }
-    if (!held.length) return;
-    event.taken();
-    held.pop();
+  // Undo and Redo change the part under the panel, and can bring back a value that still has to go into the section.
+  studio.on("change", () => {
+    if (own) return;
     unsettled();
-    select();
+    if (live().some(h => reasons[id(h)] === undefined)) start();
+    reload();
   });
-  // Undo and Redo change the part under the panel.
-  studio.on("change", () => { if (held.length) unsettled(); reload(); });
   studio.on("select", select);
   studio.on("saved", select);
   select();

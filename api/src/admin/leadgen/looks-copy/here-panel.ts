@@ -24,7 +24,31 @@ export function hereTabs(host: any, o: {
     return Array.from<any>(row.children).find(c => c.hasAttribute("data-here-dot"));
   }
   const fields: any[] = [];
+  function hexOf(node: any): any {
+    if (node.tagName === "INPUT" && node.getAttribute("aria-label") === "Hex colour") return node;
+    for (const child of Array.from<any>(node.children || [])) { const hex = hexOf(child); if (hex) return hex; }
+    return null;
+  }
+  const whole = (text: string) => text === "" || /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text);
+  // The shell takes whole colours only. A half one goes the way of every value: the caller has it refused by name, and keeps it.
+  function halfColours(row: any): void {
+    const hex = hexOf(row), key = (row.getAttribute("data-look-editing") || row.getAttribute("data-look-key")).split(" ")[0]!;
+    if (!hex) return;
+    const kept = values[key];
+    if (typeof kept === "string" && kept[0] === "#" && !whole(kept) && hex.value === "") hex.value = kept;
+    if (hex.halfColours) return;
+    hex.halfColours = true;
+    hex.addEventListener("input", function () { o.onTyping?.(true); });
+    hex.addEventListener("blur", function () { o.onTyping?.(false); });
+    hex.addEventListener("change", function () {
+      const text = String(hex.value).trim();
+      if (whole(text)) { o.onTyping?.(false); return; }
+      values[key] = text;
+      o.onChange(key, text);
+    });
+  }
   function mark(): void {
+    fields.forEach(halfColours);
     fields.forEach(function (row: any) {
       var keys = (row.getAttribute("data-look-editing") || row.getAttribute("data-look-key")).split(" ");
       var dot = dotOf(row);
