@@ -1387,7 +1387,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
   // checks the FORMATTED value and sends the fallback when it fails. The
   // preview + "Sent to the provider as" chip must say the same, never the
   // formatted string the provider will not receive.
-  it("MINOR-1: preview == REAL buildPayload when the field carries Max length / Pattern ({4 options} × {9 constraint sets} × {6 samples})", async () => {
+  it("MINOR-1: preview == REAL buildPayload when the field carries Max length / Pattern ({4 options} × {10 constraint sets} × {6 samples})", async () => {
     const { html } = await richEditorPage();
     const { island } = outputFormatIsland(html);
     const CONSTRAINTS: Array<Record<string, unknown>> = [
@@ -1420,7 +1420,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
         }
       }
     }
-    expect(rows).toBe(216);
+    expect(rows).toBe(240);
     // the constraint legs really fire (not a vacuous all-valid matrix)
     expect(invalidRows).toBeGreaterThan(50);
   });
