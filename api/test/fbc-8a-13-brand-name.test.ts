@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -155,7 +156,7 @@ it("matches the full a1019481 HTML for every template and live frame without bra
         const input = { ...page, siteBranding: { ...branding, logo_url } };
         const html = renderQuoteFrame({ ...input, frame, effectiveTokens: resolveTokens(design, theme) });
         const expected = baseRender({ ...input, frame: baseFrame(config).frame, effectiveTokens: baseTokens(baseDesign, theme) });
-        expect(html, label).toBe(expected);
+        expect(html, label).toBe(logo_url === null ? withoutLogoChip(expected) : expected); // with a logo: every byte as before
       }
     }
   } finally {

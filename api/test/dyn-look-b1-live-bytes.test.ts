@@ -34,11 +34,15 @@ async function both(frame: Obj | null, theme: Obj | null): Promise<[string, stri
   return [await draw(base), await draw(today)];
 }
 
+// Two wanted differences: the page script's file name changes with every build, and the editor's "No logo" hint no longer reaches a page.
+const plain = (html: string) => html.replace(/\/engine\.[0-9a-f]{8}\.js/g, "/engine.js");
+const noHint = (html: string) => plain(html).replace(/<span class="lg-frame-logo-fallback"[^>]*><svg[\s\S]*?<\/svg><span>No logo — set it in Site settings\.<\/span><\/span>/, "");
+
 describe("B1: a funnel without a written-back look value keeps its bytes", () => {
   for (const [f, frame] of Object.entries(FRAMES)) for (const [t, theme] of Object.entries(THEMES)) it(`${f} · ${t}`, async () => {
     const [was, is] = await both(frame, theme);
     expect(was).toContain("lg-funnel-root");
-    expect(is === was).toBe(true);
+    expect(plain(is) === noHint(was)).toBe(true);
   });
 
   it.each([
@@ -47,6 +51,6 @@ describe("B1: a funnel without a written-back look value keeps its bytes", () =>
     ["header_badge", "box.visible", false], ["progress_row", "size.row_width", "full"],
   ])("planted: %s %s = %s is seen", async (role, key, value) => {
     const [was, is] = await both({ version: 1, template: "header-footer", header: LOGO, progress: { style: "bar", width: "content" } }, { looks: { [role]: { [key]: value } } });
-    expect(is === was).toBe(false);
+    expect(plain(is) === noHint(was)).toBe(false);
   });
 });

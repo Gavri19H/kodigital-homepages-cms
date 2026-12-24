@@ -74,7 +74,7 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
     run("/api/admin/leadgen/sections/preview", { body: JSON.stringify({ content_json: "{}", viewport: "desktop" }) });
     run("/api/admin/leadgen/sections/preview", { body: JSON.stringify({ content_json: "{}", runtime: true }) });
     expect(calls[0]!.body).toEqual({ content_json: JSON.stringify({ components: ["draft"] }), viewport: "desktop",
-      design_overrides: { verticalAlign: "center" }, studio_hidden_buttons: true, theme_id: "thm_walk",
+      design_overrides: { verticalAlign: "center" }, look_read_back: true, studio_hidden_buttons: true, theme_id: "thm_walk",
       picture_editor: true, picture_quote: expect.any(Number),
       headline: "", subheadline: "", // the draft's title and subtitle, as they are typed (ec447891a); this draft has none
       section_public_id: "lgs_walk_multi" });

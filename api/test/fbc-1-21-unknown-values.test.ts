@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { rawCodes, RULES, unknownValues } from "../src/admin/leadgen/dynamic/check/codes";
+import { deletedQuestions, rawCodes, RULES, unknownValues } from "../src/admin/leadgen/dynamic/check/codes";
 import type { CheckModel, CheckScreen } from "../src/admin/leadgen/dynamic/check/traps";
 import { parseJsonColumn } from "../src/admin/leadgen/offers-handlers";
 import type { L1Calc, L1Timer } from "../src/public/leadgen/dynamic/l1/area";
@@ -98,7 +98,7 @@ it("finds saved part and section spans after removing their definitions, with on
     part("terms", text, { today: { var: "ready:today" }, price: { var: "calc:c1" }, alias: { var: "calc:c1" } }),
   ] }], { subheadline_text: "Ends in {{v:clock}}", dyn: { vars_section: { spans: { clock: { var: "timer:t1" } } } } });
 
-  expect(RULES).toEqual([rawCodes, unknownValues]);
+  expect(RULES).toEqual([rawCodes, unknownValues, deletedQuestions]);
   const model = storedModel();
   const ctx = { db: env(db).DB };
   const rawFindings = findUnknownCodes(text, key => key === "today").map(({ token, index }) => ({
@@ -153,13 +153,10 @@ it("checks each part's after-answer, copy and comparison span maps when a token 
   ]);
   await place(s);
   const model = storedModel();
-  // Only a warning: the page fills this text from the Copy's own list, which the rule doesn't read yet (S0, REQUESTS 3950 (3)).
-  expect(await rawCodes(model, { db: env(db).DB })).toEqual([{ rule: "raw_code", level: "warning", section: s.public_id,
-    qid: "copy_again", tab: "content", message: "“{{v:amount}}” is not a known value", key: `raw_code.${s.public_id}.copy_again.10` }]);
-  expect(await check(model)).toEqual(["covered", "copy", "compare"].map(qid => ({
-    rule: "unknown_value", level: "block", section: s.public_id, qid, tab: "content",
-    key: `unknown_value.text.${s.public_id}.${qid}.calc:c9`, message: "“calc:c9” is not a known value in the text",
-  })));
+  // Each text reads its own list only, as the page does: one row per text, whatever the part's own list holds under the same name.
+  expect(await rawCodes(model, { db: env(db).DB })).toEqual(["covered", "copy", "compare", "copy_again"].map(qid => ({ rule: "raw_code", level: "block",
+    section: s.public_id, qid, tab: "content", message: "“{{v:amount}}” is not a known value", key: `raw_code.${s.public_id}.${qid}.10` })));
+  expect(await check(model)).toEqual([]);
 });
 
 it("checks offered fields in part and calculation rules and accepts all four kinds of defined value", async () => {

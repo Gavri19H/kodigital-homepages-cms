@@ -57,7 +57,7 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
       await type("part-headline/animation/count-up-from", "9");
       await type("part-headline/style/exact-size", keys);
       await editor.save();
-      expect(editor.part("part-headline")).toMatchObject({ look: { headline: { "text.size": 37, "motion.count.from": 9 } } });
+      expect(editor.part("part-headline")).toMatchObject({ look: { headline: { "text.size": 37 } }, props: { dyn: { count_up: { from: 9 } } } }); // S0-0075
     } finally { editor.setPart("part-headline", kept); }
   });
 
@@ -76,7 +76,8 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
       await type("part-headline/style/exact-size", keys);
       expect(await size.locator('[data-insp-option][aria-pressed="true"]').evaluateAll(all => all.map(el => (el as any).getAttribute("data-insp-option")))).toEqual([marked]);
       await editor.save();
-      expect(editor.part("part-headline").look.headline).toEqual({ "text.size": stored, "motion.count.from": 9 });
+      expect(editor.part("part-headline").look.headline).toEqual({ "text.size": stored });
+      expect(editor.part("part-headline").props.dyn.count_up.from).toBe(9);
     } finally { editor.setPart("part-headline", kept); }
   });
 

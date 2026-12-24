@@ -204,10 +204,6 @@ export function validateAnswerToast(value: unknown): DynIssue[] {
 export const TOAST_TICK_STYLE = "display:grid;place-items:center;flex:none;width:max(20px,1.5em);height:max(20px,1.5em);" +
   "border-radius:50%;line-height:1;font-weight:700;background:var(--lg-dyn-toast-icon);color:var(--lg-dyn-role-button_primary_text,#fff)";
 
-export function hasToastAppearance(toast: AnswerToast): boolean {
-  return !!(toast.bar_colour || toast.icon_colour || toast.text_size_px);
-}
-
 export function isFullToastBar(toast: AnswerToast): boolean {
   return toast.width === "full" && (toast.position === "bottom" || toast.position === "top");
 }

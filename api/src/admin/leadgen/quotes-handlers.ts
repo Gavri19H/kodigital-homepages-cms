@@ -56,6 +56,7 @@ import {
   // unexported) uses — imported read-only so the composed variant preview
   // (composedVariantPreviewResponse below) can never diverge from serve on
   // section composition. No query is duplicated here.
+  dedupeSharedFirstPage,
   loadSharedPages,
   sectionsFromPages,
   // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge
@@ -162,6 +163,7 @@ import { carriedThemeProblems, readThemeForDisplay, sentThemeProblems } from "..
 import {
   contrastRatioAA,
   editorThemeJson,
+  followTheme,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -6115,6 +6117,8 @@ export interface ComposedVariantPreviewInput {
   // defaults off). ONLY composedVariantPreviewResponse (the REAL admin
   // builder/Templates preview route) opts in.
   adminPreview?: boolean;
+  /** Preview and Play show the visitor's page, so they leave the no-logo hint out: it would push everything down. */
+  asVisitor?: boolean;
   // Rework §8.8 (follow-up round, conductor-granted): the admin "Open Site
   // settings" link frame.ts renders ONLY when adminPreview AND this are both
   // set (never a guessed/fabricated href). Same pass-through discipline as
@@ -6145,6 +6149,7 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
+  pageMargin?: true;
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6380,7 +6385,7 @@ export function renderComposedVariantPreview(
       // ComposedVariantPreviewInput.adminPreview's doc comment), never
       // hardcoded, so this function's OTHER caller (the byte-parity test)
       // keeps its live-serve-identical contract when it omits the flag.
-      adminPreview: input.adminPreview === true,
+      adminPreview: input.adminPreview === true && !input.asVisitor,
       siteSettingsHref: input.siteSettingsHref ?? null,
       sectionsHtml,
       bannersMountHtml: LG_BANNERS_MOUNT_HTML,
@@ -6407,7 +6412,7 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    // Without them Play draws no header, progress row, Back or footer (studio/play.ts, headerPreview), so a page on the newer engine
+    // Play sets the header and its progress up from them (studio/play.ts), so a page on the newer engine
     // always sends them. The list is the older engine's, whose preview stays as it was.
     const customHeader = frame && (dynamicPage || hasHeaderParts || framePacks.length || playProgress ||
       frame.header.brand_name_mode || frame.header.row_height_px ||
@@ -6427,6 +6432,8 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
+      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
+      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
     };
   }
 
@@ -6754,7 +6761,9 @@ async function composedVariantPreviewResponse(
     sharedPages = [];
   }
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages([...sharedPages, ...variantPages]).map((rs) => rs.section);
+  // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
+  // scripts followed the hidden second one, so an answer's message lost its own look.
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6828,6 +6837,7 @@ async function composedVariantPreviewResponse(
     // builder/Templates preview route — the one caller that should show the
     // no-logo hint (see ComposedVariantPreviewInput.adminPreview's comment).
     adminPreview: true,
+    asVisitor: typeof body.play_header === "boolean", // only Preview and Play send it
     // Rework §8.8 (follow-up round): the previewed site's real Site-settings
     // admin URL, when a site_id was given (null when none was — no fabricated
     // href).
@@ -6869,6 +6879,7 @@ async function composedVariantPreviewResponse(
     if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
+    if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
@@ -7328,7 +7339,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
       // change made elsewhere — the board's shared-slot save above all: a
       // section placed on the Shared first page still read "The shared first
       // page needs at least one section." while the real gate said nothing.
-      // Cheap (two read waves, never throws: it returns [] on any DB error).
+      // Cheap (two read waves, never throws: a check that couldn't run is a row of its own).
       const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote, c.env.CACHE);
       const kv = (c.env as { CACHE?: { get?: (k: string) => Promise<string | null> } }).CACHE;
       const raw = typeof kv?.get === "function" ? await kv.get(preflightKvKey(variantHint)) : null;
@@ -7926,7 +7937,51 @@ async function auctionPathProblems(
 // Compute the quote-level preflight across every ACTIVE variant of every
 // funnel. The normative report stamps the FIRST blocking variant's identity
 // (the §5.2 shape carries one funnel/variant pair); blocks aggregate.
+/** `db`, noting whether a read failed. An older schema without the table or column has nothing to read: that is no failure. */
+function watchReads(db: D1Database): { db: D1Database; failed: () => boolean } {
+  let failed = false;
+  const note = (error: unknown): never => { failed ||= !/no such (table|column)/.test(String(error)); throw error; };
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const statement = (stmt: D1PreparedStatement): D1PreparedStatement => {
+    const watched = {
+      bind: (...values: unknown[]) => statement(stmt.bind(...values)),
+      first: (...args: []) => stmt.first(...args).catch(note),
+      all: () => stmt.all().catch(note), run: () => stmt.run().catch(note), raw: (...args: []) => stmt.raw(...args).catch(note),
+    } as unknown as D1PreparedStatement;
+    real.set(watched, stmt);
+    return watched;
+  };
+  const watched = {
+    prepare: (sql: string) => { try { return statement(db.prepare(sql)); } catch (error) { return note(error); } },
+    batch: (stmts: D1PreparedStatement[]) => db.batch(stmts.map(stmt => real.get(stmt) ?? stmt)).catch(note),
+  } as unknown as D1Database;
+  return { db: watched, failed: () => failed };
+}
+
+/** The verdict before publishing. A draft goes on only when EVERY check has answered (S0, REQUESTS 4010 (3)): several checks below skip
+ *  a read that failed, so this one place watches all of them, also those added later. */
 export async function computeQuoteActivationPreflight(
+  db: D1Database, quote: LeadgenQuoteRow, now: number = Date.now(),
+  opts?: { site_id?: string | null; cache?: KVNamespace; live?: boolean },
+): Promise<QuoteActivationPreflight> {
+  const watched = watchReads(db);
+  const isLive = async () => opts?.live || await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
+  let preflight: QuoteActivationPreflight;
+  try {
+    preflight = await computeActivationChecks(watched.db, quote, now, opts);
+  } catch (error) {
+    if (!watched.failed() || await isLive()) throw error;
+    return { ok: true, quote_id: quote.public_id, funnel_id: "", funnel_variant_id: "", blocks: [], computed_at: now, problems: [checkUnavailable(quote)] };
+  }
+  if (!watched.failed() || preflight.problems.some(p => p.path.startsWith("activation.check.unavailable"))) return preflight;
+  if (await isLive()) return preflight;
+  return { ...preflight, problems: [...preflight.problems, checkUnavailable(quote)] };
+}
+
+const checkUnavailable = (quote: LeadgenQuoteRow): Problem => ({ path: "activation.check.unavailable", scope: "section", severity: "error",
+  message: "The check couldn't run. Try again.", fix_url: QUOTE_BUILDER_LINK(quote.public_id) });
+
+async function computeActivationChecks(
   db: D1Database,
   quote: LeadgenQuoteRow,
   now: number = Date.now(),
@@ -7935,7 +7990,7 @@ export async function computeQuoteActivationPreflight(
   // site-logo-unresolvable warning can resolve THAT site's branding. The
   // site-agnostic surfaces (GET activation panel, variant-save store) omit it.
   // `cache` holds the saved themes: the contrast checks read the colours the visitor sees.
-  opts?: { site_id?: string | null; cache?: KVNamespace },
+  opts?: { site_id?: string | null; cache?: KVNamespace; live?: boolean },
 ): Promise<QuoteActivationPreflight> {
   const funnels = await readQuoteFunnels(db, quote.id);
   let firstFunnelId = "";
@@ -8003,7 +8058,7 @@ export async function computeQuoteActivationPreflight(
     // existing §14.1 error problems). A legacy quote (no shared page / no
     // default funnel) REPORTS the missing pieces here rather than 500ing
     // (L-192 seam). Independent of the per-funnel work above, so it overlaps it.
-    computeReworkActivationProblems(db, quote, opts?.cache),
+    computeReworkActivationProblems(db, quote, opts?.cache, opts?.live),
   ]);
 
   for (const entry of perFunnel) {
@@ -8040,9 +8095,10 @@ export async function computeQuoteActivationPreflight(
 // Rework §4.3-15 (§4.3-13 folded in) activation checks. Every failed check is
 // an error-severity Problem (blocks the PUT via the existing hasBlockingProblems
 // gate). Defensively wrapped: on ANY DB error (e.g. a pre-rework schema without
-// the M2/M3/M4 columns) it returns [] so the preflight never 500s (L-192) — the
-// rework checks simply do not apply to a non-rework schema.
-async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuoteRow, cache?: KVNamespace): Promise<Problem[]> {
+// the M2/M3/M4 columns) the older checks add no rows, so the preflight never 500s
+// (L-192). computeQuoteActivationPreflight notes the failed read: a draft waits.
+// `knownLive`: the caller has read that this quote is on; else it is read here.
+async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuoteRow, cache?: KVNamespace, knownLive = false): Promise<Problem[]> {
   const out: Problem[] = [];
   const fix = QUOTE_BUILDER_LINK(quote.public_id);
   const mk = (path: string, message: string): Problem => ({ path, scope: "section", severity: "error", message, fix_url: fix });
@@ -8051,18 +8107,19 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   // Start the checker here so its reads overlap the existing preflight reads.
   const checkRows = (async (): Promise<Problem[]> => {
     try {
-      const [{ checkQuoteProblems }, { isLiveQuote }] = await Promise.all([import("./dynamic/check/index"), import("./dynamic/check/live")]);
-      const [rows, live] = await Promise.all([checkQuoteProblems(db, quote, undefined, cache), isLiveQuote(db, quote.id)]);
-      // "Publish is off while the check has a block" (catalogue/specs/50-funnel.js, Status). A funnel that is already live
-      // keeps its findings as warnings; only missing checkout keys block it too.
-      return rows.map(row => ({
-        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : live ? "warning" : row.severity,
-      }));
+      const [{ checkQuoteProblems }, { publishLevel, publishStateOf }] = await Promise.all([import("./dynamic/check/index"), import("./dynamic/check/live")]);
+      const [rows, state] = await Promise.all([checkQuoteProblems(db, quote, undefined, cache), knownLive ? "live" as const : publishStateOf(db, quote.id)]);
+      // "Publish is off while the check has a block" (catalogue/specs/50-funnel.js, Status), by the funnel's state: publishLevel.
+      return rows.map(row => {
+        const rule = row.path.split(".")[2]!;
+        if (rule === "unavailable") return state === "live" ? { ...row, severity: "warning" } : row;
+        return { ...row, severity: publishLevel(rule, row.severity === "error" ? "block" : "warning", state) === "block" ? "error" : "warning" };
+      });
     } catch (error) {
       // An older schema has nothing to check. Else the check couldn't run: a draft waits, a live funnel keeps the existing verdict.
       if (/no such (table|column)/.test(String(error))) return [];
-      const live = await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
-      return live ? [] : [mk("activation.check.unavailable", "The check couldn't run. Try again.")];
+      const live = knownLive || await import("./dynamic/check/live").then(m => m.isLiveQuote(db, quote.id)).catch(() => false);
+      return live ? [] : [checkUnavailable(quote)];
     }
   })();
   try {
@@ -9168,7 +9225,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     (existingForQuote.slug ?? null) === slug && (existingForQuote.settings_overrides_json ?? null) === overrides;
   if (unchangedLink && existingForQuote !== null) {
     const [preflight, domainRow] = await Promise.all([
-      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId, cache: c.env.CACHE }),
+      computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), { site_id: siteId, cache: c.env.CACHE, live: !!existingForQuote.enabled }),
       c.env.DB.prepare("SELECT domain FROM sites WHERE id = ? LIMIT 1").bind(siteId)
         .first<{ domain: string | null }>().catch(() => null),
     ]);
@@ -9207,6 +9264,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   const preflight = await computeQuoteActivationPreflight(c.env.DB, quote, Date.now(), {
     site_id: siteId,
     cache: c.env.CACHE,
+    live: !!existingForQuote?.enabled,
   });
   const hasBlockingProblems = preflight.problems.some((p) => p.severity === "error");
   if (enabled && (!preflight.ok || hasBlockingProblems)) {
@@ -9222,8 +9280,10 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       .run();
   } else {
     await c.env.DB.prepare(
-      `UPDATE leadgen_site_quotes SET enabled = ?, slug = ?, settings_overrides_json = ?, updated_at = unixepoch()
-       WHERE id = ?`,
+      // The date moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
+      `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
+         updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN unixepoch() ELSE updated_at END
+       WHERE id = ?4`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id)
       .run();
@@ -9263,7 +9323,7 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
   if (!existing) return c.json({ error: "Not Found" }, 404);
-  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ?")
+  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ? AND enabled = 1")
     .bind(existing.id)
     .run();
   // §28: deactivation changes whether the slug serves — the cached shell would

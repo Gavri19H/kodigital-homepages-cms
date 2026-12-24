@@ -10,6 +10,25 @@ export async function isLiveQuote(db: D1Database, quoteId: number): Promise<bool
   ).bind(quoteId).first());
 }
 
+export type PublishState = "live" | "paused" | "draft";
+
+/** Paused: it has a site link, all are off, and one was on once. Nothing stores that directly: every writer of updated_at leaves a link
+ *  that is off, and stays off, alone (S0, REQUESTS 4152), so a date later than created_at says it. A link that was off and touched
+ *  before that release may carry a later date too (S0 counted the live ones on 24 December: none). */
+export async function publishStateOf(db: D1Database, quoteId: number): Promise<PublishState> {
+  const row = await db.prepare("SELECT MAX(enabled) AS live, MAX(updated_at > created_at) AS paused FROM leadgen_site_quotes WHERE quote_id = ?")
+    .bind(quoteId).first<{ live: number | null; paused: number | null }>();
+  return row?.live ? "live" : row?.paused ? "paused" : "draft";
+}
+
+const STRANDS = new Set(["dead_end", "back_only", "nothing_after_payment", "email_before_checkout", "price_list_coupon"]);
+/** Whether a finding stops publishing. Missing payment keys always do. A live funnel is warned about the rest; a paused one is refused
+ *  only for what leaves a visitor without a way on, or a buyer unable to pay (contract X80); a draft for every "block". Publish and Studio's Checks both ask here. */
+export function publishLevel(rule: string, level: CheckLevel, state: PublishState): CheckLevel {
+  if (level !== "block" || rule === "payment_keys" || state === "draft") return level;
+  return state === "paused" && STRANDS.has(rule) ? "block" : "warning";
+}
+
 function partUsesNewFeature(node: CheckNode): boolean {
   const dyn = node.props?.dyn;
   return (isRecord(dyn) && Object.keys(dyn).length > 0) || dynComponents().some(def => def.type === node.type);

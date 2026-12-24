@@ -11,6 +11,7 @@
 // Live per-page/per-condition TOGGLING is a runtime engine leg (documented
 // seam) — this file proves the SERVER markup + the hooks it stamps.
 
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { describe, expect, it } from "vitest";
 
 import { LG_BANNERS_MOUNT_HTML, LOGO_FALLBACK_CHIP_TEXT, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
@@ -861,16 +862,14 @@ describe("P5a 10B site-logo preview hint", () => {
     expect(html).not.toContain("Open Site settings");
   });
 
-  it("LIVE serve (adminPreview absent) shows the SAME chip — the fix is NOT admin-preview-gated (only the optional link is)", () => {
+  it("LIVE serve (adminPreview absent) shows no chip, and is the preview without it in every other byte", () => {
     const live = composed({}, 2, { branding: BRANDING_NO_LOGO });
     const liveExplicitFalse = composed({}, 2, { adminPreview: false, branding: BRANDING_NO_LOGO });
     const preview = composed({}, 2, { adminPreview: true, branding: BRANDING_NO_LOGO });
-    expect(live).toContain("lg-frame-logo-fallback");
+    expect(live).not.toContain("lg-frame-logo-fallback");
     expect(live).toBe(liveExplicitFalse);
-    // The chip's CORE content is byte-identical whether previewed or live —
-    // only an (unsupplied-here) siteSettingsHref-gated link could ever add a
-    // preview-only byte, and none is supplied by this helper.
-    expect(live).toBe(preview);
+    expect(preview).toContain("lg-frame-logo-fallback");
+    expect(live).toBe(withoutLogoChip(preview));
   });
 });
 

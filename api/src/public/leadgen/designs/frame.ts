@@ -565,7 +565,7 @@ function renderHeaderRegion(
           { ...frameNode("HeaderLogo", "frame_logo", accessibleLogo), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
-      : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
+      : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null);
   const brandName = h.brand_name_mode === "none" ? "" :
     renderHeaderBrandName(h.brand_name ?? (h.brand_name_mode === "show" ? "" : undefined), branding, logoProps);
   if (brandName !== "") {
@@ -1611,9 +1611,9 @@ function renderFooterV2(
   );
 }
 
-// A5 reserves the §8.8 chip for admin previews on frames that follow the theme.
-function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null, effectiveTokens: EffectiveTokens): string {
-  if (!adminPreview && followTheme(effectiveTokens)) return "";
+// The §8.8 chip is a sentence for the editor: admin previews only, with or without a theme (S0, REQUESTS 4046).
+function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null): string {
+  if (!adminPreview) return "";
   const icon =
     `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">` +
     `<rect x="3" y="6" width="18" height="13" rx="2" stroke="#8A93A3" stroke-width="1.8"/>` +

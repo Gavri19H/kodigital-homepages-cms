@@ -165,8 +165,8 @@ it("SC14 requires both role destinations for every alignment option and refuses 
 });
 
 it("SC14 rejects a reversible wrong factor, lossy seconds and an inverse confusing named and custom pixels", () => {
-  const path = "props.dyn.count_up.seconds";
-  const time = candidate("part-headline/animation/count-up-time", [{ path, role: "headline", key: "motion.count.duration_ms" }],
+  const path = "props.dyn.motion.delay_s"; // not the count-up time, which stays in its own field when it is saved (S0-0075)
+  const time = candidate("part-headline/animation/extra-wait-before-it-starts", [{ path, role: "headline", key: "motion.in.delay_ms" }],
     { look_kind: "motion", factor: 1000 });
   accept(time);
   reject({ ...time, factor: 1 }, path);

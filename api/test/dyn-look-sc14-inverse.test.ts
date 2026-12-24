@@ -102,10 +102,11 @@ it("drops unchanged echoes at option paths, exact factor inverses and type-speci
     { path: "props.dyn.text_look.look", role: "headline", key: "box.corners.all", options: { band: 8 } },
     { path: "props.dyn.title_appearance.line", role: "headline", key: "box.border.width", options: { true: 2 } },
   ]);
-  const time = candidate("part-headline/animation/count-up-time", [
-    { path: "props.dyn.count_up.seconds", role: "headline", key: "motion.count.duration_ms" }], { look_kind: "motion", factor: 1000 });
-  check([style, time], { headline: { "box.corners.all": 8, "box.border.width": 2, "motion.count.duration_ms": 1001 } },
-    { props: { dyn: { text_look: { look: "band" }, title_appearance: { line: true }, count_up: { seconds: 1.001 } } } });
+  // A wait is played from the look itself. (The count values are handed back to the part's own field: dyn-look-c1-count-up.test.ts.)
+  const time = candidate("part-headline/animation/extra-wait-before-it-starts", [
+    { path: "props.dyn.motion.delay_s", role: "headline", key: "motion.in.delay_ms" }], { look_kind: "motion", factor: 1000 });
+  check([style, time], { headline: { "box.corners.all": 8, "box.border.width": 2, "motion.in.delay_ms": 1001 } },
+    { props: { dyn: { text_look: { look: "band" }, title_appearance: { line: true }, motion: { delay_s: 1.001 } } } });
   const colour = candidate("part-car/style/more-style/answer-text-colour",
     [{ path: "props.choice_text.text_color_role", role: "answer_text", key: "text.colour" }]);
   for (const type of Object.keys(colour.binding.typePaths!)) {
