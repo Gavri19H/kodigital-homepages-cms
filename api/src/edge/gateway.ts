@@ -19,7 +19,7 @@ import { pickListicle, type ListiclePick } from "./listicle-select";
 import { perfstageRequest } from "./perfstage";
 import { BUILD_COLO_HEADER, PublicPage } from "./public-page";
 import { parseSiteSnapshot } from "./snapshot";
-import { seedStaticAssets, serveStatic } from "./static-cache";
+import { seedPageFiles, seedStaticAssets, serveStatic } from "./static-cache";
 import { listicleTag, siteQuoteTag } from "./tags";
 import type { GatewayRequestInput, PublicPageProps, SiteSnapshot } from "./types";
 import { handleVitals } from "./vitals";
@@ -375,7 +375,7 @@ async function serveCachedPage(
     if (sendBody) response = injectListicleGateway(inner, output.contextScript);
   } else if (inner.status === 200 && leadgen) {
     cookies = leadgenGatewayCookies(input.sid, sidWasAbsent);
-    if (sendBody) response = await injectLeadgenAssignment(inner, leadgen);
+    if (sendBody) response = await injectLeadgenAssignment(inner, leadgen, url.origin);
   }
 
   const headers = new Headers(response.headers);
@@ -510,6 +510,13 @@ async function dispatchGatewayRequest(
   const live = await honoFetch(request, env, ctx);
   const publicHtml = live.status === 200 && htmlContentType.test(live.headers.get("Content-Type") ?? "") &&
     !isAdminHost(new URL(request.url).hostname, env);
+  if (publicHtml && request.method === "GET" && cachedRoute(path)?.kind === "leadgen") {
+    try {
+      await seedPageFiles(new URL(request.url).origin, await live.clone().text());
+    } catch {
+      // The page goes out as it came.
+    }
+  }
   if (timing) {
     if (publicHtml) timing.inner += ", " + edgeMissTiming;
     return withGatewayTiming(live, timing, true);

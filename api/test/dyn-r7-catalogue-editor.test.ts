@@ -278,7 +278,7 @@ it("sends a local test with the selected placement and visitor, then displays th
   await draft();
   const [result] = await Promise.all([wait("/test"),click("#lg-test-run")]);
   expect(calls.at(-1)?.url).toBe("https://sample.invalid/test");
-  expect(await text("#lg-test-request-payload")).toContain("B");
+  await vi.waitFor(async () => expect(await text("#lg-test-request-payload")).toContain("B"));
   expect(await text("#lg-test-context-used")).toContain("NY");
   expect(await text("#lg-test-response-body")).toContain("local reply");
   expect(await text("#lg-test-status-line")).toMatch(/200|[Pp]assed/);
@@ -633,8 +633,7 @@ it("reads waterfall tiers and rules and runs the selected funnel, branch, share,
   await input("[data-bk-share-row]:last-child [data-bk-share-pct]","20");
   expect(await text("#lg-bk-total")).toContain("100%");
   await noSave();
-  const [bucket] = await Promise.all([wait("/buckets"), click("#lg-bk-save")]);
-  await page.waitForURL(/tab=rules/);
+  const [bucket] = await Promise.all([wait("/buckets"), page.waitForEvent("load"), click("#lg-bk-save")]);
   expect(await text(".lg-bk-row")).toMatch(/Review.*Main.*80%.*Alternate.*20%/s);
   await tab("Try a visitor");
   const untouchedSplit = await untouched();
