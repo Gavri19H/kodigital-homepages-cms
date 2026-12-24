@@ -1364,6 +1364,7 @@ function themeLibraryClientScript(): string {
       var isVersion = themeScope === 'This version only', source = target(), scope = themeScope, generation = epoch;
       var fid = funnel.public_id, vid = version && version.public_id;
       if (isVersion && !vid) return;
+      var written = false;
       // PUT /variants/:id replaces its override object. Re-read and retain the other override groups.
       return request('/quotes/' + encodeURIComponent(quiz.public_id)).then(function (latest) {
         if (generation !== epoch || scope !== themeScope || JSON.stringify(source) !== JSON.stringify(target())) return;
@@ -1376,6 +1377,8 @@ function themeLibraryClientScript(): string {
           if ((current.theme_id || '') === id) return;
           var overrides = Object.assign({}, current);
           if (id) overrides.theme_id = id; else delete overrides.theme_id;
+          versionStep(api + '/quotes/' + encodeURIComponent(quiz.public_id), vid, v.frame_overrides_json || null);
+          written = true;
           return request('/variants/' + encodeURIComponent(vid), 'PUT', {
             frame_overrides_json: overrides
           });
@@ -1384,12 +1387,21 @@ function themeLibraryClientScript(): string {
         if (JSON.stringify(f.theme_json || {}) === JSON.stringify(theme)) return;
         if (f.theme_json && !f.theme_json.theme_id &&
           !window.confirm('Replace the inline theme of ' + f.funnel_name + '?')) return;
-        return Promise.resolve(id ? themeToApply('/api/admin/leadgen/funnels/' + encodeURIComponent(fid) + '/theme', id) : theme).then(function (chosen) {
+        return themeToApply('/api/admin/leadgen/funnels/' + encodeURIComponent(fid) + '/theme', id, theme).then(function (chosen) {
           if (!chosen) return;
+          written = true;
           if (inspector.assignFunnelTheme) return inspector.assignFunnelTheme(fid, chosen);
           return request('/funnels/' + encodeURIComponent(fid) + '/theme', 'PUT', { theme_json: chosen });
         });
-      }).then(refresh);
+      }).then(refresh).then(function () {
+        if (!written) return;
+        var step = themeStep;
+        status(libraryPage, 'Theme applied.' + step.note);
+        offerUndo(libraryPage.querySelector('[data-theme-screen-status]'), step, function () {
+          return Promise.resolve(!isVersion && inspector.acceptFunnelTheme && inspector.acceptFunnelTheme(fid, step.body.theme_json))
+            .then(refresh).then(function () { status(libraryPage, 'Undone.'); });
+        });
+      });
     }
     function inventory() {
       return quotes.reduce(function (rows, quote) {

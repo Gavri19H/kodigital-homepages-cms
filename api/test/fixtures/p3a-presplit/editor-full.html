@@ -6122,20 +6122,26 @@ if (!document.getElementById('toast-animations')) {
      Storage access is wrapped exactly like the studio precedent, so a
      storage-denied browser degrades to the old silence instead of throwing. */
   var FLASH_KEY = 'lg-quote-flash';
-  function flashAfterReload(id, text) {
-    try { window.sessionStorage.setItem(FLASH_KEY, id + '|' + text); } catch (eFlashSet) {}
+  function flashAfterReload(id, text, step) {
+    try {
+      window.sessionStorage.setItem(FLASH_KEY, id + '|' + text);
+      if (step) window.sessionStorage.setItem(FLASH_KEY + '-undo', JSON.stringify(step));
+    } catch (eFlashSet) {}
   }
   function drainFlash() {
-    var raw = '';
+    var raw = '', step = null;
     try {
       raw = window.sessionStorage.getItem(FLASH_KEY) || '';
       window.sessionStorage.removeItem(FLASH_KEY);
+      step = JSON.parse(window.sessionStorage.getItem(FLASH_KEY + '-undo') || 'null');
+      window.sessionStorage.removeItem(FLASH_KEY + '-undo');
     } catch (eFlashGet) { raw = ''; }
     var cut = raw.indexOf('|');
     if (cut < 1) { return; }
     var slot = raw.substring(0, cut);
     if (slot !== 'lg-quote-ok' && slot !== 'lg-quote-error') { return; }
     showMsg(slot, raw.substring(cut + 1));
+    offerUndo(byId(slot), step, function () { flashAfterReload('lg-quote-ok', 'Undone.'); window.location.reload(); });
   }
 
   // --- 05 5.2 activation-preflight panel (server-verdict-driven re-render) --
@@ -7030,23 +7036,75 @@ if (!document.getElementById('toast-animations')) {
   }
 
   
-  function themeToApply(themeUrl, themeId) {
-    return fetch(themeUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
+  var themeStep = null;
+  function readToApply(url, what) {
+    return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (reply) {
       return reply.json().then(function (data) {
         if (reply.ok) return data;
-        var refusal = new Error(data.error || 'Could not read the theme of this funnel. Nothing was changed.');
-        refusal.refused = true;
-        throw refusal;
+        throw notApplied(data.error || 'Could not read ' + what + '. Nothing was changed.');
       });
-    }).then(function (data) {
-      var theme = { theme_id: themeId };
-      if (!data.own || (data.theme && data.theme.theme_id === themeId)) return theme;
+    });
+  }
+  function notApplied(message) { var refusal = new Error(message); refusal.refused = true; return refusal; }
+  function versionIn(quote, versionId) {
+    var found = null;
+    (quote.funnels || []).forEach(function (f) { (f.variants || []).forEach(function (v) { if (v.public_id === versionId) found = v; }); });
+    if (!found) throw notApplied('This version is no longer available. Nothing was changed.');
+    return found.frame_overrides_json || null;
+  }
+  function versionSave(overrides) { return { frame_overrides_json: overrides }; }
+  function versionStep(quoteUrl, versionId, before) {
+    var keeps = Object.keys(before || {}).some(function (key) { return key !== 'theme_id'; });
+    themeStep = { read: quoteUrl, version: versionId, url: '/api/admin/leadgen/variants/' + encodeURIComponent(versionId),
+      body: versionSave(before), note: keeps ? ' This version keeps its own header and colours.' : '' };
+  }
+  function themeOnVersion(quoteUrl, versionId, themeId) {
+    themeStep = null;
+    return readToApply(quoteUrl, 'this version').then(function (quote) {
+      var before = versionIn(quote, versionId);
+      versionStep(quoteUrl, versionId, before);
+      return versionSave(Object.assign({}, before, { theme_id: themeId }));
+    });
+  }
+  function storedNow(step) {
+    return readToApply(step.read, 'the theme').then(function (data) {
+      return JSON.stringify(step.version ? versionIn(data, step.version) : [data.theme, data.own || null]);
+    });
+  }
+  function offerUndo(place, step, done) {
+    if (!place || !step) return;
+    var seen = storedNow(step).catch(function () { return null; }), el = document.createElement('button');
+    el.type = 'button'; el.className = 'btn btn-outline'; el.textContent = 'Undo';
+    el.setAttribute('data-lg-theme-undo', ''); el.setAttribute('style', 'margin-left:.75rem');
+    el.addEventListener('click', function () {
+      el.disabled = true;
+      return Promise.all([seen, storedNow(step)]).then(function (both) {
+        if (both[0] !== both[1]) throw notApplied('The theme was changed since then. Nothing was undone.');
+        return fetch(step.url, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify(step.body) });
+      }).then(function (reply) {
+        return reply.json().then(function (data) { if (!reply.ok) throw notApplied(data.error || 'Could not undo.'); });
+      }).then(done).catch(function (error) {
+        place.textContent = error && error.refused ? error.message : 'Network error while undoing. Reload to see the theme as it is stored.';
+      });
+    });
+    place.appendChild(el);
+  }
+  function themeToApply(themeUrl, themeId, chosen) {
+    themeStep = null;
+    return readToApply(themeUrl, 'the theme of this funnel').then(function (data) {
+      themeStep = { read: themeUrl, url: themeUrl, body: { theme_json: Object.assign({}, data.theme, data.own) }, note: '' };
+      var theme = chosen || { theme_id: themeId };
+      var whole = !chosen && data.theme && !data.theme.theme_id && Object.keys(data.theme).some(function (key) { return key !== 'version'; });
+      if (!(data.own || whole) || (themeId && data.theme && data.theme.theme_id === themeId)) return theme;
       return new Promise(function (resolve) {
         var box = document.createElement('dialog'), text = document.createElement('p');
         box.setAttribute('data-lg-own-values', ''); box.className = 'card';
         box.setAttribute('style', 'margin:auto;max-width:min(30rem,92vw);padding:1.25rem');
         text.setAttribute('style', 'margin:0 0 1rem');
-        text.textContent = 'This funnel has its own values beside its theme: ' + data.own_words.join(', ') + '. Keep them on the new theme?';
+        var has = data.own && 'This funnel has its own values on top of its theme: ' + data.own_words.join(', ') + '. ';
+        text.textContent = !has ? 'This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.'
+          : themeId ? has + 'Keep them on the new theme?' : has + 'Without a saved theme they are removed.';
         box.appendChild(text);
         function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
         function button(caption, look, value) {
@@ -7055,8 +7113,13 @@ if (!document.getElementById('toast-animations')) {
           el.addEventListener('click', function () { answer(value); });
           box.appendChild(el);
         }
-        button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
-        button('Take the theme as it is', 'btn-outline', theme);
+        if (has && themeId) {
+          button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+          button('Take the theme as it is', 'btn-outline', theme);
+        } else {
+          button('Cancel', 'btn-primary', null);
+          button(has ? 'Remove them' : 'Replace it', 'btn-outline', theme);
+        }
         box.addEventListener('cancel', function () { answer(null); });
         document.body.appendChild(box);
         if (box.showModal) box.showModal(); else box.setAttribute('open', '');
@@ -9929,10 +9992,12 @@ if (!document.getElementById('toast-animations')) {
         var useOverride = themeOverrideActive();
         var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
-          ? fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
-              method: 'PUT', credentials: 'same-origin',
-              headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify({ frame_overrides_json: { theme_id: themeId } })
+          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId).then(function (save) {
+              return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(save)
+              });
             })
           : themeToApply(themeUrl, themeId).then(function (theme) {
               return theme && fetch(themeUrl, {
@@ -9945,7 +10010,7 @@ if (!document.getElementById('toast-animations')) {
           if (!res) { applyBtn.disabled = false; return; }
           // P8-6 N8 class sweep: r.ok was already read here, but the SUCCESS
           // path still reloaded with nothing said.
-          if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.'); window.location.reload(); return; }
+          if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.' + themeStep.note, themeStep); window.location.reload(); return; }
           applyBtn.disabled = false;
           showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Apply failed.');
         }).catch(function (error) {

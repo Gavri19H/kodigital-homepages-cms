@@ -45,11 +45,11 @@ async function page(): Promise<string> {
   return reply.text();
 }
 /** Presses the real button on the real page. Gives the new theme and what was asked. */
-async function press(): Promise<{ made: Obj; asked: string }> {
+async function press(name = "New one"): Promise<{ made: Obj; asked: string }> {
   const had = (await themes()).map(theme => theme.id), doc = miniDocument(await (await request(MANAGER)).text());
   const location = { href: MANAGER, search: "?" + MANAGER.split("?")[1], hash: "" };
   const confirm = vi.fn((_message: string) => true);
-  runInNewContext(THEME_MGR_SCRIPT, { document: doc, fetch: request, window: { location, prompt: () => "New one", confirm, setTimeout: vi.fn() } });
+  runInNewContext(THEME_MGR_SCRIPT, { document: doc, fetch: request, window: { location, prompt: () => name, confirm, setTimeout: vi.fn() } });
   doc.querySelector("[data-tm-save-funnel]")!.click();
   await vi.waitFor(() => expect(location.href).not.toBe(MANAGER));
   return { made: (await themes()).find(theme => !had.includes(theme.id))!, asked: confirm.mock.calls.map(call => call[0]).join("\n") };
@@ -85,20 +85,20 @@ it("a look only a funnel can hold is named and left out; the rest goes along", a
 });
 
 /** What an Apply button does: asks for the theme_json of the other saved theme, answers with `press`, stores it. */
-async function apply(themeId: string, press: string | null): Promise<string> {
+async function apply(themeId: string, press: string | null, chosen?: Obj): Promise<string> {
   const doc = miniDocument("<body></body>");
   const run = runInNewContext(`(function () {${themeToApplySnippet()}; return themeToApply; }())`, { document: doc, fetch: request, Promise, Object, Error });
-  const chosen = run(`/api/admin/leadgen/funnels/${FUNNEL}/theme`, themeId) as Promise<Obj | null>;
+  const answer = run(`/api/admin/leadgen/funnels/${FUNNEL}/theme`, themeId, chosen) as Promise<Obj | null>;
   const question = () => doc.querySelector("[data-lg-own-values]");
   let said = "";
-  await Promise.race([chosen, vi.waitFor(() => expect(question()).not.toBeNull())]);
+  await Promise.race([answer, vi.waitFor(() => expect(question()).not.toBeNull())]);
   if (question()) {
     said = question()!.querySelector("p")!.textContent;
     if (press === null) question()!.fire("cancel");
     else question()!.querySelectorAll("button").find(button => button.textContent === press)!.click();
     expect(question(), "the question closes").toBeNull();
   }
-  const theme = await chosen;
+  const theme = await answer;
   if (theme) {
     const reply = await request(`/api/admin/leadgen/funnels/${FUNNEL}/theme`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme_json: theme }) });
     expect(reply.status, await reply.clone().text()).toBe(200);
@@ -123,4 +123,75 @@ it("Apply asks nothing where nothing is lost: no own theme value, or the same th
   store({ theme_id: first, looks: LOOKS });
   expect(await apply(second, null)).toBe("");
   expect(JSON.parse((row() as Obj).theme_json)).toEqual({ theme_id: second, looks: LOOKS });
+});
+
+it.each([["Replace it", true], ["Cancel", false], [null, false]])("Apply on a funnel with a whole theme of its own, answer %s: it is not replaced unasked", async (press, replaced) => {
+  const id = await library();
+  store({ version: 1, palette: { accent: "success" }, looks: LOOKS });
+  const before = row();
+  expect(await apply(id, press)).toContain("a theme of its own that is not in the library");
+  if (replaced) expect(JSON.parse((row() as Obj).theme_json)).toEqual({ theme_id: id, looks: LOOKS });
+  else expect(row()).toEqual(before);
+});
+
+it.each([["Remove them", true], ["Cancel", false], [null, false]])("Base design on a funnel with own values beside its theme, answer %s: they are named first", async (press, taken) => {
+  store({ theme_id: await library(), ...OWN, looks: LOOKS });
+  const before = row();
+  expect(await apply("", press, {})).toContain("Accent (#c2410c), Corners (Sharp). Without a saved theme they are removed.");
+  if (taken) expect(JSON.parse((row() as Obj).theme_json)).toEqual({ looks: LOOKS });
+  else expect(row()).toEqual(before);
+});
+
+it("a name the library already has: a theme of its own under that name, the first one stays as it was", async () => {
+  const id = await library(), first = (await themes())[0];
+  store({ theme_id: id, looks: LOOKS });
+  const { made } = await press(LIBRARY.name);
+  expect(made).toMatchObject({ name: LIBRARY.name, looks: { answer_card: LOOKS.answer_card } });
+  expect(made.id).not.toBe(id);
+  expect((await themes()).find(theme => theme.id === id)).toEqual(first);
+});
+
+it("a save the server refuses leaves no half theme, leaves the funnel alone and says so", async () => {
+  store({ theme_id: await library(), ...OWN, looks: LOOKS });
+  const before = row(), had = await themes(), doc = miniDocument(await (await request(MANAGER)).text());
+  const location = { href: MANAGER, search: "?" + MANAGER.split("?")[1], hash: "" }, kv = bindings.CACHE;
+  const full = (path: string, init?: RequestInit) => admin.request(path, init ?? {}, { ...bindings, CACHE: { ...kv, get: kv.get.bind(kv), put: () => Promise.reject(new Error("full")) } });
+  const button = doc.querySelector("[data-tm-save-funnel]")!;
+  runInNewContext(THEME_MGR_SCRIPT, { document: doc, fetch: full, window: { location, prompt: () => "New one", confirm: () => true, setTimeout: vi.fn() } });
+  button.click();
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(location.href, "no new theme is opened").toBe(MANAGER);
+  expect(await themes()).toEqual(had);
+  expect(row()).toEqual(before);
+});
+
+it.each([
+  ["Base design, own values removed", (id: string): Obj => ({ theme_id: id, ...OWN, looks: LOOKS }), "", "Remove them", {}],
+  ["a whole theme of its own replaced", (): Obj => ({ version: 1, palette: { accent: "success" }, looks: LOOKS }), "other", "Replace it", undefined],
+])("Undo after Apply, %s: the funnel has everything back; after somebody else's change nothing is undone", async (_name, stored, to, answer, chosen) => {
+  const [first, other, third] = [await library(), await library(), await library()], url = `/api/admin/leadgen/funnels/${FUNNEL}/theme`;
+  const put = (theme: Obj) => request(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme_json: theme }) });
+  for (const changed of [false, true]) {
+    store(stored(first));
+    const before = JSON.parse((row() as Obj).theme_json), doc = miniDocument("<body><p></p></body>"), place = doc.querySelector("p")!, done = vi.fn();
+    const code = runInNewContext(`(function () {${themeToApplySnippet()}; return { ask: themeToApply, step: function () { return themeStep; }, offer: offerUndo }; }())`,
+      { document: doc, fetch: request, Promise, Object, Error, JSON });
+    const asked = code.ask(url, to && other, chosen) as Promise<Obj>;
+    await vi.waitFor(() => expect(doc.querySelector("[data-lg-own-values]")).not.toBeNull());
+    doc.querySelector("[data-lg-own-values]")!.querySelectorAll("button").find(button => button.textContent === answer)!.click();
+    expect((await put(await asked)).status).toBe(200);
+    expect(JSON.parse((row() as Obj).theme_json)).not.toEqual(before);
+    code.offer(place, code.step(), done);
+    await new Promise(resolve => setTimeout(resolve, 50)); // the button has read what is stored now
+    if (changed) expect((await put({ theme_id: third })).status).toBe(200);
+    const now = row();
+    place.querySelector("[data-lg-theme-undo]")!.click();
+    if (changed) {
+      await vi.waitFor(() => expect(place.textContent).toBe("The theme was changed since then. Nothing was undone."));
+      expect(row()).toEqual(now);
+    } else {
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+      expect(JSON.parse((row() as Obj).theme_json)).toEqual(before);
+    }
+  }
 });

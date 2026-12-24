@@ -926,20 +926,26 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
      Storage access is wrapped exactly like the studio precedent, so a
      storage-denied browser degrades to the old silence instead of throwing. */
   var FLASH_KEY = 'lg-quote-flash';
-  function flashAfterReload(id, text) {
-    try { window.sessionStorage.setItem(FLASH_KEY, id + '|' + text); } catch (eFlashSet) {}
+  function flashAfterReload(id, text, step) {
+    try {
+      window.sessionStorage.setItem(FLASH_KEY, id + '|' + text);
+      if (step) window.sessionStorage.setItem(FLASH_KEY + '-undo', JSON.stringify(step));
+    } catch (eFlashSet) {}
   }
   function drainFlash() {
-    var raw = '';
+    var raw = '', step = null;
     try {
       raw = window.sessionStorage.getItem(FLASH_KEY) || '';
       window.sessionStorage.removeItem(FLASH_KEY);
+      step = JSON.parse(window.sessionStorage.getItem(FLASH_KEY + '-undo') || 'null');
+      window.sessionStorage.removeItem(FLASH_KEY + '-undo');
     } catch (eFlashGet) { raw = ''; }
     var cut = raw.indexOf('|');
     if (cut < 1) { return; }
     var slot = raw.substring(0, cut);
     if (slot !== 'lg-quote-ok' && slot !== 'lg-quote-error') { return; }
     showMsg(slot, raw.substring(cut + 1));
+    offerUndo(byId(slot), step, function () { flashAfterReload('lg-quote-ok', 'Undone.'); window.location.reload(); });
   }
 
   // --- 05 5.2 activation-preflight panel (server-verdict-driven re-render) --
@@ -4556,10 +4562,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var useOverride = themeOverrideActive();
         var themeUrl = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/theme';
         var req = useOverride
-          ? fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
-              method: 'PUT', credentials: 'same-origin',
-              headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-              body: JSON.stringify({ frame_overrides_json: { theme_id: themeId } })
+          ? themeOnVersion('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), variantPublicId, themeId).then(function (save) {
+              return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), {
+                method: 'PUT', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(save)
+              });
             })
           : themeToApply(themeUrl, themeId).then(function (theme) {
               return theme && fetch(themeUrl, {
@@ -4572,7 +4580,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           if (!res) { applyBtn.disabled = false; return; }
           // P8-6 N8 class sweep: r.ok was already read here, but the SUCCESS
           // path still reloaded with nothing said.
-          if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.'); window.location.reload(); return; }
+          if (res.ok) { flashAfterReload('lg-quote-ok', 'Preset applied.' + themeStep.note, themeStep); window.location.reload(); return; }
           applyBtn.disabled = false;
           showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Apply failed.');
         }).catch(function (error) {
