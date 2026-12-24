@@ -190,7 +190,8 @@ const CASES: Case[] = [
   ["PUT /dyn/l12/flow", "older", () => w.call("PUT", "/dyn/l12/flow?quote_id=" + quote().public_id, { v: 1, remember: { days: 30 } })],
   ["PUT /dyn/l6/progress", "older", () => w.call("PUT", "/dyn/l6/progress?quote=" + quote().public_id,
     { counter: { place: "header", format: "number", total: 12, start_offset: 0, hide_on: [] } })],
-  ["PUT /dyn/l7/settings", "newer", () => { area("popups", { rules: [], note: "stored by an older editor" });
+  // A real rule: a record the product could never store is refused earlier, before the engine guard is asked (R7-341).
+  ["PUT /dyn/l7/settings", "newer", () => { area("popups", { rules: [{ id: "offer", popup: "lgs_00000000000000000000000099", trigger: { kind: "leave" }, where: [], once: true }] });
     return w.call("PUT", "/dyn/l7/settings?quote=" + quote().public_id, { rules: [] }); }],
   ["PUT /funnels/:id/frame", "older", () => w.call("PUT", "/funnels/" + fid() + "/frame", { frame_config_json:
     { ...parse(one("SELECT frame_config_json FROM leadgen_funnels WHERE id = ?", older.id).frame_config_json), progress: { style: "dyn_sections" } } })],
