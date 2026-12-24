@@ -10286,7 +10286,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       nodes[i].className = qid === selectedQuestionId ? base + ' ' + SELECT_CLASS : base;
       // §5.4: legacy frame-scope node → amber badge (unless Keep-acknowledged
       // this session). Inserted as a SIBLING above the node element.
-      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true && nodes[i].parentNode) {
+      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true${inspector ? " && ref" : ""} && nodes[i].parentNode) {
         nodes[i].parentNode.insertBefore(buildFrameBadge(qid, nodeType), nodes[i]);
       }
       // R2 P8 M6/R4 — the "fills: city" chip is GONE from the canvas. It was
