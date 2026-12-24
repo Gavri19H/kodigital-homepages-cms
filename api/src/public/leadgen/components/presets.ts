@@ -1811,7 +1811,7 @@ function answerGroupRootStyle(
     "justify-content": gridCols.hasPartialRow ? "center" : undefined,
     gap: ov(node, "gridGap") ?? (ctx?.picture_branding !== undefined ? sectionGapDefault(ctx, design) : undefined),
     width: width,
-    "max-width": widthCap(width, 300),
+    "max-width": widthCap(width),
     // R7 U11b: a fixed-width block-level grid centers via auto side-margins (no
     // display:block needed). {} for full/unauthored → byte-identical. P3a: a
     // node's authored layout.align overrides the default centering (start/end).
@@ -3157,10 +3157,9 @@ function widthCenteringEntries(
   };
 }
 
-// A part's own width never goes beyond its place. Small (300px) fits a phone; "100%" is Full. Boxes to type in are capped above
-// Medium (384px) only: stored pages have a Medium one, and they keep their drawing.
-function widthCap(width: string | undefined, above = 384): string | undefined {
-  return width !== undefined && Number.parseInt(width) > above ? "100%" : undefined;
+// A part's own width never goes beyond its place. Small (300px) fits a phone and keeps its stored bytes; "100%" is Full.
+function widthCap(width: string | undefined): string | undefined {
+  return width !== undefined && Number.parseInt(width) > 300 ? "100%" : undefined;
 }
 
 // PURE-per-call inline style for a node's design_overrides.size — unchanged
