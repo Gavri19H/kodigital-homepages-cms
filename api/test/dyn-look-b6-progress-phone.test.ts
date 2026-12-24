@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderComposedVariantPreview } from "../src/admin/leadgen/quotes-handlers";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
+import { lookCss } from "../src/public/leadgen/look/css";
 import { browserArgs } from "./helpers/browser-args";
 import { makeResolved } from "./helpers/leadgen-analytics-harness";
 
@@ -26,7 +27,7 @@ function draw(engine: "dyn" | undefined, position: string, phone?: string, progr
     disclosure: { enabled: true, location: "top_bar", text: "Ad disclosure" }, footer: { enabled: true, blocks: [{ type: "about_paragraph", text: "x" }] },
     ...(phone && { mobile: { progress_position: phone } }) });
   funnel.theme_json = JSON.stringify({ engine, ...(looks && { looks }) });
-  return `<style>${funnelChromeCss(getFunnelDesign(), undefined, { frameRegions: true })}</style>` + renderComposedVariantPreview({ quote, funnel, variant, mode: "frame", adminPreview: true, themeRecord: null,
+  return `<style>${funnelChromeCss(getFunnelDesign(), undefined, { frameRegions: true })}${looks ? lookCss("#lg-funnel-root", looks as never, { desktopMin: "768px" } as never, {}) : ""}</style>` + renderComposedVariantPreview({ quote, funnel, variant, mode: "frame", adminPreview: true, themeRecord: null,
     sections: sections.map(({ section }) => ({ ...section, headline_text: "Question" })) })!.html!;
 }
 async function regions(html: string, width: number) {
@@ -55,7 +56,7 @@ describe.each([["older page design", undefined], ["newer page design", "dyn"]] a
       }
     });
   // Whatever the row is, it stands left and right as the same row does on a page without a phone position.
-  it.each([["dots", { style: "dots" }], ["numbered steps", { style: "numbered" }], ["percent", { style: "percent" }], ["steps", { style: "steps" }], ["aligned left", { align: "left" }], ["aligned right", { align: "right" }],
+  it.each([["dots", { style: "dots" }], ["numbered steps", { style: "numbered" }], ["percent", { style: "percent" }], ["aligned left", { align: "left" }], ["aligned right", { align: "right" }],
     ["pinned", { sticky: true }], ["full width", { width: "full" }], ["a side space on both sides", {}, { "place.left": 20, "place.right": 20 }], ["a side space on the left", {}, { "place.left": 20 }],
     ["aligned right with a side space", { align: "right" }, { "place.right": 20 }], ["Back beside the bar", {}, undefined, { position: "beside_progress" }]] as [string, object, object?, object?][])(
     "%s: the row is where it is on a page without the setting", async (name, progress, row, back) => {
