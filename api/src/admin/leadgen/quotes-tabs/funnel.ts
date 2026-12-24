@@ -1835,7 +1835,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
-        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
+        getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
       var page = pageSave(funnelBase);
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
@@ -1851,6 +1851,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
+        if (clearedPhoneFrame && getPath(workingFrame, 'mobile.logo_size') === null) { // taken back and saved
+          clearPath(workingFrame, 'mobile.logo_size');
+          if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
         if (res1.body !== null) { frameDirty = false;${inspectorHost ? " frameDirtyPaths.clear();" : ""} }${inspectorHost ? `
         var target = saveTargetFunnelPublicId();
@@ -2107,9 +2111,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var group = path.split('.')[0];
     var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
     if (path === 'mobile.logo_size' && value === null) {
-      if (getPath(target, path) === undefined) { return; }
-      clearPath(target, path);
-      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      if (getPath(target, path) == null) { return; }
+      // The funnel's size is a look: the save must say it was taken back (null), a missing field is no reset.
+      if (target === workingFrame) { setPath(target, path, null); }
+      else {
+        clearPath(target, path);
+        if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      }
       // Reopening the tab must not restore the deleted funnel size from the boot projection.
       if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
     } else {

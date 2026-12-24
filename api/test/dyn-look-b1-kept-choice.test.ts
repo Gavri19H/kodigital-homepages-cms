@@ -187,12 +187,53 @@ describe("a width chosen on the funnel takes the saved theme's fixed row width a
     store(frameOf({ width }), own);
     const today = await page();
     expect(today, "stored today, both: draws as today").toContain("width:430px");
-    await save(frameOf({ width, thickness: "l" }));
-    expect.soft(stored().looks?.progress_row["size.width@desktop"], "another setting was changed").toBe("430px");
     store(frameOf(), own);
     await save(frameOf({ width }));
     expect.soft(stored().looks?.progress_row).toEqual({ "box.pad.top": 17, "size.row_width": width });
     expect.soft(await page() === plain, "the pick is drawn").toBe(true);
+  });
+
+  // Three ways the funnel can hold a width beside the 430: none, the older field, the look.
+  const FIXED = { "size.width@desktop": "430px", "box.pad.top": 17 };
+  const HELD: [string, Obj, Obj][] = [["no width stored", {}, FIXED], ["Content in the older field", { width: "content" }, FIXED],
+    ["Content as a look", {}, { ...FIXED, "size.row_width": "content" }]];
+  const read = async () => await (await admin.request(url, {}, world)).json() as Obj;
+  describe.each(HELD)("a fixed width of its own is in force: %s", (_name, progress, row) => {
+    beforeEach(async () => { await savedTheme(); store(frameOf(progress), { ...theme, looks: { progress_row: row } }); });
+
+    it("the editor names neither Content nor Full as chosen", async () => {
+      const shown = await read();
+      expect.soft(shown.unmatched_presets).toEqual(["theme-progress/look/width"]);
+      expect.soft(shown.frame_config.progress).toEqual({ style: "bar" });
+    });
+    it("another setting saved: the 430 stays, and so does everything else that was stored", async () => {
+      const shown = (await read()).frame_config as Obj;
+      await save({ ...shown, progress: { ...shown.progress, thickness: "l" } });
+      expect.soft(stored().looks?.progress_row).toEqual(row);
+      expect.soft(stored().progress).toEqual({ style: "bar", ...progress });
+      expect.soft(await page()).toContain("width:430px");
+    });
+    it.each(["content", "full"])("%s pressed: drawn, and shown as chosen", async width => {
+      const shown = (await read()).frame_config as Obj;
+      const after = await save({ ...shown, progress: { ...shown.progress, width } });
+      expect.soft(stored().looks?.progress_row).toEqual({ "box.pad.top": 17, "size.row_width": width });
+      expect.soft(after.progress.width).toBe(width);
+      expect.soft(await read()).not.toHaveProperty("unmatched_presets");
+      const picked = await page();
+      store(frameOf({ width }), { ...theme, looks: { progress_row: { "box.pad.top": 17 } } });
+      expect.soft(await page() === picked).toBe(true);
+    });
+    it("Undo of the pick: both records byte for byte as before", async () => {
+      const both = () => db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj;
+      const before = { ...both() }, today = await page(), shown = (await read()).frame_config as Obj;
+      await save({ ...shown, progress: { ...shown.progress, width: "full" } });
+      const headers = { "Content-Type": "application/json", "X-Look-Version": "1" };
+      const tag = (await admin.request(url, { headers }, world)).headers.get("ETag")!;
+      const undo = await admin.request(url, { method: "PUT", headers: { ...headers, "If-Match": tag }, body: JSON.stringify({ restore: before }) }, world);
+      expect(undo.status, await undo.clone().text()).toBe(200);
+      expect.soft({ ...both() }).toEqual(before);
+      expect.soft(await page() === today).toBe(true);
+    });
   });
 
   it("another value of the theme's row stays", async () => {

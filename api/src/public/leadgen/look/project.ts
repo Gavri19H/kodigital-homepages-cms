@@ -31,9 +31,13 @@ export { companionTargets, rowLookKey } from "./binding-fields";
 
 // The first key excludes each remaining key, which can coexist with one another.
 const partners = new Map<LookKey, LookKey[]>();
+/** The page draws this value in its own markup, not by a style rule. */
+export function drawnInMarkup(key: LookKey): boolean {
+  return (LOOK_SHAPE.values[key] as { reader?: string } | undefined)?.reader === "markup";
+}
 for (const group of shape.exclusive_pairs) {
   // A value drawn by the page's own markup counts at every width, so it excludes the others at every width.
-  if ((LOOK_SHAPE.values[group[0]!] as { reader?: string }).reader === "markup") {
+  if (drawnInMarkup(group[0]!)) {
     const others = group.slice(1).flatMap(other => ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => other + suffix));
     partners.set(group[0]!, others);
     for (const other of others) partners.set(other, [group[0]!]);

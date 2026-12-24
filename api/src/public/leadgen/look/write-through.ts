@@ -21,7 +21,7 @@ import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
+import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
 import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
@@ -197,12 +197,20 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return undefined;
 }
 
+/** A setting the page draws in its own markup (Content / Full) is out of force while the scope's looks hold a value that
+ *  excludes it (a fixed width): the editor then marks no option, and pressing one, also the stored one, is an edit. */
+function outOfForce(row: MapRow, looks: unknown): boolean {
+  const held = row.binding?.owner === "frame" && row.look_kind === "value" ? roleLooks(looks, row.role) : undefined;
+  return !!held && row.look.some(key => drawnInMarkup(key) && exclusivePartners(key).some(other => held[other] != null));
+}
+
 /** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
  *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
   const matched = new Set<string>();
-  const candidates: MapRow[] = [];
+  const candidates: MapRow[] = [], hidden = owner === "frame" ? rows.filter(row => outOfForce(row, looks)) : [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {
+    if (hidden.includes(row)) return [];
     const field = shownField(row, record, looks, source);
     if (row.binding.owner === owner && row.binding.kind !== "widget" && row.look_kind === "preset") {
       if (field) {
@@ -223,9 +231,14 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
     });
     if (!compatible) unmatched.add(row.control);
   }
-  const flagged = owner === "part" && unmatched.size > 0;
-  if (!shown.length && !flagged) return record;
+  for (const row of hidden) unmatched.add(row.control);
+  const flagged = owner === "part" && unmatched.size > 0, stale = hidden.filter(row => oldFieldOf(row, record));
+  if (!shown.length && !flagged && !stale.length) return record;
   const out = structuredClone(record);
+  for (const row of stale) {
+    const segs = bindingHomes(row)[0]!.split(".");
+    delete (at(out, segs.slice(0, -1)) as Obj)[segs.at(-1)!];
+  }
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
   if (flagged) out.unmatched_presets = [...unmatched];
   return out;
@@ -267,8 +280,9 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
       same(roleLooks(looks, role)?.[key], roleLooks(nowLooks, role)?.[key]));
     return kept ? { value: null, selector } : null;
   }
-  const own = stored && oldFieldOf(row, stored);
-  const was = own ?? (stored && shownField(row, stored, looks));
+  const off = outOfForce(row, looks);
+  const own = stored && !off && oldFieldOf(row, stored);
+  const was = own || (stored && !off && shownField(row, stored, looks)) || undefined;
   const next = oldFieldOf(row, now);
   if (next) return same(next.look, was?.look) ? null : { value: next.stored };
   if (!resets || !was || own) return null;
@@ -494,7 +508,14 @@ export function frameReadBack(frame: Obj, looks: unknown, rows: readonly MapRow[
 
 /** S2-B4: the saved frame config without the shown fields the save sent back unchanged (the same object when none). */
 export function frameWithoutEchoes(before: unknown, after: Obj, looks: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  return withoutEchoes(isObj(before) ? before : {}, after, frameRows(rows), looks);
+  const stored = isObj(before) ? before : {};
+  let out = withoutEchoes(stored, after, frameRows(rows).filter(row => !outOfForce(row, looks)), looks);
+  // The view leaves out a field that is out of force: a save that does not set it keeps what is stored.
+  for (const row of frameRows(rows)) if (outOfForce(row, looks) && !oldFieldOf(row, after)) {
+    const kept = oldFieldOf(row, stored);
+    if (kept) out = setPath(structuredClone(out), bindingHomes(row)[0]!, kept.stored);
+  }
+  return out;
 }
 
 /** The funnel's theme_json and frame config with each frame edit written through its row. A companion may also

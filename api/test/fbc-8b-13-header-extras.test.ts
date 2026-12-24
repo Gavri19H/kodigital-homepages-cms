@@ -7,6 +7,7 @@ import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { renderOverrideSwitch } from "../src/admin/leadgen/quotes-tabs/shared";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
 import { LG_BANNERS_MOUNT_HTML, renderQuoteFrame } from "../src/public/leadgen/designs/frame";
+import { takeCleared } from "../src/public/leadgen/look/write-through";
 import { effectiveFrame, validateFrameConfig, type EffectiveFrameConfig, type StoredFrameConfig } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
@@ -131,11 +132,12 @@ function quote(record: StoredFrameConfig, applied?: EffectiveFrameConfig, overri
   const context = { document, window, fetch, setTimeout: window.setTimeout };
   runInNewContext(QUOTE_EDITOR_SCRIPT, context);
   runInNewContext(field('[data-panel="templates"] script').textContent, context);
-  return { field, edit, variants, async save() {
+  return { field, edit, variants, sent: frames, async save() {
     const count = frames.length;
     field("#lg-variant-save").click();
     await settle();
-    const saved = frames[count];
+    const saved = frames[count] && structuredClone(frames[count]);
+    if (saved) takeCleared(saved as Record<string, unknown>); // as the server does before it checks the frame
     return saved && validated(saved);
   }, draft() {
     field("#lg-tpl-new-name").value = "Header example";
@@ -303,6 +305,13 @@ describe("header extras in the frame editor", () => {
     expect(editor.field(phone("")).checked).toBe(true);
     expect(visitor(ui.save()).querySelector("#lg-funnel-root")?.className).not.toContain("lg-frame--m-logo-");
     expect(await editor.save()).toBeUndefined();
+  });
+
+  it("says that the phone size was taken back: the size is a look, and a field that is only missing is no reset", async () => {
+    const editor = quote({ mobile: { logo_size: "l", hide_footer: true } });
+    editor.edit(phone(""), true);
+    await editor.save();
+    expect(editor.sent.at(-1)!.mobile).toEqual({ logo_size: null, hide_footer: true });
   });
 
   it("leaves an unmatched phone size visible and intact until the operator chooses a chip", async () => {
