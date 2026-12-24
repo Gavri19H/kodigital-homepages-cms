@@ -189,7 +189,7 @@ export interface RenderQuoteFrameInput {
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
   progressCounter?: ProgressSettings["counter"];
-  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean };
+  headerScreen?: HeaderScreen & { step: number; hasAlignment?: boolean; staticPreview?: boolean; barHiddenOn?: string[] };
   root: FrameRootIdentity;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
@@ -444,6 +444,12 @@ function headerGrid(back: boolean, side: CounterSide, centered: boolean): string
   return `"${areas}" / ${tracks}`;
 }
 
+// Screen ids come from the quote. Escape them for a CSS string in inline HTML (l5/theme-motion.ts:93).
+const shownScreens = (ids: string[]) => ids.map(id => {
+  const cssId = id.replace(/[^a-zA-Z0-9_-]/gu, char => `\\${char.codePointAt(0)!.toString(16)} `);
+  return `[data-lg-section-id="${cssId}"]:not([hidden])`;
+}).join(",");
+
 function renderHeaderCounter({ frame, progressCounter, sectionCount, headerScreen }: RenderQuoteFrameInput, design: DefaultFunnelDesign) {
   if (progressCounter?.place !== "header" || !progressCounter.format ||
       frame.progress.style === "numbered" || frame.progress.show_label) return;
@@ -464,14 +470,9 @@ function renderHeaderCounter({ frame, progressCounter, sectionCount, headerScree
     ` data-lg-progress-current="${current}" data-lg-progress-total="${total}" role="progressbar" aria-label="Progress"` +
     ` aria-valuemin="0" aria-valuenow="${current}" aria-valuemax="${total}" aria-valuetext="${stepText}">${label}</span>`;
 
-  // Screen ids come from the quote. Escape them for a CSS string in inline HTML (l5/theme-motion.ts:93).
-  const hiddenScreens = progressCounter.hide_on.map(id => {
-    const cssId = id.replace(/[^a-zA-Z0-9_-]/gu, char => `\\${char.codePointAt(0)!.toString(16)} `);
-    return `[data-lg-section-id="${cssId}"]:not([hidden])`;
-  });
-  const hiddenCounter = hiddenScreens.length
+  const hiddenCounter = progressCounter.hide_on.length
     // Once Counter + bar is mounted, its region follows the engine's current section even on a multi-section page.
-    ? `#lg-funnel-root:not(:has(.lg-frame-progress--dyn_counter [data-lg-dyn-counter])):has(${hiddenScreens.join(",")}) ${counter},` +
+    ? `#lg-funnel-root:not(:has(.lg-frame-progress--dyn_counter [data-lg-dyn-counter])):has(${shownScreens(progressCounter.hide_on)}) ${counter},` +
       `#lg-funnel-root:has(.lg-frame-progress--dyn_counter[hidden]) ${counter}{display:none}`
     : "";
   const width = frame.section_slot.max_width_px;
@@ -660,6 +661,7 @@ function renderProgressRegion(
   // byte-identical.
   leadBackHtml = "",
   track?: string,
+  hiddenOn: string[] = [],
 ): string {
   const p = frame.progress;
   if (p.style === "hidden") return "";
@@ -788,6 +790,11 @@ function renderProgressRegion(
       ? `,${scope} .lg-progress-fill::after` : "";
     inner += `<style>${scope} .lg-progress-fill${marker}{background-color:${fill}!important}` +
       `${scope} .lg-step[data-active]{background:${fill};border-color:${fill};color:${ownColourInk(p.color_role)}}</style>`;
+  }
+  // The script-drawn styles hide themselves (l6/client/progress.ts). As there, a showing Back beside the bar stays.
+  if (hiddenOn.length && !registeredFrameProgressStyle(p.style)) {
+    const row = `#lg-funnel-root:has(${shownScreens(hiddenOn)}) .lg-frame-progress`;
+    inner += `<style>${row}${leadBackHtml ? `:not(:has(.lg-back:not([hidden]))),${row}>.lg-frame-progress-main` : ""}{display:none!important}</style>`;
   }
   return region("progress", classes, inner, hookAttrs);
 }
@@ -1748,7 +1755,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   else if (frame.back.position === "in_header" && !frame.header.enabled) backAt.under_header_left = backHtml;
   else backAt[frame.back.position] = backHtml;
   progressAt[frame.progress.position] = renderProgressRegion(
-    frame, design, sectionCount, branding, besideProgress ? backHtml : "", effectiveTokens.progressTrack,
+    frame, design, sectionCount, branding, besideProgress ? backHtml : "", effectiveTokens.progressTrack, input.headerScreen?.barHiddenOn,
   );
 
   const trustAt: Record<EffectiveFrameConfig["trust_strip"]["placement"], string> = {
