@@ -29,6 +29,8 @@ export interface Line {
   want(w: World): unknown;
   /** Nothing is stored because the words say it can't be done: `read` stays, and the screen says this. */
   says?: RegExp;
+  /** The requests held back in "during", when a save starts with another one. */
+  holds?: RegExp;
   /** The promised value stands before what the person does first (Undo). */
   afterType?: true;
   /** Only these states (a line that shares its request with another line that has them all). */
@@ -160,10 +162,11 @@ export async function run(line: Line, state: State, product?: Product): Promise<
     }
     if (state === "during") {
       let free = () => {};
-      w.hold = { on: line.sends!, until: new Promise<void>(done => { free = done; }) };
+      w.hold = { on: line.holds ?? line.sends!, until: new Promise<void>(done => { free = done; }) };
       await line.press(win, w);
       const end = Date.now() + 5_000;
-      while (!sent().length && Date.now() < end) await win.page.waitForTimeout(25);
+      const held = () => w.writes.slice(from).some(x => (line.holds ?? line.sends!).test(`${x.method} ${x.path}`));
+      while (!held() && Date.now() < end) await win.page.waitForTimeout(25);
       const during = await line.during!.do(win, w).then(() => null, (e: Error) => e.message.split("\n")[0]!);
       await line.press(win, w).catch(() => {});
       free();

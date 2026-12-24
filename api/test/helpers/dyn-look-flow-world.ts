@@ -44,6 +44,8 @@ export interface World {
   hold: { on: RegExp; until: Promise<void> } | null;
   api(method: string, path: string, body?: unknown): Promise<Obj>;
   try(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; text: string }>;
+  /** Any request to the admin; `path` starts after /api/admin/leadgen. */
+  send(path: string, init: RequestInit): Promise<Response>;
   /** The headers of a GET that asks for the version of the record too. */
   head(path: string): Promise<Headers>;
   sql(text: string, ...args: (string | number)[]): Obj[];
@@ -114,6 +116,7 @@ export async function startWorld(product: Product = today): Promise<World> {
   };
   const world: World = {
     db, ids: { ...ids, second: made.public_id, secondVariant: made.variants[0].public_id }, writes: [], fault: null, hold: null, api, try: call,
+    send: async (path, init) => request(API + path, init),
     head: async path => (await request(API + path, { headers: { "X-Look-Version": "1" } })).headers,
     sql: (text, ...args) => db.prepare(text).all(...args) as Obj[], busy: () => under,
     async open(address, width = 1280) {

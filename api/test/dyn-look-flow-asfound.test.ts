@@ -10,7 +10,7 @@ const FOUND: [string, string, State, string][] = [
   ["B002", "publish-no-way-on", "done", "794bfe80"], ["B044", "duplicate-screen", "done", "adc461aa"], ["B045", "rename-save-name", "done", "adc461aa"], ["B046", "delete-answer", "done", "adc461aa"],
   ["B050", "theme-as-new", "done", "adc461aa"], ["B052", "delete-template-in-use", "done", "adc461aa"],
   ["B041", "look-typed-then-save", "done", "adc461aa"], ["B128", "theme-look-save", "during", "adc461aa"],
-  ["B053", "theme-values", "done", "adc461aa"], ["B133", "delete-asked-field", "done", "adc461aa"],
+  ["B016", "move-into-foldout", "done", "794bfe80"], ["B147", "add-product", "done", "794bfe80"], ["B142", "progress-in-new-funnel", "done", "794bfe80"], ["B133", "delete-asked-field", "done", "adc461aa"],
 ];
 describe("red where the fault was", () => {
   it.each(FOUND)("%s · %s · %s on %s", async (_, id, state, commit) => {

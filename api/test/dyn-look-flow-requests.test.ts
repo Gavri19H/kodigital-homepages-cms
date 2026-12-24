@@ -1,7 +1,9 @@
 // Values no button of today sends, sent straight to the server: refused with a sentence that names them, nothing stored.
+// Run: cd api && npx vitest run test/dyn-look-flow-requests.test.ts   (no browser)
 // Each case first sends a good value the same way and reads it back, so a refusal can't come from a wrong address.
 import { describe, expect, it } from "vitest";
-import { changed, startWorld, type Obj, type World } from "./helpers/dyn-look-flow-world";
+import { saveLooks } from "../src/public/leadgen/look/save";
+import { API, changed, ORIGIN, startWorld, type Obj, type World } from "./helpers/dyn-look-flow-world";
 
 interface Case { id: string; bench: string; names: RegExp; method: string; path(w: World): string; good(w: World): unknown; bad(w: World): unknown; headers?: true }
 const frameOf = (w: World) => w.sql("SELECT frame_config_json f, theme_json t FROM leadgen_funnels WHERE public_id = ?", w.ids.funnel)[0]!;
@@ -42,6 +44,38 @@ describe("refused by the server, by name", () => {
       expect.soft(bad.status, `refused; the answer: ${bad.text.slice(0, 200)}`).toBe(400);
       expect.soft(changed(kept, w.stored()), "nothing is stored").toEqual([]);
       if (bad.status === 400) expect(bad.text).toMatch(c.names);
+    } finally { await w.stop(); }
+  }, 60_000);
+});
+
+// One save of a screen and a theme together, the theme refused: the screen is put back by itself. No button sends this today.
+describe("a joined save that is refused halfway", () => {
+  const joined = async (w: World, cutUndo: boolean) => {
+    const section = w.ids.sections["part-button"]!, sent: string[] = [];
+    const result = await saveLooks([
+      { scope: "part", targetId: section, role: "button", part: { partType: "ContinueButton", partIndex: 0 }, changes: { "box.pad.top": 9 } },
+      { scope: "theme", targetId: w.ids.theme, role: "headline", changes: { "text.size": 33 } },
+    ] as never, { scope: "part", admin: ORIGIN, async fetch(url: string, init: RequestInit) {
+      const path = new URL(url).pathname.replace(API, ""), name = `${init.method ?? "GET"} ${path}`;
+      if (name.startsWith("PATCH /themes/")) { sent.push("theme"); return new Response(null, { status: 500 }); }
+      const headers = Object.fromEntries(new Headers(init.headers)), reply = await w.send(path + new URL(url).search, { ...init, headers });
+      if (name.startsWith("PATCH /sections/")) { sent.push("screen"); if (cutUndo && sent.length === 3) throw new TypeError("Connection lost"); }
+      return reply;
+    } } as never);
+    if (sent.join() !== "screen,theme,screen") throw new Error(`SETUP (not a red): sent ${sent.join()}; ${JSON.stringify(result).slice(0, 500)}`);
+    return { result, section };
+  };
+  const screen = (w: World) => JSON.parse(w.sql("SELECT content_json FROM leadgen_sections WHERE public_id = ?", w.ids.sections["part-button"]!)[0]!.content_json);
+  it("[B194] the screen is stored as it was before", async () => {
+    const w = await startWorld();
+    try { const before = screen(w); await joined(w, false); expect(screen(w)).toEqual(before); } finally { await w.stop(); }
+  }, 60_000);
+  it("[B195] the answer of putting back is lost: the screen isn't listed as written", async () => {
+    const w = await startWorld();
+    try {
+      const before = screen(w), { result, section } = await joined(w, true);
+      expect(screen(w), "it was put back").toEqual(before);
+      expect(result.written.filter(x => x.url.includes(section) && x.status !== 0), "listed as surely written").toEqual([]);
     } finally { await w.stop(); }
   }, 60_000);
 });

@@ -120,7 +120,6 @@ export const WAITING: string[] = [
   "dynamic/l11/tab.ts «Save»",
   "dynamic/l8/ui-auction.ts «Save shares»",
   "dynamic/l8/ui-offer-keys.ts «Save key»",
-  "dynamic/l8/ui-offers.ts «Save offer»",
   "inspector/engine.ts «Save»",
   "inspector/native-host.ts «Save»",
   "inspector/quote-offer-screens.ts «Save settings»",

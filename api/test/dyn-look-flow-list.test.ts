@@ -1,9 +1,11 @@
+// Run: cd api && npx vitest run test/dyn-look-flow-list.test.ts   (no browser)
 // The list of actions comes from the code: every place where a page of the funnel admin sends a change, and every button whose
 // words promise one, stands in a line of the action table or by name in dyn-look-flow-rest.ts. A new one turns this red.
 import { describe, expect, it } from "vitest";
 import { NOT_AN_ACTION, TIMES, WAITING } from "./helpers/dyn-look-flow-rest";
 import { buttons, counted, requests, sources } from "./helpers/dyn-look-flow-scan";
-import { TABLE } from "./helpers/dyn-look-flow-table";
+import { statesOf } from "./helpers/dyn-look-flow-engine";
+import { MONEY, TABLE } from "./helpers/dyn-look-flow-table";
 
 type File = ReturnType<typeof sources>[number];
 function open(all: File[]): string[] {
@@ -16,6 +18,11 @@ function open(all: File[]): string[] {
   ];
 }
 
+it("prints the lines", () => {
+  // id | words on the button | states | bench lines | file that runs it. One of them: npx vitest run test/dyn-look-flow-*.test.ts -t "'<id>'"
+  for (const l of TABLE) console.log(`flow_line ${l.id} | ${l.words} | ${statesOf(l).join(", ")} | ${l.bench?.join(" ") ?? "-"} | ${MONEY.includes(l.id) ? "money" : "actions"}`);
+  expect(new Set(TABLE.map(l => l.id)).size, "each id once").toBe(TABLE.length);
+});
 describe("every action of the admin has a line", () => {
   const all = sources();
   it("nothing in the code is unknown, nothing known is gone", () => { expect(open(all)).toEqual([]); });
