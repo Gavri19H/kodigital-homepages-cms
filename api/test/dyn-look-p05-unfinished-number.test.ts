@@ -62,7 +62,7 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
   });
 
   // The panel marks the name that was pressed, so that is what Save has to store.
-  it.each([["-", "Extra large", 40], ["1e", null, 37]] as const)("a name pressed, then %s in the exact size: the name marked is %s", { timeout: TIMEOUT }, async (keys, marked, stored) => {
+  it.each([["-", "Extra large", 40], ["1e", "Extra large", 40]] as const)("a name pressed, then %s in the exact size: the name marked is %s", { timeout: TIMEOUT }, async (keys, marked, stored) => {
     const kept = editor.part("part-headline"), part = structuredClone(kept);
     delete part.props.dyn.title_appearance;
     delete part.design_overrides;
@@ -74,7 +74,7 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
       await type("part-headline/animation/count-up-from", "9");
       await size.locator('[data-insp-option="Extra large"]').evaluate(el => (el as any).click());
       await type("part-headline/style/exact-size", keys);
-      expect(await size.locator('[data-insp-option][aria-pressed="true"]').evaluateAll(all => all.map(el => (el as any).getAttribute("data-insp-option")))).toEqual(marked ? [marked] : []);
+      expect(await size.locator('[data-insp-option][aria-pressed="true"]').evaluateAll(all => all.map(el => (el as any).getAttribute("data-insp-option")))).toEqual([marked]);
       await editor.save();
       expect(editor.part("part-headline").look.headline).toEqual({ "text.size": stored, "motion.count.from": 9 });
     } finally { editor.setPart("part-headline", kept); }

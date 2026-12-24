@@ -2123,6 +2123,21 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     onInput(id);
   }
+  // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,
+  // before anything reads it. A box emptied on purpose stays empty.
+  var numberBox, numberWas;
+  root.addEventListener('focusin', function (event) {
+    if (event.target.type !== 'number') return;
+    numberBox = event.target;
+    numberWas = numberBox.value;
+  });
+  function finishNumber(event) {
+    if (event.target !== numberBox || !unfinished(numberBox)) return;
+    numberBox.value = numberWas;
+    numberBox.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  root.addEventListener('change', finishNumber, true);
+  root.addEventListener('focusout', finishNumber);
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
   var studioSave = document.getElementById('lg-section-save');
