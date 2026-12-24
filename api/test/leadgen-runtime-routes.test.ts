@@ -17,6 +17,7 @@
 //     carrying faid=<attempt> → GET it → 302 + the click counted (clicked row +
 //     cap) — the full click money-path seam end-to-end.
 
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -712,6 +713,33 @@ describeDb("GET /lg/runtime/:version.js — committed bundle route (03 §3.2)", 
       const res = await reqTenant(env, path);
       expect(res.status, path).toBe(404);
       expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+  });
+});
+
+// The way back from release 2 is release 1 plus the script files of release 2's pages: nobody who got such a page is left without its script.
+describeDb("the way back from release 2: open pages of both releases keep their scripts", () => {
+  it("23.js is release 1's own script, 24.js the one of release 2, any other number is unknown", async () => {
+    const { env } = newHarness();
+    const sha = async (n: number) => {
+      const res = await reqTenant(env, `/lg/runtime/${n}.js`);
+      return [res.status, res.headers.get("Content-Type"), createHash("sha256").update(Buffer.from(await res.arrayBuffer())).digest("hex")];
+    };
+    expect(await sha(23)).toEqual([200, "text/javascript; charset=utf-8", "902a37f6c23e221bc53aa1b68a1a0efdd0fbb1930265c2392021fc70548903fc"]);
+    expect(await sha(24)).toEqual([200, "text/javascript; charset=utf-8", "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f"]);
+    expect([(await sha(22))[0], (await sha(25))[0]]).toEqual([404, 404]);
+  });
+
+  it("every hashed script of release 1 and of release 2 answers with its own bytes", async () => {
+    const { env } = newHarness();
+    const { LG_DYN_ENGINE_FILE } = await import("../src/public/leadgen/dynamic/client/dyn-engine.generated");
+    const { LG_DYN_LEGACY_FILES } = await import("../src/public/leadgen/dynamic/client/dyn-legacy.generated");
+    const { LG_DYN_PACKS } = await import("../src/public/leadgen/dynamic/packs.generated");
+    const files = new Set([LG_DYN_ENGINE_FILE, ...Object.values(LG_DYN_PACKS).map(pack => pack.file), ...Object.keys(LG_DYN_LEGACY_FILES)]);
+    expect(files.has("engine.921ca1d6.js"), "release 2's newer engine").toBe(true);
+    for (const file of files) {
+      const res = await reqTenant(env, "/lg/runtime/dyn/" + file);
+      expect([res.status, createHash("sha256").update(Buffer.from(await res.arrayBuffer())).digest("hex").slice(0, 8)], file).toEqual([200, file.split(".")[1]]);
     }
   });
 });

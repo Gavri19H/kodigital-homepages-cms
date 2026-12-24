@@ -1170,8 +1170,16 @@ function runtimeScript(js: string | undefined): Response {
   });
 }
 
-leadgenPublicRouter.get("/lg/runtime/:version_js", c =>
-  runtimeScript(c.req.param("version_js") === `${LEADGEN_TEMPLATE_VERSION}.js` ? LEADGEN_RUNTIME_JS : undefined));
+// The way back from release 2: this is release 1, and pages of release 2 that are still open keep their script. Number 24 is the same
+// bytes but for the number it reports.
+export const RUNTIME_FILES: Readonly<Record<string, string>> = {
+  [`${LEADGEN_TEMPLATE_VERSION}.js`]: LEADGEN_RUNTIME_JS,
+  "24.js": LEADGEN_RUNTIME_JS.replace(`="${LEADGEN_TEMPLATE_VERSION}",`, '="24",'),
+};
+leadgenPublicRouter.get("/lg/runtime/:version_js", c => {
+  const file = c.req.param("version_js");
+  return runtimeScript(Object.hasOwn(RUNTIME_FILES, file) ? RUNTIME_FILES[file] : undefined);
+});
 leadgenPublicRouter.get("/lg/runtime/dyn/:file", c => {
   const file = c.req.param("file");
   // Current manifest first; otherwise the previous release's engine/packs at
