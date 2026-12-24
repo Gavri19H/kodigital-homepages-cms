@@ -14,6 +14,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-addon-offer/style/more-placement/width-in-its-row": {
+  "hash": "94a5f2dd3d20f9392a7dc488156f83c74a7e9db92739fa453a45657e11d6098d",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-address/style/look": {
   "hash": "63a7e6a5e42596bf0b9743cc8660d123ebf4fc37bd17e6ba0b90c3ecebdb1a32",
   "run": "github-51572600651",
@@ -38,6 +43,11 @@
   "hash": "d59fbdc0ded6caad2a15bd5b4950e0a34d183bff6bfa7bbfe6f82e5688f93467",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-address/style/more-style/width-in-its-row": {
+  "hash": "fb7d0fd1707204df19d800ffb03ce743bb2caa27a1286513a8c5d367616cd3f0",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-amount/animation/when-the-answer-is-valid": {
   "hash": "149d515bc709f41fed0e7380661412239be0181a3305d1915829d6e259f4aed1",
@@ -69,6 +79,11 @@
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-amount/style/more-style/width-in-its-row": {
+  "hash": "89213ff1a5bdb3257d442b8e29bf332ab13faad0785700daa3870016bc81639e",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-bars-chart/animation/each-bar-takes": {
   "hash": "15ffadb494088f08f1b136b99f1dd4a3a08d0d42dd965fbdd2b4af98586e4b35",
   "run": "github-51587088967",
@@ -99,6 +114,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-bars-chart/style/more-placement/width-in-its-row": {
+  "hash": "e4408b54c554298a8e8252e89a4c2c519e80ca6a3c561057447a8e34785dbf6d",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-bars-chart/style/tick-when-a-bar-is-full": {
   "hash": "781263b825e1903cc9f6a15b96d8827879338b865312d740922b976e66daa963",
   "run": "github-51587088967",
@@ -119,6 +139,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-beforeafter/style/more-placement/width-in-its-row": {
+  "hash": "73f321c0b56962f409500ce6976dd80c84346f23d26ebec8f028d8876f71aaeb",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-button/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "9eb4b21c217e945acf2dec5af2759f47fbfd0d3962fa94d99a98664e8e2c7531",
   "run": "github-51586039091",
@@ -128,6 +153,11 @@
   "hash": "6f19f9ba6b725a143351b4b0833546e2259b11cdd0a046de3cccfdcd0c7eb356",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-button/style/more-style/width-in-its-row": {
+  "hash": "641fb64cc7109912e7e266105c8fe6c45fa5710d81a8987781cbc817d530eca7",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-car/animation/answers-come-in": {
   "hash": "1d4e85d75f15360e314d26766348f013a603a0d0c57e4f0f0a1d293e51ad2a01",
@@ -159,6 +189,11 @@
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-car/style/more-style/width-in-its-row": {
+  "hash": "42b4773559006124b6ed84ab4cfdf9cac822cd4efe3195f11507dfe481b3d1aa",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-car/style/picked-answer-looks": {
   "hash": "07fd97e251f59e25732ddb090750327687e19a337ad5ca66bb533f725fe4d772",
   "run": "github-51579251149",
@@ -184,6 +219,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-card/style/more-placement/width-in-its-row": {
+  "hash": "4f8792ec018953951f3591d0df034a9ad2e900b2bc5290b0eabf52fb4616ae74",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-checkout/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "9343c858e3cd31ef563efb8c51a92f70d2a537fa7acaf4e765bd2a506b4df72f",
   "run": "github-51586039091",
@@ -198,6 +238,11 @@
   "hash": "537100f4129a9dc450e1ffe42c12933d006f2c3b75587ed0a00a6643989a01e0",
   "run": "github-51595036981",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-checkout/style/more-placement/width-in-its-row": {
+  "hash": "1c7cbaac90087e34ba9cfa1ef6842b9926c2e08d2bc9a583f480134ca1973b14",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-choice/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "3190deda3355af240e61824bd1081ce3e1f0c5976c9ee57714627a82ca5623a4",
@@ -218,6 +263,11 @@
   "hash": "570b4e045875a6966b95b9f1e9d545130495bcae16792d317bd65c1343166c42",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-choice/style/more-style/width-in-its-row": {
+  "hash": "5410b085080fd471cc66a2393346ec990f0a67352ec95e4b09f7376c67d2cdd8",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-columns/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "d9b3ee782f5602271ef3423d6958b461bbed3725f4a025b1b6701f8b640b10a5",
@@ -243,6 +293,11 @@
   "hash": "d497dc9ae7e10b1a57cec41e5ddf3dc66c5fa10972f4094c8ed80becde057bcd",
   "run": "github-51582558837",
   "why": "it also clears the margins of the parts around it, which a look of one element does not"
+ },
+ "part-columns/style/more-placement/width-in-its-row": {
+  "hash": "c64ab71d3004b884a6a4766546afb7b25ae59f90b635d3d014eb6591c66cad68",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-contact/style/direction": {
   "hash": "7278844c09eaa7bdef68178ae8c3245a7d4b4599907aae9bea675c09281dbf65",
@@ -273,6 +328,11 @@
   "hash": "874bca2070ecef08f6bc8f4d47d14425a548cd79481ca649502c2afb2d415d7c",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-contact/style/more-placement/width-in-its-row": {
+  "hash": "ce8dda172fa6c587a2ac2ff52f1f3aa3c9c8ad112af757bc368a8a79343d3c55",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-cycle/animation/repeat": {
   "hash": "827b60e00c935637bf913823b4da8b593bb9ad056bbc2b58cc6d8a2a1b051701",
@@ -324,6 +384,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-cycle/style/more-placement/width-in-its-row": {
+  "hash": "8ea9fcc85a3406278f969cd910ea93bd4228fd045fb0b34f258358bfe7d07945",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-cycle/style/pill-border": {
   "hash": "c115736589130cc9acea1aa19f9348bc2614ef7671648482745dcd7fa6867c2e",
   "run": "github-51587088967",
@@ -369,6 +434,11 @@
   "run": "github-51595036981",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-date/style/more-style/width-in-its-row": {
+  "hash": "8a2e7ee81c31f9a6d494d5e9d37e6f13014fba94829433f72b2b54839b8700c6",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-divider/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "d64bd653ac8b9ff219b4ebe13c4b03b08f91fae1da92cc355aba2e39ed062866",
   "run": "github-51586039091",
@@ -378,6 +448,11 @@
   "hash": "c99c543671a40bf40dcc29b0dc9553d77c86ad07a47445e11b92f35566baee38",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-divider/style/more-placement/width-in-its-row": {
+  "hash": "5f016d9ecaa66d7ab99c956159e437ded63f080a7d55a10a9a41a01f7ae65af1",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-dropdown/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "35573455f3db6b7f1cefc88c9d26337853e89c64aee0d84039ed62a0d4c7839c",
@@ -398,6 +473,11 @@
   "hash": "07d5022efbd7eeea7ce35e6a4bab77421d5abdbd1f5ea84f902603481d08fcb4",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-dropdown/style/more-style/width-in-its-row": {
+  "hash": "cb3d9fed5a8ed5ec9355a16c96c1a2491887275ade1608c8ad6350479962ced8",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-email/animation/when-the-answer-is-valid": {
   "hash": "b607905c4365f862c495bb0cfb405fd3aad216322f3820785be031fbb59c901e",
@@ -434,6 +514,11 @@
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-email/style/more-style/width-in-its-row": {
+  "hash": "b102d5e8b67bffebca29075f6af9afa427e4098fd09a58cdf9497d601d942fd5",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-foldout/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "59619ffff200eb0c99e7115f7799afe0d392f2afdad917e6a0d634d43dac07cb",
   "run": "github-51586039091",
@@ -453,6 +538,11 @@
   "hash": "9e903c8e66388e54ac469809dc91850846c11b6971a63d8ce009e4900bd2b34c",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-foldout/style/more-placement/width-in-its-row": {
+  "hash": "612278f9669b9a96f13eb4b145199cd681a5da7135d64764985a7aa993a0359e",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-free-text/animation/when-the-answer-is-valid": {
   "hash": "2ef75e97f7ac83959e8fe8e1b7d896e4923517292583cf7e18b068cb80ccfbe4",
@@ -489,6 +579,11 @@
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-free-text/style/more-style/width-in-its-row": {
+  "hash": "118634e36ab620dde73a0ef68c702572a43aa1b0c25869829f11eb663168ed77",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-get-app/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "c1059aaec081f3ea306526800b2df176e3f5bb9668a1227cbc69f12d89db63d9",
   "run": "github-51586039091",
@@ -508,6 +603,11 @@
   "hash": "2c1c466c6f2ad258e446e5db46219ee5ebd4b09bdcfed9ef650202aee4446a47",
   "run": "github-51595036981",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-get-app/style/more-placement/width-in-its-row": {
+  "hash": "3d9ca93f4bb754b697608cff09d29dc3a225613950912f63918e36030a79403e",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-grid/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "5154d72e3d9eeef966b518a680ce04176d7b6a64ff9c3cefdb5a653596897c77",
@@ -534,6 +634,11 @@
   "run": "github-51582558837",
   "why": "it also clears the margins of the parts around it, which a look of one element does not"
  },
+ "part-grid/style/more-placement/width-in-its-row": {
+  "hash": "e4bd340541cef61cd1cbc4cb73cd709c095f23e75e406acccd6c4435024c9aae",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-group/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "2fe361ed389f8d1ba076553819a83506d90af39ddee532b998234bab585082ff",
   "run": "github-51586039091",
@@ -553,6 +658,16 @@
   "hash": "0f80abe2e53ece9efd6cc6126e7c615f2cca98c23d72a25882fed2b3de404049",
   "run": "github-51582558837",
   "why": "it also clears the margins of the parts around it, which a look of one element does not"
+ },
+ "part-group/style/more-placement/width-in-its-row": {
+  "hash": "26b599e137b2f223f241883e5b000e5eeedf339ab0e679464df023d686b2a4dc",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-headline/style/more-placement/width-in-its-row": {
+  "hash": "ed2833cf713b64a2ab974f65de416598e73096f8bc75481ab24c14f18e647171",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-highlight/animation/tiles-appear": {
   "hash": "c6376d8087386c0cff33075357c3049c6253342e3e2147aaa46bad87dc29900c",
@@ -588,6 +703,11 @@
   "hash": "848919ca0f39075c8dec69082c0badc79cbbd11aa56cbfee8a9570304634ba54",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-highlight/style/more-placement/width-in-its-row": {
+  "hash": "e5360366e62810fc64faeef315279df7a4898793c623794797b3b1ce0180a7b6",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-highlight/style/panel-colour": {
   "hash": "19bc2b010221248b930e4e9ec432362e3d8e37d37f6b158398c57e16a8f493e7",
@@ -634,6 +754,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-iconlist/style/more-placement/width-in-its-row": {
+  "hash": "e2053b12115883114351c007c26b1f49a46d8055efd0b7f9efe0f82ec021ad5e",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-in-page-progress/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "51bba27cb5afe648f92fd64b1d937de178bd0352d09f868291ba38acf1942c4a",
   "run": "github-51586039091",
@@ -654,6 +779,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-in-page-progress/style/more-placement/width-in-its-row": {
+  "hash": "e8c71b812f5e5d68d426d4541cb08a8bb05240d9e829b1565ab1c0823d063447",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-legal/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "92c5d9d7245898fcd17f11a3e09ac819af237c5a9289f5bb516589337dab9f6b",
   "run": "github-51586039091",
@@ -668,6 +798,11 @@
   "hash": "fda4e4ecc84f3a3cd9f99248425003d8aa16a0d4c2b9513bdccf489973b5072a",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-legal/style/more-placement/width-in-its-row": {
+  "hash": "674d45fd919eea50d85f22efe33f8800a86e2477612f3e763f5e95a64cb641ec",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-line-chart/animation/a-dot-travels-along-the-line": {
   "hash": "4bec455cba715da1d3b0346d352cd94661de5e7290fbdfa63b500f729ec391d4",
@@ -754,6 +889,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-line-chart/style/more-placement/width-in-its-row": {
+  "hash": "c8dad0ab3e889666bd6b9c3b3da3b6a2aaaf067b8d0599cdad19efe00628fd59",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-line-chart/style/point-labels": {
   "hash": "9e289148af823d47742ab74fb29c3435027e33f01eadb9b1ff9f0e2870c4efa5",
   "run": "github-51587088967",
@@ -809,6 +949,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-loading-steps/style/more-style/width-in-its-row": {
+  "hash": "1929ed9bcfaf88edf5b19c14a1be0b51e5077d3a4300e3da0fcf908e81afc41e",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-multi-select/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "bb61e4066b288abeb89595178f786b68661a99782b7f8a435a2eb4e3826df2ef",
   "run": "github-51586039091",
@@ -823,6 +968,11 @@
   "hash": "f5311507015c747c186a41be48ed2a5c8ad7f1366bcf7bb591f9610b7e0cfc69",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-multi-select/style/more-style/width-in-its-row": {
+  "hash": "24b749fc9bb06b4f3965adc7f57eaef7e0af7d689603884f1c16545ea657d9d7",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-name/animation/when-the-answer-is-valid": {
   "hash": "d3812908f0125a2e9977ecb6e2920b8156faeeac08dba58222910480b8a12425",
@@ -858,6 +1008,11 @@
   "hash": "f9a2a9d0d50ae31ce930ac38c6fa23b8e6c8695e3a8ef6b5bb1cb0b69af91196",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-name/style/more-style/width-in-its-row": {
+  "hash": "4ec44e4ff5725b87d78563dc3e4d8accb24e64dfa76235caa29c2834f985a438",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-number/style/live-line-look": {
   "hash": "9d41b095bc39b7fcad5f4d58b297d449373d3fca8f2b438c6a0052d685083ea1",
@@ -898,6 +1053,11 @@
   "hash": "4e60b43e45e5bd8b1a6a347ccf3dd71ba31343408d18e3606404f8ba97753c56",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-number/style/more-style/width-in-its-row": {
+  "hash": "bada6374bd798868a232a92bd259e7c8fe1b356b83d6def7126a76f1daa46c87",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-number/style/selected-unit-background": {
   "hash": "6a2b017750c7dd6e394c24329e3ebea44f105d1ee66bba76ba871e6eb6b0e242",
@@ -984,6 +1144,11 @@
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-phone/style/more-style/width-in-its-row": {
+  "hash": "f1db74a7dd895377ab02a4b08e94f3a87d073400a1b08d4c4aed72ac2767d1d3",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-picture-answers/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "cd0c935fec4756b2e64ded4dce7536beda73a59ded9aeda669a56a1bd19ad9ec",
   "run": "github-51586039091",
@@ -999,10 +1164,20 @@
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
  },
+ "part-picture-answers/style/more-style/width-in-its-row": {
+  "hash": "40730d721ef012754a4e09f2e212a2f37497c612e7a86e8680a71c086fa61f80",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-picture/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "45a37664d69b07d4fb84f13da449c1312ce95ba8c8689eaa6c57784e60e42cf9",
   "run": "github-51586039091",
   "why": "it nudges this one part on this one screen, and as a look it is drawn by another property than today"
+ },
+ "part-picture/style/more-placement/width-in-its-row": {
+  "hash": "fce26799ecf6145ab6bcff10af8fc90c6d2cba5d63430eb6f06c8676346596b4",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-plan-cards/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "ec0cdb20fb0cc136fa8a3e95c62ccafa8932ce6576b33451f217ce55e255543d",
@@ -1018,6 +1193,11 @@
   "hash": "42474fcc922a0d8ea91c4ab6937e495059c1b3286921320b8e6e950a4dd51957",
   "run": "github-51595036981",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-plan-cards/style/more-placement/width-in-its-row": {
+  "hash": "84f273ff982b9ac0ad15b7baa0c00c62d0b4885dd165431aabd996a891b07e47",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-plan-stages/animation/next-stage-peeks-in": {
   "hash": "296b26c87432c14fd139b7434a7474bc07eb9225fe5f1e4ced34092687a0e2cd",
@@ -1054,6 +1234,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-plan-stages/style/more-placement/width-in-its-row": {
+  "hash": "693fb9a5ef7bcb3af1178676655f11d6f9b0c846ba6f379137292d1f73898e57",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-question-group/style/line-between-questions": {
   "hash": "6359896eafb7dc12b0230e908505a02e27eea595413e903915318b89e747ad82",
   "run": "github-51572196208",
@@ -1078,6 +1263,11 @@
   "hash": "93c2e5ffe8e31bcb5b257cea35e7bb71a3c67e39fcee2ec23e303a5ef99c791c",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-question-group/style/more-placement/width-in-its-row": {
+  "hash": "c62ac7c435d2d9bdf1c66d7494c6e9ff8f389ab1e155043abe1a6d56e81f6d66",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-rating/animation/stars-fill": {
   "hash": "7b7c96809c08326c36aaba4ea93ef11fdaee5def15765f12ad8c44b8e4fcec4a",
@@ -1114,6 +1304,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-rating/style/more-placement/width-in-its-row": {
+  "hash": "0a1b04ba009015a2a7ed8aa75ad90ec36ce7a1466b57fac2b3310ce6a704aa51",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-rating/style/size": {
   "hash": "b94516cef2ecfd11683f036f3c7cdfa5cfd27766eb72f149063c709414200d51",
   "run": "github-51572196208",
@@ -1143,6 +1338,11 @@
   "hash": "fdc4a3ca223ddbc49140cbcbf00613cc6c2be3a2e7c482a9161ece248452949a",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-reviews/style/more-style/width-in-its-row": {
+  "hash": "aefeda69986fb163e7afb6533446647dfc6518f5603704183fe8413eade33276",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-ring-loader/animation/number-counts": {
   "hash": "5086ef06b40e0cd447f8e171cc90a9c1f14effa75c8c9ede9f2c56a023d57f9f",
@@ -1178,6 +1378,11 @@
   "hash": "883c3ccf9187295c03f09e5ddef82fbbef3ca3f75e49c92690c1c5b6a262b413",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-ring-loader/style/more-placement/width-in-its-row": {
+  "hash": "3fdfff1ef7f18a67429549677688c521ad31a14bd81e3592b7ef2023fd9643d4",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-ring-loader/style/ring-ends": {
   "hash": "a93995a21c76476161493567ff021f9c653f6b9a6663f04fcb8a810b7d6b6539",
@@ -1239,6 +1444,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-scale/style/more-placement/width-in-its-row": {
+  "hash": "8db6743a0061875e62e40549e2a2abd558f9c1cbcb580e3a0758b2158aba447f",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-scale/style/thickness": {
   "hash": "74e2a344d0d424717d2e0c50a9346e3d2e095c89ee200a852ac550bada722201",
   "run": "github-51587088967",
@@ -1269,6 +1479,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-scratch/style/more-placement/width-in-its-row": {
+  "hash": "2a440f0beb6ca89e0ad9a98792f8e59318b0620121d80bb1935b1752d0e3b6e5",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-slider/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "a0aecdacbef48de3ec9c8cf4cf11a34f790027798f77233b0a6ce7cbf706227c",
   "run": "github-51586039091",
@@ -1283,6 +1498,11 @@
   "hash": "c0b1ea25327d2742b26a96bcb5429ce343af4218b02dba0f3ea6afadb36d68bb",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-slider/style/more-style/width-in-its-row": {
+  "hash": "42a867afe2c63609042e8e933ee53e5499348e64f0cd9acc7c04b3f7a35e4bd9",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-slides/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "eb245ac4888f9cadf4fc338f6426c160f4050ddde661aa7083e00d391496ae32",
@@ -1303,6 +1523,11 @@
   "hash": "87af70b2f21dafa5ba5bcb815b8cfa2f82c0b83abe131b3e30ef6f26c47cb2e5",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-slides/style/more-placement/width-in-its-row": {
+  "hash": "8a7dbf48c0a3a9868f163f0b7511a99e38d0cd74b41ac33246ee167a2b0cf222",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-sticky/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "c4ce0910ec563a496cb1f9a3a378d33a2c22d514f72840ec40bbd2b5a6c1d8fc",
@@ -1334,6 +1559,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-story/style/more-placement/width-in-its-row": {
+  "hash": "489f7fcba5812ad3862804342f4c6420103ac0e8bd22913c06e745c9e9dfd72b",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-subheadline/style/look": {
   "hash": "40a99b024bd94a7952b1f030f2fcc6422b77942483fde7bfdab1e65965cc94f4",
   "run": "github-51572196208",
@@ -1353,6 +1583,11 @@
   "hash": "575d3dfbe324323b8e390960b0f6d562eca8ef874a706aa4cc06c2268c45a09e",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-subheadline/style/more-placement/width-in-its-row": {
+  "hash": "8a41ce0ee6b0afacc02dacaff910c00779960e609fc0aa4735dd5f8e7dd124db",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-table/animation/rows-appear": {
   "hash": "d48621414d855fc871814342ed52791ccba7e56d053d8d98d657614641e03380",
@@ -1379,6 +1614,16 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-table/style/more-placement/width-in-its-row": {
+  "hash": "873f9f78e97dfc2c3987a8879be02558633e987c76c236e3189ec6d8c72a32ee",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-text/style/more-placement/width-in-its-row": {
+  "hash": "7f916791b3e857c8ee9f785912f8d02b4b72ad6d397e8cb7e252dabd51e6080e",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-tick-box/style/linked-words-colour": {
   "hash": "49acb04a65dc3ad1f4662f60f255dc96045c815fb22e707266f30cb5d556686d",
   "run": "github-51575509479",
@@ -1398,6 +1643,11 @@
   "hash": "3be24afcdd0ebd0011d679e859e8283c4605176e45cb2154d64e2037a03cd437",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-tick-box/style/more-placement/width-in-its-row": {
+  "hash": "38cab4a44cb3c6956f3191d25535d88b08a5de4201ca1410b00c7968dc79315e",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-tick-box/style/text-size": {
   "hash": "75f7279caee6eac03f9ff8a9e5c1310f00e38b30f3205dac115557e9f5aafa7b",
@@ -1429,6 +1679,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-timer/style/more-placement/width-in-its-row": {
+  "hash": "6d96c96334563190eb8c637a9a7a1b7dbb494477bffe518692e09104d640dfb2",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-trust/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "7a9a0bb549dbf2e1668235fda5b070e047a2e5c3578135fcbba5a2b6579860b3",
   "run": "github-51586039091",
@@ -1444,6 +1699,11 @@
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
  },
+ "part-trust/style/more-placement/width-in-its-row": {
+  "hash": "f5e61c626058b19444f4ed80d5cc7f582521557be0afd1a84aa2af53c0ae594b",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-yes-no/style/more-style/fine-tune-position-up-to-48-px-each-way": {
   "hash": "aca1dd316033ec273b15ba2df23d51df6c494bc0986e1941b09c0f139ed5144a",
   "run": "github-51586039091",
@@ -1458,6 +1718,11 @@
   "hash": "0db1dbf29f9a18a9541f3f9c96222dcd37550bfe5559356208b6331f472e8bef",
   "run": "github-51586039091",
   "why": "it joins two parts in one row and is stored on both"
+ },
+ "part-yes-no/style/more-style/width-in-its-row": {
+  "hash": "6b22fd8912862e3d6ba4dc59d8b28fa13771a6f0f1a91099ee2e570203bb8a3d",
+  "run": "github-51632241190",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-zip/animation/when-the-answer-is-valid": {
   "hash": "f0f81abf32685fbae86ded8efe12b6abc43cc316ac221ef8a87285a9cfa5aea6",
@@ -1488,6 +1753,11 @@
   "hash": "a9991d068fd70001293d540ddf31b1324e6cea63282df067245b0129e507c677",
   "run": "github-51586039091",
   "why": "it takes the part out of a row that is stored on its neighbours too"
+ },
+ "part-zip/style/more-style/width-in-its-row": {
+  "hash": "32db129810f1213e529e7a8292234787ae8d2eff3d88f8ec5556fdc75072cc33",
+  "run": "github-51633427931",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "theme-charts/charts/bad": {
   "hash": "20e2ac8424a632b8d513c9f96ec33fc0465ae7d425f6026f148f4e254b385f6a",
