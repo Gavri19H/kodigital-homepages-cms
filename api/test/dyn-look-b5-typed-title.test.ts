@@ -124,31 +124,33 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(await page.locator("[data-outline-current-section]").first().innerText(), "the section's own name is a name, not the title").toContain("New section");
   }, 120_000);
 
-  it.each(["saved", "new"])("typing the labels of %s answers keeps the panel where it is", async which => {
+  it.each(["saved", "part-choice", "part-picture-answers"])("typing the labels of answers (%s) keeps the panel where it is", async which => {
     if (which === "saved") await pick("q_pick");
     else {
       await pick("q_text");
       await page.locator("[data-part-palette]").evaluate(d => { (d as any).open = true; });
-      await page.locator('[data-part-id="part-choice"]:visible').first().click();
+      await page.locator(`[data-part-id="${which}"]:visible`).first().click();
     }
-    await page.waitForTimeout(800);
+    await page.waitForTimeout(800); // the new part's panel
     const panel = () => page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry");
     const before = await panel(), labels = page.locator('[data-insp-entry]:visible [data-answer-label]:visible, [data-insp-entry]:visible input[aria-label*="abel"]:visible');
-    if (process.env.B5_SHOW) console.log(which, before, await page.locator("[data-insp-entry]:visible input:visible, [data-insp-entry]:visible textarea:visible").evaluateAll(all => all.map(b => [(b as any).getAttribute("aria-label"), (b as any).value, (b as any).closest("[data-insp-control]")?.getAttribute("data-insp-control")].join("|"))));
     expect(await labels.count(), "the labels have fields").toBeGreaterThanOrEqual(2);
     for (const [i, word] of ["Orange juice", "Apple juice"].entries()) {
       await labels.nth(i).click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type(word, { delay: 60 });
       await page.waitForTimeout(1_000);
-      expect.soft(await panel(), `the same panel after "${word}"`).toBe(before);
       expect.soft(await page.evaluate(() => (globalThis as any).document.activeElement.value), "the keyboard still stands in the field, with every letter").toBe(word);
+      if (i) await page.keyboard.press("Tab");
+      await page.waitForTimeout(500);
+      expect.soft(await panel(), `the same panel after "${word}"`).toBe(before);
     }
   }, 120_000);
 
   it("Different here on a part that is not saved yet says to save first; a saved part keeps its own values", async () => {
     const here = page.locator('[data-studio-module="different-here"]'), says = here.locator("[data-look-status]");
     await pick("q_text");
+    await page.locator('[data-insp-entry="part-text"] [data-insp-tab-btn="Style"]').click();
     const element = here.locator("[data-here-role]");
     await expect.poll(() => element.isEnabled()).toBe(true);
     await element.selectOption("body_text");
