@@ -83,7 +83,7 @@ describe.each(RECORDS)("$what", record => {
   it.each([["cut off", record.stored.slice(0, -20)], ["of a later version", later], ["empty", ""]])("a record that is %s: refused with a sentence that names the way out, and the way out works", async (_, json) => {
     store(json);
     const before = everything();
-    expect(await copy()).toEqual({ status: 409, body: { error: `Nothing was copied: the stored ${record.what} of this funnel can't be understood, so ${record.moved} can't be moved to the copy's screens. A copy without its own screens still works.` } });
+    expect(await copy()).toEqual({ status: 409, body: { error: `Nothing was copied: the stored ${record.what} of this funnel can't be understood, so ${record.moved} can't be moved to the copy's screens. A copy without its own screens still works, but its ${record.what} can't be changed there either.` } });
     expect(everything()).toEqual(before);
     expect((await copy(false)).status).toBe(201);
     expect(records()).toEqual([json, json]);
@@ -92,4 +92,18 @@ describe.each(RECORDS)("$what", record => {
 
 it("a funnel without stored records is copied as before", async () => {
   expect((await copy()).status).toBe(201);
+});
+
+it("a screen deleted while the copy is made is said as that, not as a failed read", async () => {
+  area = "none";
+  const real = sqlite.prepare.bind(sqlite), before = everything();
+  // The last look before the write: the screen is gone by then.
+  sqlite.prepare = ((sql: string) => {
+    if (/SELECT id, public_id FROM leadgen_sections WHERE id IN \(SELECT value/.test(sql)) return real("SELECT id, public_id FROM leadgen_sections WHERE ?1 IS NULL");
+    return real(sql);
+  }) as never;
+  const reply = await copy();
+  sqlite.prepare = real as never;
+  expect(reply).toEqual({ status: 409, body: { error: "Nothing was copied: a screen of this funnel was deleted in the meantime. Reload the page and copy it again." } });
+  expect(everything()).toEqual(before);
 });

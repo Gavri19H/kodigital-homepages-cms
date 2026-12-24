@@ -187,7 +187,7 @@ describe("pop-up rules that can't be read", () => {
     sqlite.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = 17 AND area = 'popups'").run(json);
     for (const reply of [await send("GET"), await send("PUT"), await send("PUT", undefined, [])]) {
       expect(reply.status).toBe(409);
-      expect(await reply.json()).toEqual({ error: "The stored pop-up rules of this funnel can't be read. They stay as they are, and nothing can be saved over them here." });
+      expect(await reply.json()).toEqual({ error: "The stored pop-up rules of the funnel “Profile” can't be read. They stay as they are, and nothing can be saved over them here." });
     }
     expect(storedJson("popups")).toBe(json);
   });

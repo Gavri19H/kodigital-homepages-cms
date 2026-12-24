@@ -1614,8 +1614,10 @@ export function studioRecordsScript(): string {
           var id = variant && variant.quote_id != null ? String(variant.quote_id) : null;
           if (id && quotes.indexOf(id) === -1) quotes.push(id);
         });
-        var index = 0, first = null;
+        var index = 0, first = null, unread = null;
         function next() {
+          // A record nobody can read is said only when no other funnel has a rule. Without a status its own words are the reason shown.
+          if (index >= quotes.length && !first && unread) throw new Error(unread.message);
           if (index >= quotes.length) return first;
           var id = quotes[index++];
           return request('/dyn/l7/settings?quote=' + encodeURIComponent(id)).then(function (settings) {
@@ -1623,6 +1625,10 @@ export function studioRecordsScript(): string {
             var found = { quote_id: id };
             if (wanted && mine.some(function (rule) { return rule.id === wanted; })) return found;
             if (mine.length && !first) first = found;
+            return next();
+          }, function (error) {
+            if (error.status !== 409) throw error;
+            unread = unread || error;
             return next();
           });
         }
