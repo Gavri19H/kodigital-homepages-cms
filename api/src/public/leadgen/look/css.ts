@@ -74,6 +74,8 @@ export interface LookCssContext {
   ownMaxWidth?: boolean;
   /** A row or stack must cancel wrapping set by the base layout. */
   baseWrap?: boolean;
+  /** The part holds other parts (Group, Columns, Card). */
+  layoutPart?: boolean;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
   has(key: string): boolean;
   /** In either responsive pass a key without a twin falls back to its base value so a rule that rewrites a whole
@@ -96,6 +98,23 @@ const AFTER_KEY = "place.above_after.<role>";
 // The shape admits numbers in px and complete lengths (em/rem or a resolved theme step).
 const px = (v: LookValue | undefined) => typeof v === "string" ? v : `${Number(v ?? 0)}px`;
 const sideMargin = (v: LookValue) => v === "auto" ? v : px(v);
+/** A field with a width of its own stands in the middle of its part's box when nobody chose a side. A side stored on the field, at any
+ *  level, beats that: it is handed over in --lg-field-*, so the width alone never moves the field. A box that was sent to a side takes a
+ *  narrow field along (--lg-slot-*); one with a widest width (name, car) stays in the middle. The box of a layout part hands nothing
+ *  down, because the parts inside it have boxes of their own. */
+const middle = (c: LookCssContext, edge: "left" | "right") => c.has("size.width") && !c.has("size.max_width") ? `var(--lg-slot-${edge},auto)` : "auto";
+/** Automatic side space needs a line of its own; a field a look hides at any level stays hidden (--lg-field-display, css-v2/box.ts). */
+const OWN_LINE: Decl = ["display", "var(--lg-field-display,block)"];
+const fieldSides = (c: LookCssContext): Decl[] => c.role !== "input" ? [] : [OWN_LINE,
+  ...(["left", "right"] as const).filter(edge => !c.has(`place.${edge}`)).map(edge => [`margin-${edge}`, `var(--lg-field-${edge},${middle(c, edge)})`] as const)];
+const placeSide = (edge: "left" | "right"): Entry => ({
+  keys: [`place.${edge}`],
+  write: c => {
+    const side = c.get(`place.${edge}`)!, margin = `margin-${edge}`;
+    if (c.role === "input") return [`--lg-field-${edge}`, margin].map(p => [p, side === "auto" ? middle(c, edge) : sideMargin(side)] as const);
+    return [[margin, sideMargin(side)], ...(c.role === "slot" && !c.layoutPart && (side === 0 || side === "auto") ? [[`--lg-slot-${edge}`, sideMargin(side)] as const] : [])];
+  },
+});
 // The fixed caps in presets.ts WIDTH_PRESET_CSS. Full leaves the original part root alone.
 const PART_WIDTH = { s: "300px", m: "384px", l: "480px" };
 const TEXT_ALIGN = { start: "left", center: "center", end: "right" };
@@ -253,7 +272,8 @@ export const LOOK_CSS_TABLE: {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
         return [["width", width],
           ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []),
-          ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];
+          ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : []),
+          ...fieldSides(c)];
       },
     },
     {
@@ -296,7 +316,7 @@ export const LOOK_CSS_TABLE: {
         if (width === "full") return [];
         if (width === "content") return [["max-width", getFunnelDesign().content.maxWidth]];
         if (typeof width === "string" && width.endsWith("%")) return [["max-width", width]];
-        if (width === "none" || typeof width === "number") return [["max-width", width === "none" ? width : px(width)]];
+        if (width === "none" || typeof width === "number") return [["max-width", width === "none" ? width : px(width)], ...(c.has("size.width") ? [] : fieldSides(c))];
         // FORM has already constrained custom widths to resolveFieldSize's 4px grid and bounds.
         const cap = isObj(width) ? px(width.custom_px as number) : PART_WIDTH[width as keyof typeof PART_WIDTH];
         return [["max-width", cap], ["margin-inline", "auto"]];
@@ -304,8 +324,8 @@ export const LOOK_CSS_TABLE: {
     },
     one("place.above", "margin-top", px),
     one("place.below", "margin-bottom", px),
-    one("place.left", "margin-left", sideMargin),
-    one("place.right", "margin-right", sideMargin),
+    placeSide("left"),
+    placeSide("right"),
     one("place.align", "align-items", String),
     {
       keys: ["place.gap"],
@@ -442,7 +462,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair";
+  only?: readonly string[]; except?: readonly string[]; holds?: string; sizedItem?: "shrink" | "share" | "pair";
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -487,12 +507,17 @@ function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, par
       flow.sel === `${el.sel.slice(0, at)}:not(${el.sel.slice(at)})`);
     if (own) flow.listItem = own.listItem = flow.sel.slice(0, at);
   }
-  return els;
+  // Fifteen parts draw the same field, and its split rules are long: write each once, at its last place, so the order stays.
+  // ponytail: only a role with `except`; for every role it would change the sheets the other roles' tests keep.
+  if (!els.some(el => el.except)) return els;
+  const same = (a: El, b: El) => (["sel", "pseudo", "only", "except", "holds", "container", "sizedItem"] as const).every(k => a[k] === b[k]);
+  return els.filter((el, i) => !els.some((later, j) => j > i && same(el, later)));
 }
 /** The element itself, `tag` on its part root: the container when there is one (`:where(<container>)<tag> <sel>`), else
  *  the element's first compound. */
 function self(el: El, tag = ""): string {
   if (el.container !== undefined) return `:where(${el.container})${tag} ${el.sel}`;
+  if (el.holds) return `${el.sel}:has(${el.holds}${tag})`;
   const end = firstCompoundEnd(el.sel);
   return el.sel.slice(0, end) + tag + el.sel.slice(end);
 }
@@ -699,12 +724,12 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     const overlays = extras ? elements.filter(el => el.pseudo && el.only?.includes("box.overlay.stop")) : [];
     const roleExtras = extras ? lookRoleExtras(role) : [];
     // Restrict the stored keys before any writer runs, including responsive fallbacks, states and side resets.
-    for (const only of new Set(elements.map(el => el.only))) {
+    for (const { only, except } of elements.filter((el, i) => elements.findIndex(o => o.only === el.only && o.except === el.except) === i)) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
-      const els = elements.filter(el => el.only === only);
+      const els = elements.filter(el => el.only === only && el.except === except);
       // The frame draws only the shared value, and beside a content alignment the text alignment gives way.
       const allows = (k: string, stored = base) => !(stored === base && frameDrawn(role, k, values)) &&
-        !(k === "text.align" && stored.has("place.content_align") && frameDrawn(role, "place.content_align")) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
+        !(k === "text.align" && stored.has("place.content_align") && frameDrawn(role, "place.content_align")) && (only ? only.includes(k) : !except?.includes(k) && (!backdrop || k !== "box.backdrop_blur"));
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
@@ -719,7 +744,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           hasCardBackground: opts.hasCardBackground,
-          baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
+          baseWrap: allows("place.layout") && base.get("place.layout") === "wrap", layoutPart: opts.layoutPart,
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k, stored) && stored.has(k),
           get: k => allows(k, stored) ? stored.get(k) ?? base.get(k) : undefined,
@@ -879,6 +904,12 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     // The box round a picture cuts it at its corners, as the older settings do (r6-p05/picture-display.ts, l3/options.ts).
     if (def.id === "picture" && el.sel === ".lg-image-block" && decls.some(([p]) => p.endsWith("radius"))) decls = [...decls, ["overflow", "hidden"]];
+    // Beside its unit and its twin a box keeps its place in the row.
+    if (el.sizedItem === "share" || el.sizedItem === "pair") {
+      decls = decls.map(([p, v]): Decl => /^margin-(left|right)$/.test(p) ? [p, `var(--lg-field-${p.slice(7)},0)`] : [p, v]);
+    }
+    // Only the field itself stands in a line; a box round fields keeps its own flow.
+    if (!el.sel.startsWith(".lg-input")) decls = decls.filter(d => d !== OWN_LINE);
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));

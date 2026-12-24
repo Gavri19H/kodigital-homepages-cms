@@ -30,6 +30,8 @@ export function write(c: LookCssContext): LookCssDecl[] {
     const layout = c.get("place.layout");
     out.push(["display", layout === "grid" ? "grid" : layout ? "flex" : "revert"]);
   }
+  // A field's width gives it a line of its own (css.ts OWN_LINE); at any level it stays hidden when a look hides it.
+  if (c.role === "input" && c.has("box.visible")) out.push(["--lg-field-display", visible === false ? "none" : "block"]);
   if (c.has("size.box_sizing")) out.push(["box-sizing", `${c.get("size.box_sizing")}-box`]);
   if (c.has("size.basis")) out.push(["flex-basis", `${c.get("size.basis")}px`]);
   if (c.has("size.aspect_ratio")) out.push(["aspect-ratio", String(c.get("size.aspect_ratio")).replace(":", " / ")]);

@@ -429,6 +429,10 @@ export function lookSavePlanner(deps: {
       throw new Error(`"${String(role)}" is not a page element that has a look.`);
     }
     const stored = storedLooksAt(scope, records);
+    // Release 1 saved a car list's Width on its answers, where a list never drew it. The next press takes that value along (S0, 3789).
+    if ("control" in input && input.control.id === "part-car/style/width" && isObj(stored.answer_list) && Object.hasOwn(stored.answer_list, "size.width")) {
+      looks.answer_list = { ...looks.answer_list, "size.width": null };
+    }
     const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
     for (const [dest, changes] of Object.entries(looks)) {
