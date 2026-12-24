@@ -12,6 +12,7 @@
 // backticks, NO arrow/const/let, template literals forbidden). Every author
 // value is escapeHtml-escaped; JSON blobs are `<`-escaped.
 
+import { ACTIVITY_NAME_SCRIPT } from "./activity-name";
 import { storedLookKinds } from "./look-panel/stored-kinds";
 import { builderContent } from "./builder-design";
 import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
@@ -608,8 +609,8 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
 // selection. The WIRE payload is UNCHANGED: `verticals` still sends a plain
 // array of the selected/added strings (parseStringArray, quotes-handlers.ts,
 // accepts exactly that shape) — only the AUTHORING affordance changes.
-const QUOTE_NEW_SCRIPT = `
-(function () {
+const quoteNewScript = (inspectorV2: boolean) => `
+(function () {${inspectorV2 ? ACTIVITY_NAME_SCRIPT : ""}
   var form = document.getElementById('lg-quote-new-form');
   if (!form) { return; }
   var errBox = document.getElementById('lg-quote-new-error');
@@ -625,7 +626,23 @@ const QUOTE_NEW_SCRIPT = `
       activityNew.className = isNew ? 'form-input' : 'form-input lg-hidden';
       if (isNew) { activityNew.focus(); }
     });
-  }
+${inspectorV2 ? `    // A name that is there already in another spelling is taken over, in the field, before the funnel is made.
+    var activityNote = document.createElement('p');
+    activityNote.className = 'form-help';
+    activityNote.setAttribute('role', 'status');
+    activityNew.parentNode.appendChild(activityNote);
+    var takeExisting = function () {
+      var typed = activityNew.value;
+      return lgExistingActivity(typed).then(function (found) {
+        if (activityNew.value !== typed || !found.said) { return found.name; }
+        activityNew.value = found.name;
+        activityNote.textContent = found.said;
+        return found.name;
+      });
+    };
+    activityNew.addEventListener('input', function () { activityNote.textContent = ''; });
+    activityNew.addEventListener('change', takeExisting);
+` : ""}  }
   var verticalsSel = document.getElementById('lg-q-verticals');
   var vNewInput = document.getElementById('lg-q-verticals-new');
   var vAddBtn = document.getElementById('lg-q-verticals-add');
@@ -662,11 +679,13 @@ const QUOTE_NEW_SCRIPT = `
     var payload = { quote_name: name, activity: activity, verticals: verticals };
     var btn = document.getElementById('lg-quote-new-save');
     if (btn) { btn.disabled = true; }
-    fetch('/api/admin/leadgen/quotes', {
+${inspectorV2 ? `    (activitySel && activitySel.value === '__new__' && activity ? takeExisting() : Promise.resolve(activity)).then(function (known) {
+      payload.activity = known;
+      return ` : "    "}fetch('/api/admin/leadgen/quotes', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(payload)
-    }).then(function (r) {
+    })${inspectorV2 ? ";\n    })" : ""}.then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (res.ok && res.body && res.body.public_id) {
@@ -742,7 +761,7 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
       styles: LG_QUOTES_STYLES,
-      scripts: QUOTE_NEW_SCRIPT,
+      scripts: quoteNewScript(useInspectorV2(c)),
     }),
   );
 }

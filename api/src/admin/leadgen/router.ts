@@ -21,6 +21,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminRoutes, type DynAdminRoute } from "../../public/leadgen/dynamic/registry";
 import { invalidateOnQuoteActivation } from "../../public/leadgen/invalidate";
 import { adminExecutionCtx } from "../workflow-api";
+import { existingActivityHandler } from "./activity-name";
 import { popupNameHandler } from "./popup-name";
 import {
   BRAND_LOGO_UPLOAD_LIMIT_BYTES,
@@ -257,6 +258,7 @@ routes.all("/dyn/*", c => {
 // param discipline — nothing may ever capture them as an :id).
 routes.get("/verticals", listVerticalsHandler);
 routes.get("/activities", listActivitiesHandler);
+routes.get("/activities/existing", existingActivityHandler);
 // v2.5 04 §4.8: the frame-template registry projection — a top-level STATIC
 // path (own prefix, no /frame-templates/:id sibling), registered in the
 // static block per the same discipline.
