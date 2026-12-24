@@ -29,5 +29,6 @@ export function register(): void {
     dataName: "testimonials carousel cards slider quotes social proof",
     svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 14h6"/></svg>',
     defaultProps: { reviews: [{ stars: 5, text: "Review text", name: "Reviewer name" }] },
+    addedProps: { reviews: [] },
   });
 }

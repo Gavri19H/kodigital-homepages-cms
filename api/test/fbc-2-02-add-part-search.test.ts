@@ -193,7 +193,8 @@ describe("the rendered Parts tab", () => {
         const [type, , children, props] = studio.insert.mock.calls[0]!;
         expect(type, tile.label).toBe(tile.defaultType);
         expect(children).toEqual("childTypes" in tile ? tile.childTypes : undefined);
-        if (tile.defaultProps || type === "Spacer") expect(props).toEqual(tile.defaultProps);
+        // S0-0090: a list is added without rows (addedProps), not with the example's.
+        if (tile.defaultProps || type === "Spacer") expect(props).toEqual(("addedProps" in tile && tile.addedProps) || tile.defaultProps);
       }
     }
   });

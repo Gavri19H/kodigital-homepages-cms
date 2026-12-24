@@ -19,5 +19,6 @@ export function register(): void {
       text: ICON_LIST_SAMPLE_TEXT,
       dyn: { icon_list: { items, columns_phones: 2 } },
     },
+    addedProps: { role: "body", dyn: { icon_list: { items: [], columns_phones: 2 } } },
   });
 }

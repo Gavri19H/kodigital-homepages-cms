@@ -14,6 +14,8 @@ import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 interface PartType {
   type: string;
   defaultProps?: Record<string, unknown>;
+  /** Stored for a newly added part instead of the filled example in `defaultProps`. */
+  addedProps?: Record<string, unknown>;
   childTypes?: string[];
 }
 
@@ -44,14 +46,13 @@ export function pushRecent(list: readonly string[], entryId: string): string[] {
 // Registration takes place after module initialization. This also lets a
 // pending type pick up its tile's real defaults as soon as its pack lands.
 function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["defaultProps"]): PartType {
-  return {
-    type,
-    get defaultProps() {
-      ensureDynamicRegistered();
-      const tile = dynLibraryTiles().find(item => item.defaultType === type && (!lane || item.lane === lane));
-      return tile?.defaultProps ?? fallbackProps;
-    },
+  const tile = () => {
+    ensureDynamicRegistered();
+    return dynLibraryTiles().find(item => item.defaultType === type && (!lane || item.lane === lane));
   };
+  const part: PartType = { type, get defaultProps() { return tile()?.defaultProps ?? fallbackProps; } };
+  // Not listed with the part's own fields: it is not part of the seed a tile carries.
+  return Object.defineProperty(part, "addedProps", { get: () => tile()?.addedProps });
 }
 
 // RULING C-16: where the approved design's default differs from today's drawing, a NEWLY ADDED part gets the design's
@@ -282,7 +283,8 @@ function renderParts(ctx: InspectorContext): string {
   for (const entry of parts) {
     const seed = ADD_PART_TYPES[entry.id];
     const available = seed && registered.has(seed.type);
-    const action = available ? `draggable="true" data-part-seed="${escapeHtml(JSON.stringify(seed))}"`
+    const added = seed?.addedProps ? { ...seed, defaultProps: seed.addedProps } : seed;
+    const action = available ? `draggable="true" data-part-seed="${escapeHtml(JSON.stringify(added))}"`
       : `aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id] ?? `${entry.name} is unavailable in this editor.`)}"`;
     const id = escapeHtml(entry.id);
     const name = escapeHtml(entry.name);

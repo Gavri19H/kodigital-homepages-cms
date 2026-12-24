@@ -7,7 +7,9 @@ import { unfinishedParts } from "../src/admin/leadgen/dynamic/check";
 import { publishLevel } from "../src/admin/leadgen/dynamic/check/live";
 import type { CheckContext, CheckModel } from "../src/admin/leadgen/dynamic/check/traps";
 import { embedFn } from "../src/admin/leadgen/embed-fn";
-import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
+import { studioDynLibraryGroups } from "../src/admin/leadgen/dynamic/studio-slots";
+import type { InspectorContext } from "../src/admin/leadgen/inspector/types";
+import { ADD_PART_TYPES, module as addPart } from "../src/admin/leadgen/studio/add-part";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
@@ -127,9 +129,14 @@ it("Checks names each part and what is missing: a draft isn't published with it,
 
 it("a new part of these kinds is added empty", () => {
   for (const id of ["part-iconlist", "part-loading-steps", "part-plan-stages", "part-story", "part-reviews"]) {
-    const { type, defaultProps } = ADD_PART_TYPES[id]!;
-    expect(isUnfinished({ type, props: defaultProps }), id).toBe(true);
-    expect(partGaps({ type, props: defaultProps })!.empty, id).toEqual([]);
+    const { type, addedProps, defaultProps } = ADD_PART_TYPES[id]!;
+    expect(isUnfinished({ type, props: addedProps }), id).toBe(true);
+    expect(partGaps({ type, props: addedProps })!.empty, id).toEqual([]);
+    expect(isUnfinished({ type, props: defaultProps }), "the filled example stays for the drawings and proofs").toBe(false);
+    // What "+ Add part" and the palette of the full editor put into the page.
+    const seed = new RegExp(`data-part-id="${id}" draggable="true" data-part-seed="([^"]*)"`).exec(addPart.html({} as InspectorContext))![1]!;
+    expect(JSON.parse(seed.replaceAll("&quot;", '"').replaceAll("&amp;", "&")), id).toEqual({ type, defaultProps: addedProps });
+    expect(studioDynLibraryGroups().flatMap(group => group.tiles).find(tile => tile.defaultType === type && (type !== "TextBlock" || tile.lane === "iconlist"))!.defaultProps, id).toEqual(addedProps);
   }
 });
 
