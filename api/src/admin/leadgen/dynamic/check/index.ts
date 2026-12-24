@@ -17,6 +17,7 @@ import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-han
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
 import { RULES as JUMP_RULES } from "./jumps";
+import { RULES as LAYOUT_RULES } from "./layout";
 import { isLiveQuote, levelFor, liveChangeRows, publishLevel, publishStateOf } from "./live";
 import { lostPartnerFields } from "./lost-partner-fields";
 import { RULES as PAYMENT_RULES } from "./payment";
@@ -298,7 +299,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
   ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
-  ...JUMP_RULES, ...SWITCH_RULES,
+  ...JUMP_RULES, ...SWITCH_RULES, ...LAYOUT_RULES,
 ];
 
 /** An older schema has nothing to check; any other error is a check that didn't answer. */
