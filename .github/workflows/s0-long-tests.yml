@@ -1,0 +1,69 @@
+name: Long tests (trial)
+on:
+  push:
+    branches: ['s0/long-tests']
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+      OWN: test/dyn-look-p05-own-beats-look.test.ts
+      I5: test/dyn-look-i5-parity.test.ts
+      BOX: test/dyn-look-p05-emptied-part-number.test.ts
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [piece1, piece2, piece3, piece4, whole, broken-old, broken-new, cuts]
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - name: Tests
+        env:
+          WHAT: ${{ matrix.what }}
+        run: |
+          mkdir -p out; code=0
+          run() { npx vitest run "$@" --fileParallelism --maxWorkers=2 --reporter=verbose --reporter=blob --outputFile.blob="out/$WHAT.json" || code=$?; }
+          case $WHAT in
+            piece*) k=${WHAT#piece}; { echo "$OWN#$k/4"; echo "$I5#$k/4"; [ "$k" = 4 ] || echo "$BOX#$k/3"; } > /tmp/files.txt
+              # Only notes down what is compared: the settings, their values, the looks put under them.
+              python3 - <<'P'
+          import os
+          p=os.environ["OWN"]; s=open(p).read()
+          a="        if (!parts[i] || !under[w]![i])"; assert s.count(a)==1
+          s=s.replace(a,"        NOTE({ combo: c.name, width: WIDTHS[w], own: c.own, other: c.other, roles: Object.keys(everywhere(c.other, besideOf(c.name))), beside: besideOf(c.name), cells: [...c.cells[w]!], drawn: !!(parts[i] && under[w]![i]) });\n"+a)
+          i=s.index("import "); s=s[:i]+'import { appendFileSync } from "node:fs";\nconst NOTE = (x: unknown) => appendFileSync("out/combos.jsonl", JSON.stringify(x) + "\\n");\n'+s[i:]
+          open(p,"w").write(s)
+          P
+              mapfile -t f < /tmp/files.txt; export TEST_PIECES=/tmp/files.txt; run --config scripts/ci/pieces.config.ts "${f[@]%%#*}" ;;
+            whole) run "$OWN" "$I5" "$BOX" ;;
+            cuts) run test/ci-pieces.test.ts test/ci-known-red.test.ts ;;
+            broken-*)
+              # Three faults, on this machine only: each file has to notice its own.
+              python3 - <<'P'
+          def r(f,a,b):
+              s=open(f).read(); assert s.count(a)==1,f; open(f,"w").write(s.replace(a,b))
+          r("src/public/leadgen/look/precedence.ts","      && competes(role, k));",'      && competes(role, k) && !(level === "part" && role === "headline" && k === "text.weight"));')
+          r("src/admin/leadgen/inspector/engine.ts","binding && binding.number && !binding.valueMap) return '';","binding && binding.number && !binding.valueMap && binding.path !== 'props.dyn.limit.gap_s') return '';")
+          r("src/public/leadgen/look/map/part-choice.json",'"pill":{"box.corners.all":20}}','"pill":{"box.corners.all":21}}')
+          P
+              if [ "$WHAT" = broken-old ]; then
+                for f in "$OWN" "$I5" "$BOX"; do git show "f4f8a198dfd7ba147b018da2d55e6488c33b74d4:api/$f" > "$f"; done
+                names="what a part's own value changes|every mapped look row of|part-grid/animation/gap-between-them"
+              else names="quarter 2 of|part-choice/style/corners: |part-grid/animation/gap-between-them"; fi
+              run "$OWN" "$I5" "$BOX" -t "$names" ;;
+          esac
+          echo "exit $code"; test -s "out/$WHAT.json"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'out-${{ matrix.what }}', path: api/out, retention-days: 3 }

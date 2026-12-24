@@ -132,6 +132,7 @@ describe("the merged result", () => {
       const text = readFileSync(at((reports[i] ?? "pass") + ".json"), "utf8"), red = reports[i] && /"state":"fail"|"fail"/.test(text);
       writeFileSync(at(`.vitest-reports/blob-${i + 1}-17.json`), i === 0 && change ? change(text) : text);
       writeFileSync(at(`.vitest-reports/blob-${i + 1}-17.exit`), red ? "1" : "0");
+      cpSync(at((reports[i] ?? "pass") + ".txt"), at(`.vitest-reports/blob-${i + 1}-17.files`));
     }
     const run = spawnSync(process.execPath, [at("scripts/ci/known-red.mjs")], { cwd: root, encoding: "utf8" });
     return { code: run.status, output: run.stdout + run.stderr };

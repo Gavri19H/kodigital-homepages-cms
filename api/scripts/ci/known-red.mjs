@@ -80,6 +80,10 @@ for (let i = 1; i <= shardCount; i++) {
   try {
     const { files, errors } = readBlob(base + ".json");
     if (errors.length) fail(`shard ${i}: ${errors.length} unhandled errors`);
+    // Vitest passes over a file that is excluded or gone without a word. What the part was given has to be in its report.
+    const given = readFileSync(base + ".files", "utf8").split(/\r?\n/).filter(Boolean).map(line => line.split("#")[0]);
+    if (!given.length) fail(`shard ${i}: no list of files`);
+    for (const name of given) if (!files.some(file => file.name === name)) fail(`shard ${i}: never ran: ${name}`);
     for (const file of files) {
       if (file.type !== "suite") throw Error("invalid file task");
       if (file.meta?.piece || pieces.has(file.name)) {

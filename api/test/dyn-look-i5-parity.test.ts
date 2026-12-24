@@ -1011,26 +1011,34 @@ describe("a mapped look row draws as its old field (CONTRACT §6 rule 2: look ro
   afterAll(async () => { await (await opened?.catch(() => null))?.close(); await closeProof?.(); }, ASOLD_TIMEOUT);
   const mappedRows = () => MAP_ROWS.filter(r => r.kind === "look" && G1_FILES.includes(r.entry)
     && (r.look.length > 0 || Object.keys(r.options).length > 0));
+  const ROW_CASES = mappedRows().map(r => [r.control, r] as const);
 
-  it("every mapped look row of the guarded map files: its old field and its look values draw the same", async () => {
-    const probe = await open();
+  // One case per row, so the full test run can cut this file between any two rows (scripts/ci/test-pieces.json).
+  it("every mapped look row of the guarded map files has one case of its own below", () => {
     const rows = mappedRows();
-    const result = await probe.drawsAsOld(rows);
+    expect(new Set(rows.map(r => r.control)).size).toBe(rows.length);
+    expect(ROW_CASES.map(([control]) => control)).toEqual(rows.map(r => r.control));
+    expect(G1_FILES.filter(file => !rows.some(r => r.entry === file))).toEqual([]);
+  });
+
+  it.each(ROW_CASES)("%s: its old field and its look values draw the same, or the log says why it is not drawn", async (_control, row) => {
+    const probe = await open();
+    const result = await probe.drawsAsOld([row]);
     const probed = result.rows.filter(r => r.unprobed === undefined);
     const flagged = rbFlagged(result);
+    expect(result.rows.map(r => r.control)).toEqual([row.control]);
     for (const r of result.rows) if (r.unprobed !== undefined) console.log(`draws-as-old not probed: ${r.control} (${r.unprobed})`);
     for (const r of result.rows) for (const c of r.changes) console.log(`draws-as-old ${r.control} old ${c.property} ${c.before}, look ${c.after} [${c.where}]`);
     for (const control of result.inert ?? []) console.log(`draws-as-old inert (no write changes the fixture page): ${control}`);
-    console.log(`asold_json ${JSON.stringify({ look_rows: rows.length, probed: probed.length, not_probed: rows.length - probed.length,
+    console.log(`asold_json ${JSON.stringify({ control: row.control, probed: probed.length,
       writes: probed.reduce((n, r) => n + r.writes, 0), flagged: flagged.length, inert: result.inert?.length ?? 0, loads: result.loads })}`);
     expect(flagged).toEqual([]);
-    // No write changes this probe's page (it has no footer), so its equal drawing proves nothing: those rows are drawn on
+    // No write changes this probe's page (it has no footer), so its equal drawing proves nothing: such a row is drawn on
     // the P05 fixture funnel, where a row that still changes nothing is red.
-    const inert = rows.filter(r => result.inert?.includes(r.control));
-    if (inert.length) {
+    if (result.inert?.length) {
       const proof = await import("./helpers/dyn-look-p05-asold");
       closeProof = proof.closeProof;
-      expect((await proof.proveRows(inert)).red).toEqual([]);
+      expect((await proof.proveRows([row])).red).toEqual([]);
     }
   }, ASOLD_TIMEOUT);
 

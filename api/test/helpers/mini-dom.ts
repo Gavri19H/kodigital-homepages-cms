@@ -11,6 +11,9 @@
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const RAW = new Set(["script", "style", "textarea"]);
 
+// Space as HTML and CSS know it: a no-break space belongs to the word.
+const SPACE = /[ \t\n\f\r]+/;
+
 function decode(text: string): string {
   if (!text.includes("&")) return text;
   return text
@@ -45,6 +48,7 @@ function attributeBit(text: string): number {
 }
 
 const findId = Symbol("findId");
+const lastFocused = new WeakMap<MiniNode, MiniNode>(); // one per page
 
 export class MiniNode {
   nodeType: number;
@@ -64,7 +68,6 @@ export class MiniNode {
   style: Record<string, string> = {};
   private valueProp: string | null = null;
   private checkedProp: boolean | null = null;
-  disabled = false;
 
   constructor(tag: string, nodeType = 1, ownerDocument?: MiniDocument) {
     Object.defineProperties(this, nodeProperties);
@@ -128,11 +131,9 @@ export class MiniNode {
     const value = String(v);
     this.#attrs.set(n, value);
     this.#includeAttributes(attributeBit(n), attributeBit(value));
-    if (n === "disabled") this.disabled = true;
   }
   removeAttribute(n: string): void {
     this.#attrs.delete(n);
-    if (n === "disabled") this.disabled = false;
   }
   hasAttribute(n: string): boolean {
     return this.#attrs.has(n);
@@ -148,12 +149,20 @@ export class MiniNode {
   }
   get classList(): { add(c: string): void; remove(c: string): void; contains(c: string): boolean } {
     const self = this;
-    const list = (): string[] => self.className.split(/\s+/).filter(Boolean);
+    const list = (): string[] => self.className.split(SPACE).filter(Boolean);
     return {
       add(c: string) { const l = list(); if (!l.includes(c)) self.className = [...l, c].join(" "); },
       remove(c: string) { self.className = list().filter((x) => x !== c).join(" "); },
       contains(c: string) { return list().includes(c); },
     };
+  }
+  // As in a browser the property is the attribute.
+  get disabled(): boolean {
+    return this.hasAttribute("disabled");
+  }
+  set disabled(on: boolean) {
+    if (on) this.setAttribute("disabled", "");
+    else this.removeAttribute("disabled");
   }
   get hidden(): boolean {
     return this.hasAttribute("hidden");
@@ -244,19 +253,20 @@ export class MiniNode {
   }
   // Preorder keeps comma lists in document order, including overlapping matches.
   // Without an output array, return as soon as the first match is found.
-  #search(selector: Selector, out?: MiniNode[]): MiniNode | null {
+  #search(selector: Selector, scope: MiniNode, out?: MiniNode[]): MiniNode | null {
     for (const child of this.#children) {
-      if (child.getAttribute !== original.getAttribute && child.#attributeBits !== -1) {
+      // A stand-in object among the children has no fields of this class.
+      if (child.getAttribute !== original.getAttribute && #attributeBits in child && child.#attributeBits !== -1) {
         throw new Error("mini-dom: getAttribute was replaced on a node; use a subclass or setAttribute");
       }
       if (child.nodeType !== 1 || (child.#attributeBits & selector.bits) !== selector.bits ||
           (child.#valueBits & selector.values) !== selector.values) continue;
-      if (matches(child, selector.chains)) {
+      if (matches(child, selector.chains, scope)) {
         if (!out) return child;
         out.push(child);
       }
       if (child.#children.length) {
-        const hit = child.#search(selector, out);
+        const hit = child.#search(selector, scope, out);
         if (hit) return hit;
       }
     }
@@ -265,13 +275,13 @@ export class MiniNode {
   querySelectorAll(selector: string): MiniNode[] {
     if (this.all !== original.all) throw new Error("mini-dom: all() was replaced; the search doesn't go through it");
     const out: MiniNode[] = [];
-    this.#search(parseSelector(selector), out);
+    this.#search(parseSelector(selector), this, out);
     return out;
   }
   querySelector(selector: string): MiniNode | null {
     // A fixture that replaces querySelectorAll on a node means both.
     if (this.querySelectorAll !== original.querySelectorAll) return this.querySelectorAll(selector)[0] ?? null;
-    return this.#search(parseSelector(selector));
+    return this.#search(parseSelector(selector), this);
   }
   // Some fixtures define their own id property, independent of attrs.
   // Compare it literally, including empty ids and selector punctuation.
@@ -290,22 +300,26 @@ export class MiniNode {
     const { chains } = parseSelector(selector);
     let n: MiniNode | null = this;
     while (n && n.nodeType === 1) {
-      if (matches(n, chains)) return n;
+      if (matches(n, chains, this)) return n;
       n = n.parentNode;
     }
     return null;
   }
 
   // --- form values ----------------------------------------------------------
+  /** The option a select shows. */
+  private picked(opts: MiniNode[]): MiniNode | undefined {
+    if (this.valueProp !== null) return opts.find((o) => o.value === this.valueProp);
+    return opts.filter((o) => o.hasAttribute("selected")).at(-1) ?? opts.find((o) => !o.disabled);
+  }
+  get chosen(): boolean { // an option
+    const list = this.closest("select");
+    return !list || list.hasAttribute("multiple") ? this.hasAttribute("selected") : list.picked(list.querySelectorAll("option")) === this;
+  }
   get value(): string {
     if (this.tagName === "SELECT") {
       const opts = this.querySelectorAll("option");
-      const sel = opts.find((o) => o.hasAttribute("selected")) ?? (this.valueProp === null ? opts[0] : undefined);
-      if (this.valueProp !== null) {
-        const hit = opts.find((o) => o.value === this.valueProp);
-        return hit ? hit.value : "";
-      }
-      return sel ? sel.value : "";
+      return this.picked(opts)?.value ?? "";
     }
     if (this.tagName === "OPTION") return this.getAttribute("value") ?? this.textContent;
     if (this.valueProp !== null) return this.valueProp;
@@ -330,11 +344,30 @@ export class MiniNode {
     return this.checkedProp ?? this.hasAttribute("checked");
   }
   set checked(on: boolean) {
+    const group = this.getAttribute("name");
+    if (on && group && this.#radio) {
+      const form = this.closest("form");
+      for (const other of this.#top.all()) {
+        if (other.#radio && other.getAttribute("name") === group && other.closest("form") === form) other.checkedProp = false;
+      }
+    }
     this.checkedProp = Boolean(on);
+  }
+  get #radio(): boolean {
+    return this.tagName === "INPUT" && this.getAttribute("type")?.toLowerCase() === "radio";
+  }
+  get #top(): MiniNode {
+    let n: MiniNode = this;
+    while (n.parentNode) n = n.parentNode;
+    return n;
   }
 
   // --- behaviour ------------------------------------------------------------
   focus(): void {
+    if (isOff(this)) return;
+    const top = this.#top, before = lastFocused.get(top);
+    if (before) before.focused = false;
+    lastFocused.set(top, this);
     this.focused = true;
   }
   scrollIntoView(): void {
@@ -421,40 +454,152 @@ export type MiniParentNode = MiniNode & typeof parentMethods;
 
 // --- selectors ------------------------------------------------------------------
 
+// One step of a selector: `link` says how it hangs on the step before it.
 interface Simple {
   tag: string | null;
   id: string | null;
-  classes: RegExp[];
-  attrs: Array<{ name: string; value: string | null }>;
+  classes: string[];
+  attrs: Array<{ name: string; op: string; value: string | null; anyCase: boolean }>;
+  tests: Array<(n: MiniNode, scope: MiniNode | null) => boolean>;
+  link: string;
 }
 
-function parseSimple(sel: string): Simple {
-  const out: Simple = { tag: null, id: null, classes: [], attrs: [] };
-  const re = /([a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(sel)) !== null) {
-    if (m[1] !== undefined) out.tag = m[1].toUpperCase();
-    else if (m[2] !== undefined) out.id = m[2];
-    // Class tokens contain only word characters and hyphens.
-    else if (m[3] !== undefined) out.classes.push(new RegExp(`(?:^|\\s)${m[3]}(?:\\s|$)`));
-    else if (m[4] !== undefined) out.attrs.push({ name: m[4], value: m[5] ?? m[6] ?? m[7] ?? null });
+const elements = (n: MiniNode | null): MiniNode[] => n?.children ?? [];
+const siblings = (n: MiniNode): MiniNode[] => elements(n.parentNode);
+const CONTROL = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "FIELDSET", "OPTION", "OPTGROUP"]);
+function isOff(n: MiniNode): boolean {
+  if (!CONTROL.has(n.tagName)) return false;
+  if (n.disabled) return true;
+  if (n.tagName === "OPTGROUP") return false;
+  if (n.tagName === "OPTION") return n.parentNode?.tagName === "OPTGROUP" && n.parentNode.disabled;
+  // A disabled fieldset turns off what it holds, but not what stands in its first legend.
+  for (let child = n, up = n.parentNode; up; child = up, up = up.parentNode) {
+    if (up.tagName === "FIELDSET" && up.disabled && up.children.find(c => c.tagName === "LEGEND") !== child) return true;
   }
-  return out;
+  return false;
+}
+const PSEUDO: Record<string, (n: MiniNode, scope: MiniNode | null) => boolean> = {
+  checked: n => (n.tagName === "OPTION" ? n.chosen : n.tagName === "INPUT" && /^(checkbox|radio)$/i.test(n.getAttribute("type") ?? "") && n.checked),
+  disabled: isOff,
+  enabled: n => CONTROL.has(n.tagName) && !isOff(n),
+  focus: n => n.focused && !isOff(n),
+  "focus-visible": n => n.focused && !isOff(n),
+  empty: n => n.firstChild === null,
+  "first-child": n => siblings(n)[0] === n,
+  "last-child": n => siblings(n).at(-1) === n,
+  scope: (n, scope) => (scope?.nodeType === 9 ? n.parentNode : n) === scope,
+};
+
+const unescape = (s: string): string =>
+  s.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\f\r]?|(.))/gi, (_all, hex: string | undefined, c: string) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : c));
+const CHAR = String.raw`(?:[\w-]|[^\0-\x7f]|\\[0-9a-fA-F]{1,6}[ \t\n\f\r]?|\\[^\n0-9a-fA-F])`;
+const NAME = String.raw`(?:--|-?(?:[a-zA-Z_]|[^\0-\x7f]|\\[0-9a-fA-F]{1,6}[ \t\n\f\r]?|\\[^\n0-9a-fA-F]))${CHAR}*`;
+const IDENT = new RegExp(NAME, "y");
+const ATTR = new RegExp(String.raw`\[\s*(${NAME})\s*(?:([~|^$*]?=)\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|(${NAME}))\s*)?\]`, "y");
+// HTML compares the values of these in either case.
+const ANY_CASE = new Set(("accept accept-charset align alink axis bgcolor charset checked clear codetype color compact declare defer dir direction disabled enctype " +
+  "face frame hreflang http-equiv lang language link media method multiple nohref noresize noshade nowrap readonly rel rev rules scope scrolling selected shape " +
+  "target text type valign valuetype vlink").split(" "));
+
+// Reads a selector as a browser does. What it doesn't know is refused: a part passed over in silence would match too much.
+function readSelector(text: string): Simple[][] {
+  let at = 0;
+  const refuse = (): never => { throw new Error(`mini-dom: selector not understood at ${at}: ${text}`); };
+  const take = (re: RegExp): RegExpExecArray | null => {
+    re.lastIndex = at;
+    const hit = re.exec(text);
+    if (hit) at = re.lastIndex;
+    return hit;
+  };
+  const name = (): string => unescape((take(IDENT) ?? refuse())[0]);
+  const space = (): void => { while (SPACE.test(text[at] ?? "")) at++; };
+  const compound = (link: string): Simple => {
+    const out: Simple = { tag: null, id: null, classes: [], attrs: [], tests: [], link };
+    const from = at;
+    for (;;) {
+      const c = text[at];
+      if (c === "*" && at === from) at++;
+      else if (c === "#") { at++; out.id = name(); }
+      else if (c === ".") { at++; out.classes.push(name()); }
+      else if (c === "[") {
+        const m = take(ATTR) ?? refuse();
+        const value = m[3] ?? m[4] ?? m[5];
+        const attr = unescape(m[1]!), anyCase = ANY_CASE.has(attr.toLowerCase());
+        out.attrs.push({ name: attr, op: m[2] ?? "", value: value === undefined ? null : anyCase ? unescape(value).toLowerCase() : unescape(value), anyCase });
+      } else if (c === ":") {
+        at++;
+        const pseudo = name();
+        if (text[at] !== "(") {
+          out.tests.push(Object.hasOwn(PSEUDO, pseudo) ? PSEUDO[pseudo]! : refuse());
+          continue;
+        }
+        at++;
+        if (pseudo === "nth-child") {
+          const nth = Number((take(/\s*\d+\s*/y) ?? refuse())[0]);
+          const of = take(/of\s+/y) ? list() : null;
+          out.tests.push((n, scope) => (of ? siblings(n).filter(node => matches(node, of, scope)) : siblings(n))[nth - 1] === n);
+        } else {
+          const inner = list(pseudo === "has");
+          if (pseudo === "not") out.tests.push((n, scope) => !matches(n, inner, scope));
+          else if (pseudo === "is" || pseudo === "where") out.tests.push((n, scope) => matches(n, inner, scope));
+          else if (pseudo === "has") {
+            if (inner.some(chain => chain[0]!.link === "+" || chain[0]!.link === "~")) refuse();
+            const start: Simple = { tag: null, id: null, classes: [], attrs: [], tests: [PSEUDO.scope!], link: "" };
+            const below = inner.map(chain => [start, { ...chain[0]!, link: chain[0]!.link || " " }, ...chain.slice(1)]);
+            out.tests.push(n => n.all().some(child => matches(child, below, n)));
+          } else refuse();
+        }
+        if (text[at] !== ")") refuse();
+        at++;
+      } else if (at === from && c !== undefined && /[\w\\]|[^\0-\x7f]/.test(c)) out.tag = name().toUpperCase();
+      else break;
+    }
+    return at === from ? refuse() : out;
+  };
+  const list = (relative = false): Simple[][] => {
+    const chains: Simple[][] = [[]];
+    let link = "";
+    for (;;) {
+      space();
+      const c = text[at];
+      const chain = chains.at(-1)!;
+      if (c === undefined || c === ")") return chain.length && !link ? chains : refuse();
+      if (c === ",") {
+        if (!chain.length || link) refuse();
+        at++;
+        chains.push([]);
+      } else if (c === ">" || c === "+" || c === "~") {
+        if (link || (!chain.length && !relative)) refuse();
+        at++;
+        link = c;
+      } else {
+        chain.push(compound(link || (chain.length ? " " : "")));
+        link = "";
+      }
+    }
+  };
+  const chains = list();
+  return at === text.length ? chains : refuse();
 }
 
-function matchesSimple(n: MiniNode, s: Simple): boolean {
+function matchesSimple(n: MiniNode, s: Simple, scope: MiniNode | null): boolean {
   if (s.tag !== null && n.tagName !== s.tag) return false;
   if (s.id !== null && n.id !== s.id) return false;
   if (s.classes.length) {
-    const cls = n.className;
-    for (const c of s.classes) if (!c.test(cls)) return false;
+    const own = n.className.split(SPACE);
+    for (const c of s.classes) if (!own.includes(c)) return false;
   }
   for (const a of s.attrs) {
-    const v = n.getAttribute(a.name);
+    let v = n.getAttribute(a.name) ?? n.getAttribute(a.name.toLowerCase());
     if (v === null) return false;
-    if (a.value !== null && v !== a.value) return false;
+    if (a.value === null) continue;
+    if (a.anyCase) v = v.toLowerCase();
+    if (a.op === "=" ? v !== a.value
+      : a.op === "~=" ? !v.split(SPACE).includes(a.value)
+      : a.op === "|=" ? v !== a.value && !v.startsWith(a.value + "-")
+      : a.value === "" || !(a.op === "^=" ? v.startsWith(a.value) : a.op === "$=" ? v.endsWith(a.value) : v.includes(a.value))) return false;
   }
-  return true;
+  return s.tests.every(test => test(n, scope));
 }
 
 // Only the syntax is shared. Never retain results or nodes across queries.
@@ -463,27 +608,15 @@ const selectors = new Map<string, Selector>();
 function parseSelector(selector: string): Selector {
   const cached = selectors.get(selector);
   if (cached) return cached;
-  let chain: Simple[] = [];
-  const chains = [chain];
-  // Keep quoted attribute values together. Outside quotes, whitespace separates
-  // descendants and a comma starts a new selector.
-  const tokens = selector.match(/,|(?:[^\s,"']|"[^"]*"|'[^']*')+/g) ?? [];
-  for (const token of tokens) {
-    if (token === ",") {
-      chain = [];
-      chains.push(chain);
-    } else {
-      chain.push(parseSimple(token));
-    }
-  }
+  const chains = readSelector(selector);
   if (selectors.size >= 2048) selectors.clear();
   // Only bits required by every alternative can rule out a subtree.
   let bits = -1, values = -1;
   for (const part of chains) {
     let required = 0, exact = 0;
-    for (const attr of part.at(-1)?.attrs ?? []) {
-      required |= attributeBit(attr.name);
-      if (attr.value !== null) exact |= attributeBit(attr.value);
+    for (const attr of part.at(-1)!.attrs) {
+      if (attr.name === attr.name.toLowerCase()) required |= attributeBit(attr.name);
+      if (attr.op === "=" && attr.value !== null && !attr.anyCase) exact |= attributeBit(attr.value);
     }
     values &= exact;
     bits &= required;
@@ -494,17 +627,21 @@ function parseSelector(selector: string): Selector {
 }
 
 // As in a browser: ancestors count up to the top of the page, also outside the node the search starts from.
-function matches(n: MiniNode, chains: Simple[][]): boolean {
-  nextChain: for (const chain of chains) {
-    const last = chain[chain.length - 1];
-    if (!last || !matchesSimple(n, last)) continue;
-    let anc = n.parentNode;
-    for (let i = chain.length - 2; i >= 0; i--) {
-      while (anc && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
-      if (!anc) continue nextChain;
-      anc = anc.parentNode;
-    }
-    return true;
+function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null = null): boolean {
+  return chains.some(chain => matchesFrom(n, chain, chain.length - 1, scope));
+}
+function matchesFrom(n: MiniNode, chain: Simple[], at: number, scope: MiniNode | null): boolean {
+  const part = chain[at]!;
+  if (!matchesSimple(n, part, scope)) return false;
+  if (at === 0) return true;
+  if (part.link === "+" || part.link === "~") {
+    const all = siblings(n);
+    const before = all.slice(0, all.indexOf(n));
+    return (part.link === "+" ? before.slice(-1) : before).some(node => matchesFrom(node, chain, at - 1, scope));
+  }
+  for (let up = n.parentNode; up?.nodeType === 1; up = up.parentNode) {
+    if (matchesFrom(up, chain, at - 1, scope)) return true;
+    if (part.link === ">") return false;
   }
   return false;
 }
@@ -541,12 +678,12 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode 
     }
     const el = new MiniNode(openName as string, 1, ownerDocument);
     const attrRe = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    const svg = el.tagName === "SVG" || stack.some(n => n.tagName === "SVG");
     let a: RegExpExecArray | null;
     while ((a = attrRe.exec(attrText ?? "")) !== null) {
-      el.setAttribute(a[1] as string, decode(a[2] ?? a[3] ?? a[4] ?? ""));
+      // HTML knows attribute names in lower case only; SVG keeps viewBox and the like.
+      el.setAttribute(svg ? a[1]! : a[1]!.toLowerCase(), decode(a[2] ?? a[3] ?? a[4] ?? ""));
     }
-    // Parsing a disabled attribute historically leaves the property alone.
-    el.disabled = false;
     // a <template>'s children go into its content fragment
     const parent = top();
     (parent.tagName === "TEMPLATE" && parent.content ? parent.content : parent).appendChild(el);

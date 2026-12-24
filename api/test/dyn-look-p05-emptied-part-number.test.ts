@@ -1,8 +1,9 @@
 // Every number box on a part's own screens (REQUESTS 3214, 3217). 47 of them had no switch for an emptied value, so the
 // old number stayed. The rule now stands once, in the inspector's reader (engine.ts inputValue) and writer (binder.ts):
 // an emptied number box takes the stored number away. Each box by name in the real editor: type, save, empty, save, reload.
+import { isDeepStrictEqual } from "node:util";
 import "../src/admin/router";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec/index";
@@ -54,12 +55,27 @@ function without(part: Obj, places: string[]): Obj {
 
 describe.skipIf(!hasSqlite)("an emptied number box on a part's screen", () => {
   let editor: Editor;
-  beforeAll(async () => { editor = await startEditor(); editor.page.on("dialog", d => { d.accept().catch(() => {}); }); }, TIMEOUT);
+  /** What stands in the database before any case: the content of every section, the funnel's own theme, its saved theme. */
+  let sections: Obj[], theme: Obj, saved: Obj;
+  const savedTheme = async () => { const { updated_at: _at, ...theme } = JSON.parse((await editor.call("GET", `/themes/${editor.ids.theme}`)).text).item as Obj; return theme; };
+  beforeAll(async () => {
+    editor = await startEditor(); editor.page.on("dialog", d => { d.accept().catch(() => {}); });
+    sections = editor.db.prepare("SELECT public_id, content_json FROM leadgen_sections").all() as Obj[];
+    theme = editor.db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(editor.ids.funnel) as Obj;
+    saved = await savedTheme();
+  }, TIMEOUT);
+  /** Every case starts from that, whichever cases ran before it: the full test run cuts this file (scripts/ci/test-pieces.json). */
+  beforeEach(async () => {
+    for (const s of sections) editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(s.content_json, s.public_id);
+    editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(theme.theme_json, editor.ids.funnel);
+    // The numbers of the message and of the pop-up stand in the saved theme.
+    if (!isDeepStrictEqual(await savedTheme(), saved)) await editor.call("PATCH", `/themes/${editor.ids.theme}`, saved);
+    expect(await savedTheme(), "the saved theme is as before").toEqual(saved);
+  });
   afterAll(async () => { await editor?.stop(); });
   /** The part, and the theme values its screen can write: the funnel's own and those of its saved theme. */
   async function stored(entry: string): Promise<Obj> {
-    const { updated_at: _at, ...saved } = JSON.parse((await editor.call("GET", `/themes/${editor.ids.theme}`)).text).item as Obj;
-    return { part: editor.part(entry), saved,
+    return { part: editor.part(entry), saved: await savedTheme(),
       own: JSON.parse((editor.db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(editor.ids.funnel) as Obj).theme_json) };
   }
   const box = (id: string) => editor.page.locator(`[data-insp-control="${id}"] input[data-insp-input]`).first();

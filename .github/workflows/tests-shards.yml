@@ -70,6 +70,7 @@ jobs:
           # A long file comes as pieces, "test/x.test.ts#2/3". Vitest gets the file name, piece-runner.mjs the piece (TEST_PIECES).
           if [ "${{ matrix.shard }}" -gt 15 ]; then part=alone$((${{ matrix.shard }} - 15)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
           node scripts/ci/pack.mjs "$part" 15 > /tmp/files.txt
+          cp /tmp/files.txt "$report.files"
           mapfile -t files < /tmp/files.txt
           test "${#files[@]}" -gt 0
           TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]%%#*}" || code=$?

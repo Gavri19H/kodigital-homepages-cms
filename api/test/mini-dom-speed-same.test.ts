@@ -1,4 +1,4 @@
-import { strictEqual } from "node:assert";
+import { deepStrictEqual, strictEqual, throws } from "node:assert";
 import { expect, it } from "vitest";
 import { miniDocument, MiniNode, type MiniParentNode } from "./helpers/mini-dom";
 
@@ -17,11 +17,13 @@ function nearest(node: MiniNode | null, test: (n: MiniNode) => boolean): MiniNod
   return null;
 }
 
-const hot = (n: MiniNode) => n.className.split(/\s+/).includes("hot");
+const hot = (n: MiniNode) => n.className.split(/[ \t\n\f\r]+/).includes("hot");
 const label = (n: MiniNode) => n.getAttribute("data-x") === "two, words";
 const selectors: [string, (n: MiniNode) => boolean][] = [
   ["*", () => true],
-  ["", () => false],
+  ["section > .hot", n => hot(n) && n.parentNode?.tagName === "SECTION"],
+  ["b:not(.hot, #dup)", n => n.tagName === "B" && !hot(n) && n.id !== "dup"],
+  ["b + i", n => n.tagName === "I" && n.parentNode!.children[n.parentNode!.children.indexOf(n) - 1]?.tagName === "B"],
   ["#dup", n => n.id === "dup"],
   [".hot", hot],
   ['[class="hot cold"]', n => n.className === "hot cold"],
@@ -136,4 +138,13 @@ it("a replaced method is followed or refused, never missed", () => {
   const c = new MiniNode("p");
   c.all = () => [];
   expect(() => c.querySelectorAll("b")).toThrow("all() was replaced");
+});
+
+it("reads every part of a selector, or refuses it", () => {
+  const doc = miniDocument('<main><p id="a" class="x"><b id="b"></b><i id="c" data-v="one two"></i></p><p id="d"><b id="e"><i id="f"></i></b></p></main>');
+  const ids = (selector: string) => doc.querySelectorAll(selector).map(n => n.id).join("");
+  deepStrictEqual(["p > i", "p i", "p > b + i", "b ~ i", "main > :not(.x) i", "p:has(> i)", "[data-v~=two]", "[data-v^='one']", "[data-v$=one]",
+    "p :nth-child(1 of i)", ":is(b, i):empty", "p:first-child > :last-child"].map(ids), ["c", "cf", "c", "c", "f", "a", "c", "c", "", "cf", "bcf", "c"]);
+  strictEqual(doc.getElementById("d")!.querySelectorAll(":scope > i, :scope > b").map(n => n.id).join(""), "e");
+  for (const selector of ["", "p >", "> p", "p,", "p:hover", "p[", "p::before", "p:not(", "a & b"]) throws(() => doc.querySelectorAll(selector), /mini-dom: selector/, selector);
 });
