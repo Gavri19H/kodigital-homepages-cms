@@ -14,6 +14,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { PIXEL_PRESET_KEYS, type Cell, type CellField, type Connector, type ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { entryForNode } from "../src/admin/leadgen/inspector/engine";
+import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { leadgenComponentName } from "../src/public/leadgen/components/content-schema";
 import { dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
 import { COMPONENT_CATALOG } from "../src/public/leadgen/components/registry";
@@ -467,7 +468,7 @@ describe("R7-078 a whole column at once", () => {
     }
     expect(JSON.stringify(cells)).not.toMatch(/funnel_version|join_b_flat|predicted_value|answer:last_name/);
     // Review: nothing written for the one saved funnel these cells come from.
-    expect(JSON.stringify(cells)).not.toMatch(/google_conversion|not_eligible|Join-funnel|"paywall"/);
+    expect(JSON.stringify(cells)).not.toMatch(/google_conversion|not_eligible|Join-funnel|"paywall"|paypro_arm_reason/);
     expect(cells.flatMap(item => item.fields.filter(entry => "const" in (entry.source as object)))).toEqual([]);
     const bought = cells.find(item => item.event === "purchase")!.fields;
     expect(bought.find(entry => entry.name === "value")!.source).toEqual(bought.find(entry => entry.name === "amount")!.source);
@@ -524,6 +525,25 @@ describe("R7-033 part names after review", () => {
     });
     expect(wrong).toEqual([]);
     expect(names.get("t" + types.indexOf("TextBlock"))).toMatch(/^Text · /);
+  });
+  it("names every Add-part tile, placed with its own settings, as the editor does", async () => {
+    const tiles = Object.entries(ADD_PART_TYPES).map(([id, tile]) => ({ id, node: { type: tile.type, props: tile.defaultProps ?? {},
+      ...(tile.childTypes && { children: tile.childTypes.map(type => ({ type })) }) } }));
+    expect(tiles.length).toBeGreaterThanOrEqual(45);
+    tiles.forEach(({ node }, i) => section(300 + i, [{ ...node, question_id: "t" + i }]));
+    const partner = hook(), ui = await mount();
+    ui.access.set({ v: 1, connectors: [partner], plan: [] });
+    ui.open("part_seen", partner);
+    const names = new Map(field(ui.editor, "parts").querySelectorAll("option").map(option => [option.value, option.textContent.split(" · ")[0]]));
+    const listed = tiles.filter((_, i) => names.has("t" + i));
+    // A container is no part of its own: its children are listed.
+    expect(tiles.filter(tile => !listed.includes(tile)).map(tile => tile.node.type).filter(type => !["Stack", "GridContainer", "Columns", "CardPanel", "QuestionGrid"].includes(type))).toEqual([]);
+    const name = (id: string | null) => CATALOGUE.find(item => item.id === id)?.name;
+    expect(tiles.flatMap(({ id, node }, i) => {
+      if (!names.has("t" + i)) return [];
+      expect(entryForNode(node)).toBe(id);
+      return names.get("t" + i) === name(id) ? [] : [`${id}: ${names.get("t" + i)}, not ${name(id)}`];
+    })).toEqual([]);
   });
   it("shows the name from the chosen screen when two screens use the same part id, and both names when both are shown", async () => {
     section(80, [{ type: "TextBlock", dyn_id: "p0", props: { text: "Welcome" } }]);
