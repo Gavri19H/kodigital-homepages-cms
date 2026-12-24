@@ -57,8 +57,10 @@ describe("v2.4 markup offers", () => {
       const count = (list: string[]) => LOOK_ROLES.reduce((sum, role) =>
         sum + list.filter(key => lookKeyOffered(role, key + suffix)).length, 0);
       // 9437 and 12458 before: the picked and upcoming step weight is not offered on list_icon, which has no steps.
-      expect(count(compact), suffix).toBe(9435);
-      expect(count(expanded), suffix).toBe(12456);
+      // 9435 and 12456 before: a tick is offered only where an element names its label (REQUESTS.csv file line 2293), so 55
+      // more roles refuse it in each of the eight states.
+      expect(count(compact), suffix).toBe(8995);
+      expect(count(expanded), suffix).toBe(12016);
     }
   });
 
