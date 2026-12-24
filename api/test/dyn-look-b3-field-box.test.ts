@@ -27,7 +27,7 @@ const field = (name: string, serial: number): Obj => {
   const node = part(entryOf(name), serial) as Obj;
   if (name.startsWith("car as buttons")) return { ...node, type: "ButtonAnswerGroup" };
   if (name.endsWith("an icon")) node.props = { ...node.props, icon: name.startsWith("phone") ? "phone" : "mail" };
-  if (name.includes("country picker")) node.props.dyn = { ...node.props.dyn, phone_country: { country: { picker: "flag_and_code", starts_in: "united_states",
+  if (name.includes("country picker")) (node.props ??= {}).dyn = { ...node.props.dyn, phone_country: { country: { picker: "flag_and_code", starts_in: "united_states",
     countries_offered: [{ iso: "IL", pattern: "il" }, { iso: "US", pattern: "nanp" }] } } };
   if (name.startsWith("name ")) node.props.dyn = { ...node.props.dyn, input_look: { name_layout: name.slice(5).replaceAll(" ", "_") } };
   if (name === "number without a unit switch") delete node.props.dyn.units;
@@ -47,7 +47,7 @@ function placesInPage({ roots }: { roots: string[]; props: string[] }): (Drawing
   const w = globalThis as any, found = roots.map(root => w.document.querySelector(root)), box = (el: any) => el.getBoundingClientRect();
   const drawn = (el: any) => { const r = box(el); return r.width > 0 && r.height > 0 && w.getComputedStyle(el).visibility !== "hidden"; };
   return found.map((own, i) => {
-    if (i % 2 === 0) return {} as Drawing;
+    if (i % 2 === 0) { const card = own?.closest(".lg-question-card"); return card ? { right: [[String(Math.round((box(own).right - box(card).left) * 2) / 2)]] } as Drawing : null; }
     const card = own?.closest(".lg-question-card");
     if (!own || !card || !found[i - 1] || !found[i + 1]) return null;
     // Everything of the part stands after the text above it and before the text below it, with or without a box of its own.
@@ -79,14 +79,30 @@ describe.skipIf(!hasSqlite)("a field stands where its old setting put it", () =>
     await listOfCars(name.includes("list"));
     onTestFinished(() => listOfCars(false));
     const captured = captures(), off: string[] = [];
+    // The right edge of the place a field has, per page: a text part above it always fills that place.
+    const room: Record<string, number> = {};
     // The editor's old pictures drew a space under 16 px as none at all; the look must show there what the visitor's page shows.
     const judge = (where: string, what: string, old: Record<string, (Drawing | null)[]>, look: Record<string, (Drawing | null)[]>, i: number) => {
       const [a, b, page] = [old[where], look[where], old[where.replace(/^\w+/, "page")]].map(d => d?.[i]), words = (d: Drawing | null | undefined) => d ? `${d.way} ${d.seen!.map(s => s.join("/")).join(" ")}` : "not drawn";
-      const same = a && b && page && String(a.seen) === String(b.seen) && [a, page].some(d => String(d.way) === String(b.way));
-      if (cars.on && a?.seen!.some(([kind]) => kind!.includes("lg-vehicle-text"))) off.push(`${where} | the list of cars is not drawn`);
+      // This test page draws a car's list in the canvas and Preview only, and a phone's country list only where the page's scripts run.
+      // The other places are drawn by the real editor and page: dyn-look-b3-car-width, dyn-look-b3-country-picker-look.
+      const visitor = /^(page|play) /.test(where), icon = name.endsWith("an icon");
+      if (cars.on && !visitor && a?.seen!.some(([kind]) => kind!.includes("lg-vehicle-text"))) off.push(`${where} | the list of cars is not drawn`);
       const drawn = a?.seen!.map(([kind]) => kind!) ?? [];
-      if (name.endsWith("an icon") && !drawn.some(kind => kind.includes("lg-field-icon"))) off.push(`${where} | the icon is not drawn`);
-      if (name.includes("country picker") && drawn.filter(kind => kind.includes("lg-input")).length < 2) off.push(`${where} | the country list is not drawn`);
+      if (icon && !drawn.some(kind => kind.includes("lg-field-icon"))) off.push(`${where} | the icon is not drawn`);
+      if (name.includes("country picker") && visitor && drawn.filter(kind => kind.includes("lg-input")).length < 2) off.push(`${where} | the country list is not drawn`);
+      // On a field with an icon the older Box height and Alignment do nothing at all; the look does what it says.
+      if (icon && /^box-height|^alignment|^together/.test(what)) {
+        const fields = b?.seen!.filter(([kind]) => kind!.includes("lg-input")) ?? [], height = Number(fields.at(-1)?.[3]);
+        const want = ({ Small: 44, Medium: 52, Large: 60 } as Obj)[what.split(" ")[1]!];
+        if (!fields.length || (what.startsWith("box-height") && !(Math.abs(height - want) <= 1))) off.push(`${where} | ${what} | look ${words(b)}, wanted ${want} high`);
+        return;
+      }
+      // A width of its own never makes a field wider than its place (31025d8a); the older one stuck out. Next to an icon the older setting
+      // also writes a fixed 60 px where an untouched field is as high as its text asks: 61 with some fonts.
+      const place = (d: Drawing | null | undefined) => JSON.stringify(d?.seen!.map(([kind, left, width, high]) =>
+        [kind, left, String(Math.min(Number(width), room[where]! - Number(left))), icon && Math.abs(Number(high) - 60) <= 1 ? "60" : high]));
+      const same = a && b && page && place(a) === place(b) && [a, page].some(d => String(d.way) === String(b.way));
       if (!same) off.push(`${where} | ${what} | old ${words(a)} | look ${words(b)}`);
     };
     for (const row of MAP_ROWS.filter(r => r.entry === entryOf(name) && r.kind === "look" && SETTINGS.test(r.control))) {
@@ -108,6 +124,7 @@ describe.skipIf(!hasSqlite)("a field stands where its old setting put it", () =>
         return measure(parts.map(p => ROOT(p.question_id)), lookFixture({ parts }), placesInPage);
       };
       const old = await draw("old"), look = await draw("look");
+      for (const where of Object.keys(old)) room[where] = Number(old[where]![0]!.right![0]![0]);
       for (const where of Object.keys(old)) values.forEach((v, i) => judge(where, `${row.control.replace(/^part-[a-z-]+\/style\/(more-style\/)?(\w+-?\w*).*/, "$2")} ${v.option}`, old, look, 2 * i + 1));
     }
     // Two settings on one part: a narrow field that also stands left or right, with space of its own.

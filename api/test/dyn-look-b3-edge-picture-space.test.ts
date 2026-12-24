@@ -20,7 +20,7 @@ function placeInPage({ roots }: { roots: string[]; props: string[] }): (Drawing 
   const w = globalThis as any, [own, next] = roots.map(root => w.document.querySelector(root));
   const box = own?.closest(".lg-image-block") ?? own?.querySelector(".lg-image-block") ?? own, card = own?.closest(".lg-question-card");
   const image = box?.querySelector("img,video");
-  if (!image || !card || !next) return roots.map(() => null); // no picture drawn: never measured as if it were one
+  if (!image || !card || !next) throw new Error(`no picture drawn: ${own?.outerHTML.slice(0, 600)}`); // never measured as if it were one
   const { top, bottom, left } = image.getBoundingClientRect();
   const at = [top - card.getBoundingClientRect().top, left, next.getBoundingClientRect().top - bottom, top, left - box.getBoundingClientRect().left].map(n => String(Math.round(n * 10) / 10));
   return roots.map(() => ({ at: [at] }));
