@@ -53,7 +53,7 @@ import { stateToken } from "./looks-move/token";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, mergeLooks, mergeThemeDyn, ownValueWords, refuseRowJoin, themeRecordExists, validateThemeBody } from "./themes-handlers";
+import { getThemeRecord, looksForCopy, mergeLooks, mergeThemeDyn, ownValueWords, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
 import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
@@ -63,7 +63,7 @@ import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
 import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
-import { validateLook, type Looks } from "../../public/leadgen/look/shape";
+import { saveIssues, validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
   controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
   type LookEdit,
@@ -548,18 +548,16 @@ async function asNewTheme(cache: KVNamespace, saved: Record<string, unknown> | n
   for (const [role, values] of Object.entries(funnelLooksOf(saved) ?? {})) {
     if (!isRecord(values)) { own[role] = values; continue; }
     const kept = Object.entries(values).filter(([key, value]) => {
-      const looks = { [role]: { [key]: value } }, [issue] = validateLook(looks, "theme", true), row: Record<string, string> = {};
-      refuseRowJoin(looks, undefined, row); // the new theme would refuse it
-      const reason = issue?.message ?? Object.values(row)[0];
-      if (reason) left.add(reason);
-      return !reason;
+      const looks = { [role]: { [key]: value } }, [issue] = saveIssues(validateLook(looks, "theme", true), looks, "theme");
+      if (issue) left.add(issue.message);
+      return !issue;
     });
     if (kept.length) own[role] = Object.fromEntries(kept);
   }
   if (!Object.keys(own).length && !left.size && funnelOwnThemeValues(saved) === null) return;
   const themeId = saved?.["theme_id"];
   const record = typeof themeId === "string" ? await getThemeRecord(cache, themeId) : null;
-  const looks = mergeThemeLooks(record?.looks, own as Looks);
+  const looks = looksForCopy(mergeThemeLooks(record?.looks, own as Looks));
   return { looks, left: [...left], ...(record && { record: { ...withFunnelOwnValues(record, saved), looks } }) };
 }
 
@@ -690,7 +688,6 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
   if (rawBody["looks"] !== undefined) {
     const errors: Record<string, string> = {};
     const looks = mergeLooks(rawBody["looks"], undefined, "funnel", errors, storedTheme?.["looks"]);
-    refuseRowJoin(rawBody["looks"], storedTheme?.["looks"], errors);
     if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     raw = { ...raw };
     if (looks === undefined) delete raw["looks"];
@@ -767,6 +764,11 @@ async function restoredThemeRefusal(c: AdminContext, sent: Record<string, unknow
       : sent["dyn"], undefined, fields);
   }
   if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields }, 400);
+  // The first own setting of a funnel whose saved theme was deleted replaces that reference (prepareFunnelOwnDyn), and the
+  // undo of it brings the reference back. It draws as no theme, before and after. A funnel with a saved theme or own colours,
+  // fonts or controls now never gets a deleted one.
+  if (isThemeIdRef(validation.theme) && Object.keys(stored ?? {}).every(key => key === "dyn" || key === "looks" || key === "engine")
+      && !await themeRecordExists(c.env.CACHE, validation.theme.theme_id)) return;
   if (isThemeIdRef(validation.theme) && !(sent["theme_id"] === stored?.["theme_id"] && same(funnelOwnThemeValues(sent), funnelOwnThemeValues(stored)))) {
     return savedThemeRefusal(c, validation.theme.theme_id, sent);
   }
@@ -805,7 +807,6 @@ async function prepareFunnelOwnDyn(
   }
   if (looksPatch !== undefined) {
     const looks = mergeLooks(looksPatch, stored?.["looks"], "funnel", errors);
-    refuseRowJoin(looksPatch, stored?.["looks"], errors);
     if (looks === undefined) delete next["looks"];
     else next["looks"] = looks;
   }

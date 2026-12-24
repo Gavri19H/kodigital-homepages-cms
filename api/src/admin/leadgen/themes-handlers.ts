@@ -45,7 +45,7 @@ import {
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { validateLook, type Looks } from "../../public/leadgen/look";
-import { ROW } from "../../public/leadgen/look/binding-fields";
+import { isPartOnly, saveIssues } from "../../public/leadgen/look/shape";
 import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
 import {
   LEADGEN_THEMES_KV_KEY,
@@ -250,7 +250,7 @@ export function mergeLooks(
     set[role] = isRecord(values)
       ? Object.fromEntries(Object.entries(values).filter(([key, v]) => v !== null && !(isRecord(old) && same(v, old[key])))) : values;
   }
-  for (const issue of validateLook(set, where, true)) {
+  for (const issue of saveIssues(validateLook(set, where, true), set, where)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   const merged: Record<string, unknown> = { ...stored };
@@ -276,16 +276,16 @@ export function mergeLooks(
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
 }
 
-// Standing beside the next part is a choice of ONE part, so a theme or a funnel never takes it. A value already
-// stored may be sent back unchanged, and null removes it. The put-back routes don't ask this: they restore what was.
-export function refuseRowJoin(patch: unknown, current: unknown, errors: FieldErrors): void {
-  const slot = isRecord(patch) && isRecord(patch["slot"]) ? patch["slot"] : {};
-  const stored = isRecord(current) && isRecord(current["slot"]) ? current["slot"] : {};
-  for (const [key, value] of Object.entries(slot)) {
-    if (key.split("@")[0] === ROW && value !== null && value !== stored[key]) {
-      errors[`looks.slot.${key}`] = "Set row placement on the part itself.";
-    }
+/** Looks for a new theme made from stored ones. A row placement stored on a theme or funnel before OL-47 is left out: no
+ *  page draws it from there (dyn-look-slot-row-check7), and a new theme may not store it. */
+export function looksForCopy(looks: unknown): Looks | undefined {
+  if (!isRecord(looks)) return;
+  const copy: Record<string, unknown> = {};
+  for (const [role, values] of Object.entries(looks)) {
+    const kept = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([key]) => !isPartOnly(role, key))) : values;
+    if (!isRecord(kept) || Object.keys(kept).length || !Object.keys(values as object).length) copy[role] = kept;
   }
+  return Object.keys(copy).length ? (copy as Looks) : undefined;
 }
 
 // Validate a create/update BODY (id is assigned/kept separately — never part
@@ -303,7 +303,6 @@ export function validateThemeBody(
   const raw = current ? mergeThemeBody(current, body) : body;
   const dyn = mergeThemeDyn(body.dyn, current, errors);
   const looks = mergeLooks(body.looks, current?.looks, "theme", errors);
-  refuseRowJoin(body.looks, current?.looks, errors);
 
   const name = raw["name"];
   if (typeof name !== "string" || name.trim() === "") {
@@ -774,6 +773,10 @@ export async function getThemeHandler(c: AdminContext): Promise<Response> {
 export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  if (typeof body.id === "string" && isRecord(body.looks)) {
+    body.looks = looksForCopy(body.looks);
+    if (body.looks === undefined) delete body.looks;
+  }
   const { value, errors } = validateThemeBody(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
