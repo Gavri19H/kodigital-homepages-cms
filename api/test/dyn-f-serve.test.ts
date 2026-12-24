@@ -266,7 +266,13 @@ it("tells the Google tag which link parameters fill a personal answer", async ()
   db.prepare("UPDATE leadgen_site_quotes SET settings_overrides_json = ? WHERE site_id = ?").run('{"ga4_measurement_id":"G-TEST"}', siteId);
   const prefill = [{ param: "Who", question: "answer:reach" }, { param: "utm_campaign", question: "answer:f" }, { param: "old", question: "answer:gone" }];
   db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (1, 'flow', ?)").run(JSON.stringify({ v: 1, prefill }));
-  expect(await pristineShell("legacy")).toContain('(["who","old"]).clean,gtag');
+  registerDynQuoteArea({ lane: "l11", area: "connectors", validate: () => [], project: value => value, packs: ["first"] });
+  db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (1, 'connectors', ?)").run('{"fb_owned":true}');
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = 1").run('{"engine":"dyn"}');
+  const html = await pristineShell("legacy");
+  expect(html).toContain('(["who","old"]).clean,gtag');
+  // A partner's pixel reads the same from the page's config.
+  expect(JSON.parse(parseHtml(html).querySelector("#lg-config")!.textContent).dyn.quote.flow.prefill).toEqual([prefill[0], { ...prefill[1], personal: false }, prefill[2]]);
 });
 
 it("merges escaped, allowlisted attributes on the part itself before the first paint", async () => {
