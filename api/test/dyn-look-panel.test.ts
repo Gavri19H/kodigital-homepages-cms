@@ -604,6 +604,27 @@ describe("several picks, one save: only the last one is kept", () => {
     expect(problems.slice(0, 12), `${problems.length} of ${runs}`).toEqual([]);
   }, 120_000);
 
+  // GitHub run 51459092985, dyn-look-p01-b6-panels: a number that Save refuses brought a colour along, which was then stored.
+  it.each([
+    ["no shadow", {}, ""], ["a step", { "box.shadow.step": "lg" }, ""], ["a step, on desktop", { "box.shadow.step": "lg" }, "@desktop"],
+  ])("a number past its limits over %s: only that number is sent, nothing else is stored; corrected, the shadow is whole", async (_, own, end) => {
+    const f = await setup({ newer: true, themeLooks: { info_card: { "box.fill.colour": "accent", ...own } } });
+    const p = await bootPanel(f, "themes"), card = await openKind(p, "info_card");
+    const row = one(card, "data-look-key", "box.shadow.blur");
+    if (end) one(row, "data-look-desktop").fire("click");
+    type(card, "box.shadow.blur", "999");
+    await save(p, card);
+    expect(planBodies(p).at(-1)).toMatchObject({ changes: { [`box.shadow.blur${end}`]: 999 } });
+    expect(Object.keys((planBodies(p).at(-1) as { changes: object }).changes)).toEqual([`box.shadow.blur${end}`]);
+    expect(await looks(f, "info_card")).toEqual({ "box.fill.colour": "accent", ...own });
+    type(card, "box.shadow.blur", "30");
+    await save(p, card);
+    const stored = await looks(f, "info_card") as Record<string, unknown>;
+    expect(stored[`box.shadow.blur${end}`]).toBe(30);
+    expect(stored[`box.shadow.colour${end}`]).toMatch(/^#/);
+    expect("box.shadow.step" in stored).toBe(end !== "");
+  });
+
   it("a kind with an old stored pair still saves another setting", async () => {
     const old = { "text.size": 27, "text.scale": 1.1 };
     const f = await setup({ newer: true });

@@ -114,6 +114,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     var steps = drawn[step]!, like = steps[(replaced[step + end] ?? counts(step, end, true).step) as string] || steps[Object.keys(steps)[0]!];
     if (like) own[colour + end] = like[colour];
   }
+  /** A number past its field's limits. */
+  function outside(name: string, value: unknown): boolean {
+    return typeof value === "number" && o.model.tabs.some(function (tab) {
+      return tab.keys.some(function (k) { var c: any = k.control; return k.key === name && c.kind === "number" && (value < c.min || value > c.max); });
+    });
+  }
   function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
     var before = Object.assign({}, own), names = rivals[step]!, key = base + end;
     var whole = [!broken(step, ""), !broken(step, DESKTOP)];
@@ -145,6 +151,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       clearNumbers(end);
       own[key] = value;
       delete replaced[key];
+    } else if (outside(base, value)) {
+      // Save will refuse this number, so nothing else may change for it: the step stays and no colour is filled in.
+      own[key] = value;
+      values[key] = value;
+      o.onChange(key, value);
+      return;
     } else {
       var now = counts(step, end);
       if (own[step + end] !== undefined) replaced[step + end] = own[step + end];
