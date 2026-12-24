@@ -296,6 +296,8 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
 }
 
 const SHADOW = "box.shadow.";
+/** The numbers of the design's shadow steps, and of None. */
+const SHADOWS = MAP_ROWS.find(row => row.control === "part-card/style/shadow")!.options as Record<string, LookValues>;
 /** The looks that take the place of `key`: itself or its partner; a named shadow is a whole shadow. */
 const coveredBy = (key: LookKey): LookKey[] => [key, ...exclusivePartners(key), ...(key.startsWith(SHADOW) ? [SHADOW + "step"] : [])];
 /** X67: what the theme's button style also draws on the answers and the answer cards (designs/default-funnel/styles.ts,
@@ -371,6 +373,55 @@ function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: Stor
   for (const end of from(LEAST, "") === "old" ? ends : []) {
     if (typed(HEIGHT + end) && changes[HEIGHT + end] !== "auto" && own[LEAST + end] === undefined) put(LEAST + end, 0);
     else if (taken(HEIGHT + end) && !typed(LEAST + end) && own[LEAST + end] === 0) put(LEAST + end, null);
+  }
+}
+
+/** The design's own shadow of an element that no setting gave one; every other element starts from Medium. */
+function designShadow(role: RoleId): LookValues {
+  const design = getFunnelDesign();
+  const text = ({ column: design.questionCard.boxShadow, header_row: design.header.boxShadow, slider_handle: design.rangeQuestion.thumbShadow } as Record<RoleId, string>)[role];
+  const [, x, y, blur, r, g, b, a] = /^(\d+)(?:px)? (\d+)px (\d+)px rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(text ?? "") ?? [];
+  if (a === undefined) return SHADOWS.md!;
+  const ink = [r, g, b, Math.round(Number(a) * 255)].map(n => Number(n).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return Object.fromEntries(SHADOW_NUMBERS.map((key, i) => [key, [Number(x), Number(y), Number(blur), 0, "#" + ink][i]!]));
+}
+
+/** A shadow is one thing: a number typed alone moves the shadow in effect, so the save stores the other numbers of that shadow with it, or
+ *  those of a soft one where there is none. Reset of the typed number takes them all back, unless another one was typed too. Without the
+ *  levels below only the level's own old choice is known. The page draws a stored shadow as before. */
+function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope: LookScope, stored: Obj, below: LookSaveInput["below"], old: OldFieldSource, rows: readonly MapRow[]) {
+  const STEP = SHADOW + "step", names = SHADOW_NUMBERS;
+  if (!Object.keys(changes).some(key => names.includes(parseLookKey(key)?.base ?? ""))) return;
+  const own = parseObj(mergedLooks({ [role]: stored }, { [role]: changes })?.[role]) as LookValues;
+  const lower = effectiveLook(role, { ...below, old: { ...below?.old, [scope]: old }, rows }), choice = effectiveLook(role, { old: { [scope]: old }, rows });
+  const line = (from: LookValues, end: string): LookValues => SHADOWS[String(from[STEP + end])]
+    ?? Object.fromEntries(names.flatMap(name => from[name + end] === undefined ? [] : [[name, from[name + end]!]]));
+  const whole = (shadow: LookValues) => names.every(name => shadow[name] !== undefined);
+  const unseen = (shadow: LookValues) => /^#[0-9a-f]{6}00$/i.test(String(shadow[SHADOW + "colour"] ?? "#00000000")) && names.slice(0, 4).every(name => !shadow[name]);
+  for (const end of ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix]) {
+    const touched = names.filter(name => changes[name + end] !== undefined), typed = touched.some(name => changes[name + end] !== null);
+    const mine = line(own, ""), before = line(stored as LookValues, ""), held = names.filter(name => own[name + end] !== undefined);
+    // A number for one width that lay on this level's whole shadow needs its own when that goes.
+    const alone = end !== "" && whole(before) && !whole(mine);
+    if (typed === resets || !held.length || !touched.length && !alone || SHADOWS[String(own[STEP + end])]) continue;
+    const there = { ...line(lower, end), ...line(choice, end) }, covers = end !== "" && whole(mine);
+    if (covers && (scope === "part" || !Object.keys(there).length)) continue;
+    const replaced = SHADOWS[String(stored[STEP + end])];
+    let under = typed && replaced ? replaced : { ...(covers ? mine : end ? { ...line(lower, ""), ...line(choice, "") } : {}), ...there };
+    if (below) under = unseen(under) ? designShadow(role) : { ...designShadow(role), ...under };
+    if (below && resets && own[STEP + end] !== "own" && held.every(name => own[name + end] === under[name])) {
+      for (const name of held) changes[name + end] = null;
+      continue;
+    }
+    if (!below && resets) continue;
+    // The old Shadow choice of a card went when the number was typed; its other four numbers still say which one it was.
+    const was = !resets ? undefined : Object.values(SHADOWS).find(shadow => held.length === 4
+      && names.every(name => held.includes(name) ? own[name + end] === shadow[name] : stored[name + end] !== shadow[name]));
+    const none = !resets && whole(line(stored as LookValues, end)) && unseen(line(stored as LookValues, end));
+    for (const name of names) {
+      const value = (was ?? under)[name];
+      if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null)) changes[name + end] = value;
+    }
   }
 }
 
@@ -572,15 +623,15 @@ export function lookSavePlanner(deps: {
       }
     }
 
-    // A shadow is one thing: a number typed over the shadow of an old choice that stays takes the rest of that shadow along.
-    for (const old of rows) {
-      const numbers = Object.entries(looks[old.role] ?? {}).some(([key, value]) => value !== null && key.startsWith(SHADOW) && old.look.includes(key));
-      if (!numbers || old === row || old.kind !== "look" || !held(old, scope) || !old.look.some(key => !key.startsWith(SHADOW))) continue;
-      const under = oldFieldOf(old, records[OWNERS[scope][old.binding.owner]!])?.look ?? {}, saved = parseObj(stored[old.role]);
-      for (const [key, value] of Object.entries(under)) {
-        if (key.startsWith(SHADOW) && !Object.hasOwn(looks[old.role]!, key) && saved[key] === undefined) looks[old.role]![key] = value;
+    const shadows = (from: Records, resets: boolean) => {
+      if (row) return;
+      for (const [dest, changes] of Object.entries(looks)) {
+        // Under a Column number the page draws the funnel's own Cards shadow whole (precedence.ts), so it is stored as typed.
+        if (scope === "funnel" && dest === "column" && typeof parseObj(records.theme?.card_defaults).shadow === "string") continue;
+        wholeShadow(dest, changes, resets, scope, parseObj(stored[dest]), input.below, oldSource(from), rows);
       }
-    }
+    };
+    shadows(records, false);
 
     // Clear the old fields mapped to the changed keys. A cleared field may also have drawn other keys (a preset's
     // stored option, a row with several keys): those are carried over as new keys at this scope (S2-lead ruling on
@@ -608,6 +659,7 @@ export function lookSavePlanner(deps: {
       }
       if (!carried) break;
     }
+    shadows(withoutCleared(scope, records, clear), true);
     for (const [dest, changes] of Object.entries(looks)) {
       const next = parseObj(mergedLooks(stored, { [dest]: changes })?.[dest]), rest = withoutCleared(scope, records, clear);
       besideTyped(dest, changes, next, { ...input.below, old: { ...input.below?.old, [scope]: oldSource(rest) }, rows }, rest.node);
