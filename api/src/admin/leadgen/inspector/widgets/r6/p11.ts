@@ -6,7 +6,7 @@ import {
 import { RATING_STARS } from "../../../../../public/leadgen/dynamic/l6/rating";
 import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
 import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
-import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
+import { funnelOwnBody, popupColourLook } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
 import { embedFn } from "../../../embed-fn";
 import { LOOK_VERSION } from "../../../record-etag";
 import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
@@ -632,6 +632,7 @@ registerInspectorWidget({
     });
   }
   var funnelOwnBody = ${embedFn(funnelOwnBody)};
+  var popupColourLook = ${embedFn(popupColourLook)};
   // The same words as every other part's box (r6/m02.ts).
   function funnelLabels(row) {
     var words = ${JSON.stringify([FUNNEL_LOOK_HEADING, USE_CAPTION, RESET_CAPTION])};
@@ -683,8 +684,11 @@ registerInspectorWidget({
         return saved.then(function (record) {
           var body = funnelOwnBody(reply, record, picked.length ? { dyn: { toast: values } } : {});
           // One save: the look stands beside the message's own settings in the funnel's theme.
-          if (colour) body.theme_json.looks = Object.assign({}, reply.looks, { popup: Object.assign({}, (reply.looks || {}).popup,
-            { 'box.fill.colour': /^own_/.test(colour) ? '#' + colour.slice(4) : colour, 'text.colour': 'auto' }) });
+          if (colour) {
+            var popup = Object.assign({}, (reply.looks || {}).popup, popupColourLook(colour));
+            if (popup['text.colour'] === null) delete popup['text.colour'];
+            body.theme_json.looks = Object.assign({}, reply.looks, { popup: popup });
+          }
           return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
             headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
             body: JSON.stringify(body) });

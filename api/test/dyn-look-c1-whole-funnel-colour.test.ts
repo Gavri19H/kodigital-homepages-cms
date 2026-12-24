@@ -13,12 +13,15 @@ import { call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlit
 type Obj = Record<string, any>;
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => vi.unstubAllGlobals());
-const GREEN = { "box.fill.colour": "#0A7B55", "text.colour": "auto" };
+const GREEN = { "box.fill.colour": "#0A7B55", "text.colour": "#ffffff" };
 
 it("a message takes the look through its own two variables, so its own colour counts; the pop-up box takes it directly", () => {
   const css = lookCss("#lg-funnel-root", { popup: GREEN } as never, { desktopMin: "768px" } as never, {});
-  for (const place of ["inline", "top"]) expect(css).toContain(`[data-l2-toast=${place}]{--lg-dyn-toast-bg:#0A7B55;--lg-dyn-toast-fg:#fff}`);
-  expect(css).toContain(".lg-dyn-popup-host > [data-lg-section]{background-color:#0A7B55!important;color:#fff!important}");
+  for (const place of ["inline", "top"]) expect(css).toContain(`[data-l2-toast=${place}]{--lg-dyn-toast-bg:#0A7B55;--lg-dyn-toast-fg:#ffffff}`);
+  const named = lookCss("#lg-funnel-root", { popup: { "box.fill.colour": "accent" } } as never, { desktopMin: "768px" } as never, {});
+  expect(named).toMatch(/\[data-l2-toast=top\]\{--lg-dyn-toast-bg:var\(--lg-dyn-role-accent\);--lg-dyn-toast-fg:var\(--lg-dyn-ink-on-accent,/);
+  expect(named).toMatch(/> \[data-lg-section\]\{background-color:var\(--lg-dyn-role-accent\)!important;color:var\(--lg-dyn-ink-on-accent,/);
+  expect(css).toContain(".lg-dyn-popup-host > [data-lg-section]{background-color:#0A7B55!important;color:#ffffff!important}");
   expect(css.match(/toast[^{]*\{[^}]*important/), "nothing forced on a message").toBeNull();
 });
 
@@ -54,9 +57,9 @@ describe("U015: the answer message", () => {
     expect(says).toBe("Saved for the whole funnel.");
   });
   it("colour and corners are one save, and what stays is named", async () => {
-    const { sent, says } = await press({ bar_colour: "accent", corners: "square", icon_colour: "accent", text_size_px: 20 }, { theme: { dyn: { toast: { style: "solid" } } } });
+    const { sent, says } = await press({ bar_colour: "accent", corners: "square", icon_colour: "accent", text_size_px: 20 }, { theme: { dyn: { toast: { style: "solid" } } }, looks: { popup: GREEN } });
     expect(sent.length).toBe(1);
-    expect(sent[0]![1].theme_json).toEqual({ dyn: { toast: { style: "solid", corner: "square" } }, looks: { popup: { "box.fill.colour": "accent", "text.colour": "auto" } } });
+    expect(sent[0]![1].theme_json).toEqual({ dyn: { toast: { style: "solid", corner: "square" } }, looks: { popup: { "box.fill.colour": "accent" } } });
     expect(says).toBe("Saved for the whole funnel. Only on this message: Icon colour, Text size.");
   });
   it("without a colour the save is the one it was", async () => {
@@ -121,6 +124,6 @@ describe.skipIf(!hasSqlite || !haveSnapshot)("U346: the pop-up's press, both sto
     expect(reply.status).toBeGreaterThan(399);
     expect(looks()).toBeUndefined();
     expect(themes().map(r => r.theme_json && JSON.parse(r.theme_json).looks)).toEqual(before);
-    expect(String(reply.json.error)).toMatch(/again/);
+    expect(String(reply.json.error)).toMatch(/Could not save the changes/);
   });
 });

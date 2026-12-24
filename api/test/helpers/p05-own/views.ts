@@ -138,7 +138,7 @@ async function wholeFunnel({ w, cam, rowOn, openView }: OwnKit, row: MapRow): Pr
         await page.getByText(/Saved (for the whole funnel|as the funnel default)/).first().waitFor({ timeout: 15_000 });
         if (!asked[0]?.includes("have no colour of their own")) r.faults.push(`it asked ${JSON.stringify(asked)}`);
         const after = structuredClone(w.read(row.entry)), look = JSON.stringify(after.funnelTheme.looks);
-        if (look !== JSON.stringify({ popup: { "box.fill.colour": "#0A7B55", "text.colour": "auto" } })) r.faults.push(`the funnel holds ${look}`);
+        if (look !== JSON.stringify({ popup: { "box.fill.colour": "#0A7B55", "text.colour": "#ffffff" } })) r.faults.push(`the funnel holds ${look}`);
         for (const [name, own, fill] of [["none of its own", undefined, GREEN], ["the pressed one", "own_0A7B55", GREEN], ["another of its own", "own_7A1FA2", PURPLE]] as const) {
           const docs = await w.draw(row.entry, colour(after, own, position));
           for (const width of WIDTHS) {

@@ -636,6 +636,9 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
     if (!base.size && !twins.size && !phones.size) continue;
+    // A theme colour behind a pop-up or a message brings the theme's text for it: only "Use for whole funnel" stores one there (r6-m02/funnel-look.ts
+    // popupColourLook; the theme's Panel colour is a colour of its own), and which text reads on it is the theme's to say.
+    if (role === "popup" && !base.has("text.colour") && isFunnelColour(base.get("box.fill.colour"))) base.set("text.colour", "auto");
     // Automatic values follow the surface and the column count at the drawing width.
     if (base.get("text.colour") === "auto") {
       for (const pass of [twins, phones]) {

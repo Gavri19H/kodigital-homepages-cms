@@ -7,9 +7,9 @@
 import type { DynAdminRoute } from "../registry";
 import type { AdminContext } from "../../../../admin/leadgen/offers-handlers";
 import { parseJsonColumn, readJsonBody } from "../../../../admin/leadgen/offers-handlers";
-import { isFunnelColour, ownColourHex } from "../../designs/colour";
+import { isFunnelColour } from "../../designs/colour";
 import { saveLooks } from "../../look/save";
-import type { PartLooks } from "./funnel-look";
+import { popupColourLook, type PartLooks } from "./funnel-look";
 import { projectPartLooks } from "./looks";
 import { lookIssues, quoteRow } from "./routes";
 
@@ -32,7 +32,7 @@ export const popupPressRoute: DynAdminRoute = {
     const { default: leadgenApi } = await import("../../../../admin/leadgen/router");
     const { adminExecutionCtx } = await import("../../../../admin/workflow-api");
     const done = await saveLooks(funnels.map(funnel => ({ scope: "funnel" as const, targetId: funnel.public_id, role: "popup" as const,
-      changes: { "box.fill.colour": ownColourHex(colour) ?? colour, "text.colour": "auto" } })), {
+      changes: popupColourLook(colour) })), {
       scope: "funnel", admin: "", clearOld: { quoteId: quote.quote_id, before, after },
       fetch: async (url, init) => leadgenApi.request(url, init, c.env, adminExecutionCtx(c)),
     });
