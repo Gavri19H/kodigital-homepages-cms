@@ -99,7 +99,9 @@ async function openStudio(publicId: string, groups: string, inspector = true, wi
 }
 
 // INT-M19 gate fix: each test parses the real Studio page in mini-dom (~1.3-4.8 s alone), past the 5 s default under a parallel run.
-describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", { timeout: 30_000 }, (name, groups) => {
+// The slowest case needs 28.7 s on a quiet PC.
+vi.setConfig({ testTimeout: 90_000 });
+describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", { timeout: 90_000 }, (name, groups) => {
   const row = () => rows.find(item => item.section_name === name)!;
 
   it("keeps Save off and writes nothing when the section is opened and saved without an edit", async () => {
@@ -236,7 +238,7 @@ describe.skipIf(rows.length === 0)("a save racing another write between its chec
 
 // The classic (flag-off) Studio sent the whole section on every Save, too.
 // INT-M19 gate fix: each test parses the real Studio page in mini-dom (~1.3-4.8 s alone), past the 5 s default under a parallel run.
-describe.skipIf(rows.length === 0).each(cases)("classic Studio save on %s (%s)", { timeout: 30_000 }, (name, groups) => {
+describe.skipIf(rows.length === 0).each(cases)("classic Studio save on %s (%s)", { timeout: 90_000 }, (name, groups) => {
   const row = () => rows.find(item => item.section_name === name)!;
   const done = (studio: Awaited<ReturnType<typeof openStudio>>) =>
     vi.waitFor(() => expect(studio.location.href).toContain("/sections/" + row().public_id + "/edit"));
