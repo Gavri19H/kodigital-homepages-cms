@@ -844,10 +844,27 @@ export async function openAsold() {
     else await page.evaluate(`document.querySelector('[data-insp-screen="${row.entry}"]')?.click()`);
     return shownOn(page, row);
   }
+  const looked = new Set<string>();
   const openView = async (row: MapRow, s: Stored): Promise<Page> => {
     const page = await editor();
     await page.goto(`${EDITOR}/admin/leadgen/sections/${s.section.public_id}/edit?quote_id=${w.ids.quote}`);
     await page.locator(`[data-outline-view="${row.entry}"]`).first().click();
+    if (!looked.has(row.entry)) {
+      // As a person: the view pressed in the outline, then each tab, with the names that can be seen, and a picture of the panel.
+      looked.add(row.entry);
+      const see = async (what: string) => {
+        await page.waitForTimeout(1500);
+        const text = await page.evaluate(`(() => { const on = x => x.offsetParent && x.getClientRects().length; return JSON.stringify({ outline: [...document.querySelectorAll("[data-outline-view]")].filter(on).map(x => x.getAttribute("data-outline-view") + (x.disabled ? " off" : "") + (x.getAttribute("aria-current") || x.getAttribute("aria-selected") === "true" ? "*" : "")),
+          panels: [...document.querySelectorAll("[data-insp-entry]")].filter(on).map(x => x.getAttribute("data-insp-entry")), tabs: [...document.querySelectorAll("[data-insp-tab-btn]")].filter(on).map(x => x.textContent.trim() + (x.getAttribute("aria-selected") === "true" ? "*" : "")),
+          folds: [...document.querySelectorAll("[data-insp-root] details > summary, [data-insp-entry] details > summary")].filter(on).map(x => x.textContent.trim().slice(0, 40) + (x.parentElement.open ? " open" : " closed")),
+          rows: [...document.querySelectorAll("[data-insp-control]")].filter(on).map(x => x.getAttribute("data-insp-control").split("/").slice(1).join("/")) }); })()`);
+        console.log(`PERSON ${row.entry} ${what} ${text}`);
+        const shot = (await page.screenshot({ type: "jpeg", quality: 45 })).toString("base64");
+        for (let i = 0; i < shot.length; i += 3000) console.log(`PICTURE ${row.entry} ${what.replaceAll(" ", "_")} ${i / 3000} ${shot.slice(i, i + 3000)}`);
+      };
+      await see("opened");
+      for (const name of await page.locator("[data-insp-tab-btn]:visible").allTextContents()) { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: name.trim() }).first().click(); await see(`tab ${name.trim()}`); }
+    }
     return shownOn(page, row);
   };
   /** The control on its tab, with every fold open. */
