@@ -172,4 +172,19 @@ describe("the switch beside a value the funnel itself has for computers or phone
     const shown = await read();
     expect([stands(shown), shown.unmatched_notes?.[SWITCH]]).toEqual([false, undefined]);
   });
+  // The page lets an "on" for every width overrule the frame only when no value for one width stands beside it.
+  it.each([
+    ["off, on for computers", { [V]: false, [D]: true }, false],
+    ["on, off for phones", { [V]: true, [P]: false }, false],
+    ["on for every width", { [V]: true }, true],
+  ] as [string, Obj, boolean][])("a page template that has the header off, the looks %s", async (_name, look, on) => {
+    db.prepare("INSERT OR REPLACE INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (902, 'lgft_off', 'Header off', ?)").run(
+      JSON.stringify({ version: 1, template: "header-footer", header: { enabled: false }, progress: { style: "bar" } }));
+    const funnel = db.prepare("UPDATE leadgen_funnels SET frame_template_id=? WHERE public_id=?");
+    funnel.run(902, FUNNEL);
+    try {
+      expect(await under({}, look), "the funnel's").toEqual([on, undefined]);
+      expect(await under(look, undefined), "the theme's").toEqual([on, undefined]);
+    } finally { funnel.run(null, FUNNEL); }
+  });
 });

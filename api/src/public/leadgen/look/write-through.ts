@@ -26,7 +26,7 @@ import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_ME
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { dropEmptiedGroups, groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
-import { validateLook, widthsUnder, type LookValues } from "./shape";
+import { frameDrawn, validateLook, widthsUnder, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -310,12 +310,14 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
 }
 
 /** Where these looks and this frame show the header; undefined when the looks say nothing about it. `row`: the header's switch, or it is
- *  undefined too. A header that is off in the frame itself, without a look that switches it on, is not drawn at all. */
+ *  undefined too. A header that is off in the frame itself is drawn only by an "on" for every width with no value for one width beside it
+ *  (frameDrawn, reader.ts markupRecord). */
 export function shownAt(row: MapRow, frame: unknown, looks: unknown): { all: boolean; computers: boolean; phones: boolean } | undefined {
   const held = row.binding?.owner === "frame" && row.role === "header_row" ? roleLooks(looks, row.role) : undefined, key = "box.visible";
   if (!held || !row.look.includes(key) || ![key, ...widthsUnder(row.role, key)].some(k => typeof held[k] === "boolean")) return;
-  const own = typeof held[key] === "boolean" ? held[key] as boolean : undefined, all = own ?? oldFieldOf(row, frame)?.look[key] !== false;
-  const at = (width: string) => own === undefined && !all ? false : typeof held[key + width] === "boolean" ? held[key + width] as boolean : all;
+  const off = oldFieldOf(row, frame)?.look[key] === false, all = typeof held[key] === "boolean" ? held[key] as boolean : !off;
+  if (off && !frameDrawn(row.role, key, held)) return { all, computers: false, phones: false };
+  const at = (width: string) => typeof held[key + width] === "boolean" ? held[key + width] as boolean : all;
   return { all, computers: at("@desktop"), phones: at("@phone") };
 }
 /** The line beside that switch when computers and phones differ. */
