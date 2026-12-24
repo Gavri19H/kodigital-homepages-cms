@@ -584,6 +584,9 @@ export function studioRecordsScript(): string {
         press.say('Saving…');
         return send(true).then(function (stored) {
           if (stored.body.today) return today();
+          if (inspector.studio && inspector.studio.historyEnds) {
+            inspector.studio.historyEnds('This look is the funnel’s now and the page was opened again, so Undo starts again from here.');
+          }
           // The part gave its look up: open the stored section again, on this part and tab, as a section Save does.
           var here = new URL(window.location.href);
           here.searchParams.set('q', press.id);
@@ -1403,6 +1406,7 @@ export function studioRecordsScript(): string {
           if (paths.length) inspector.records('funnel-theme', funnelTheme);
         });
       }).then(function () {
+        if (inspector.studio && inspector.studio.savedElsewhere) inspector.studio.savedElsewhere('the look of every ' + look.name + ' in this funnel');
         lookMessage('Saved as the funnel default.');
       }, lookFailure);
     });
