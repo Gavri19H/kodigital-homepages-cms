@@ -83,7 +83,7 @@ describe("Pull up over the part above on the containers' standard form", () => {
 describe("Custom (drag the edge) on Headline, Subheadline, Text, Picture, Slider and Name", () => {
   it("names exactly the parts whose Width presets.ts draws on the part itself", () => {
     const design = getFunnelDesign("default");
-    const drawn = (type: string) => renderComponent({ type, question_id: "q_w", props: type === "ImageBlock" ? { src: "/x.png", alt: "" } : {},
+    const drawn = (type: string) => renderComponent({ type, question_id: "q_w", props: type === "ImageBlock" ? { source: "media", logoMediaId: "x.png", alt: "" } : {},
       design_overrides: { size: { width: { custom_px: 320 } } } } as any, design).includes("max-width:320px");
     for (const type of CANVAS_DRAG_TYPES) expect(drawn(type), type).toBe(true);
   });

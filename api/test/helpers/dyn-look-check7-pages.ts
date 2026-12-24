@@ -496,7 +496,7 @@ function slotSection(stage: Stage, look: Obj): Row {
   const picture = makePart("part-picture", 0);
   surfaces["part-picture"]!(picture);
   // O28: the visitor's page draws nothing for a picture nobody chose, so there would be no slot to look at.
-  picture.props = { ...picture.props, logoMediaId: "check7/left.webp" };
+  picture.props = { ...(picture.props as Obj), logoMediaId: "check7/left.webp" };
   picture.question_id = children[0]!.question_id;
   // Keep the lone part's placement width (and thus its .lg-el) the same before and after bleed.
   if (look["place.row"] === "own") {
