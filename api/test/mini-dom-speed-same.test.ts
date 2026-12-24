@@ -1,6 +1,6 @@
 import { strictEqual } from "node:assert";
 import { expect, it } from "vitest";
-import { miniDocument, type MiniNode, type MiniParentNode } from "./helpers/mini-dom";
+import { miniDocument, MiniNode, type MiniParentNode } from "./helpers/mini-dom";
 
 // A fresh preorder walk and predicates written out independently of the selector parser.
 function descendants(root: MiniNode): MiniNode[] {
@@ -121,4 +121,19 @@ it("keeps scoped matching, direct edits and returned arrays independent", () => 
   expect(scope.querySelector("#custom")).toBe(before[0]);
   before.length = 0;
   expect(scope.querySelectorAll("*")).toHaveLength(2);
+});
+
+it("a replaced method is followed or refused, never missed", () => {
+  const doc = miniDocument('<div id="a"><b class="x"></b></div>');
+  const a = doc.getElementById("a")!;
+  const other = new MiniNode("i");
+  a.querySelectorAll = () => [other];
+  expect(a.querySelector("b")).toBe(other);
+  const b = doc.querySelector("b.x")!;
+  b.getAttribute = () => "y";
+  expect(() => doc.querySelector(".y")).toThrow("getAttribute was replaced");
+  expect(() => Object.defineProperty(new MiniNode("p"), "childNodes", { value: [] })).toThrow();
+  const c = new MiniNode("p");
+  c.all = () => [];
+  expect(() => c.querySelectorAll("b")).toThrow("all() was replaced");
 });

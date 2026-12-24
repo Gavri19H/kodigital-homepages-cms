@@ -246,6 +246,9 @@ export class MiniNode {
   // Without an output array, return as soon as the first match is found.
   #search(selector: Selector, out?: MiniNode[]): MiniNode | null {
     for (const child of this.#children) {
+      if (child.getAttribute !== original.getAttribute && child.#attributeBits !== -1) {
+        throw new Error("mini-dom: getAttribute was replaced on a node; use a subclass or setAttribute");
+      }
       if (child.nodeType !== 1 || (child.#attributeBits & selector.bits) !== selector.bits ||
           (child.#valueBits & selector.values) !== selector.values) continue;
       if (matches(child, selector.chains)) {
@@ -260,11 +263,14 @@ export class MiniNode {
     return null;
   }
   querySelectorAll(selector: string): MiniNode[] {
+    if (this.all !== original.all) throw new Error("mini-dom: all() was replaced; the search doesn't go through it");
     const out: MiniNode[] = [];
     this.#search(parseSelector(selector), out);
     return out;
   }
   querySelector(selector: string): MiniNode | null {
+    // A fixture that replaces querySelectorAll on a node means both.
+    if (this.querySelectorAll !== original.querySelectorAll) return this.querySelectorAll(selector)[0] ?? null;
     return this.#search(parseSelector(selector));
   }
   // Some fixtures define their own id property, independent of attrs.
@@ -375,9 +381,17 @@ export class MiniNode {
   }
 }
 
+// What the search relies on. A replacement is followed or refused, never missed.
+const original = {
+  all: MiniNode.prototype.all,
+  getAttribute: MiniNode.prototype.getAttribute,
+  querySelectorAll: MiniNode.prototype.querySelectorAll,
+};
+
 // Keep the public fields enumerable on each node for fixtures that copy them.
+// Not configurable: redefining one on a node throws.
 const nodeProperties = Object.fromEntries(["attrs", "childNodes", "parentNode"].map(name =>
-  [name, { ...Object.getOwnPropertyDescriptor(MiniNode.prototype, name), enumerable: true }]));
+  [name, { ...Object.getOwnPropertyDescriptor(MiniNode.prototype, name), enumerable: true, configurable: false }]));
 
 // The VM uses this prototype method. Some fixture subclasses supply their own
 // replaceChild (including a void-returning one), so keep their base type open.
