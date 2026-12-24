@@ -1,7 +1,7 @@
 name: Fast suite (trial)
 on:
   push:
-    branches: ['ci/s0-fast-suite-3']
+    branches: ['ci/s0-pieces-1']
 permissions:
   contents: read
 jobs:
@@ -30,7 +30,8 @@ jobs:
           node scripts/ci/pack.mjs ${{ matrix.part }} 15 > /tmp/files.txt; wc -l < /tmp/files.txt
           mkdir -p .vitest-reports; code=0
           if [[ "${{ matrix.part }}" == alone* ]]; then W="--no-file-parallelism"; else W="--fileParallelism --maxWorkers=2"; fi
-          xargs npx vitest run $W --reporter=verbose --reporter=blob --outputFile.blob=.vitest-reports/blob-${{ matrix.part }}.json < /tmp/files.txt || code=$?
+          mapfile -t files < /tmp/files.txt
+          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts $W --reporter=verbose --reporter=blob --outputFile.blob=.vitest-reports/blob-${{ matrix.part }}.json "${files[@]%%#*}" || code=$?
           echo "Vitest exit code $code"; test -s .vitest-reports/blob-${{ matrix.part }}.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
