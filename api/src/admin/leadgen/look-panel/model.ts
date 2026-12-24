@@ -191,10 +191,12 @@ export function lookKindRows(role: RoleId, rows: readonly MapRow[] = MAP_ROWS): 
 /** R-i: the old controls the editor hides while a look for each of `kinds` is stored at the funnel's scope: every row
  *  of the kind that is not a look row (a look row reads back from the look). Control id → the kind holding it. */
 export function lookHeldControls(kinds: Iterable<string>, rows: readonly MapRow[] = MAP_ROWS): Map<string, { role: RoleId; label: string }> {
+  // A look for Pop-up holds a colour, a shadow, corners. None of the old pop-up and message settings (shape, height, how it appears, a colour of
+  // its own) gives way to it: they are drawn beside it, a part's own before it. Hidden, they would work on and nobody could change them.
   const offered = new Map(lookPanelKinds().map(kind => [kind.role, kind]));
   const held = new Map<string, { role: RoleId; label: string }>();
   for (const role of new Set(kinds)) {
-    const kind = offered.get(role);
+    const kind = role === "popup" ? undefined : offered.get(role);
     if (kind) for (const row of lookKindRows(role, rows)) if (row.kind !== "look" && !held.has(row.control)) held.set(row.control, kind);
   }
   return held;

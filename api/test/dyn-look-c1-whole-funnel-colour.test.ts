@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { lookHeldControls } from "../src/admin/leadgen/look-panel/model";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { lookCss, mergeThemeLooks } from "../src/public/leadgen/look/css";
 import { effectiveLook } from "../src/public/leadgen/look/project";
@@ -42,6 +43,12 @@ it("a funnel's fill takes the place of the theme's whole colour, its text too; w
   expect(effectiveLook("popup", { rows: [], savedTheme: theme, funnelTheme: { popup: { "box.fill.colour": "accent" } } } as never)).toEqual({ "box.fill.colour": "accent", "box.corners.all": 4 });
   expect(effectiveLook("popup", { rows: [], savedTheme: theme, funnelTheme: { popup: { "box.corners.all": 8 } } } as never)).toMatchObject({ "text.colour": "#ffffff", "box.fill.colour2": "#000000" });
   for (const own of [{ "box.corners.all": 8 }, { "box.fill.colour": "no colour" }]) expect(mergeThemeLooks(theme as never, { popup: own } as never).popup).toMatchObject({ "text.colour": "#ffffff", "box.fill.colour2": "#000000" });
+});
+
+it("a stored look for Pop-up hides no setting of a pop-up, an exit offer or a message; other kinds as before", () => {
+  expect([...lookHeldControls(["popup"]).keys()]).toEqual([]);
+  expect(lookHeldControls(["popup", "answer_card"])).toEqual(lookHeldControls(["answer_card"]));
+  expect(lookHeldControls(["answer_card"]).size).toBeGreaterThan(20);
 });
 
 describe("U015: the answer message", () => {
