@@ -45,6 +45,7 @@ import { fileURLToPath } from "node:url";
 
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { withPlainMediaUrls } from "../src/public/templates/responsive-img";
 import { mediaUrl, MEDIA_PENDING_REF } from "../src/public/view-models/media-url";
 import { SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
 
@@ -251,7 +252,10 @@ describe("studio island: the panel thumbnail and the invented media ids", () => 
   });
 
   it("a not-picked-yet card renders a LABELLED SLOT, never an <img>", () => {
-    const html = render(cardNode([{ label: "Option 3", value: "o3", analytics_id: "o3", imageMediaId: MEDIA_PENDING_REF, image_alt: "Option 3" }]));
+    const card = cardNode([{ label: "Option 3", value: "o3", analytics_id: "o3", imageMediaId: MEDIA_PENDING_REF, image_alt: "Option 3" }]);
+    // Contract O28: the slot is the editor's. A visitor sees nothing where no picture is chosen.
+    expect(render(card)).not.toMatch(/lg-card-img-placeholder|>Image<|__pending__/);
+    const html = withPlainMediaUrls(() => render(card));
     expect(imgs(html), "no <img> for an image nobody has picked").toEqual([]);
     expect(html).toContain("lg-card-img-placeholder");
     expect(html).toContain(">Image<");

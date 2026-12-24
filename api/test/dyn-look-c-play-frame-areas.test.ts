@@ -96,4 +96,64 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
     expect(page.find(a => a.name === "progress")!.step).toBe("2 of 4");
     for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.b, "visitor"), where);
   }, 180_000);
+
+  // The visitor's page counts pages, not questions: two questions on page 1, a place with two candidates on page 2, one question on page 3.
+  describe("two questions on one page and a place with an A/B test", () => {
+    const NAMES = { a: "q_next", b: "q_on_b", c: "q_on_c", d: "q_on_d", e: "q_on_e" }, D = "lgs_" + "64".padStart(26, "0");
+    let last = "";
+    const seen = (areas: Area[]) => ({ step: areas.find(a => a.name === "progress")!.step, filled: areas.find(a => a.name === "progress")!.filled,
+      words: areas.filter(a => a.name === "free_text").map(a => a.words), footer: areas.some(a => a.name === "footer") });
+    const shown = async () => { await both.page.waitForTimeout(800); return seen((await both.page.evaluate(read))! as Area[]); };
+    beforeAll(async () => {
+      const made = await call(both.db, "POST", "/api/admin/leadgen/sections", { section_name: "Last", activity: "quote_funnel", vertical: "life", headline_text: "Last", status: "active", content_json: { components: [text("q_e", "Screen e"), next("q_on_e")] } });
+      expect(made.status, JSON.stringify(made.json)).toBeLessThan(300);
+      last = String(made.json.public_id);
+      const row = (id: string) => Number((both.db.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id);
+      // The four screens of the kit are stored one by one; as pages they are written anew.
+      both.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = 61").run();
+      const saved = await call(both.db, "PUT", "/api/admin/leadgen/variants/lgn_" + "61".padStart(26, "0"), { pages: [
+        { name: "Two", slots: [{ kind: "fixed", section_id: row(SEC.a) }, { kind: "fixed", section_id: row(SEC.b) }] },
+        { name: "Test", slots: [{ kind: "ab", allocations: [{ section_id: row(SEC.c), bp: 5000 }, { section_id: row(D), bp: 5000 }] }] },
+        { name: "End", slots: [{ kind: "fixed", section_id: row(last) }] }] });
+      expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+      const frame = await call(both.db, "PUT", `/api/admin/leadgen/funnels/${FUNNEL}/frame`, { frame_config_json: { ...FRAME, footer: { ...FRAME.footer, show_on: "final" } } });
+      expect(frame.status, JSON.stringify(frame.json)).toBe(200);
+      if (engine === "older") await markOlderEngine(both.db, FUNNEL);
+    }, 60_000);
+
+    it.each(WIDTHS)("each screen in Play and Preview has the areas and the step of its page, %s", async width => {
+      await both.measure("page", width, read, undefined);
+      await both.page.addStyleTag({ content: ".lg-runtime-notice{display:none!important}" });
+      const button = (name: string) => both.page.locator(`[data-question-id="${name}"]:visible`);
+      const first = await shown();
+      expect([first.step, first.words, first.footer], "page 1").toEqual(["1 of 3", ["Words top", "Words one", "Words low"], false]);
+      expect(await button(NAMES.b).count(), "both questions stand on page 1").toBe(1);
+      await button(NAMES.b).click();
+      await button(NAMES.c).or(button(NAMES.d)).waitFor();
+      const second = await shown(), winner = await button(NAMES.c).count() ? "c" : "d";
+      expect([second.step, second.words, second.footer], "page 2").toEqual(["2 of 3", ["Words top", "Words two", "Words late", "Words low"], false]);
+      await button(NAMES[winner]).click();
+      await button(NAMES.e).waitFor();
+      const third = await shown();
+      expect([third.step, third.words, third.footer], "page 3").toEqual(["3 of 3", ["Words top", "Words late", "Words low"], true]);
+      console.log("C pages", engine, width, JSON.stringify({ first, second, third, winner }));
+      for (const where of ["play", "preview"] as const) for (const [name, id, page] of [["a", SEC.a, first], ["b", SEC.b, first], ["c", SEC.c, second], ["d", D, second], ["e", last, third]] as const) {
+        expect.soft(seen(await both.measure(where, width, read, undefined, false, id) as Area[]), `${where} started on question ${name}`).toEqual(page);
+      }
+    }, 240_000);
+    it.each(WIDTHS)("a footer for the last page only stays under the offers behind it, two questions on that page, %s", async width => {
+      const row = (id: string) => Number((both.db.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id);
+      const saved = await call(both.db, "PUT", "/api/admin/leadgen/variants/lgn_" + "61".padStart(26, "0"), { pages: [
+        { name: "First", slots: [{ kind: "fixed", section_id: row(SEC.c) }] }, { name: "Last", slots: [{ kind: "fixed", section_id: row(SEC.a) }, { kind: "fixed", section_id: row(SEC.b) }] }] });
+      expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+      expect(seen(await both.measure("play", width, read, undefined, false, SEC.a) as Area[]).footer, "on the last page").toBe(true);
+      const frame = (await (await (await both.editor.waitForSelector(".studio-play-surface iframe")).contentFrame())!.waitForSelector("iframe[srcdoc]")).contentFrame();
+      const played = (await frame)!;
+      await played.locator('[data-question-id="q_next"]:visible').click();
+      await played.locator('[data-question-id="q_on_b"]:visible').click();
+      await played.locator('#lg-funnel-root[data-lg-complete="1"]').waitFor({ state: "attached", timeout: 8_000 });
+      // The engine shows the last-page areas there (runtime/render.ts showCompletionState).
+      expect(await played.locator('[data-frame-region="footer"]').isVisible()).toBe(true);
+    }, 120_000);
+  });
 });

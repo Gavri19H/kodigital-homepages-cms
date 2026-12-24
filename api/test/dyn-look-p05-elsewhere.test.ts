@@ -99,7 +99,7 @@ describe("rows the refile test cannot draw", () => {
   });
 
   it("answer toast, its mark: the toast in the canvas is the same apart from the mark", () => {
-    // The mark is drawn only on a toast with a colour or a text size of its own (hasToastAppearance).
+    // The mark is drawn on every toast, unless its message takes another icon or none.
     const toast = (icon: string, own: Record<string, unknown>) => {
       const node = part("part-choice", 1);
       put(node, "props.dyn.after_answer", { then: "message_stay", messages: { option_1: { text: "Good" }, option_2: { text: "Fine" } }, icon });
