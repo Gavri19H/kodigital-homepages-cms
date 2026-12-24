@@ -1,0 +1,123 @@
+import { strictEqual } from "node:assert";
+import { expect, it } from "vitest";
+import { miniDocument, type MiniNode, type MiniParentNode } from "./helpers/mini-dom";
+
+// A fresh preorder walk and predicates written out independently of the selector parser.
+function descendants(root: MiniNode): MiniNode[] {
+  const out: MiniNode[] = [];
+  for (const child of root.children) out.push(child, ...descendants(child));
+  return out;
+}
+
+function nearest(node: MiniNode | null, test: (n: MiniNode) => boolean): MiniNode | null {
+  while (node?.nodeType === 1) {
+    if (test(node)) return node;
+    node = node.parentNode;
+  }
+  return null;
+}
+
+const hot = (n: MiniNode) => n.className.split(/\s+/).includes("hot");
+const label = (n: MiniNode) => n.getAttribute("data-x") === "two, words";
+const selectors: [string, (n: MiniNode) => boolean][] = [
+  ["*", () => true],
+  ["", () => false],
+  ["#dup", n => n.id === "dup"],
+  [".hot", hot],
+  ['[class="hot cold"]', n => n.className === "hot cold"],
+  ["[id=dup]", n => n.getAttribute("id") === "dup"],
+  ["[data-x]", n => n.hasAttribute("data-x")],
+  ["[data-x='two, words']", label],
+  ["b.hot.cold[data-x]", n => n.tagName === "B" && hot(n) && n.classList.contains("cold") && n.hasAttribute("data-x")],
+  ['b, [data-x="two, words"], #dup, .hot', n => n.tagName === "B" || label(n) || n.id === "dup" || hot(n)],
+  ["section .hot", n => hot(n) && !!nearest(n.parentNode, a => a.tagName === "SECTION")],
+  ["section [data-x]", n => n.hasAttribute("data-x") && !!nearest(n.parentNode, a => a.tagName === "SECTION")],
+  ["[data-x] b #dup", n => n.id === "dup" && !!nearest(n.parentNode, a => a.tagName === "B" &&
+    !!nearest(a.parentNode, b => b.hasAttribute("data-x")))],
+];
+
+it("matches a fresh walk after seeded attribute edits, moves and replacements", () => {
+  let seed = 22034;
+  const random = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(seed * limit / 2 ** 32);
+  };
+  const pick = <T>(items: T[]) => items[random(items.length)]!;
+  for (let tree = 0; tree < 8; tree++) {
+    const doc = miniDocument('<main><section data-x><b class="hot cold" id="dup"></b></section><b id="dup"></b></main>');
+    const main = doc.querySelector("main")!;
+    const create = () => {
+      const node = doc.createElement(pick(["b", "i", "section"]));
+      node.className = pick(["", "hot", "hot\tcold", "cold\u00a0hot", "hotter"]);
+      if (random(2)) node.setAttribute("id", "dup");
+      if (random(2)) node.setAttribute("data-x", "two, words");
+      return node;
+    };
+    for (let i = 0; i < 16; i++) pick(descendants(doc.root)).appendChild(create());
+
+    for (let step = 0; step < 36; step++) {
+      const nodes = descendants(doc.root);
+      const target = pick(nodes.slice(1));
+      const parent = target.parentNode as MiniParentNode;
+      for (const [selector, match] of selectors) {
+        const expected = nodes.filter(match);
+        const actual = doc.querySelectorAll(selector);
+        strictEqual(actual.length, expected.length, selector);
+        expected.forEach((node, i) => strictEqual(actual[i], node, selector));
+        strictEqual(doc.querySelector(selector), expected[0] ?? null, selector);
+        strictEqual(target.closest(selector), nearest(target, match), selector);
+      }
+      for (const id of ["", "dup", "a:b"]) {
+        strictEqual(doc.getElementById(id), nodes.find(n => n.id === id) ?? null);
+      }
+      switch (random(12)) {
+        case 0: target.setAttribute("id", "a:b"); break;
+        case 1: target.removeAttribute("data-x"); break;
+        case 2: target.classList.add("hot"); break;
+        case 3: target.classList.remove("hot"); break;
+        case 4: target.className = "hot cold"; break;
+        case 5: target.setAttribute("data-x", "two, words"); break;
+        case 6: main.appendChild(target); break;
+        case 7: parent.removeChild(target); break;
+        case 8: target.textContent = "new"; break;
+        case 9: target.innerHTML = '<b class="hot" id="dup" data-x></b>'; break;
+        case 10: parent.replaceChild(create(), target); break;
+        case 11: {
+          const fragment = doc.createDocumentFragment();
+          fragment.appendChild(create());
+          fragment.appendChild(create());
+          parent.replaceChild(fragment, target);
+          break;
+        }
+      }
+      if (main.firstChild === null) main.appendChild(create());
+    }
+  }
+});
+
+it("keeps scoped matching, direct edits and returned arrays independent", () => {
+  const doc = miniDocument('<div><section><b id="dup"></b><i id="dup"></i></section></div>');
+  const scope = doc.querySelector("section")!;
+  const children = scope.childNodes;
+  const attrs = children[0]!.attrs;
+  const before = scope.querySelectorAll("#dup");
+  expect(scope.querySelector("section b")).toBe(before[0]);
+  // Legacy behaviour at the element just outside the scope.
+  expect(scope.querySelector("missing b")).toBe(before[0]);
+  expect(doc.querySelector("missing b")).toBeNull();
+  children.reverse();
+  expect(doc.getElementById("dup")).toBe(before[1]);
+  expect(scope.querySelector("[class=hot]")).toBeNull();
+  attrs.set("class", "hot");
+  expect(scope.querySelector("[class=hot]")).toBe(before[0]);
+  expect(scope.querySelector(".hot")).toBe(before[0]);
+  attrs.clear();
+  expect(scope.querySelector(".hot")).toBeNull();
+  expect(scope.querySelector("[class=hot]")).toBeNull();
+  expect(scope.querySelectorAll("#dup")).toHaveLength(1);
+  Object.defineProperty(before[0]!, "id", { value: "custom" });
+  expect(doc.getElementById("custom")).toBe(before[0]);
+  expect(scope.querySelector("#custom")).toBe(before[0]);
+  before.length = 0;
+  expect(scope.querySelectorAll("*")).toHaveLength(2);
+});

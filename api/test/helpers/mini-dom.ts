@@ -12,6 +12,7 @@ const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input"
 const RAW = new Set(["script", "style", "textarea"]);
 
 function decode(text: string): string {
+  if (!text.includes("&")) return text;
   return text
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -34,12 +35,25 @@ export interface MiniEvent {
   stopImmediatePropagation?(): void;
 }
 
+// Two small Bloom filters summarize the attribute names and values in a
+// subtree. Bits only accumulate: collisions and removals cost an extra visit,
+// never a false match. Bound the work for large inline attribute values.
+function attributeBit(text: string): number {
+  let hash = 0;
+  for (let i = Math.max(0, text.length - 32); i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  return 1 << (hash ^ (hash >>> 16));
+}
+
+const findId = Symbol("findId");
+
 export class MiniNode {
   nodeType: number;
   tagName: string;
-  attrs = new Map<string, string>();
-  childNodes: MiniNode[] = [];
-  parentNode: MiniNode | null = null;
+  #attrs = new Map<string, string>();
+  #children: MiniNode[] = [];
+  #parent: MiniNode | null = null;
+  #attributeBits = 0;
+  #valueBits = 0;
   private readonly creatingDocument?: MiniDocument;
   private assignedDocument?: MiniDocument;
   text = "";
@@ -53,6 +67,9 @@ export class MiniNode {
   disabled = false;
 
   constructor(tag: string, nodeType = 1, ownerDocument?: MiniDocument) {
+    Object.defineProperties(this, nodeProperties);
+    // Fixture subclasses can provide their own getAttribute implementation.
+    if (new.target !== MiniNode) this.#includeAttributes(-1, -1);
     this.tagName = tag.toUpperCase();
     this.nodeType = nodeType;
     this.creatingDocument = ownerDocument;
@@ -66,20 +83,59 @@ export class MiniNode {
     this.assignedDocument = doc;
   }
 
+  #includeAttributes(bits: number, values: number): void {
+    let node: MiniNode | null = this;
+    while (node && ((node.#attributeBits & bits) !== bits || (node.#valueBits & values) !== values)) {
+      node.#valueBits |= values;
+      node.#attributeBits |= bits;
+      node = node.parentNode;
+    }
+  }
+
+  // Fixtures also edit the public map and array directly. Once either
+  // escapes, we must always search this branch, even on later queries.
+  get attrs(): Map<string, string> {
+    this.#includeAttributes(-1, -1);
+    return this.#attrs;
+  }
+  set attrs(value: Map<string, string>) {
+    this.#includeAttributes(-1, -1);
+    this.#attrs = value;
+  }
+  get childNodes(): MiniNode[] {
+    this.#includeAttributes(-1, -1);
+    return this.#children;
+  }
+  set childNodes(value: MiniNode[]) {
+    this.#includeAttributes(-1, -1);
+    this.#children = value;
+  }
+  get parentNode(): MiniNode | null {
+    return this.#parent;
+  }
+  set parentNode(value: MiniNode | null) {
+    // A direct reassignment need not remove this node from the old array.
+    if (this.#parent) this.#parent.#includeAttributes(-1, -1);
+    this.#parent = value;
+    if (value) value.#includeAttributes(this.#attributeBits, this.#valueBits);
+  }
+
   // --- attributes -----------------------------------------------------------
   getAttribute(n: string): string | null {
-    return this.attrs.has(n) ? (this.attrs.get(n) as string) : null;
+    return this.#attrs.get(n) ?? null;
   }
   setAttribute(n: string, v: string): void {
-    this.attrs.set(n, String(v));
+    const value = String(v);
+    this.#attrs.set(n, value);
+    this.#includeAttributes(attributeBit(n), attributeBit(value));
     if (n === "disabled") this.disabled = true;
   }
   removeAttribute(n: string): void {
-    this.attrs.delete(n);
+    this.#attrs.delete(n);
     if (n === "disabled") this.disabled = false;
   }
   hasAttribute(n: string): boolean {
-    return this.attrs.has(n);
+    return this.#attrs.has(n);
   }
   get id(): string {
     return this.getAttribute("id") ?? "";
@@ -109,33 +165,33 @@ export class MiniNode {
 
   // --- tree -----------------------------------------------------------------
   get children(): MiniNode[] {
-    return this.childNodes.filter((c) => c.nodeType === 1);
+    return this.#children.filter((c) => c.nodeType === 1);
   }
   get firstChild(): MiniNode | null {
-    return this.childNodes[0] ?? null;
+    return this.#children[0] ?? null;
   }
   appendChild(child: MiniNode): MiniNode {
     if (child.nodeType === 11) {
-      for (const c of [...child.childNodes]) this.appendChild(c);
+      for (const c of [...child.#children]) this.appendChild(c);
       return child;
     }
     if (child.parentNode) child.parentNode.removeChild(child);
     child.parentNode = this;
-    this.childNodes.push(child);
+    this.#children.push(child);
     return child;
   }
   removeChild(child: MiniNode): MiniNode {
-    this.childNodes = this.childNodes.filter((c) => c !== child);
+    this.#children = this.#children.filter((c) => c !== child);
     child.parentNode = null;
     return child;
   }
   get textContent(): string {
     if (this.nodeType === 3) return this.text;
-    return this.childNodes.map((c) => c.textContent).join("");
+    return this.#children.map((c) => c.textContent).join("");
   }
   set textContent(v: string) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes = [];
+    for (const c of this.#children) c.parentNode = null;
+    this.#children = [];
     if (v !== "") {
       const t = new MiniNode("#text", 3, this.ownerDocument);
       t.text = String(v);
@@ -148,34 +204,36 @@ export class MiniNode {
     const esc = (t: string): string => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const ser = (n: MiniNode): string => {
       if (n.nodeType === 3) return esc(n.text);
-      if (n.nodeType !== 1) return n.childNodes.map(ser).join("");
+      if (n.nodeType !== 1) return n.#children.map(ser).join("");
       const tag = n.tagName.toLowerCase();
       let attrs = "";
-      for (const [k, v] of n.attrs) attrs += ` ${k}="${esc(v).replace(/"/g, "&quot;")}"`;
+      for (const [k, v] of n.#attrs) attrs += ` ${k}="${esc(v).replace(/"/g, "&quot;")}"`;
       if (VOID.has(tag)) return `<${tag}${attrs}>`;
-      return `<${tag}${attrs}>${n.childNodes.map(ser).join("")}</${tag}>`;
+      return `<${tag}${attrs}>${n.#children.map(ser).join("")}</${tag}>`;
     };
-    return this.childNodes.map(ser).join("");
+    return this.#children.map(ser).join("");
   }
   set innerHTML(html: string) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes = [];
+    for (const c of this.#children) c.parentNode = null;
+    this.#children = [];
     for (const c of [...parseHtml(String(html), this.ownerDocument).childNodes]) this.appendChild(c);
   }
   cloneNode(deep = false, ownerDocument = this.ownerDocument): MiniNode {
     const copy = new MiniNode(this.tagName, this.nodeType, ownerDocument);
     copy.text = this.text;
-    for (const [k, v] of this.attrs) copy.attrs.set(k, v);
+    for (const [k, v] of this.#attrs) copy.#attrs.set(k, v);
+    copy.#attributeBits = this.#attributeBits;
+    copy.#valueBits = this.#valueBits;
     if (deep) {
-      for (const c of this.childNodes) copy.appendChild(c.cloneNode(true, ownerDocument));
-      if (this.content && copy.content) for (const c of this.content.childNodes) copy.content.appendChild(c.cloneNode(true, ownerDocument));
+      for (const c of this.#children) copy.appendChild(c.cloneNode(true, ownerDocument));
+      if (this.content && copy.content) for (const c of this.content.#children) copy.content.appendChild(c.cloneNode(true, ownerDocument));
     }
     return copy;
   }
   all(): MiniNode[] {
     const out: MiniNode[] = [];
     const walk = (n: MiniNode): void => {
-      for (const c of n.childNodes) {
+      for (const c of n.#children) {
         if (c.nodeType !== 1) continue;
         out.push(c);
         walk(c);
@@ -184,15 +242,46 @@ export class MiniNode {
     walk(this);
     return out;
   }
+  // Preorder keeps comma lists in document order, including overlapping matches.
+  // Without an output array, return as soon as the first match is found.
+  #search(selector: Selector, scope: MiniNode, out?: MiniNode[]): MiniNode | null {
+    for (const child of this.#children) {
+      if (child.nodeType !== 1 || (child.#attributeBits & selector.bits) !== selector.bits ||
+          (child.#valueBits & selector.values) !== selector.values) continue;
+      if (matches(child, selector.chains, scope)) {
+        if (!out) return child;
+        out.push(child);
+      }
+      if (child.#children.length) {
+        const hit = child.#search(selector, scope, out);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
   querySelectorAll(selector: string): MiniNode[] {
-    const chains = parseSelector(selector);
-    return this.all().filter((n) => matches(n, chains, this));
+    const out: MiniNode[] = [];
+    this.#search(parseSelector(selector), this, out);
+    return out;
   }
   querySelector(selector: string): MiniNode | null {
-    return this.querySelectorAll(selector)[0] ?? null;
+    return this.#search(parseSelector(selector), this);
+  }
+  // Some fixtures define their own id property, independent of attrs.
+  // Compare it literally, including empty ids and selector punctuation.
+  [findId](id: string): MiniNode | null {
+    for (const child of this.#children) {
+      if (child.nodeType !== 1) continue;
+      if (child.id === id) return child;
+      if (child.#children.length) {
+        const hit = child[findId](id);
+        if (hit) return hit;
+      }
+    }
+    return null;
   }
   closest(selector: string): MiniNode | null {
-    const chains = parseSelector(selector);
+    const { chains } = parseSelector(selector);
     let n: MiniNode | null = this;
     while (n && n.nodeType === 1) {
       if (matches(n, chains, null)) return n;
@@ -286,6 +375,10 @@ export class MiniNode {
   }
 }
 
+// Keep the public fields enumerable on each node for fixtures that copy them.
+const nodeProperties = Object.fromEntries(["attrs", "childNodes", "parentNode"].map(name =>
+  [name, { ...Object.getOwnPropertyDescriptor(MiniNode.prototype, name), enumerable: true }]));
+
 // The VM uses this prototype method. Some fixture subclasses supply their own
 // replaceChild (including a void-returning one), so keep their base type open.
 const parentMethods = {
@@ -317,7 +410,7 @@ export type MiniParentNode = MiniNode & typeof parentMethods;
 interface Simple {
   tag: string | null;
   id: string | null;
-  classes: string[];
+  classes: RegExp[];
   attrs: Array<{ name: string; value: string | null }>;
 }
 
@@ -328,7 +421,8 @@ function parseSimple(sel: string): Simple {
   while ((m = re.exec(sel)) !== null) {
     if (m[1] !== undefined) out.tag = m[1].toUpperCase();
     else if (m[2] !== undefined) out.id = m[2];
-    else if (m[3] !== undefined) out.classes.push(m[3]);
+    // Class tokens contain only word characters and hyphens.
+    else if (m[3] !== undefined) out.classes.push(new RegExp(`(?:^|\\s)${m[3]}(?:\\s|$)`));
     else if (m[4] !== undefined) out.attrs.push({ name: m[4], value: m[5] ?? m[6] ?? m[7] ?? null });
   }
   return out;
@@ -337,8 +431,10 @@ function parseSimple(sel: string): Simple {
 function matchesSimple(n: MiniNode, s: Simple): boolean {
   if (s.tag !== null && n.tagName !== s.tag) return false;
   if (s.id !== null && n.id !== s.id) return false;
-  const cls = n.className.split(/\s+/);
-  for (const c of s.classes) if (!cls.includes(c)) return false;
+  if (s.classes.length) {
+    const cls = n.className;
+    for (const c of s.classes) if (!c.test(cls)) return false;
+  }
   for (const a of s.attrs) {
     const v = n.getAttribute(a.name);
     if (v === null) return false;
@@ -347,7 +443,12 @@ function matchesSimple(n: MiniNode, s: Simple): boolean {
   return true;
 }
 
-function parseSelector(selector: string): Simple[][] {
+// Only the syntax is shared. Never retain results or nodes across queries.
+interface Selector { chains: Simple[][]; bits: number; values: number }
+const selectors = new Map<string, Selector>();
+function parseSelector(selector: string): Selector {
+  const cached = selectors.get(selector);
+  if (cached) return cached;
   let chain: Simple[] = [];
   const chains = [chain];
   // Keep quoted attribute values together. Outside quotes, whitespace separates
@@ -361,21 +462,36 @@ function parseSelector(selector: string): Simple[][] {
       chain.push(parseSimple(token));
     }
   }
-  return chains;
+  if (selectors.size >= 2048) selectors.clear();
+  // Only bits required by every alternative can rule out a subtree.
+  let bits = -1, values = -1;
+  for (const part of chains) {
+    let required = 0, exact = 0;
+    for (const attr of part.at(-1)?.attrs ?? []) {
+      required |= attributeBit(attr.name);
+      if (attr.value !== null) exact |= attributeBit(attr.value);
+    }
+    values &= exact;
+    bits &= required;
+  }
+  const parsed = { chains, bits, values };
+  selectors.set(selector, parsed);
+  return parsed;
 }
 
 function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null): boolean {
-  return chains.some((chain) => {
+  nextChain: for (const chain of chains) {
     const last = chain[chain.length - 1];
-    if (!last || !matchesSimple(n, last)) return false;
+    if (!last || !matchesSimple(n, last)) continue;
     let anc = n.parentNode;
     for (let i = chain.length - 2; i >= 0; i--) {
       while (anc && anc !== scope?.parentNode && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
-      if (!anc || anc.nodeType !== 1) return false;
+      if (!anc || anc.nodeType !== 1) continue nextChain;
       anc = anc.parentNode;
     }
     return true;
-  });
+  }
+  return false;
 }
 
 // --- parser ---------------------------------------------------------------------
@@ -385,6 +501,7 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode 
   const stack: MiniNode[] = [doc];
   const top = (): MiniNode => stack[stack.length - 1] as MiniNode;
   const tagRe = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s"'>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/gi;
+  let lowerHtml: string | undefined;
   let last = 0;
   let m: RegExpExecArray | null;
   const addText = (t: string): void => {
@@ -400,22 +517,28 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument): MiniNode 
     if (whole.startsWith("<!")) continue;
     if (closeName !== undefined) {
       const name = closeName.toUpperCase();
-      const idx = stack.map((n) => n.tagName).lastIndexOf(name);
-      if (idx > 0) stack.length = idx;
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i]!.tagName !== name) continue;
+        stack.length = i;
+        break;
+      }
       continue;
     }
     const el = new MiniNode(openName as string, 1, ownerDocument);
     const attrRe = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
     let a: RegExpExecArray | null;
     while ((a = attrRe.exec(attrText ?? "")) !== null) {
-      el.attrs.set(a[1] as string, decode(a[2] ?? a[3] ?? a[4] ?? ""));
+      el.setAttribute(a[1] as string, decode(a[2] ?? a[3] ?? a[4] ?? ""));
     }
+    // Parsing a disabled attribute historically leaves the property alone.
+    el.disabled = false;
     // a <template>'s children go into its content fragment
     const parent = top();
     (parent.tagName === "TEMPLATE" && parent.content ? parent.content : parent).appendChild(el);
     const tag = el.tagName.toLowerCase();
     if (RAW.has(tag)) {
-      const end = html.toLowerCase().indexOf(`</${tag}`, last);
+      lowerHtml ??= html.toLowerCase();
+      const end = lowerHtml.indexOf(`</${tag}`, last);
       const body = html.slice(last, end === -1 ? html.length : end);
       if (body !== "") {
         const t = new MiniNode("#text", 3, ownerDocument);
@@ -459,7 +582,7 @@ export function miniDocument(html: string): MiniDocument {
   const root = parseHtml(html, doc);
   return Object.assign(doc, {
     root,
-    getElementById: (id) => root.all().find((n) => n.id === id) ?? null,
+    getElementById: (id) => root[findId](id),
     querySelector: (sel) => root.querySelector(sel),
     querySelectorAll: (sel) => root.querySelectorAll(sel),
     createElement: (tag) => new MiniNode(tag, 1, doc),
