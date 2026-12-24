@@ -34,6 +34,7 @@ import { runInNewContext } from "node:vm";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern; see test/leadgen-rework-templates-ui.test.ts) ---
 

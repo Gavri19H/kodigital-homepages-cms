@@ -323,17 +323,30 @@ export async function frameLooksThrough(c: AdminContext, funnel: LeadgenFunnelRo
 const otherFrameRows = MAP_ROWS.filter(row => row.binding?.owner === "frame" && !row.binding.owns?.includes("brand_logos.layout"));
 const frameLookRows = MAP_ROWS.filter(row => row.kind === "look" && row.role !== "" && row.binding?.owner === "frame");
 
-// `unmatched_presets`: the controls whose own look is none of their options; it stays outside the frame config.
+/** The frame with the funnel's looks read back into their fields; `stored` itself when there are none to show.
+ *  `unmatched`: the controls whose own look is none of their options. */
+async function frameLooksShown(
+  c: AdminContext, funnel: LeadgenFunnelRow,
+  stored: Record<string, unknown> | null,
+  view: Record<string, unknown> | null,
+  unmatched = new Set<string>(),
+): Promise<Record<string, unknown> | null> {
+  const base = stored ?? {};
+  const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows, unmatched);
+  if (shown === base && !unmatched.size) return stored;
+  if ((await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) { unmatched.clear(); return stored; }
+  return shown === base ? stored : shown;
+}
+
+// `unmatched_presets` stays outside the frame config, so no save can store it.
 async function showFrameLooks(
   projection: Record<string, unknown>, c: AdminContext, funnel: LeadgenFunnelRow,
   stored: Record<string, unknown> | null,
   view: Record<string, unknown> | null,
 ): Promise<void> {
-  const base = stored ?? {}, unmatched = new Set<string>();
-  const shown = frameReadBack(view ?? base, parsedJsonRecord(funnel.theme_json)?.["looks"], otherFrameRows, unmatched);
-  const shows = (shown !== base || unmatched.size > 0) && (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === true;
-  projection["frame_config"] = shows && shown !== base ? shown : stored;
-  if (shows && unmatched.size) projection["unmatched_presets"] = [...unmatched];
+  const unmatched = new Set<string>();
+  projection["frame_config"] = await frameLooksShown(c, funnel, stored, view, unmatched);
+  if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
 }
 
 // An applied template: `merged` was computed from `shown` (the frame with the funnel's looks read back). A look the
