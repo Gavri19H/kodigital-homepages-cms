@@ -3685,7 +3685,8 @@ export async function sectionUsageHandler(c: AdminContext): Promise<Response> {
     c.env.DB.prepare(`SELECT COUNT(DISTINCT f.id) AS live_funnels ${liveSectionFunnelsFromSql("?1", "dyn_json" in row)}`)
       .bind(row.id).first<{ live_funnels: number }>(),
   ]);
-  return c.json({ usage: { variants, rules }, live_funnels: count?.live_funnels ?? 0 });
+  // A row without a position comes from the quote's settings; for a pop-up it is the rule that opens it.
+  return c.json({ usage: { variants, rules }, live_funnels: count?.live_funnels ?? 0, ...(row.display_mode === "popup" && { popup: true }) });
 }
 
 // ---------------------------------------------------------------------------
