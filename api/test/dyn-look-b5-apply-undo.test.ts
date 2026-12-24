@@ -171,6 +171,14 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
     expect(reply.json.error).toMatch(SOMEONE);
   });
 
+  it("the same save on a mixed A/B test: refused, it changes neither the frame nor the look", async () => {
+    await mixVersions(w, "B");
+    const save = { frame_config_json: { version: 1, template: "centered", progress: { thickness: "s" } } }, before = w.row();
+    const reply = await w.call("PUT", `/funnels/${w.funnel}/frame`, save, w.meanwhile("before", /^UPDATE leadgen_funnels SET frame_config_json/, w.otherTab));
+    expect(reply.status).toBe(412);
+    expect(w.row()).toEqual({ ...before, theme: { ...before.theme, looks: { ...before.theme.looks, headline: { "text.size": 47 } } } });
+  });
+
   it("a look of the funnel's own, saved while another tab saves another look: neither is lost without a word", async () => {
     const reply = await w.call("PUT", `/funnels/${w.funnel}/theme`, { looks: { sub_line: { "text.size": 19 } } }, w.meanwhile("before", /^UPDATE leadgen_funnels SET theme_json/, w.otherTab));
     expect.soft(w.row().theme.looks?.headline).toEqual({ "text.size": 47 });
@@ -403,6 +411,26 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(w.row(), "the server did it").not.toEqual(before);
     await undoWorks(said.locator("button", { hasText: "Undo" }), before);
   }, 90_000);
+
+  it("a mixed A/B test whose bar has a computer size of its own: a new size for all widths reaches both versions, the computer size stays", async () => {
+    const { oldVersion, newVersion } = await mixVersions(w, "B");
+    w.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?")
+      .run(JSON.stringify({ looks: { progress_track: { "size.height": "6px", "size.height@desktop": "10px" } } }), w.funnel);
+    const height = async (version: string) => {
+      const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" });
+      const shown = await context.newPage();
+      await shown.setContent(`<!doctype html><meta name="viewport" content="width=device-width"><style>${preview.css}</style>${preview.html}`);
+      const px = await shown.locator(".lg-frame-progress .lg-progress-track").first().evaluate((bar: any) => bar.getBoundingClientRect().height);
+      await shown.close();
+      return px;
+    };
+    expect(await height(newVersion), "before").toBe(width === 390 ? 6 : 10);
+    await w.ok("PUT", `/funnels/${w.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { thickness: "m" } } });
+    expect(w.row().theme.looks.progress_track).toEqual({ "size.height@desktop": "10px" });
+    const medium = await height(oldVersion);
+    expect.soft(medium, "Medium on the older version").toBe(8);
+    expect.soft(await height(newVersion), "the newer one: Medium on phones, its own size on computers").toBe(width === 390 ? medium : 10);
+  }, 60_000);
 
   it("an operator on a mixed A/B test: a setting, Apply, Undo and one Move, seen on both versions", async () => {
     const { oldVersion, newVersion } = await mixVersions(w, "B");
