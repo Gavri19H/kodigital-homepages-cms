@@ -370,7 +370,7 @@ function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null): boole
     if (!last || !matchesSimple(n, last)) return false;
     let anc = n.parentNode;
     for (let i = chain.length - 2; i >= 0; i--) {
-      while (anc && anc !== scope?.parentNode && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
+      while (anc && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
       if (!anc || anc.nodeType !== 1) return false;
       anc = anc.parentNode;
     }

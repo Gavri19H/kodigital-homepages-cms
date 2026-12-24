@@ -581,7 +581,7 @@ describe("per-screen settings through the Studio and the real quote areas", () =
     const report = await ui.client.saveOwners();
     const puts = ui.calls.filter(call => call.method === "PUT").slice(firstTwoWrites);
     if (report.failed.length) {
-      expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: expect.stringMatching(/changed.+reload/i) }] });
+      expect(report).toEqual({ saved: [], failed: [{ owner: "quote-area:progress", message: expect.stringMatching(/changed in another tab or by someone else/i) }] });
       expect(puts).toHaveLength(0);
       expect(writesInDb()).toEqual(writesBefore);
     } else {
