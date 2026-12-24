@@ -1009,10 +1009,6 @@ export function studioRecordsScript(): string {
     },
     body: function (record, before, paths, row, current) {
       if (!current) return { theme_json: record };
-      // Save visits both owners independently. Keep inline edits pending if the theme edit cannot be saved.
-      if (!themeId(current.theme)) inspector.collectOwners().forEach(function (edit) {
-        if (edit.owner === 'theme') checkInlineTheme(edit.record, edit.paths);
-      });
       return inlineThemeBody(this.read(current), record, paths);
     },
     assigned: function (row, record) {

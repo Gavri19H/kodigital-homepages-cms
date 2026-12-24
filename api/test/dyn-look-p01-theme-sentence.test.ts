@@ -48,16 +48,15 @@ async function edit(editor: Editor, id: string) {
   await editor.settle();
 }
 
-async function blocked(initial: typeof palette | null, path: keyof typeof rows, mixed = false) {
+async function blocked(initial: typeof palette | null, path: keyof typeof rows) {
   const { editor, stored } = await open(initial);
-  if (mixed) await edit(editor, size);
   await edit(editor, rows[path]);
   const pending = () => editor.inspector.collectOwners().flatMap(o => o.paths).sort();
   const edits = pending();
-  expect(edits).toEqual(mixed ? [path, "typography.size"] : [path]);
+  expect(edits).toEqual([path]);
   const result = await editor.inspector.saveOwners();
   await editor.settle();
-  expect(result.failed.map(f => f.message)).toEqual(mixed ? [sentence, sentence] : [sentence]);
+  expect(result.failed.map(f => f.message)).toEqual([sentence]);
   expect(editor.writes()).toHaveLength(0);
   expect(pending()).toEqual(edits);
   expect(stored()).toEqual(initial);
@@ -69,7 +68,27 @@ for (const initial of [null, palette]) {
   }
 }
 
-it("keeps both edits pending when field height blocks body size", () => blocked(palette, "controls.field_height", true));
+// The funnel saves its own sizes independently of the saved-theme field height.
+it("stores body and heading sizes across saves while field height stays pending", async () => {
+  const { editor, stored } = await open(palette);
+  await edit(editor, size);
+  await edit(editor, rows["controls.field_height"]);
+
+  async function save(typography: Record<string, string>) {
+    const before = editor.writes().length;
+    const result = await editor.inspector.saveOwners();
+    await editor.settle();
+    const theme = { ...palette, typography };
+    expect(stored()).toEqual(theme);
+    expect(result.failed.map(f => f.message)).toEqual([sentence]);
+    expect(editor.writes().slice(before).map(w => w.body)).toEqual([{ theme_json: theme }]);
+    expect(editor.inspector.collectOwners().flatMap(o => o.paths)).toEqual(["controls.field_height"]);
+  }
+
+  await save({ size: "s" });
+  await edit(editor, "theme-fonts/sizes/heading-size");
+  await save({ size: "s", display_size: "m" });
+});
 
 it("stores body size on the funnel", async () => {
   const { editor, stored } = await open(palette);
