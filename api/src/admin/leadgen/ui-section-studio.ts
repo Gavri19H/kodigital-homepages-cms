@@ -4581,6 +4581,11 @@ export const SECTION_STUDIO_STYLES = `
 .studio-payload-sample{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:8px 0}
 .studio-payload-sample textarea{width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,monospace;font-size:12px}
 .studio-inspector-mapping .studio-map-row{grid-template-columns:minmax(120px,1fr) minmax(0,2.2fr);align-items:start}
+.lg-insp .studio-inspector-mapping .studio-map-row{grid-template-columns:minmax(0,1fr);gap:4px}
+.lg-insp .studio-map-row>span{font-weight:600}
+.lg-insp .studio-map-row .form-input{font-size:13px;padding:8px 10px}
+.lg-insp .studio-map-part{text-transform:none;letter-spacing:0;font-size:12px}
+.lg-insp .studio-map-fixed{font-size:11px}
 .studio-map-lines{display:flex;flex-direction:column;gap:4px;min-width:0}
 .studio-map-line{display:flex;gap:6px;align-items:center;min-width:0}
 .studio-map-line .form-input{flex:1 1 auto;min-width:0}
@@ -6916,8 +6921,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var i, st;
     for (i = 0; i < edges.length; i++) {
       st = edgeMapState(edges[i], offer);
-      if (st === 'type_mismatch') { return 'blocked: this mapping has a type problem, so nothing is sent (see the Offers tab)'; }
-      if (st === 'orphaned') { return 'blocked: this buyer field no longer exists, so nothing is sent (see the Offers tab)'; }
+      if (st === 'type_mismatch') { return 'blocked: ${inspector ? "the partner field takes another kind of value, so nothing is sent (see Where the answer goes)" : "this mapping has a type problem, so nothing is sent (see the Offers tab)"}'; }
+      if (st === 'orphaned') { return 'blocked: ${inspector ? "the partner field no longer exists, so nothing is sent (see Where the answer goes)" : "this buyer field no longer exists, so nothing is sent (see the Offers tab)"}'; }
     }
     return '';
   }
@@ -9742,7 +9747,7 @@ ${inspector ? `  // A part that just came to stand open in a Fold-out is said at
       chip.setAttribute('data-mapping-overlay-chip', qid);
       chip.setAttribute('data-overlay-state', info.required_missing ? 'required-missing' : 'mapped');
       chip.setAttribute('data-overlay-count', String(info.count));
-      chip.title = 'Open the Offers tab for this component';
+      chip.title = '${inspector ? "Show where this answer goes" : "Open the Offers tab for this component"}';
       chip.appendChild(document.createTextNode(info.required_missing ? 'Required \\u2014 missing' : 'Mapped \\u00B7 ' + info.count + ' Offer' + (info.count === 1 ? '' : 's')));
       chip.addEventListener('click', function () {
         selectComponent(this.getAttribute('data-mapping-overlay-chip'));
@@ -15935,7 +15940,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       chip.setAttribute('data-choice-provider-chip', v);
       var n = mappedOffersFor(internalField).length;
       chip.title = n === 0
-        ? 'Map this answer to an Offer in the Offers tab to give each provider its own value.'
+        ? '${inspector ? "Pick a partner field under Where the answer goes first. Then each partner can get its own value." : "Map this answer to an Offer in the Offers tab to give each provider its own value."}'
         : 'What each of the ' + n + ' Offer' + (n === 1 ? '' : 's') + ' this answer goes to receives for this choice \\u2014 click to edit.';
     }
     function note(text) {
@@ -15983,7 +15988,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       var v = shownValue();
       rowsEl.setAttribute('data-choice-provider-rows', v);
       var ids = mappedOffersFor(internalField);
-      if (ids.length === 0) { note('Map this answer to an Offer in the Offers tab first \\u2014 then each Offer can get its own value here.'); return; }
+      if (ids.length === 0) { note('${inspector ? "Pick a partner field under Where the answer goes first. Then each partner can get its own value here." : "Map this answer to an Offer in the Offers tab first \\u2014 then each Offer can get its own value here."}'); return; }
       if (builtMode === 'calc') { note('Calculated date \\u2014 every provider receives the date.'); return; }
       // F09: in "Send mixed types of values" each Offer row starts with its
       // "Value type"; an Offer set to the date shows no box.
@@ -21034,7 +21039,13 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     for (i = 0; i < fields.length; i++) { if (fieldDisplayLabel(fields[i]) === mine) { same += 1; } }
     return same > 1 ? mine + ' (' + f.path + ')' : mine;
   }
-  function pathOptionLabel(f) {
+${inspector ? `  // "contact.first_name" and "individuals.1.first_name" -> "First name · Contact" and "First name · Individuals 2".
+  function fieldPlaceLabel(f) {
+    var steps = String(f.path || '').split('.').slice(0, -1), out = '', i;
+    for (i = 0; i < steps.length; i++) { out += (out ? ' ' : '') + (/^\\d+$/.test(steps[i]) ? String(Number(steps[i]) + 1) : fieldDisplayLabel({ path: steps[i] })); }
+    return fieldDisplayLabel(f) + (out ? ' \\u00b7 ' + out : '');
+  }
+` : ""}  function pathOptionLabel(f) {
     return fieldDisplayLabel(f) + ' \\u2014 ' + plainTypeWords(f) + (f.required === true ? ' (required)' : '');
   }
   // §8.6 Mapping tab: THIS component's internal_field per selected Offer.
@@ -21109,7 +21120,7 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     var base = trimStr(node && node.internal_field) || String((node && node.question_id) || '');
     var part = key.indexOf(base + '_') === 0 ? key.slice(base.length + 1) : key;
     var names = { zip: 'ZIP code', street: 'Street', ${inspector ? "street2: 'Street 2', " : ""}city: 'City', state: 'State', min: 'From', max: 'To', first: 'First name', last: 'Last name' };
-    return names[part] || part;
+    return names[part] || ${inspector ? "fieldDisplayLabel({ path: part })" : "part"};
   }
   function answerTypeOfKey(node, key) {
     var keys = answerKeysOf(node), i;
@@ -21238,16 +21249,21 @@ ${inspector ? `    carryRenamedKeys();
     sel.setAttribute('data-quickmap-key', key);
     var o = document.createElement('option');
     o.value = '';
-    o.textContent = '\\u2014 not mapped \\u2014';
+    o.textContent = '${inspector ? "Not sent" : "\\u2014 not mapped \\u2014"}';
     sel.appendChild(o);
     var fields = offer.answer_fields || [];
     for (k = 0; k < fields.length; k++) {
       if (taken[fields[k].path] === true) { continue; }
       o = document.createElement('option');
       o.value = fields[k].path;
-      o.textContent = pathOptionLabel(fields[k]);
+${inspector ? `      o.title = fields[k].path;
+      // The name alone; the kind of value only where it is not plain text.
+      var kind = plainTypeWords(fields[k]);
+      o.textContent = (fieldOptionLabelIn(offer, fields[k]) !== fieldDisplayLabel(fields[k]) ? fieldPlaceLabel(fields[k]) : fieldDisplayLabel(fields[k])) +
+        (kind === 'text' ? '' : ' \\u2014 ' + kind) + (fields[k].required === true ? ' (required)' : '');
+` : `      o.textContent = pathOptionLabel(fields[k]);
       if (fieldOptionLabelIn(offer, fields[k]) !== fieldDisplayLabel(fields[k])) { o.textContent += ' \\u00b7 ' + fields[k].path; }
-      sel.appendChild(o);
+`}      sel.appendChild(o);
     }
     if (fields.length === 0) {
       sel.disabled = true;
@@ -21262,7 +21278,7 @@ ${inspector ? `    carryRenamedKeys();
     sel.value = current;
     // the raw dotted path stays reachable on hover — the option TEXT is the
     // buyer's field label in plain words, never the path (DEV-65(c)).
-    sel.title = current === '' ? 'Pick the buyer field this answer fills' : current;
+    sel.title = current === '' ? 'Pick the ${inspector ? "partner" : "buyer"} field this answer fills' : current;
     line.appendChild(sel);
     if (!edge && edgesHere.length > 0) {
       // the blank "+ Add another field" slot can be dismissed without a pick
@@ -21279,7 +21295,7 @@ ${inspector ? `    carryRenamedKeys();
     var edgeState = edge ? edgeMapState(edge, offer) : 'unmapped';
     status.setAttribute('data-map-state', edgeState);
     status.appendChild(document.createTextNode(edge ? mapStateNote(edgeState, answerFieldOf(offer, current), offer, edge) : 'not mapped'));
-    line.appendChild(status);
+${inspector ? "    if (edgeState !== 'complete' && status.textContent !== 'not mapped') { line.appendChild(status); }" : "    line.appendChild(status);"}
     // F18: a vehicle database question's typed choices are hidden and never
     // sent, so they never count as "not sent"; Make / Model get "Send as".
     var vehicleQuestion = typeof isVehicleSourceNode === 'function' && isVehicleSourceNode(node);
@@ -21320,11 +21336,13 @@ ${inspector ? `    carryRenamedKeys();
       for (k = 0; k < t.length; k++) { if (words[t[k]] === true) { hits.push(fixed[i]); break; } }
     }
     if (hits.length === 0) { return ''; }
-    var names = [];
+${inspector ? `    var plain = [];
+    for (i = 0; i < hits.length && i < 3; i++) { plain.push('\\u201c' + fieldPlaceLabel(hits[i]) + '\\u201d is always ' + (hits[i].value !== '' ? '\\u201c' + hits[i].value + '\\u201d' : 'empty')); }
+    return plain.join(', ') + '. To send this answer instead, change it under What it sends in ' + offer.offer_name + '.';` : `    var names = [];
     for (i = 0; i < hits.length && i < 3; i++) { names.push(hits[i].path + (hits[i].value !== '' ? ' (always "' + hits[i].value + '")' : ' (always empty)')); }
     return names.join(', ') + (hits.length === 1 ? ' is a fixed value' : ' are fixed values') + ' in ' + offer.offer_name +
       '\\u2019s payload, so ' + (hits.length === 1 ? 'it is' : 'they are') + ' not offered here \\u2014 switch ' + (hits.length === 1 ? 'it' : 'them') +
-      ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';
+      ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';`}
   }
   function renderInspectorMapping() {
 ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
@@ -21335,18 +21353,18 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     var note = document.createElement('p');
     note.className = 'form-help';
     if (!node) {
-      note.appendChild(document.createTextNode('Give this component an internal field to map it to Offers.'));
+      note.appendChild(document.createTextNode('${inspector ? "This part saves no answer, so there is nothing to send." : "Give this component an internal field to map it to Offers."}'));
       wrap.appendChild(note);
       return;
     }
     if (!offersData) {
-      note.appendChild(document.createTextNode(state.public_id ? 'Loading Offers\\u2026' : 'Save the Section first to load matching Offers.'));
+      note.appendChild(document.createTextNode(state.public_id ? 'Loading Offers\\u2026' : 'Save the ${inspector ? "section first, then pick where the answer goes." : "Section first to load matching Offers."}'));
       wrap.appendChild(note);
       return;
     }
     var keys = answerKeysOf(node);
     if (keys.length === 0) {
-      note.appendChild(document.createTextNode('Give this component an internal field to map it to Offers.'));
+      note.appendChild(document.createTextNode('${inspector ? "This part saves no answer, so there is nothing to send." : "Give this component an internal field to map it to Offers."}'));
       wrap.appendChild(note);
       return;
     }
@@ -21460,7 +21478,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     }
     if (shown === 0) {
       note.appendChild(document.createTextNode(
-        'No active Offer matches this Section\\u2019s activity + vertical (' + offersData.activity + ' + ' + offersData.vertical + '), so there is nothing to map yet.'
+        ${inspector ? "'No partner takes answers from this kind of section yet (' + offersData.vertical + ').'" : "'No active Offer matches this Section\\u2019s activity + vertical (' + offersData.activity + ' + ' + offersData.vertical + '), so there is nothing to map yet.'"}
       ));
       wrap.appendChild(note);
     }

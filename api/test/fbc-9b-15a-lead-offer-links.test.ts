@@ -242,8 +242,8 @@ describe("lead offer repair links and click-link values", () => {
     await vi.waitFor(() => expect(list.querySelector(fresh)).not.toBeNull());
     expect(list.querySelector('[data-response-macro="saved.slug"]')).toBeNull();
     const flags = find(document, "#lg-test-macro-flags").textContent;
-    expect(flags).toContain("{response:missing}");
-    expect(flags).not.toContain("{response:optional?}");
+    expect(flags).toContain("“missing”");
+    expect(flags).not.toContain("optional");
     const testChip = find(find(document, "#lg-test-chips"), fresh);
     testChip.click();
     expect(input.value).toBe(template.replace("HERE", savedToken + "{response:offers.0.slug}"));
@@ -254,7 +254,7 @@ describe("lead offer repair links and click-link values", () => {
     expect(editor.clipboard.writeText).toHaveBeenCalledExactlyOnceWith("{response:offers.0.slug}");
     find(document, "#lg-test-run").click();
     await vi.waitFor(() => expect(list.querySelector("[data-response-macro]")).toBeNull());
-    expect(find(document, "#lg-test-chips").textContent).toContain("No response fields discovered");
+    expect(find(document, "#lg-test-chips").textContent).toContain("No values found: the reply is empty");
     expect(partner).toHaveBeenCalledTimes(3);
   });
 });

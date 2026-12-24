@@ -10147,6 +10147,10 @@ describeDb("ticket #12 — Street 2 in the Address part (studio)", () => {
     probe.run(sliceIslandFunction(studioIsland(html), "answerKeyPartLabel"));
     expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'address_street2')")).toBe("Street 2");
     expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'address_street')")).toBe("Street");
+    // R3-03: words, never a key or a path; two partner fields with one name say where each stands.
+    for (const fn of ["fieldDisplayLabel", "fieldPlaceLabel"]) probe.run(sliceIslandFunction(studioIsland(html), fn));
+    expect(probe.run("answerKeyPartLabel(findRef('q_addr').node, 'car_first_name')")).toBe("Car first name");
+    expect(probe.run("fieldPlaceLabel({ path: 'contact.first_name' }) + ' | ' + fieldPlaceLabel({ path: 'individuals.1.first_name' })")).toBe("First name · Contact | First name · Individuals 2");
   });
 
   it("B4: the rules pickers list 'Address — Street 2' only for an Address that shows it; without it, exactly today's four", async () => {

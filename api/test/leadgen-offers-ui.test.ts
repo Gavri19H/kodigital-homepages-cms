@@ -676,7 +676,7 @@ describeDb("leadgen offer editor (BINDING RULING tab union)", () => {
     // Payload tab: the state blob carries the active schema for the builder
     expect(html).toContain('id="lg-payload-data"');
     expect(html).toContain("data.zip");
-    expect(html).toContain("Active schema: v1 (manual)");
+    expect(html).toContain("Version in use: 1");
     // Test tab §11.6 panels
     for (const id of [
       "lg-test-environment",
@@ -817,7 +817,7 @@ describeDb("leadgen offer editor (BINDING RULING tab union)", () => {
     expect(html).toMatch(/data-parse-field="carrier_name"[\s\S]*?value="name"/);
     expect(html).toMatch(/data-parse-field="bid"[\s\S]*?value="price\.amount, bid"/);
     // no sample yet → the chips help text, no chip buttons
-    expect(html).toContain("No sample response saved yet");
+    expect(html).toContain("No sample reply yet.");
     expect(html).not.toContain("data-parse-chip=");
 
     // a saved sample (the §11.6 Test-tool persistence target) renders its

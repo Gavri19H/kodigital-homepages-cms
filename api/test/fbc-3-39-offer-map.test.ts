@@ -137,7 +137,7 @@ it("opens an unsaved question with Studio's save-first message and no map write"
   const db = createDb();
   try {
     const { ui, rows, fetch } = await openStudio(db, { newDraft: true });
-    expect(rows.textContent).toBe("Save the Section first to load matching Offers.");
+    expect(rows.textContent).toBe("Save the section first, then pick where the answer goes.");
     expect(ui.api.collectOwners()).toEqual([]);
     expect(ui.collectSection().answer_maps).toEqual([]);
     expect(fetch.mock.calls.some(([url, init]) => url.endsWith("/offers") || init?.method === "PATCH")).toBe(false);
