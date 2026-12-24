@@ -8,6 +8,7 @@
 import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
+import { isPartSpacing } from "./binding-fields";
 import { columnReadRow, MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
 import type { LookClear } from "./save";
@@ -44,6 +45,14 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
       if (!validateLook({ [role]: { "text.size": size } }, level).length) {
         out = { ...own, [role]: { ...current, "text.size": size } };
       }
+    }
+  }
+  // The Continue button's old "Space above and below" is drawn on the button itself. Its row names the slot around it, so a space the
+  // funnel or the theme gives the element "button" would win: the part's own counts first there as well.
+  if (level === "part" && isObj(node) && node.type === "ContinueButton") for (const row of rows) {
+    const old = isPartSpacing(row) ? oldFieldOf(row, node)?.look : undefined;
+    for (const [key, value] of Object.entries(old ?? {})) if (competes("button", key)) {
+      out = { ...out, button: { ...(isObj(out?.button) ? out!.button : {}), [key]: value } } as Looks;
     }
   }
   for (const role of new Set(rows.flatMap(rowRoles))) {
