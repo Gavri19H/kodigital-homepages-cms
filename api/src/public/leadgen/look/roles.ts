@@ -37,6 +37,8 @@ export interface RoleElement {
   list?: string;
   /** Draw only these look keys on this element. Omit for the full role. */
   only?: string[];
+  /** Draw every look key of the role but these on this element: a box round it takes them. */
+  except?: string[];
   sizedItem?: "shrink" | "share";
   /** Sibling selector for decorations preceding the first in-flow child. Used only for its parent's top padding. */
   outOfFlowBefore?: string;

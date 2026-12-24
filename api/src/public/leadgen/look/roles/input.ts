@@ -16,27 +16,24 @@
 import type { RoleDef } from "../roles";
 
 const FIELD = ".lg-input";
+/** The boxes round the fields of a part with several, or with a sign beside the field. A car has a width as a pick list only
+ *  (dynamic/l2/answer-cards.ts); as buttons or cards its fields fill their box. */
+const BOXES = { "part-name": ".lg-name-group", "part-address": ".lg-address-fieldset", "part-amount": ".lg-currency",
+  "part-car": ':is(.lg-vehicle,.lg-vehicle-dropdown,.lg-searchable-dropdown)[data-component-type$="DropdownQuestion"]' };
+/** The width and the side space act on that box, as the old setting does, or on a field that has none; never on both. */
+const PLACE = ["size.width", "size.max_width", "place.left", "place.right"];
+const ALONE = `${FIELD}:where(:not(:is(.lg-name-group,.lg-address-fieldset,.lg-currency,.lg-vehicle,.lg-vehicle-dropdown,.lg-searchable-dropdown) *))`;
 
 export const role: RoleDef = {
   id: "input", label: "Input field", owner: "S4",
   elements: [
-    { part: "part-dropdown", selector: FIELD },
-    { part: "part-number", selector: FIELD },
+    ...["part-dropdown", "part-number", "part-email", "part-date", "part-free-text", "part-phone", "part-name", "part-address", "part-zip",
+      "part-amount", "part-car", "part-contact", "part-slider", "part-choice", "part-picture-answers"].flatMap(part => [
+      { part, selector: FIELD, except: PLACE },
+      { part, selector: (BOXES as Record<string, string>)[part] ?? ALONE, only: PLACE },
+    ]),
     { part: "part-number", selector: FIELD + ":where([data-l2-proxy])", sizedItem: "share",
       only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
-    { part: "part-email", selector: FIELD },
-    { part: "part-date", selector: FIELD },
-    { part: "part-free-text", selector: FIELD },
-    { part: "part-phone", selector: FIELD },
-    { part: "part-name", selector: FIELD },
-    { part: "part-address", selector: FIELD },
-    { part: "part-zip", selector: FIELD },
-    { part: "part-amount", selector: FIELD },
-    { part: "part-car", selector: FIELD },
-    { part: "part-contact", selector: FIELD },
-    { part: "part-slider", selector: FIELD },
-    { part: "part-choice", selector: FIELD },
-    { part: "part-picture-answers", selector: FIELD },
   ],
   states: {
     wrong: '&[aria-invalid="true"]',
