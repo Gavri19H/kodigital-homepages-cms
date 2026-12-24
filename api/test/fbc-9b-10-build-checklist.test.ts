@@ -102,7 +102,8 @@ async function buildPages(detailPart: Record<string, unknown> = continuePart) {
   async function slot(name: string, component: Record<string, unknown>) {
     const section = await json<Row>("POST", api + "/sections", {
       section_name: name, headline_text: name, activity: "quote_funnel", vertical: "health", status: "active",
-      content_json: { components: [component] },
+      // A screen without a way forward can't be published, so a question gets its Continue button.
+      content_json: { components: component === continuePart ? [component] : [component, continuePart] },
     });
     return { kind: "fixed", section_id: section.id };
   }
