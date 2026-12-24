@@ -14,18 +14,24 @@ export const newPopupScript = String.raw`
   };
   // Made in this visit: by part and kind, so a second pick opens the same one, and by id, so it can be removed again.
   var made = {}, byId = {}, busy = false;
+  // Its rule had no answer and could not be read again: the next pick of the same entry goes on with it.
+  var halfMade = {};
 
   function request(path, method, body) {
     return fetch(admin + path, { method: method || 'GET', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body && JSON.stringify(body)
-    }).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (reply) {
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(15000)
+    }).catch(function () { throw unsure(); }).then(function (response) {
+      return response.json().catch(function () { if (response.ok) throw unsure(); return {}; }).then(function (reply) {
         if (response.ok) return reply;
+        if (response.status >= 500) throw unsure();
         var issue = (reply.issues || [])[0];
         throw new Error((issue && issue.message) || reply.error || 'It could not be saved. Try again.');
       });
     });
   }
+  // No answer is no refusal: the write may be stored. What is stored is read again before anything is taken back.
+  function unsure() { var error = new Error('No answer from the server.'); error.unsure = true; return error; }
   function settings(quote) { return 'dyn/l7/settings?quote=' + encodeURIComponent(quote); }
   function funnelOf(quote) {
     if (quote) return Promise.resolve(quote);
@@ -104,21 +110,49 @@ export const newPopupScript = String.raw`
         say(host, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
         var section = inspectorApi.studio.draftSection();
         return request('sections', 'POST', { section_name: name, headline_text: name, activity: section.activity, vertical: section.vertical,
-          status: 'active', display_mode: 'popup', content_json: { components: components } });
+          status: 'active', display_mode: 'popup', content_json: { components: components } }).catch(function (error) {
+          if (!error.unsure) throw error;
+          return request(settings(quote)).then(function (now) {
+            var known = before.popups.map(function (row) { return row.section_public_id; });
+            var found = now.popups.filter(function (row) { return row.name === name && known.indexOf(row.section_public_id) === -1; })[0];
+            if (!found) throw new Error('No answer from the server. Nothing was made. Try again.');
+            return { public_id: found.section_public_id, section_name: found.name };
+          });
+        });
       });
     }).then(function (section) {
-      var popup = { id: section.public_id, name: section.section_name, quote: quote };
-      // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile.
-      return request(settings(quote)).then(function (now) {
-        var rule = { id: 'menu-' + Date.now().toString(36), popup: popup.id, trigger: { kind: 'manual' }, where: [], once: false };
-        if (kinds[kind].shape) rule.shape = kinds[kind].shape;
-        return request(settings(quote), 'PUT', { rules: now.rules.concat(rule) });
-      }).then(function () { return popup; }, function (error) {
-        function fail() { throw error; }
-        return request('sections/' + encodeURIComponent(popup.id), 'PATCH', { status: 'archived' }).then(fail, fail);
+      return { id: section.public_id, name: section.section_name, quote: quote };
+    });
+  }
+  function hasRule(popup) {
+    return request(settings(popup.quote)).then(function (now) {
+      return { rules: now.rules, stored: now.rules.some(function (rule) { return rule.popup === popup.id; }) };
+    });
+  }
+  function giveRule(kind, popup) {
+    // Read again: the rules are saved as one list, and a colleague may have changed it meanwhile.
+    return hasRule(popup).then(function (now) {
+      if (now.stored) return;
+      var rule = { id: 'menu-' + Date.now().toString(36), popup: popup.id, trigger: { kind: 'manual' }, where: [], once: false };
+      if (kinds[kind].shape) rule.shape = kinds[kind].shape;
+      return request(settings(popup.quote), 'PUT', { rules: now.rules.concat(rule) }).catch(function (error) {
+        if (!error.unsure) throw error;
+        return hasRule(popup).then(function (after) {
+          if (!after.stored) throw new Error('No answer from the server. Nothing was made. Try again.');
+        });
+      });
+    }).then(function () { return popup; }, function (error) {
+      // Rule and pop-up go together or stay together, so a rule never names a pop-up that is gone. A rule that still
+      // arrives after this is refused by the server.
+      return remove(popup).then(function () {
+        throw error.unsure ? new Error('No answer from the server. Nothing was made. Try again.') : error;
+      }, function (failed) {
+        if (failed.unsure) throw unsure();
+        throw error;
       });
     });
   }
+  function remove(popup) { return request('dyn/l7/new-popup/remove', 'POST', { quote: popup.quote, popup: popup.id }); }
 
   // host: the line under the menu. Resolves to { id, name }, or null when nothing was made (the line says why).
   inspectorApi.studio.newPopup = function (kind, partId, quote, host) {
@@ -127,13 +161,19 @@ export const newPopupScript = String.raw`
     if (made[key]) return Promise.resolve(made[key]);
     busy = true;
     say(host, 'Making the ' + kinds[kind].name.toLowerCase() + '…');
-    return funnelOf(quote).then(function (id) { return create(kind, id, host); }).then(function (popup) {
+    return (halfMade[key] ? Promise.resolve(halfMade[key]) : funnelOf(quote).then(function (id) { return create(kind, id, host); })).then(function (popup) {
+      halfMade[key] = popup;
+      return giveRule(kind, popup).then(function () { delete halfMade[key]; return popup; }, function (error) {
+        if (!error.unsure) delete halfMade[key];
+        throw error;
+      });
+    }).then(function (popup) {
       made[key] = byId[popup.id] = popup;
       popup.key = key;
       say(host, '');
       return popup;
     }).catch(function (error) {
-      say(host, error.message);
+      say(host, error.unsure ? 'No answer from the server. Pick it again when you are back online.' : error.message);
       return null;
     }).then(function (popup) { busy = false; return popup; });
   };
@@ -150,19 +190,24 @@ export const newPopupScript = String.raw`
     var popup = byId[id];
     if (!popup || inDraft(id)) return;
     say(host, popup.name + ' is still in this funnel. ');
-    var remove = add(host, 'button', 'Remove it');
-    remove.setAttribute('type', 'button');
-    remove.className = 'btn btn-sm btn-outline';
-    remove.addEventListener('click', function () {
+    var press = add(host, 'button', 'Remove it');
+    press.setAttribute('type', 'button');
+    press.className = 'btn btn-sm btn-outline';
+    press.addEventListener('click', function () {
       // Asked at the press: since this line was drawn a part of the draft can point to it again. The server asks the same
       // of everything that is stored, and refuses.
       if (inDraft(id)) { say(host, popup.name + ' stays. This section opens it.'); return; }
-      remove.disabled = true;
-      request('dyn/l7/new-popup/remove', 'POST', { quote: popup.quote, popup: id }).then(function () {
+      press.disabled = true;
+      remove(popup).then(function () {
         delete made[popup.key];
         delete byId[id];
         say(host, popup.name + ' removed.');
-      }).catch(function (error) { say(host, error.message); });
+      }).catch(function (error) {
+        if (!error.unsure) { say(host, error.message); return; }
+        // Pressing again is safe: what is gone already is answered as removed.
+        press.disabled = false;
+        host.firstChild.textContent = 'No answer from the server. Press again to remove ' + popup.name + '. ';
+      });
     });
   };
 }());

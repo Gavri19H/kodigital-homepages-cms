@@ -227,3 +227,78 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     expect([await status(id), await rules()]).toEqual(["active", list]);
   }, 90_000);
 });
+
+// No answer is no refusal: the rule may be stored. A rule that names a pop-up that is gone makes the server refuse every
+// later save of the funnel's pop-ups.
+describe.each([1280, 390])("no answer while a pop-up is made, at %i", width => {
+  const SETTINGS = "**/dyn/l7/settings?*";
+  const saveAll = async () => (await editor.call("PUT", `/dyn/l7/settings?quote=${editor.ids.quote}`, { rules: await rules() })).status;
+  const cards = () => editor.db.prepare("SELECT public_id, status FROM leadgen_sections WHERE section_name LIKE 'Scratch card%'").all() as Obj[];
+  /** Answers one write of the page with silence; `stored` = the server took it before the line broke. */
+  const silent = async (path: string, method: string, stored: boolean) => {
+    let done = false;
+    await editor.page.route(path, async route => {
+      const req = route.request();
+      if (req.method() !== method || done) return route.fallback();
+      done = true;
+      if (stored) {
+        const url = new URL(req.url());
+        const res = await editor.call(method, url.pathname.replace("/api/admin/leadgen", "") + url.search, JSON.parse(req.postData()!));
+        if (res.status >= 300) throw new Error(res.text);
+      }
+      await route.abort();
+    });
+  };
+
+  it("the rule was stored: the pop-up stays and the button opens it", async () => {
+    const before = await rules();
+    await button(width);
+    await silent(SETTINGS, "PUT", true);
+    await pick("Open scratch card");
+    await madeLine().getByText(/made|answer|saved|fetch/i).filter({ hasNotText: "Making" }).waitFor();
+    expect.soft(await saveAll(), "the pop-up rules can still be saved").toBe(200);
+    const list = await rules();
+    expect(list.length).toBe(before.length + 1);
+    expect(cards()).toEqual([{ public_id: list.at(-1)!.popup, status: "active" }]);
+    await editor.save();
+    expect(editor.part("part-button").props.dyn.button_action).toMatchObject({ do: "popup_open", popup: list.at(-1)!.popup });
+  }, 90_000);
+
+  it("the rule was not stored: nothing is left, the line says so, and the next pick makes one", async () => {
+    const before = await rules();
+    await button(width);
+    await silent(SETTINGS, "PUT", false);
+    await pick("Open scratch card");
+    await madeLine().getByText("No answer from the server. Nothing was made. Try again.").waitFor();
+    expect([await rules(), cards().map(card => card.status), await saveAll()]).toEqual([before, ["archived"], 200]);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    expect(cards().map(card => card.status)).toEqual(["archived", "active"]);
+  }, 90_000);
+
+  it("the pop-up itself was stored without an answer: it is found again, not made twice", async () => {
+    await button(width);
+    await silent("**/api/admin/leadgen/sections", "POST", true);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    expect(cards()).toEqual([{ public_id: (await rules()).at(-1)!.popup, status: "active" }]);
+  }, 90_000);
+
+  it("the line stays dead after the rule was stored: nothing is taken back, the same pick goes on with it", async () => {
+    const before = await rules();
+    await button(width);
+    await silent(SETTINGS, "PUT", true);
+    let dead = false;
+    await editor.page.route(/\/dyn\/l7\/(settings|new-popup)/, route => dead ? route.abort() : route.fallback());
+    editor.page.on("requestfailed", () => { dead = true; });
+    await pick("Open scratch card");
+    await madeLine().getByText("No answer from the server. Pick it again when you are back online.").waitFor();
+    expect(await saveAll()).toBe(200);
+    dead = false;
+    editor.page.removeAllListeners("requestfailed");
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    expect((await rules()).length).toBe(before.length + 1);
+    expect(cards().length).toBe(1);
+  }, 90_000);
+});
