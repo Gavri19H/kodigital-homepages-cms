@@ -35,6 +35,19 @@ export function dynGroupScript(group: DynInspectorGroup, v2: boolean): string {
   return v2 && group.v2Script !== undefined ? group.v2Script : group.script;
 }
 
+/**
+ * The top Save of the funnel editor also runs the Save of every changed tab. A tab that can hold unsaved changes puts
+ * itself on the list as its script starts: `${joinTopSave("dyn-flow", "Flow")} { dirty: …, save: … };`
+ *   dirty()  is something here not saved yet? The page asks before it is left as long as this is true.
+ *   save()   the tab's own Save. It gives a promise: "" when the server took it, else the sentence that says why not
+ *            (or { text, way } with the button that belongs to the sentence). A second call while it runs gives the same promise.
+ */
+export function joinTopSave(key: string, label: string): string {
+  return `var editorPage = typeof window === 'undefined' ? {} : window;
+  var topSave = editorPage.__LG_TOP_SAVE__ = editorPage.__LG_TOP_SAVE__ || { tabs: {} };
+  topSave.tabs[${JSON.stringify(key)}] = Object.assign({ label: ${JSON.stringify(label)} },`;
+}
+
 export interface DynQuoteTab {
   lane: DynLane;
   key: "variables" | "popups" | "connectors" | "flow";

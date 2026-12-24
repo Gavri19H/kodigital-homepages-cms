@@ -625,10 +625,27 @@ export function studioRecordsScript(): string {
     }, function (error) { delete openReads[url]; throw error; });
     return openReads[url].then(function (reply) { return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag }; });
   }
+  function ofSteps(path) { return path.indexOf('sections.segments') === 0; }
+  // before = the list both sides started from, here = the panel's, there = saved from Templates meanwhile.
+  function joinSteps(before, here, there) {
+    var clash = new Error('The same steps were changed on Templates, and those are saved. Reload the page to see them, then make this change again.');
+    if (here.length !== before.length || there.length < before.length) throw clash;
+    return there.map(function (step, index) {
+      if (index >= before.length) return step;
+      var was = before[index], mine = here[index], result = {};
+      Object.keys(Object.assign({}, was, mine, step)).forEach(function (key) {
+        var old = JSON.stringify(was[key]), own = JSON.stringify(mine[key]), other = JSON.stringify(step[key]);
+        if (own !== old && other !== old && own !== other) throw clash;
+        var value = own !== old ? mine[key] : step[key];
+        if (value !== undefined) result[key] = value;
+      });
+      return result;
+    });
+  }
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
-    var confirmedProgress, unansweredFrame, failedFramePaths;
+    var confirmedProgress, unansweredFrame, failedFramePaths, stepsBase;
     function remember(record, saved, paths) {
       unansweredFrame = null;
       failedFramePaths = null;
@@ -701,7 +718,14 @@ export function studioRecordsScript(): string {
         // frame PUT leaves those paths unconfirmed even alongside a new edit.
         if (failedFramePaths) paths = Array.from(new Set(paths.concat(failedFramePaths)));
         var next = JSON.parse(snapshot);
+        var joined = stepsBase && paths.some(ofSteps);
+        if (joined) {
+          record = JSON.parse(JSON.stringify(record));
+          record.sections.segments = joinSteps(stepsBase, record.sections.segments || [], (next.sections || {}).segments || []);
+        }
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+        var through = def.through && def.through(next, paths);
+        if (through) return through.then(function () { remember(next); });
         if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
@@ -720,6 +744,10 @@ export function studioRecordsScript(): string {
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
+            if (progress && quoteEditor) {
+              var tabs = (window.__LG_TOP_SAVE__ || { tabs: {} }).tabs;
+              ['templates/sections', 'templates/counter'].forEach(function (key) { if (tabs[key]) tabs[key].panelSaved(saved); });
+            }
           }
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
             // Templates also replaces the entire frame. Refresh its effective
@@ -800,7 +828,12 @@ export function studioRecordsScript(): string {
             return send(undefined, true);
           });
         }
-        return flow || renewTag ? renew() : send();
+        var sending = flow || renewTag ? renew() : send();
+        return !joined ? sending : sending.then(function () {
+          stepsBase = null;
+          // The panel's own list lacks what Templates had changed. It is shown again once the inspector has let go of its draft.
+          setTimeout(function () { inspector.records(owner, provider, cached); }, 0);
+        });
       });
     }
     // Reads again on next use (after another owner changed what this record points at).
@@ -834,6 +867,21 @@ export function studioRecordsScript(): string {
       etag = saved.frame_version;
       renewTag = false;
       remember(def.read(saved));
+      inspector.records(owner, provider, cached);
+    };
+    // The step names on Templates were saved on this page: go on from what is stored now, with the changes made here on top.
+    if (progress) (window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} }).progressSaved = function (key, saved) {
+      if (snapshot === undefined) return;
+      var record = JSON.parse(snapshot);
+      // The step list is one value here. A change of it that waits stands on the list as it was: it is laid over the new one step by step.
+      var waits = key === 'sections' && inspector.collectOwners().some(function (change) {
+        return change.owner === owner && change.paths.some(ofSteps);
+      });
+      if (!waits) stepsBase = null;
+      else if (!stepsBase) stepsBase = (record.sections || {}).segments || [];
+      record[key] = saved[key];
+      remember(record, saved, [key]);
+      renewTag = true;
       inspector.records(owner, provider, cached);
     };
     inspector.records(owner, provider);
@@ -1648,7 +1696,27 @@ export function studioRecordsScript(): string {
       if (inspector.rememberPopupScreens) inspector.rememberPopupScreens(body.screens || []);
       return { rules: body.rules };
     },
-    saved: function (reply, submitted) { return submitted; }
+    saved: function (reply, submitted) { return submitted; },
+    // On the funnel editor the Pop-ups tab holds the same list: it takes this setting in and sends the list once.
+    through: function (next, paths) {
+      var tab = window.__LG_TOP_SAVE__ && window.__LG_TOP_SAVE__.tabs['dyn-popups'];
+      var own = paths.map(function (path) { return /^rules\.(\d+)\.if_another_open$/.exec(path); });
+      if (!tab || own.indexOf(null) !== -1) return null;
+      function send() {
+        var taken = tab.setOverlaps(own.map(function (found) {
+          var rule = next.rules[Number(found[1])];
+          return { id: rule.id, value: rule.if_another_open };
+        }));
+        if (typeof taken === 'string') throw new Error(taken);
+        return tab.dirty() ? tab.save().then(function (said) {
+          // Refused: the choice waits in the panel alone, where it can still be taken back.
+          if (said) { taken.back(); throw new Error(said.text || said); }
+          // A Save of the tab was under way without this setting.
+          return tab.dirty() ? send() : undefined;
+        }) : undefined;
+      }
+      return Promise.resolve().then(send);
+    }
   });
   register('quote-area:progress', {
     label: 'Progress settings',

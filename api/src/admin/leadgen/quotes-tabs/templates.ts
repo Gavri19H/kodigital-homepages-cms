@@ -1383,9 +1383,10 @@ function renderAbTemplatesDialog(): string {
       <select class="form-select" id="lg-tpl-ab-template-select" aria-label="Template for the new arm"></select>
       <p class="form-help" id="lg-tpl-ab-effect" role="status"></p>
     </div>
+    <p>The test starts at once: from then on 50 % of the visitors of <strong data-tpl-ab-funnel>this funnel</strong> get the new version.</p>
     <p class="alert alert-error lg-hidden" id="lg-tpl-ab-error" role="alert"></p>
     <div class="toolbar">
-      <button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Create A/B arm</button>
+      <button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Start the A/B test</button>
       <button type="button" class="btn btn-outline" id="lg-tpl-ab-cancel-btn">Cancel</button>
     </div>
   </div>
@@ -3312,6 +3313,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {
         hideError('lg-tpl-ab-error');
+        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';
         if (select) {
           clearChildren(select);
           var currentId = abCurrentTemplateId();
@@ -3332,55 +3334,21 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (confirmBtn) {
       confirmBtn.addEventListener('click', function () {
         // P8-1 S1.6 (B3/R6-1): target the carried funnel/variant when present.
-        var targetFunnelForAb = targetFunnelPublicId();
         var targetVariantForAb = targetVariantPublicId();
-        if (!boot || !targetVariantForAb || !targetFunnelForAb || !select || !select.value) { return; }
+        if (!targetVariantForAb || !select || !select.value) { return; }
         var templateId = select.value;
-        var funnelId = targetFunnelForAb;
-        var variantId = targetVariantForAb;
 
-        function ensureRunningThenFork() {
-          return fetchJson(LG_API + '/quotes/' + encodeURIComponent(boot.quote_public_id) + '/structure', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-            .then(function (structRes) {
-              var funnels = (structRes.ok && structRes.body && structRes.body.funnels) ? structRes.body.funnels : [];
-              var i;
-              var funnel = null;
-              for (i = 0; i < funnels.length; i++) { if (funnels[i].public_id === funnelId) { funnel = funnels[i]; } }
-              var abTests = funnel ? (funnel.ab_tests || []) : [];
-              var running = null;
-              for (i = 0; i < abTests.length; i++) { if (abTests[i].status === 'running') { running = abTests[i]; } }
-              if (running) { return Promise.resolve(true); }
-              return fetchJson(LG_API + '/funnels/' + encodeURIComponent(funnelId) + '/experiments', {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'content-type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify({})
-              }).then(function (createRes) {
-                if (!createRes.ok || !createRes.body || !createRes.body.public_id) { throw new Error((createRes.body && createRes.body.error) || 'Could not create an A/B test.'); }
-                return fetchJson(LG_API + '/experiments/' + encodeURIComponent(createRes.body.public_id) + '/start', {
-                  method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }
-                });
-              }).then(function (startRes) {
-                if (startRes && !startRes.ok) { throw new Error((startRes.body && startRes.body.error) || 'Could not start the A/B test.'); }
-                return true;
-              });
-            });
-        }
-
-        ensureRunningThenFork().then(function () {
-          return fetchJson(LG_API + '/variants/' + encodeURIComponent(variantId) + '/fork', {
-            method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }
-          });
-        }).then(function (forkRes) {
-          if (!forkRes.ok || !forkRes.body || !forkRes.body.public_id) { throw new Error((forkRes.body && forkRes.body.error) || 'Fork failed.'); }
-          return fetchJson(LG_API + '/variants/' + encodeURIComponent(forkRes.body.public_id), {
-            method: 'PUT', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ frame_template_id: parseInt(templateId, 10) })
-          });
-        }).then(function (putRes) {
-          if (!putRes.ok) { throw new Error((putRes.body && putRes.body.error) || 'Could not set the new arm\\u2019s template.'); }
+        confirmBtn.disabled = true;
+        // One request: the new version, its template, both shares and the running test come together or not at all.
+        fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariantForAb) + '/fork', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ arm: { share_bp: 5000, start: true, frame_template_id: parseInt(templateId, 10) } })
+        }).then(function (res) {
+          if (!res.ok) { throw new Error((res.body && res.body.error) || 'The A/B test was not started. Nothing was changed.'); }
           window.location.reload();
         }).catch(function (err) {
+          confirmBtn.disabled = false;
           showError('lg-tpl-ab-error', (err && err.message) || 'A/B templates failed.');
         });
       });

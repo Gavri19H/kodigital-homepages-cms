@@ -229,6 +229,7 @@ const editorScript = String.raw`
     var dirty = false;
     var savedVersion;
     var cleanDraft;
+    var screensHere = [];
     var parts = key === 'sections' ? segmentEditor(block, changed) : null;
 
     function read() {
@@ -249,6 +250,7 @@ const editorScript = String.raw`
     });
 
     function show(saved, screens) {
+      screensHere = screens;
       var value = saved || defaults(key, screens);
       showScreens(hideOn, screens, value.hide_on);
       if (parts) parts.show(value, screens);
@@ -295,6 +297,8 @@ const editorScript = String.raw`
       return request({ method: 'PUT', headers: headers, body: JSON.stringify(settings) })
         .then(function (saved) {
           show(saved[key], data.screens);
+          // The settings panel shows the same record: it goes on from this save, or it would refuse its own page's change.
+          if (topSave.progressSaved) topSave.progressSaved(key, saved);
           status.textContent = 'Saved progress ' + key + '.';
         }, function (error) {
           if (error.status !== 412 || retries === 0) throw error;
@@ -312,12 +316,25 @@ const editorScript = String.raw`
         });
       });
     }
+    function save() {
+      // Each PUT replaces both styles. Read the current sibling inside the queue.
+      if (!busy) run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
+      return pending.then(function () { return dirty ? status.textContent : ''; });
+    }
+    // The same list as dynamic/slots.ts joinTopSave: this block sits on the Templates tab.
+    var topSave = window.__LG_TOP_SAVE__ = window.__LG_TOP_SAVE__ || { tabs: {} };
+    topSave.tabs['templates/' + key] = { label: 'Progress', dirty: function () { return dirty; }, save: save,
+      // The settings panel saved. Fields nobody touched here show it; a change typed here is kept and checked at its own Save.
+      panelSaved: function (saved) {
+        if (!ready || busy) return;
+        if (!dirty) show(saved[key], screensHere);
+        else if (signature(saved[key]) === cleanDraft) savedVersion = cleanDraft; // the fields here stood as they were
+      } };
     if (pageSave) pageSave.addEventListener('click', function () {
       if (busy) return;
       if (!ready && !block.hidden) { load(); return; }
-      if (!dirty) return;
-      // Each PUT replaces both styles. Read the current sibling inside the queue.
-      run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
+      // Where the top Save runs the changed tabs, it runs this one too, and waits for its answer.
+      if (dirty && !topSave.runs) save();
     });
     var wasHidden = true;
     function syncVisibility() {
