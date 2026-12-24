@@ -9,7 +9,7 @@
 //
 // The import list below was generated once from the universe. A NEW ENTRY FILE (a catalogue entry added after G1)
 // needs one import line here and its name in FILES — dyn-look-l1-map fails until it is added.
-import { rowDestinations, rowLookKey } from "../binding-fields";
+import { nestedPaths, rowDestinations, rowLookKey } from "../binding-fields";
 import { rowRoles } from "../project";
 import {
   indexedLookOffered, lookKeyOffered, parseLookKey, validateLook, type LookKey, type LookValue, type LookValues, type RoleId,
@@ -147,7 +147,7 @@ export interface MapRow {
   companions?: Readonly<Record<string, LookValue>>;
   /** X64: multiply an old number by this factor for the look unit. Options already use look units. */
   factor?: number;
-  /** The generator writes neither field until the product reads it (scripts/dyn-look/map-gen/spec.ts READER). */
+  /** Read by project.ts withTargets for the drawing, the save and the read-back. */
   with?: readonly MapWith[];
   /** The element by the kind of node drawn; `role` for every other. */
   role_by_node?: Readonly<Record<string, RoleId>>;
@@ -186,9 +186,10 @@ export function assertBindingFields(row: MapRow): void {
     return fail("expected a writable look binding");
   }
   if (b.kind === "widget" && (b.path !== "" || !b.owns)) return fail("a widget must use owned paths");
-  if (!Array.isArray(b.fields) || !b.fields.length) return fail("expected a non-empty array");
+  // An empty list: the control's own value draws nothing by itself, every value comes from its second setting.
+  if (!Array.isArray(b.fields) || (!b.fields.length && !row.with?.length)) return fail("expected a non-empty array");
   const paths = new Set([b.path, ...(b.owns ?? []), ...b.valueMap.map(e => e.path)]);
-  const destinations = new Set<string>();
+  const destinations = new Map<string, string[]>();
   for (const field of b.fields) {
     if (!field || typeof field !== "object" || Array.isArray(field)
       || Object.keys(field).some(k => !["path", "role", "key", "options"].includes(k))) return fail("unsupported field");
@@ -204,9 +205,12 @@ export function assertBindingFields(row: MapRow): void {
       && ((group === "state") !== (row.look_kind === "state") || (group === "motion") !== (row.look_kind === "motion"))) {
       return fail(`${destination} does not match ${row.look_kind}`);
     }
-    if (destinations.has(destination)) return fail(`duplicate destination ${destination}`);
-    destinations.add(destination);
+    // One value may have two stored forms, a name and an exact number, when one place lies inside the other.
+    const taken = destinations.get(destination) ?? [];
+    if (!taken.every(other => nestedPaths(other, path))) return fail(`duplicate destination ${destination}`);
+    destinations.set(destination, [...taken, path]);
     const indexed = path.split(".").includes("$row");
+    if (indexed && row.with) return fail(`a second setting beside the list items of ${path}`);
     if (indexed && !indexedLookOffered(role, target, scope, path)) {
       return fail(`unsupported item path ${path} for ${destination}`);
     }
