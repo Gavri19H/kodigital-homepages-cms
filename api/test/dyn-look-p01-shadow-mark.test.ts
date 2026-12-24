@@ -476,3 +476,117 @@ it("a record stored earlier, without the mark, draws letter for letter as before
   expect(css({}, steps.lg!)).toEqual(["box-shadow:0px 8px 24px 0px #1B3A5C14!important"]);
   expect(css({ [step]: "sm" }, { ...steps.lg, [step]: "md" })).toEqual(["box-shadow:var(--lg-shadow-md)!important"]);
 });
+
+// Five points of a fresh reader on ebbefea3d (S0, 24 Dec): the funnel's own Cards shadow beside a Column that stores parts of one.
+describe("the funnel's Cards shadow is drawn as a whole", () => {
+  const cards = "part-defaults/cards/shadow", off = five(0, 0, 0, 0, "#00000000"), theirs = five(1, 2, 13, 0, "#224466");
+  const drawnAs = (phone: LookValues, computer = phone) => `${picture(phone)} | ${picture(computer)}`;
+  const whole: [string, LookValues][] = [["lg", steps.lg!], ["none", off]];
+
+  describe.each(whole)("point 1, Cards %s: the theme's Column stores only", (choice, line) => {
+    it.each([[{ [blur]: 13 }], [{ [colour]: "#224466" }], [{ [x]: 1, [y]: 2 }], [{ [x]: 1, [y]: 2, [blur]: 13, [spread]: 0 }]] as [LookValues][])("%j", async below => {
+      const f = await setup("column", below, { cards: choice });
+      expect.soft(f.drawn()).toBe(drawnAs(line));
+      shows(await f.visit(), line);
+    });
+  });
+
+  describe.each(whole)("point 2, Cards %s, on every width: the theme stores", (choice, line) => {
+    it.each([[at(theirs)], [{ [blur + desk]: 13 }], [{ [step + desk]: "xl" }], [{ [step]: "sm", [step + desk]: "xl" }], [{ ...theirs, ...at(steps.md!) }]] as [LookValues][])("%j", async below => {
+      const f = await setup("column", below, { cards: choice }), v = await f.visit();
+      expect.soft(f.drawn()).toBe(drawnAs(line));
+      const { values } = (await f.call("POST", "looks/plan", { scope: "funnel", targetId: FUNNEL, role: "column" })).body;
+      expect.soft(values, "the panel").toEqual(line);
+      v.type(blur + desk, 40);
+      await f.saved(v);
+      expect.soft(f.drawn(), "a computer number of the funnel").toBe(drawnAs(line, { ...line, [blur]: 40 }));
+      const again = await f.visit();
+      again.reset(blur + desk);
+      expect.soft(await f.saved(again)).toEqual({});
+      expect.soft(f.drawn()).toBe(drawnAs(line));
+    });
+  });
+  it("point 2: a number typed for every width stays on every width, and its Reset gives Cards back", async () => {
+    const f = await setup("column", { [step]: "sm", [step + desk]: "xl" }, { cards: "lg" });
+    let v = await f.visit();
+    v.type(blur, 35);
+    await f.saved(v);
+    expect.soft(f.drawn()).toBe(drawnAs({ ...steps.lg, [blur]: 35 }));
+    v = await f.visit();
+    v.reset(blur);
+    expect.soft(await f.saved(v)).toEqual({});
+    expect(f.drawn()).toBe(drawnAs(steps.lg!));
+  });
+  it("point 2: the theme's phone values too", () => {
+    const saved = { column: { ...at(theirs, "@phone"), [step + desk]: "xl", "box.border.width@phone": 2 } } as Looks;
+    const merged = mergeThemeLooks(saved, funnelLooksWithOldFields(undefined, saved, { card_defaults: { shadow: "lg" } }, null));
+    expect(merged.column).toEqual({ ...steps.lg, "box.border.width@phone": 2 });
+  });
+
+  it.each([[{}], [{ [step]: "sm" }], [theirs], [{ [blur]: 13 }], [{ [step + desk]: "xl" }], [at(theirs)]] as [LookValues][])("point 3: Cards None and one typed number draw no shadow until a whole one is chosen, theme %j", async below => {
+    const f = await setup("column", below, { cards: "none" }), v = await f.visit();
+    v.type(blur, 35);
+    await f.saved(v);
+    expect.soft(f.drawn()).toBe(drawnAs({ ...off, [blur]: 35 }));
+    const next = await f.visit();
+    next.press(cards, "Large");
+    await f.saved(next);
+    expect.soft(f.drawn()).toBe(drawnAs(steps.lg!));
+    const last = await f.visit();
+    last.resetAll();
+    expect.soft([await f.saved(last), f.stored().card_defaults]).toEqual([{}, { shadow: "none" }]);
+  });
+
+  describe.each([[{}, "none | none"], [theirs, drawnAs(theirs)]] as [LookValues, string][])("point 4: Reset of a number that Cards supplies, theme %j", (below, start) => {
+    it.each([[{ [blur]: 40 }], [{ [blur]: 40, [colour]: "#345678" }], [{ [blur + desk]: 40 }], [{ [blur]: 40, [y + desk]: 3 }]] as [LookValues][])("beside %j", async funnel => {
+      const f = await setup("column", below, { cards: "lg", funnel }), v = await f.visit();
+      v.reset(x);
+      expect.soft(await f.saved(v)).toEqual({});
+      expect.soft(f.stored().card_defaults?.shadow).toBeUndefined();
+      expect.soft(f.drawn()).toBe(start);
+    });
+    it("a whole computer shadow of the funnel stays", async () => {
+      const f = await setup("column", below, { cards: "lg", funnel: { [blur]: 40, ...at(steps.md!) } }), v = await f.visit();
+      v.reset(x);
+      expect(await f.saved(v)).toEqual(at(steps.md!));
+    });
+    it("a number typed after that Reset is stored", async () => {
+      const f = await setup("column", below, { cards: "lg", funnel: { [blur]: 40 } }), v = await f.visit();
+      v.type(blur, 41);
+      v.reset(x);
+      v.type(blur, 42);
+      expect(await f.saved(v)).toEqual({ [blur]: 42 });
+    });
+  });
+  it("point 4: over the theme's step, Reset of the typed number gives Cards back whole", async () => {
+    const f = await setup("column", { [step]: "sm" }, { cards: "xl" });
+    let v = await f.visit();
+    v.type(blur, 35);
+    await f.saved(v);
+    v = await f.visit();
+    v.reset(blur);
+    expect.soft(await f.saved(v)).toEqual({});
+    expect.soft(f.drawn()).toBe(drawnAs(steps.xl!));
+  });
+
+  it.each([[{}], [{ [step]: "xl" }], [theirs], [{ [blur]: 13 }]] as [LookValues][])("point 5: with the funnel's own step the panel lists nothing of Cards, theme %j", async below => {
+    const f = await setup("column", below, { cards: "lg", funnel: { [step]: "sm" } });
+    expect.soft(f.drawn()).toBe(drawnAs(steps.sm!));
+    const { values, notes } = (await f.call("POST", "looks/plan", { scope: "funnel", targetId: FUNNEL, role: "column" })).body;
+    // The theme's own numbers are listed under a funnel's step as before (dyn-look-p01-exclusive-levels).
+    expect.soft(values).toEqual({ ...below, [step]: "sm" });
+    expect.soft(notes).toBeUndefined();
+    const v = await f.visit();
+    expect.soft(v.box(step)).toBe("sm");
+    expect.soft(keys.map(k => v.box(k))).toEqual(keys.map(k => String(below[k] ?? "")));
+    for (const key of keys) v.reset(key);
+    await v.save();
+    expect.soft(f.stored()).toMatchObject({ card_defaults: { shadow: "lg" }, looks: { column: { [step]: "sm" } } });
+    expect.soft(f.drawn()).toBe(drawnAs(steps.sm!));
+  });
+  it("a page without a look keeps what it has", () => {
+    for (const shadow of ["lg", "none"]) for (const saved of [undefined, {}, { column: { "box.border.width": 2 } }] as (Looks | undefined)[]) {
+      expect(funnelLooksWithOldFields(undefined, saved, { card_defaults: { shadow } }, null)).toBeUndefined();
+    }
+  });
+});

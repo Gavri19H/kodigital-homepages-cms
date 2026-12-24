@@ -50,16 +50,18 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     if (!others.some(o => isObj(o?.[role]))) continue;
     const full: StoredLooks = { ...src, rows };
     const sources = lookSources(role, full);
-    // A whole choice that another level stores under a key of its own (the shadow's step) goes where this level's draws.
-    const whole = rows.filter(row => row.replaces && rowRoles(row).includes(role) && !stores(own, role, row.replaces)
-      && others.some(o => stores(o, role, row.replaces!)) && Object.values(sources).some(s => s.from === "old" && s.control === row.control));
+    // Where this level draws a whole choice of its own (the Cards shadow), the others' step and their values for one width go.
+    const whole = rows.filter(row => row.replaces && rowRoles(row).includes(role)
+      && (own?.[role]?.[row.replaces] === "own" || Object.values(sources).some(s => s.from === "old" && s.control === row.control)));
+    const gone = whole.flatMap(row => others.flatMap(o => Object.keys(o?.[role] ?? {})).filter(key => !stores(own, role, key)
+      && (key === row.replaces || (key.includes("@") && [row.replaces, ...row.look].includes(key.split("@")[0]!)))));
     const lifted = Object.keys(sources).filter(k => { const s = sources[k]!; return s.from === "old" && s.level === level
       && (competes(role, k) || whole.some(row => row.control === s.control)); });
-    if (!lifted.length) continue;
+    if (!lifted.length && !gone.length) continue;
     const values = effectiveLook(role, full);
     out = { ...out, [role]: { ...(isObj(out?.[role]) ? out![role] : {}),
       ...Object.fromEntries(lifted.map(k => [k, values[k]])),
-      ...Object.fromEntries(whole.map(row => [row.replaces, null])) } as LookValues };
+      ...Object.fromEntries(gone.map(key => [key, null])) } as LookValues };
   }
   return out;
 }
@@ -93,26 +95,27 @@ export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: 
   return next === content.components ? contentJson : JSON.stringify({ ...content, components: next });
 }
 
-/** A shadow is drawn as a whole. A funnel that stores one number or the colour of its Column shadow takes the others from
- *  its own Cards shadow, as release 1 did by copying them on save. "None" has none to give: the typed number stands alone.
+/** A shadow is drawn as a whole. Where the funnel or its saved theme stores any part of a Column shadow, the funnel's own Cards
+ *  shadow gives all five numbers, as release 1 did by copying them on save; "None" gives no shadow. The funnel's own step needs none.
  *  The five as a level that asks for them. */
 const SHADOW = ["x", "y", "blur", "spread", "colour"].map(part => `box.shadow.${part}`);
-function restOfShadow(own: Looks | undefined, theme: unknown): Looks | undefined {
+const ownStep = (own: Looks | undefined) => (own?.column?.["box.shadow.step"] ?? "own") !== "own";
+function restOfShadow(saved: Looks | undefined, own: Looks | undefined, theme: unknown): Looks | undefined {
   const cards = isObj(theme) && isObj(theme.card_defaults) ? theme.card_defaults.shadow : undefined;
-  if (typeof cards !== "string" || cards === "none") return undefined;
-  if (!SHADOW.some(key => stores(own, "column", key) || stores(own, "column", key + "@desktop"))) return undefined;
+  if (typeof cards !== "string" || ownStep(own)) return undefined;
+  if (![saved, own].some(looks => Object.keys(looks?.column ?? {}).some(key => key.startsWith("box.shadow.")))) return undefined;
   return { column: Object.fromEntries(SHADOW.map(key => [key, 0])) } as Looks;
 }
 
 /** The sheet and the panel read Cards only where a saved Column would cover a funnel setting, or for the rest of a
  *  shadow the funnel stores in part. Keep catalogue order (exact radius after the preset) and leave the save rows untouched. */
 export function funnelReadRows(saved: Looks | undefined, rows: readonly MapRow[] = MAP_ROWS, own?: Looks, theme?: unknown): readonly MapRow[] {
-  const levels = [saved, restOfShadow(own, theme)].filter(looks => isObj(looks?.column));
+  const levels = [saved, restOfShadow(saved, own, theme)].filter(looks => isObj(looks?.column));
   if (!levels.length) return rows;
   const competes = (key: string) => [key, ...exclusivePartners(key)].some(k => levels.some(looks => stores(looks, "column", k)));
   return rows.map(row => {
     const read = columnReadRow(row);
-    if (!read) return row;
+    if (!read || (read.replaces && ownStep(own))) return row;
     const look = read.look.filter(key => competes(key) || (!!read.replaces && stores(saved, "column", read.replaces)));
     if (!look.length) return row;
     if (look.length === read.look.length) return read;
@@ -142,7 +145,7 @@ export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks
   const layout = stores(funnel, "brand_strip", "place.variant");
   if (!funnel && !saved) return funnel;
   const parse = (v: unknown) => { try { return typeof v === "string" ? JSON.parse(v) : v; } catch { return undefined; } };
-  const theme = parse(themeJson), shadow = restOfShadow(funnel, theme);
+  const theme = parse(themeJson), shadow = restOfShadow(saved, funnel, theme);
   if (!saved && !layout && !shadow) return funnel;
   const frame = parse(frameConfig);
   // Without a strip the markup reader would create a group containing only layout and invalidate the entire frame.

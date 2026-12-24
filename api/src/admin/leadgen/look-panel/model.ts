@@ -44,7 +44,7 @@ export interface LookPanelRole {
 }
 
 /** A level's stored look and the look below it. `steps`: the numbers of each shadow step. `cards`: the numbers the funnel's own
- *  Cards shadow draws in the place of the step below. `was`: the level's own step a number took the place of in this visit. */
+ *  Cards shadow draws, on every width, in the place of what is below. `was`: the level's own step a number took the place of in this visit. */
 export interface ShadowLevels {
   own: LookValues; below: LookValues; steps: Record<string, LookValues>; cards?: LookValues; was?: Record<string, LookValue>;
 }
@@ -65,9 +65,9 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
   var was: Record<string, any> = levels.was = levels.was || {}, marked = own[mark] === "own", over = steps[below[mark]] || steps[below[STEP]];
   /** What this size draws without its own number. */
   function under(name: string, end: string): any {
-    var line = steps[own[STEP + end]] || (own[STEP + end] === "own" && steps[was[STEP + end]]) || (!end && levels.cards) || steps[below[STEP + end]];
+    var line = steps[own[STEP + end]] || (own[STEP + end] === "own" && steps[was[STEP + end]]) || (!end && levels.cards) || (!levels.cards && steps[below[STEP + end]]);
     if (line || !end) return line && line[name];
-    if (below[name + end] !== undefined) return below[name + end];
+    if (!levels.cards && below[name + end] !== undefined) return below[name + end];
     return own[STEP] === "own" ? own[name] : under(name, "");
   }
   out[key] = value;
@@ -75,7 +75,13 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
     if (marked) names.forEach(function (name) { if (own[name + size] !== undefined) out[name + size] = null; });
     delete was[mark];
   } else if (value !== null) {
-    if (!over || marked) return out;
+    if (marked) return out;
+    if (!over) {
+      // Cards hid the theme's values for one width; five numbers of the funnel's own in its place go on hiding them.
+      if (levels.cards && !size && names.every(function (name) { return name === key || own[name] !== undefined; })
+        && Object.keys(below).some(function (name) { return /^box\.shadow\..*@/.test(name); })) out[mark] = "own";
+      return out;
+    }
     names.forEach(function (name) {
       var full = name + size, rest = under(name, size);
       if (full !== key && own[full] === undefined && rest !== undefined) out[full] = rest;
@@ -93,6 +99,13 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
       out[mark] = was[mark] || null;
       delete was[mark];
     }
+  } else if (levels.cards && !size && own[key] === undefined) {
+    // The Cards shadow goes, and with it the single numbers the funnel stored on it: alone they would draw a halo.
+    delete levels.cards;
+    ["", "@phone", "@desktop"].forEach(function (end) {
+      var held = names.filter(function (name) { return own[name + end] !== undefined; });
+      if (held.length < 5 && own[STEP + end] === undefined) held.forEach(function (name) { out[name + end] = null; });
+    });
   }
   return out;
 }
@@ -100,11 +113,12 @@ export function shadowEdit(key: string, value: any, levels: ShadowLevels): Recor
 /** The same for a save that does not come from the panel (a copied look, "Use for whole funnel"): its numbers get what their
  *  size needs. A save that names the step itself stays as it is. */
 export function shadowChanges(changes: LookChanges, levels: ShadowLevels): LookChanges {
-  const out: LookChanges = {}, own = { ...levels.own };
+  const out: LookChanges = {}, own = { ...levels.own }, at = { ...levels, own };
   for (const [key, value] of Object.entries(changes)) {
     const size = key.slice(key.split("@")[0]!.length);
-    const edit = !Object.hasOwn(changes, "box.shadow.step" + size) && shadowEdit(key, value, { ...levels, own });
+    const edit = !Object.hasOwn(changes, "box.shadow.step" + size) && shadowEdit(key, value, at);
     for (const [k, v] of Object.entries(edit || { [key]: value })) {
+      if (k !== key && Object.hasOwn(changes, k)) continue;
       out[k] = v;
       if (v === null) delete own[k]; else own[k] = v;
     }

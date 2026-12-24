@@ -200,10 +200,11 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   let shadow: ShadowLevels | undefined;
   if (typeof role === "string") {
     if (levels) {
-      const below = effectiveLook(role, levels.below), values = effectiveLook(role, src);
-      const cards = Object.keys(behind).filter(key => key.startsWith("box.shadow.")).map(key => [key, values[key]!] as const);
-      shadow = { own: effectiveLook(role, levels.own), below, steps: SHADOW_STEPS,
-        ...(cards.length && { cards: { ...SHADOW_STEPS[String(below["box.shadow.step"])], ...Object.fromEntries(cards) } }) };
+      // What the Cards shadow gives, also where the funnel's own numbers cover it now.
+      const without = { ...src, funnelTheme: undefined }, values = effectiveLook(role, without);
+      const cards = Object.keys(cardsBehind(role, without)).filter(key => key.startsWith("box.shadow.")).map(key => [key, values[key]!] as const);
+      shadow = { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below), steps: SHADOW_STEPS,
+        ...(cards.length && { cards: Object.fromEntries(cards) }) };
     }
     Object.assign(reply, {
       role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
