@@ -134,6 +134,7 @@ export function lookPanelScript(): string {
       });
     }, Promise.resolve());
   }
+  var reloads = [];
   function kind(k) {
     var item = el('div', { 'data-look-kind': k.role });
     var head = el('button', { type: 'button', 'data-look-kind-toggle': k.role, 'aria-expanded': 'false' }, k.label);
@@ -141,24 +142,31 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, model, open = false;
+    var pending = {}, notes = {}, model, open = false;
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
     item.appendChild(head);
     item.appendChild(body);
-    function load() {
+    // keep: another panel saved; what is typed here and not yet saved stays.
+    function load(keep) {
       return plan({ role: k.role }).then(function (reply) {
-        pending = {};
-        save.disabled = true;
+        if (!keep) { pending = {}; save.disabled = true; }
         model = reply.model;
-        lookTabs(tabs, { role: k.role, model: model, values: reply.values || {}, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
+        notes = reply.notes || {};
+        var values = Object.assign({}, reply.values), said = Object.assign({}, notes);
+        Object.keys(pending).forEach(function (key) {
+          delete said[key];
+          if (pending[key] === null) delete values[key]; else values[key] = pending[key];
+        });
+        lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
           pending[key] = value;
           save.disabled = false;
           status.textContent = '';
         } });
       });
     }
+    reloads.push(function () { if (model) load(true).catch(function (error) { status.textContent = error.message; }); });
     head.addEventListener('click', function () {
       open = !open;
       body.hidden = !open;
@@ -173,6 +181,8 @@ export function lookPanelScript(): string {
       plan({ role: k.role, changes: changes }).then(function (reply) {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
+          // The reset took a Cards setting away: its open row reads the funnel again.
+          if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
           if (!refused) return load().then(function () { status.textContent = 'Saved.'; });
           pending = refused.pending;
           save.disabled = false;
@@ -213,6 +223,16 @@ export function lookPanelScript(): string {
       else say('Open a funnel to change its looks.');
     }).catch(function (error) { say(error.message); });
   }
+  // The other way round: a value saved in the Cards panel shows in the open rows here.
+  var saveOwners = inspector.saveOwners;
+  if (typeof saveOwners === 'function') inspector.saveOwners = function () {
+    return saveOwners.apply(inspector, arguments).then(function (report) {
+      if (ctx && ctx.scope === 'funnel' && report.saved.some(function (name) { return name === 'theme' || name === 'funnel-theme'; })) {
+        reloads.forEach(function (reload) { reload(); });
+      }
+      return report;
+    });
+  };
   ['populate', 'openView'].forEach(function (method) {
     var open = inspector[method];
     if (typeof open !== 'function') return;

@@ -10,6 +10,7 @@ import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
 import { columnReadRow, MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, rowRoles, type StoredLooks } from "./project";
+import type { LookClear } from "./save";
 import { validateLook, type Looks, type LookScope, type LookValues } from "./shape";
 import { funnelLooksOf, mergeThemeLooks } from "./css";
 import { partLookRows, shownField } from "./write-through";
@@ -102,6 +103,19 @@ export function funnelReadRows(saved: Looks | undefined, rows: readonly MapRow[]
       [name, Object.fromEntries(Object.entries(values).filter(([key]) => look.includes(key)))]));
     return { ...read, look, options };
   });
+}
+
+/** The Cards settings behind the Column values the funnel reads through funnelReadRows: look key -> every setting that
+ *  supplies it (corners can be stored in two forms). A reset clears them (save.ts), so the value does not come back. */
+export function cardsBehind(role: string, src: StoredLooks): Record<string, LookClear[]> {
+  const read = src.rows.filter(row => row.role === role && !MAP_ROWS.includes(row));
+  const out: Record<string, LookClear[]> = {};
+  if (!read.length) return out;
+  for (const [key, source] of Object.entries(lookSources(role, src))) {
+    if (source.from !== "old" || source.level !== "funnel" || !read.some(row => row.control === source.control)) continue;
+    out[key] = read.filter(row => row.look.includes(key)).map(({ control, binding }) => ({ control, owner: binding.owner, path: binding.path }));
+  }
+  return out;
 }
 
 /** Funnel level: the funnel's own looks with its old fields (frame config, theme_json dyn) drawn at funnel precedence
