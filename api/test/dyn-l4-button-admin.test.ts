@@ -209,6 +209,16 @@ it("explains why another plain Continue is hidden and clears the notice when its
   expect(second.props!.dyn!.button_action).toEqual({ do: "skip" });
 });
 
+it("says nothing about being hidden on the only or first button when the panel holds a copy of it", () => {
+  const ui = studio();
+  ui.state.content.components = [{ type: "ContinueButton", question_id: "one" }, { type: "ContinueButton", question_id: "two" }] as Button[];
+  const note = ui.root.querySelector("[data-l4-extra-continue]")!;
+  ui.populate({ type: "ContinueButton", question_id: "one" } as Button);
+  expect(note.hidden).toBe(true);
+  ui.populate({ type: "ContinueButton", question_id: "two" } as Button);
+  expect(note.hidden).toBe(false);
+});
+
 it.each([false, true])("M3 rejects an invalid inspector link on Save with a previously valid link of %s", async savedLink => {
   const db = createDb("0084");
   try {

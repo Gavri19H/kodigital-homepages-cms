@@ -1,5 +1,6 @@
 import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { tapLabels } from "../dynamic/l4/button-inspector";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
@@ -254,6 +255,10 @@ export const module: StudioModule = {
       return name;
     }
     // The panel's title says the same name as the row.
+    window.__studio.partTitle = function (node) {
+      var name = plainName(node, entryName(node)), words = wordsText(rowWords(node, name)).replace(valueToken, 'Value');
+      return words ? name + ' · ' + words : name;
+    };
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
       if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
@@ -279,10 +284,16 @@ export const module: StudioModule = {
     }
     // The grey words after the name: the operator's own name, a short fact, or the first words. Each piece keeps
     // its node: a value's name is found through it.
+    var buttonActs = ${jsonForScriptTag(tapLabels)};
     function rowWords(node, name) {
       var props = node.props || {}, dyn = dynOf(node), kids = Array.isArray(node.children) ? node.children.length : 0;
       function fact(text) { return [{ text: String(text), node: node }]; }
       if (outlineName(node)) return fact(outlineName(node));
+      // A button is told apart by what it says and, unless that is the next screen, by what it does.
+      if (node.type === 'ContinueButton') {
+        var says = (ownText(node)[0] || {}).text || 'Continue', act = dyn.button_action && dyn.button_action.do;
+        return fact(act && act !== 'continue' && own(buttonActs, act) ? says + ' · ' + buttonActs[act] : says);
+      }
       if (name === 'Stars') return props.stars ? fact(props.stars) : [];
       if (name === 'Slides' && dyn.show_as && dyn.show_as.autoplay_s) return fact(kids + ' · every ' + dyn.show_as.autoplay_s + ' s');
       if (name === 'Sticky bar') return fact((dyn.stick && dyn.stick.to) || '');
