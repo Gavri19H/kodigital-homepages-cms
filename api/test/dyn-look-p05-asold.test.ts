@@ -120,10 +120,11 @@ describe.runIf(OWN)("an own save is stored, shown again and drawn", () => {
     const results = await (await open()).ownSave(row);
     kept.push(...results);
     if (STATE) writeFileSync(join(STATE, `asold-own-${RUN}.json`), JSON.stringify(kept, null, 1) + "\n");
-    for (const r of results) console.log(`own-save ${r.control} | ${r.option} | changes the page: ${r.effect.join(", ") || "no"} | other places differ in ${r.apart.length}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`);
+    for (const r of results) console.log(`own-save ${r.control} | ${r.option} | changes the page: ${r.effect.join(", ") || "no"} | other places differ in ${r.apart.length}${r.cleared ? " | the default: nothing is stored" : ""}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`);
     expect(results.flatMap(r => r.faults.map(f => `${r.option}: ${f}`))).toEqual([]);
-    // One value may change nothing: it is what the part shows with nothing stored.
-    expect(results.filter(r => !r.effect.length).map(r => r.option).slice(1), "values that change nothing").toEqual([]);
+    // A value may change nothing only when it is what the part shows with nothing stored: one per form of the part.
+    const still = results.filter(r => !r.effect.length && !r.cleared).map(r => r.option), forms = new Set(results.map(r => / \((\w+)\)$/.exec(r.option)?.[1]));
+    expect(still.slice(forms.size), "values that change nothing").toEqual([]);
   }, TIMEOUT);
 });
 

@@ -534,7 +534,23 @@ const samePlace = (a: Seen, b: Seen) => a.rect![0] === b.rect![0] && a.rect![1] 
 
 /** One row through the real editor (W01c). `drawn`: how its drawing is known. */
 export interface EditorResult { control: string; faults: string[]; drawn: "" | "same record" | "drawn" }
-export interface OwnSaveResult { control: string; option: string; faults: string[]; effect: string[]; apart: Change[] }
+export interface OwnSaveResult { control: string; option: string; faults: string[]; effect: string[]; apart: Change[];
+  /** The value is what the part shows with nothing stored: the editor stores nothing for it, and the page draws what the stored value draws. */
+  cleared?: boolean }
+/** Content or a form of the part without which a setting that keeps its own save is not offered or draws nothing. The settings themselves never
+ *  stand here. `values`: what this form stores, where it differs from the captured save. */
+const VEHICLE = { choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [1, 2] };
+const OWN_FORMS: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]> = {
+  "part-car/style/on-phones": [{ type: "ButtonAnswerGroup", props: VEHICLE }],
+  "part-car/style/more-style/answer-text-colour": [{ type: "ButtonAnswerGroup", props: VEHICLE }, { type: "DropdownQuestion", props: { choice_source: "vehicle", vehicle_asks: "make" } }],
+  "part-car/style/picked-answer-looks": [{ type: "ButtonAnswerGroup", props: VEHICLE },
+    { type: "DropdownQuestion", props: { ...VEHICLE, dyn: { choice_look: { car_look: "buttons" } } }, values: {
+      Filled: [{ path: "props.dyn.field_appearance.marker", value: "filled" }], Outline: [{ path: "props.dyn.field_appearance.marker", value: "outline" }],
+      "Tick mark": [{ path: "props.dyn.field_appearance.marker", value: "tick" }], "Funnel default": [{ path: "props.dyn.field_appearance.marker", value: null }] } }],
+  "part-rating/style/look": [{ props: { stars: 5, colour: "success", avatar: { letter: "A" }, score: "4.8", store_badges: [{ store: "app_store", score: "4.8" }] } }],
+  "part-tick-box/style/linked-words-colour": [{ props: { yesLabel: "I accept the terms", noLabel: "No", dyn: { tick_box: { must_tick: true },
+    linked_words: { links: [{ phrase: "terms", action: { kind: "link", url: "https://example.com/terms" } }] } } } }],
+};
 const nodes = (list: Obj[]): Obj[] => list.flatMap(n => [n, ...nodes(Array.isArray(n.children) ? n.children : [])]);
 /** A record without its empty groups, keys in one order: an emptied group stores no choice. */
 const filled = (v: unknown): unknown => Array.isArray(v) ? v.map(filled) : v && typeof v === "object"
@@ -913,7 +929,10 @@ export async function openAsold() {
     const full = w.read(row.entry), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
-    const parts = [plainPart(row.entry, node), node].map((n, i) => ({ ...formFor(row, n, i > 0), question_id: qid }) as Obj);
+    const forms = OWN_FORMS[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
+      : [plainPart(row.entry, node), node].map((n, i) => ({ ...formFor(row, n, i > 0), question_id: qid }) as Obj);
+    /** The value as this form of the part stores it. */
+    const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
     const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
     const look = (s: Stored) => { const n = nodes(parse(s.section.content_json).components).find(x => String(x.question_id) === qid); return Object.keys(n?.look ?? {}).length > 0; };
@@ -937,30 +956,41 @@ export async function openAsold() {
     const press = (base: Obj, from: Obj, v: Value, r: OwnSaveResult, step: string) => stored(row.entry, structuredClone(withNode(from)), async () => {
       const after = await save(w.read(row.entry), v, r);
       if (!after) return null;
-      const want = partOf(withNode(partSides(row, v, base).old)), got = partOf(after);
-      if (got !== want) { const i = [...want].findIndex((c, k) => c !== got[k]); r.faults.push(`${step}: stored …${got.slice(Math.max(0, i - 60), i + 80)}, not …${want.slice(Math.max(0, i - 60), i + 80)}`); }
+      const sides = partSides(row, v, base), want = partOf(withNode(sides.old)), got = partOf(after);
+      if (got !== want && got === partOf(withNode(sides.bare))) r.cleared = true; // proven below: the page must draw the same
+      else if (got !== want) { const i = [...want].findIndex((c, k) => c !== got[k]); r.faults.push(`${step}: stored …${got.slice(Math.max(0, i - 60), i + 80)}, not …${want.slice(Math.max(0, i - 60), i + 80)}`); }
       if (look(after)) r.faults.push(`${step}: a look was stored`);
       return after;
     });
-    for (const v of values) {
-      const r: OwnSaveResult = { control: row.control, option: v.option, faults: [], effect: [], apart: [] }, other = v === values.at(-1) ? values[0]! : values.at(-1)!;
+    // An option without a write opens a list (a theme colour): it is no value.
+    const pressed = values.filter(v => v.writes.length);
+    for (const value of pressed) for (const [form, base0] of (forms ? parts : [parts[0]!]).entries()) {
+      const v = on(value, form), name = (forms?.length ?? 0) > 1 ? `${v.option} (${base0.type})` : v.option;
+      const r: OwnSaveResult = { control: row.control, option: name, faults: [], effect: [], apart: [] };
       out.push(r);
+      const differs = pressed.filter(x => !isDeepStrictEqual(on(x, form).writes, v.writes)), last = differs.filter(x => on(x, form).writes.some(w => w.value !== null)).at(-1) ?? differs.at(-1);
+      const other = last ? on(last, form) : v;
       try {
-        for (const base of parts) {
+        for (const base of forms ? [base0] : parts) {
           const sides = partSides(row, v, base), start = partSides(row, other, base).old;
           // The value the editor shows with nothing stored cannot be pressed there: it is pressed over another one alone.
           const fresh = await press(base, sides.bare, v, r, "pressed on nothing");
           const over = other === v ? null : await press(base, start, v, r, `pressed over ${other.option}`);
           const after = fresh ?? over;
           if (!after) { if (!r.faults.length) r.faults.push("the value could not be pressed"); break; }
-          const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, withNode(sides.bare)), roots = [rootOf(qid)], leave = leaves(row.entry);
+          const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, withNode(sides.bare)), said = r.cleared ? await w.draw(row.entry, withNode(sides.old)) : null, roots = [rootOf(qid)], leave = leaves(row.entry);
           for (const width of WIDTHS) {
             const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page); return cam.read(page, roots); };
             try {
               const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
               if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}`); continue; }
               const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && !await pixelsApart(page, without, 0);
-              if (!same) r.effect.push(`${base === parts[0] ? "added part" : "sample part"} ${width}`);
+              if (said) {
+                const as = await shoot(said.page, leave);
+                if (JSON.stringify([seen.css, seen.motion]) !== JSON.stringify([as.seen[0]!.css, as.seen[0]!.motion]) || await pixelsApart(page, as, 0))
+                  r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
+              }
+              if (!same) r.effect.push(`${forms ? base.type : base === parts[0] ? "added part" : "sample part"} ${width}`);
               for (const place of PLACES) if (place !== "page") {
                 const shot = await shoot(docs[place], false), there = shot.seen[0]!, where = `${v.option}, ${place} ${width}`;
                 if (!there.rect || !there.shown) { r.apart.push({ where, property: "shown", old: "yes", look: "no" }); continue; }
