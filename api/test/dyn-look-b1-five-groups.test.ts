@@ -49,11 +49,12 @@ it("plan corners reach the plan card the editor draws without prices", () => {
   expect(css({ answer_card: { "box.corners.all": 0 } })).toContain("[data-l9-plan]{border-radius:0px");
 });
 
-it("a chart's fill colours the drawing and the bubble's words, never the chart's box", () => {
+it("a chart's fill colours the drawing and the bubble's words, and for now the chart's box as on live", () => {
   const sheet = css({ chart_drawing: { "box.fill.colour": "#336699" } });
   expect(sheet).toContain("--lg-dyn-visuals-fill:#336699");
   expect(sheet).toContain("--lg-dyn-ink-on-scale-fill:#fff");
-  expect(sheet).not.toContain("background-color");
+  // Until order 71 (crew D) joins, the box is painted as on live. With it this turns round: never the chart's box.
+  expect(sheet).toContain("background-color:#336699");
   expect(css({ info_card: { "box.fill.colour": "#336699" } })).toContain("background-color:#336699");
 });
 
@@ -64,10 +65,10 @@ it("a chart's label colour leaves the box and the scale's bubble alone; their ot
   expect(css({ chart_label: { "text.size": 14 } })).toContain("scale-pill]{font-size:14px");
 });
 
-it("a badge colour of the plans themselves brings its words' colour; a theme's badge colour stays as it was", () => {
+it("a badge colour of the plans themselves brings its words' colour, after a badge text colour of their own; a theme's badge colour stays as it was", () => {
   const ink = "--lg-dyn-ink-checkout-badge";
-  expect(css({ chip: { "box.fill.colour": "#111111" } }, PART)).toMatch(new RegExp(ink + ":#fff", "i"));
-  expect(css({ chip: { "box.fill.colour": "accent" } }, PART)).toContain(ink + ":initial");
+  expect(css({ chip: { "box.fill.colour": "#111111" } }, PART)).toMatch(new RegExp(ink + ":var\\(--lg-dyn-own-badge-ink,#fff(fff)?\\)", "i"));
+  expect(css({ chip: { "box.fill.colour": "accent" } }, PART)).toContain(ink + ":var(--lg-dyn-own-badge-ink,var(--lg-dyn-ink-on-accent))");
   expect(css({ chip: { "box.fill.colour": "#111111", "text.colour": "#EEEEEE" } }, PART)).not.toContain(ink);
   expect(css({ chip: { "box.fill.colour": "#111111" } })).not.toContain(ink);
 });
