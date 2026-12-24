@@ -21,6 +21,7 @@ import {
 } from "../../../public/leadgen/look/index";
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
+import { funnelReadRows } from "../../../public/leadgen/look/precedence";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
@@ -59,7 +60,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
     rowId: funnel.id, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
-      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: MAP_ROWS,
+      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks),
     },
   };
 }

@@ -255,3 +255,23 @@ export const rowsFor = (entry: string): readonly MapRow[] => BY_ENTRY.get(entry)
 export const rowsForRole = (role: RoleId): readonly MapRow[] => BY_ROLE.get(role) ?? NONE;
 /** The look rows of one role that write `key` (a shape key, "@desktop" twin for desktop rows). */
 export const rowsForKey = (role: RoleId, key: LookKey): readonly MapRow[] => BY_KEY.get(`${role} ${key}`) ?? NONE;
+
+// Former Column destinations of the Cards bindings. These are reads only, outside the
+// writable indexes. Corners and shadow use the same preset maps as the existing controls.
+const columnRead: Readonly<Record<string, { look: readonly LookKey[]; options?: MapRow["options"] }>> = {
+  "card_defaults.background_role": { look: ["box.fill.colour"] },
+  "card_defaults.border_role": { look: ["box.border.colour"] },
+  "card_defaults.radius": rowsFor("part-defaults").find(r => r.control === "part-defaults/buttons/corners")!,
+  "card_defaults.shadow": rowsFor("part-card").find(r => r.control === "part-card/style/shadow")!,
+  "card_defaults.padding_px": { look: ["box.pad.top", "box.pad.right", "box.pad.bottom", "box.pad.left"] },
+  "card_defaults.margin_px": { look: ["place.above", "place.below"] },
+  "card_defaults.border_width_px": { look: ["box.border.width"] },
+  "card_defaults.radius_px": { look: ["box.corners.all"] },
+};
+
+export function columnReadRow(row: MapRow): MapRow | undefined {
+  if (row.kind !== "" || row.binding?.owner !== "funnel-theme") return;
+  const read = columnRead[row.binding.path];
+  if (read) return { ...row, kind: "look", role: "column", look_kind: read.options ? "preset" : "value",
+    look: read.look, options: read.options ?? row.options };
+}
