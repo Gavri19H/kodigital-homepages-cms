@@ -2,6 +2,7 @@ import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-country-css";
+import { compareDrawerScript } from "../../../public/leadgen/dynamic/r6-p06/preview-values";
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
@@ -115,7 +116,8 @@ export const module = {
     .studio-root .studio-preview-surface .studio-preview-canvas{position:absolute;top:0;left:50%;display:block;
       width:390px;max-width:none;height:75vh;min-height:320px;border:0;transform:translateX(-50%);transform-origin:top center}
     .studio-root .studio-preview-surface .studio-preview-canvas[data-device="desktop"]{width:1280px}${previewOverlayCss}`,
-  script: `window.__LG_INSPECTOR__.module('preview', { mount: function (root, studio) {
+  script: `${compareDrawerScript}
+  window.__LG_INSPECTOR__.module('preview', { mount: function (root, studio) {
     var buildBody = ${embedFn(previewRequestBody)};
     var themeChoices = ${embedFn(previewThemeChoices)};
     var picker = root.querySelector('[data-preview-in]');

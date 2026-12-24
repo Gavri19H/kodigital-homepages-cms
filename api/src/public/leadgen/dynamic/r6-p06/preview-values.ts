@@ -2,6 +2,23 @@ import { LG_DYN_PACKS } from "../packs.generated";
 
 // Empty where a test mocks the packs away.
 const compareSource = (LG_DYN_PACKS["l3-compare"]?.js ?? "").replace(/<\/script/gi, "<\\/script");
+/** The page's comparison script, ready to draw in a canvas document. studio/preview.ts carries it into the Studio (the inspector's own
+ *  script stays free of packed code). A canvas painted before it is there waits in line and is painted then. */
+export const compareDrawerScript = String.raw`(function () {
+  var waiting = window.lgCompareWaiting || [];
+  window.lgCompareHooks = function (doc) {
+    if (doc.lgCompareHooks) return doc.lgCompareHooks;
+    var view = doc.defaultView, hooks = null;
+    var page = { __LG_DYN__: { vars: function () {}, register: function (lane, own) { hooks = own; } }, matchMedia: function () { return { matches: true }; } };
+    (function (window, document, getComputedStyle) {
+      ${compareSource}
+    })(page, doc, view && view.getComputedStyle ? view.getComputedStyle.bind(view) : function () { return { getPropertyValue: function () { return ''; } }; });
+    doc.lgCompareHooks = hooks;
+    return hooks;
+  };
+  window.lgCompareWaiting = null;
+  waiting.forEach(function (paint) { paint(); });
+}());`;
 
 // Both Studio canvases render static HTML. Play runs the normal comparison and table packs.
 export const valueCanvasScript = String.raw`
@@ -102,21 +119,15 @@ export const valueCanvasScript = String.raw`
       }
       // The canvas draws the comparison with the visitor page's own script (one rule, no copy): both pictures, the handle with its
       // colour and start, labels, chips and rows. Nothing moves or takes a press here: a press picks the part. The hint is for the page.
-      function compareHooks() {
-        if (doc.lgCompareHooks) return doc.lgCompareHooks;
-        var view = doc.defaultView, hooks = null;
-        var page = { __LG_DYN__: { vars: function () {}, register: function (lane, own) { hooks = own; } }, matchMedia: function () { return { matches: true }; } };
-        (function (window, document, getComputedStyle) {
-          ${compareSource}
-        })(page, doc, view && view.getComputedStyle ? view.getComputedStyle.bind(view) : function () { return { getPropertyValue: function () { return ''; } }; });
-        doc.lgCompareHooks = hooks;
-        return hooks;
-      }
       function paintComparison(host, comparison) {
         if (!comparison || !comparison.right) return;
         var box = host.querySelector('[data-lg-compare]');
         if (!box) {
-          var hooks = compareHooks();
+          if (!window.lgCompareHooks) {
+            (window.lgCompareWaiting = window.lgCompareWaiting || []).push(function () { if (paints.get(frame) === version) paintComparison(host, comparison); });
+            return;
+          }
+          var hooks = window.lgCompareHooks(doc);
           if (hooks) hooks.decorateComponent({ dyn: { compare: comparison } }, host);
           box = host.querySelector('[data-lg-compare]');
           if (!box) return;

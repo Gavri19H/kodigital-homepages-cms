@@ -113,6 +113,22 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect((own.pair as Obj).handle).toBeNull();
   }, 120_000);
 
+  it("inside a card and beside a text, with an answer in the label", async () => {
+    const dyn = { left_label: "At {{v:s1}}", spans: { s1: { var: "answer:goal", fallback: "your goal" } }, handle_colour: "#aa2200", start: 30 };
+    await make([{ type: "CardPanel", question_id: "card", props: {}, children: [compare("in", dyn), { ...compare("left", dyn), layout: { row: "r1" } },
+      { type: "TextBlock", question_id: "right", props: { role: "body", text: "Beside" }, layout: { row: "r1" } }] }]);
+    await open();
+    if (width === 1280) await page.locator('[data-canvas-switch="mobile"]').click();
+    const canvas = page.frameLocator("#lg-studio-canvas-frame");
+    await canvas.locator('[data-question-id="left"] [data-lg-compare]').waitFor({ state: "attached" });
+    const own = { in: await drawn(canvas, "in"), left: await drawn(canvas, "left") };
+    for (const one of Object.values(own)) expect(one).toMatchObject({ handle: { at: 30, line: "rgb(170, 34, 0)" }, words: ["At your goal"] });
+    await page.locator("[data-preview-show]").click();
+    const visitor = page.frameLocator('[data-overlay-page="phone"] iframe');
+    await visitor.locator('[data-question-id="left"] [data-lg-compare]').waitFor({ state: "attached" });
+    expect(own).toEqual({ in: await drawn(visitor, "in"), left: await drawn(visitor, "left") });
+  }, 120_000);
+
   it("a press on the picture picks the part, and a changed start is drawn at once", async () => {
     await make([compare("one", { handle_colour: "accent" }), { type: "TextBlock", question_id: "t", props: { role: "body", text: "Under it" } }]);
     await open();
