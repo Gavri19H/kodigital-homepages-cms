@@ -63,6 +63,18 @@ function gapsInPage({ roots }: { roots: string[]; props: string[] }): (Drawing |
   });
 }
 
+/** Per answer: where its tick, its words and its picture begin, and how high the card is, in pixels from the card's corner. */
+function columnsInPage({ roots }: { roots: string[]; props: string[] }): (Drawing | null)[] {
+  const w = globalThis as any;
+  return roots.map(root => {
+    const own = w.document.querySelector(root);
+    return own && { answers: [...(own.closest(".lg-el") ?? own).querySelectorAll("button.lg-card-multi")].map((card: any) => {
+      const box = card.getBoundingClientRect();
+      return [...[".lg-check-hollow", ".lg-card-title", ".lg-l2-media"].map(part => String(Math.round(card.querySelector(part).getBoundingClientRect().left - box.left))), String(Math.round(box.height))];
+    }) };
+  });
+}
+
 /** Every kind of answer card with this text alignment, made taller this way (or left as high as its words). */
 const cards = (align: string | undefined, way?: string) => Object.entries(LOOKS).flatMap(([entry, looks], e) => looks.map((look, i) => {
   const [id, type] = entry.split(" as "), node = structuredClone(part(id!, e * 20 + i + 1)) as Obj;
@@ -98,24 +110,28 @@ describe.skipIf(!hasSqlite)("the words of an answer stand in the middle of a car
     expect(off).toEqual([]);
   }, 300_000);
   // S0's record 3130: a card no taller than what stands in it. Its words stand as high as with no text alignment at all.
-  const moved = async (align: string, multi: boolean) => {
-    const own = (name: string) => /^part-multi-select \S+ (as it comes|picture_right)$/.test(name) === multi;
-    const parts = cards(align).filter(p => own(p.name)), [plain, aligned] = [await drawn(cards(undefined).filter(p => own(p.name))), await drawn(parts)], off: string[] = [];
-    expect(parts.length).toBeGreaterThan(1);
+  it.each(["left", "center", "right", "left on one answer"])("a card as high as its words, text alignment %s: nothing moves up or down", async align => {
+    const parts = cards(align), [plain, aligned] = [await drawn(cards(undefined)), await drawn(parts)], off: string[] = [];
     for (const where of Object.keys(plain)) parts.forEach(({ name }, i) => {
       const [a, b] = [plain, aligned].map(all => (all[where]![i]?.answers ?? []).map(x => `${x[2]}/${x[3]}`).join(" "));
       if (!a || a !== b) off.push(`${where} | ${name} | card height/words from its top: without alignment ${a}, with it ${b}`);
     });
     console.log(`AS HIGH AS ITS WORDS ${align}\n${off.join("\n")}`);
-    return off;
-  };
-  it.each(["left", "right", "left on one answer"])("a card as high as its words, text alignment %s: nothing moves up or down", async align => {
-    expect(await moved(align, false)).toEqual([]);
+    expect(off).toEqual([]);
   }, 300_000);
-  // KNOWN FAULT, older than card 007 and not repaired by it: any stored alignment makes a multi-select card 18 px taller and its words
-  // stand lower. This case turns red as soon as somebody repairs it: then it joins the case above.
-  it.fails("a multi-select card as it comes, or with the picture on the right, keeps its height with a text alignment", async () => {
-    expect(await moved("left", true)).toEqual([]);
+  // S0's record 3322: an alignment wrote two columns over the three of "Picture on the right" (tick, words, picture): the tick lay on
+  // the words and the words slid under the picture. The three stand side by side, in the same places as without an alignment.
+  it.each(["left", "center", "right", "left on one answer"])("Picture on the right with a tick, text alignment %s: tick, words and picture stay in their columns", async align => {
+    const parts = (a: string | undefined) => cards(a).filter(p => /^part-multi-select \S+ (as it comes|picture_right)$/.test(p.name));
+    const seen = async (a: string | undefined) => await measure(parts(a).map(p => ROOT(p.node.question_id)), lookFixture({ parts: parts(a).map(p => p.node) }), columnsInPage) as Record<string, (Drawing | null)[]>;
+    const [plain, aligned] = [await seen(undefined), await seen(align)];
+    expect(parts(align).length).toBe(2);
+    for (const [where, all] of Object.entries(plain)) for (const drawing of all) for (const [tick, words, picture] of drawing?.answers ?? [[]]) {
+      expect(Number(words), `${where}: tick ${tick}, words ${words}, picture ${picture}`).toBeGreaterThan(Number(tick));
+      expect(Number(picture), where).toBeGreaterThan(Number(words));
+    }
+    console.log(`COLUMNS ${align} ${JSON.stringify(aligned)}`);
+    expect(aligned).toEqual(plain);
   }, 300_000);
   // Two cards stay columns although a place at the side is stored: an answer without an emoji beside one that has it, and Tall cards.
   // There "Left" and "Right" keep their own meaning.
