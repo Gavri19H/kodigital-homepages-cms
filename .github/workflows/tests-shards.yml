@@ -1,122 +1,83 @@
-name: Tests (shards)
+name: Proof of charts, number, table and Animation tabs as own saves
 
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+# Trial branch looks/ci/c-chart2-7 only, never merged: controls that keep their old field, pressed, saved, loaded again, drawn.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
+    branches: ['looks/ci/c-chart2-7']
 
 permissions:
   contents: read
 
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/16
+  types:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+      P05_PROOFS: '1'
+      P05_STATE: ${{ github.workspace }}/proof-state
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p "$P05_STATE" && cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
+      - run: npx vitest run test/dyn-look-c1-default-saves-browser.test.ts test/dyn-look-c1-default-saves.test.ts test/fbc-3-32-address-bindings.test.ts test/fbc-3-25-dropdown-bindings.test.ts test/fbc-5a-06a-pick-motion.test.ts test/fbc-5b-01-keys.test.ts test/fbc-5a-01-keys.test.ts test/x1-default-equivalence.test.ts test/fbc-3-20-button-bindings.test.ts test/wc-3-parts-button.test.ts test/fbc-1-16-save-diff.test.ts test/fbc-3-20b-button-keys.test.ts test/inspector-engine-spec-index.test.ts --reporter=verbose
+  proof:
+    name: Charts ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        include:
+          - part: q0
+            own: '^(part-date/animation/when-the-live-line-appears)$'
+    env:
+      P05_PROOFS: '1'
+      P05_STATE: ${{ github.workspace }}/proof-state
     defaults:
       run:
         working-directory: api
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Tests (shard ${{ matrix.shard }}/16)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
-          mkdir -p .vitest-reports
-          code=0
-          npx vitest run --shard=${{ matrix.shard }}/16 --reporter=verbose --reporter=blob --outputFile.blob="$report.json" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p "$P05_STATE" && cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
+      - if: matrix.rows
+        run: npx tsx scripts/dyn-look/map-gen/generate.ts --candidates
+      - name: As a look
+        if: matrix.rows
+        env:
+          P05_RUN: chb7-${{ matrix.part }}
+          P05_ROWS: ${{ matrix.rows }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts --reporter=verbose || true
+      - if: matrix.own
+        name: As an own save
+        env:
+          P05_RUN: chb7-${{ matrix.part }}
+          P05_OWN: ${{ matrix.own }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts -t "own save" --reporter=verbose || true
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: node scripts/ci/known-red.mjs
+          name: proof-chb-7-${{ matrix.part }}
+          path: proof-state/asold-*
