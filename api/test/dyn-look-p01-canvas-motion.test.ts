@@ -22,6 +22,7 @@ it("shows a Fade up Multi-select immediately only in the scriptless canvas", asy
   const pending = /<[^>]+ data-lg-motion="pending"/;
   const canvas = studioCanvasFrameSrcdoc(content, getFunnelDesign());
   expect(canvas).toMatch(pending);
+  expect(studioCanvasFrameSrcdoc(content, getFunnelDesign(), undefined, undefined, true)).not.toContain(rule);
   expect(motionThemeCss({})).not.toContain(rule);
 
   const db = seed();
