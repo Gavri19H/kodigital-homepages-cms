@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { computeQuoteActivationPreflight } from "../src/admin/leadgen/quotes-handlers";
+import walk from "./fixtures/wc-3-walk-sections.json";
 import { next, publishChecks, type Id } from "./helpers/publish-checks";
 
 const t = publishChecks();
@@ -64,4 +66,23 @@ it("names a page that stands elsewhere in one version of a running test", async 
   expect(await rows()).toEqual(moved);
   await t.save("POST", `/experiments/${test.public_id}/stop`, {});
   expect(await rows()).toEqual([]);
+});
+
+// R7-041 "Walk-fit shows no false warnings before going live": those screens write their question in a Text part set to Heading.
+it("a Text part set to Heading is the question's headline", async () => {
+  const stored = walk.filter(section => !section.content_json.includes("QuestionHeadline"));
+  expect(stored).toHaveLength(3);
+  const screens: Id[] = [];
+  for (const section of stored) screens.push(await t.section(section.section_name));
+  screens.forEach((screen, i) => t.sqlite.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(stored[i]!.content_json, screen.id));
+  const text = (role: string, words: string) => ({ type: "TextBlock", question_id: "words", props: { role, text: words } });
+  const body = await t.section("Body only", [text("body", "Hello"), next]);
+  const blank = await t.section("Blank heading", [next]);
+  t.sqlite.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify({ components: [text("heading", " "), next] }), blank.id);
+  await t.place([...screens, body, blank]);
+  t.sqlite.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?").run(JSON.stringify({ version: 1, template: "centered" }), t.funnel.public_id);
+  const quote = t.sqlite.prepare("SELECT * FROM leadgen_quotes WHERE id = ?").get(t.quote.id) as Parameters<typeof computeQuoteActivationPreflight>[1];
+  const { problems } = await computeQuoteActivationPreflight(t.env.DB, quote);
+  expect(problems.filter(problem => /shows no question headline/.test(problem.message)).map(problem => problem.path))
+    .toEqual([body, blank].map(screen => `section.${screen.public_id}.headline`));
 });
