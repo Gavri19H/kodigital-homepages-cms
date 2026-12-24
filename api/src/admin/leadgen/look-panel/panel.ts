@@ -142,22 +142,33 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
-    var pending = {}, model, open = false;
+    var pending = {}, model, open = false, saving = false, typing = false, keepEditing;
     body.hidden = true;
     save.disabled = true;
     [tabs, save, status].forEach(function (node) { body.appendChild(node); });
     item.appendChild(head);
     item.appendChild(body);
+    function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
     function load() {
       return plan({ role: k.role }).then(function (reply) {
-        pending = {};
-        save.disabled = true;
         model = reply.model;
-        lookTabs(tabs, { role: k.role, model: model, values: reply.values || {}, kinds: lookKinds, scope: 'theme', onChange: function (key, value) {
-          pending[key] = value;
-          save.disabled = false;
-          status.textContent = '';
-        } });
+        var values = reply.values || {};
+        function overlay(target) {
+          Object.keys(pending).forEach(function (key) {
+            if (pending[key] === null) delete target[key]; else target[key] = pending[key];
+          });
+        }
+        overlay(values);
+        if (model.levels) overlay(model.levels.own);
+        if (keepEditing && keepEditing(values, model, !!Object.keys(pending).length)) return true;
+        keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, kinds: lookKinds, scope: 'theme',
+          onTyping: function (active) { typing = active; ready(); },
+          onChange: function (key, value) {
+            pending[key] = value;
+            ready();
+            status.textContent = '';
+          }
+        });
       });
     }
     head.addEventListener('click', function () {
@@ -168,18 +179,21 @@ export function lookPanelScript(): string {
     });
     save.addEventListener('click', function () {
       var changes = pending;
-      if (!Object.keys(changes).length) return;
-      save.disabled = true;
+      if (saving || !Object.keys(changes).length) return;
+      pending = {};
+      saving = save.disabled = true;
       status.textContent = 'Saving…';
       plan({ role: k.role, changes: changes }).then(function (reply) {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
-          if (!refused) return load().then(function () { status.textContent = 'Saved.'; });
-          pending = refused.pending;
-          save.disabled = false;
+          if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
+          pending = Object.assign(refused.pending, pending);
           status.textContent = refused.message;
         });
-      }).catch(function (error) { save.disabled = false; status.textContent = whyRefused(error); });
+      }).catch(function (error) {
+        pending = Object.assign(changes, pending);
+        status.textContent = whyRefused(error);
+      }).finally(function () { saving = false; ready(); });
     });
     return item;
   }

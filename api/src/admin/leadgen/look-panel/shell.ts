@@ -21,6 +21,10 @@ export interface LookTabsOptions {
   values: Record<string, unknown>;
   grey?: Record<string, unknown>;
   onChange(key: string, value: unknown): void;
+  /** Save must be a press target before leaving a number commits it. */
+  onTyping?(active: boolean): void;
+  /** Decorations which can move the next control must wait for the rows. */
+  onRedraw?(): void;
   /** The object kindsSource() writes into the page script. */
   kinds?: any;
   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
@@ -28,7 +32,7 @@ export interface LookTabsOptions {
 }
 
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
-export function lookTabs(host: any, o: LookTabsOptions): void {
+export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
   var values: Record<string, unknown> = {};
   Object.keys(o.values || {}).forEach(function (k) { values[k] = o.values[k]; });
@@ -239,13 +243,18 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (down) { waiting = true; return; }
     waiting = false;
     refreshers.forEach(function (fn) { fn(); });
+    if (o.onRedraw) o.onRedraw();
   }
   // Even a partial number ("-") or an edit taken back can read as the original value.
   function track(field: any): void {
-    field.addEventListener("input", function () { editing = field; });
-    field.addEventListener("change", function () { editing = null; }); // Enter or an arrow can commit in place
+    function typing(active: boolean): void {
+      editing = active ? field : null;
+      if (o.onTyping && field.getAttribute("type") === "number") o.onTyping(active);
+    }
+    field.addEventListener("input", function () { typing(true); });
+    field.addEventListener("change", function () { typing(false); }); // Enter or an arrow can commit in place
     field.addEventListener("blur", function () {
-      editing = null;
+      if (editing === field) typing(false);
       if (waiting && !down) redraw(); // left the panel without a change or another press here
     });
   }
@@ -279,7 +288,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   }
   // A scroll by touch ends with pointercancel, and an opened list can swallow the release: then its pick, or the next move
   // without a button, ends the press.
-  host.onpointerdown = hold(["pointerup", "pointercancel", "pointermove", "change"]);
+  // Save is a sibling of the tabs in both panels. Include it and the space beside it.
+  (host.parentNode || host).onpointerdown = hold(["pointerup", "pointercancel", "pointermove", "change"]);
   host.onkeydown = hold(["keyup"]);
 
   // What an empty control shows: the theme's value in a few words, never as a colour code.
@@ -327,7 +337,6 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
-      track(field);
       if (greyValue !== undefined) field.setAttribute("placeholder", show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
@@ -335,6 +344,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         var v = Number(text);
         if (isFinite(v)) done(control.text ? v + control.unit : v);
       });
+      track(field); // Commit first so ending the draft never disables Save mid-press.
       wrap.appendChild(field);
       if (control.unit) wrap.appendChild(el("span", {}, control.unit));
       return wrap;
@@ -638,4 +648,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     });
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
+  // A readback during typing must keep the native input (even "-" has a caret but no value yet).
+  return function keepEditing(next: Record<string, unknown>, model: LookPanelRole, pending: boolean): boolean {
+    if (!editing && !(pending && down && waiting)) return false;
+    values = next;
+    own = Object.assign({}, model.levels ? model.levels.own : next);
+    waiting = true;
+    return true;
+  };
 }

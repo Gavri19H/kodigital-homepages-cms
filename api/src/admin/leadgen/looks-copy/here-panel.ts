@@ -8,6 +8,8 @@ export function hereTabs(host: any, o: {
   model: unknown;
   view: { values: Record<string, unknown>; grey: Record<string, unknown>; dots: string[] };
   onChange(key: string, value: unknown): void;
+  onTyping?(active: boolean): void;
+  onRedraw?(): void;
   kinds?: unknown;
 }, lookTabs: Function): void {
   var values: Record<string, unknown> = {};
@@ -38,10 +40,11 @@ export function hereTabs(host: any, o: {
 
   lookTabs(host, {
     role: o.role, model: o.model, values: o.view.values, grey: o.view.grey, kinds: o.kinds,
+    onTyping: o.onTyping,
+    onRedraw: function () { mark(); o.onRedraw?.(); },
     onChange: function (key: string, value: unknown) {
       if (value === null || value === undefined) delete values[key];
       else values[key] = value;
-      mark();
       o.onChange(key, value === undefined ? null : value);
     },
   });

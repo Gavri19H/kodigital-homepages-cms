@@ -132,6 +132,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
     let changes: Record<string, unknown> = {};
+    let showReminder = false;
     let model: LookPanelRole;
     let funnelId: string | undefined;
     async function plan(edits?: Record<string, unknown>) {
@@ -152,10 +153,15 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       draw(tabs, {
         role: picker.value, model, kinds,
         view: { values: data.values, grey: data.grey, dots: Object.keys(data.values) },
+        onTyping(active) { save.disabled = tabs.disabled || (!active && !Object.keys(changes).length); },
         onChange(key, value) {
           changes[key] = value;
           save.disabled = false;
-          status.textContent = "Save before switching parts or elements.";
+          showReminder = true;
+        },
+        onRedraw() {
+          if (showReminder) status.textContent = "Save before switching parts or elements.";
+          showReminder = false;
         },
       }, shell);
       picker.disabled = tabs.hidden = false;
@@ -164,7 +170,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     function fail(error: Error) { status.textContent = error.message; }
     picker.addEventListener("change", () => load().catch(fail));
     save.addEventListener("click", async () => {
-      if (turn !== generation || save.disabled) return;
+      if (turn !== generation || save.disabled || !Object.keys(changes).length) return;
+      showReminder = false;
       save.disabled = picker.disabled = tabs.disabled = true;
       status.textContent = "Saving…";
       try {
