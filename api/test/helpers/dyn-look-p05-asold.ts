@@ -130,7 +130,8 @@ function plainTheme(s: Stored): Stored {
 /** Content without which an added part, or a setting of it (tiles, links), draws nothing. It is no look: a mapped setting never stands here. */
 const CONTENT: Record<string, string[]> = { "part-picture": ["logoMediaId"], "part-beforeafter": ["logoMediaId", "dyn.compare.right"],
   "part-table": ["columns", "rows"], "part-trust": ["items"], "part-timer": ["timer_id"],
-  "part-highlight": ["label", "tiles_under_number"], "part-legal": ["html"] };
+  "part-highlight": ["label", "tiles_under_number"], "part-legal": ["html"],
+  "part-checkout": ["source"], "part-plan-cards": ["source"], "part-addon-offer": ["source"] };
 /** The part as Studio adds it, prepared as check 7 does. An empty part is not shown: it gets the content of the fixture's part. */
 function plainPart(entry: string, own: Obj): Obj {
   if (!Object.hasOwn(ADD_PART_TYPES, entry)) return own;
@@ -840,12 +841,34 @@ export async function openAsold() {
     if (!await control.isVisible()) throw new Error(HIDDEN);
     return page;
   }
+  /** Drags the bottom edge of the selected part on the canvas (inspector/widgets/r6/m04.ts) until the part is `px` high. */
+  async function dragEdge(page: Page, px: number): Promise<void> {
+    let handle: ReturnType<Page["locator"]> | undefined;
+    for (let i = 0; i < 25 && !handle; i++) {
+      for (const f of page.frames()) if (await f.locator("[data-m04-height-handle]").count()) handle = f.locator("[data-m04-height-handle]").first();
+      if (!handle) await page.waitForTimeout(200);
+    }
+    if (!handle) throw new Error("the edge to drag is not on the canvas");
+    await handle.evaluate(h => { const id = (h as any).getAttribute("data-m04-height-handle"); (h as any).ownerDocument.querySelector(`[data-question-id="${id}"]`)?.scrollIntoView({ block: "center" }); });
+    await page.waitForTimeout(300);
+    const at = await handle.boundingBox(), now = Number(await handle.getAttribute("aria-valuenow"));
+    if (!at) throw new Error("the edge to drag is not in view");
+    const x = at.x + at.width / 2, y = at.y + at.height / 2, scale = at.width / 48; // 44 px and its two borders; the canvas may be drawn smaller
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + (px - now) * scale / 2, { steps: 4 });
+    await page.mouse.move(x, y + (px - now) * scale, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  }
   /** Sets the value as a person does; returns what the control must show after a reload. Null: it shows this value already. */
   async function setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null> {
     const at = rowOn(page, row.control), option = at.locator(`[data-insp-option=${JSON.stringify(v.option)}]`);
     if (await option.count()) {
       if (await option.first().getAttribute("aria-pressed") === "true") return null;
       await option.first().click();
+      const px = (v.value as { custom_px?: unknown } | undefined)?.custom_px;
+      if (/^Custom/.test(v.option) && typeof px === "number") await dragEdge(page, px);
       return async () => await option.first().getAttribute("aria-pressed") === "true" ? null : `${v.option} is not the picked option`;
     }
     const inner = PHONE_SETTINGS[v.option];
@@ -948,11 +971,104 @@ export async function openAsold() {
     for (const row of rows) out.push(await editorRow(row, captures));
     return out;
   };
+  /** What was saved, on the visitor's page beside what stood there before, and in the other places. */
+  async function drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void> {
+    const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, before), said = stored ? await w.draw(row.entry, stored) : null, roots = [rootOf(qid)], leave = leaves(row.entry);
+    for (const width of WIDTHS) {
+      const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page);
+        // The page puts the cursor in its first field, and some settings are for a field at rest.
+        await page.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
+        if (/\/picked-answer-looks$/.test(row.control)) await page.locator(`:is(${rootOf(qid)}) [data-lg-choice]`).first().click({ timeout: 2_000 }).catch(() => {}); // seen on a picked answer alone
+        await page.waitForTimeout(400);
+        return cam.read(page, roots); };
+      try {
+        const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
+        if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}: ${await page.page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(rootOf(qid))});
+          if (!e) return "it is not in the page"; const up = []; for (let x = e; x && up.length < 6; x = x.parentElement) { const c = getComputedStyle(x); up.push(x.tagName + "." + x.className + " " + c.display + " " + c.visibility + " " + c.opacity + " " + x.offsetWidth + "x" + x.offsetHeight); }
+          return up.join(" < ") + " :: " + e.outerHTML.slice(0, 300); })()`)}`); continue; }
+        const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && !await pixelsApart(page, without, 0);
+        if (said) {
+          const as = await shoot(said.page, leave);
+          // By what is drawn: "left" and the start of the line are two words for one place.
+          if (JSON.stringify(seen.motion) !== JSON.stringify(as.seen[0]!.motion) || JSON.stringify(seen.rect) !== JSON.stringify(as.seen[0]!.rect) || await pixelsApart(page, as, 0))
+            r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
+        }
+        if (!same) r.effect.push(`${label} ${width}`);
+        for (const place of PLACES) if (place !== "page") {
+          const shot = await shoot(docs[place], false), there = shot.seen[0]!, where = `${option}, ${place} ${width}`;
+          if (!there.rect || !there.shown) { r.apart.push({ where, property: "shown", old: "yes", look: "no" }); continue; }
+          const [a, b] = [seen.rect, there.rect].map(x => x!.slice(2).map(n => Math.round(n)).join(" x "));
+          if (a !== b) r.apart.push({ where, property: "size", old: a!, look: b! });
+          if (seen.css.length !== there.css.length) { r.apart.push({ where, property: "element count", old: String(seen.css.length), look: String(there.css.length) }); continue; }
+          for (const i of seen.css.map((d, k) => d === there.css[k] ? -1 : k).filter(k => k >= 0).slice(0, ELEMENTS)) {
+            const [p, q] = await Promise.all([cam.detail(page.page, roots, [0, i]), cam.detail(shot.page, roots, [0, i])]);
+            for (const prop of Object.keys(p)) if (prop && !sameDrawing(prop, p, q)) r.apart.push({ where, property: `${prop} on ${p[""]}`, old: String(p[prop]).slice(0, 80), look: String(q[prop] ?? "").slice(0, 80) });
+          }
+        }
+      } finally { await Promise.all(open.map(p => p.context().close())); }
+    }
+  }
+  /** The three placement buttons (inspector/widgets/r6/m03.ts): pressed on the part, saved, loaded again. They store `layout` on the part and,
+   *  for a row, on its neighbour; nothing else on the screen may change. */
+  async function placementSave(row: MapRow): Promise<OwnSaveResult[]> {
+    const full = w.read(row.entry), content = parse(full.section.content_json), at = find(content.components, row.entry);
+    if (!at) return [{ control: row.control, option: "", faults: [`not driven: its screen holds no ${row.entry}`], effect: [], apart: [] }];
+    const list = at.list as Obj[], me = list[at.index]!, qid = String(me.question_id);
+    if (!list[at.index + 1]) list.splice(at.index + 1, 0, { type: "TextBlock", question_id: "q_proof_next", props: { text: "The part below" } });
+    const next = list[at.index + 1]!, ROW = "row_proof";
+    type Two = [Obj | undefined, Obj | undefined];
+    const screen = ([a, b]: Two): Stored => {
+      for (const [n, layout] of [[me, a], [next, b]] as const) { delete n.layout; if (layout) n.layout = { ...layout }; }
+      return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } };
+    };
+    const both = (o: Obj): Two => [o, o], none: Two = [undefined, undefined];
+    const cases: [string, Two, Two][] = /side-by-side/.test(row.control) ? [["Yes (up to 3 in a row)", none, both({ row: ROW })], ["Keep side by side on phones", none, both({ row: ROW, mobile: "keep" })], ["No", both({ row: ROW }), none]]
+      : /when-it-sits/.test(row.control) ? [["", both({ row: ROW }), none]]
+      : [["← 4 px", none, [{ nudge_x: -4 }, undefined]], ["→ 4 px", none, [{ nudge_x: 4 }, undefined]], ["↑ 4 px", none, [{ nudge_y: -4 }, undefined]], ["↓ 4 px", none, [{ nudge_y: 4 }, undefined]], ["Reset", [{ nudge_x: 8, nudge_y: 8 }, undefined], none]];
+    const out: OwnSaveResult[] = [];
+    for (const [caption, from, want] of cases) {
+      const r: OwnSaveResult = { control: row.control, option: caption || "Take out of the row", faults: [], effect: [], apart: [] };
+      out.push(r);
+      try {
+        await stored(row.entry, structuredClone(screen(from)), async () => {
+          const before = structuredClone(w.read(row.entry)), page = await openControl(row, before, qid), buttons = rowOn(page, row.control).locator("[data-insp-action]");
+          const button = caption ? buttons.filter({ hasText: caption }).first() : buttons.first();
+          if (await button.isDisabled()) { r.faults.push(`the button is off: ${await button.getAttribute("title")}`); return; }
+          await button.click();
+          const save = page.locator("#lg-section-save").first();
+          if (await save.isDisabled()) { r.faults.push("the editor sees nothing to save"); return; }
+          const loaded = page.waitForEvent("load");
+          loaded.catch(() => {});
+          const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
+          if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return; }
+          await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
+          const after = w.read(row.entry), got = nodes(parse(after.section.content_json).components), kept = nodes(parse(before.section.content_json).components);
+          const layouts = [qid, String(next.question_id)].map(id => got.find(n => String(n.question_id) === id)?.layout as Obj | undefined);
+          const rowId = layouts[0]?.row, named = layouts.map(l => l && Object.keys(l).length ? { ...l, ...l.row !== undefined && l.row === rowId && { row: ROW } } : undefined);
+          if (!isDeepStrictEqual(named, want.map(l => l && { ...l }))) r.faults.push(`stored ${JSON.stringify(layouts)}, not ${JSON.stringify(want)}`);
+          const rest = (all: Obj[]) => JSON.stringify(filled(all.map(n => { const { layout: _, ...x } = n; return x; }) as never));
+          if (rest(got) !== rest(kept)) r.faults.push("something else on the screen was changed too");
+          const again = await openControl(row, after, qid), shown = rowOn(again, row.control).locator("[data-insp-action]"), one = caption ? shown.filter({ hasText: caption }).first() : shown.first();
+          if (/side-by-side/.test(row.control)) { if (await one.getAttribute("aria-pressed") !== "true") r.faults.push(`after a reload ${caption} is not the picked option`); }
+          else if (!caption || caption === "Reset") { if (!await one.isDisabled()) r.faults.push("after a reload there is still something to take back"); }
+          else {
+            const says = `Moved ${want[0]!.nudge_x ?? 0} px across, ${want[0]!.nudge_y ?? 0} px down`, note = await rowOn(again, row.control).textContent();
+            if (!note?.includes(says)) r.faults.push(`after a reload it does not say "${says}"`);
+          }
+          await drawn(row, qid, after, before, null, r, r.option, "added part");
+        });
+      } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
+    }
+    return out;
+  }
   /** An own save (S0-0025, S0-0051): the control keeps its old field. Each value is pressed in the real editor on a part that
    *  stores nothing for it, saved and loaded again; the record holds that value and nothing else is touched; pressing another
    *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
   async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
-    const full = w.read(row.entry), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
+    if (row.binding.kind === "action" && /\/(side-by-side-with-the-next-part|when-it-sits-in-a-row-with-other-parts|fine-tune-position-up-to-48-px-each-way)$/.test(row.control)) return placementSave(row);
+    const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
+    // In the sample's narrow column Large and Full are both the whole column.
+    if (/\/width-in-its-row$/.test(row.control)) (full.frame as Obj).section_slot = { ...(full.frame as Obj).section_slot, max_width_px: 720 };
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
     const forms = OWN_FORMS[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
@@ -1013,40 +1129,7 @@ export async function openAsold() {
           const over = other === v ? null : await press(base, start, v, r, `pressed over ${other.option}`);
           const after = fresh ?? over;
           if (!after) { if (!r.faults.length) r.faults.push("the value could not be pressed"); break; }
-          const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, withNode(sides.bare)), said = r.cleared ? await w.draw(row.entry, withNode(sides.old)) : null, roots = [rootOf(qid)], leave = leaves(row.entry);
-          for (const width of WIDTHS) {
-            const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page);
-              // The page puts the cursor in its first field, and some settings are for a field at rest.
-              await page.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
-              if (/\/picked-answer-looks$/.test(row.control)) await page.locator(`:is(${rootOf(qid)}) [data-lg-choice]`).first().click({ timeout: 2_000 }).catch(() => {}); // seen on a picked answer alone
-              await page.waitForTimeout(400);
-              return cam.read(page, roots); };
-            try {
-              const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
-              if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}: ${await page.page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(rootOf(qid))});
-                if (!e) return "it is not in the page"; const up = []; for (let x = e; x && up.length < 6; x = x.parentElement) { const c = getComputedStyle(x); up.push(x.tagName + "." + x.className + " " + c.display + " " + c.visibility + " " + c.opacity + " " + x.offsetWidth + "x" + x.offsetHeight); }
-                return up.join(" < ") + " :: " + e.outerHTML.slice(0, 300); })()`)}`); continue; }
-              const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && !await pixelsApart(page, without, 0);
-              if (said) {
-                const as = await shoot(said.page, leave);
-                // By what is drawn: "left" and the start of the line are two words for one place.
-                if (JSON.stringify(seen.motion) !== JSON.stringify(as.seen[0]!.motion) || JSON.stringify(seen.rect) !== JSON.stringify(as.seen[0]!.rect) || await pixelsApart(page, as, 0))
-                  r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
-              }
-              if (!same) r.effect.push(`${forms ? base.type : base === parts[0] ? "added part" : "sample part"} ${width}`);
-              for (const place of PLACES) if (place !== "page") {
-                const shot = await shoot(docs[place], false), there = shot.seen[0]!, where = `${v.option}, ${place} ${width}`;
-                if (!there.rect || !there.shown) { r.apart.push({ where, property: "shown", old: "yes", look: "no" }); continue; }
-                const [a, b] = [seen.rect, there.rect].map(x => x!.slice(2).map(n => Math.round(n)).join(" x "));
-                if (a !== b) r.apart.push({ where, property: "size", old: a!, look: b! });
-                if (seen.css.length !== there.css.length) { r.apart.push({ where, property: "element count", old: String(seen.css.length), look: String(there.css.length) }); continue; }
-                for (const i of seen.css.map((d, k) => d === there.css[k] ? -1 : k).filter(k => k >= 0).slice(0, ELEMENTS)) {
-                  const [p, q] = await Promise.all([cam.detail(page.page, roots, [0, i]), cam.detail(shot.page, roots, [0, i])]);
-                  for (const prop of Object.keys(p)) if (prop && !sameDrawing(prop, p, q)) r.apart.push({ where, property: `${prop} on ${p[""]}`, old: String(p[prop]).slice(0, 80), look: String(q[prop] ?? "").slice(0, 80) });
-                }
-              }
-            } finally { await Promise.all(open.map(p => p.context().close())); }
-          }
+          await drawn(row, qid, after, withNode(sides.bare), r.cleared ? withNode(sides.old) : null, r, v.option, forms ? String(base.type) : base === parts[0] ? "added part" : "sample part");
           if (r.effect.length) break; // the sample part is asked only when the value changes nothing on the part as it is added
         }
       } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }

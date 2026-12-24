@@ -9,6 +9,11 @@
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
  },
+ "part-address/style/more-style/width-in-its-row": {
+  "hash": "fb7d0fd1707204df19d800ffb03ce743bb2caa27a1286513a8c5d367616cd3f0",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-amount/animation/when-the-answer-is-valid": {
   "hash": "149d515bc709f41fed0e7380661412239be0181a3305d1915829d6e259f4aed1",
   "run": "github-51572600651",
@@ -23,6 +28,26 @@
   "hash": "da2af49466c0a3cee89fa0be628fecf79cb2968421d8317b66fb102cfcb48258",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-amount/style/more-style/width-in-its-row": {
+  "hash": "89213ff1a5bdb3257d442b8e29bf332ab13faad0785700daa3870016bc81639e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-bars-chart/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "f721fda090dd4c1505e661fe2e05631224fe4b1f4268d0fc4cec9cf8eba044f6",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-bars-chart/style/more-placement/width-in-its-row": {
+  "hash": "e4408b54c554298a8e8252e89a4c2c519e80ca6a3c561057447a8e34785dbf6d",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-beforeafter/style/more-placement/width-in-its-row": {
+  "hash": "73f321c0b56962f409500ce6976dd80c84346f23d26ebec8f028d8876f71aaeb",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-car/style/more-style/answer-text-colour": {
   "hash": "c3b3ea7da2bb45ca74ddc62f4f0a30011bbd28cb7fb4d80f41c7ea591710d509",
@@ -39,6 +64,31 @@
   "run": "github-51579251149",
   "why": "the cards and the dropdowns store it in two fields"
  },
+ "part-card/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "4a9b89b1223a1c2d9be0019b98b0573d87b75a0fc1ccc513f395245058d110e5",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-card/style/more-placement/width-in-its-row": {
+  "hash": "4f8792ec018953951f3591d0df034a9ad2e900b2bc5290b0eabf52fb4616ae74",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-choice/style/more-style/width-in-its-row": {
+  "hash": "5410b085080fd471cc66a2393346ec990f0a67352ec95e4b09f7376c67d2cdd8",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-columns/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "bb5a2c0465289ededabc68b0b4187cad0d0a4ae84783ca919fc61dcce03cc53c",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-columns/style/more-placement/width-in-its-row": {
+  "hash": "c64ab71d3004b884a6a4766546afb7b25ae59f90b635d3d014eb6591c66cad68",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-contact/style/direction": {
   "hash": "7278844c09eaa7bdef68178ae8c3245a7d4b4599907aae9bea675c09281dbf65",
   "run": "github-51572196208",
@@ -49,10 +99,35 @@
   "run": "github-51572196208",
   "why": "it decides how each row is built and where its label stands"
  },
+ "part-contact/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "37caf055615386c20f36e414ebf0c932dca4945e941d460e5c93ebca934e7442",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-contact/style/more-placement/width-in-its-row": {
+  "hash": "ce8dda172fa6c587a2ac2ff52f1f3aa3c9c8ad112af757bc368a8a79343d3c55",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-cycle/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "d12c49cd827b2178bc250dd61a1019318d9909b93a275dc7265976af2c34007e",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-cycle/style/more-placement/width-in-its-row": {
+  "hash": "8ea9fcc85a3406278f969cd910ea93bd4228fd045fb0b34f258358bfe7d07945",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-date/style/more-style/icon-colour": {
   "hash": "ec9e8f5b47fa27156c283ce660662da3b26f173da83a9ef50089f7ea06331bd8",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-divider/style/more-placement/width-in-its-row": {
+  "hash": "5f016d9ecaa66d7ab99c956159e437ded63f080a7d55a10a9a41a01f7ae65af1",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-email/animation/when-the-answer-is-valid": {
   "hash": "b607905c4365f862c495bb0cfb405fd3aad216322f3820785be031fbb59c901e",
@@ -74,6 +149,16 @@
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
  },
+ "part-foldout/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "57e05c7b4fcfa700dbaf3b9736eb9d4e488266f1416c5ae65627c930162946f1",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-foldout/style/more-placement/width-in-its-row": {
+  "hash": "612278f9669b9a96f13eb4b145199cd681a5da7135d64764985a7aa993a0359e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-free-text/animation/when-the-answer-is-valid": {
   "hash": "2ef75e97f7ac83959e8fe8e1b7d896e4923517292583cf7e18b068cb80ccfbe4",
   "run": "github-51572600651",
@@ -94,6 +179,41 @@
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
  },
+ "part-get-app/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "22b11e0311957dc7ec80c586c862cdd817a17ef5a7c3e508a6a110a08d4ae9e8",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-get-app/style/more-placement/width-in-its-row": {
+  "hash": "3d9ca93f4bb754b697608cff09d29dc3a225613950912f63918e36030a79403e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-grid/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "d04e4119474c6b196ce5e704a0802bdde8f3ec83bd91047bd2383cccb9e8ee9e",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-grid/style/more-placement/width-in-its-row": {
+  "hash": "e4bd340541cef61cd1cbc4cb73cd709c095f23e75e406acccd6c4435024c9aae",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-group/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "ffc208d54a259eb2a61be697a4e5932d7fa03579c06abf2ec560015b1510910e",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-group/style/more-placement/width-in-its-row": {
+  "hash": "26b599e137b2f223f241883e5b000e5eeedf339ab0e679464df023d686b2a4dc",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-headline/style/more-placement/width-in-its-row": {
+  "hash": "ed2833cf713b64a2ab974f65de416598e73096f8bc75481ab24c14f18e647171",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-highlight/style/inside-a-tile": {
   "hash": "a3473e144cc8296c51e2bd021c647ccb443dc82240be79d51200f9e411506d5b",
   "run": "github-51572196208",
@@ -108,6 +228,11 @@
   "hash": "ee9120cfb8e4108f81926b61eae752541f45088e92ab63e95d623c143343b8e8",
   "run": "github-51575509479",
   "why": "it decides how the figure is built around its number and tiles"
+ },
+ "part-highlight/style/more-placement/width-in-its-row": {
+  "hash": "e5360366e62810fc64faeef315279df7a4898793c623794797b3b1ce0180a7b6",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-highlight/style/panel-colour": {
   "hash": "19bc2b010221248b930e4e9ec432362e3d8e37d37f6b158398c57e16a8f493e7",
@@ -134,6 +259,51 @@
   "run": "github-51572196208",
   "why": "it decides how the list is built: a list, tiles, cards or lined rows"
  },
+ "part-iconlist/style/more-placement/width-in-its-row": {
+  "hash": "e2053b12115883114351c007c26b1f49a46d8055efd0b7f9efe0f82ec021ad5e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-in-page-progress/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "8427cf60f7f70a512912d263cf7fb786dee2f2eb8e29216baeebc27dfb054373",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-in-page-progress/style/more-placement/width-in-its-row": {
+  "hash": "e8c71b812f5e5d68d426d4541cb08a8bb05240d9e829b1565ab1c0823d063447",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-legal/style/more-placement/width-in-its-row": {
+  "hash": "674d45fd919eea50d85f22efe33f8800a86e2477612f3e763f5e95a64cb641ec",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-line-chart/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "ddfa46b96bfa2b0f1db20f8b51586ef8b284fa92e1ca72f03de8ea2c7db9efbf",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-line-chart/style/more-placement/width-in-its-row": {
+  "hash": "c8dad0ab3e889666bd6b9c3b3da3b6a2aaaf067b8d0599cdad19efe00628fd59",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-loading-steps/style/more-style/pull-up-over-the-part-above": {
+  "hash": "587206e715a019d3c1900b9c4f3a4bf9c89042ea35a5da82e73836768f9aaf4b",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-loading-steps/style/more-style/width-in-its-row": {
+  "hash": "1929ed9bcfaf88edf5b19c14a1be0b51e5077d3a4300e3da0fcf908e81afc41e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-multi-select/style/more-style/width-in-its-row": {
+  "hash": "24b749fc9bb06b4f3965adc7f57eaef7e0af7d689603884f1c16545ea657d9d7",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-name/animation/when-the-answer-is-valid": {
   "hash": "d3812908f0125a2e9977ecb6e2920b8156faeeac08dba58222910480b8a12425",
   "run": "github-51572600651",
@@ -153,6 +323,11 @@
   "hash": "20e3cdd6d5772319dc3558efa4ea0dbfeab09058e75b543f9068dc3ffca8dc32",
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
+ },
+ "part-name/style/more-style/width-in-its-row": {
+  "hash": "4ec44e4ff5725b87d78563dc3e4d8accb24e64dfa76235caa29c2834f985a438",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-number/style/live-line-look": {
   "hash": "9d41b095bc39b7fcad5f4d58b297d449373d3fca8f2b438c6a0052d685083ea1",
@@ -249,6 +424,26 @@
   "run": "github-51572600651",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
  },
+ "part-picture-answers/style/more-style/width-in-its-row": {
+  "hash": "40730d721ef012754a4e09f2e212a2f37497c612e7a86e8680a71c086fa61f80",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-picture/style/more-placement/width-in-its-row": {
+  "hash": "fce26799ecf6145ab6bcff10af8fc90c6d2cba5d63430eb6f06c8676346596b4",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-plan-stages/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "1dce2f11468ffcce90e618bf04e62bd8a763ed189d609625f63232590798ef05",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-plan-stages/style/more-placement/width-in-its-row": {
+  "hash": "693fb9a5ef7bcb3af1178676655f11d6f9b0c846ba6f379137292d1f73898e57",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-question-group/style/line-between-questions": {
   "hash": "6359896eafb7dc12b0230e908505a02e27eea595413e903915318b89e747ad82",
   "run": "github-51572196208",
@@ -258,6 +453,11 @@
   "hash": "48e417a4d69344fb5267f9645504847ce845abfebd9eb72745ee57f176b3d607",
   "run": "github-51572196208",
   "why": "it decides how each row is built and where its label stands"
+ },
+ "part-question-group/style/more-placement/width-in-its-row": {
+  "hash": "c62ac7c435d2d9bdf1c66d7494c6e9ff8f389ab1e155043abe1a6d56e81f6d66",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-rating/style/alignment": {
   "hash": "f7ba36ec0a9f60f1b7bd60bff25b5551705afc3d4b19b13fb92bd89190251fc8",
@@ -269,6 +469,16 @@
   "run": "github-51572196208",
   "why": "it adds an avatar, a laurel or store badges to the part"
  },
+ "part-rating/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "a26e728cd2fd90544257ba9dd7ea1682bb6e05ee9934827601719656c33a4f9a",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-rating/style/more-placement/width-in-its-row": {
+  "hash": "0a1b04ba009015a2a7ed8aa75ad90ec36ce7a1466b57fac2b3310ce6a704aa51",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-rating/style/size": {
   "hash": "b94516cef2ecfd11683f036f3c7cdfa5cfd27766eb72f149063c709414200d51",
   "run": "github-51572196208",
@@ -279,20 +489,135 @@
   "run": "github-51572196208",
   "why": "one choice colours the tile, the half tile, the laurel and a readable star"
  },
+ "part-reviews/style/more-style/pull-up-over-the-part-above": {
+  "hash": "353d53f884949a4481c332ffb68dce772cf64aeee301bd4b177fb70234a81f04",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-reviews/style/more-style/width-in-its-row": {
+  "hash": "aefeda69986fb163e7afb6533446647dfc6518f5603704183fe8413eade33276",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-ring-loader/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "e577c2b5e661a51f19064d00b84854c152fdc0f8d74a7473392cb805e1e034af",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-ring-loader/style/more-placement/width-in-its-row": {
+  "hash": "3fdfff1ef7f18a67429549677688c521ad31a14bd81e3592b7ef2023fd9643d4",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-scale/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "4dd9258bf1e717f1f69233f81bb766822612036cb3a7fe66af8a0b8e5f1f5412",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-scale/style/more-placement/width-in-its-row": {
+  "hash": "8db6743a0061875e62e40549e2a2abd558f9c1cbcb580e3a0758b2158aba447f",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-scratch/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "faac8db0f4fa9615eb811825c92ca1edcb96d4c9cf534ebacc5d9f8f666ec984",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-scratch/style/more-placement/width-in-its-row": {
+  "hash": "2a440f0beb6ca89e0ad9a98792f8e59318b0620121d80bb1935b1752d0e3b6e5",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-slider/style/more-style/width-in-its-row": {
+  "hash": "42a867afe2c63609042e8e933ee53e5499348e64f0cd9acc7c04b3f7a35e4bd9",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-slides/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "3eee31dca158d69300522830ee4ff444f4ff0bfbe286951d2170c4e5655a0dfd",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-slides/style/more-placement/width-in-its-row": {
+  "hash": "8a7dbf48c0a3a9868f163f0b7511a99e38d0cd74b41ac33246ee167a2b0cf222",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-sticky/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "ccf2f36052f364c70561a6c3477a77607df4023aee1bf755338f968dc38a3169",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-story/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "a277f3e3dbf5a3e6f76fb1f061eafbf6409e2f80b847c06d30b02a7cf585f89e",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-story/style/more-placement/width-in-its-row": {
+  "hash": "489f7fcba5812ad3862804342f4c6420103ac0e8bd22913c06e745c9e9dfd72b",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-subheadline/style/look": {
   "hash": "40a99b024bd94a7952b1f030f2fcc6422b77942483fde7bfdab1e65965cc94f4",
   "run": "github-51572196208",
   "why": "one choice sets colour, letters and weight together from the theme"
+ },
+ "part-subheadline/style/more-placement/width-in-its-row": {
+  "hash": "8a41ce0ee6b0afacc02dacaff910c00779960e609fc0aa4735dd5f8e7dd124db",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-table/style/more-placement/width-in-its-row": {
+  "hash": "873f9f78e97dfc2c3987a8879be02558633e987c76c236e3189ec6d8c72a32ee",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-text/style/more-placement/width-in-its-row": {
+  "hash": "7f916791b3e857c8ee9f785912f8d02b4b72ad6d397e8cb7e252dabd51e6080e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-tick-box/style/linked-words-colour": {
   "hash": "49acb04a65dc3ad1f4662f60f255dc96045c815fb22e707266f30cb5d556686d",
   "run": "github-51575509479",
   "why": "a funnel or theme look for links must not recolour the linked words of a consent text"
  },
+ "part-tick-box/style/more-placement/height": {
+  "hash": "d19a3002003185871ba2236be4205c0b186d5bfbafa0da6cc5cdba5468644a0b",
+  "run": "github-51579539181",
+  "why": "a drag of the edge or a step of the part, on a box that differs from part to part"
+ },
+ "part-tick-box/style/more-placement/width-in-its-row": {
+  "hash": "38cab4a44cb3c6956f3191d25535d88b08a5de4201ca1410b00c7968dc79315e",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
  "part-tick-box/style/text-size": {
   "hash": "75f7279caee6eac03f9ff8a9e5c1310f00e38b30f3205dac115557e9f5aafa7b",
   "run": "github-51572196208",
   "why": "the words beside the box belong to no element, so no answer look can reach a consent text"
+ },
+ "part-timer/style/more-placement/pull-up-over-the-part-above": {
+  "hash": "ba21a2e7a9393b4828241d37107920de79a156bccca0f8d2cb85f4dc79690bff",
+  "run": "github-51579539181",
+  "why": "it moves the part over the one above and lifts it to the front, which takes both parts"
+ },
+ "part-timer/style/more-placement/width-in-its-row": {
+  "hash": "6d96c96334563190eb8c637a9a7a1b7dbb494477bffe518692e09104d640dfb2",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-trust/style/more-placement/width-in-its-row": {
+  "hash": "f5e61c626058b19444f4ed80d5cc7f582521557be0afd1a84aa2af53c0ae594b",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-yes-no/style/more-style/width-in-its-row": {
+  "hash": "6b22fd8912862e3d6ba4dc59d8b28fa13771a6f0f1a91099ee2e570203bb8a3d",
+  "run": "github-51579539181",
+  "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
  },
  "part-zip/animation/when-the-answer-is-valid": {
   "hash": "f0f81abf32685fbae86ded8efe12b6abc43cc316ac221ef8a87285a9cfa5aea6",
