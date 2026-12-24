@@ -2831,7 +2831,7 @@ async function previewRuntimeScripts(
 // The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
 // there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
 const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
-const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
+export const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
   `:is(${hintBox},${ownHint},${ownHint}-link){position:absolute;z-index:5;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap}` +
   `${ownHint}-link{margin-top:40px!important}`;
 
