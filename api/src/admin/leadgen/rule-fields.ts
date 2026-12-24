@@ -17,8 +17,10 @@
 
 import type { AdminContext } from "./offers-handlers";
 import { ruleFieldEntriesOfContent } from "./ui-quotes";
-import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../public/leadgen/components/content-schema";
+import { flattenComponents, LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../public/leadgen/components/content-schema";
+import { parseSectionComponents } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { hiddenAnswerOptions } from "../../public/leadgen/dynamic/l2/shared/secret-rules";
 import { dynRuleFieldProviders, type DynRuleFieldProvider } from "../../public/leadgen/dynamic/registry";
 
 import { SERVER_VISITOR_RULE_FIELDS, VISITOR_RULE_FIELDS, type RuleBuilderField } from "./rule-fields-visitor";
@@ -69,8 +71,13 @@ export function questionRuleFields(
   ctx?: RuleFieldContext,
 ): RuleBuilderField[] | Promise<RuleBuilderField[]> {
   const seen = new Set<string>();
+  const hidden = new Set<string>();
   const raw: Array<{ entry: ReturnType<typeof ruleFieldEntriesOfContent>[number]; section: string }> = [];
   for (const section of sections) {
+    for (const node of flattenComponents(parseSectionComponents(section.content_json ?? ""))) {
+      if (!hiddenAnswerOptions(node?.props?.dyn)) continue;
+      for (const { internal_field } of ruleFieldEntriesOfContent({ components: [node] })) hidden.add(internal_field);
+    }
     for (const entry of ruleFieldEntriesOfContent(parseContent(section.content_json))) {
       if (seen.has(entry.internal_field)) continue;
       seen.add(entry.internal_field);
@@ -113,6 +120,7 @@ export function questionRuleFields(
       group: "question" as const,
       ...(choices.length > 0 ? { choices } : {}),
       ...(stored.length > 0 ? { stored_choices: stored } : {}),
+      ...(hidden.has(r.entry.internal_field) ? { hidden: true as const } : {}),
     };
   });
   return ctx ? appendProviderFields(fields, ctx) : fields;

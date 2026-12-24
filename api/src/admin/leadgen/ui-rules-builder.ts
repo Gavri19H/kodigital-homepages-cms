@@ -199,6 +199,8 @@ export interface RulesBuilderField {
   choices?: RulesBuilderFieldChoice[];
   // OPTIONAL and additive: a date / time-of-day field (rule-fields.ts).
   input?: RulesBuilderClockInput;
+  // A hidden-typing answer: listed only for a stored condition that names it.
+  hidden?: true;
 }
 
 export interface RulesBuilderOffer {
@@ -786,6 +788,7 @@ function renderFieldSelect(
 ): string {
   const options: string[] = [];
   for (const f of fields) {
+    if (f.hidden && f.internal_field !== row.field) continue;
     const selected = f.internal_field === row.field ? " selected" : "";
     options.push(
       `<option value="${escapeHtml(f.internal_field)}"${selected}>${escapeHtml(f.label)}</option>`,
@@ -2065,6 +2068,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
     var groupLabels = { question: 'Funnel questions', visitor: 'Visitor info' };
     for (i = 0; i < state.fields.length; i++) {
       // a share of traffic another row already uses is not offered twice
+      if (state.fields[i].hidden && state.fields[i].internal_field !== row.field) { continue; }
       if (shareInputOf(state.fields[i]) && fieldTakenByOther(state, state.fields[i].internal_field, row)) { continue; }
       var opt = el('option');
       opt.value = state.fields[i].internal_field;
@@ -2094,7 +2098,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
     customOpt.value = '__lgcustom__';
     customOpt.textContent = 'Custom field\\u2026';
     if (row.field === '') { customOpt.selected = true; }
-    fieldSel.appendChild(customOpt);
+    if (!state.listedFieldsOnly) { fieldSel.appendChild(customOpt); }
 
     var customInput = el('input', 'form-input lg-rb-field-custom');
     customInput.type = 'text';
@@ -2177,7 +2181,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
       writeOut(state);
     });
     wrap.appendChild(fieldSel);
-    wrap.appendChild(customInput);
+    if (!state.listedFieldsOnly) { wrap.appendChild(customInput); }
 
     // a share of traffic has no operator choice (it is one percentage)
     if (!shareRow) {
@@ -2302,7 +2306,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
     var i, f;
     for (i = 0; i < state.rows.length; i++) { used['k' + state.rows[i].field] = true; }
     for (i = 0; i < state.fields.length; i++) {
-      if (shareInputOf(state.fields[i])) { continue; }
+      if (shareInputOf(state.fields[i]) || state.fields[i].hidden) { continue; }
       f = state.fields[i].internal_field;
       if (firstField === '') { firstField = f; }
       if (!isAnswerQuestion(state.fields[i])) { continue; }
@@ -2529,6 +2533,8 @@ export const RULES_BUILDER_SCRIPT = `(function () {
       labelOf: makeLabelOf(fields),
       valueOf: makeValueOf(fields),
       fields: fields,
+      // the caller's evaluator knows only these fields: no typed name
+      listedFieldsOnly: opts.listedFieldsOnly === true,
       card: container,
       zone: zone,
       sentenceEl: sentence,
