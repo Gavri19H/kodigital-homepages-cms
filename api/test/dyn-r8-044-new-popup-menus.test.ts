@@ -1,0 +1,177 @@
+// R8-044 (P07 WI-07, F4b): the action menus make the pop-up they open. In the real Studio at 1280 and 390, through the
+// real save and a reload. Design: prototype, Button › Content › Action ("Open checkout sheet", "Open scratch card") and
+// Scratch card › After reveal ("Open reward sheet", "Open checkout sheet"). On 70f2bc50 none of these entries exists.
+import { mkdirSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
+import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
+import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+
+const TAP = '[data-insp-control="part-button/action/on-tap"]';
+const REVEAL = '[data-insp-control="part-scratch/action/when-revealed"]';
+const SHOTS = process.env.R8_044_SHOTS;
+
+let editor: Editor;
+beforeEach(async () => { editor = await startEditor(); }, 120_000);
+afterEach(async () => { await editor?.stop(); }, 30_000);
+afterAll(async () => { await closePages(); });
+
+const shot = async (name: string) => {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await editor.page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
+const popup = async (id: string): Promise<Obj> => JSON.parse((await editor.call("GET", `/sections/${id}`)).text);
+const rules = async (): Promise<Obj[]> => JSON.parse((await editor.call("GET", `/dyn/l7/settings?quote=${editor.ids.quote}`)).text).rules;
+/** Every sentence the visitor would read in the pop-up's own parts. */
+const words = (parts: Obj[]): string[] => parts.flatMap(part =>
+  [part.props?.text, part.props?.label, ...words(part.children ?? [])]).filter(Boolean);
+const button = async (width: number) => { await editor.open("part-button", width); await editor.tab("Content"); };
+const menu = () => editor.page.locator(`${TAP} select`).first();
+const pick = (label: string) => menu().selectOption({ label });
+const madeLine = () => editor.page.locator("[data-l4-new-popup]");
+/** A Checkout with an offer on the Button's screen, as on a paywall. */
+const paywall = () => {
+  const id = editor.ids.sections["part-button"]!;
+  const row = editor.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(id) as Obj;
+  const content = JSON.parse(row.content_json);
+  content.components.push({ ...editor.part("part-checkout"), question_id: "q_plans_here" });
+  editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), id);
+};
+
+/** The open screen and the funnel's pop-ups as a visitor gets them: the saved records with the visitor's own scripts
+ *  (studio/play.ts visitorPage). ▶ Preview shows one screen alone and leaves every pop-up out. */
+const visitor = async (width: number) => {
+  const html = await editor.page.evaluate(options => (globalThis as any).__LG_INSPECTOR__.visitorPage({ ...options, signal: new AbortController().signal }) as string,
+    { funnel: editor.ids.funnel, variant: editor.ids.variant, device: width === 390 ? "mobile" : "desktop" });
+  const page = await editor.page.context().browser()!.newPage({ viewport: { width, height: 900 } });
+  await page.route("**/*", route => new URL(route.request().url()).pathname === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.abort());
+  await page.goto("https://visitor.test/");
+  return page;
+};
+
+for (const width of [1280, 390]) describe(`at ${width}`, () => {
+  it("a Button's menu makes a checkout sheet that sells this screen's plans", async () => {
+    paywall();
+    const before = await rules();
+    await button(width);
+    await shot(`button-menu-${width}`);
+    await pick("Open checkout sheet");
+    await madeLine().getByText("Checkout sheet made").waitFor();
+    expect(await menu().locator("option:checked").textContent()).toBe("Open · Checkout sheet");
+    await shot(`button-checkout-made-${width}`);
+    await editor.save();
+
+    const action = editor.part("part-button").props.dyn.button_action;
+    expect(action).toMatchObject({ do: "popup_open", popup: expect.any(String) });
+    const sheet = await popup(action.popup);
+    expect(sheet).toMatchObject({ section_name: "Checkout sheet", display_mode: "popup", status: "active" });
+    const parts: Obj[] = sheet.content_json.components;
+    expect(parts.map(part => part.type)).toEqual(["Checkout"]);
+    expect(parts[0]!.props).toMatchObject({ source: editor.part("part-checkout").props.source, products: ["plan_a", "plan_b"],
+      picked_first: "plan_b", show: { plans: false, summary: true, payment: true, guarantee: false } });
+    // The funnel's other rules stand, and one "from a button" rule names the sheet.
+    expect(await rules()).toEqual([...before, expect.objectContaining({ popup: action.popup, trigger: { kind: "manual" }, shape: "sheet_card" })]);
+
+    // Opened again, the menu still names it.
+    await button(width);
+    await editor.page.waitForFunction(sel => document.querySelector<HTMLSelectElement>(sel)?.selectedOptions[0]?.textContent === "Open · Checkout sheet", `${TAP} select`);
+    // And a tap opens it, over the page.
+    const page = await visitor(width);
+    await page.locator('[data-lg-dyn-id="q_plans_here"]').getByText("Option A").click();
+    await page.locator('[data-question-id="q_allparts_1"]').first().click();
+    const sheetOpen = page.getByRole("dialog");
+    await sheetOpen.locator("[data-l9-summary]").waitFor();
+    await page.waitForTimeout(800); // it slides in
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/visitor-sheet-${width}.png` });
+    // The plan picked on the page, once; the plans themselves stay on the page.
+    expect(await sheetOpen.locator("[data-l9-line]").allTextContents()).toEqual(["Option A$10.00"]);
+    expect(await sheetOpen.getByText("Option B").count()).toBe(0);
+    // A sheet at the bottom on a phone, a centre card on a wide screen.
+    expect(await sheetOpen.getAttribute("class")).toContain(width === 390 ? "lg-dyn-popup--sheet" : "lg-dyn-popup--card");
+    await page.close();
+    expect(editor.errors).toEqual([]);
+  }, 90_000);
+
+  it("a Scratch card's menu makes a reward sheet with nothing written for the visitor", async () => {
+    await editor.open("part-scratch", width);
+    await editor.tab("Content");
+    await shot(`scratch-menu-${width}`);
+    await editor.page.locator(REVEAL).getByRole("button", { name: "Open reward sheet" }).click();
+    await editor.page.locator(REVEAL).getByText("Reward sheet made").waitFor();
+    await shot(`scratch-reward-made-${width}`);
+    await editor.save();
+    const sheet = await popup(editor.part("part-scratch").props.dyn.scratch.popup);
+    expect(sheet).toMatchObject({ section_name: "Reward sheet", display_mode: "popup" });
+    const parts: Obj[] = sheet.content_json.components;
+    expect(parts.map(part => part.type)).toEqual(["TextBlock", "TextBlock", "ContinueButton"]);
+    expect(words(parts)).toEqual(["Continue"]);
+    expect(parts[2]!.props.dyn.button_action).toEqual({ do: "popup_close" });
+    expect((await rules()).at(-1)).toMatchObject({ popup: sheet.public_id, trigger: { kind: "manual" } });
+
+    await editor.open("part-scratch", width);
+    await editor.tab("Content");
+    const shown = editor.page.locator('[data-insp-control="part-scratch/action/pop-up"] select');
+    await editor.page.waitForFunction(() => document.querySelector<HTMLSelectElement>('[data-insp-control="part-scratch/action/pop-up"] select')?.selectedOptions[0]?.textContent === "Reward sheet");
+    expect(await shown.inputValue()).toBe(sheet.public_id);
+    expect(editor.errors).toEqual([]);
+  }, 90_000);
+});
+
+describe("the rest of the menu", () => {
+  it("makes an empty scratch card, once, and removes it when the button points elsewhere", async () => {
+    const before = await rules();
+    await button(1280);
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    const made = (await rules()).at(-1)!.popup;
+    const card = (await popup(made)).content_json.components as Obj[];
+    expect(card.map(part => part.type)).toEqual(["Stack"]);
+    expect(card[0]!.props.dyn.scratch).toMatchObject({ cover: "brand_primary" });
+    expect(words(card)).toEqual([]);
+
+    await pick("Go to the next screen");
+    await madeLine().getByText("Scratch card is still in this funnel").waitFor();
+    await pick("Open scratch card");
+    await madeLine().getByText("Scratch card made").waitFor();
+    expect((await rules()).length, "the same card again, not a second one").toBe(before.length + 1);
+
+    await pick("Go to the next screen");
+    await madeLine().getByRole("button", { name: "Remove it" }).click();
+    await madeLine().getByText("Scratch card removed").waitFor();
+    expect(await rules()).toEqual(before);
+    expect((await popup(made)).status).toBe("archived");
+    expect(editor.errors).toEqual([]);
+  }, 90_000);
+
+  it("without plans on the screen the sheet sells the only offer; with two it asks which", async () => {
+    await button(1280);
+    await pick("Open checkout sheet");
+    await madeLine().getByText("Checkout sheet made").waitFor();
+    const offer = editor.ids.offers["plans"];
+    expect((await popup((await rules()).at(-1)!.popup)).content_json.components[0].props.source).toEqual({ offer });
+
+    expect((await editor.call("POST", `/dyn/l8/offers/${offer}/duplicate`)).status).toBeLessThan(300);
+    await editor.open("part-scratch", 1280);
+    await editor.tab("Content");
+    await editor.page.locator(REVEAL).getByRole("button", { name: "Open checkout sheet" }).click();
+    const which = editor.page.locator(`${REVEAL} [data-new-popup-offer]`);
+    await which.waitFor();
+    await shot("scratch-which-offer-1280");
+    await which.selectOption(offer!);
+    await editor.page.locator(REVEAL).getByText("Checkout sheet 2 made").waitFor();
+    expect((await popup((await rules()).at(-1)!.popup)).content_json.components[0].props.source).toEqual({ offer });
+    expect(editor.errors).toEqual([]);
+  }, 90_000);
+
+  it("a refused rule leaves no pop-up behind and no dead button", async () => {
+    await button(1280);
+    await editor.page.route("**/dyn/l7/settings?*", route => route.request().method() === "PUT"
+      ? route.fulfill({ status: 409, json: { error: "This funnel can't take it now." } }) : route.fallback());
+    await pick("Open scratch card");
+    await madeLine().getByText("This funnel can't take it now.").waitFor();
+    expect(await menu().inputValue()).toBe("continue");
+    const left = editor.db.prepare("SELECT status FROM leadgen_sections WHERE section_name = 'Scratch card'").all() as Obj[];
+    expect(left).toEqual([{ status: "archived" }]);
+  }, 90_000);
+});

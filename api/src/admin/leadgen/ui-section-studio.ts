@@ -110,6 +110,7 @@ import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
+import { newPopupScript } from "./studio/new-popup";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
 import { differentHereModule, copyLookModule } from "./looks-copy/studio";
@@ -5816,6 +5817,7 @@ ${ENGINE_WAY_SCRIPT}
   ${STUDIO_SCREEN_ACTIONS_SCRIPT}
   ${checkPanelScript}
   ${workspaceScript}
+  ${newPopupScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
 
