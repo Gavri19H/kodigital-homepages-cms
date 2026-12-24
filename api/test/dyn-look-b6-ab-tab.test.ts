@@ -15,7 +15,7 @@ type Obj = Record<string, any>;
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("the A/B tab at %i", width => {
   let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, first: Obj, second: Obj;
-  let writes: string[], lastWrite: number;
+  let writes: string[], lastWrite: number, loseAnswer = false;
   let ask: (path: string, init: RequestInit) => Promise<Response>;
   const send = async (method: string, path: string, body?: unknown): Promise<Obj> => {
     const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -41,7 +41,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
     first = quote.funnels[0];
     second = await send("POST", `/quotes/${quote.public_id}/funnels`, { funnel_name: "Lagoon funnel" });
-    writes = []; lastWrite = Infinity;
+    writes = []; lastWrite = Infinity; loseAnswer = false;
     context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
     context.setDefaultTimeout(10_000);
     await context.route("**/*", async route => {
@@ -52,6 +52,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
         writes.push(`${req.method()} ${url.pathname}`);
       }
       const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
+      if (loseAnswer && req.method() !== "GET") return route.abort(); // stored, but the reply never arrives
       await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
     });
   });
@@ -209,6 +210,86 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect([answer.status, answer.body.error]).toEqual([409, "A test was started on this funnel in another window. Reload the page."]);
     expect(tests(first).map(t => t[0])).toEqual(["running", "draft"]);
   });
+
+  const add = (on: Page = page) => on.locator('[data-insp-control="fn-ab/test/test"] button').getByText("Add a version", { exact: true });
+  const said = () => page.locator('[data-insp-control="fn-ab/test/test"] [role="status"]').last();
+  const toAdd = async () => {
+    await board();
+    await openSplit(first, "Harbour funnel");
+    await page.locator('[data-insp-entry="fn-ab"] [data-insp-tab-btn="Test"]').click();
+    page.on("dialog", d => void d.accept());
+    writes = [];
+  };
+  const whole = () => [tests(first).map(t => t[0]), shares(first)];
+  const NOTHING = [[], [10000]], WHOLE = [["running"], [5000, 5000]];
+
+  it("Add a version, pressed twice quickly: one request makes the version, the shares and the running test", async () => {
+    await toAdd();
+    await add().dblclick();
+    await add().waitFor({ state: "hidden" });
+    expect([whole(), writes.length]).toEqual([WHOLE, 1]);
+  }, 60_000);
+
+  it.each([
+    ["the request never arrives", "The server did not answer. Try again.", () => { lastWrite = 0; }, () => { lastWrite = Infinity; }],
+    ["the server fails in the middle", "Internal Server Error", () => { db.prepare("CREATE TRIGGER b6_fail BEFORE UPDATE OF traffic_allocation_bp ON leadgen_funnel_variants BEGIN SELECT RAISE(ABORT, 'stopped by the test'); END").run(); },
+      () => { db.prepare("DROP TRIGGER b6_fail").run(); }],
+  ] as const)("Add a version when %s: a sentence, no version, no running test; pressed again it works", async (_name, words, breaks, mends) => {
+    await toAdd();
+    breaks();
+    await add().click();
+    await expect.poll(async () => (await said().textContent()) !== "" && await add().isEnabled()).toBe(true);
+    expect(await said().textContent()).toBe(words);
+    expect(whole()).toEqual(NOTHING);
+    mends();
+    await add().click();
+    await add().waitFor({ state: "hidden" });
+    expect(whole()).toEqual(WHOLE);
+  }, 60_000);
+
+  it("Add a version whose answer is lost: the page looks again and shows the version that was made", async () => {
+    await toAdd();
+    loseAnswer = true;
+    await add().click();
+    await add().waitFor({ state: "hidden" });
+    expect(whole()).toEqual(WHOLE);
+  }, 60_000);
+
+  it("Add a version in two windows: the second one takes the version of the first", async () => {
+    await toAdd();
+    const other = page;
+    await toAdd();
+    await add().click();
+    await add().waitFor({ state: "hidden" });
+    await add(other).click();
+    await add(other).waitFor({ state: "hidden" });
+    expect(whole()).toEqual(WHOLE);
+  }, 60_000);
+
+  it.each([
+    ["no test yet", async () => {}],
+    ["a test that is not started", async () => { await send("POST", `/funnels/${first.public_id}/experiments`, {}); }],
+    ["a running test", async () => { const t = await send("POST", `/funnels/${first.public_id}/experiments`, {}); await send("POST", `/experiments/${t.public_id}/start`); }],
+  ])("a version added in another window in the middle of the write, with %s: refused with a sentence, two versions, one test", async (_name, prepare) => {
+    await prepare();
+    const id = first.variants[0].public_id, arm = { arm: { share_bp: 5000, start: true } };
+    // The other window's whole version lands after this request has read the funnel.
+    const back = between(/^\s*INSERT INTO leadgen_funnel_variants/, () => {
+      db.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label, traffic_allocation_bp, funnel_design_id, status) SELECT 'lgn_other', funnel_id, 'B', 5000, funnel_design_id, 'active' FROM leadgen_funnel_variants WHERE public_id = ?").run(id);
+    });
+    const answer = await call("POST", `/variants/${id}/fork`, arm);
+    back();
+    expect([answer.status, answer.body.error]).toEqual([409, "This funnel's versions changed in another window. Reload the page and look at its A/B test."]);
+    expect(versions(first)).toEqual([id, "lgn_other"]);
+  });
+
+  it("a test that was made and not started is the one that starts", async () => {
+    await send("POST", `/funnels/${first.public_id}/experiments`, {});
+    await toAdd();
+    await add().click();
+    await add().waitFor({ state: "hidden" });
+    expect(whole()).toEqual(WHOLE);
+  }, 60_000);
 
   it("Add variant with its own share: the test never stops", async () => {
     const test = await send("POST", `/funnels/${first.public_id}/experiments`, {});

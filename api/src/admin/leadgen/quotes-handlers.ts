@@ -5338,12 +5338,19 @@ async function forkVariant(c: AdminContext, arm: Record<string, unknown> | null)
       );
     });
     newVariantBp = shares[shares.length - 1]!;
+    // A test made on the A/B tab and not started yet is the one that starts. No revision = the whole batch fails: a version
+    // added or a test started or stopped in another window meanwhile never leaves a third version or a half one.
+    const draft = runningTest ?? await c.env.DB.prepare("SELECT id FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1")
+      .bind(source.funnel_id).first<{ id: number }>();
+    const revision = (next: string, status: string) => `CASE WHEN (SELECT COUNT(*) FROM leadgen_funnel_variants WHERE funnel_id = ?2 AND status = 'active') = 2${status} THEN ${next} END`;
     rebalanceStatements.push(
       runningTest !== null
-        ? c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET revision = revision + 1 WHERE id = ?").bind(runningTest.id)
-        : c.env.DB.prepare(`INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, revision, status, started_at)
-            SELECT ?, id, funnel_name || ' A/B', 1, 'running', unixepoch() FROM leadgen_funnels WHERE id = ?`)
-          .bind(mintPublicId("funnel_ab_test"), source.funnel_id),
+        ? c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET revision = ${revision("revision + 1", " AND status = 'running'")} WHERE id = ?1`).bind(runningTest.id, source.funnel_id)
+        : draft !== null
+          ? c.env.DB.prepare(`UPDATE leadgen_funnel_ab_tests SET revision = ${revision("revision + 1", " AND status = 'draft'")}, status = 'running', started_at = unixepoch() WHERE id = ?1`).bind(draft.id, source.funnel_id)
+          : c.env.DB.prepare(`INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, revision, status, started_at)
+              SELECT ?1, id, funnel_name || ' A/B', ${revision("1", "")}, 'running', unixepoch() FROM leadgen_funnels WHERE id = ?2`)
+            .bind(mintPublicId("funnel_ab_test"), source.funnel_id),
     );
   }
 
@@ -5438,7 +5445,12 @@ async function forkVariant(c: AdminContext, arm: Record<string, unknown> | null)
       if (step.onVariantFork) statements.push(...await step.onVariantFork(c.env.DB, { fromVariantId: source.id, toVariantId }));
     }
   }
-  await c.env.DB.batch(statements);
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (!/constraint failed: (leadgen_funnel_ab_tests\.(revision|funnel_id)|index 'uq_leadgen_abtest_running')/.test(String(error))) throw error;
+    return c.json({ error: "This funnel's versions changed in another window. Reload the page and look at its A/B test." }, 409);
+  }
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [source.funnel_id], reason: "leadgen.variant.fork" });
 
   const forked = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? LIMIT 1")
