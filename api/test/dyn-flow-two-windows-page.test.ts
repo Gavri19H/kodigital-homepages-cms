@@ -21,15 +21,19 @@ describe("the Flow tab in two windows", () => {
     await page.goto(`${ORIGIN}/quotes/${editor.ids.quote}/edit#tab=dyn-flow`);
     await page.reload();
     const tab = page.locator("[data-l12-flow]");
-    await tab.locator("fieldset:not([disabled])").first().waitFor();
+    await tab.locator("> fieldset:not([disabled])").waitFor();
     return { tab,
       async link(screen: string) { await tab.locator("[data-l12-add]").click(); await tab.locator('[data-l12-link] [name="section"]').last().selectOption(screen); },
       end: (screen: string) => tab.locator(`[data-l12-screen="${screen}"] [name="quiz_end"]`).check(),
       name: (screen: string, words: string) => tab.locator(`[data-l12-screen="${screen}"] [name="report_name"]`).fill(words),
       async save() {
+        // The press empties the status at once; the next words are the answer. (Not the fieldset: every screen row has one of its own, which
+        // stays on while the save runs.)
         await tab.locator("[data-l12-save]").click();
-        await tab.locator("fieldset:not([disabled])").first().waitFor();
-        return (await tab.locator("[data-l12-status]").innerText()).trim();
+        const status = tab.locator("[data-l12-status]");
+        await expect.poll(async () => (await status.innerText()).trim(), { timeout: 15_000 }).not.toBe("");
+        await tab.locator("> fieldset:not([disabled])").waitFor();
+        return (await status.innerText()).trim();
       } };
   };
 
@@ -45,6 +49,9 @@ describe("the Flow tab in two windows", () => {
     expect((await flow()).settings.links.map((link: any) => link.section)).toEqual([one.public_id, two.public_id]);
     await a.name(one.public_id, "Theirs");
     expect(await a.save()).toBe("Saved");
+    expect((await flow()).settings.screens).toEqual([{ section: one.public_id, report_name: "Theirs" }]);
+    await page.waitForTimeout(1500);
+    expect(await a.tab.locator("[data-l12-status]").innerText(), "the word stays for the person to read").toBe("Saved");
     await b.name(one.public_id, "Mine");
     expect(await b.save()).toBe(`Someone else changed Name in reports on "${one.name}". Save again to use yours.`);
     expect(await b.tab.locator(`[data-l12-screen="${one.public_id}"] [name="report_name"]`).inputValue()).toBe("Mine");
@@ -98,7 +105,12 @@ describe("the Flow tab in two windows", () => {
       : `${ORIGIN}/quotes/${ids.quote}/edit?screen=part-defaults&funnel=${encodeURIComponent(ids.funnel)}#tab=templates&funnel=${encodeURIComponent(ids.funnel)}`;
     const box = async (window: Page) => {
       await window.setViewportSize({ width: 1440, height: 1000 });
+      const mark = () => window.evaluate(() => (globalThis as any).lgOpenedBefore === true);
+      await window.evaluate(() => { (globalThis as any).lgOpenedBefore = true; });
       await window.goto(address);
+      console.log("styling", scope, "goto kept the page that was open:", await mark());
+      await window.reload(); // goto doesn't load an address with a # again when it is open already
+      expect(await mark(), "a page loaded anew").toBe(false);
       await window.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]').click();
       const details = window.locator("details[data-lg-custom-styling]");
       await details.locator("summary").click();
