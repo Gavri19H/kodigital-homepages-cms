@@ -18,7 +18,7 @@
 // Every value (new key or projected) is checked with validateLook at its level; a failing value is dropped (never
 // drawn, no throw) and the next source in precedence order may supply the key.
 // Pure: no I/O; runs in the Worker, the editor and tests.
-import { isFunnelColour, ownColourHex } from "../designs/colour";
+import { isFunnelColour, ownColourHex, ownColourWithOpacity } from "../designs/colour";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
@@ -133,7 +133,7 @@ export function oldToLook(value: unknown, spec: LookSpec | undefined, factor?: n
   const colour = spec === "colour" || (typeof spec === "object" && !!spec.oneOf?.includes("colour"));
   if (!colour || typeof value !== "string") return value;
   const short = SHORT_HEX.exec(value);
-  return ownColourHex(value) ?? (short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value);
+  return ownColourHex(value) ?? ownColourWithOpacity(value) ?? (short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value);
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);

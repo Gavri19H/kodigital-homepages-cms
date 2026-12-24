@@ -41,6 +41,7 @@ export const WIDTH_ENTRIES: readonly string[] = [
 const WIDTH_PATH = "design_overrides.size.width";
 // K6b-13 (keys/6b.ts:112-118), drawn by l3/client/picture.ts.
 const EDGE_PATH = "props.dyn.picture.edge_to_edge";
+export const COLUMN_PATHS = ["props.dyn.picture.column_width", "props.dyn.picture.column_inset"];
 
 // "Pull up over the part above" on the non-container parts: l3's props.dyn.pull_up.step (l3/options.ts:643-656),
 // accepted on these types by the r6-m05 lane (dynamic/r6-m05/index.ts extendDynOptionGroupTypes).
@@ -68,7 +69,7 @@ function widthBinding(entryId: string, control: CatalogueControl): WidgetBinding
   const config: WidthConfig = { use: "width", path: WIDTH_PATH, options, ...(edge && { edge: EDGE_PATH }) };
   return {
     kind: "widget", widget: WIDTH_WIDGET_ID, covers: [control.id],
-    owns: edge ? [WIDTH_PATH, EDGE_PATH] : [WIDTH_PATH], config: { ...config },
+    owns: edge ? [WIDTH_PATH, EDGE_PATH, ...COLUMN_PATHS] : [WIDTH_PATH], config: { ...config },
   };
 }
 

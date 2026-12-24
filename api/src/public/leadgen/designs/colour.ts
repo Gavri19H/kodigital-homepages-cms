@@ -33,6 +33,11 @@ export function ownColourHex(value: unknown): string | undefined {
   return typeof value === "string" && /^own_[0-9a-fA-F]{6}$/.test(value) ? "#" + value.slice(4) : undefined;
 }
 
+/** A colour of the person's own with its opacity: own_RRGGBBAA. Only the card border takes one (R7-175 #2). */
+export function ownColourWithOpacity(value: unknown): string | undefined {
+  return typeof value === "string" && /^own_[0-9a-fA-F]{8}$/.test(value) ? "#" + value.slice(4) : undefined;
+}
+
 export function isFunnelColour(value: unknown): value is FunnelColour {
   return isFunnelTokenRole(value) || ownColourHex(value) !== undefined;
 }

@@ -194,7 +194,7 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
     if (Number.isFinite(stored)) trial(stored);
   };
   if (typeof v === "string" && /^-?\d+(\.\d+)?px$/.test(v)) numberTrial(parseFloat(v));
-  if (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v)) trial(`own_${v.slice(1)}`);
+  if (typeof v === "string" && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v)) trial(`own_${v.slice(1)}`);
   if (typeof v === "number") numberTrial(v);
   else if (v !== undefined) trial(v);
   for (const t of tries) {

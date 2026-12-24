@@ -11,7 +11,7 @@ const defaults = Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, baseTo
 export const ownColoursScript = `
   var swatchPath = 'dyn.swatches.colours';
   function ownHex(value) {
-    return /^own_[0-9a-f]{6}$/i.test(value) ? '#' + value.slice(4) : '';
+    return /^own_(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value) ? '#' + value.slice(4) : '';
   }
   function setColour(select, value) {
     var hex = ownHex(value);
@@ -91,9 +91,11 @@ export const ownColoursScript = `
       var code = document.createElement('input');
       code.setAttribute('data-insp-hex', '');
       code.setAttribute('type', 'text');
-      code.setAttribute('maxlength', '7');
+      // R7-175 #2: a card's border colour keeps its opacity, the last two of eight digits.
+      var opacity = id === 'part-card/style/border-colour';
+      code.setAttribute('maxlength', opacity ? '9' : '7');
       code.setAttribute('spellcheck', 'false');
-      code.setAttribute('placeholder', '#RRGGBB');
+      code.setAttribute('placeholder', opacity ? '#RRGGBBAA' : '#RRGGBB');
       code.setAttribute('aria-label', caption + ' hex code');
       var picker = document.createElement('input');
       picker.setAttribute('type', 'color');
@@ -117,9 +119,9 @@ export const ownColoursScript = `
       function choose(hex) {
         if (blocked()) return;
         hex = hex.trim().toLowerCase();
-        if (/^[a-f0-9]{6}$/.test(hex)) hex = '#' + hex;
-        if (!/^#[a-f0-9]{6}$/.test(hex)) {
-          note.textContent = 'Enter six hex digits, for example #005CAB.';
+        if (/^[a-f0-9]{6}$/.test(hex) || (opacity && /^[a-f0-9]{8}$/.test(hex))) hex = '#' + hex;
+        if (!/^#[a-f0-9]{6}$/.test(hex) && !(opacity && /^#[a-f0-9]{8}$/.test(hex))) {
+          note.textContent = opacity ? 'Enter six hex digits, or eight with opacity, for example #005CAB80.' : 'Enter six hex digits, for example #005CAB.';
           return;
         }
         note.textContent = '';
@@ -148,15 +150,15 @@ export const ownColoursScript = `
         var swatch = select.parentNode && select.parentNode.querySelector('[data-insp-swatch]');
         if (swatch && hex) swatch.style.backgroundColor = hex;
         code.value = hex.toUpperCase();
-        if (hex) picker.value = hex.toLowerCase();
+        if (hex) picker.value = hex.slice(0, 7).toLowerCase();
         picker.disabled = code.disabled = !!blocked();
-        add.disabled = !!blocked() || !hex;
+        add.disabled = !!blocked() || hex.length !== 7;
       }
       select.addEventListener('change', sync);
-      picker.addEventListener('change', function () { choose(picker.value); });
+      picker.addEventListener('change', function () { choose(picker.value + (opacity ? ownHex(select.value).slice(7) : '')); });
       code.addEventListener('change', function () { choose(code.value); });
       code.addEventListener('input', function () {
-        if (/^#?[a-f0-9]{6}$/i.test(code.value.trim())) choose(code.value);
+        if (/^#?[a-f0-9]{6}$/i.test(code.value.trim()) || (opacity && /^#?[a-f0-9]{8}$/i.test(code.value.trim()))) choose(code.value);
       });
       function swatchButton(hex, label, role) {
         var button = document.createElement('button');
