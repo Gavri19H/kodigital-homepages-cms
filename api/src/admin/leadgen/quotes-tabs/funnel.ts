@@ -1876,7 +1876,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var page = pageSave(funnelBase);
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       var sentVariant;
-      ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
+      ` : ""}var step1 = ${inspectorHost ? `Promise.resolve().then(page.settings).then(function () {
         return frameDirty
           ? page.frame()
           : { ok: true, body: null };
@@ -1923,7 +1923,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (res3.body && res3.body.activation_preflight) { renderPreflight(res3.body.activation_preflight); }
       }).catch(function (err) {
         ${inspectorHost ? "" : "saveBtn.disabled = false;\n        "}showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      })${inspectorHost ? ".then(page.tabs).then(function () { saveBtn.disabled = false; })" : ""};
+      })${inspectorHost ? ".then(page.tabs).catch(page.broken).then(function () { saveBtn.disabled = false; })" : ""};
     });
   }
 
@@ -5374,10 +5374,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         return Object.keys(topSave.tabs).reduce(function (previous, key) {
           return previous.then(function () {
             var tab = topSave.tabs[key];
-            if (!tab.save || !tab.dirty() || refused.some(function (item) { return item.name === tab.label; })) return;
-            return tab.save().then(function (said) { if (said) refuse(tab.label, said); },
-              function () { refuse(tab.label, 'Could not save. Try again.'); });
-          });
+            if (!tab.save || refused.some(function (item) { return item.name === tab.label; }) || !tab.dirty()) return;
+            return tab.save().then(function (said) { if (said) refuse(tab.label, said); });
+          }).catch(function () { refuse(topSave.tabs[key].label, NOT_SAVED); }); // one tab's fault never stops the others
         }, Promise.resolve());
       }).then(function () {
         var left = unsavedNames(), lost = own.id === 'lg-quote-error';
@@ -5399,6 +5398,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         ways.forEach(function (way) { byId('lg-quote-error').appendChild(way); });
       });
     }
+    function broken() { showOutcome('lg-quote-error', 'Not everything could be saved. ' + NOT_SAVED); }
     // A tab's Save may have written its own line here meanwhile: one line stays.
     function showOutcome(id, text) {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
@@ -5534,7 +5534,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });
       });
     }
-    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice, tabs: tabs, frameSaved: frameSaved,
+    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice, tabs: tabs, broken: broken, frameSaved: frameSaved,
       themeSaved: themeSaved, typedMeanwhile: function () { return edits !== sentEdits; } };
   }
   // --- the top Save and the tabs (dynamic/slots.ts joinTopSave) -------------
@@ -5559,18 +5559,23 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var ownerLabels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
     'quote-area:check_preferences': 'Check before publishing', 'quote-area:connectors': 'Connectors',
     'quote-area:progress': 'Progress', 'quote-area:flow': 'Flow', 'quote-area:popups': 'Pop-ups' };
+  // An unexpected fault inside a tab: what was typed is still in its fields.
+  var NOT_SAVED = 'Copy what you typed there, reload the page and save again.';
+  function tabDirty(key) { try { return topSave.tabs[key].dirty(); } catch (error) { return true; } }
   function addName(names, name) { if (names.indexOf(name) === -1) names.push(name); }
   // The settings panel's changed records. "site" and "section" only show values on this page.
   function changedOwners() {
     var inspector = window.__LG_INSPECTOR__;
-    return inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return change.owner; })
-      .filter(function (owner) { return owner !== 'site' && owner !== 'section'; }) : [];
+    try {
+      return inspector && inspector.collectOwners ? inspector.collectOwners().map(function (change) { return change.owner; })
+        .filter(function (owner) { return owner !== 'site' && owner !== 'section'; }) : [];
+    } catch (error) { return ['settings']; }
   }
   function unsavedNames() {
     var names = [];
     changedOwners().forEach(function (owner) { addName(names, ownerLabels[owner] || 'Settings'); });
     ['templates', 'themes', 'builder'].concat(Object.keys(topSave.tabs)).forEach(function (key) {
-      if (topSave.tabs[key].dirty()) addName(names, topSave.tabs[key].label);
+      if (tabDirty(key)) addName(names, topSave.tabs[key].label);
     });
     return names;
   }
