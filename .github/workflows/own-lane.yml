@@ -1,0 +1,60 @@
+name: Own lane second-joining-cb22a6a9
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/second-joining-cb22a6a9']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-look-library-upload-save.test.ts
+          - part: 2
+            files: test/ci-known-red.test.ts test/dyn-look-b1-live-bytes.test.ts test/dyn-look-b6-ab-tab.test.ts test/dyn-look-p01-layout-look.test.ts test/dyn-look-p05-open-after-save.test.ts test/dyn-look-s6-here-studio.test.ts test/dyn-look-s9-custom-css.test.ts test/edge-asset-seed.test.ts test/inspector-engine-catalogue.test.ts test/r6-P15-board.test.ts
+          - part: 3
+            files: test/ci-pieces.test.ts test/dyn-look-b5-here-halftyped.test.ts test/dyn-look-p01-save-where-edited.test.ts test/dyn-look-p05-half-number-left.test.ts test/dyn-look-text-balance.test.ts test/dyn-r7-live-render.test.ts test/dyn-x5-flag-off-bytes.test.ts test/fbc-int-dyn-legacy.test.ts test/leadgen-quote-builder-ui.test.ts test/x06-funnel-head.test.ts
+          - part: 4
+            files: test/dyn-look-p01-none-gutters.test.ts test/dyn-look-p01-save-keep.test.ts test/dyn-look-p01-step-weight.test.ts test/dyn-look-p01-type-over.test.ts test/edge-purge-leadgen-quotes.test.ts test/fbc-10-28-funnel-board-widgets.test.ts test/fbc-8a-16-funnel-shape.test.ts test/fbc-8a-41-link-colour.test.ts test/int-eng-maps-pack.test.ts
+          - part: 5
+            files: test/dyn-look-b5-here-draft.test.ts test/dyn-look-c-theme-preview-looks.test.ts test/dyn-look-p01-b6-panels.test.ts test/dyn-look-p01-set-space.test.ts test/dyn-r7-catalogue-editor.test.ts test/edge-dyn-files-seed.test.ts test/leadgen-p3a-split-parity.test.ts test/leadgen-query-rounds.test.ts test/leadgen-section-studio-ui.test.ts test/x10-c37-classic-engine-stays.test.ts
+          - part: 6
+            files: test/dyn-f-guard.test.ts test/dyn-look-b1-looks-cursor.test.ts test/dyn-look-p01-b6-allrefused.test.ts test/dyn-look-p05-chips.test.ts test/edge-freshness.test.ts test/edge-runtime-seed.test.ts test/fbc-6a-13-required-margin.test.ts test/leadgen-p8-b3-funnel-identity.test.ts test/leadgen-pixels-after-paint.test.ts test/leadgen-r2-dead-controls-guard.test.ts test/leadgen-runtime-routes.test.ts test/leadgen-runtime-version-pin.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
