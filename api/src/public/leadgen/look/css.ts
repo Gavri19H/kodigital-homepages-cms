@@ -236,7 +236,7 @@ export const LOOK_CSS_TABLE: {
       // A field's own width never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
       keys: ["size.width"],
       write: c => {
-        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width"));
+        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
         return [["width", width], ...(c.role === "input" && width.endsWith("px") ? [["max-width", "100%"] as const] : [])];
       },
     },
