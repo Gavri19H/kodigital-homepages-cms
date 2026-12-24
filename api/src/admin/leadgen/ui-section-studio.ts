@@ -4818,6 +4818,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
           previewBody.look_read_back = true;
+          if (typeof regenerateIds === 'function') { previewBody.part_copies = regenerateIds.copies; }
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
           previewBody.subheadline = draft.subheadline_text || '';
@@ -5508,12 +5509,21 @@ ${ENGINE_WAY_SCRIPT}
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
         }
       }
-      options.body = JSON.stringify(body);
+      var stored = JSON.stringify(body);
+      if (options.method === 'PATCH' && body.content_json !== undefined && regenerateIds.copies) {
+        options.body = JSON.stringify(Object.assign({}, body, { part_copies: regenerateIds.copies }));
+      } else { options.body = stored; }
       return fetch(url, options).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
-          Object.assign(savedSectionBody, JSON.parse(options.body));
+          Object.assign(savedSectionBody, JSON.parse(stored));
+          // A copy in this save has a stored record of its own now. One made while it ran waits for the next.
+          if (body.content_json) {
+            Object.keys(regenerateIds.copies || {}).forEach(function (id) {
+              if (body.content_json.indexOf('"' + id + '"') !== -1) { delete regenerateIds.copies[id]; }
+            });
+          }
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
           return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
@@ -5592,6 +5602,8 @@ ${ENGINE_WAY_SCRIPT}
         return edit && edit.changed && value === node ? edit.record : value;
       }));
     },
+    /** Parts duplicated since the last save, for the server that draws or stores them. */
+    partCopies: function () { return regenerateIds.copies; },
     selected: selectedNode,
     select: selectComponent,
     undo: function () { return historyUndo(); },
@@ -8195,8 +8207,11 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     return true;
   }
   function regenerateIds(node) {
-    node.question_id = newQuestionId();
-    if (node.question_key !== undefined) { delete node.question_key; }
+${inspector ? `    var madeFrom = node.question_id;
+` : ""}    node.question_id = newQuestionId();
+${inspector ? `    // What the copy is made from: its first save (and the canvas until then) compares it with what its look shows, as the panel does.
+    (regenerateIds.copies = regenerateIds.copies || {})[node.question_id] = { from: madeFrom, look: node.look && cloneJson(node.look) };
+` : ""}    if (node.question_key !== undefined) { delete node.question_key; }
     if (node.internal_field) { node.internal_field = uniqueFieldName(node.internal_field); }
     // §5.2/§3.4: at most one node per bind value — a duplicated subtree DETACHES
     // any bound node into a plain text snapshot of the current canonical value

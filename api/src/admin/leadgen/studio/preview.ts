@@ -470,7 +470,7 @@ export const module = {
         if (themePicker && themePicker.value) body.theme_id = themePicker.value;
         if (designPicker && designPicker.value) body.design_id = designPicker.value;
         if (id) body.section_public_id = id;
-        if (!visiting) body.look_read_back = true;
+        if (!visiting) { body.look_read_back = true; body.part_copies = studio.partCopies && studio.partCopies(); }
         // The scripts that draw what the page adds after its start (the country picker, an icon list's words) read the parts here.
         canvas.drawnParts = JSON.parse(body.content_json).components;
         body.headline = section.headline_text;
@@ -486,7 +486,7 @@ export const module = {
             viewport: viewport, headline: body.headline, subheadline: body.subheadline,
             studio_canvas: true, studio_funnel: picker.value, studio_variant: variant.value, studio_answers: body.studio_answers };
           // The chart pack reads Visuals from the helper document's :root.
-          if (body.look_read_back) canvas.chartRequest.look_read_back = true;
+          if (body.look_read_back) { canvas.chartRequest.look_read_back = true; canvas.chartRequest.part_copies = body.part_copies; }
           if (body.frame_context) canvas.chartRequest.theme_from = body.frame_context;
           return reply;
         });
