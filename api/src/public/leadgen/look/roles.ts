@@ -51,6 +51,9 @@ export interface RoleDef {
   label: string;
   owner: RoleOwner;
   elements: RoleElement[];
+  /** Elements only a part's own look draws on (PART_ROLES). A theme's or a funnel's look leaves them as they are: pages that
+   *  store one were made without them. */
+  partElements?: RoleElement[];
   /** Selector per state, a comma list; each part either uses "&" (= the element selector, e.g.
    *  '&.lg-selected, &[aria-checked="true"]') or is a complete ancestor-state selector that ends with the element's
    *  own selector (e.g. ".lg-card.lg-selected .lg-check-badge"). */
@@ -176,6 +179,8 @@ const SHIPPED = roleRegistry(ROLE_FILES);
 
 /** Every role, in look-shape order (container roles before their child roles). */
 export const ROLES: readonly RoleDef[] = SHIPPED.roles;
+/** The roles as a part's own look draws them (css.ts partLookSheet). */
+export const PART_ROLES: readonly RoleDef[] = ROLES.map(role => role.partElements ? { ...role, elements: [...role.elements, ...role.partElements] } : role);
 /** The role with this id; undefined for an unknown id. */
 export const roleById = (id: string): RoleDef | undefined => SHIPPED.roleById(id);
 /** Every element the part type draws, in role order, states resolved; "frame" / "page" elements never (theme only). */

@@ -184,7 +184,7 @@ import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens } from "../../p
 import { dynRoleVarsCss } from "../../public/leadgen/designs/theme-dyn";
 import { packsFor } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, type EngineInput } from "../../public/leadgen/look/engine";
-import { LOOK_SCOPE, effectiveLook, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
+import { LOOK_SCOPE, effectiveLook, partLookSheet, PART_ROLES, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { partLookRows } from "../../public/leadgen/look/write-through";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
@@ -1331,7 +1331,7 @@ function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: Effecti
     marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
       themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design }) +
-      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels })
+      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels, roles: PART_ROLES })
     : undefined;
 }
 
