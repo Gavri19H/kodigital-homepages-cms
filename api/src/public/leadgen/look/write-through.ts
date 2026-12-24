@@ -21,8 +21,6 @@ import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { dynOptionGroups } from "../dynamic/registry";
 import { isFunnelColour } from "../designs/colour";
 import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
-import { getFunnelDesign } from "../designs/registry";
-import { lineInk } from "./css";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
@@ -275,17 +273,13 @@ function overridden(row: MapRow, record: Obj) {
     return base && [base, ...exclusivePartners(base)].some(k => Object.hasOwn(supplied, k));
   });
   if (!keys.length) return;
+  // The line a typed width brought is one thing: its colour goes with it when the choice is pressed again.
+  if (lineless) keys.push(...Object.keys(values).filter(key => key.startsWith("box.border.colour") && !keys.includes(key)
+    && values[key.replace("colour", "width")] !== undefined));
   const paths = new Set(bindingHomes(row, record).filter(path => at(record, path.split(".")) !== undefined));
   for (const e of row.binding.valueMap) if (e.path && holdsField(record, { path: e.path, stored: e.stored })) paths.add(e.path);
   const carry: LookValues = Object.fromEntries(Object.entries(supplied).filter(([key]) =>
     ![key, ...exclusivePartners(key)].some(k => Object.hasOwn(values, k))));
-  // A typed width brings the line back, plain (css.ts lineOff).
-  if (lineless && keys.some(key => parseLookKey(key)?.base === "box.border.width")) {
-    if (values["box.border.style"] === undefined) carry["box.border.style"] = "solid";
-    delete carry["box.border.colour"];
-    const ink = lineInk(row.role, getFunnelDesign());
-    if (ink !== undefined && values["box.border.colour"] === undefined) carry["box.border.colour"] = ink;
-  }
   // "Outline only" is the card's own line, and the design draws that without a look; the map's name for its colour is a darker grey.
   if (row.binding.path === "props.background" && own.stored === "outline") delete carry["box.border.colour"];
   return { control: row.control, role: row.role, stored: own.stored, paths, keys, values, carry };

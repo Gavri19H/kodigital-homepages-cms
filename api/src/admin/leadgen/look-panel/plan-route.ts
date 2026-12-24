@@ -229,7 +229,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       const { requests, refused } = saveLooks([{
         scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow, takenBack as string[]) : changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, rows, dryRun: true, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
+      }], { scope, current, rows, dryRun: true, below: levels?.below ?? grey, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);

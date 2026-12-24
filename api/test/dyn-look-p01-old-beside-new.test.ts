@@ -6,191 +6,32 @@ import { runInNewContext } from "node:vm";
 import { expect, it, onTestFinished } from "vitest";
 import { lookPanelScript } from "../src/admin/leadgen/look-panel/panel";
 import { differentHereModule } from "../src/admin/leadgen/looks-copy/studio";
-import { validateThemeBody } from "../src/admin/leadgen/themes-handlers";
 import admin from "../src/admin/router";
-import { renderSectionComponents } from "../src/public/leadgen/components/presets";
-import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
-import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
-import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
-import { resolveTokens, validateTheme, withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
-import { DYN_ANSWER_PAGE_CSS, dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
-import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
-import { answerCardCss } from "../src/public/leadgen/dynamic/l2/answer-cards";
-import { appearanceCss, numberAppearanceCss } from "../src/public/leadgen/dynamic/r6-p03/appearance";
-import { fieldCss } from "../src/public/leadgen/dynamic/r6-p04/appearance";
 import { trustPreviewCss } from "../src/public/leadgen/dynamic/trust/preview-css";
 import { renderTimer } from "../src/public/leadgen/dynamic/timer/render";
 import * as sheets from "../src/public/leadgen/look/css";
 import { MAP_ROWS } from "../src/public/leadgen/look/map";
-import { funnelLooksWithOldFields, nodesWithOldLooks } from "../src/public/leadgen/look/precedence";
 import { oldFieldOf } from "../src/public/leadgen/look/project";
 import { ROLES, THEME_ONLY_PARTS } from "../src/public/leadgen/look/roles";
-import { lookSaveRequests, mergedLooks, planLookSave, saveLooks } from "../src/public/leadgen/look/save";
 import { lookKeyOffered, validateLook, type LookValues } from "../src/public/leadgen/look/shape";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { makePart, parts as prepare } from "./helpers/dyn-look-check7-inputs";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { fakeDocument, one, walk } from "./helpers/dyn-look-s6-dom";
+import { active, cascade, drawnAs, edges, get, paint, pages, part, put, same, shadow, state, style, suffixes, today, widths, type State } from "./helpers/dyn-look-p01-drawn";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { visiblePage } from "./helpers/leadgen-visible-paint";
 import { env } from "./helpers/x06-a2-sqlite";
 
-const { LOOK_SCOPE } = sheets;
 type Obj = Record<string, any>;
-// The records of a page. `save` stores one panel edit the way the panel does: planner, requests, theme validator.
 type A = any;
-(globalThis as A).__LG_DYN_LANES_OFF__ = false;
-ensureDynamicRegistered();
-
-const baseTheme: A = { id: "sample", name: "Sample",
-  roles: { brand_primary: "#123456", accent: "#DD6611", page_bg: "#FFFFFF", card: "#F4F3F0", text: "#112233", success: "#007733", error: "#AA3322" },
-  typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 },
-  controls: { field_height: "medium", button_size: "m", corners: "rounded" } };
-type State = { theme: A; inline?: A; frame?: A; parts: A[] };
-function save(st: State, scope: string, edit: A): State {
-  const s: State = structuredClone(st);
-  if (scope === "theme") {
-    const plan = planLookSave({ scope: "theme", targetId: s.theme.id, current: s.theme, rows: MAP_ROWS, ...edit } as A);
-    const { value, errors } = validateThemeBody(lookSaveRequests(plan)[0]!.body as A, s.theme) as A;
-    if (!value) throw new Error(JSON.stringify(errors));
-    s.theme = { ...value, id: s.theme.id };
-  } else if (scope === "funnel") {
-    const plan = planLookSave({ scope: "funnel", targetId: "f", current: { theme: s.inline ?? {}, frame: s.frame ?? {} }, rows: MAP_ROWS, ...edit } as A);
-    const requests = lookSaveRequests(plan), body = requests[0]!.body as A;
-    for (const { body } of requests) if ((body as A).frame_config_json) s.frame = (body as A).frame_config_json;
-    if (body.theme_json) s.inline = body.theme_json;
-    else { s.inline = { ...(s.inline ?? {}), looks: mergedLooks(s.inline?.looks, body.looks) }; if (body.dyn) s.inline.dyn = { ...s.inline.dyn, ...body.dyn }; }
-  } else {
-    const plan = planLookSave({ scope: "part", targetId: "section", current: { section: { content_json: { components: s.parts } }, nodePath: [edit.at ?? 0] }, rows: MAP_ROWS, ...edit } as A);
-    s.parts = (lookSaveRequests(plan)[0]!.body as A).content_json.components;
-  }
-  return s;
-}
-function put(record: A, path: string, value: unknown) {
-  const keys = path.split("."), last = keys.pop()!;
-  const parent = keys.reduce((o, key) => o[key] ??= {}, record);
-  if (value === undefined) delete parent[last];
-  else parent[last] = value;
-}
-const get = (record: A, path: string) => path.split(".").reduce((o, key) => o?.[key], record);
-function part(entry: string, values: A = {}, index = 1) {
-  const node: A = makePart(entry, index);
-  prepare[entry]?.(node);
-  if (entry === "part-picture") node.props = { logoMediaId: "example/image.webp" };
-  if (entry === "part-card") node.children = [{ type: "QuestionHeadline", question_id: "title", props: { text: "Example" } }];
-  if (entry === "part-headline") { delete node.bind; node.props = { text: "Example" }; }
-  for (const [path, value] of Object.entries(values)) put(node, path, value);
-  return node;
-}
-const state = (entry: string, values: A = {}, theme = {}): State =>
-  ({ theme: { ...structuredClone(baseTheme), ...theme }, parts: [part(entry, values)] });
+const { save, render } = today, both = (s: State) => pages(s);
 const change = (s: State, role: string, changes: A, scope = "part") => save(s, scope, { role, changes });
-const widths = [390, 1280];
-const suffixes = ["", "@phone", "@desktop"];
-function active(suffix: string, width: number) {
-  return suffix === "" || (suffix === "@phone" ? width === 390 : width === 1280);
-}
-
-function render(s: State) {
-  const ref = validateTheme({ theme_id: s.theme.id });
-  const tokens = resolveTokens(getFunnelDesign(), ref.theme, null, withFunnelOwnValues(s.theme, { theme_id: s.theme.id, ...s.inline }));
-  const { design, roles, theme_controls } = tokens;
-  const levels = { saved: s.theme.looks, theme: s.theme, funnelTheme: s.inline,
-    funnel: funnelLooksWithOldFields(s.inline?.looks, s.theme.looks, s.inline, undefined) };
-  const nodes = nodesWithOldLooks(s.parts, levels);
-  let html = renderSectionComponents(nodes, design as A, {
-    headline_text: "", subheadline_text: "", picture_branding: null, dynamicVisitor: true, vehicle: null, theme_controls,
-  });
-  // The page's own script writes the review card's choice into its style (dynamic/reviews/client/css.ts).
-  for (const node of nodes as A[]) if (node.type === "Reviews" && node.props.card) {
-    const look = node.props.card, own = "background:" + (look === "filled" ? "var(--lg-dyn-role-card_background,var(--lg-card))" : "transparent") +
-      ";border:" + (look === "outline" ? "1px solid var(--lg-dyn-role-border,var(--lg-border))" : "none") +
-      ";color:var(--lg-dyn-role-text_primary,var(--lg-role-text_primary,inherit))";
-    html = html.replace(/(<figure data-lg-review-card[^>]*style="[^"]*)/g, "$1;" + own);
-  }
-  const drawn = sheets.themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design }) +
-    sheets.partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels });
-  const frame = renderQuoteFrame({ effectiveTokens: tokens, frame: effectiveFrame("centered").frame,
-    sectionsHtml: html, sectionCount: 1, bannersMountHtml: "",
-    root: { funnelId: "sample", funnelVariantId: "v", quoteId: "q", contentVersion: 1 } });
-  const dyn = dynThemeCss(s.theme, roles, s.inline?.dyn);
-  const chrome = funnelChromeCss(design, undefined, { frameRegions: true });
-  const css = dyn + (dyn ? DYN_ANSWER_PAGE_CSS : "") + answerCardCss(s.parts, design) + drawn;
-  return { frame, chrome, css, sheets: drawn };
-}
-type Render = ReturnType<typeof render>;
-const edges = ["top", "right", "bottom", "left"];
-// visiblePage takes one rule per line. Distribute border shorthands before
-// specificity is compared, including the zero sides of an underline.
-function expand(css: string) {
-  const at = /(?<=[{;"])\s*(border(?:-top|-right|-bottom|-left)?|padding|background|border-style|border-width|border-color):\s*([^;}"]+)/g;
-  return css.replaceAll("border-inline-start:", "border-left:")
-    .replace(/margin-block:([^;"}]+)/g, "margin-top:$1;margin-bottom:$1").replace(at, (_, prop: string, raw: string) => {
-    const bang = raw.includes("!important") ? "!important" : "";
-    const value = raw.replace(bang, "").trim();
-    const fields = value.split(/\s+(?![^(]*\))/);
-    if (prop === "background") return "background-color:" + raw;
-    if (prop === "padding" || /-(style|width|color)$/.test(prop)) {
-      const [t, r = t, b = t, l = r] = fields;
-      return edges.map((edge, i) => (prop === "padding" ? "padding-" + edge : prop.replace("-", "-" + edge + "-")) +
-        ":" + [t, r, b, l][i] + bang).join(";");
-    }
-    const [w, style = "none", ...ink] = fields;
-    return (prop === "border" ? edges.map(e => "border-" + e) : [prop]).map(p =>
-      p + "-width:" + w + bang + ";" + p + "-style:" + style + bang + ";" + p + "-color:" +
-        (ink.join(" ") || "currentColor") + bang).join(";");
-  });
-}
-function cascade(r: Render, width: number) {
-  const doc = r.frame;
-  const html = doc.replace(/<style>[^]*?<\/style>/g, "").replace(/style="[^"]*background:transparent;[^"]*"/g, "$& data-transparent");
-  const css = (r.chrome + r.css
-    + appearanceCss + numberAppearanceCss + fieldCss)
-    .replaceAll(':not(:is(.lg-selected,[aria-checked="true"],[aria-pressed="true"],[data-selected="true"]))', ':not(.lg-selected)')
-    .replace(/\s+/g, " ").replace(/, +/g, ",")
-    .replaceAll(LOOK_SCOPE, "#lg-funnel-root")
-    .replace(/@supports[^{]*\{(?:[^{}]*\{[^{}]*\}\s*)*\}/g, "")
-    .replaceAll('[style*="--lg-field-border"]', '[data-field-border]')
-    .replace(/@property[^{]*\{[^}]*\}/g, "").replace(/@media([^{]*)\{((?:[^{}]*\{[^{}]*\}\s*)*)\}/g,
-      (_, query, body) => width === 390 && query.includes("max-width: 480px") ? body : "")
-    .replace(/@container lg-page \((min|max)-width: ([\d.]+)px\)\{((?:[^{}]*\{[^{}]*\})*)\}/g,
-      (_, kind, px, body) => (kind === "max" ? width <= +px : width >= +px) ? body : "")
-    .replaceAll('[style*="background:transparent;"]', "[data-transparent]").replaceAll(":root{", "html{")
-    .replace(/\s*([{};])\s*/g, "$1").replaceAll("}", "}\n");
-  return visiblePage(expand(css), "<html>" + expand(html) + "</html>", width === 390 ? "mobile" : "desktop");
-}
-function style(page: ReturnType<typeof cascade>, target: string) {
-  const el = page.visible.find(e => e.classes.includes(target) || e.el.attrs.has(target));
-  if (!el) throw new Error("No visible " + target);
-  return Object.fromEntries([...el.style].map(([key, w]) => [key, w.value]));
-}
-function shadow(raw?: string, geometry = false) {
-  if (!raw || raw === "none") return null;
-  const parts = /^(-?\d+)(?:px)? (-?\d+)(?:px)? (\d+)(?:px)?(?: (-?\d+)(?:px)?)? (.+)$/.exec(raw);
-  if (!parts) throw new Error("Unexpected shadow " + raw);
-  const [, x, y, blur, spread = "0", colour] = parts;
-  const ink = colour!.replace(/rgb\((\d+) (\d+) (\d+) \/ ([.\d]+)(%?)\)/, (_, r, g, b, a, pct) =>
-    "rgba(" + [r, g, b, +a / (pct ? 100 : 1)].join(",") + ")").replace(/rgba\((\d+),(\d+),(\d+),([\d.]+)\)/,
-    (_, r, g, b, a) => "#" + [r, g, b, Math.round(+a * 255)].map(n => Number(n).toString(16).padStart(2, "0")).join("")).toUpperCase();
-  if (!geometry && (/^#[\dA-F]{6}00$/.test(ink) || ![x, y, blur, spread].some(Number))) return null;
-  return { x: Number(x), y: Number(y), blur: Number(blur), spread: Number(spread), ink };
-}
-function paint(page: ReturnType<typeof cascade>, target: string) {
-  const s = style(page, target);
-  const lines = edges.map(edge => {
-    const w = s["border-" + edge + "-width"], type = s["border-" + edge + "-style"];
-    return !type || type === "none" || !parseFloat(w!) ? null : [w, type, s["border-" + edge + "-color"]];
-  });
-  return { shadow: shadow(s["box-shadow"]), lines, corners: s["border-radius"] === "0px" ? "0" : s["border-radius"],
-    fill: s["background-color"] === "#00000000" ? "transparent" : s["background-color"], text: s.color, padding: edges.map(e => s["padding-" + e]),
-    height: Math.max(parseFloat(s.height!) || 0, parseFloat(s["min-height"]!) || 0), width: s.width, sizing: s["box-sizing"] };
-}
-const both = (s: State) => { const r = render(s); return widths.map(w => cascade(r, w)); };
 const line = "box.border.width", lineStyle = "box.border.style", lineColour = "box.border.colour", newFill = "#3579AC";
-const drawnAs = (s: State, target: string) => both(s).map(p => paint(p, target));
-const same = (s: State, before: State, target: string) => expect(drawnAs(s, target)).toEqual(drawnAs(before, target));
+/** What a press of a width over a choice without a line stores with it, so that it is drawn (X71: a record saved before stays as it was). */
+const drawnLine = (end: string, ink?: string) => ({ [lineStyle + end]: "solid", ...(ink && { [lineColour + end]: ink }) });
 
 // ---- the reader's list (M2, M3, M5, M6, M7)
 for (const suffix of suffixes) {
@@ -198,7 +39,7 @@ for (const suffix of suffixes) {
   for (const height of [40, 54, 56]) it("M2 theme field height Large gives way to " + height + " at " + at + ", Reset brings Large back", () => {
     const s = state("part-email", {}, { controls: { field_height: "large", button_size: "m", corners: "rounded" } });
     const next = change(s, "input", { ["size.height" + suffix]: height + "px" }, "theme");
-    expect(next.theme.looks).toEqual({ input: { ["size.height" + suffix]: height + "px" } });
+    expect(next.theme.looks).toEqual({ input: { ["size.height" + suffix]: height + "px", ["size.min_height" + suffix]: 0 } });
     expect(next.theme.controls.field_height).toBe("large"); // still supplies the inner space
     both(next).forEach((p, i) => expect(paint(p, "lg-input").height).toBe(active(suffix, widths[i]!) ? height : 60));
     const back = change(next, "input", { ["size.height" + suffix]: null }, "theme");
@@ -270,12 +111,12 @@ for (const scope of ["part", "theme", "funnel"]) {
   });
 }
 
-for (const [entry, role, path, old, target, ink] of [["part-reviews", "review_card", "props.card", "plain", "data-lg-review-card", "#D2D9E5"],
+for (const [entry, role, path, old, target, ink] of [["part-reviews", "review_card", "props.card", "plain", "data-lg-review-card", "border"],
   ["part-choice", "answer_card", "props.dyn.choice_look.no_border", true, "lg-btn-answer", "#D2D9E5"]] as const) for (const suffix of suffixes) {
   it("M3 a width over " + entry + " without a border is a plain line, on the page and in the editor's view" + suffix, () => {
     const s = state(entry, { [path]: old }), next = change(s, role, { [line + suffix]: 3 });
-    expect(next.parts[0].look).toEqual({ [role]: { [line + suffix]: 3 } });
-    both(next).forEach((p, i) => expect(paint(p, target).lines).toEqual(Array(4).fill(active(suffix, widths[i]!) ? ["3px", "solid", ink] : null)));
+    expect(next.parts[0].look).toEqual({ [role]: { [line + suffix]: 3, ...drawnLine(suffix, ink) } });
+    both(next).forEach((p, i) => expect(paint(p, target).lines).toEqual(Array(4).fill(active(suffix, widths[i]!) ? ["3px", "solid", "#D2D9E5"] : null)));
     same({ ...next, parts: (partReadBack({ components: next.parts }) as A).components }, next, target);
     expect(change(next, role, { [line + suffix]: null }).parts).toEqual(s.parts);
   });
@@ -284,7 +125,7 @@ for (const [entry, role, path, old, target, ink] of [["part-reviews", "review_ca
 for (const fill of ["fill", "soft"]) for (const scope of ["theme", "funnel"]) for (const suffix of suffixes) {
   it("a width over the theme's old " + fill + " button is a plain line, typed on the " + scope + suffix, () => {
     const s = state("part-button", {}, { button_style: { fill } }), next = change(s, "button", { [line + suffix]: 3 }, scope);
-    expect((scope === "theme" ? next.theme : next.inline).looks).toEqual({ button: { [line + suffix]: 3 } });
+    expect((scope === "theme" ? next.theme : next.inline).looks).toEqual({ button: { [line + suffix]: 3, ...drawnLine(suffix) } });
     expect(next.theme.button_style.fill).toBe(fill);
     both(next).forEach((p, i) => expect(paint(p, "lg-continue").lines.map(l => l?.slice(0, 2) ?? null))
       .toEqual(Array(4).fill(active(suffix, widths[i]!) ? ["3px", "solid"] : null)));
@@ -336,11 +177,12 @@ const editorCases = [
 ] as const;
 for (const [entry, role, path, old, key, value, target] of editorCases) for (const suffix of suffixes) {
   if (old === true && key === lineStyle && !suffix) continue; // the only value of this choice: it goes at once
-  const s = state(entry, { [path]: old }), typed = () => change(s, role, { [key + suffix]: value }), { control } = rowFor(entry, path);
+  const s = state(entry, { [path]: old }), typed = () => change(s, role, { [key + suffix]: value }),
+    beside = key === line && (old === "none" || old === true) ? drawnLine(suffix, role === "info_card" ? "#E8ECF2" : "#D2D9E5") : {}, { control } = rowFor(entry, path);
   it("M5 press again " + entry + " " + path + suffix, () => {
     const now = typed();
     expect(get(now.parts[0], path)).toBe(old);
-    expect(now.parts[0].look).toEqual({ [role]: { [key + suffix]: value } });
+    expect(now.parts[0].look).toEqual({ [role]: { [key + suffix]: value, ...beside } });
     const view = (partReadBack({ components: now.parts }) as A).components[0];
     expect(view.unmatched_presets).toContain(control);
     expect(get(view, path)).toBeUndefined();
@@ -365,7 +207,7 @@ for (const [entry, role, path, old, key, value, target] of editorCases) for (con
       n.unmatched_presets = n.unmatched_presets.filter((v: string) => v !== control);
     });
     expect(get(now.parts[0], path)).toBeUndefined();
-    expect(Object.keys(now.parts[0].look?.[role] ?? {})).toEqual(suffix || !rowFor(entry, path).look.includes(key) ? [key + suffix] : []);
+    expect(Object.keys(now.parts[0].look?.[role] ?? {})).toEqual(suffix || !rowFor(entry, path).look.includes(key) ? [key + suffix, ...(suffix ? Object.keys(beside) : [])] : []);
   });
 }
 it("a fill typed over a card without a background opens no line", () => {
@@ -443,7 +285,8 @@ for (const row of named) it("X66 " + row.control + ": the last value covered tak
     if (value === undefined) throw new Error("no value for " + key);
     const before = next;
     next = change(next, row.role, { [key]: value }, scope);
-    expect(Object.keys(looks(next)[row.role]).sort(), "only what was typed").toEqual(keys.slice(0, i + 1).sort());
+    const now = keys.slice(0, i + 1), bare = oldFieldOf(row, record(s))!.look[lineStyle] === "none" && now.includes(line) && !now.includes(lineStyle);
+    expect(Object.keys(looks(next)[row.role]).sort(), "only what was typed").toEqual([...now, ...(bare ? [lineStyle] : [])].sort());
     if (i < keys.length - 1 || others.length) {
       expect(get(record(next), path), "kept").toEqual(get(record(s), path));
       expect(change(next, row.role, { [key]: null }, scope), "Reset").toEqual(
@@ -627,11 +470,28 @@ async function panel(scope: string, values: LookValues = {}, lower: LookValues =
       await new Promise<void>(resolve => setImmediate(resolve));
     } while (pending.length);
   }
+  // The open section as the editor holds it: Different here puts its values into it, the section's own Save stores it.
+  const events: Record<string, Function> = {}, back: string[] = [], forth: string[] = [];
+  let waiting: A[] = [], last = "";
+  const now = () => JSON.stringify([f.content, waiting]), step = () => { if (now() === last) return; back.push(last); forth.length = 0; last = now(); };
+  const restore = (from: string[], to: string[]) => {
+    to.push(last);
+    last = from.pop()!;
+    [f.content.components, waiting] = [JSON.parse(last)[0].components, JSON.parse(last)[1]];
+    events.change!();
+    events.select!();
+  };
+  last = now();
+  const studio = {
+    selected: () => f.content.components[0], select: () => events.select!(), nameOf: (n: Obj) => n.type, typing() {}, saving: () => undefined,
+    state: () => ({ public_id: SEC.a }), draftSection: () => ({ content: structuredClone(f.content) }), waiting: () => waiting,
+    hold(list: A[], join: boolean) { waiting = list; if (join) last = now(); else step(); },
+    settle(list: A[], _qid: string, part: Obj) { waiting = list; f.content.components[0] = part; last = now(); events.change!(); },
+    on: (name: string, fn: Function) => { events[name] = fn; },
+  };
   const inspector = {
     populate(_entry: string, _record: object) {}, funnelContext: async () => ({ public_id: FUNNEL }),
-    module(_name: string, mod: Obj) {
-      mod.mount(host, { selected: () => node, state: () => ({ public_id: SEC.a, content: f.content }), on() {} });
-    },
+    module(_name: string, mod: Obj) { mod.mount(host, studio); },
   };
   const window = { __LG_INSPECTOR__: inspector, fetch, ...(scope === "theme" && { __LG_THEME_FUNNELS__: [FUNNEL] }) };
   runInNewContext(scope === "part" ? differentHereModule.script : lookPanelScript(), { window, document, fetch, console });
@@ -653,11 +513,23 @@ async function panel(scope: string, values: LookValues = {}, lower: LookValues =
     }
   }
   const stored = () => f.own(scope)?.button ?? {};
-  const save = one(box, "data-look-save");
-  return { edit, stored, settle, box, shown: () => field(borderStyle).value, save, async commit() {
-    save.fire("click");
-    await settle();
-    expect(one(box, "data-look-status").textContent).toContain("Saved.");
+  const save = scope === "part" ? undefined : one(box, "data-look-save");
+  /** The Save the person presses: the panel's own, or the section's, which waits for what is on its way and stops with a reason. */
+  async function press() {
+    if (save) { save.fire("click"); await settle(); return one(box, "data-look-status").textContent; }
+    let stopped = "", waited: Promise<unknown> | undefined;
+    do {
+      await waited;
+      waited = undefined;
+      events["before-save"]!({ cancel(said: string) { stopped = said; }, wait(work: Promise<unknown>) { waited = work; } });
+    } while (waited);
+    if (stopped) return stopped;
+    const body = JSON.stringify({ content_json: f.content }), url = "/api/admin/leadgen/sections/" + SEC.a;
+    const answered = answer?.(url, { method: "PATCH", body }) ?? await f.request(url, { method: "PATCH", headers: { "content-type": "application/json" }, body });
+    return answered.ok ? "Saved." : (await answered.json() as Obj).error;
+  }
+  return { edit, stored, settle, box, save, press, field, content: f.content, undo: () => restore(back, forth), redo: () => restore(forth, back), async commit() {
+    expect(await press()).toContain("Saved.");
     return stored();
   }, desktop() { for (const key of [width, borderStyle, colour]) one(row(key), "data-look-desktop").fire("click"); } };
 }
@@ -669,38 +541,32 @@ for (const scope of ["theme", "funnel", "part"]) {
     if (end) p.desktop();
     p.edit(width, 3);
     expect(await p.commit()).toEqual({ [width + end]: 3 });
-    if (end) p.desktop();
+    if (end && scope !== "part") p.desktop(); // Different here stays as it was opened
     p.edit(width, null);
     expect(await p.commit()).toEqual({});
   });
   it(scope + " panel: a refused, a failed and a second press while saving lose nothing", async () => {
-    const p = await panel(scope);
-    const writes = (init: RequestInit, url: string) => init?.method === "PATCH" || init?.method === "PUT" ? url : undefined;
+    const p = await panel(scope), writes = (init: RequestInit) => init?.method === "PATCH" || init?.method === "PUT";
     onTestFinished(() => { answer = undefined; });
+    p.edit(width, 3);
     for (const status of [400, 500]) {
-      answer = (url, init) => writes(init, url) ? Response.json({ error: "No" }, { status }) : undefined;
-      p.edit(width, 3);
-      p.save.fire("click");
-      await p.settle();
+      answer = (_, init) => writes(init) ? Response.json({ error: "No" }, { status }) : undefined;
+      expect(await p.press()).toBe("No");
       expect(p.stored()).toEqual({});
-      expect(p.save.disabled).toBe(false);
     }
     answer = undefined;
-    p.save.fire("click");
-    if (scope === "part") { // this panel locks its fields while a save runs
-      expect(walk(p.box).find(n => n.tagName === "FIELDSET")!.disabled).toBe(true);
-      await p.settle();
-    }
+    const first = p.press();
     p.edit(colour, purple); // while the save runs
+    await first;
     await p.settle();
-    if (!p.save.disabled) { p.save.fire("click"); await p.settle(); }
+    await p.press();
     expect(p.stored()).toEqual({ [width]: 3, [colour]: purple });
   });
 }
 it("theme panel: a width over the old Soft keeps Soft, and Reset gives the first record back", async () => {
   const p = await panel("theme", {}, {}, { saved: { button_style: { fill: "soft" } } });
   p.edit(width, 3);
-  expect(await p.commit()).toEqual({ [width]: 3 });
+  expect(await p.commit()).toEqual({ [width]: 3, [borderStyle]: "solid" });
   p.edit(width, null);
   expect(await p.commit()).toEqual({});
 });

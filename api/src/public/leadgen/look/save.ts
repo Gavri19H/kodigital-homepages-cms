@@ -26,13 +26,14 @@ import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/s
 import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
 import { sha256Hex } from "../../../leadgen/meta-hash";
 import { isFunnelColour } from "../designs/colour";
+import { getFunnelDesign } from "../designs/registry";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { lookResetKeeps } from "../dynamic/r6-m02/look-units";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -60,7 +61,9 @@ export interface LookSavePlan {
 
 export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[]
   /** Settings with their own save behind a value shown here (precedence.ts cardsBehind): resetting the value clears them. */
-  behind?: Readonly<Record<LookKey, readonly LookClear[]>> } &
+  behind?: Readonly<Record<LookKey, readonly LookClear[]>>
+  /** The levels under the one saved, where the caller reads them (plan-route.ts). */
+  below?: Omit<StoredLooks, "rows"> } &
   ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown; path?: string; row?: number } }
   /** CR-S9-10(1): the theme's or funnel's custom styling, null removes it; never on a part. */
   | { customStyling: string | null });
@@ -331,6 +334,46 @@ function stillSupplies(row: MapRow, rows: readonly MapRow[], scope: LookScope, r
     || alsoDraws(row, record).some(({ role, keys }) => !keys.some(key => covered(role, key)));
 }
 
+/** The colour of the line an old choice switched off. */
+function lineInk(role: RoleId, theme: Obj): LookValue | undefined {
+  if (role === "review_card") return "border";
+  const design = getFunnelDesign();
+  const own = role === "answer_card" ? design.iconCard.border : role === "info_card" ? design.cardPanel.border : "";
+  return role === "info_card" && parseObj(theme.card_defaults).border_role as LookValue || /\bsolid\s+(.+)$/.exec(own)?.[1];
+}
+
+/** What a typed value needs beside it to be drawn over an old choice that stays stored (X66): a border width a line, where the choice has
+ *  none ("Filled", "None"); an exact height no lowest height. Stored by the press, so a record saved before draws as it did (X71).
+ *  A reset takes back what only the reset value needed. */
+function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: StoredLooks, node: Obj | undefined) {
+  const WIDTH = "box.border.width", STYLE = "box.border.style", COLOUR = "box.border.colour", HEIGHT = "size.height", LEAST = "size.min_height";
+  const sources = lookSources(role, beneath), values = effectiveLook(role, beneath);
+  const put = (key: LookKey, value: LookValue | null) => { changes[key] = value; if (value === null) delete own[key]; else own[key] = value; };
+  const from = (key: LookKey, end: string) => sources[key + end]?.from ?? sources[key]?.from;
+  const props = parseObj(node?.props);
+  const lineOff = from(STYLE, "") === "old" && values[STYLE] === "none"
+    || role === "info_card" && props.background === "transparent" && parseObj(props.dyn).card_border == null;
+  const ink = lineOff ? lineInk(role, parseObj(beneath.old?.theme?.theme)) : undefined;
+  const ends = ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix];
+  const typed = (key: LookKey) => changes[key] != null, taken = (key: LookKey) => changes[key] === null;
+  for (const end of lineOff ? ends : []) {
+    if (!taken(WIDTH + end) || typed(STYLE + end) || own[STYLE + end] !== "solid") continue;
+    put(STYLE + end, null);
+    if (ink !== undefined && own[COLOUR + end] === ink) put(COLOUR + end, null);
+  }
+  for (const end of lineOff ? ends : []) {
+    if (!(Number(own[WIDTH + end]) > 0) || from(STYLE, end) !== "old" && from(STYLE, end)) continue;
+    const bare = own[STYLE] === undefined && own[STYLE + end] === undefined && (typed(WIDTH + end) || taken(STYLE) || taken(STYLE + end));
+    if (bare) put(STYLE + end, "solid");
+    if (ink !== undefined && (bare || (own[STYLE + end] ?? own[STYLE] ?? "none") !== "none" && (taken(COLOUR) || taken(COLOUR + end)))
+      && own[COLOUR] === undefined && own[COLOUR + end] === undefined && (from(COLOUR, end) ?? "old") === "old") put(COLOUR + end, ink);
+  }
+  for (const end of from(LEAST, "") === "old" ? ends : []) {
+    if (typed(HEIGHT + end) && changes[HEIGHT + end] !== "auto" && own[LEAST + end] === undefined) put(LEAST + end, 0);
+    else if (taken(HEIGHT + end) && !typed(LEAST + end) && own[LEAST + end] === 0) put(LEAST + end, null);
+  }
+}
+
 /** Clears each source field a change replaces. All roles it supplied may lose values. */
 function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
   itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, reset: (role: RoleId, key: LookKey) => boolean = () => false) {
@@ -565,6 +608,10 @@ export function lookSavePlanner(deps: {
       }
       if (!carried) break;
     }
+    for (const [dest, changes] of Object.entries(looks)) {
+      const next = parseObj(mergedLooks(stored, { [dest]: changes })?.[dest]), rest = withoutCleared(scope, records, clear);
+      besideTyped(dest, changes, next, { ...input.below, old: { ...input.below?.old, [scope]: oldSource(rest) }, rows }, rest.node);
+    }
     // A reset takes the setting that supplies the value as a whole, nothing of it is carried over. A key that only makes
     // way for another choice of the same save is no reset.
     if ("changes" in input) for (const [key, value] of Object.entries(input.changes)) {
@@ -726,7 +773,7 @@ type BatchOptions = SaveLooksOptions & {
   onResponse?(request: ReadRequest | SaveRequest, status: number, undo: boolean): void;
 };
 type KeysOnly = { scope: LookScope; dryRun: true; fetch?: never };
-type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] } & Pick<LookSaveInput, "behind">;
+type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] } & Pick<LookSaveInput, "behind" | "below">;
 type StylingChange = Pick<LookChange, "scope" | "targetId"> & { customStyling: string | null };
 type SavePreview = { requests: LookSaveRequest[]; refused: SaveLooksResult["refused"] };
 type Edit = { change: LookChange; index: number };
@@ -837,7 +884,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
     const change = edits[0]?.change;
     if (!change) return { requests: [], refused };
     const { scope, targetId, role, changes: values, control } = change;
-    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS, behind: o.behind };
+    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS, behind: o.behind, below: o.below };
     if (control) return { requests: lookSaveRequests(planLookSave({ ...target, control })), refused };
     const preview = (changes: LookChanges) => lookSaveRequests(planLookSave({ ...target, role, changes }));
     try {

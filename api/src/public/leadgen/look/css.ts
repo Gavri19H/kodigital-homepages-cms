@@ -40,7 +40,7 @@ import { write as writePlacement } from "./css-v2/placement";
 import { write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { rowsForKey } from "./map/index";
-import { effectiveLook, exclusivePartners, type StoredLooks } from "./project";
+import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
   CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
@@ -135,32 +135,6 @@ const CORNERS = [
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
 ] as const;
 const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
-
-type LookNode = Record<string, unknown>;
-const touchesLook = (values: unknown, key: string) => isObj(values) && Object.keys(values).some(k => parseLookKey(k)?.base === key);
-/** True when an old choice of the part switches the element's line off. */
-function lineOff(node: LookNode, role: RoleId): boolean {
-  const props = isObj(node.props) ? node.props : {}, dyn = isObj(props.dyn) ? props.dyn : {};
-  return effectiveLook(role, { rows: rowsForKey(role, "box.border.style"), old: { part: { node } } })["box.border.style"] === "none"
-    || (role === "info_card" && props.background === "transparent" && !dyn.card_border);
-}
-/** The colour of the line such a choice switched off. */
-export function lineInk(role: RoleId, design: Pick<EffectiveFunnelDesign, "iconCard" | "cardPanel">): LookValue | undefined {
-  if (role === "review_card") return "border";
-  const own = role === "answer_card" ? design.iconCard.border : role === "info_card" ? design.cardPanel.border : "";
-  return /\bsolid\s+(.+)$/.exec(own)?.[1];
-}
-
-/** What the part's old choices, stored beside its look, still do to a value the look holds: `off` = the roles whose line they switched
- *  off (a typed width brings it back, plain and in the design's own colour), `min` = the roles they give a lowest height (it would hold a smaller typed one). */
-function besideLook(node: LookNode): { off?: RoleId[]; min?: RoleId[] } | undefined {
-  if (!isObj(node.look)) return;
-  const own = (key: string) => Object.keys(node.look as Looks).filter(role => touchesLook((node.look as Looks)[role], key));
-  const off = own("box.border.width").filter(role => lineOff(node, role));
-  const min = own("size.height").filter(role =>
-    effectiveLook(role, { rows: rowsForKey(role, "size.min_height"), old: { part: { node } } })["size.min_height"] !== undefined);
-  return off.length || min.length ? { ...(off.length && { off }), ...(min.length && { min }) } : undefined;
-}
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
@@ -636,7 +610,7 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
 }
 
 // `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
-function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean; beside?: ReturnType<typeof besideLook> },
+function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean },
   write: typeof roleRules, extras = false, levels?: LookLevels): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
@@ -657,15 +631,6 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
     if (!base.size && !twins.size && !phones.size) continue;
-    if (opts.beside?.off?.includes(role) || (!opts.partScope && levels && themeLineOff(levels, role))) {
-      const under = (key: string) => [levels?.saved, levels?.funnel].some(level => level?.[role]?.[key] !== undefined);
-      for (const [pass, end] of [[base, ""], [twins, LOOK_SHAPE.desktop.suffix], [phones, LOOK_SHAPE.phone.suffix]] as const) {
-        if (!(Number(pass.get("box.border.width")) > 0)) continue;
-        for (const [key, value] of [["box.border.style", "solid"], ["box.border.colour", lineInk(role, opts.design ?? getFunnelDesign())]] as const) {
-          if (value !== undefined && !pass.has(key) && !base.has(key) && !under(key) && !under(key + end)) pass.set(key, value);
-        }
-      }
-    }
     // Automatic values follow the surface and the column count at the drawing width.
     if (base.get("text.colour") === "auto") {
       for (const pass of [twins, phones]) {
@@ -760,12 +725,11 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           get: k => allows(k, stored) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
-        if ((levels || opts.beside) && c.has("size.height") !== c.has("size.min_height")) {
+        if (levels && c.has("size.height") !== c.has("size.min_height")) {
           const suffix = mobileOnly ? LOOK_SHAPE.phone.suffix : stored === twins ? LOOK_SHAPE.desktop.suffix : "";
           const own = c.has("size.height") ? "size.height" : "size.min_height";
           const [partner] = exclusivePartners(own);
-          if (partner && allows(partner) && (!opts.partScope ? own === "size.height" && raisedMinimum(levels!, role)
-            : (own === "size.height" && opts.beside?.min?.includes(role)) || (levels && hasHeightPartner(levels, role, own, partner, suffix)))) {
+          if (partner && allows(partner) && hasHeightPartner(levels, role, own, partner, suffix)) {
             const reset: Decl = partner === "size.height" ? ["height", "auto"] : ["min-height", "0"];
             out.push(rule(els.flatMap(el => forms(scope, el, opts.partScope)), [reset]));
           }
@@ -1291,9 +1255,7 @@ const PROBE_BREAKPOINTS: LookBreakpoints = getFunnelDesign().breakpoints;
 export function lookAttrs(node: { look?: Looks }, opts: Pick<LookCssOptions, "roles"> = {}): Record<string, string> {
   const look = isObj(node) ? node.look : undefined;
   if (!isObj(look)) return {};
-  // The same look over another old choice can need other rules, so it gets another id.
-  const beside = besideLook(node as LookNode);
-  const id = lookId(beside ? [look, beside] : look);
+  const id = lookId(look);
   // Probe before choosing a design. A conditional alignment alone can require the part tag.
   const probe = { partScope: partScopeOf(id), roles: opts.roles };
   return drawLooks("", look, PROBE_BREAKPOINTS, probe, roleRules, true) ? { "data-lg-look": id } : {};
@@ -1358,23 +1320,10 @@ export function themeLookSheet(scope: string, looks: LookLevels | undefined,
   const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
     || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
   const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
-  const drawn = drawLooks(scope, merged, breakpoints, { ...theme, design: opts.design ?? getFunnelDesign() }, roleRules, true, looks);
-  return withLocalProperties(drawn) + lookSideCss(scope, merged, breakpoints, theme);
+  return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
 export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
-
-/** The theme's old button choice (Filled, Soft) has no line; a width typed over it draws one. */
-const themeLineOff = ({ theme, funnelTheme }: LookLevels, role: RoleId) => effectiveLook(role, { rows: rowsForKey(role, "box.border.style"),
-  old: { theme: { theme }, funnel: { theme: funnelTheme } } })["box.border.style"] === "none";
-
-/** The theme's old size choice (Large) stays while it supplies another value, and its lowest height would hold a smaller typed
- *  height. The size every new theme has competes as it always did: not at all. */
-function raisedMinimum({ theme, funnelTheme }: LookLevels, role: RoleId): boolean {
-  const read = (old: StoredLooks["old"]) => effectiveLook(role, { rows: rowsForKey(role, "size.min_height"), old })["size.min_height"];
-  const now = read({ theme: { theme }, funnel: { theme: funnelTheme } });
-  return now !== undefined && now !== read({ theme: { theme: { controls: { field_height: "medium", button_size: "m" } } } });
-}
 
 /** A stored look competes only in its own pass. A mapped default applies at every width
  *  until a stored height choice replaces it. The design's built-in size never competes. */
@@ -1409,8 +1358,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   }
   let css = "";
   for (const [id, { node, layoutPart }] of parts) {
-    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart,
-      beside: besideLook(node) };
+    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
