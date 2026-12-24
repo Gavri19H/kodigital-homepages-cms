@@ -28,8 +28,8 @@ export async function startBoth() {
   addSite(db, "visitor", "Example", "finance");
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
-  const bindings = env(db);
-  /** The page and the editor read the same saved themes; the page keeps nothing else between two visits. */
+  const bindings = { ...env(db), CACHE: makeKvStub().kv };
+  /** The page and the editor read the same saved themes; nothing else is kept from one request to the next. */
   const visits = async () => {
     const { kv } = makeKvStub(), themes = await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY);
     if (themes) await kv.put(LEADGEN_THEMES_KV_KEY, themes);
@@ -44,7 +44,7 @@ export async function startBoth() {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
     const res = editor
-      ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, bindings, ctx)
+      ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, { ...bindings, CACHE: await visits() }, ctx)
       : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: await visits(), EDGE_INNER: "1" }, ctx);
     await Promise.all(promises);
     await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
