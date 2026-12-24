@@ -6,7 +6,9 @@ import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
-const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}";
+const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" +
+  // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
+  ".studio-canvas-render .studio-container-chip{margin:0!important}.studio-canvas-render .studio-container-chip::after{content:attr(aria-label)}";
 
 // "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
 // scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.

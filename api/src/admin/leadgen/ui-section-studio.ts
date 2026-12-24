@@ -10469,8 +10469,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       chip.className = 'studio-container-chip' + (qid === selectedQuestionId ? ' studio-container-chip-selected' : '');
       chip.setAttribute('data-container-chip', qid);
       chip.setAttribute('title', 'Select this ' + typeLabel(type));
-      chip.appendChild(document.createTextNode(typeLabel(type)));
-      node.insertBefore(chip, node.firstChild);
+${inspector ? `      // Last and empty (studio/preview.ts writes the name with CSS): in front, the first real part would get the space between parts,
+      // and the look rules count every filled element as a part.
+      chip.setAttribute('aria-label', typeLabel(type));
+      node.appendChild(chip);` : `      chip.appendChild(document.createTextNode(typeLabel(type)));
+      node.insertBefore(chip, node.firstChild);`}
     }
   }
   function clearDropClasses() {
