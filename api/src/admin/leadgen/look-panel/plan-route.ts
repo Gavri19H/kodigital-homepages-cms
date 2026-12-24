@@ -67,7 +67,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: Lead
     row: funnel, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
-      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks),
+      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks, MAP_ROWS, looksOf(theme), theme),
     },
     below: { savedTheme: looksOf(saved), ...(saved && { old: { theme: { theme: saved } } }), rows: MAP_ROWS },
   };

@@ -371,7 +371,9 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
       const record = old[field];
       if (record === undefined || record === null) continue;
       const result = project(row, record, role, level, join);
-      if (result) for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
+      if (!result) continue;
+      for (const [key, value] of result.out) offer(key, value, level, { from: "old", level, control: row.control });
+      if (row.replaces && result.out.length && !excluded.has(row.replaces)) excluded.set(row.replaces, level);
     }
   }
   return out;

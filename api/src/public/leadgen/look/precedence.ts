@@ -50,12 +50,16 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
     if (!others.some(o => isObj(o?.[role]))) continue;
     const full: StoredLooks = { ...src, rows };
     const sources = lookSources(role, full);
-    const lifted = Object.keys(sources).filter(k => sources[k]!.from === "old" && sources[k]!.level === level
-      && competes(role, k));
+    // A whole choice that another level stores under a key of its own (the shadow's step) goes where this level's draws.
+    const whole = rows.filter(row => row.replaces && rowRoles(row).includes(role) && !stores(own, role, row.replaces)
+      && others.some(o => stores(o, role, row.replaces!)) && Object.values(sources).some(s => s.from === "old" && s.control === row.control));
+    const lifted = Object.keys(sources).filter(k => { const s = sources[k]!; return s.from === "old" && s.level === level
+      && (competes(role, k) || whole.some(row => row.control === s.control)); });
     if (!lifted.length) continue;
     const values = effectiveLook(role, full);
     out = { ...out, [role]: { ...(isObj(out?.[role]) ? out![role] : {}),
-      ...Object.fromEntries(lifted.map(k => [k, values[k]])) } as LookValues };
+      ...Object.fromEntries(lifted.map(k => [k, values[k]])),
+      ...Object.fromEntries(whole.map(row => [row.replaces, null])) } as LookValues };
   }
   return out;
 }
@@ -89,15 +93,27 @@ export function contentJsonWithOldLooks(contentJson: unknown, levels: { saved?: 
   return next === content.components ? contentJson : JSON.stringify({ ...content, components: next });
 }
 
-/** The sheet and the panel read Cards only where a saved Column would cover a funnel setting.
- *  Keep catalogue order (exact radius after the preset) and leave the save rows untouched. */
-export function funnelReadRows(saved: Looks | undefined, rows: readonly MapRow[] = MAP_ROWS): readonly MapRow[] {
-  if (!isObj(saved?.column)) return rows;
-  const competes = (key: string) => [key, ...exclusivePartners(key)].some(k => stores(saved, "column", k));
+/** A shadow is drawn as a whole. A funnel that stores one number or the colour of its Column shadow takes the others from
+ *  its own Cards shadow, as release 1 did by copying them on save. "None" has none to give: the typed number stands alone.
+ *  The five as a level that asks for them. */
+const SHADOW = ["x", "y", "blur", "spread", "colour"].map(part => `box.shadow.${part}`);
+function restOfShadow(own: Looks | undefined, theme: unknown): Looks | undefined {
+  const cards = isObj(theme) && isObj(theme.card_defaults) ? theme.card_defaults.shadow : undefined;
+  if (typeof cards !== "string" || cards === "none") return undefined;
+  if (!SHADOW.some(key => stores(own, "column", key) || stores(own, "column", key + "@desktop"))) return undefined;
+  return { column: Object.fromEntries(SHADOW.map(key => [key, 0])) } as Looks;
+}
+
+/** The sheet and the panel read Cards only where a saved Column would cover a funnel setting, or for the rest of a
+ *  shadow the funnel stores in part. Keep catalogue order (exact radius after the preset) and leave the save rows untouched. */
+export function funnelReadRows(saved: Looks | undefined, rows: readonly MapRow[] = MAP_ROWS, own?: Looks, theme?: unknown): readonly MapRow[] {
+  const levels = [saved, restOfShadow(own, theme)].filter(looks => isObj(looks?.column));
+  if (!levels.length) return rows;
+  const competes = (key: string) => [key, ...exclusivePartners(key)].some(k => levels.some(looks => stores(looks, "column", k)));
   return rows.map(row => {
     const read = columnReadRow(row);
     if (!read) return row;
-    const look = read.look.filter(competes);
+    const look = read.look.filter(key => competes(key) || (!!read.replaces && stores(saved, "column", read.replaces)));
     if (!look.length) return row;
     if (look.length === read.look.length) return read;
     const options = Object.fromEntries(Object.entries(read.options).map(([name, values]) =>
@@ -124,8 +140,10 @@ export function cardsBehind(role: string, src: StoredLooks): Record<string, Look
 export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks | undefined, themeJson: unknown,
   frameConfig: unknown, rows: readonly MapRow[] = MAP_ROWS): Looks | undefined {
   const layout = stores(funnel, "brand_strip", "place.variant");
-  if (!saved && !layout) return funnel;
+  if (!funnel && !saved) return funnel;
   const parse = (v: unknown) => { try { return typeof v === "string" ? JSON.parse(v) : v; } catch { return undefined; } };
+  const theme = parse(themeJson), shadow = restOfShadow(funnel, theme);
+  if (!saved && !layout && !shadow) return funnel;
   const frame = parse(frameConfig);
   // Without a strip the markup reader would create a group containing only layout and invalidate the entire frame.
   if (layout && !isObj(frame?.brand_logos)) {
@@ -133,11 +151,11 @@ export function funnelLooksWithOldFields(funnel: Looks | undefined, saved: Looks
     delete strip["place.variant"];
     funnel = { ...funnel, brand_strip: strip };
   }
-  if (!saved) return funnel;
-  const funnelRows = funnelReadRows(saved, rows).filter(r => r.kind === "look" && r.role !== ""
+  if (!saved && !shadow) return funnel;
+  const funnelRows = funnelReadRows(saved, rows, funnel, theme).filter(r => r.kind === "look" && r.role !== ""
     && ["frame", "theme", "funnel-theme"].includes(r.binding?.owner));
-  let out = liftOldFields(funnel, "funnel", [saved], { savedTheme: saved, funnelTheme: funnel,
-    old: { funnel: { theme: parse(themeJson) ?? undefined, frame: frame ?? undefined } } }, funnelRows);
+  let out = liftOldFields(funnel, "funnel", [saved, shadow], { savedTheme: saved, funnelTheme: funnel,
+    old: { funnel: { theme: theme ?? undefined, frame: frame ?? undefined } } }, funnelRows);
   // A choice without a look value ("Medium", "Centre") takes the saved theme's value away: null, see mergeThemeLooks.
   for (const row of funnelRows) {
     if (row.binding.owner !== "frame" || !looklessChoice(row, oldFieldOf(row, frame)?.stored)) continue;
