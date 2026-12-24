@@ -12,7 +12,6 @@ import { renderSectionStudio, renderStudioInspector, SECTION_STUDIO_SCRIPT, type
 import { flattenComponents, validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
-import { dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
@@ -99,7 +98,8 @@ it("uses the registered part paths for every car key, including prerequisites", 
       expect(ALL_KEYS.find(key => key.id === binding.key)).toMatchObject({ record: binding.owner, path: binding.path });
     }
   }
-  expect(bindings[idOf("Look")]).toMatchObject({ kind: "scalar", key: "K5a-22", path: paths["K5a-22"], seed: "drawn" });
+  // C1 (S0-0067): a press makes the question the kind that draws the look, so a widget owns the row.
+  expect(bindings[idOf("Look")]).toMatchObject({ kind: "widget", widget: "r6-p01", owns: [paths["K5a-22"]], config: { use: "car-look" } });
   expect(bindings[idOf("If it is not answered, say")]).toMatchObject({ key: "K5b-04", path: paths["K5b-04"], absentOption: "" });
 });
 
@@ -135,9 +135,11 @@ it("draws the eight vehicle settings and preview rows against the two real Studi
   expect(bindings[idOf("Must be answered only when")]).toMatchObject({ widget: "rules", owns: ["props.requiredWhen"], config: { use: "required-when" } });
 });
 
-it("edits the copied year-card count from its catalogue row through Studio's vehicle editor", async () => {
-  const car = cars.find(item => item.question === "q_year")!;
+type Studio = { document: MiniNode; section: LeadgenSectionContent; node: LeadgenComponentNode;
+  ui: { select(qid: string): void; collectSection(): { content_json: string } } };
+async function inStudio(car: typeof cars[number], change: (node: LeadgenComponentNode) => void, work: (studio: Studio) => void) {
   const { section, node } = openCopy(car);
+  change(node);
   const row = rows.find(item => item.id === car.section)!;
   const view: StudioSectionView = {
     public_id: row.public_id, section_name: row.section_name ?? "Car year", status: row.status ?? "active",
@@ -166,7 +168,7 @@ it("edits the copied year-card count from its catalogue row through Studio's veh
     const data = JSON.stringify(view).replace(/</g, "\\u003c");
     const document = miniDocument(`<html><body>${html}<script id="lg-section-data" type="application/json">${data}</script></body></html>`);
     const fetch = async (url: string) => {
-      if (url === "/api/admin/leadgen/vehicles/live") return Response.json({ snapshot: "copied", makes: [], make_count: 0, default_featured: [] });
+      if (url === "/api/admin/leadgen/vehicles/live") return Response.json({ snapshot: "copied", makes: [], make_count: 0, default_featured: [448, 474] });
       if (url === `/api/admin/leadgen/sections/${row.public_id}/vehicle-fields`) return Response.json({ fields: [] });
       throw new Error(`Unexpected Studio request ${url}`);
     };
@@ -179,6 +181,17 @@ it("edits the copied year-card count from its catalogue row through Studio's veh
     });
     ui.select(node.question_id);
     await vi.waitFor(() => expect(document.querySelector("[data-vehicle-live-line]")?.textContent).toContain("copied"));
+    work({ document: document as unknown as MiniNode, section, node, ui });
+  } finally {
+    panel.mockRestore();
+    Reflect.deleteProperty(MiniNode.prototype, "dispatchEvent");
+    Reflect.deleteProperty(MiniNode.prototype, "replaceChild");
+  }
+}
+
+it("edits the copied year-card count from its catalogue row through Studio's vehicle editor", async () => {
+  const car = cars.find(item => item.question === "q_year")!;
+  await inStudio(car, () => {}, ({ document, section, node, ui }) => {
     const count = document.querySelector(`[data-insp-control="${idOf("Show the newest years as cards")}"] [data-insp-input]`)!;
     expect(count.closest("[hidden]")).toBeNull();
     expect(count.value).toBe(String(node.props!.vehicle_year_cards));
@@ -189,18 +202,58 @@ it("edits the copied year-card count from its catalogue row through Studio's veh
     node.props!.vehicle_year_cards = 4;
     expect(saved).toEqual(section);
     expect(validateSectionContent(saved).errors).toEqual([]);
-  } finally {
-    panel.mockRestore();
-    Reflect.deleteProperty(MiniNode.prototype, "dispatchEvent");
-    Reflect.deleteProperty(MiniNode.prototype, "replaceChild");
-  }
+  });
 });
+
+const LOOKS = { "Logo tiles": "logo_tiles", Buttons: "buttons", Dropdown: "dropdown", "List with circles": "list_circles" } as const;
+const KIND = { logo_tiles: "ImageCardAnswerGrid", buttons: "ButtonAnswerGroup", dropdown: "DropdownQuestion", list_circles: "" } as const;
+const ofKind = { DropdownQuestion: "dropdown", SearchableDropdownQuestion: "dropdown", ButtonAnswerGroup: "buttons" } as Record<string, string>;
+
+it.each(cars.flatMap(car => Object.keys(LOOKS).map(option => ({ ...car, option: option as keyof typeof LOOKS }))))(
+  "pressing $option on $question makes the question that kind and saves", async ({ option, ...car }) => {
+    await inStudio(car, node => { node.props!.dyn = { choice_look: { car_look: "dropdown" } }; }, ({ document, node, ui }) => {
+      const row = () => document.querySelector(`[data-insp-control="${idOf("Look")}"]`)!;
+      const button = (name: string) => row().querySelector(`[data-insp-option="${name}"]`)!;
+      const pressed = () => Object.keys(LOOKS).filter(name => button(name).getAttribute("aria-pressed") === "true");
+      const read = () => flattenComponents((JSON.parse(ui.collectSection().content_json) as LeadgenSectionContent).components)
+        .find(item => item.question_id === car.question)!;
+      // An old stored look that never changed the drawing stays, and the panel names what the page draws.
+      const before = JSON.stringify(read());
+      expect(before).toBe(JSON.stringify(node));
+      const asks = node.props!.vehicle_asks;
+      const drawnNow = asks === "model" ? "dropdown" : ofKind[node.type] ?? (asks === "year" ? "buttons" : "logo_tiles");
+      expect(pressed().map(name => LOOKS[name as keyof typeof LOOKS])).toEqual([drawnNow]);
+      const off = asks === "model" ? option !== "Dropdown" : asks === "year" && option === "Logo tiles";
+      expect(!!button(option).disabled, "switched off").toBe(off);
+      if (off) { expect(button(option).getAttribute("title")).toBeTruthy(); return; }
+      button(option).click();
+      const saved = read();
+      if (LOOKS[option] === drawnNow) { expect(JSON.stringify(saved)).toBe(before); return; }
+      expect(pressed()).toEqual([option]);
+      const type = KIND[LOOKS[option]] || (ofKind[node.type] === "dropdown" ? "ButtonAnswerGroup" : node.type);
+      expect(saved.type).toBe(type);
+      expect(saved.props!.dyn).toEqual(option === "List with circles" ? { choice_look: { car_look: "list_circles" } } : undefined);
+      const rest = ({ dyn: _dyn, ...props }: Record<string, unknown>) => props;
+      const expected = rest(node.props!);
+      // A dropdown has no answer cards to style; a make question with cards starts with the live list's featured makes.
+      if (option === "Dropdown") for (const key of ["choice_text", "selected_marker"]) delete expected[key];
+      else if (asks === "make") expected.vehicle_featured_makes ??= [448, 474];
+      expect(rest(saved.props!)).toEqual(expected);
+      expect(validateSectionContent(JSON.parse(ui.collectSection().content_json)).errors).toEqual([]);
+      // Back to a look with cards: the parked settings are there again.
+      if (option === "Dropdown" && asks !== "model") {
+        button(drawnNow === "buttons" ? "Buttons" : "Logo tiles").click();
+        expect(read().props!.choice_text).toEqual(node.props!.choice_text);
+        expect(read().type).toBe(drawnNow === "buttons" ? "ButtonAnswerGroup" : "ImageCardAnswerGrid");
+      }
+    });
+  });
 
 it("includes all six W0 vehicle questions across the grid, buttons and dropdowns", () => {
   expect(cars.map(car => car.question).sort()).toEqual(["q_make", "q_make2", "q_model", "q_model2", "q_year", "q_year2"]);
 });
 
-it.each(cars)("preserves section $section/$question byte for byte and saves each car look to one path", car => {
+it.each(cars)("preserves section $section/$question byte for byte", car => {
   const { section, node } = openCopy(car);
   expect(entryForNode(node)).toBe(entry.id);
   const state = load(node, { live: true });
@@ -208,19 +261,6 @@ it.each(cars)("preserves section $section/$question byte for byte and saves each
   expect(untouched).toEqual({ record: node, changed: false, paths: [] });
   Object.assign(node, untouched.record);
   expect(JSON.stringify(section)).toBe(car.json);
-
-  const look = idOf("Look");
-  const group = dynOptionGroups().find(g => g.key === "choice_look")!;
-  for (const [option, carLook] of Object.entries({ "Logo tiles": "logo_tiles", Buttons: "buttons", Dropdown: "dropdown", "List with circles": "list_circles" })) {
-    touch(state, look);
-    const saved = collect(state, bindings, id => id === look ? option : unexpected(id), unexpected);
-    const expected = { ...node, props: { ...node.props, dyn: { choice_look: { car_look: carLook } } } };
-    expect(saved).toEqual({ record: expected, changed: true, paths: ["props.dyn.choice_look.car_look"] });
-    const { section: edited, node: target } = openCopy(car);
-    Object.assign(target, saved.record);
-    expect(validateSectionContent(edited).errors, option).toEqual([]);
-    expect(group.project({ car_look: carLook }, target)).toEqual({ car_look: carLook });
-  }
 });
 
 it("locks the saved answer key and report name on live cars and clears a part override without touching its siblings", () => {
