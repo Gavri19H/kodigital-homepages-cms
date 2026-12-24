@@ -32,7 +32,7 @@ import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
 import { declareElements } from "./roles";
-import { checkLookKeys, CUSTOM_STYLING, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
+import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
 type Obj = Record<string, unknown>;
 /** One role's changes: a value sets the key, null removes it. */
@@ -353,7 +353,7 @@ function storedLooksAt(scope: LookScope, records: Records): Obj {
 export function lookSavePlanner(deps: {
   declareElements(partType: string): readonly { role: RoleId }[];
   checkMapped?: (looks: ChangesByRole) => ChangesByRole;
-  pairWrites?: ReadonlySet<string>;
+  pairWrites?: ReadonlyMap<string, LookValue>;
 }) {
   return function plan(input: LookSaveInput): LookSavePlan {
     const { scope, targetId } = input;
@@ -422,7 +422,7 @@ export function lookSavePlanner(deps: {
     const itemPaths = new Map<string, string[]>();
     for (const [dest, changes] of Object.entries(looks)) {
       // Standalone planners keep their detailed validation errors. Batch inputs have already passed this check.
-      const [invalid] = checkChanges(dest, changes, scope).refused;
+      const [invalid] = checkChanges(dest, changes, scope, !("control" in input)).refused;
       if (invalid) {
         const { key } = invalid;
         if (!parseLookKey(key)) throw new Error(`"${key}" is not a known look setting.`);
@@ -434,7 +434,12 @@ export function lookSavePlanner(deps: {
       for (const [key, value] of Object.entries(changes)) {
         // Replace only a previous choice. Keep direct values and companions written in this save.
         if (value !== null) for (const other of exclusivePartners(key)) {
-          if (Object.hasOwn(changes, other) || deps.pairWrites?.has(pairTarget(records.nodePath, dest, other))) continue;
+          if (Object.hasOwn(changes, other)) continue;
+          const earlier = deps.pairWrites?.get(pairTarget(records.nodePath, dest, other));
+          if (earlier !== undefined) {
+            if (!("control" in input) && isTwoChoices(key, value, earlier)) throw new Error(eitherOr(key, other));
+            continue;
+          }
           if ((isObj(saved) && Object.hasOwn(saved, other)) || Object.hasOwn(legacy ??= effectiveLook(dest, original), other)) {
             changes[other] = null;
           }
@@ -664,7 +669,19 @@ function atTarget({ scope, targetId, part }: LookChange, refusal: Refused) {
   return { ...refusal, scope, targetId, ...(part && { part }) };
 }
 
-function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope) {
+const { resolve } = lookValidator(LOOK_SHAPE);
+const keyLabel = (key: LookKey) => resolve(key)?.label ?? key;
+const eitherOr = (key: LookKey, other: LookKey) => `Choose either ${keyLabel(key)} or ${keyLabel(other)}, not both.`;
+/** Do a key and its exclusive partner say two different things? An exact height may keep a minimum beside it that is 0
+ *  (it only makes room) or the same number (the copy tool stores it, or a section's own minimum would win). */
+const isTwoChoices = (key: LookKey, value: LookValue, other: LookValue) => {
+  if (!/^size\.(min_)?height/.test(key)) return true;
+  const [exact, minimum] = key.startsWith("size.height") ? [value, other] : [other, value];
+  return minimum !== 0 && exact !== `${String(minimum)}px`;
+};
+
+/** `direct`: the caller picked these keys. An old field may map to both forms of one choice, so it is not checked. */
+function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope, direct = false) {
   // Null resets a known key, even if its value is no longer offered. Never validate null as a stored value.
   const entries = Object.entries(changes);
   const values = Object.fromEntries(entries.filter((e): e is [string, LookValue] => e[1] !== null));
@@ -674,6 +691,34 @@ function checkChanges(role: RoleId, changes: LookChanges, scope: LookScope) {
     if (value !== null) continue;
     if (parseLookKey(key) && !validateLook({ [role]: {} }, scope).length) kept[key] = null;
     else checked.refused.push({ role, key, reason: "This setting is unavailable here." });
+  }
+  // The save rebuilds the shadow at one width (it picks or resets a step, resets a number, or brings several numbers) and one
+  // of its numbers is refused: what is left would draw a hard edge, so the whole shadow stays as it was. One other number
+  // beside the refused one is a plain correction and is stored.
+  const isShadow = (key: LookKey) => key.startsWith("box.shadow.");
+  const stopped = !direct ? undefined : checked.refused.find(({ key }) => {
+    const end = key.slice(key.split("@")[0]!.length), step = `box.shadow.step${end}`;
+    const names = exclusivePartners("box.shadow.step").map(name => name + end);
+    const others = names.filter(name => name !== key && Object.hasOwn(changes, name));
+    return names.includes(key) && (Object.hasOwn(changes, step) || others.length > 1 || others.some(name => changes[name] === null));
+  });
+  if (stopped) {
+    stopped.reason += " The shadow stays as it was.";
+    for (const key of Object.keys(kept).filter(isShadow)) {
+      delete kept[key];
+      checked.refused.push({ role, key, reason: stopped.reason, held: true });
+    }
+  }
+  // Two forms of one choice in one save: nobody can tell which one was meant, so neither is stored.
+  if (direct) {
+    const valid = { ...kept };
+    for (const [key, value] of Object.entries(valid)) {
+      const other = value === null ? undefined
+        : exclusivePartners(key).find(k => valid[k] != null && isTwoChoices(key, value, valid[k]!));
+      if (!other) continue;
+      delete kept[key];
+      checked.refused.push({ role, key, reason: eitherOr(key, other) });
+    }
   }
   return { kept, refused: checked.refused };
 }
@@ -708,7 +753,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
       edits.push({ change, index });
       continue;
     }
-    const checked = checkChanges(change.role, change.changes, change.scope);
+    const checked = checkChanges(change.role, change.changes, change.scope, true);
     for (const issue of checked.refused) {
       const refusal = atTarget(change, issue);
       refused.push(refusal);
@@ -781,7 +826,7 @@ interface SaveRecord {
   before: Obj;
   beforeVersion: string;
   current: Obj;
-  pairWrites: Set<string>;
+  pairWrites: Map<string, LookValue>;
   version: string;
   tagged: boolean;
   frameRecord?: Obj;
@@ -917,7 +962,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     if (records.has(key)) return;
     const { body, version, tagged, frameRecord } = await read(kind, url);
     records.set(key, { kind, targetId, url, before: body, beforeVersion: version, current: body, tagged, frameRecord,
-      version: o.versions ? o.versions[key]! : version, pairWrites: new Set<string>() });
+      version: o.versions ? o.versions[key]! : version, pairWrites: new Map<string, LookValue>() });
   };
   const report = (index: number, refusal: SaveLooksResult["refused"][number], phase: RefusalPhase) => {
     refused.push(refusal);
@@ -991,7 +1036,9 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       const requests = lookSaveRequests(planned);
       for (const [dest, values] of Object.entries(mapped ?? { [role]: changes })) {
         for (const [key, value] of Object.entries(values)) {
-          if (value !== null && exclusivePartners(key).length) record.pairWrites.add(pairTarget(planned.nodePath, dest, key));
+          if (!exclusivePartners(key).length) continue;
+          const target = pairTarget(planned.nodePath, dest, key);
+          if (value === null) record.pairWrites.delete(target); else record.pairWrites.set(target, value);
         }
       }
       for (const q of requests) {

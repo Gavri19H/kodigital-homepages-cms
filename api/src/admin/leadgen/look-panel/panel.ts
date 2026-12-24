@@ -40,7 +40,7 @@ export const LOOK_PANEL_OLDER_ENGINE_TEXT =
   "Looks are drawn only by the newer page engine. This funnel still runs on the older engine, so there is nothing to change here.";
 
 /** Both panels use the labels from the model the person edited, even on a 400 without a model. */
-export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string }[]; requests?: unknown[] },
+export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: string; reason: string; held?: boolean }[]; requests?: unknown[] },
   changes: Record<string, unknown>) {
   if (!reply.refused || !reply.refused.length) return null;
   var names: Record<string, string> = {};
@@ -51,8 +51,9 @@ export function lookRefusals(model: LookPanelRole, reply: { refused?: { key: str
     });
   });
   var pending: Record<string, unknown> = {};
-  var reasons = reply.refused.map(function (issue) {
-    pending[issue.key] = changes[issue.key];
+  // A setting held back because of another one stays to be saved, and has no reason of its own.
+  reply.refused.forEach(function (issue) { pending[issue.key] = changes[issue.key]; });
+  var reasons = reply.refused.filter(function (issue) { return !issue.held; }).map(function (issue) {
     var name = names[issue.key];
     return name && issue.reason.toLowerCase().indexOf(name.toLowerCase()) < 0 ? name + ": " + issue.reason : issue.reason;
   }).join(" ");
