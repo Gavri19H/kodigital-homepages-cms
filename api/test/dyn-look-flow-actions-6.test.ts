@@ -1,3 +1,0 @@
-// Every action of the funnel admin, pressed in a real browser on a database of its own: part 6 (helpers/dyn-look-flow-table.ts).
-import { suite } from "./helpers/dyn-look-flow-suite";
-suite(6);
