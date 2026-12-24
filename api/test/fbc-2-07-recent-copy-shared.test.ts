@@ -39,6 +39,7 @@ function section(name: string) {
     section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance",
     content_json: { components: [{ type: "Stack", question_id: "group", children: [
       { type: "TwoButtonYesNo", question_id: "answer", internal_field: "answer", answer_type: "boolean" },
+      { type: "ContinueButton", question_id: "continue" },
     ] }] },
   });
 }

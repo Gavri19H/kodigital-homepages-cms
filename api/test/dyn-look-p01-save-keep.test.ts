@@ -153,7 +153,7 @@ describe.each([390, 1280])("Themes at %i", width => {
         later[corners] = null;
       } else if (action === "shadow") {
         p.edit(blur, 40);
-        Object.assign(later, { [step]: null, ...large, [blur]: 40 });
+        later[blur] = 40;
       } else if (action === "same number") {
         p.edit(border, 3);
         later[border] = 3;
@@ -300,7 +300,7 @@ describe.each([390, 1280])("press straight after typing at %i", width => {
     target.fire(cancel ? "pointercancel" : "pointerup");
     if (!cancel) target.click(); // the single browser click, on the original target
     await p.settle();
-    const expected = five ? { [step]: null, [x]: 5, [y]: 6, [blur]: 7, [spread]: 3, [colour]: "#123456" } : { [key]: 12 };
+    const expected = five ? { [x]: 5, [y]: 6, [blur]: 7, [spread]: 3, [colour]: "#123456" } : { [key]: 12 };
     const sent = !beside && !cancel;
     expect(p.plans).toEqual(sent ? [expected] : []);
     expect(p.writes).toHaveLength(sent ? 1 : 0);

@@ -28,7 +28,7 @@ import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } fr
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
 import { offerFieldsScript } from "./spec/parts-offers";
-import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
+import { ONLY_WAY_ON, screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
 import { EXISTING_SAVE_ACTION, EXISTING_WHAT_YOU_SEE } from "./spec/screens-engine";
 import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
@@ -37,9 +37,9 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
-import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { clearedByNull } from "../../../public/leadgen/look/write-through";
-import { rowFor, rowRoles } from "../../../public/leadgen/look/project";
+import { exclusivePartners, rowFor, rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -49,11 +49,36 @@ import { numberRangeScript } from "./widgets/answers-table";
 const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
+// S0, REQUESTS line 1552: the tick stands in the Show when tab of the part it hides (studio/section-view.ts fills and stores it).
+const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><input type="checkbox" role="switch" aria-label="Hidden on this screen">'
+  + `<span class="form-label">Hidden on this screen (its text is kept)</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
 
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
 function mergedBindings(): Record<ControlId, DesignBinding> {
-  return withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  const bindings = withCatalogueDefaults(Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings)));
+  for (const [id, fields] of Object.entries(overruledSteps())) {
+    const binding = bindings[id];
+    if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
+  }
+  return bindings;
+}
+
+/** Controls with steps → the paths of the number fields of the same part that draw the same property and win over them.
+ *  Only pairs of which one row has no look value: where both have one, the read-back names the step (unmatched_presets). */
+export function overruledSteps(rows: readonly MapRow[] = MAP_ROWS): Record<ControlId, string[]> {
+  const out: Record<ControlId, string[]> = {};
+  const scalars = rows.filter(row => row.role !== "" && row.binding?.kind === "scalar" && row.binding.owner === "part");
+  const drawn = (row: MapRow) => row.draws ?? rowRoles(row).flatMap(role => rowKeys(row, role));
+  // A Text is drawn in another role per kind, so one shared role is enough.
+  const roles = (row: MapRow) => [row.role, ...rowRoles(row), ...Object.values(row.role_by_node ?? {})];
+  for (const steps of scalars.filter(row => row.binding.valueMap?.length)) for (const field of scalars) {
+    if (field.binding.valueMap?.length || field.entry !== steps.entry || !(steps.draws || field.draws)) continue;
+    const keys = drawn(field);
+    if (roles(steps).some(role => roles(field).includes(role))
+      && drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k)))) (out[steps.control] ??= []).push(field.binding.path);
+  }
+  return out;
 }
 
 // X1 (review M7), conductor rules C-29 / C-31: when the key is absent, a row shows what the part really does today.
@@ -298,6 +323,8 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
+  // The panels a part itself opens. A view of a part (Answer toast, Create account) would hide its question.
+  const hideable = new Set(Object.values(mergedTypeMap()));
   const panels = entries.map((entry, index) => {
     const section = entry.id === "section-settings";
     const tabs = shownTabs(entry).map(({ label, controls }, index) => {
@@ -307,6 +334,7 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       if (section && label === "Timing") fields += SECTION_SLOTS.timing;
       if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
       if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
+      if (label === "Show when" && hideable.has(entry.id)) fields += PART_HIDDEN;
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
@@ -724,6 +752,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    if (stored === undefined && binding.older) binding.older.forEach(function (item) {
+      if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
+    });
     // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
     // INT-M18 union: only WC-3's array form names superseded siblings (WC-4's per-option record is a write rule).
     if (stored === undefined && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {
@@ -799,7 +830,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
-    if (stored === undefined && unmatchedPreset(record, id)) {
+    if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;
     }
@@ -2038,8 +2069,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     Object.keys(primary.bindings).forEach(function (control) {
       var binding = primary.bindings[control];
+      // A widget reads its value when it is drawn. One that holds nothing but what was taken away is drawn again; one that
+      // holds more keeps what is typed in it.
       if (binding.kind === 'scalar' && (cleared(binding.path) ||
-          (binding.valueMap || []).some(function (option) { return cleared(option.path); }))) {
+          (binding.valueMap || []).some(function (option) { return cleared(option.path); })) ||
+          binding.kind === 'widget' && binding.owns && binding.owns.length && binding.owns.every(cleared)) {
         showField(control, primary, shown);
       }
     });
@@ -2226,7 +2260,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
-    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
   // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
   action('${EXISTING_SAVE_ACTION}', function (ctx) {
@@ -2333,13 +2367,14 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
-/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). A kind of text
- *  with an element of its own (role_by_node) has its own entry, "<control>@<kind>". */
+/** W28: the look keys each of a part's preset controls draws, per role, with the rivals that would win over them (dropUnmatchedLook
+ *  in the client: picking the default takes both out). A kind of text with an element of its own (role_by_node) has its own
+ *  entry, "<control>@<kind>". */
 function presetLooks(): Record<string, Record<string, string[]>> {
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role)]));
+    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role).flatMap(key => [key, ...exclusivePartners(key)])]));
     out[row.control] = { ...out[row.control], ...keysOf(row) };
     for (const kind of Object.keys(row.role_by_node ?? {})) out[`${row.control}@${kind}`] = keysOf(rowFor(row, { type: "TextBlock", props: { role: kind } }));
   }

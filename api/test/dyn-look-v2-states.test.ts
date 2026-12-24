@@ -89,7 +89,11 @@ describe("declared look states", () => {
       shadow: { x: -1, y: 2, blur: 6, spread: 0, colour: "#00000040" },
       text_colour: "#112233", opacity: 0.7, scale: 0.92, tick: "show", time_ms: 160, curve: "ease-in",
     };
-    expect(Object.keys(sample).sort()).toEqual(Object.keys(LOOK_CSS_TABLE.states).sort());
+    // text_weight is a step name's own value: no other element has it, and only in these two states.
+    expect([...Object.keys(sample), "text_weight"].sort()).toEqual(Object.keys(LOOK_CSS_TABLE.states).sort());
+    for (const name of STATE_NAMES) for (const role of ["answer_card", "progress_label"]) {
+      expect(lookKeyOffered(role, `state.${name}.text_weight`), `${role} ${name}`).toBe(role === "progress_label" && ["picked", "upcoming"].includes(name));
+    }
     const expected = [
       "background-color:#123456", "border-color:#654321", "border-width:3px", "box-shadow:-1px 2px 6px 0px #00000040",
       "color:#112233", "opacity:0.7", "transform:scale(0.92)", "--lg-look-tick:show", "transition-duration:160ms",
@@ -112,7 +116,7 @@ describe("declared look states", () => {
     const tag = `[data-lg-look="${lookAttrs({ look: part }, { roles })["data-lg-look"]}"]`;
     const places = sheets({
       progress_row: { "state.stuck.above": 5, "state.stuck.min_height": 42, "state.stuck.pad_y": 3, "state.no_step.visible": false },
-      progress_label: { "state.picked.text_colour": "#001122", "state.upcoming.text_colour": "#334455" },
+      progress_label: { "state.picked.text_colour": "#001122", "state.picked.text_weight": 800, "state.upcoming.text_colour": "#334455", "state.upcoming.text_weight": 300 },
     }, { progress_row: { "state.stuck.above": 9 } }, part);
     const read = (css: string) => i4.lookDeclarations(`<style>${css}</style>`, "states", [".choice", ".caption", ".step", ".row"]);
     const maps = Object.fromEntries(Object.entries(places).map(([place, css]) => [place, read(css)]));
@@ -122,8 +126,8 @@ describe("declared look states", () => {
     expect(page.get("states: .row.pinned")).toBe("align-content:center!important;box-sizing:border-box!important;" +
       "flex-shrink:0!important;margin-top:9px!important;min-height:42px!important;padding-block:3px!important;width:100%!important");
     expect(page.get("states: .row[data-lg-no-step]:not([hidden])")).toBe("display:none");
-    expect(page.get("states: .step[data-lg-step-on]")).toBe("color:#001122!important");
-    expect(page.get("states: .step:not([data-lg-step-on])")).toBe("color:#334455!important");
+    expect(page.get("states: .step[data-lg-step-on]")).toBe("color:#001122!important;font-weight:800!important");
+    expect(page.get("states: .step:not([data-lg-step-on])")).toBe("color:#334455!important;font-weight:300!important");
     for (const name of STATE_NAMES) {
       for (const selector of [`.choice${tag}`, `${tag} .choice`]) {
         const key = `states: ${selector}.${name}`;

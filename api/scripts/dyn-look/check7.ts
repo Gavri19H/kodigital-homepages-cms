@@ -379,6 +379,7 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   }, ".lg-frame-region.lg-frame-footer > .lg-frame-footer2-list"),
   // R7: Chromium reports the smoothing it draws with ("auto" unless a look says "antialiased"; inherited from page).
   "text.smoothing": one("-webkit-font-smoothing", ["antialiased", "auto"], v => String(v)),
+  "text.balance": one("text-wrap-style", [true, false], v => v === true ? "balance" : "auto"),
   // Small sizes, so the element fits its narrowest slot (a squeezed row item would draw less than it saved).
   "size.width": one("width", ["96px", "88px"], v => String(v)),
   "size.height": one("height", ["97px", "83px"], v => String(v)),
@@ -502,6 +503,8 @@ export const STATE_EXPECT: Readonly<Record<string, Check>> = {
     return `${colourRgb(o.colour, el)} ${px(o.x)} ${px(o.y)} ${px(o.blur)} ${px(o.spread)}`;
   }),
   text_colour: one("color", ["#1D3557", "#57351D"], (v, el) => colourRgb(v, el)),
+  // Neither sample is a weight the steps script sets itself (700, 600, 500).
+  text_weight: one("font-weight", [300, 800], v => String(v)),
   opacity: one("opacity", [0.83, 0.67], v => String(v)),
   scale: one("transform", [1.07, 0.93], v => `matrix(${Number(v)}, 0, 0, ${Number(v)}, 0, 0)`),
   // X56: the tick as drawn — the ::after content of the element's tick label (TICK_PROP, read in the page), never the
@@ -581,7 +584,7 @@ interface DomWindow {
     querySelector(selector: string): DomEl | null;
     createElement(tag: string): DomEl;
     elementFromPoint(x: number, y: number): DomEl | null;
-    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string } } | null }[];
+    getAnimations(): { finished: Promise<unknown>; effect: { getComputedTiming(): { endTime?: number | string; delay?: number } } | null }[];
   };
   getComputedStyle(el: DomEl, pseudo?: string | null): { getPropertyValue(name: string): string };
   setTimeout(run: () => void, ms: number): unknown;
@@ -1180,8 +1183,10 @@ export function measureInPage(arg: MeasureArg): Measured[] {
 export function settleInPage(ms: number): Promise<void> {
   const w = globalThis as unknown as DomWindow;
   const running = w.document.getAnimations().filter(a => {
-    const end = a.effect?.getComputedTiming().endTime;
-    return typeof end === "number" && Number.isFinite(end);
+    const time = a.effect?.getComputedTiming();
+    // One that starts only after the limit (the page's 10 s failsafe) can't change anything we measure: don't wait for it.
+    if (Number(time?.delay ?? 0) >= ms) return false;
+    return typeof time?.endTime === "number" && Number.isFinite(time.endTime);
   });
   return Promise.race([
     Promise.all(running.map(a => a.finished.catch(() => undefined))).then(() => undefined),

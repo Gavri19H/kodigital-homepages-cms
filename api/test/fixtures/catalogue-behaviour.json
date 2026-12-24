@@ -61,6 +61,7 @@
   "part-answers-table/content/answer-details-open-a-row/title": "chromium / enter / text",
   "part-answers-table/content/answer-details-open-a-row/turned-off-shown-can-t-be-picked": "chromium / answer / answer",
   "part-answers-table/content/answer-details-open-a-row/value-sent-to-each-offer": "server / readAnswerBindings → buildPayload",
+  "part-bars-chart/animation/all-bars-take": "chromium / answer / visual",
   "part-bars-chart/animation/bars-grow": "chromium / answer / visual",
   "part-bars-chart/animation/each-bar-takes": "chromium / answer / visual",
   "part-bars-chart/animation/gap-between-bars": "chromium / late / text",

@@ -153,7 +153,8 @@ it("checks each part's after-answer, copy and comparison span maps when a token 
   ]);
   await place(s);
   const model = storedModel();
-  expect(await rawCodes(model, { db: env(db).DB })).toEqual([{ rule: "raw_code", level: "block", section: s.public_id,
+  // Only a warning: the page fills this text from the Copy's own list, which the rule doesn't read yet (S0, REQUESTS 3950 (3)).
+  expect(await rawCodes(model, { db: env(db).DB })).toEqual([{ rule: "raw_code", level: "warning", section: s.public_id,
     qid: "copy_again", tab: "content", message: "“{{v:amount}}” is not a known value", key: `raw_code.${s.public_id}.copy_again.10` }]);
   expect(await check(model)).toEqual(["covered", "copy", "compare"].map(qid => ({
     rule: "unknown_value", level: "block", section: s.public_id, qid, tab: "content",

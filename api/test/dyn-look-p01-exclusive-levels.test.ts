@@ -1,5 +1,5 @@
 // B1c · REQUESTS 2319. A nearer choice replaces its partner, at that width only.
-// Keep the cases independent of the product's exclusion table, including the five-to-one case.
+// P01-SHADOW-LIVE · shadow steps and individual values coexist at each width.
 import { describe, expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
@@ -150,16 +150,16 @@ async function editor(scope: LookScope) {
 for (const scope of ["theme", "funnel", "part"] as const) {
   for (const [first, last] of [[large, none], [none, large]] as const) {
     for (const width of widths) {
-      it(`save ${scope} ${first.name} then ${last.name}${width} keeps only the last choice at that width`, async () => {
+      it(`save ${scope} ${first.name} then ${last.name}${width} keeps both and draws Large at that width`, async () => {
         const pick = await editor(scope);
         const untouched = width ? { ...first.values, ...at(first.values, otherWidth(width)) } : {};
         const initial = { ...untouched, ...at(first.values, width) };
         expect((await pick(initial))[card.role]).toEqual(initial);
         const stored = await pick(at(last.values, width));
-        expect.soft(stored[card.role]).toEqual({ ...untouched, ...at(last.values, width) });
+        expect.soft(stored[card.role]).toEqual({ ...initial, ...at(last.values, width) });
         const levels = scope === "theme" ? { saved: stored } : scope === "funnel" ? { funnel: stored } : {};
         const node = scope === "part" ? { type: card.type, look: stored } : undefined;
-        expectDrawing(drawing(levels, card.selector, width, node), last.css(width));
+        expectDrawing(drawing(levels, card.selector, width, node), large.css(width));
       });
     }
   }
@@ -182,14 +182,17 @@ for (const [element, a, b] of pairs) {
           };
           const own = near === "part" ? { [role]: nearer } : undefined;
           const node = own ? nodesWithOldLooks([{ type, look: own }], levels)[0] : undefined;
-          const expected = { ...kept, ...nearer };
+          const inherited = element === card ? farther[role]! : kept;
+          const expected = { ...inherited, ...nearer };
           const shared = mergeThemeLooks(levels.saved, levels.funnel);
           // The visitor's markup walk overlays the part on the shared look (serve.ts markupNodes).
           const merged = node ? mergeThemeLooks(shared, node.look) : shared;
           expect.soft(merged[role], "merged look").toEqual(expected);
           panel(role, { savedTheme: levels.saved, funnelTheme: levels.funnel, node: own, rows: MAP_ROWS },
-            expected, { ...sources(kept, { from: far }), ...sources(nearer, { from: near }) });
-          expectDrawing(drawing(levels, selector, width, node), winner.css(width));
+            expected, { ...sources(inherited, { from: far }), ...sources(nearer, { from: near }) });
+          // Live prefers the step in a merged page rule. A tagged part draws its own rule separately.
+          const drawn = element === card && near === "funnel" ? large : winner;
+          expectDrawing(drawing(levels, selector, width, node), drawn.css(width));
           if (width) expectDrawing(drawing(levels, selector, otherWidth(width), node), loser.css(otherWidth(width)));
         });
       }
@@ -197,57 +200,70 @@ for (const [element, a, b] of pairs) {
   }
 }
 
-it("a part can replace the funnel step without reviving a hidden theme offset", () => {
+it("a part draws its own blur while the page keeps the funnel step and theme offset", () => {
   const saved = { info_card: { "box.shadow.x": 8, "size.width": "70%" } };
   const funnel = { info_card: large.values };
   const node = { type: card.type, look: { info_card: { "box.shadow.blur": 6 } } };
-  const expected = { "size.width": "70%", "box.shadow.blur": 6 };
+  const expected = { ...saved.info_card, ...large.values, "box.shadow.blur": 6 };
   expect.soft(mergeThemeLooks(mergeThemeLooks(saved, funnel), node.look).info_card).toEqual(expected);
   panel(card.role, { savedTheme: saved, funnelTheme: funnel, node: node.look, rows: MAP_ROWS }, expected,
-    { "size.width": { from: "theme" }, "box.shadow.blur": { from: "part" } });
+    { ...sources(saved.info_card, { from: "theme" }), ...sources(large.values, { from: "funnel" }),
+      "box.shadow.blur": { from: "part" } });
+  expectDrawing(drawing({ saved, funnel }, card.selector, ""), large.css(""));
   expectDrawing(drawing({ saved, funnel }, card.selector, "", node), "box-shadow:0px 0px 6px 0px currentColor");
 });
 
-it("S0 · the funnel's zero shadow removes Large on the visitor pop-up", () => {
+it("S0 · the funnel's zero shadow leaves Large on the visitor pop-up", () => {
   const saved = { popup: large.values };
   const funnel = { popup: { ...none.values, "box.shadow.colour": "#000000" } };
-  expectDrawing(drawing({ saved, funnel }, popup.selector, ""), "box-shadow:0px 0px 0px 0px #000000");
+  expectDrawing(drawing({ saved, funnel }, popup.selector, ""), large.css(""));
 });
 
-// Each member alone can displace a step. A last-key-only pairing can pass
-// the five-value None case but silently ignore an individual offset edit.
-for (const [key, value, shadow] of [
-  ["box.shadow.x", 3, "3px 0px 0px 0px currentColor"],
-  ["box.shadow.y", 5, "0px 5px 0px 0px currentColor"],
-  ["box.shadow.blur", 7, "0px 0px 7px 0px currentColor"],
-  ["box.shadow.spread", 2, "0px 0px 0px 2px currentColor"],
-  ["box.shadow.colour", "#012345", "0px 0px 0px 0px #012345"],
+// Check each individual edit as well as the five-value None preset.
+for (const [key, value] of [
+  ["box.shadow.x", 3],
+  ["box.shadow.y", 5],
+  ["box.shadow.blur", 7],
+  ["box.shadow.spread", 2],
+  ["box.shadow.colour", "#012345"],
 ] as const) {
-  it(`saving ${key} alone clears a previous step`, async () => {
+  it(`saving ${key} alone keeps the previous step visible`, async () => {
     const pick = await editor("funnel");
     expect((await pick(large.values))[card.role]).toEqual(large.values);
     const funnel = await pick({ [key]: value });
-    expect.soft(funnel[card.role]).toEqual({ [key]: value });
-    expectDrawing(drawing({ funnel }, card.selector, ""), "box-shadow:" + shadow);
+    expect.soft(funnel[card.role]).toEqual({ ...large.values, [key]: value });
+    expectDrawing(drawing({ funnel }, card.selector, ""), large.css(""));
   });
 
-  it(`a funnel's ${key} alone displaces the theme step`, () => {
+  it(`a funnel's ${key} alone leaves the theme step visible`, () => {
     const saved = { popup: large.values };
     const values = { [key]: value };
     const funnel = { popup: values };
-    expect.soft(mergeThemeLooks(saved, funnel)).toEqual(funnel);
-    panel(popup.role, { savedTheme: saved, funnelTheme: funnel, rows: MAP_ROWS }, values, sources(values, { from: "funnel" }));
-    expectDrawing(drawing({ saved, funnel }, popup.selector, ""), "box-shadow:" + shadow);
+    const expected = { ...large.values, ...values };
+    expect.soft(mergeThemeLooks(saved, funnel)).toEqual({ popup: expected });
+    panel(popup.role, { savedTheme: saved, funnelTheme: funnel, rows: MAP_ROWS }, expected,
+      { ...sources(large.values, { from: "theme" }), ...sources(values, { from: "funnel" }) });
+    expectDrawing(drawing({ saved, funnel }, popup.selector, ""), large.css(""));
   });
 }
 
 describe("old fields at their own level", () => {
+  for (const far of ["theme", "funnel"] as const) {
+    it(`leaves part-card/style/shadow unlifted beside ${far} Large`, () => {
+      const node = { type: card.type, props: { shadow: "none" } };
+      const farther = { [card.role]: large.values };
+      const levels = far === "theme" ? { saved: farther } : { funnel: farther };
+      const [lifted] = nodesWithOldLooks<Node>([node], levels);
+      expect.soft(lifted).toBe(node);
+      expectDrawing(drawing(levels, card.selector, "", lifted), large.css(""));
+      panel(card.role, { savedTheme: levels.saved, funnelTheme: levels.funnel, old: { part: { node } }, rows: MAP_ROWS },
+        { ...large.values, ...none.values }, { ...sources(large.values, { from: far }),
+          ...sources(none.values, { from: "old", level: "part", control: "part-card/style/shadow" }) });
+    });
+  }
+
   // The old field must become a real part rule when the page supplies only its partner.
   const oldParts = [
-    {
-      ...card, node: { type: card.type, props: { shadow: "none" } },
-      control: "part-card/style/shadow", mine: none, other: large,
-    },
     {
       ...headline, node: { type: headline.type, props: { dyn: { title_appearance: { size_px: 20 } } } },
       control: "part-headline/style/exact-size", mine: exact, other: scale,
@@ -301,29 +317,26 @@ describe("old fields at their own level", () => {
     expectDrawing(drawing({ saved, funnel }, button.selector, ""), "min-height:60px");
   });
 
-  it("lifts the funnel's old pop-up None over the theme step", () => {
+  it("leaves the funnel's old pop-up None unlifted beside the theme step", () => {
     const saved = { popup: large.values };
     const theme = { dyn: { popups: { shadow: "none" } } };
     const funnel = funnelLooksWithOldFields(undefined, saved, theme, {});
-    expect.soft(funnel?.popup).toEqual({
-      "box.shadow.x": 0, "box.shadow.y": 0, "box.shadow.blur": 0, "box.shadow.spread": 0,
-    });
-    expectDrawing(drawing({ saved, funnel }, popup.selector, ""), "box-shadow:0px 0px 0px 0px currentColor");
+    expect.soft(funnel?.popup).toBeUndefined();
+    expectDrawing(drawing({ saved, funnel }, popup.selector, ""), large.css(""));
   });
 
-  it("lifts a funnel shadow step over the theme's five numbers", () => {
-    // REQUESTS 2240, 2319: P05's Soft → md option waits for this fix. Supply that
-    // input to the public row parameter, keeping the real binding and projector.
+  it("leaves an old funnel shadow step unlifted beside the theme's five numbers", () => {
+    // Supply the Soft → md option through the public row parameter.
     const row = MAP_ROWS.find(r => r.control === "theme-popups/pop-up-frame/shadow")!;
     const rows = [{ ...row, look: [...row.look, "box.shadow.step"],
       options: { ...row.options, soft: { "box.shadow.step": "md" } } }];
     const saved = { popup: none.values };
     const theme = { dyn: { popups: { shadow: "soft" } } };
     const funnel = funnelLooksWithOldFields(undefined, saved, theme, {}, rows);
-    expect.soft(funnel?.popup).toEqual({ "box.shadow.step": "md" });
-    panel(popup.role, { savedTheme: saved, old: { funnel: { theme } }, rows }, { "box.shadow.step": "md" },
-      { "box.shadow.step": { from: "old", level: "funnel", control: row.control } });
-    expectDrawing(drawing({ saved, funnel }, popup.selector, ""), "box-shadow:var(--lg-shadow-md)");
+    expect.soft(funnel?.popup).toBeUndefined();
+    panel(popup.role, { savedTheme: saved, old: { funnel: { theme } }, rows }, { ...none.values, "box.shadow.step": "md" },
+      { ...sources(none.values, { from: "theme" }), "box.shadow.step": { from: "old", level: "funnel", control: row.control } });
+    expectDrawing(drawing({ saved, funnel }, popup.selector, ""), none.css(""));
   });
 });
 

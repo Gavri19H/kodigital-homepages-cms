@@ -462,8 +462,6 @@ describe("number size: after any short sequence the part has the size given last
     ["S0-0033, the save: the opened size beside a new name counts as unchanged", 'fields, rules landed {"number_size":"large","number_size_px":22}', "Huge > leave > 22"],
     ["S0-0035 (4), the save: after a reset the opened size typed again counts as unchanged", "look 40", "reset > 40"],
     ["S0-0035 (4), the same after leaving the part", "look 40", "reset > leave > 40"],
-    ["S0-0035 (4), the reset leaves the button marked, so its press is ignored", 'fields {"number_size":"large","number_size_px":22}', "reset > Large"],
-    ["S0-0035 (4), the same with the rules landed", 'fields, rules landed {"number_size":"large","number_size_px":22}', "reset > Large"],
   ];
   it.each(starts)("%s", (name, start) => {
     const opened = String(start.look ?? start.style?.number_size_px ?? 26);
@@ -480,5 +478,50 @@ describe("number size: after any short sequence the part has the size given last
   it.fails.each(known)("%s: %s, %s", (_why, from, way) => {
     const { got, want } = outcome(starts.find(([name]) => name === from)![1], way.split(" > "));
     expect(got).toBe(want);
+  });
+});
+
+// S0, 24 December, a small piece of its own: after "Back to the funnel default" the button of the old value stays marked, and
+// pressing it again does nothing. All buttons of this panel share one code (choiceSetting), so every value of the four it reaches is walked;
+// the fifth, the animation's speed, is not reached by it (last case).
+describe("the button row after the setting was taken away", () => {
+  const rows = [
+    ["style/number-size", ["highlight_style", "number_size"], { Large: "large", "Extra large": "extra_large" }, "Huge"],
+    ["style/number-weight", ["highlight_style", "number_weight"], { Regular: "regular", "Semi-bold": "semi_bold", "Extra bold": "extra_bold", Black: "black" }, "Bold"],
+    ["style/label-position", ["highlight_style", "label_position"], { "Above the number": "above", "Beside it": "beside" }, "Under the number"],
+    ["style/tile-labels", ["highlight_style", "tile_labels"], { Aa: "normal" }, "CAPITALS, spaced"],
+  ] as const;
+  const cases = rows.flatMap(([id, at, values, none]) => Object.entries(values).map(([label, stored]) =>
+    [id, label, { at, stored, none }] as const));
+  const marked = (ui: ReturnType<typeof open>, id: string) =>
+    ui.field(id).querySelectorAll("[data-insp-option]").filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-insp-option"));
+  const start = ([group, key]: readonly [string, string], stored: string) => open(stat({ dyn: { [group]: { [key]: stored } } }));
+  const value = (ui: ReturnType<typeof open>, [group, key]: readonly [string, string]) => ui.saved().dyn?.[group]?.[key];
+  const reset = (ui: ReturnType<typeof open>) => ui.field("style/look-for-the-whole-funnel").querySelector("[data-m02-reset]")!.click();
+
+  it.each(cases)("%s, %s: the button of what is drawn now is marked", (id, label, { at, stored, none }) => {
+    const ui = start(at, stored);
+    expect(marked(ui, id)).toEqual([label]);
+    reset(ui);
+    expect(value(ui, at), "it was taken away").toBeUndefined();
+    expect(marked(ui, id)).toEqual([none]);
+  });
+  it.each(cases)("%s, %s: pressing the old value again stores it", (id, label, { at, stored }) => {
+    const ui = start(at, stored);
+    reset(ui);
+    expect(value(ui, at), "it was taken away").toBeUndefined();
+    ui.press(id, label);
+    expect(value(ui, at)).toBe(stored);
+    expect(marked(ui, id)).toEqual([label]);
+    ui.valid();
+  });
+  it("the animation's speed is not reached: the funnel default, and the animation switched off and on, leave it stored and marked", () => {
+    const ui = open(stat({ dyn: { highlight_style: { number_weight: "black" }, count_up: { seconds: 2, speed: "steady" } } }));
+    const box = ui.control("animation/count-up-when-shown", 'input[type="checkbox"]');
+    for (const step of [() => reset(ui), () => { box.checked = false; box.fire("change"); box.checked = true; box.fire("change"); }]) {
+      step();
+      expect(ui.saved().dyn.count_up).toEqual({ seconds: 2, speed: "steady" });
+      expect(marked(ui, "animation/speed")).toEqual(["Steady"]);
+    }
   });
 });

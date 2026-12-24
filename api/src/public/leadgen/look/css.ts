@@ -125,11 +125,16 @@ const pick = (table: Readonly<Record<string, string>>) => (v: LookValue) => tabl
 /** A custom property only for these roles (CR-S3-1: chart colours as --lg-dyn-visuals-*, in the same rule). */
 const visual = (c: Ctx, role: RoleId, name: string, value: string): Decl[] => c.role === role ? [[name, value]] : [];
 
+/** The tick in front of a list line is a line drawing one text size wide. The old Icon size and Icon colour set its width,
+ *  height and stroke (dynamic/iconlist/client/css.ts), so a look sets the same, not a font size and a text colour. */
+const tickDrawing = (decls: readonly Decl[]): Decl[] => decls.flatMap(([p, v]): Decl[] =>
+  p === "font-size" ? [["width", v], ["height", v]] : p === "color" ? [["stroke", v]] : [[p, v]]);
+
 const CORNERS = [
   ["box.corners.tl", "border-top-left-radius"], ["box.corners.tr", "border-top-right-radius"],
   ["box.corners.br", "border-bottom-right-radius"], ["box.corners.bl", "border-bottom-left-radius"],
 ] as const;
-const SHADOW = exclusivePartners("box.shadow.step");
+const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
@@ -236,6 +241,9 @@ export const LOOK_CSS_TABLE: {
         ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
+    // Lines of about the same length. The design evens out only .lg-headline (default-funnel/styles.ts), so nothing stored =
+    // drawn as before. The longhand, because text-wrap would also let a text wrap that must stay on one line.
+    one("text.balance", "text-wrap-style", v => v === true ? "balance" : "auto"),
     {
       // The own width of a field or an answer list never makes it wider than its place.
       // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.
@@ -249,23 +257,31 @@ export const LOOK_CSS_TABLE: {
       },
     },
     {
-      // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
-      // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
-      keys: ["size.height"],
+      keys: ["size.height", "size.min_height"],
       write: c => {
-        const height = String(c.get("size.height"));
-        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
-          ...(c.role === "unit_switch" ? [["min-height", height === "auto" ? "auto" : "0"] as const] : [])];
-      },
-    },
-    {
-      keys: ["size.min_height"],
-      write: c => {
-        const height = c.get("size.min_height");
-        if (typeof height === "number") return [["min-height", px(height)]];
-        const minimum = isObj(height) ? px(snapHeightPx(height.custom_px as number))
-          : PART_HEIGHT[height as keyof typeof PART_HEIGHT];
-        const out: Decl[] = [["min-height", minimum]];
+        const height = c.get("size.height");
+        const min = c.get("size.min_height");
+        const minimum = typeof min === "number" ? px(min) : isObj(min) ? px(snapHeightPx(min.custom_px as number))
+          : PART_HEIGHT[min as keyof typeof PART_HEIGHT];
+        const out: Decl[] = [];
+        // A card and its text must grow together when the words wrap. A group
+        // height alone is also a minimum. Keep both floors across responsive overrides.
+        const grow = c.role === "group_box" || (minimum &&
+          (c.role === "info_card" || c.role === "info_card_text" || c.role === "chart_label"));
+        if (typeof height === "string" && grow) {
+          const floor = !minimum || height === minimum ? height : height === "auto" ? minimum : `max(${height},${minimum})`;
+          out.push(["height", "auto"], ["min-height", floor]);
+        } else {
+          if (c.has("size.height")) {
+            out.push(["height", String(height)]);
+            // Lift the design's answer picture cap only for a saved height.
+            if (c.role === "answer_picture" && height !== "auto") out.push(["max-height", "none"]);
+            // A set size beats the lowest size of the unit buttons (see size.width).
+            if (c.role === "unit_switch") out.push(["min-height", height === "auto" ? "auto" : "0"]);
+          }
+          if (c.has("size.min_height")) out.push(["min-height", minimum]);
+        }
+        if (!c.has("size.min_height") || typeof min === "number") return out;
         // Classic fields and choice items already size their own boxes (presets.ts sizeStyleEntries).
         if (c.role !== "input" && c.role !== "answer_card" && c.get("size.box_sizing") === undefined) {
           out.push(["box-sizing", "border-box"]);
@@ -503,7 +519,7 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
  *  there). null when <before> has no element. Checked in Chromium 147 (@scope: every engine since Firefox 146). A
  *  browser without @scope (Safari < 17.4, Chrome < 118) skips every block, lookSideCss's X32 zeroes too: the element
  *  keeps the spacing it has without the value (L1 "X32 fallback"). */
-function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false): { at: string; prev: string; r: string } | null {
+function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false, target?: RoleDef): { at: string; prev: string; r: string } | null {
   const def = registry.get(before);
   if (!def) return null;
   const sels = [...new Set(drawnElements(def, registry, undefined)
@@ -518,6 +534,13 @@ function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, incl
   // Only the spacing reset can reach a skipped title. The stored gap still applies to the first shown path alone.
   const allowed = includeEmptyTitle ? `${FIRST},${EMPTY_TITLE}` : FIRST;
   const limits = [`:scope *:not(${allowed})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
+  // Follow transparent wrappers to the first group. Inside that group or
+  // a card the preceding part is no longer the neighbour of a nested group.
+  if (target?.id === "group_box") {
+    const containers = [...target.elements, ...(registry.get("info_card")?.elements ?? [])];
+    const boundary = `:is(${[...new Set(containers.map(el => el.selector))].join(",")})`;
+    limits.push(`:scope ${boundary} *`, `:scope${boundary} *`);
+  }
   return { at: `@scope (${SKIPS.map(([skip, then]) => `${prev} + ${skip}*${then}`).join(",")}) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
 }
 /** How afterScope finds the element drawn right above (check 7 finds it the same way in the page). */
@@ -639,6 +662,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
           if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
           break;
+        case "list_icon": return "1em";
         case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
         case "big_number":
           if (selector === "figure.lg-dyn-highlight > strong") return "var(--lg-dyn-number-size,var(--lg-space-xxl))";
@@ -678,7 +702,9 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     for (const only of new Set(elements.map(el => el.only))) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
       const els = elements.filter(el => el.only === only);
-      const allows = (k: string) => !frameDrawn(role, k) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
+      // The frame draws only the shared value, and beside a content alignment the text alignment gives way.
+      const allows = (k: string, stored = base) => !(stored === base && frameDrawn(role, k, values)) &&
+        !(k === "text.align" && stored.has("place.content_align") && frameDrawn(role, "place.content_align")) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
@@ -695,8 +721,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
-          has: k => allows(k) && stored.has(k),
-          get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
+          has: k => allows(k, stored) && stored.has(k),
+          get: k => allows(k, stored) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
         if (levels && c.has("size.height") !== c.has("size.min_height")) {
@@ -826,8 +852,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
+    // The header caps its logo's height (default-funnel styles.ts): a typed height lifts the cap, as for answer pictures.
+    if (el.sel === ".lg-frame-header img.lg-logo-img" && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
+    if (def.id === "list_icon" && el.sel.endsWith("> svg")) decls = tickDrawing(decls);
     // Keep a fixed width against shrink. A share of a flex row also has to release its
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
@@ -895,9 +924,22 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
   }
   if (lowest.length) out.push(rule(els.flatMap(el => forms(scope, { ...el, sel: el.sel + ':is([data-p03-look="underline"] *)' }, partScope)), lowest));
+  // A nested panel can take a full line. Let a card row break between
+  // children when their combined widths exceed its inner width.
+  if (def.id === "info_card" && c.has("place.layout") && c.get("place.layout") === "row") {
+    const rows = els.flatMap(el => forms(scope, el, partScope, s => `${s}:where(:has(> ${el.sel}))`));
+    out.push(rule(rows, [["flex-wrap", "wrap"]]));
+    out.push(rule(rows.map(s => `${s} > *`), [["min-width", "0"]]));
+  }
+  // A saved label width is the preferred width in a shared row. The
+  // drawer's inline flex:none would otherwise reserve it for every label.
+  if (def.id === "chart_label" && c.has("size.width")) {
+    const labels = els.flatMap(el => el.list ? forms(scope, el, partScope) : []);
+    if (labels.length) out.push(rule(labels, [["flex-shrink", "1"], ["min-width", "0"], ["overflow-wrap", "anywhere"]]));
+  }
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
-    const s = c.has(key) ? afterScope(before, registry) : null;
+    const s = c.has(key) ? afterScope(before, registry, false, def) : null;
     if (!s) continue;
     const decls = AFTER_ENTRY.write({ ...c, get: () => c.get(key) });
     const targets = afterTargets(els, before, def.id).flatMap(el => inScope(scope, el, partScope));

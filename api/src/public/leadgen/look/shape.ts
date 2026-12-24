@@ -130,7 +130,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "text.font": "Font", "text.size": "Text size", "text.weight": "Text weight", "text.colour": "Text colour",
   "text.letter_spacing": "Letter spacing", "text.line_height": "Line height", "text.case": "Letter case",
   "text.italic": "Italic", "text.decoration": "Underline or strike-through", "text.align": "Text alignment",
-  "text.smoothing": "Text smoothing",
+  "text.smoothing": "Text smoothing", "text.balance": "Even out the lines",
   "size.width": "Width", "size.height": "Height", "size.min_height": "Minimum height", "size.max_width": "Maximum width",
   "size.row_height": "Compact row height", "size.row_width": "Row width",
   "place.above": "Space above", "place.below": "Space below", "place.left": "Space on the left", "place.right": "Space on the right",
@@ -431,7 +431,11 @@ export function lookKeyOffered(role: string, key: string): boolean {
 const FRAME_DRAWN = LOOK_SHAPE.frame_drawn as Readonly<Record<string, readonly string[]>>;
 /** Values of a frame element that are written back into the frame's settings (reader.ts): the frame's own code draws
  *  them on this element, the sheet does not. A "@phone" or "@desktop" twin has no such setting and stays CSS. */
-export const frameDrawn = (role: string, key: string): boolean => Object.hasOwn(FRAME_DRAWN, role) && FRAME_DRAWN[role]!.includes(key);
+export const frameDrawn = (role: string, key: string, values?: object): boolean =>
+  Object.hasOwn(FRAME_DRAWN, role) && FRAME_DRAWN[role]!.includes(key) &&
+  // The frame knows one value for every width: with a twin the sheet draws them all.
+  !(values && LOOK_TWINS.some(suffix => Object.hasOwn(values, key + suffix)));
+const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);

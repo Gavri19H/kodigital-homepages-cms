@@ -13,6 +13,11 @@ export function primaryPath(b: MapBinding, record?: unknown): string {
   return (type && b.typePaths && Object.hasOwn(b.typePaths, type) && b.typePaths[type]) || b.path;
 }
 
+export function isPartSpacing(row: MapRow): boolean {
+  return row.binding?.owner === "part" && row.binding.path === "props.dyn.spacing.space_above_below"
+    && row.look_kind === "preset" && !row.desktop;
+}
+
 /** M03's two leaves describe one sibling relationship. Ordinary X64 widgets still read their own paths. */
 export function isRowMembership(b: MapBinding): boolean {
   return b?.kind === "action" && b.owner === "part" && b.path === "" && b.owns?.length === 2

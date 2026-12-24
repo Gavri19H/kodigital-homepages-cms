@@ -23,10 +23,10 @@ const PART_COUNTS: Record<string, number> = {
   "part-sticky": 17, "part-in-page-progress": 22, "part-scratch": 19, "part-exit-offer": 13, "part-answer-toast": 17,
 };
 const THEME_COUNTS: Record<string, number> = {
-  "theme-header": 21, "theme-progress": 25, "theme-frame": 89, "theme-popups": 12, "screen-settings": 21,
+  "theme-header": 21, "theme-progress": 26, "theme-frame": 89, "theme-popups": 12, "screen-settings": 21,
 };
 const PART_TOTAL = 300;
-const THEME_TOTAL = 168;
+const THEME_TOTAL = 169;
 const ENTRIES = [...Object.keys(PART_COUNTS), ...Object.keys(THEME_COUNTS)];
 const KINDS = ["look", "behaviour", "content"];
 const LOOK_KINDS = ["value", "preset", "state", "motion"];
@@ -327,7 +327,13 @@ function saveFixture(entry: string, r: MapRow, value: unknown): Record<string, u
   function partNode(fields: Record<string, unknown>) {
     for (const [key, mapped] of Object.entries(PART_LOOK_TYPES)) {
       if (mapped !== entry) continue;
-      const node = { ...fields, type: key.split(/[?:]/)[0] };
+      const [type, needs = ""] = key.split(/[?:]/);
+      const node: Record<string, unknown> = { ...structuredClone(fields), type };
+      // "Stack?props.dyn.show_as.mode=slides", "ImageBlock?props.dyn.compare": give the part the setting its entry needs.
+      if (key.includes("?")) for (const need of needs.split("&").filter(n => !n.startsWith("!"))) {
+        const [at, value] = need.split("=") as [string, string | undefined];
+        if (getPath(node, at) === undefined) setPath(node, at, value ?? {});
+      }
       if (lookEntryOf(PART_LOOK_TYPES, node) === entry) return node;
     }
     throw new Error(`Cannot build a typed node for ${entry}`);

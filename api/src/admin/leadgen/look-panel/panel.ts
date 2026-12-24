@@ -164,7 +164,7 @@ export function lookPanelScript(): string {
         var said = Object.assign({}, notes);
         Object.keys(pending).forEach(function (key) { delete said[key]; });
         if (model.levels) overlay(model.levels.own);
-        if (keepEditing && keepEditing(values, model, !!Object.keys(pending).length)) return true;
+        if (keepEditing && keepEditing(values, !!Object.keys(pending).length)) return true;
         keepEditing = lookTabs(tabs, { role: k.role, model: model, values: values, notes: said, kinds: lookKinds, scope: 'theme',
           onTyping: function (active) { typing = active; ready(); },
           onChange: function (key, value) {

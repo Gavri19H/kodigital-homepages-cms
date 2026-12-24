@@ -54,7 +54,7 @@ function edit(node: LeadgenComponentNode, label: string, value: unknown) {
   return collect(state, bindings, control => control === id ? value : unexpected(control), unexpected);
 }
 // X7 / ruling C-30 ("+ Value" beside every visitor text box): a part whose panel has no value store draws one hidden
-// "Values from answers" store row (data-insp-values-anchor) after its Content rows; every catalogue row stays in order.
+// "Values from answers" store row (data-insp-values-anchor) after its Content rows. The order on the screen is locked in inspector-engine-render.
 function withValueStore(entry: string, ids: readonly string[]): string[] {
   const split = ids.findIndex(id => !id.startsWith(entry + "/content/"));
   return [...ids.slice(0, split), entry + VALUE_ANCHOR_SUFFIX, ...ids.slice(split)];
@@ -71,7 +71,7 @@ function phonePanel() {
   return miniDocument(`<html><head></head><body>${html}</body></html>`);
 }
 
-it("draws all 48 catalogue controls in order and claims each exactly once with a binding, widget or pending reason", () => {
+it("draws all 48 catalogue controls and claims each exactly once with a binding, widget or pending reason", () => {
   expect(ids).toHaveLength(48);
   expect(controls.map(control => control.id)).toEqual(ids);
   const claims = Object.entries(bindings).flatMap(([id, binding]) => {

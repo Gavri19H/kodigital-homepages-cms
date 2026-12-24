@@ -23,13 +23,13 @@ async function classicFunnel(db: SqliteDb) {
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES (?, ?, 'active')").run(site, domain);
   const scope = { activity: "quote_funnel", vertical: "finance" };
   const section = await request(db, "POST", "/sections", { ...scope, section_name: "Start", headline_text: "Ready?",
-    content_json: { components: [{ type: "TwoButtonYesNo", question_id: "ready", internal_field: "ready", answer_type: "boolean" }] } }, 201);
+    content_json: { components: [{ type: "TwoButtonYesNo", question_id: "ready", internal_field: "ready", answer_type: "boolean" }, { type: "ContinueButton", question_id: "continue" }] } }, 201);
   const quote = await request<Id & { funnels: (Id & { variants: Id[] })[] }>(db, "POST", "/quotes",
     { activity: scope.activity, quote_name: "Live classic quote", verticals: [scope.vertical] }, 201);
   const choice = await request(db, "POST", "/sections", { ...scope, section_name: "Coverage", headline_text: "Which coverage?",
     content_json: { components: [{ type: "ButtonAnswerGroup", question_id: "choice", question_key: "coverage_key", internal_field: "coverage",
       answer_type: "enum", choices: [{ label: "Family", value: "family", analytics_id: "family" },
-        { label: "Individual", value: "individual", analytics_id: "individual" }] }] } }, 201);
+        { label: "Individual", value: "individual", analytics_id: "individual" }] }, { type: "ContinueButton", question_id: "continue" }] } }, 201);
   const variant = quote.funnels[0]!.variants[0]!;
   await request(db, "POST", "/quotes/" + quote.public_id + "/shared-page", { sections: [{ section_id: section.public_id }] }, 201);
   await request(db, "PUT", "/variants/" + variant.public_id, {

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import { module as addPart } from "../src/admin/leadgen/studio/add-part";
@@ -521,8 +521,9 @@ for (const [type, contact] of [
   });
 }
 
-it("D1 keeps the privacy decisions of the saved section copy", () => {
-  const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
+// The private copy exists on the mission's Mac only; GitHub skips this one (S0 row 3865, known-skip.txt).
+const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
+it.skipIf(!existsSync(copy))("D1 keeps the privacy decisions of the saved section copy", () => {
   const rows: { content_json: string }[] = JSON.parse(readFileSync(copy, "utf8"));
   type Node = { question_id: string; internal_field?: string; children?: Node[];
     props?: { fields?: unknown[]; maps?: { fills?: Record<string, string> } } };

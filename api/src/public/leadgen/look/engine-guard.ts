@@ -40,6 +40,10 @@ export interface EngineChange {
   /** A section added to one version's own pages, or put there in place of section `replaces`. */
   placed?: readonly { variantId: number; section: LeadgenSectionRow; replaces?: number }[];
   funnels?: readonly LeadgenFunnelRow[];
+  /** A legacy frame PUT can map a colour into a first look. That alone cannot authorize a switch. */
+  requireStoredLook?: boolean;
+  /** Report the expected transition so the section editor can verify its own marker write. */
+  markerWritten?: (before: LeadgenFunnelRow, theme: string) => void;
   variants?: readonly LeadgenFunnelVariantRow[];
   /** Saved theme records (KV lg-funnel-themes) as the save would store them; null = removed. */
   themes?: readonly { id: string; record: ThemeRecord | null }[];
@@ -209,24 +213,38 @@ async function explainRefusal(
 
 /** The guard each save path calls before it writes: null → save exactly as today; else answer 409 with the refusal.
  *  Slice 3.1f (CR-S6-6): a look save never changes the engine, and looks never reach the decision. So when every
- *  switching funnel goes from the newer engine (on all its served versions) to the classic one while its page after the
- *  save carries a look (a part's look, or the funnel's own looks), the guard writes each one's engine marker first
- *  (writeEngineMarker) and answers null: the funnel stays on the newer engine, and a failed save leaves it drawing as
- *  before. A save that rewrites the funnel's theme_json would drop the marker, so it is refused as before. */
+ *  switching funnel ran on the newer engine and still carries a look, keep that engine. A writer replacing
+ *  the frame/theme pair must include the marker in its own conditional update, never before that update. */
 export async function engineSwitchRefusal(
   env: { DB: D1Database; CACHE: KVNamespace }, change: EngineChange,
+  keepInWrite?: (id: string) => void,
 ): Promise<EngineRefusal | null> {
   const ids = await affectedFunnels(env.DB, change);
   if (ids.length === 0) return null;
   if ((change.served ?? []).length > 0) return servedVersionsRefusal(env, ids, change);
-  const keep = new Map<string, number>();
+  const keep = new Map<string, LeadgenFunnelRow>();
   const [before, after] = await versionEngines(env.DB, env.CACHE, ids, [{}, change], keep);
   const refusal = refuseEngineChange(before!, after!);
   if (refusal === null || !refusal.funnels.every(id => keep.has(id) && before!.get(id)!.every(engine => engine === "dyn"))) {
     return explainRefusal(env.DB, refusal, before!, change);
   }
+  if (keepInWrite) {
+    // A joined marker must refuse unreadable stored text just as writeEngineMarker does.
+    for (const id of refusal.funnels) {
+      const raw = keep.get(id)!.theme_json;
+      if (raw && !jsonRecord(raw)) return refusal;
+    }
+    refusal.funnels.forEach(keepInWrite);
+    return null;
+  }
+  // A caller replacing the theme would overwrite a separate marker write.
+  if (change.funnels?.some(row => keep.has(row.public_id) && row.theme_json !== keep.get(row.public_id)!.theme_json)) return refusal;
   try {
-    for (const id of refusal.funnels) await writeEngineMarker(env.DB, String(keep.get(id)));
+    for (const id of refusal.funnels) {
+      const before = keep.get(id)!;
+      await writeEngineMarker(env.DB, String(before.id));
+      change.markerWritten?.(before, JSON.stringify({ ...jsonRecord(before.theme_json), engine: "dyn" }));
+    }
   } catch {
     return refusal;
   }
@@ -248,10 +266,10 @@ interface FunnelInputs {
 }
 
 // Each funnel is read once; every change is decided over the same reads. `keep` (slice 3.1f): the funnels whose page
-// after the last change carries a look, public id → id (decide). `baseline` (G2): a funnel with no active version is
+// after the save carries a look, public id → original row (decide). `baseline` (G2): a funnel with no active version is
 // decided on its last archived version (loadFunnel), so a theme or frame edit cannot switch the engine its next version gets.
 async function versionEngines(
-  db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[], keep?: Map<string, number>,
+  db: D1Database, cache: KVNamespace, funnelIds: readonly number[], changes: readonly EngineChange[], keep?: Map<string, LeadgenFunnelRow>,
   baseline = true,
 ): Promise<Map<string, Engine[]>[]> {
   const stored = storedReads(db, cache);
@@ -350,11 +368,9 @@ async function loadVersion(
 }
 
 // One served version's engine, as serve.ts renderFunnelShell decides it, over the stored inputs with `change` applied.
-// Slice 3.1f: the funnel goes in `keep` when this page or the funnel's own theme_json carries a look (what stripLooks
-// removes) and the change leaves theme_json as stored (the marker's place). The decision never sees a look.
 async function decide(
   inputs: FunnelInputs, version: FunnelInputs["versions"][number], change: EngineChange, stored: ReturnType<typeof storedReads>,
-  keep?: Map<string, number>,
+  keep?: Map<string, LeadgenFunnelRow>,
 ): Promise<Engine> {
   const funnel = change.funnels?.find(row => row.id === inputs.funnel.id) ?? inputs.funnel;
   const variant = change.variants?.find(row => row.id === version.variant.id) ?? version.variant;
@@ -386,8 +402,13 @@ async function decide(
     quote: inputs.quote, funnel, variant, sections: sectionsFromPages(pages), pages, ga4_measurement_id: null,
     assignment: singleControlAssignmentDims(variant), ...(dyn !== undefined && { dyn }),
   }, (composition?.effectiveTokens.design ?? design) as FunnelDesign);
-  if (keep && funnel.theme_json === inputs.funnel.theme_json && [config, jsonRecord(funnel.theme_json)]
-    .some(value => value !== null && stripLooks(value as LeadgenPublicConfig) !== value)) keep.set(funnel.public_id, funnel.id);
+  if (keep) {
+    const hasLook = (value: unknown) => value != null && stripLooks(value as LeadgenPublicConfig) !== value;
+    if (hasLook(config) || (hasLook(jsonRecord(funnel.theme_json)) &&
+      (!change.requireStoredLook || hasLook(jsonRecord(inputs.funnel.theme_json))))) {
+      keep.set(funnel.public_id, inputs.funnel);
+    }
+  }
   return decideEngine({ config, themeDyn: themeRecord?.dyn, framePacks: framePacks.length, marker: readEngineMarker(funnel.theme_json) });
 }
 

@@ -7,6 +7,7 @@ import { lookPanelScript } from "../src/admin/leadgen/look-panel/panel";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { lookCss, mergeThemeLooks } from "../src/public/leadgen/look/css";
+import recorded from "./fixtures/dyn-look/shadow-release1.json";
 import type { LookValues } from "../src/public/leadgen/look/shape";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
@@ -187,38 +188,27 @@ describe.each(Object.keys(lower))("theme with %s", label => {
     });
 });
 
-// A theme of release 1's own editor: a step and one computer number. Measured on adc461aa and on this base, 24 Dec 10:19Z.
-// Untouched, after a shared step and after Reset the funnel draws and stores what release 1 does. A shared number or colour shows
-// on the phone (release 1 hid it behind the step), so the whole shared line is stored; the computer goes along in the one field
-// typed, as in release 1, unless the theme has that number, and keeps its other lengths. Only its colour is the shared line's.
-const release1 = ["release 1: step, computer up-down", "release 1: step, computer blur"];
-it.each(release1.flatMap(label => ([step, "None", x, y, blur, spread, colour] as PickName[]).map(name => [label, name] as const)))(
-  "%s: a shared %s moves the computer only in that field, and its Reset leaves nothing", async (label, name) => {
+// Release 1 keeps the shared step alongside individual keys. None writes five keys, and its blur Reset removes only blur.
+const release1 = ["release 1: step, computer up-down", "release 1: step, computer blur"] as const;
+const picture = ({ phone, desktop }: ReturnType<typeof drawn>) =>
+  [phone, desktop].map(line => line ? keys.map(k => line[k]).join(" ") : "none").join(" | ");
+it.each(release1.flatMap(label => ([step, "None", ...keys] as const).map(name => [label, name] as const)))(
+  "%s: a shared %s and its own Reset draw as in release 1", async (label, name) => {
     const f = await setup("editor", lower[label]!, {}), start = drawn(f.below, {});
-    const theirs = label.endsWith("blur") ? blur : y;
-    const lengths = theirs === blur ? { ...none, [blur]: 35 } : { ...none, [y]: 12 };
-    expect.soft(start).toEqual({ phone: steps.sm, desktop: { ...lengths, [colour]: "currentColor" } });
+    const fixture = recorded.editor[label];
+    const [after, back] = fixture.presses[name.replace("box.shadow.", "") as keyof typeof fixture.presses];
+    expect.soft(picture(start)).toBe(fixture.start);
     const p = await f.openKind();
     edit(p.card, name);
-    const saved = await p.save(), now = drawn(f.below, saved);
-    if (name === step) {
-      expect.soft(saved).toEqual({ [step]: "lg" });
-      expect.soft(now).toEqual({ phone: steps.lg, desktop: start.desktop });
-    } else if (name === "None") {
-      expect.soft(saved).toEqual(none);
-      expect.soft(now).toEqual({ phone: none, desktop: { ...lengths, [colour]: none[colour] } });
-    } else {
-      const line = { ...steps.sm, [name]: picks[name] };
-      expect.soft(now.phone).toEqual(line);
-      expect.soft(now.desktop).toEqual({ ...lengths, [colour]: line[colour], ...(name !== theirs && { [name]: picks[name] }) });
-      expect.soft(saved[colour + desk]).toBeUndefined();
-      expect.soft(saved[name + desk]).toBeUndefined();
-    }
+    const saved = await p.save();
+    expect.soft(picture(drawn(f.below, saved))).toBe(after);
+    expect.soft(saved).toEqual(name === "None" ? none : { [name]: picks[name] });
     const q = await f.openKind();
     edit(q.card, name, true);
     const left = await q.save();
-    expect.soft(drawn(f.below, left)).toEqual(start);
-    expect(left).toEqual({});
+    expect.soft(picture(drawn(f.below, left))).toBe(back);
+    const { [blur]: _blur, ...otherFields } = none;
+    expect(left).toEqual(name === "None" ? otherFields : {});
   });
 
 it("a computer value that differs from the theme's stays when the shared line is reset", async () => {
