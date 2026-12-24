@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -229,6 +230,33 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await box.getByRole("button", { name: "Remove" }).click();
     await expect.poll(kept).toEqual([["Plan two"], 0]);
     expect(sent).toEqual(["PUT /dyn/l8/auctions/lga_x/members"]);
+  });
+
+  it("a connector: Enter and Esc keep it, Remove takes it off the page, the next Save stores that", async () => {
+    await markNewerEngine(db);
+    const id = "5f0c1d1e-6f2a-4f57-9b9e-0d9a4c1b7a11", path = `/dyn/l11/quotes/${quote.public_id}/connectors`;
+    await ok("PUT", path, { v: 1, plan: [], connectors: [{ id, name: "Partner hook", kind: "web", web: { url: "https://partner.test/in", method: "POST", body: "json", headers: [] } }] });
+    const stored = async () => (await ok("GET", path)).connectors.map((item: Obj) => item.name);
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=dyn-connectors`);
+    const box = page.locator("dialog.studio-confirm"), press = () => page.locator("[data-l11-card] [data-l11-remove]").evaluate((el: any) => el.click());
+    for (const key of ["Enter", "Escape"]) {
+      await press();
+      await box.waitFor();
+      const words = await box.innerText();
+      for (const part of ["Remove “Partner hook” from this funnel?", "It stops with the next Save."]) expect(words).toContain(part);
+      const place = (await box.boundingBox())!;
+      expect([place.x >= 0, place.x + place.width <= width]).toEqual([true, true]);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/connector-${width}.png` });
+      await page.keyboard.press(key);
+      await box.waitFor({ state: "hidden" });
+    }
+    expect(await page.locator("[data-l11-card]").count()).toBe(1);
+    await press();
+    await box.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(() => page.locator("[data-l11-card]").count()).toBe(0);
+    expect([sent, await stored()]).toEqual([[], ["Partner hook"]]);
+    await page.locator("[data-l11-save]").evaluate((el: any) => el.click());
+    await expect.poll(stored).toEqual([]);
   });
 
   it("Deactivate for a site: Enter, Esc and Cancel leave it on, Turn off sends one request, a silent server is said", async () => {

@@ -15,6 +15,7 @@ import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import { __resetDynamicRegistryForTests, dynAdminRoutes, registerDynAdminRoute, registerDynComponent } from "../src/public/leadgen/dynamic/registry";
 import * as invalidation from "../src/public/leadgen/invalidate";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
+import { dialogs } from "./helpers/answer-dialog";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -121,6 +122,7 @@ interface AreaAccess {
 }
 async function mount(beforeRequest?: (path: string, init?: RequestInit) => void | Promise<void>) {
   const document = miniDocument(await render());
+  const asked = dialogs(document);
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (beforeRequest) await beforeRequest(path, init);
     return admin.request(path, init, env, ctx);
@@ -141,8 +143,12 @@ async function mount(beforeRequest?: (path: string, init?: RequestInit) => void 
     button(editor, "Done").click();
     expect(editor.hasAttribute("open")).toBe(false);
   }
+  async function remove() {
+    button(root.querySelector("[data-l11-card]")!, "Remove").click();
+    return asked.answer(true);
+  }
   const canLeave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  return { root, picker, editor, access: window.__L11_AREA__!, fetch, add, done, canLeave };
+  return { root, picker, editor, access: window.__L11_AREA__!, fetch, add, done, remove, canLeave };
 }
 
 it("renders the saved cards and supplies the two mounts and only this quote's section and part choices", async () => {
@@ -569,7 +575,7 @@ it.each(["Cancel", "Remove"])("discards a saved key when a new connector is aban
   } else {
     ui.done();
     expect(ui.access.get().connectors[0]?.id).toBe(row.owner_id);
-    button(ui.root, "Remove").click();
+    expect((await ui.remove())[1]).toContain("It was not saved yet: its keys are gone for good at once.");
   }
   await vi.waitFor(async () => {
     expect(ui.editor.hasAttribute("open")).toBe(false);
@@ -597,12 +603,12 @@ it.each(["before", "after"])("discards a new connector's key when Remove is pres
     expect(at).toBeGreaterThanOrEqual(0);
     return at;
   });
-  if (timing === "before") button(ui.root, "Remove").click();
+  if (timing === "before") await ui.remove();
   release();
   expect((await ui.fetch.mock.results[index]!.value).status).toBe(400);
   if (timing === "after") {
     await vi.waitFor(() => expect(save.disabled).toBe(false));
-    button(ui.root, "Remove").click();
+    await ui.remove();
   }
   await vi.waitFor(async () => {
     expect(ui.access.get()).toEqual(area());
@@ -654,7 +660,7 @@ it.each([401, 403])("discards a new connector after access returns following a %
   await vi.waitFor(() => expect(save.disabled).toBe(false));
   expect((await ui.fetch.mock.results.at(-1)!.value).status).toBe(status);
   expect(await getArea()).toEqual(area());
-  button(ui.root, "Remove").click();
+  await ui.remove();
   await vi.waitFor(async () => {
     expect(ui.access.get()).toEqual(area());
     expect(await vaultList(env.DB, { kind: "connector", id })).toEqual([]);
@@ -680,23 +686,23 @@ it("does not recreate an existing connector's key when a slow key PUT finishes d
 
   const save = button(ui.root, "Save");
   let saveRequested = false;
-  function removeAndSave() {
+  async function removeAndSave() {
     if (ui.editor.hasAttribute("open")) button(ui.editor, "Done").click();
     if (ui.editor.hasAttribute("open")) return;
     const card = ui.root.querySelector("[data-l11-card]");
-    if (card) button(card, "Remove").click();
+    if (card && !button(card, "Remove").disabled) await ui.remove();
     if (!ui.access.get().connectors.length && !saveRequested && !save.disabled) {
       save.click();
       saveRequested = true;
     }
   }
-  removeAndSave();
+  await removeAndSave();
   // Give an already-dispatched area write a full turn to finish before releasing the key PUT.
   await new Promise<void>(resolve => setImmediate(resolve));
   releaseKey();
   expect((await keyWrite).ok).toBe(true);
   await vi.waitFor(async () => {
-    removeAndSave();
+    await removeAndSave();
     expect(await getArea()).toEqual(area());
     expect(await vaultList(env.DB, { kind: "connector", id: hook.id })).toEqual([]);
   });
@@ -716,7 +722,7 @@ it("notifies the event plan of edits and removal, and saves the current shared a
   fill(field(ui.editor, "name"), "Updated name");
   ui.done();
   expect(changed.mock.results.at(-1)?.value).toEqual(["Updated name", second.name]);
-  button(ui.root, "Remove").click();
+  await ui.remove();
   expect(changed.mock.results.at(-1)?.value).toEqual([second.name]);
   const expected = area(second);
   expected.plan.push({ moment: "screen_seen", cells: [initial.plan[0]!.cells.find(c => c.connector_id === second.id)!] });
