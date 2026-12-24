@@ -33,6 +33,20 @@ async function page(side: Renderer, parts: object[], theme: object = {}, frame?:
 const next = { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } };
 
 describe.skipIf(!there)("letter for letter as before", () => {
+  it("order 220: picture answers with every label style, nothing stored, Centre, and Left or Right with a Plain label", async () => {
+    const part = (align?: string) => ({ type: "ImageCardAnswerGrid", question_id: "q_pic", internal_field: "pic", answer_type: "enum",
+      choices: ["a", "b"].map(value => ({ label: "Word " + value, value, analytics_id: "id_" + value, image_url: "https://example.com/a.png" })), props: align ? { choice_text: { align } } : {} });
+    for (const label of ["plain", "pill", "band"]) for (const align of [undefined, "center", "left", "right"]) {
+      const theme = { dyn: { card_look: { label } } }, before = await page(sides.base, [part(align), next], theme), today = await page(sides.today, [part(align), next], theme);
+      expect(before).toContain("Word a");
+      expect(before.includes("lg-dyn-theme"), "a page of the newer engine").toBe(true);
+      const moves = label !== "plain" && (align === "left" || align === "right");
+      expect(today === before, `${label}, ${align}`).toBe(!moves);
+      // Where the label moves, one rule is new and nothing else.
+      if (moves) expect(today.replace(/\[data-lg-section-id="[^"]*"\] \[data-component-type="ImageCardAnswerGrid"\][^{}]*\+ \.lg-card-title\{(margin-inline|justify-content):[^}]*\}/, "")).toBe(before);
+    }
+  }, 120_000);
+
   it("order 211: pinned bars and a progress row that stays on top, with looks but no pinned look; only the script's name differs", async () => {
     const bar = (id: string, to: string) => ({ type: "Stack", question_id: id, props: { dyn: { stick: { to } } }, children: [{ type: "TextBlock", question_id: id + "_in", props: { role: "body", text: "Words in the bar" } }] });
     const named = (html: string) => html.replace(/l3-stick\.[0-9a-f]{8}\.js/g, "l3-stick.js").replace(/dyn-engine\.[0-9a-f]{8}\.js/g, "dyn-engine.js");

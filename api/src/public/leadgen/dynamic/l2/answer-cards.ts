@@ -163,6 +163,22 @@ export function answerCardCss(
       css += `${answer}{justify-items:stretch}${answer} > :is(.lg-card-title,.lg-tscard-title,.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub){text-align:inherit}`;
       if (partAlign === "center" || partAlign === "right") css += `${beside} > button[data-lg-other-trigger]:not([hidden]){justify-content:${partAlign === "right" ? "flex-end" : "center"}}`;
     }
+    // Order 220: the theme's Pill or Band under a picture stands in the middle (l5/card-look.ts); a stored Left or Right moves it.
+    // Auto margins work in every arrangement of the card. An answer style of the part's own draws its own label.
+    const label = record(themeDyn?.card_look).label;
+    if (node.type === "ImageCardAnswerGrid" && (label === "pill" || label === "band") && !record(dyn.answer_style).look) {
+      const move = (align: unknown) => (label === "pill"
+        ? `margin-inline:${align === "left" ? "0 auto" : align === "right" ? "auto 0" : "auto"}`
+        : `justify-content:${align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center"}`) + `;text-align:${String(align)}`;
+      const aligned = (value: unknown) => value === "left" || value === "center" || value === "right" ? value : undefined;
+      const all = aligned(partAlign) ?? "center";
+      const words = (answer: string) => `${scope}${root} > ${answer} > .lg-card-img + .lg-card-title`;
+      if (all !== "center") css += `${words(".lg-card")}{${move(all)}}`;
+      for (const item of choices.map(record)) {
+        const one = aligned(record(item.style).align);
+        if (one && one !== all) css += `${words(`.lg-card${attr("data-lg-choice", item.value)}`)}{${move(one)}}`;
+      }
+    }
     if (record(dyn.answer_style).look === "round_pop") {
       // Focus has its own outline. The transparent border must not shrink the photo.
       css += `${root}[data-r6-answer-look="round_pop"]:not(.lg-error) > button[data-lg-choice][aria-checked="false"]:not(${picked}){border-width:0!important}`;
