@@ -51,7 +51,7 @@ const CASES: Case[] = ASKED.flatMap(({ name, plain, found }) => found.length ? [
 const BESIDE: [RegExp, string[]][] = [
   [/^part-button\/style\/label-(size|weight)$/, ["button"]],
   [/^part-choice\/style\/(exact-answer-text-size|answer-text-weight|more-style\/answer-text-colour)$/, ["answer_card", "answer_tick"]],
-  [/^part-iconlist\/style\/text-size$/, ["highlight"]],
+  [/^part-iconlist\/style\/text-size$/, ["highlight", "list_icon"]], // an icon size for the whole funnel is meant for icons (S0, line 4131 (6))
 ];
 const besideOf = (name: string) => BESIDE.find(([control]) => control.test(name))?.[1] ?? [];
 const everywhere = (look: LookValues, beside: string[]): Looks => Object.fromEntries(LOOK_ROLES

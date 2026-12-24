@@ -2,6 +2,14 @@ import { expect, it } from "vitest";
 import { b3Setup, openQuoteEditor, type Editor } from "./helpers/dyn-look-b3";
 
 const sentence = "This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.";
+// Settings a funnel's own theme can't hold are refused by name (S0, REQUESTS line 4131 (2)); the rest keep the sentence above.
+const labels: Record<string, string> = {
+  "controls.button_size": "Size", "controls.field_height": "Field height", "controls.field_look": "Field look",
+  "controls.field_label": "Label", "typography.headline_weight": "Heading weight",
+  "typography.base_px": "Body text size, exact", "typography.headline_px": "Heading size, exact",
+  "typography.line_height": "Line height", "typography.small_labels": "Small labels",
+};
+const refusal = (path: string) => labels[path] ? `To set ${labels[path]}, give this funnel a saved theme first (Themes tab).` : sentence;
 const palette = { version: 1, palette: { text_primary: "#623187" } };
 const rows = {
   "controls.button_size": "part-defaults/buttons/size",
@@ -56,7 +64,7 @@ async function blocked(initial: typeof palette | null, path: keyof typeof rows) 
   expect(edits).toEqual([path]);
   const result = await editor.inspector.saveOwners();
   await editor.settle();
-  expect(result.failed.map(f => f.message)).toEqual([sentence]);
+  expect(result.failed.map(f => f.message)).toEqual([refusal(path)]);
   expect(editor.writes()).toHaveLength(0);
   expect(pending()).toEqual(edits);
   expect(stored()).toEqual(initial);
@@ -74,20 +82,22 @@ it("stores body and heading sizes across saves while field height stays pending"
   await edit(editor, size);
   await edit(editor, rows["controls.field_height"]);
 
-  async function save(typography: Record<string, string>) {
+  // What is allowed is stored, the rest stays pending, and the message names both (S0, REQUESTS line 4131 (2)).
+  async function save(typography: Record<string, string>, saved: string) {
     const before = editor.writes().length;
     const result = await editor.inspector.saveOwners();
     await editor.settle();
     const theme = { ...palette, typography };
     expect(stored()).toEqual(theme);
-    expect(result.failed.map(f => f.message)).toEqual([sentence]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]!.message).toContain(`Saved: ${saved}. Not saved: Field height.`);
     expect(editor.writes().slice(before).map(w => w.body)).toEqual([{ theme_json: theme }]);
     expect(editor.inspector.collectOwners().flatMap(o => o.paths)).toEqual(["controls.field_height"]);
   }
 
-  await save({ size: "s" });
+  await save({ size: "s" }, "Body text size");
   await edit(editor, "theme-fonts/sizes/heading-size");
-  await save({ size: "s", display_size: "m" });
+  await save({ size: "s", display_size: "m" }, "Heading size");
 });
 
 it("stores body size on the funnel", async () => {
