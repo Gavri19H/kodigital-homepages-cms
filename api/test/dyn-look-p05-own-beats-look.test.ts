@@ -10,6 +10,7 @@ import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import * as project from "../src/public/leadgen/look/project";
 import { LOOK_ROLES, type Looks, type LookValues } from "../src/public/leadgen/look/shape";
 import { captures, closePages, differences, measureDocs, part, PROPS, put, ROOT, valuesOf, WIDTHS, type Drawing } from "./helpers/dyn-look-p05-draw";
+import { distancesOf } from "./helpers/dyn-look-distance";
 import { drawFourPlaces, lookFixture } from "./helpers/dyn-look-places";
 
 type Obj = Record<string, any>;
@@ -155,6 +156,14 @@ describe("a part's own old setting wins over the funnel's look", () => {
     console.log(`SEEN in quarter ${quarter}: ${seen.length} of ${cases.length}; not shown by the sample part: ${unseen.join(" | ")}`);
     const missed = unseen.filter(name => !NOT_SHOWN.includes(name));
     expect(missed.length, `the page shows no value of ${missed.join(", ")}`).toBeLessThanOrEqual(SPARE);
+    // Beside a funnel's look the same space can stand on the box around the part: whether it is lost is seen by the distance to the parts beside it.
+    for (const c of seen.filter(c => /\/space-above-and-below-/.test(c.name) && WIDTHS.some(w => lost[`${c.name} at ${w}`]))) {
+      const at = WIDTHS.map(w => `${c.name} at ${w}`).filter(where => lost[where]);
+      if (!at.every(where => typeof lost[where] === "object" && Object.keys(lost[where]).every(cell => cell.startsWith("margin-")))) continue;
+      const between = async (looks?: Looks) => (await distancesOf(c.own, looks)).map(d => d.slice(0, 2)), own = await between(), under = await between(everywhere(c.other, besideOf(c.name)));
+      console.log("DISTANCE", c.name, json(own), "beside the funnel's look", json(under));
+      if (!own.flat().includes("none") && json(own) === json(under)) for (const where of at) delete lost[where];
+    }
     for (const [where, cells] of Object.entries(lost)) console.log("LOST", where, json(cells));
     expect([...new Set(Object.keys(lost).map(where => where.replace(/ at \d+$/, "")))].filter(name => !KNOWN.includes(name)).sort()).toEqual([]);
   }, 1_800_000);
