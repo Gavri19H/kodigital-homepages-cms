@@ -435,7 +435,7 @@ export const frameDrawn = (role: string, key: string, values?: object): boolean 
   Object.hasOwn(FRAME_DRAWN, role) && FRAME_DRAWN[role]!.includes(key) &&
   // The frame knows one value for every width: with a twin the sheet draws them all.
   !(values && LOOK_TWINS.some(suffix => Object.hasOwn(values, key + suffix)));
-const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
+export const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
