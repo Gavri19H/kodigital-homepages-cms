@@ -291,6 +291,7 @@ it.each(["canvas", "Play"])("A27 Walk 18 %s formats each projected axis value in
   let doc;
   if (surface === "canvas") {
     const { frame } = await canvas(draft);
+    expect(frame.chartRequest, "the chart is redrawn from the same draft as the canvas (S0, REQUESTS 4075 (c))").toMatchObject({ look_read_back: true });
     const result = await request("/api/admin/leadgen/sections/preview", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(frame.chartRequest),
     });

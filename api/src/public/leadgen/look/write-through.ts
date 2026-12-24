@@ -523,11 +523,13 @@ function stepKeys(row: MapRow, looks: Obj | undefined, rows: readonly MapRow[]):
 }
 
 /** `content` with each edit written through its row (in row order: a later control wins, as the projector reads
- *  them); the same object when no edit could be planned. A refused number stays in its old field, where the save's own
- *  check names it. */
+ *  them); the same object when no edit could be planned. A refused number or bar colour stays in its old field, where
+ *  the save's own check names it. Removed list items leave first, so the edits meet the list as it now is; then the list's
+ *  own edits, then the rest. */
 export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: readonly MapRow[] = MAP_ROWS): Obj {
   let out = content;
-  for (const edit of edits) {
+  const turn = (edit: LookEdit) => edit.prune ? 0 : edit.selector?.row !== undefined ? 1 : 2;
+  for (const edit of [...edits].sort((a, b) => turn(a) - turn(b))) {
     const { row, value, nodePath, selector, editedRun, prune } = edit;
     if (refusedNumber(out, edit)) continue;
     if (prune && nodePath) {
@@ -539,8 +541,14 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     }
     const control = { id: row.control, value, ...selector };
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
-    const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
-      { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
+    const plan = (content_json: Obj) => planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
+      { section: { content_json }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
+    const bar = selector?.row !== undefined && row.binding.fields?.find(f => f.key === "box.bar_colour" && f.path === selector.path);
+    if (bar) {
+      out = barColour(out, nodePath!, bar.role, plan);
+      continue;
+    }
+    const requests = plan(out);
     // A value no look can say (a height dragged to its own pixels, beside Small / Medium / Large) stays in its old field: the look
     // of the last choice goes then, or that one would be drawn instead.
     if (!requests && !selector && node && row.look_kind === "preset" && isObj(value)) {
@@ -553,12 +561,27 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       else delete own.look;
       continue;
     }
-    if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
     if (body && Object.keys(body).length === 1 && isObj(body.content_json)) out = body.content_json;
   }
   return out;
+}
+
+/** `content` with one bar's own colour written. The plan takes it only while "A colour per bar" is on, but the colour is kept in every
+ *  mode, so it is planned with that mode lent and the part's own mode put back. */
+function barColour(content: Obj, nodePath: number[], role: string, plan: (content: Obj) => LookSaveRequest[] | undefined): Obj {
+  const MODE = "box.bar_colour_mode", nodeOf = (c: Obj) => siblingsAt(c, nodePath)[nodePath.at(-1)!]!;
+  const was = roleLooks(nodeOf(content).look, role)?.[MODE], lent = structuredClone(content);
+  setPath(nodeOf(lent), `look.${role}`, { ...roleLooks(nodeOf(lent).look, role), [MODE]: "per_bar" });
+  const requests = plan(lent), body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
+  if (!body || Object.keys(body).length !== 1 || !isObj(body.content_json)) return content;
+  const kept = roleLooks(nodeOf(body.content_json).look, role);
+  if (kept) {
+    if (was === undefined) delete kept[MODE];
+    else kept[MODE] = was;
+  }
+  return body.content_json;
 }
 
 /** A choice of `row` that has no look value ("Medium", "Centre"): saved as a look alone it reads as nothing chosen. */

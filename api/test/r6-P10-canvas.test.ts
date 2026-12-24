@@ -63,7 +63,7 @@ describe("P10 canvas and deferred charts", () => {
     await vi.waitFor(() => expect(boot).toHaveBeenCalledTimes(1), {timeout: 4000});
     const [path, init] = request.mock.calls[0]!;
     expect(path).toBe("/api/admin/leadgen/sections/preview");
-    expect(JSON.parse(init.body)).toMatchObject({runtime: true, content_json: content, section_public_id: "lgs_fixture"});
+    expect(JSON.parse(init.body)).toMatchObject({runtime: true, look_read_back: true, content_json: content, section_public_id: "lgs_fixture"});
     const [hook, api] = boot.mock.calls[0]!;
     expect(hook).toBe("boot");
     expect(api.config).toEqual(config);
