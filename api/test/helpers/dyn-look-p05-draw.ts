@@ -109,6 +109,9 @@ const noNotice = async (page: Page, where: string) => {
 /** One page for each place and width, so a drawing is measured in all of them at the same time. */
 const pages = new Map<string, { page: Page; html: string }>();
 
+/** A browser ignores the width of a picture that failed to load. A test that measures one sets `pictures` before its first drawing. */
+export const real = { pictures: false };
+const PICTURE = { contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#ccc"/></svg>' };
 export async function openPages() {
   if (browser) return;
   browser = await chromium.launch();
@@ -118,7 +121,7 @@ export async function openPages() {
       const { pathname } = new URL(route.request().url()), script = scriptOf(pathname.split("/").pop()!);
       if (open(route)) return;
       return pathname === "/" ? route.fulfill({ contentType: "text/html", body: shown.html })
-        : script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
+        : script === undefined ? route.fulfill(real.pictures && route.request().resourceType() === "image" ? PICTURE : { status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
     });
     pages.set(`${place} ${width}`, shown);
   }
@@ -190,7 +193,7 @@ export async function measureVisitor(roots: string[], html: string, prices: (bod
         if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
         if (pathname === "/lg/dyn/l8/offer") { const res = await prices(request.postData() ?? ""); return route.fulfill({ status: res.status, contentType: "application/json", body: await res.text() }); }
         if (open(route)) return;
-        return script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
+        return script === undefined ? route.fulfill(real.pictures && route.request().resourceType() === "image" ? PICTURE : { status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
       });
       await page.goto("https://p05.invalid/", { waitUntil: "load" });
       await page.waitForTimeout(1_500); // the sample charts fill within a second

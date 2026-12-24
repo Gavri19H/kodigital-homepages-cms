@@ -904,6 +904,24 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     // The box round a picture cuts it at its corners, as the older settings do (r6-p05/picture-display.ts, l3/options.ts).
     if (def.id === "picture" && el.sel === ".lg-image-block" && decls.some(([p]) => p.endsWith("radius"))) decls = [...decls, ["overflow", "hidden"]];
+    // A picture's width counts once, on its box, which the picture fills; the box never gets wider than its place. As with a field, it
+    // stands in the middle unless a side was chosen: here at any level, by the box of its part, or in the older Alignment, which the page
+    // writes on the picture itself (r6-p05/picture-display.ts).
+    if (def.id === "picture" && el.sel === ".lg-image-block") {
+      decls = decls.flatMap(([p, v]): Decl[] => p === "margin-left" || p === "margin-right" ? [[`--lg-picture-${p.slice(7)}`, v], [p, v]] : [[p, v]]);
+      if (c.has("size.width")) {
+        if (!c.ownMaxWidth) decls = [...decls, ["max-width", "100%"]];
+        decls = [...decls, ...(["left", "right"] as const).filter(edge => !c.has(`place.${edge}`)).map((edge): Decl =>
+          [`margin-${edge}`, `var(--lg-picture-${edge},var(--lg-slot-${edge},var(--lg-older-${edge},auto)))`])];
+        // As the server writes it, and as a browser writes it back after a script changed the style.
+        for (const [edge, written, back] of [["left", "0 auto", "0px auto"], ["right", "auto 0", "auto 0px"]] as const) {
+          const older = `:has(:is([style*="margin-inline:${written}"],[style*="margin-inline: ${back}"]))`;
+          out.push(rule(forms(scope, { ...el, sel: el.sel + older }, partScope), [[`--lg-older-${edge}`, "0"]]));
+        }
+      }
+    } else if (def.id === "picture" && el.inner && c.has("size.width") && !/^(auto|fit)$/.test(String(c.get("size.width")))) {
+      decls = decls.map(([p, v]): Decl => [p, p === "width" ? "100%" : v]);
+    }
     // Beside its unit and its twin a box keeps its place in the row.
     if (el.sizedItem === "share" || el.sizedItem === "pair") {
       decls = decls.map(([p, v]): Decl => /^margin-(left|right)$/.test(p) ? [p, `var(--lg-field-${p.slice(7)},0)`] : [p, v]);

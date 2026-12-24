@@ -1,0 +1,96 @@
+// NT-26 / TR-060: a picture's width and a pinned bar's layout are offered and draw as stored, on the page, in the canvas, in Preview
+// and in Play, at 390 and 1280. A picture's percentage counts once: on the box, which the picture fills.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ROOT, closePages, measure, part, real, type Drawing } from "./helpers/dyn-look-p05-draw";
+import { next, startBoth, text, type Both } from "./helpers/dyn-look-editor-page";
+import { lookFixture } from "./helpers/dyn-look-places";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { lookKeyOffered } from "../src/public/leadgen/look/shape";
+
+type Obj = Record<string, any>;
+real.pictures = true;
+const EVERYWHERE = ["page", "canvas", "preview", "play"].flatMap(place => [390, 1280].map(width => `${place} ${width}`));
+/** Runs in the page: left, top and width of the box, of what it stands in, and of the named things inside it. */
+const read = ({ roots }: { roots: string[] }) => roots.map(root => {
+  const g = globalThis as any, list = [...g.document.querySelectorAll(root)].flatMap((el: any) => [el, ...el.querySelectorAll("*")]);
+  const at = (name: string, el: any) => { const r = el.getBoundingClientRect(); return [name, ...[r.left, r.top, r.width].map(n => String(Math.round(n * 10) / 10))]; };
+  const box = list.find((el: any) => el.matches(".lg-image-block,[data-lg-stick]")); if (!box) return { all: [] };
+  const inside = box.matches(".lg-image-block") ? [...box.querySelectorAll(".lg-image-block-img")] : [...box.children].filter((el: any) => el.getClientRects().length);
+  let around = box.parentElement; while (g.getComputedStyle(around).display === "contents") around = around.parentElement;
+  const s = g.getComputedStyle(around), room = around.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  return { all: [at("box", box), ["room", String(Math.round((around.getBoundingClientRect().left + parseFloat(s.paddingLeft)) * 10) / 10), "0", String(Math.round(room * 10) / 10)], ...inside.map((el: any) => at("inside", el))] };
+});
+type Seen = { box: number[]; room: number[]; inside: number[][] };
+async function seen(node: Obj): Promise<Record<string, Seen>> {
+  const all = await measure([ROOT(node.question_id)], lookFixture({ parts: [node, part("part-text", 9) as Obj] }), read as never) as Record<string, (Drawing | null)[]>;
+  return Object.fromEntries(EVERYWHERE.map(where => {
+    const rows = (all[where]?.[0]?.all ?? []) as string[][], of = (name: string) => rows.filter(r => r[0] === name).map(r => r.slice(1).map(Number));
+    expect(of("box"), `${where}: the part is drawn`).toHaveLength(1);
+    return [where, { box: of("box")[0]!, room: of("room")[0]!, inside: of("inside") }];
+  }));
+}
+const picture = (set: Obj): Obj => {
+  const node = part("part-picture", 1) as Obj;
+  node.props = { ...node.props, logoMediaId: "check7/option-0.webp" };
+  if (set.old) node.design_overrides = { size: { width: set.old } };
+  if (set.align) node.layout = { align: set.align };
+  if (set.look) node.look = { picture: set.look };
+  return node;
+};
+const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+
+it("both are offered", () => {
+  expect(lookKeyOffered("picture", "size.width")).toBe(true);
+  for (const key of ["place.layout", "place.columns"]) expect(lookKeyOffered("pinned_bar", key), key).toBe(true);
+});
+
+describe.skipIf(!hasSqlite)("a picture's width", () => {
+  afterAll(closePages);
+  it.each<[string, string, Obj]>([["Small", "s", { "size.width": "64px" }], ["Medium", "m", { "size.width": "160px" }], ["Large", "l", { "size.width": "300px" }]])(
+    "%s: the look draws as the older setting", async (name, old, look) => {
+      const before = await seen(picture({ old })), now = await seen(picture({ look }));
+      console.log("PICTURE", name, JSON.stringify({ before: before["page 390"], now: now["page 390"], wide: now["page 1280"] }));
+      for (const where of EVERYWHERE) expect.soft({ box: now[where]!.box, inside: now[where]!.inside }, where).toEqual({ box: before[where]!.box, inside: before[where]!.inside });
+    }, 300_000);
+  it.each([["50%", 0.5], ["100%", 1], ["2000px", 1]] as const)("%s is a share of the room it has, counted once, never wider", async (value, share) => {
+    const now = await seen(picture({ look: { "size.width": value } }));
+    console.log("PICTURE", value, JSON.stringify(now["page 390"]), JSON.stringify(now["page 1280"]));
+    for (const where of EVERYWHERE) {
+      const { box, room, inside } = now[where]!;
+      expect.soft(near(box[2]!, room[2]! * share), `${where}: box ${box[2]} of ${room[2]}`).toBe(true);
+      expect(inside.length, where).toBeGreaterThan(0);
+      for (const img of inside) expect.soft(near(img[2]!, box[2]!), `${where}: picture ${img[2]}, box ${box[2]}`).toBe(true);
+    }
+  }, 300_000);
+  it.each(["start", "end"])("a part sent to the %s keeps its side with a width", async align => {
+    const before = await seen(picture({ old: "m", align })), now = await seen(picture({ look: { "size.width": "160px" }, align }));
+    for (const where of EVERYWHERE) expect.soft(now[where]!.box, where).toEqual(before[where]!.box);
+  }, 300_000);
+});
+
+describe.skipIf(!hasSqlite)("a pinned bar's layout, in the real editor and on the page", () => {
+  const bar = (id: string, look?: Obj): Obj => ({ type: "Stack", question_id: id, props: { dyn: { stick: { to: "top" } } }, ...(look && { look: { pinned_bar: look } }), children: ["a", "b", "c"].map(n => text(`${id}_${n}`, "Word")) });
+  /** How many of the bar's three words stand on each line, from the top. */
+  const lines = (id: string) => {
+    const g = globalThis as any, words = ["a", "b", "c"].map(n => [...g.document.querySelectorAll(`[data-question-id="${id}_${n}"]`)].find((e: any) => e.getClientRects().length));
+    if (words.some(w => !w)) return null;
+    const tops = words.map(w => Math.round(w.getBoundingClientRect().top)), seen = [...new Set(tops)].sort((x, y) => x - y);
+    return { lines: seen.map(top => tops.filter(x => x === top).length), pinned: !!words[0].closest("[data-lg-stick]") };
+  };
+  let both: Both;
+  beforeAll(async () => { both = await startBoth(); }, 120_000);
+  afterAll(async () => { await both?.stop(); });
+  it.each<[string, Obj, number[]]>([
+    ["stack", { "place.layout": "stack" }, [1, 1, 1]],
+    ["row", { "place.layout": "row" }, [3]],
+    ["grid of two", { "place.layout": "grid", "place.columns": 2 }, [2, 1]],
+    ["grid of three", { "place.layout": "grid", "place.columns": 3 }, [3]],
+  ])("%s", async (name, look, want) => {
+    await both.show([bar("q_bar", look), text("q_more", "More"), next()]);
+    for (const width of [390, 1280] as const) for (const where of ["page", "canvas", "preview", "other screen"] as const) {
+      const got = await both.measure(where, width, lines, "q_bar");
+      console.log("BAR", name, where, width, JSON.stringify(got));
+      expect.soft(got.lines, `${where} ${width}`).toEqual(want);
+    }
+  }, 300_000);
+});
