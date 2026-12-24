@@ -20,6 +20,7 @@ import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { answerCardCss } from "../src/public/leadgen/dynamic/l2/answer-cards";
 import { appearanceCss, numberAppearanceCss } from "../src/public/leadgen/dynamic/r6-p03/appearance";
 import { fieldCss } from "../src/public/leadgen/dynamic/r6-p04/appearance";
+import { trustPreviewCss } from "../src/public/leadgen/dynamic/trust/preview-css";
 import { renderTimer } from "../src/public/leadgen/dynamic/timer/render";
 import * as sheets from "../src/public/leadgen/look/css";
 import { MAP_ROWS } from "../src/public/leadgen/look/map";
@@ -252,14 +253,18 @@ for (const scope of ["part", "theme", "funnel"]) {
     const r = render(next);
     // The timer pack renders the same face with the known clock after boot.
     if (timer) r.frame = r.frame.replace(renderTimer(next.parts[0]), renderTimer(next.parts[0], [{ id: "t1", seconds: 50 }]));
+    // The divider's own thin, thick and dashed rules.
+    else r.css = trustPreviewCss(next.parts) + r.css;
     for (const p of widths.map(w => cascade(r, w))) {
       const boxes = p.visible.filter(e => timer ? e.el.attrs.has("data-lg-timer-digits") :
         e.classes.includes("lg-spacer-line") || p.els[e.el.parent ?? -1]?.classes.has("lg-spacer-line"));
       expect(boxes).toHaveLength(timer ? 1 : 2);
       for (const el of boxes) {
-        const solid = edges.filter(side => el.style.get("border-" + side + "-style")?.value === "solid");
+        const solid = edges.filter(side => !["none", undefined].includes(el.style.get("border-" + side + "-style")?.value));
         expect(solid).toEqual(timer ? ["left"] : el.classes.includes("lg-spacer-line") ? [] : ["top"]);
-        if (solid.length) expect(el.style.get("border-" + solid[0] + "-width")?.value).toBe("4px");
+        if (!solid.length) continue;
+        expect(el.style.get("border-" + solid[0] + "-width")?.value).toBe("4px");
+        expect(el.style.get("border-" + solid[0] + "-style")?.value).toBe(variant === "dashed" ? "dashed" : "solid");
       }
     }
   });
