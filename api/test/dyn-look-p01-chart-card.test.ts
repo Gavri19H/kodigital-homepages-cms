@@ -58,13 +58,16 @@ describe.each([390, 1280])("at %i px", width => {
     const part = { ...makePart(entry, 1) } as Obj, host = `div.lg-dyn-visual--${kind}`;
     delete part.look;
     // The page can hold charts of other screens: the one that carries the look, and the same one without it.
-    const draw = (node: Obj) => all(node, host, width, undefined, undefined, "page", NO_LABELS);
-    const before = await draw(part), after = await draw({ ...part, look: { chart_drawing: { "box.fill.colour": "#12AB34" } } });
-    const at = after.findIndex(el => el.own), drawn = after[at]!, plain = before[at]!;
-    expect(after.filter(el => el.own)).toHaveLength(1);
-    expect(after).toHaveLength(before.length);
-    expect(drawn.area).toBe("rgb(18, 171, 52)");
-    expect([drawn.box, drawn.words]).toEqual([plain.box, plain.words]);
+    for (const place of ["page", "canvas"] as const) {
+      const draw = (node: Obj) => all(node, host, width, undefined, undefined, place, NO_LABELS);
+      const before = await draw(part), after = await draw({ ...part, look: { chart_drawing: { "box.fill.colour": "#12AB34" } } });
+      const at = after.findIndex(el => el.own), drawn = after[at]!, plain = before[at]!;
+      expect(after.filter(el => el.own)).toHaveLength(1);
+      expect(after).toHaveLength(before.length);
+      expect(drawn.area).toBe("rgb(18, 171, 52)");
+      expect([drawn.box, drawn.words], place).toEqual([plain.box, plain.words]);
+      expect(drawn.box, place).toBe("rgba(0, 0, 0, 0)");
+    }
   }, TIMEOUT);
 
   // S0-0167: words over a chart were chosen for the colour behind them, and a gradient lets its first colour through.
@@ -78,6 +81,10 @@ describe.each([390, 1280])("at %i px", width => {
     ["a label colour of the part over the funnel's area colour", { chart_label: { "text.colour": "#FFFFFF" } }, { chart_drawing: AREA }],
   ])("the box keeps the area colour behind it: %s", async (_name, look, funnel, dyn) => {
     for (const place of ["page", "canvas"] as const) {
+      // The page this case starts from: the same area colour at the same level, alone, leaves every box unpainted.
+      const start = await all({ ...makePart("part-line-chart", 1) as Obj, ...(!funnel && { look: { chart_drawing: AREA } }) }, "div.lg-dyn-visual--line", width, funnel as Looks | undefined, undefined, place, NO_LABELS);
+      expect(start.filter(el => el.area === "rgb(18, 171, 52)").length, place).toBeGreaterThan(0);
+      expect(start.map(el => el.box), place).toEqual(start.map(() => "rgba(0, 0, 0, 0)"));
       const drawn = (await all({ ...makePart("part-line-chart", 1) as Obj, look }, "div.lg-dyn-visual--line", width, funnel as Looks | undefined, undefined, place, dyn ?? NO_LABELS)).filter(el => el.own);
       expect(drawn.map(el => el.box), place).toEqual(["rgb(18, 171, 52)"]);
     }
