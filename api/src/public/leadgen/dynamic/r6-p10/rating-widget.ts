@@ -2,6 +2,7 @@ import { escapeHtml } from "../../../../editor/sanitize";
 import { registerInspectorWidget } from "../../../../admin/leadgen/inspector/adapter";
 import { CATALOGUE } from "../../../../admin/leadgen/inspector/catalogue.generated";
 import { FUNNEL_TOKEN_ROLE_LABELS, FUNNEL_TOKEN_ROLES } from "../../designs/theme";
+import { MEDIA_PENDING_REF } from "../../../view-models/media-url";
 import { pickerScript } from "./pickers";
 
 const controls = CATALOGUE.find(entry => entry.id === "part-rating")!.controls;
@@ -46,6 +47,7 @@ export function registerRatingWidget(): void {
     source: { kind: "script", html: () => "", script: `
   ${pickerScript}
   var forms = ${JSON.stringify(markup)};
+  var pendingPicture = '${MEDIA_PENDING_REF}';
   var widget = window.__LG_INSPECTOR__;
 
   function field(slot, name) { return slot.querySelector('[data-p10-rating-' + name + ']'); }
@@ -110,25 +112,19 @@ export function registerRatingWidget(): void {
       status.textContent = 'Choose the theme colour for the stars.';
     }
   }
-  function pictureNotChosen(slot) {
-    var view = slot.ratingView;
-    return view.kind === 'avatar' && view.mode === 'picture' && !field(slot, 'picture').value.trim();
+  // A newly picked choice whose second value is still empty stays in the part as it is, like the Button's: every other
+  // control keeps working and the server refuses the save. Left out here, the save would say OK and the old choice would
+  // come back. A missing picture is stored too: visitors see no avatar until one is picked.
+  // Emptying the saved choice's own field is refused at the field (the operator removed a destination).
+  function unfinished(kind, value) {
+    if (kind === 'colour') return value === '';
+    if (!value) return false;
+    if (kind === 'avatar') return value.letter === '' || value.var === '' || value.picture === pendingPicture;
+    return value.do === 'popup_open' ? !value.popup : value.do === 'link' && !(value.links && value.links.other);
   }
-  // Z1 (review A2 dead-control scan): like FIX-X8's picture, a newly picked choice whose second step is still empty
-  // ("Pick a theme colour" before a colour, "Open a pop-up" before a pop-up, "Open a link" before its link, letters or
-  // a value before they are given) waits: nothing changes and nothing is refused, so every other control of the part
-  // keeps working. Emptying the saved choice's own field is still refused (the operator removed a destination).
-  function awaitingChoice(slot) {
-    var view = slot.ratingView, mode = view.mode;
-    if (pictureNotChosen(slot)) return true;
-    if (mode === view.initialMode) return false;
-    if (view.kind === 'avatar') return !field(slot, mode === 'letter' ? 'letters' : 'variable').value.trim();
-    if (view.kind === 'colour') return mode === 'custom' && !field(slot, 'colour').value;
-    if (mode === 'popup_open') return !field(slot, 'popup').value;
-    return mode === 'link' && !field(slot, 'url').value;
-  }
-  function incomplete(view, reason) {
-    view.problem = reason;
+  function incomplete(view, reason, value) {
+    if (view.mode === view.initialMode && !unfinished(view.kind, view.stored)) view.problem = reason;
+    else view.value = value;
     return false;
   }
   function completeValue(slot) {
@@ -138,23 +134,23 @@ export function registerRatingWidget(): void {
       var name = mode === 'letter' ? 'letters' : mode === 'var' ? 'variable' : 'picture';
       var chosen = field(slot, name).value.trim();
       if (!chosen) return incomplete(view, mode === 'letter' ? 'Enter one or two letters for the avatar.' :
-        mode === 'var' ? 'Choose a value for the avatar.' : 'Choose the avatar picture from the media library.');
-      if (mode === 'letter' && Array.from(chosen).length > 2) return incomplete(view, 'Enter one or two letters for the avatar.');
+        mode === 'var' ? 'Choose a value for the avatar.' : 'Choose the avatar picture from the media library.',
+        mode === 'letter' ? { letter: '' } : mode === 'var' ? { var: '' } : { picture: pendingPicture });
+      if (mode === 'letter' && Array.from(chosen).length > 2) { view.problem = 'Enter one or two letters for the avatar.'; return false; }
       view.value = {};
       view.value[mode] = chosen;
     } else if (view.kind === 'colour') {
       var role = mode === 'custom' ? field(slot, 'colour').value : mode;
-      if (!role) return incomplete(view, 'Choose the theme colour for the stars.');
+      if (!role) return incomplete(view, 'Choose the theme colour for the stars.', '');
       view.value = role === 'success' && stored === undefined ? undefined : role;
     } else if (mode === 'nothing') {
       view.value = undefined;
     } else if (mode === 'popup_open') {
       var popup = field(slot, 'popup').value;
-      if (!popup) return incomplete(view, 'Choose the pop-up to open.');
+      if (!popup) return incomplete(view, 'Choose the pop-up to open.', { do: mode, popup: '' });
       view.value = { do: mode, popup: popup };
     } else {
       var url = field(slot, 'url').value;
-      if (!url) return incomplete(view, 'Enter the link to open on other devices.');
       var link = stored && stored.do === 'link' ? cloneRecord(stored) : { do: 'link', links: {} };
       link.links.other = url;
       ['ios', 'android'].forEach(function (device) {
@@ -168,6 +164,7 @@ export function registerRatingWidget(): void {
       var next = newTab && field(slot, 'screen').value;
       if (next) link.then_screen = next;
       else delete link.then_screen;
+      if (!url) return incomplete(view, 'Enter the link to open on other devices.', link);
       view.value = link;
     }
     return true;
@@ -227,10 +224,6 @@ export function registerRatingWidget(): void {
         if (!completeValue(slot) && view.mode === view.initialMode && view.stored === undefined) {
           view.problem = '';
           view.value = undefined;
-        } else if (awaitingChoice(slot)) {
-          // FIX-X8: "A picture" waits for its picture. Nothing changes (and nothing is refused) until one is picked.
-          view.problem = '';
-          view.value = view.stored;
         }
         widget.onInput(ctx.controlId);
       });
@@ -248,12 +241,12 @@ export function registerRatingWidget(): void {
       var stored = readPath(record, ctx.config.path);
       var view = slot.ratingView = { kind: kind, ctx: ctx, mode: '', loading: {}, stored: stored, value: stored };
       if (kind === 'avatar') {
-        view.mode = stored && stored.picture ? 'picture' : stored && stored.letter ? 'letter' : 'var';
+        view.mode = stored && stored.picture ? 'picture' : stored && typeof stored.letter === 'string' ? 'letter' : 'var';
         field(slot, 'letters').value = stored && stored.letter || '';
-        field(slot, 'picture').value = stored && stored.picture || '';
+        field(slot, 'picture').value = stored && stored.picture !== pendingPicture && stored.picture || '';
         fillChoices(field(slot, 'variable'), [], stored && stored.var);
       } else if (kind === 'colour') {
-        view.mode = !stored || stored === 'success' ? 'success' : stored === 'accent' ? 'accent' : 'custom';
+        view.mode = stored === undefined || stored === null || stored === 'success' ? 'success' : stored === 'accent' ? 'accent' : 'custom';
         widget.setColour(field(slot, 'colour'), view.mode === 'custom' ? stored : '');
       } else {
         view.mode = stored && stored.do || 'nothing';
@@ -268,8 +261,6 @@ export function registerRatingWidget(): void {
       paint(slot);
     },
     collect: function (scratch, slot, ctx) {
-      if (pictureNotChosen(slot)) return;
-      if (awaitingChoice(slot)) return;
       if (slot.ratingView.problem) throw new Error(slot.ratingView.problem);
       writePath(scratch, ctx.config.path, slot.ratingView.value);
     }

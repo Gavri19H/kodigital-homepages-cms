@@ -262,6 +262,24 @@ const pictureSizes: CheckRule = async (model, { db }) => {
   return findings;
 };
 
+// "A picture" chosen for a Rating's avatar with none picked yet: it is saved, and visitors see no avatar.
+const missingAvatarPictures: CheckRule = model => {
+  const findings: CheckFinding[] = [];
+  for (const [section, screen] of new Map(model.screens.map(s => [s.section, s]))) {
+    let ordinal = 0;
+    walkNodes(screen.nodes, node => {
+      ordinal++;
+      const { show, avatar } = node.props ?? {};
+      if (node.type !== "Rating" || (show !== "avatar" && show !== "stars_avatar")) return;
+      if (!isRecord(avatar) || typeof avatar.picture !== "string" || !isPendingMediaRef(avatar.picture)) return;
+      const part = node.question_id || `#${ordinal}`;
+      findings.push({ rule: "avatar_picture_missing", key: `avatar_picture_missing.${section}.${part}`, level: "warning",
+        message: "Rating: no avatar picture is picked yet; visitors see no avatar", section, qid: node.question_id, tab: "content" });
+    });
+  }
+  return findings;
+};
+
 const duplicateScreens: CheckRule = async (model, { db }) => {
   const sharedIds = new Set(model.screens.filter(s => s.page === "shared").map(s => s.section));
   const candidates = model.screens.flatMap(s => s.variant && sharedIds.has(s.section) ? [s.variant] : []);
@@ -295,7 +313,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
-  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
+  ...READABLE_RULES, pictureSizes, missingAvatarPictures, duplicateScreens, sameSaveName, lostPartnerFields,
 ];
 
 /** An older schema has nothing to check; any other error is a check that didn't answer. */

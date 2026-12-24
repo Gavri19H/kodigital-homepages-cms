@@ -1,7 +1,7 @@
 // G-J5 Rating part: star squares and an optional round avatar. The
 // look comes from the theme roles; the operator picks every value.
 import { escapeHtml } from "../../../../editor/sanitize";
-import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { isPendingMediaRef, MEDIA_PENDING_REF, mediaUrl } from "../../../view-models/media-url";
 import { isFunnelColour, ownColourHex, ownColourInk, type FunnelColour } from "../../designs/colour";
 import { buttonIconSvg } from "../l4/icons";
 import type { DynComponentDef, DynIssue } from "../registry";
@@ -87,6 +87,8 @@ function readAvatar(value: unknown, issues: DynIssue[]): RatingAvatar | undefine
     }
     // Use the ring centre's picked-media rule (visual-model.ts:375–378).
     const picture = value.picture;
+    // "A picture" chosen, none picked yet: a missing picture never stops a save. Nothing is drawn for it.
+    if (picture === MEDIA_PENDING_REF) return { picture };
     if (typeof picture === "string" && picture.length <= 300 && picture.trim() === picture &&
       !isPendingMediaRef(picture) && !/^[a-z][a-z\d+.-]*:/i.test(picture) && !/[\\?#]/.test(picture) &&
       picture.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..")) {
@@ -282,7 +284,7 @@ export function renderRating(props: RatingProps): string {
   const line = props.line_under_stars?.trim()
     ? `<span data-lg-rating-line style="overflow-wrap:anywhere;color:${role("text_muted", "role-text_muted")}">${escapeHtml(props.line_under_stars)}</span>` : "";
   const parts: string[] = [];
-  if (showsAvatar(props.show) && props.avatar) {
+  if (showsAvatar(props.show) && props.avatar && !("picture" in props.avatar && isPendingMediaRef(props.avatar.picture))) {
     const letter = "letter" in props.avatar ? props.avatar.letter : "";
     const src = "picture" in props.avatar ? mediaUrl(props.avatar.picture) : null;
     const face = src
