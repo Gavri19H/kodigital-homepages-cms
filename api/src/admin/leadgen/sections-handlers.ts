@@ -2953,7 +2953,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const drawnRow = typeof drawnId === "string" && drawnId ? await resolveSectionRow(c.env.DB, drawnId) : null;
   if (drawnRow) {
     const draft = content as unknown as Record<string, unknown>;
-    const own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true);
+    let own = draft;
+    // An edit the save would refuse (a bar's colour typed halfway) is drawn as the editor sent it. The save itself still refuses it.
+    try { own = partsAsStored(parseJsonColumn(drawnRow.content_json), draft, body["look_read_back"] === true); } catch { /* as sent */ }
     if (own !== draft && await sectionOnNewerEngine(c, drawnRow)) content = own as unknown as LeadgenSectionContent;
   }
   const sectionCtx: LeadgenSectionRenderCtx = {
