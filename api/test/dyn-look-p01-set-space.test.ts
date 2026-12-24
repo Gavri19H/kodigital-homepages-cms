@@ -162,7 +162,9 @@ it("accounts for all controls and preserves the unconfigured visitor document", 
   expect(rows.filter(r => !parts.includes(r)).map(r => [r.entry, r.look]).sort()).toEqual([
     ["part-answer-toast", []], ["part-create-account", []], ["part-exit-offer", []], ["part-popup", []],
   ]);
-  expect(createHash("sha256").update(page([makePart("part-text", 1)])).digest("hex")).toBe("09c65a8dbe689f57f6aaea9e3c08e4fa886bf8495c68903aeea9eb26e93973ce");
+  // The page script's file name carries its content; the fingerprint is of the page with the name it was recorded with.
+  const html = page([makePart("part-text", 1)]).replace(/engine\.[0-9a-f]{8}\.js/g, "engine.fd5d3bb2.js");
+  expect(createHash("sha256").update(html).digest("hex")).toBe("09c65a8dbe689f57f6aaea9e3c08e4fa886bf8495c68903aeea9eb26e93973ce");
 });
 
 function withMotionOff(part: Record<string, unknown>) {

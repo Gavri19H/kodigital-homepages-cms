@@ -210,7 +210,6 @@
 "test/dyn-g-t11-shared-preflight.test.ts": 1.5,
 "test/dyn-g-t12-card-text.test.ts": 0.0,
 "test/dyn-g-t12-fonts.test.ts": 0.3,
-"test/dyn-g-t12-walkfit.test.ts": 0.1,
 "test/dyn-g-t13-timer.test.ts": 0.0,
 "test/dyn-g-t3-buttons.test.ts": 0.1,
 "test/dyn-g-t3-unlock.test.ts": 0.1,
