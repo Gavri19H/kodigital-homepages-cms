@@ -328,24 +328,26 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
     const single = own ? has(answers, own) ? answers[own] : example ? chart![example] : undefined : undefined;
     const boxes = [...(host.matches("[data-lg-input]") ? [host] : []), ...Array.from(host.querySelectorAll("[data-lg-input]"))];
     if ((node.choices && node.choices.length) || node.type === "TwoButtonYesNo") {
-      const sample = fitting(node, single);
-      if (sample === undefined || !own) return;
-      const value = held(own) ?? sample;
+      if (single === undefined || !own) return;
+      const value = held(own) ?? fitting(node, single);
+      if (value === undefined) return;
       if (held(own) === undefined) store(own, value);
-      boxes.forEach(box => { if (box.tagName === "SELECT") { box.value = String(value); if (box.value !== String(value)) box.value = ""; } });
+      // A list that doesn't offer the answer stays as the page draws it.
+      boxes.forEach(box => { if (Array.from(box.querySelectorAll("option")).some(one => (one.getAttribute("value") ?? one.value) === String(value))) box.value = String(value); });
     } else boxes.forEach((box, at) => {
       // An address and a slider with two handles have a box for each of their answers. The Values screen saves one sample for the whole
       // question: it is the first box's (l1/samples.ts). The others start empty, unless the test tools give them one of their own.
       const part = box.closest("[data-lg-field]"), field = part ? part.getAttribute("data-lg-field") : own;
-      const sample = fitting(node, field === own || (!at && field && !has(answers, field)) ? single : field ? answers[field] : undefined);
+      const sample = field === own || (!at && field && !has(answers, field)) ? single : field ? answers[field] : undefined;
       if (!field || sample === undefined || box.type === "checkbox" || box.type === "radio") return;
-      const value = held(field) ?? sample;
-      if (typeof value === "object") return;
+      const value = held(field) ?? fitting(node, sample);
+      if (value === undefined || value === null || typeof value === "object") return;
       if (held(field) === undefined) store(field, value);
       if (box.value === String(value)) return;
       box.value = String(value);
       // The engine draws a slider's number and track on its event, once it listens.
-      if (box.type === "range") void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
+      // Not where the slider can't show it: the browser has cut the value, and the event would store the cut one over the person's.
+      if (box.type === "range" && box.value === String(value)) void Promise.resolve().then(() => quietly(() => { box.dispatchEvent(new Event("input", { bubbles: true })); }));
     });
     if (told.length) told.push("answer:q_" + id, ...(node.question_key ? ["answer:" + node.question_key] : []));
   };
