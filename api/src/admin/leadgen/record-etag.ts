@@ -94,20 +94,62 @@ export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
     return out;
   }`;
 
-// A window whose list already carries every stored field (rules): before the save it reads the list again. A setting
-// changed here that is another now than when the window opened is said once; the next Save counts.
-export const RULE_CLASH = `function lgRuleClash(listUrl, opened, body) {
-    return fetch(listUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
+// A window whose list already carries every stored field (rules). Before the save it reads the list again: a setting changed
+// here that is another now than when the window opened is said once, and the next Save counts, also for a field put back to
+// its opening value. What is typed while the save runs stays open, unsaved.
+// `d` is the dialog: list and one(id) are its addresses, read() its fields, view(item) a stored rule in the words of read(),
+// together(body, all) adds the settings that only make sense as a group, open() the opening still on the screen or null.
+export const RULE_SAVE = `function lgRuleOpened(rule, body) {
+    return { rule: rule ? JSON.parse(JSON.stringify(rule)) : null, body: body, saving: false, lost: null, known: null };
+  }
+  function lgRuleItems(url) {
+    return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
       if (!r.ok) { throw new Error('list'); }
       return r.json();
-    }).then(function (list) {
-      var now = ((list && list.items) || []).filter(function (item) { return item.public_id === opened.public_id; })[0];
-      if (!now) { return false; } // deleted since: the save itself says so
-      var clash = Object.keys(body).some(function (key) {
-        var stored = JSON.stringify(now[key]);
-        return stored !== JSON.stringify(opened[key]) && stored !== JSON.stringify(body[key]);
+    }).then(function (list) { return (list && list.items) || []; });
+  }
+  function lgSame(a, b) { return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b); }
+  function lgRuleSave(mine, d) {
+    if (mine.saving) { return; }
+    mine.saving = true;
+    var sent = d.read(), body;
+    function here() { return true; }
+    function say(text) { if (here()) { d.say(text); } else { d.outside(text); } }
+    Promise.resolve().then(function () {
+      body = d.together(lgChangedOnly(sent, mine.body), sent);
+      if (!mine.rule) { return []; }
+      return lgRuleItems(d.list).then(function (items) {
+        var item = items.filter(function (one) { return one.public_id === mine.rule.public_id; })[0];
+        if (!item) { return []; } // deleted since: the save itself says so
+        var now = d.view(item), was = d.view(mine.rule);
+        mine.rule = item;
+        return Object.keys(body).filter(function (key) {
+          return !lgSame(now[key], was[key]) && !lgSame(now[key], body[key]) && !(mine.lost && lgSame(now[key], mine.lost[key]));
+        });
       });
-      Object.keys(now).forEach(function (key) { opened[key] = now[key]; });
-      return clash;
-    });
+    }).then(function (clash) {
+      if (clash.length) {
+        clash.forEach(function (key) { delete mine.body[key]; });
+        say(here() ? 'Someone else changed this setting. Save again to use yours.' : 'The rule was not saved. Someone else changed the same setting.');
+        return;
+      }
+      var pub = mine.rule && mine.rule.public_id;
+      mine.lost = sent;
+      return fetch(pub ? d.one(pub) : d.list, { method: pub ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+        .then(function (res) {
+          mine.lost = null;
+          if (!res.ok) { say(d.reason(res, !!pub)); return; }
+          if (here()) {
+            if (lgSame(d.read(), sent)) { d.close(); }
+            else {
+              mine.rule = res.body;
+              mine.body = sent;
+              d.editing(res.body.public_id);
+              d.say('Rule saved. What you typed since then is not saved yet.');
+            }
+          }
+          d.stored();
+        });
+    }).then(null, function () { say('The server did not answer. Reload to see what is stored.'); }).then(function () { mine.saving = false; });
   }`;
