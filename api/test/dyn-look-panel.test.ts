@@ -211,6 +211,221 @@ const held = (root: Node, key: string) => walk(one(root, "data-look-key", key))
 const GROUPS = { box: "Box", text: "Text", size: "Size", place: "Placement", state: "States", motion: "Motion" };
 const press = (root: Node, group: string) => one(root, "data-look-tab-toggle", group).fire("click");
 
+describe("typing while the previous look field is redrawn", () => {
+  const x = "box.shadow.x", y = "box.shadow.y", blur = "box.shadow.blur", colour = "box.shadow.colour";
+  const large = { [x]: 0, [y]: 8, [blur]: 24, "box.shadow.spread": 0, [colour]: "#1B3A5C14" };
+  const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+  // Give the page stand-in document releases, row lookup and focus loss on removal.
+  function open(step = true) {
+    const events = new Node("DOCUMENT", null);
+    class Element extends Node {
+      selected = false;
+      select() { this.selected = true; }
+      contains(field: Node) { return walk(this).includes(field); }
+      closest() {
+        let at: Node | null = this;
+        while (at && !at.hasAttribute("data-look-key")) at = at.parentNode;
+        return at;
+      }
+      querySelectorAll(tags: string) { return walk(this).filter(n => tags.split(",").includes(n.tagName.toLowerCase())); }
+      override removeChild(child: Node) {
+        if (doc.activeElement && walk(child).includes(doc.activeElement)) doc.activeElement = null;
+        return super.removeChild(child);
+      }
+    }
+    const doc = {
+      activeElement: null as Node | null,
+      createElement: (tag: string): Element => new Element(tag.toUpperCase(), doc),
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener(name: string, fn: unknown) {
+        events.listeners[name] = events.listeners[name]!.filter(f => f !== fn);
+      },
+    };
+    const host = doc.createElement("div") as Element & { onkeydown(): void; onpointerdown(): void };
+    const changes: [string, unknown][] = [];
+    const mount = (values = {}) => lookTabs(host, {
+      role: "answer_card", values, grey: step ? { "box.shadow.step": "lg" } : {},
+      model: { ...lookPanelRole("answer_card", []), drawn: { "box.shadow.step": { lg: large } } },
+      onChange: (key, value) => changes.push([key, value]),
+    });
+    mount();
+    const field = (key: string) => numberInput(host, key) as Element;
+    function edit(key: string, text: string) {
+      const input = field(key);
+      input.focus();
+      input.value = text;
+      input.fire("input");
+    }
+    function leave(key: string, change = true) {
+      const input = field(key);
+      if (change) input.fire("change");
+      doc.activeElement = null;
+      input.fire("blur");
+    }
+    function move(from: string, to: string, mouse = false) {
+      if (mouse) host.onpointerdown(); else host.onkeydown();
+      leave(from);
+      field(to).focus();
+    }
+    function release(mouse = false) {
+      events.fire(mouse ? "pointerup" : "keyup");
+      return tick();
+    }
+    return { doc, host, field, edit, leave, move, release, mount, changes };
+  }
+
+  it.each([[x, y, "8"], [y, x, "0"], [y, blur, "24"], [blur, colour, "#1B3A5C14"]] as const)(
+    "selects the replacement of %s's neighbour %s", async (first, next, filled) => {
+      const p = open();
+      p.edit(first, "5");
+      const original = p.field(next);
+      p.move(first, next, true);
+      expect(original.value).toBe("");
+      await p.release(true);
+      expect(p.field(next)).not.toBe(original);
+      expect(p.doc.activeElement).toBe(p.field(next));
+      expect(p.field(next).value).toBe(filled);
+      expect(p.field(next).selected).toBe(true);
+    });
+
+  it.each(["", "@desktop"])("Tab through all five shadow settings%s sends each correction once", async end => {
+    const p = open();
+    const edits: [string, number | string][] = [[x, 5], [y, 6], [blur, 7], ["box.shadow.spread", 3], [colour, "#123456"]];
+    if (end) for (const [key] of edits) one(one(p.host, "data-look-key", key), "data-look-desktop").click();
+    let previous = "";
+    for (const [key, value] of edits) {
+      if (previous) {
+        p.move(previous, key);
+        await p.release();
+        expect(p.doc.activeElement).toBe(p.field(key));
+        expect(p.field(key).selected).toBe(true);
+      }
+      p.edit(key, String(value));
+      previous = key;
+    }
+    p.leave(previous);
+    for (const [key, value] of edits) expect(p.field(key).value).toBe(String(value));
+    const initial = Object.entries({ ...large, [x]: 5 });
+    expect(p.changes).toEqual([...initial, ...edits.slice(1)].map(([key, value]) => [key + end, value]));
+  });
+
+  it.each([["box.corners.tl", "box.corners.tr"], ["box.pad.top", "box.pad.right"]] as const)(
+    "a filled neighbour of %s is selected only on replacement", async (first, next) => {
+      const p = open();
+      p.edit(next, "12");
+      p.leave(next);
+      p.host.onpointerdown();
+      p.field(next).focus();
+      await p.release(true);
+      expect(p.field(next).selected).toBe(false);
+      p.edit(first, "5");
+      p.move(first, next, true);
+      await p.release(true);
+      expect(p.field(next).selected).toBe(true);
+      p.edit(next, "6");
+      p.leave(next);
+      expect(p.changes).toEqual([[next, 12], [first, 5], [next, 6]]);
+    });
+
+  it.each(["6", "247", "-6"])("keeps %s typed before Tab is up until leaving the panel, then draws once", async text => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    const next = p.field(y);
+    p.host.onkeydown();
+    // A lone minus reads as the empty string in a number input.
+    p.edit(y, text === "-6" ? "" : text);
+    await p.release();
+    expect(p.field(y)).toBe(next);
+    if (text === "-6") p.edit(y, text);
+    p.leave(y);
+    expect(p.field(y).value).toBe(text);
+    expect(p.field(blur).value).toBe("24");
+    const drawn = p.field(y);
+    p.host.onpointerdown();
+    drawn.focus();
+    await p.release(true);
+    expect(p.field(y)).toBe(drawn);
+    expect(drawn.selected).toBe(false);
+    expect(p.changes.filter(([key]) => key === y)).toEqual([[y, 8], [y, Number(text)]]);
+  });
+
+  it.each([true, false])("waits through undo with no change, then redraws on leaving (outside = %s)", async outside => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    p.edit(y, "6");
+    await p.release();
+    p.host.onkeydown();
+    p.edit(y, "");
+    await p.release();
+    expect(p.field(y).value).toBe("");
+    if (!outside) p.host.onkeydown();
+    p.leave(y, false);
+    if (!outside) { p.field(blur).focus(); await p.release(); }
+    expect(p.field(y).value).toBe("8");
+    expect(p.changes.filter(([key]) => key === y)).toEqual([[y, 8]]);
+    expect(p.doc.activeElement).toBe(outside ? null : p.field(blur));
+  });
+
+  it("commits Enter and arrow changes in place once per key and keeps focus", async () => {
+    const p = open(false);
+    for (const text of ["5", "6", "5"]) {
+      p.host.onkeydown();
+      p.edit(x, text);
+      const before = p.field(x);
+      before.fire("change");
+      await p.release();
+      expect(p.field(x)).not.toBe(before);
+      expect(p.doc.activeElement).toBe(p.field(x));
+      expect(p.field(x).value).toBe(text);
+      expect(p.field(y).value).toBe("");
+    }
+    expect(p.changes.filter(([key]) => key === x)).toEqual([[x, 5], [x, 6], [x, 5]]);
+  });
+
+  it.each(["reset", "desktop"])("keeps the %s click after typing, even with a key release outstanding", async action => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    await p.release();
+    const button = one(one(p.host, "data-look-key", y), "data-look-" + action);
+    const before = p.field(y);
+    p.host.onkeydown();
+    p.edit(y, "6");
+    const keyUp = p.release();
+    p.host.onpointerdown();
+    p.leave(y);
+    button.focus();
+    await keyUp;
+    expect(p.field(y).value).toBe("6");
+    expect(p.field(y)).toBe(before);
+    button.click();
+    await p.release(true);
+    expect(p.field(y).value).toBe(action === "reset" ? "8" : "");
+    if (action === "desktop") button.click();
+    expect(p.field(y).value).toBe(action === "reset" ? "8" : "6");
+    expect(p.changes.filter(([key, value]) => key === y && value === 6)).toHaveLength(1);
+  });
+
+  it("an old release cannot redraw the box mounted after Save", async () => {
+    const p = open();
+    p.edit(x, "5");
+    p.move(x, y);
+    const keyUp = p.release();
+    p.mount({ [y]: 14 });
+    const next = p.field(y);
+    next.focus();
+    const created = vi.spyOn(p.doc, "createElement");
+    await keyUp;
+    expect(created).not.toHaveBeenCalled();
+    expect(p.doc.activeElement).toBe(next);
+    expect(next.value).toBe("14");
+    expect(next.selected).toBe(false);
+  });
+});
+
 describe("look panel model", () => {
   it("lists the roles that have elements, in shape order; reserved roles are not listed", () => {
     expect(lookPanelKinds().map(k => k.role)).toEqual(KINDS);
