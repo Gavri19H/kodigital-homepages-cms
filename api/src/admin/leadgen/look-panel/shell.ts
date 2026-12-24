@@ -235,6 +235,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   // field being pressed, and the press goes nowhere: wait for the release, then keep the cursor in its place.
   var down = false, waiting = false, disarm = function () {};
   var editing: any = null;
+  var tracked = new WeakSet();
   function redraw(): void {
     if (down) { waiting = true; return; }
     waiting = false;
@@ -242,6 +243,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   }
   // Even a partial number ("-") or an edit taken back can read as the original value.
   function track(field: any): void {
+    tracked.add(field);
     field.addEventListener("input", function () { editing = field; });
     field.addEventListener("change", function () { editing = null; }); // Enter or an arrow can commit in place
     field.addEventListener("blur", function () {
@@ -250,11 +252,16 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     });
   }
   function fieldsOf(row: any): any[] { return Array.from(row.querySelectorAll("input,select,textarea,button")); }
-  function released(): void {
+  function released(first: any, dragged: boolean): void {
     down = false;
-    if (!waiting || tabRow.parentNode !== host) return;
+    if (tabRow.parentNode !== host) return;
     var field = doc.activeElement;
     if (field && field === editing) return;
+    if (first && field === first) {
+      if (dragged) return; // keep the hand selection; blur can finish a pending redraw
+      if (!waiting) field.select();
+    }
+    if (!waiting) return;
     var row = host.contains(field) ? field.closest("[data-look-key]") : null;
     var at = row ? fieldsOf(row).indexOf(field) : -1;
     redraw();
@@ -263,15 +270,20 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     next.focus();
     if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
   }
-  function hold(ends: string[]): () => void {
-    return function () {
+  function hold(ends: string[]): (start: any) => void {
+    return function (start: any) {
       disarm();
       down = true;
+      var first = start?.type === "pointerdown" && start.button === 0 && tracked.has(start.target)
+        && start.target !== doc.activeElement ? start.target : null;
+      var dragged = false;
       function end(event: any): void {
+        if (first && (event.type === "pointermove" || event.type === "pointerup") &&
+          Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 3) dragged = true;
         if (event.type === "pointermove" && event.buttons || event.type === "change" && event.target.tagName !== "SELECT") return;
         var press = disarm;
         disarm();
-        setTimeout(function () { if (press === disarm) released(); }, 0); // after the click, unless another press began
+        setTimeout(function () { if (press === disarm) released(event.type === "pointerup" ? first : null, dragged); }, 0);
       }
       disarm = function () { ends.forEach(function (name) { doc.removeEventListener(name, end, true); }); };
       ends.forEach(function (name) { doc.addEventListener(name, end, true); });

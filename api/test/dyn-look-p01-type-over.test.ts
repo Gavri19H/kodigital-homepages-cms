@@ -128,10 +128,24 @@ describe.each([390, 1280])("typing in neighbouring look fields at %i", width => 
     expect(await box(blur).inputValue()).toBe("24");
     await box(blur).click();
     await released();
+    await box(blur).click();
+    await released();
     await ui.page.keyboard.press("Backspace");
     expect(await box(blur).inputValue()).toBe("2");
     await ui.page.keyboard.type("7");
     await save({ [x]: 5, [blur]: 27 });
+  });
+
+  it("replaces 24 with 7 on the first click when no redraw is due", async () => {
+    await openPanel(width);
+    await box(x).click();
+    await type(x, "5");
+    await box(x).blur();
+    expect(await box(blur).inputValue()).toBe("24");
+    await box(blur).click();
+    await released();
+    await type(blur, "7");
+    await save({ [x]: 5, [blur]: 7 });
   });
 
   it.each([["box.corners.tl", "box.corners.tr"], ["box.pad.top", "box.pad.right"]] as const)(
