@@ -74,6 +74,8 @@ async function openTab(fixtures: {
   activations?: typeof sites;
   offers?: Response | Error;
   initialRead?: Promise<Response>;
+  /** The answer to the read just before a save. */
+  secondRead?: Response;
 } = {}) {
   const document = miniDocument(`<div id="lg-quote-editor" data-quote-public-id="${quote}">${await render()}</div>`);
   const panel = document.querySelector("section[data-l12-flow]")!;
@@ -82,6 +84,7 @@ async function openTab(fixtures: {
   const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     if (url === flowUrl && method === "GET") {
+      if (fixtures.secondRead && fetch.mock.calls.filter(([u, i]) => u === flowUrl && !i?.method?.replace("GET", "")).length > 1) return fixtures.secondRead;
       return fixtures.initialRead ?? Response.json({
         settings: fixtures.settings ?? { v: 1 }, screens, activations: fixtures.activations ?? sites, has_signing_key: true,
       });
@@ -378,4 +381,22 @@ it("protects saved settings while the initial read is pending and if it fails", 
   panel.fire("input"); // set values register as typed edits (INT-F10: Save is on only after a change)
   button(panel, "Save flow settings").click();
   expect(writes("PUT")).toEqual([]);
+});
+
+// R7-341
+it("the settings can't be read on opening: the tab says so and offers nothing to save", async () => {
+  const tab = await openTab({ initialRead: Promise.resolve(Response.json({ error: "Could not be read. Try again." }, { status: 503 })) });
+  expect(tab.status.textContent).toBe("Could not be read. Try again.");
+  expect(tab.panel.querySelector("fieldset")!.hasAttribute("disabled")).toBe(true);
+  expect(tab.writes("PUT")).toEqual([]);
+});
+it("the read just before the save fails: nothing is written, the tab says why and keeps what was typed", async () => {
+  const tab = await openTab({ settings: { v: 1, remember: { days: 5 } }, secondRead: Response.json({ error: "Could not be read. Try again." }, { status: 503 }) });
+  const input = field(tab.panel, codes);
+  input.checked = true;
+  input.fire("change");
+  button(tab.panel, "Save flow settings").click();
+  await settleRequests();
+  expect(tab.writes("PUT")).toEqual([]);
+  expect([tab.status.textContent, field(tab.panel, codes).checked]).toEqual(["Could not be read. Try again.", true]);
 });
