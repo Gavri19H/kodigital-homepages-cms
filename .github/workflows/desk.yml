@@ -1,0 +1,42 @@
+name: Desk pieces
+
+# Throwaway branches ci/desk-** only, never merged: w1-p05-desk's pieces.
+on:
+  push:
+    branches: ['ci/desk-**']
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {"name": "car-text", "run": "npx tsc --noEmit; echo \"TYPES EXIT $?\"; npx vitest run test/dyn-look-b3-car-width.test.ts test/dyn-g-z3-fixes.test.ts test/dyn-l1-client.test.ts test/fbc-5a-03-order-motion.test.ts", "workers": 1}
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run
+        env:
+          LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+          PART: ${{ matrix.part.run }}
+          WORKERS: ${{ matrix.part.workers }}
+        run: |
+          set +e
+          bash -c "$PART --maxWorkers=$WORKERS --reporter=verbose"
