@@ -41,7 +41,8 @@ describe.skipIf(!hasSqlite)("The fit chosen last is drawn", () => {
   afterAll(closePages);
   it.each(PARTS.flatMap(([entry, role]) => [["cover", "contain"], ["contain", "cover"]].map(([old, now]) => [entry, role, old!, now!] as const)))("%s (%s): older setting %s, then the look %s", async (entry, role, old, now) => {
     const before = made(entry, old), after = pressed(before, role, now);
-    expect(after.props.image_fit).toBeUndefined();
+    // Picture answers keep the older setting beside the look (no map row: it does nothing on cropped cards); the look is drawn all the same.
+    expect(after.props.image_fit).toBe(entry === "part-picture" ? undefined : old);
     expect.soft(await drawn(before)).toEqual(EVERYWHERE.map(where => `${where} ${old}`));
     expect.soft(await drawn(after)).toEqual(EVERYWHERE.map(where => `${where} ${now}`));
   }, 300_000);

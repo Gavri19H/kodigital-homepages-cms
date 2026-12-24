@@ -24,28 +24,6 @@
     }
    },
    "desktop": false
-  },
-  {
-   "items": [
-    "NT-51b"
-   ],
-   "match": {
-    "control": "^part-picture-answers\\/style\\/picture-fit$"
-   },
-   "role": "answer_picture",
-   "look_kind": "preset",
-   "look": [
-    "box.fit"
-   ],
-   "options": {
-    "cover": {
-     "box.fit": "cover"
-    },
-    "contain": {
-     "box.fit": "contain"
-    }
-   },
-   "desktop": false
   }
  ]
 }

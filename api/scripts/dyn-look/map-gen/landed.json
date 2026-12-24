@@ -38,5 +38,9 @@
  "part-iconlist/style/space-between-icon-and-words": {
   "hash": "0bdce2b2df2083d37a84fdd166cd9b46f27a37a46c67a802a1d35ea2eedbe845",
   "run": "b1-240644"
+ },
+ "part-picture/style/fit": {
+  "hash": "4c04d8db35a2fb5276fd36f146a8b0b7d5c3804682ea01cd17f7f3bcd26824cd",
+  "run": "desk-b682096b"
  }
 }
