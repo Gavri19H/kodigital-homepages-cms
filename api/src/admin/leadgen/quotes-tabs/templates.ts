@@ -3127,8 +3127,13 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     btn.className = 'btn btn-outline btn-sm';
     btn.appendChild(text('Undo'));
     btn.addEventListener('click', function () {
+      var targetFunnel = targetFunnelPublicId();
+      if (targetFunnel !== saved.funnel) {
+        showError('lg-tpl-bar-error', 'Choose the funnel you applied the template to, then press Undo.');
+        return;
+      }
       btn.disabled = true;
-      fetchJson(LG_API + '/funnels/' + encodeURIComponent(saved.funnel) + '/apply-template', {
+      fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ undo: saved.undo })
