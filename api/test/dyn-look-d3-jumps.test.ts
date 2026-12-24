@@ -131,3 +131,76 @@ it("does not guess about a rule on a typed answer", async () => {
   await route("age", undefined, { conditions_json: { groups: [{ field: "age", op: "gte", value: 30 }] } });
   expect(await t.rows("jump_past_routing")).toEqual([]);
 });
+
+// R8-057, second look: each set of answers a visitor can have, and no guess where it can't be known.
+type Rule = { match: string; conditions: Record<string, unknown>[] };
+const shows = (section: Id, show_when: Rule) => ({ section: section.public_id, show_when });
+const is = (value: string, op = "eq"): Rule => ({ match: "all", conditions: [{ when: "goal", op, value }] });
+const among = (...values: string[]): Rule => ({ match: "all", conditions: [{ when: "goal", op: "in", values }] });
+const either: Rule = { match: "any", conditions: [{ when: "goal", op: "eq", value: "lose" }, { when: "goal", op: "eq", value: "gain" }] };
+
+it.each<[string, number, Rule]>([
+  ["only for Gain", 0, is("gain")], ["for everything but Lose", 0, is("lose", "neq")],
+  ["only for Lose", 1, is("lose")], ["for everything but Gain", 1, is("gain", "neq")],
+])("Lose goes to A and any other answer to B, which shows %s", async (_, count, rule) => {
+  const [a, b] = [await t.section("A"), await t.section("B")];
+  await t.place([await t.section("Goal", [after({ lose: a.public_id, "*": b.public_id }), next]), a, b]);
+  await t.flow({ screens: [shows(b, rule)] });
+  expect(await t.rows("jump_to_skipped")).toHaveLength(count);
+});
+
+it.each<[string, number, unknown, Rule]>([
+  ["lists every answer", 0, must, among("lose", "gain")], ["takes one or the other", 0, must, either],
+  ["lists every answer, but the question can stay empty", 1, goal, among("lose", "gain")],
+  ["takes one or the other, but the question can stay empty", 1, goal, either],
+  ["misses an answer", 1, must, among("lose")],
+])("a button to a screen whose rule %s", async (_, count, question, rule) => {
+  const b = await t.section("B");
+  await t.place([await t.section("Goal", [question, next]), await t.section("Pick", [next, jump(b)]), b]);
+  await t.flow({ screens: [shows(b, rule)] });
+  expect(await t.rows("jump_to_skipped")).toHaveLength(count);
+});
+
+it.each([["gain", "lose", 1], ["lose", "lose", 0]])("the button's screen shows only for %s and its target only for %s", async (from, to, count) => {
+  const b = await t.section("B");
+  const pick = await t.section("Pick", [next, jump(b)]);
+  await t.place([await t.section("Goal", [must, next]), pick, b]);
+  await t.flow({ screens: [shows(pick, is(from)), shows(b, is(to))] });
+  expect(await t.rows("jump_to_skipped")).toHaveLength(count);
+  // The same condition on the button itself.
+  await t.edit(pick, next, jump(b, when(from)));
+  await t.flow({ screens: [shows(b, is(to))] });
+  expect(await t.rows("jump_to_skipped")).toHaveLength(count);
+});
+
+it("stays silent when an earlier jump or a routing rule has sorted the visitors", async () => {
+  const b = await t.section("Only for Lose");
+  const [a, gain] = [await t.section("A", [next, jump(b)]), await t.section("Gain")];
+  const ask = await t.section("Goal", [after({ lose: a.public_id, gain: gain.public_id }), next]);
+  await t.place([ask, a, b, gain]);
+  await t.flow({ screens: [shows(b, is("lose"))] });
+  expect(await t.rows("jump_to_skipped")).toEqual([]);
+  await t.edit(ask, must, next);
+  expect(await t.rows("jump_to_skipped")).toHaveLength(1);
+  await route();
+  expect(await t.rows("jump_to_skipped")).toEqual([]);
+});
+
+it("stays fast in a funnel of 30 screens with 10 answers each", async () => {
+  const last = await t.section("Last");
+  const values = Array.from({ length: 10 }, (_, i) => `v${i}`);
+  const field = (i: number) => `q${i % 30}`;
+  const ids: Id[] = [];
+  for (let i = 0; i < 30; i++) {
+    const question = { type: "ButtonAnswerGroup", question_id: `ask${i}`, internal_field: field(i), answer_type: "enum", required: true,
+      choices: values.map(value => ({ value, label: value, analytics_id: `${field(i)}_${value}` })) };
+    ids.push(await t.section(`Screen ${i}`, [{ ...question, props: { dyn: { after_answer: { then: "go_to", go_to: { v0: last.public_id } } } } }, next, jump(last)]));
+  }
+  await t.place([...ids, last]);
+  // Every screen reads two answers. The last one reads four: 10,000 sets are too many, so it stays silent.
+  const read = (...of: number[]): Rule => ({ match: "all", conditions: of.map(i => ({ when: field(i), op: "in", values: values.slice(1) })) });
+  await t.flow({ screens: [...ids.slice(2).map((id, i) => shows(id, read(i, i + 1))), shows(last, read(0, 1, 2, 3))] });
+  const start = performance.now();
+  expect(await t.rows("jump_to_skipped")).toEqual([]);
+  expect(performance.now() - start).toBeLessThan(3000);
+}, 60_000);

@@ -1,6 +1,3 @@
-import { matchShowWhen } from "../../../../public/leadgen/dynamic/l1/cond";
-import type { L12ScreenCondition } from "../../../../public/leadgen/dynamic/l12/area";
-import { OPENED_WITH_BACK } from "../../../../public/leadgen/dynamic/l12/client/back";
 import { L4_KEYS } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { dedupeSharedFirstPage, deriveQuoteCheckpointPages, loadQuoteRoutingRules, loadSharedPages, loadVariantPages } from "../../../../public/leadgen/resolver";
 import { answerSets, fieldsIn, routeWith, showsWith, valuesOf, type Answers, type Question } from "./answers";
@@ -122,13 +119,10 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
     // R8-057. A jump to a screen its own "Show this screen only when" hides stays put and says "That screen is
     // unavailable." (l4/client/nav.ts beforeNext, l2/client/after-answer.ts).
     const rule = screens.get(to);
-    const guards = fieldsIn(screens.get(section), fieldsIn(jump.shownBy));
-    const met = (condition: L12ScreenCondition): boolean => {
-      if (condition.when === OPENED_WITH_BACK) return matchShowWhen(condition, () => "no");
-      if (jump.answer !== undefined && jump.answer !== "*" && condition.when === jump.question?.field) return matchShowWhen(condition, () => jump.answer);
-      return guards.has(condition.when);
-    };
-    if (rule && names.has(to) && !(rule.match === "any" ? rule.conditions.some(met) : rule.conditions.every(met))) {
+    if (rule && names.has(to) && meets(jump, all, pages, sorted, fieldsIn(rule), answers => {
+      const shown = showsWith(rule, answers);
+      return shown === undefined ? undefined : !shown;
+    })) {
       add("jump_to_skipped", `jump_to_skipped.${section}.${part}.${to}`,
         `“${name}”: this part goes to “${names.get(to)}”, but that screen's own “Show this screen only when” can skip it. ` +
         "Those visitors stay where they are and read “That screen is unavailable.”");
