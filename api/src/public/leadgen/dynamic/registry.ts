@@ -3,7 +3,8 @@ import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import { decideEngine } from "../look/engine";
-import type { RoleId } from "../look/shape";
+import { hasPartMotion } from "../look/motion-played";
+import type { Looks, RoleId } from "../look/shape";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
 export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page"
@@ -366,6 +367,8 @@ function* sectionPacks(
     if (view) next = markup?.next().value;
     const definition = dynComponents().find(def => def.type === component.type);
     if (definition) yield* definition.packs;
+    // A movement saved as a look of the part is played by the same pack as one saved in its motion group.
+    if (hasPartMotion((component as { look?: Looks }).look)) yield "l5";
 
     const options = dynFields(component);
     const drawn = view && dynFields(view);

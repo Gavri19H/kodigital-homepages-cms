@@ -34,6 +34,11 @@
   "run": "github-51575509479",
   "why": "the icon is drawn from a mask or a gradient of the field, which no element of its own holds"
  },
+ "part-car/style/picked-answer-looks": {
+  "hash": "07fd97e251f59e25732ddb090750327687e19a337ad5ca66bb533f725fe4d772",
+  "run": "github-51579251149",
+  "why": "the cards and the dropdowns store it in two fields"
+ },
  "part-contact/style/direction": {
   "hash": "7278844c09eaa7bdef68178ae8c3245a7d4b4599907aae9bea675c09281dbf65",
   "run": "github-51572196208",
@@ -163,6 +168,11 @@
   "hash": "9b5a32e3fd38ed1baeccdc33974743155018ee259386ce7dd6971b1d7e204e5d",
   "run": "github-51572600651",
   "why": "the live value and the live line have no element of their own"
+ },
+ "part-number/style/look": {
+  "hash": "cfc949c3d3de22dfa5a5f0934d4a4c84f9bf872de70b0154ff5adc9e320509ae",
+  "run": "github-51579251149",
+  "why": "it moves the label and changes the box in one choice, which no single value of an element does"
  },
  "part-number/style/more-style/icon-colour": {
   "hash": "43ef57bbe91d5c6de1ba009b07bfe9d10db8ab72609f4c10cd8a91d8adc823a9",

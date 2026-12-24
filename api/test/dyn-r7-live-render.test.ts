@@ -66,7 +66,8 @@ const liveAssets = {
   "legal.8bf9f96f.js": "legal.6dc3d5d0.js",
   "r6-p14.5e128f50.js": "r6-p14.0a830eaf.js",
   "timer.41c23ad7.js": "timer.39fb92e4.js",
-  "l5.1c881a27.js": "l5.d0ad4e5e.js",
+  "l5.766584c3.js": "l5.d0ad4e5e.js",
+  "l3-stick.2b00f9df.js": "l3-stick.afd79e49.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private

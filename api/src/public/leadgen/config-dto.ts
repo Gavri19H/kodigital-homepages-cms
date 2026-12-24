@@ -29,6 +29,7 @@ import { projectHeaderArea, type HeaderArea } from "./dynamic/header-area/model"
 import { iconListTextUnused } from "./dynamic/l3/options";
 import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
 import { decideEngine, readEngineMarker, type EngineInput } from "./look/engine";
+import { hasPartMotion } from "./look/motion-played";
 import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
@@ -879,10 +880,12 @@ export function projectSectionComponents(
         // itself needs its component id as well as the usual flat children.
         const ruled = containerRules && node.conditional !== undefined;
         let inner = inherited;
-        if (node.props?.dyn !== undefined || ruled) {
+        // So does a movement saved as its look: the player finds the layout by this entry.
+        const moves = hasPartMotion(node.look as Looks | undefined);
+        if (node.props?.dyn !== undefined || ruled || moves) {
           const layout = projectInSection(node, claims, partId);
           if (ruled && layout.conditional) layout.conditional = numericBounds(layout.conditional);
-          if (layout.dyn !== undefined || (ruled && layout.conditional !== undefined)) push(layout, inherited);
+          if (layout.dyn !== undefined || moves || (ruled && layout.conditional !== undefined)) push(layout, inherited);
           if (ruled && layout.conditional !== undefined) inner = [...inherited, layout.conditional];
         }
         const children = (node as { children?: unknown }).children;

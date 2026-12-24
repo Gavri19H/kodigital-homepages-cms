@@ -4,6 +4,12 @@ import type { Page } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
 import { motionChoices, motionPlayed } from "../src/public/leadgen/look/motion-played";
 import { closePages, onPage, part, ROOT, WIDTHS } from "./helpers/dyn-look-p05-draw";
+import { effectiveThemeDyn, dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { resolveTokens } from "../src/public/leadgen/designs/theme";
+import { projectSectionComponents } from "../src/public/leadgen/config-dto";
+import { packsFor } from "../src/public/leadgen/dynamic/registry";
+import "../src/public/leadgen/dynamic";
 import { lookFixture } from "./helpers/dyn-look-places";
 
 type Obj = Record<string, any>;
@@ -42,6 +48,11 @@ async function frames(page: Page, id: string, ms: number, again = false): Promis
 }
 const span = (list: Frame[], key: "x" | "y" | "w" | "h" | "opacity" | "turn" | "shown") => Math.max(...list.map(f => f[key])) - Math.min(...list.map(f => f[key]));
 const still = (list: Frame[]) => Math.max(span(list, "x"), span(list, "y"), span(list, "w"), span(list, "h"), span(list, "turn")) < 0.6;
+/** The entrance's first frame. Before it the part waits for its turn, unseen, where it will stand in the end. */
+const begun = (list: Frame[]) => {
+  const end = list.at(-1)!, i = list.findIndex(f => f.w > 0 && (f.opacity > 0 || Math.abs(f.x - end.x) + Math.abs(f.y - end.y) + Math.abs(f.w - end.w) > 0.5));
+  return list[i]!;
+};
 const page = (id: string, parts: Obj[], width: (typeof WIDTHS)[number], run: (page: Page) => Promise<void>, theme?: Obj) =>
   onPage([`[data-question-id="${id}"]`], lookFixture({ parts, ...theme && { theme } } as never), width, run);
 
@@ -90,8 +101,8 @@ describe.each(WIDTHS)("at %i", width => {
   }, TIMEOUT);
 
   it("a group with a loop and a headline in it: the group moves, the headline has no movement of its own", async () => {
-    const inner = node("part-headline", "q_inner", "headline", {}, { text: "Inside" });
-    const group = { ...node("part-group", "q_move", "group_box", { "motion.loop.effect": "wiggle", "motion.loop.duration_ms": 1000 }), children: [inner] };
+    const inner = { type: "QuestionHeadline", question_id: "q_inner", props: { text: "Inside" } };
+    const group = { type: "Stack", question_id: "q_move", props: {}, children: [inner], look: { group_box: { "motion.loop.effect": "wiggle", "motion.loop.duration_ms": 1000 } } };
     await page("q_move", [group], width, async p => {
       moves.wiggle!(await frames(p, "q_move", 1500), {} as Frame);
       expect(span(await frames(p, "q_inner", 1500), "turn")).toBe(0);
@@ -131,7 +142,7 @@ describe.each(WIDTHS)("at %i", width => {
   };
   it.each(motionChoices("button", "motion.in.type", ["none", "fade", "slide", "scale", "fade_up", "fade_down", "pop", "grow", "words"]))("entrance %s", async type => {
     await page("q_move", [node("part-button", "q_move", "button", { "motion.in.type": type, "motion.in.duration_ms": 900 })], width, async p => {
-      const list = await frames(p, "q_move", 2500, true), first = list.find(f => f.w > 0)!;
+      const list = await frames(p, "q_move", 2500, true), first = begun(list);
       from[type]!(first, list.at(-1)!);
       if (type !== "none") {
         const end = list.find(f => f.at > first.at + 100 && Math.abs(f.opacity - 1) < 0.001 && Math.abs(f.w - list.at(-1)!.w) < 0.1 && Math.abs(f.y - list.at(-1)!.y) < 0.1 && Math.abs(f.x - list.at(-1)!.x) < 0.1)!;
@@ -141,10 +152,26 @@ describe.each(WIDTHS)("at %i", width => {
     });
   }, TIMEOUT);
 
+  it("a loop's time and end without a loop leave the part as it was: there from the first frame, still", async () => {
+    await page("q_move", [node("part-button", "q_move", "button", { "motion.loop.duration_ms": 3000, "motion.loop.repeat": "until_touch" })], width, async p => {
+      expect(await p.evaluate(root => (globalThis as any).document.querySelector(root).hasAttribute("data-lg-motion"), ROOT("q_move"))).toBe(false);
+    }, { looks: { headline: { "text.size": 20 } } });
+  }, TIMEOUT);
+
+  it("a nudge stays while the marquee runs", async () => {
+    const look = { "motion.loop.effect": "marquee", "motion.loop.duration_ms": 1000 }, at = async (slot: Obj) => {
+      let y = 0;
+      const part = node("part-headline", "q_move", "headline", look, { text: "Save today" });
+      await page("q_move", [{ ...part, look: { ...part.look, ...slot } }], width, async p => { y = (await frames(p, "q_move", 300))[0]!.y; });
+      return y;
+    };
+    expect(await at({ headline: { ...look, "place.offset_y": 20 } }) - await at({})).toBeCloseTo(20, 0);
+  }, TIMEOUT);
+
   it("the theme's own speed and entrance play on a part that has none", async () => {
     const plain = { ...node("part-button", "q_move", "button", {}), look: undefined };
     await page("q_move", [plain], width, async p => {
-      const list = await frames(p, "q_move", 3000, true), first = list.find(f => f.w > 0)!, end = list.at(-1)!;
+      const list = await frames(p, "q_move", 3000, true), first = begun(list), end = list.at(-1)!;
       expect(first.w / end.w).toBeLessThan(0.97);
       const there = list.find(f => f.at > first.at + 100 && Math.abs(f.w - end.w) < 0.1)!;
       expect(there.at - first.at).toBeGreaterThan(800);
@@ -152,7 +179,7 @@ describe.each(WIDTHS)("at %i", width => {
   }, TIMEOUT);
 
   it("count-up time 5 seconds: the last number stands within 0.05 seconds of it", async () => {
-    const headline = node("part-headline", "q_move", "headline", { "motion.count.from": 9, "motion.count.duration_ms": 5000 }, { text: "Save 500", dyn: { count_up: { on: true } } });
+    const headline = { type: "QuestionHeadline", question_id: "q_move", props: { text: "Save 500 today", dyn: { count_up: {} } }, look: { headline: { "motion.count.from": 9, "motion.count.duration_ms": 5000 } } };
     await page("q_move", [headline], width, async p => {
       const list = await frames(p, "q_move", 7000, true), last = list.at(-1)!.text, first = list.find(f => /\b9\b/.test(f.text))!;
       expect(last).toContain("500");
@@ -170,6 +197,32 @@ it("planted: with the loops' own style gone the measure sees nothing move", asyn
     await expect(async () => moves.zoom!(await frames(p, "q_move", 1000), {} as Frame)).rejects.toThrow();
   });
 }, TIMEOUT);
+
+describe("which level and which page plays", () => {
+  const css = (record: Obj | null, funnelLooks?: Obj, funnelDyn?: Obj) => dynThemeCss(record as never, resolveTokens(getFunnelDesign()).roles, funnelDyn as never, funnelLooks as never);
+  const saved = { id: "t", name: "T", dyn: {}, looks: { page: { "motion.in.type": "slide", "motion.in.duration_ms": 700 } } };
+  it("the theme's speed and entrance reach the player", () => { expect(css(saved)).toContain("--lg-dyn-motion-ms:700ms"); expect(css(saved)).toContain("--lg-dyn-motion-from:translateX(24px)"); });
+  it("the funnel's own win, with a saved theme and without one", () => {
+    const own = { page: { "motion.in.type": "pop", "motion.in.duration_ms": 1500 } };
+    for (const record of [saved, null]) { expect(css(record, own)).toContain("--lg-dyn-motion-ms:1500ms"); expect(css(record, own)).toContain("--lg-dyn-motion-from:scale(.92)"); }
+  });
+  it("without such a look the theme's settings are the very same object", () => { const dyn = { shape: {} }; expect(effectiveThemeDyn({ dyn, looks: { headline: { "text.size": 20 } } } as never)).toBe(dyn); });
+  const packs = (look: Obj | undefined, dyn?: Obj) => packsFor({ sections: [{ components: [{ type: "QuestionHeadline", question_id: "q", props: { text: "A" }, ...look && { look } }] }] } as never, dyn, undefined, true).first;
+  it("a page whose only movement is a look loads the player, and no other page does", () => {
+    expect(packs(undefined)).not.toContain("l5");
+    expect(packs({ headline: { "text.size": 20 } })).not.toContain("l5");
+    expect(packs({ headline: { "motion.loop.effect": "zoom" } })).toContain("l5");
+    expect(packs(undefined, effectiveThemeDyn(null, undefined, { headline: { "motion.loop.effect": "zoom" } } as never))).toContain("l5");
+  });
+});
+
+it("a group is named to the player when it has a movement of its own, and only then", () => {
+  const named = (look?: Obj) => projectSectionComponents([{ type: "Stack", question_id: "g", props: {}, children: [{ type: "QuestionHeadline", question_id: "h", props: { text: "A" } }], ...look && { look } }] as never).map(c => c.question_id);
+  expect(named()).toEqual(["h"]);
+  expect(named({ group_box: { "box.pad_x": 4 } })).toEqual(["h"]);
+  expect(named({ group_box: { "motion.loop.effect": "zoom" } })).toEqual(["g", "h"]);
+  expect(motionPlayed("group_box", "motion.loop.effect", false, "theme")).toBe(false);
+});
 
 it("a part inside another part's drawing is offered no movement: nothing plays it", () => {
   for (const role of ["big_number", "answer_card", "review_card", "slider", "field_label"] as const) for (const key of ["motion.in.type", "motion.loop.effect", "motion.count.from"])

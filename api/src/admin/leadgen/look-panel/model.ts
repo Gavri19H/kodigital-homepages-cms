@@ -161,7 +161,7 @@ function playedOnly(role: RoleId, key: string, control: LookControl): LookContro
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
   if (!lookKeyOffered(role, key)) return false;
-  if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"))) return false;
+  if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // The sticky row's class says "Keep on top is on", not "stuck right now": a size holds from the start, as the old fields do, a colour would
   // show before anybody scrolls, and the row has no tick. ponytail: goes when the page marks what is really stuck (S0 row 3521, ST-152).
   if (role === "progress_row" && key.startsWith("state.stuck.") && !/\.(above|min_height|pad_y)$/.test(key)) return false;

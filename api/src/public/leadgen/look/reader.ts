@@ -45,6 +45,15 @@ export function withoutReplaced<T>(record: T, looks: Looks | undefined, rows: re
   return (copy ?? record) as T;
 }
 
+/** A counting look writes into a part that counts already: on a headline that does not, the look must not start it. Its time stays
+ *  inside what the count-up field takes (dynamic/l3/options.ts), or the whole field would be dropped. */
+function counting(record: Obj, path: string, stored: unknown): { stored: unknown } | undefined {
+  if (!path.startsWith("props.dyn.count_up.")) return { stored };
+  const props = record.props, dyn = isObj(props) ? props.dyn : undefined;
+  if (!isObj(dyn) || !isObj(dyn.count_up)) return;
+  return { stored: path.endsWith(".seconds") && typeof stored === "number" ? Math.min(10, Math.max(0.3, stored)) : stored };
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
@@ -68,7 +77,9 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     // give the same inverse only the type needed to select the binding's path.
     const field = shownField(row, { type: record.type }, looks);
     if (!field || !Object.keys(field.look).some(key => isMarkup(row.role, key)) || validateLook({ [row.role]: field.look }, "part").length) continue;
-    const { path, stored } = field;
+    const { path } = field, kept = counting(record, path, field.stored);
+    if (!kept) continue;
+    const { stored } = kept;
     const { valueMap } = row.binding;
     // Explicit options can use the default path. For a direct value, an enumerated
     // binding (e.g. a phone override) may offer only some of the shape's choices.

@@ -30,6 +30,16 @@ describe.each([["count-up-from", 9, { from: 9 }], ["count-up-time", 2, { seconds
   });
 });
 
+it("a count look, from any level, starts no counting on a headline that does not count", () => {
+  const plain = headline(), looks = { headline: { "motion.count.from": 9, "motion.count.duration_ms": 2000, "motion.count.in_turn": true } } as never;
+  delete plain.props.dyn;
+  expect(markupRecord(plain, looks, partLookRowsOf(plain)).props.dyn?.count_up).toBeUndefined();
+});
+it("a time the field cannot take is held at its limit: the headline goes on counting", () => {
+  const n = headline({});
+  expect(markupRecord(n, { headline: { "motion.count.duration_ms": 0 } } as never, partLookRowsOf(n)).props.dyn.count_up).toEqual({ seconds: 0.3 });
+});
+
 it("a headline without a count look is handed on as it is", () => { const n = headline(); expect(markupRecord(n, n.look, partLookRowsOf(n))).toBe(n); });
 
 it("the visitor's page and Play carry the pressed values", async () => {
