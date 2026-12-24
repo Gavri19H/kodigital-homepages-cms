@@ -20,6 +20,7 @@
 
 import { sampleAnswerComputed, sampleAnswerComputedByOffer, sampleVehicleAnswers } from "../../leadgen/sample-computed";
 import { mintPublicId } from "../../leadgen/ids";
+import { staleOpened } from "./record-etag";
 import { capExceeded, effectiveCountBy, readCapStatus, type LeadgenCapOffer } from "../../leadgen/caps";
 import { conditionsHash, orGroupConditionError, parseWaterfallTiers } from "../../leadgen/auction-rules";
 import { ruleClockConditionError } from "../../leadgen/computed";
@@ -1296,8 +1297,16 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
   }
 
   const { results: savedRows } = await c.env.DB.prepare(
-    "SELECT offer_placement_id, static_bid_override, enabled FROM leadgen_auction_offers WHERE auction_id = ?",
-  ).bind(auction.id).all<Pick<PreparedPlacement, "offer_placement_id" | "static_bid_override" | "enabled">>();
+    "SELECT offer_placement_id, static_order, static_bid_override, enabled FROM leadgen_auction_offers WHERE auction_id = ?",
+  ).bind(auction.id).all<Omit<PreparedPlacement, "offer_id">>();
+  // The whole list is saved. An older window never puts back what someone else changed; this very list, sent again, is fine.
+  if (Array.isArray(body["opened"])) {
+    const list = (rows: unknown[]) => rows.filter(isRecord).map((r) =>
+      JSON.stringify([r["offer_placement_id"], !!r["enabled"], r["static_order"] ?? null, r["static_bid_override"] ?? null])).sort();
+    const now = list(savedRows);
+    const stale = staleOpened(c, list(body["opened"]), now);
+    if (stale && staleOpened(c, list(parsed), now)) return stale;
+  }
   const saved = new Map(savedRows.map((r) => [r.offer_placement_id, r]));
 
   for (let i = 0; i < parsed.length; i++) {

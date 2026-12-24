@@ -243,7 +243,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
 `;
   return `${heading}  <form id="l8-offer" ${builder && doc.id ? 'aria-label="Product offer"' : 'aria-labelledby="l8-offer-title"'} method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
-        data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}">
+        data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}"${builder && doc.id ? ` data-offer-opened="${escapeHtml(JSON.stringify(doc))}"` : ""}>
     <fieldset class="l8-fields" id="l8-fields">
       <div class="card l8-grid">
         ${input("Offer name", "offer_name", doc.name)}

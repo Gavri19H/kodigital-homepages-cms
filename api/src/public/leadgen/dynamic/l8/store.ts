@@ -316,13 +316,17 @@ function untouched(value: unknown, saved: { doc: OfferDoc; storedSettings: strin
   }
 }
 
-export async function saveProductOffer(db: D1Database, publicId: string, value: unknown): Promise<OfferDoc | null> {
+export class StaleProductOffer extends Error {}
+
+/** `opened`: the document as the window that saves last knew it. Another one now: nothing is written. */
+export async function saveProductOffer(db: D1Database, publicId: string, value: unknown, opened?: unknown): Promise<OfferDoc | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
     if (untouched(value, saved)) return saved.doc;
+    if (opened !== undefined && JSON.stringify(opened) !== JSON.stringify(saved.doc)) throw new StaleProductOffer();
     const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
     const settings = JSON.stringify(settingsForStorage(doc));
     try {

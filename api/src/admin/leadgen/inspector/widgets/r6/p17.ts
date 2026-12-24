@@ -987,6 +987,16 @@ const hostRecordsScript = String.raw`
       });
       return body;
     }
+    function p17At(doc, path) {
+      return String(path).split('.').reduce(function (part, key) { return part == null ? undefined : part[key]; }, doc);
+    }
+    function p17Put(doc, from, paths) {
+      paths.forEach(function (path) {
+        var keys = String(path).split('.'), last = keys.pop(), value = p17At(from, path);
+        var host = keys.reduce(function (part, key) { return part[key] || (part[key] = {}); }, doc);
+        if (value === undefined) delete host[last]; else host[last] = value;
+      });
+    }
     function register(owner, def) {
       var id = null;
       var why = 'Loading ' + def.noun + '…';
@@ -1013,7 +1023,12 @@ const hostRecordsScript = String.raw`
           if (!body || !Object.keys(body).length) return;
           // Edits of the page's older form of this same record go in the same request (native-host.ts).
           var together = inspector.saveWithPageForm && inspector.saveWithPageForm(owner, body);
-          return (together || p17Get(def.url(id), def.method, body)).then(function (reply) {
+          return (together || Promise.resolve(def.merge ? def.merge(id, record, paths) : body).then(function (sent) {
+            return p17Get(def.url(id), def.method, sent).then(function (reply) {
+              if (def.merge) def.saved(sent.opened, reply, paths);
+              return reply;
+            });
+          })).then(function (reply) {
             // FULL-FN: the page's own (hidden) inputs for the written keys now show the saved value.
             if (inspector.afterRecordWrite) inspector.afterRecordWrite(owner, record, paths);
             return reply;
@@ -1068,7 +1083,30 @@ const hostRecordsScript = String.raw`
         Object.keys(body || {}).forEach(function (key) { if (key !== 'split') doc[key] = body[key]; });
         return doc;
       },
-      body: function (record) { return record; }
+      body: function (record) { return record; },
+      // The changed settings go into the offer as it is stored now, so an older window never puts back the others.
+      merge: function (id, record, paths) {
+        var form = document.getElementById('l8-offer');
+        function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+        return p17Get(this.url(id)).then(this.read).then(function (now) {
+          var known = form && JSON.parse(form.getAttribute('data-offer-opened')), body = JSON.parse(JSON.stringify(now));
+          if (known && paths.some(function (path) {
+            var stored = p17At(now, path);
+            return !same(stored, p17At(known, path)) && !same(stored, p17At(record, path));
+          })) throw new Error('Someone else made changes, so nothing was saved. Reload and retry.');
+          p17Put(body, record, paths);
+          body.opened = now;
+          return body;
+        });
+      },
+      // The page's own form shows these settings as well: it goes on from what is stored now.
+      saved: function (opened, now, paths) {
+        var form = document.getElementById('l8-offer'), known = form && form.getAttribute('data-offer-opened');
+        if (!known) return;
+        var doc = known === JSON.stringify(opened) ? now : JSON.parse(known);
+        p17Put(doc, now, paths);
+        form.setAttribute('data-offer-opened', JSON.stringify(doc));
+      }
     });
   }());
 `;

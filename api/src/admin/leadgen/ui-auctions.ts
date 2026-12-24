@@ -2651,7 +2651,7 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     savingOffers = ` : ""}fetch(apiBase + '/offers', {
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ offers: offers })
+      body: JSON.stringify({ offers: offers${builder ? ", opened: JSON.parse(savedOffers)" : ""} })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         var el2 = byId('lg-a-participating-msg');

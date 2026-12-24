@@ -58,7 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
-import { staleRecord } from "./record-etag";
+import { staleOpened, staleRecord } from "./record-etag";
 import {
   inferSchemaFromExample,
   splitPayloadSchemaErrors,
@@ -820,24 +820,27 @@ async function offerBuilderContext(
 // routes in 03 §8.2) + the additive 05 §5.1 `eligibility` verdict + the
 // additive Phase-2 `builder_context` projection (above) + the additive §6.1
 // `last_test_at` timestamp + (X11) the additive `last_test_source`.
-async function offerDetailJson(
-  db: D1Database,
-  row: LeadgenOfferRow,
-): Promise<Record<string, unknown>> {
-  const placements = await readOfferPlacements(db, row.id);
-  const headers = await readOfferHeaders(db, row.id);
+async function offerLists(db: D1Database, offerId: number) {
+  const placements = await readOfferPlacements(db, offerId);
+  const headers = await readOfferHeaders(db, offerId);
   const rules = await db
     .prepare(
       "SELECT * FROM leadgen_offer_region_rules WHERE offer_id = ? ORDER BY priority ASC, id ASC",
     )
-    .bind(row.id)
+    .bind(offerId)
     .all<LeadgenOfferRegionRuleRow>();
+  return { placements: placements.map(placementRowToApi), headers, region_rules: (rules.results ?? []).map(regionRuleRowToApi) };
+}
+
+async function offerDetailJson(
+  db: D1Database,
+  row: LeadgenOfferRow,
+): Promise<Record<string, unknown>> {
+  const lists = await offerLists(db, row.id);
   const eligibility = await offerEligibilityVerdicts(db, [row.id]);
   return {
     ...offerRowToApi(row),
-    placements: placements.map(placementRowToApi),
-    headers,
-    region_rules: (rules.results ?? []).map(regionRuleRowToApi),
+    ...lists,
     eligibility: eligibility.get(row.id) ?? null,
     builder_context: await offerBuilderContext(db, row),
     ...(await offerLastTest(db, row.public_id)),
@@ -1664,6 +1667,18 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  // These lists are saved whole: an older window never puts back what someone else changed in one of them.
+  const opened = body["opened"];
+  delete body["opened"];
+  if (isRecord(opened)) {
+    const now = await offerLists(c.env.DB, existing.id);
+    for (const key of ["placements", "headers", "region_rules"] as const) {
+      const stale = body[key] !== undefined && staleOpened(c, opened[key], now[key]);
+      if (stale) return stale;
+    }
+    if (!Object.keys(body).length) return c.json(await offerDetailJson(c.env.DB, existing)); // Save pressed with nothing changed
+  }
 
   const errors: FieldErrors = {};
   const updates = collectScalarUpdates(body, errors);
@@ -3068,6 +3083,15 @@ export async function createPayloadSchemaHandler(c: AdminContext): Promise<Respo
       );
     }
     carrierParseJson = JSON.stringify(rawParse);
+  }
+
+  // An older window never puts back the fields someone else changed since.
+  if (body["opened"] !== undefined) {
+    const now = await c.env.DB.prepare(
+      "SELECT version FROM leadgen_offer_payload_schemas WHERE offer_id = ? ORDER BY id = ? DESC, version DESC LIMIT 1",
+    ).bind(row.id, row.active_payload_schema_id ?? -1).first<{ version: number }>();
+    const stale = staleOpened(c, body["opened"], now?.version ?? 0);
+    if (stale) return stale;
   }
 
   const created = await createSchemaVersion(

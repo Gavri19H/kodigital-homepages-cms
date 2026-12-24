@@ -1652,7 +1652,7 @@ function payloadBuilderScript(builder: boolean) {
   // place; unknown keys ride along untouched).
   var items = [];
   var uidSeq = 0;
-  var activeVersion = 0;
+  var activeVersion = 0;${builder ? "\n  var openedVersion = 0; // the stored version this window works on; a pasted JSON may carry any number" : ""}
   var selectedRef = null;            // {kind:'item', uid} | {kind:'implicit', path}
   var expandedOff = {};              // path -> 1 when COLLAPSED (default expanded)
   var searchTerm = '';
@@ -4843,7 +4843,7 @@ function payloadBuilderScript(builder: boolean) {
       var ctx = res && res.body && res.body.builder_context;
       var landed = ctx && ctx.active_schema ? ctx.active_schema.version : null;
       if (landed !== null && landed > versionBefore) {
-        activeVersion = landed;
+        activeVersion = landed;${builder ? " openedVersion = landed;" : ""}
         renameLog = [];
         savedSchemaJson = JSON.stringify(buildSchemaJson());
         if (metaEl) { metaEl.textContent = 'Active schema: v' + landed + ' (manual)'; }
@@ -4881,13 +4881,13 @@ function payloadBuilderScript(builder: boolean) {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       verifyAfterLostResponse(versionBefore, finish);
     }, SAVE_TIMEOUT_MS);
-    getJson('POST', apiBase + '/payload-schemas', { schema_json: buildSchemaJson(), renamed_paths: renameLog }).then(function (res) {
+    getJson('POST', apiBase + '/payload-schemas', { schema_json: buildSchemaJson(), renamed_paths: renameLog${builder ? ", opened: openedVersion" : ""} }).then(function (res) {
       if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       if (res.ok && res.body && res.body.version) {
-        activeVersion = res.body.version;
+        activeVersion = res.body.version;${builder ? " openedVersion = activeVersion;" : ""}
         renameLog = []; // the server moved the mapping rows with this version
         savedSchemaJson = JSON.stringify(buildSchemaJson());
         if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
@@ -4975,7 +4975,7 @@ function payloadBuilderScript(builder: boolean) {
       getJson('POST', apiBase + '/payload-schemas/from-example', { example: raw }).then(function (res) {
         exampleBtn.disabled = false;
         if (res.ok && res.body && res.body.schema_json) {
-          activeVersion = res.body.version || activeVersion;
+          activeVersion = res.body.version || activeVersion;${builder ? " openedVersion = activeVersion;" : ""}
           loadItemsFromChildren(res.body.schema_json.root.children, activeVersion);
           selectedRef = null;
           serverErrors = [];
@@ -5745,12 +5745,12 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
       parseSave.classList.add('lg-saving');
       getJson('POST', apiBase + '/payload-schemas', {
         schema_json: buildSchemaJson(),
-        carrier_parse_json: built.config
+        carrier_parse_json: built.config${builder ? ",\n        opened: openedVersion" : ""}
       }).then(function (res) {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
         if (res.ok && res.body && res.body.version) {
-          activeVersion = res.body.version;
+          activeVersion = res.body.version;${builder ? " openedVersion = activeVersion;" : ""}
           if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
@@ -5780,7 +5780,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
 
   // --- init -------------------------------------------------------------------------------------
   if (builderActive) {
-    var initialSchema = bootstrap.active_schema && bootstrap.active_schema.schema;
+    var initialSchema = bootstrap.active_schema && bootstrap.active_schema.schema;${builder ? "\n    openedVersion = bootstrap.active_schema && bootstrap.active_schema.version || 0;" : ""}
     if (initialSchema && initialSchema.root && Object.prototype.toString.call(initialSchema.root.children) === '[object Array]') {
       loadItemsFromChildren(initialSchema.root.children, bootstrap.active_schema.version || 0);
     }

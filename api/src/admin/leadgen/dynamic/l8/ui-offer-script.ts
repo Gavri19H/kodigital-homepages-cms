@@ -761,7 +761,9 @@ function offerEditorScript(searchIds: boolean): string {
       if (!offer) return Promise.resolve(status.textContent);
       if (archive) offer.status = 'archived';
       options.headers = { 'Content-Type': 'application/json' };
-      options.body = JSON.stringify(offer);
+${searchIds ? `      // An older window never puts back what someone else changed since.
+      if (form.getAttribute('data-offer-opened')) offer.opened = JSON.parse(form.getAttribute('data-offer-opened'));
+` : ""}      options.body = JSON.stringify(offer);
     }
     fields.disabled = true;
     status.textContent = archive ? 'Archiving...' : duplicate ? 'Duplicating...' : 'Saving...';
@@ -792,7 +794,7 @@ function offerEditorScript(searchIds: boolean): string {
         }
         status.textContent = 'Saved';
         if (offerId && !duplicate) {
-          refreshProducts(savedKeys('[data-l8-product]', saved.products, showSavedProductPayment));
+${searchIds ? "          form.setAttribute('data-offer-opened', JSON.stringify(saved));\n" : ""}          refreshProducts(savedKeys('[data-l8-product]', saved.products, showSavedProductPayment));
           refreshCodeLists(savedKeys('[data-l8-pricelist]', saved.price_lists));
           var payment = saved.payment_settings || {};
           savedAppBase = payment.app_api_base || '';

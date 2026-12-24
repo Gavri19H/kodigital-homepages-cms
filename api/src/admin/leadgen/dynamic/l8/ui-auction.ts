@@ -68,7 +68,7 @@ function shareSegments(members: Pick<AuctionMember, "name" | "share">[]) {
   });
 }
 
-function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitCheckout[]) {
+function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitCheckout[], builder: boolean) {
   const names = new Map(auction.members.map(m => [m.offer, m.name]));
   const choices = activeOffers.map(({ id, name }) => ({ id, label: `${name} · lgpo_…${id.slice(-6)}` }));
   const available = choices.filter(o => !names.has(o.id));
@@ -80,7 +80,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
   const checkoutRows = checkouts.map(({ section, section_name, quote_name }) =>
     `<li><a href="/admin/leadgen/sections/${escapeHtml(encodeURIComponent(section))}/edit">${escapeHtml(section_name)}</a> · ${escapeHtml(quote_name ?? "Not placed in a quote")}</li>`);
   const encodedId = escapeHtml(encodeURIComponent(auction.id));
-  return `<div id="l8-auction" data-api="/api/admin/leadgen/dyn/l8/auctions/${encodedId}">
+  return `<div id="l8-auction" data-api="/api/admin/leadgen/dyn/l8/auctions/${encodedId}"${builder ? ` data-l8-opened="${escapeHtml(JSON.stringify(auction.members.map(({ offer, share }) => ({ offer, share }))))}"` : ""}>
     <a href="/admin/leadgen/auction/${encodedId}/edit">Back to auction editor</a>
     <h1>${escapeHtml(auction.name)} · Product offers</h1>
     <form class="card" id="l8-members-form"><fieldset data-l8-controls>
@@ -153,6 +153,8 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   var priceListWarning = ${embedFn(priceListWarning)};
   var shareSegments = ${embedFn(shareSegments)};
   var pending = false;
+  // The list this window knows as stored: an older window never puts back what someone else changed since.
+  var opened = JSON.parse(root.getAttribute('data-l8-opened')) || undefined;
 
   function mountBuilder() {
     var mountEl = byId('l8-r-cond-mount');
@@ -221,6 +223,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   function showMembers(data) {
     var names = Object.create(null);
     var selected = ruleOffer.value;
+    if (opened) { opened = data.members.map(function (m) { return { offer: m.offer, share: m.share }; }); }
     var warnings = byId('l8-price-list-gaps');
     warnings.textContent = '';
     data.price_list_gaps.forEach(function (gap) {
@@ -270,7 +273,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
       items.push({ offer: id, share: Number(input.value) });
     }
     if (add) { items.push({ offer: add, share: items.length ? 0 : 100 }); }
-    request('/members', 'PUT', { members: items }, showMembers);
+    request('/members', 'PUT', { members: items, opened: opened }, showMembers);
   }
   members.addEventListener('input', updateTotal);
   byId('l8-equal-shares').addEventListener('click', function () {
@@ -356,7 +359,7 @@ export async function auctionPage(c: UiContext): Promise<Response> {
     WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>(),
     checkoutsUsingSplit(db, auction.id),
   ]);
-  const page = editor(auction, offers.results, checkouts);
+  const page = editor(auction, offers.results, checkouts, useInspectorV2(c));
   // FULL-FN (C-27): the Product-offer split screen is drawn on this page, over its own forms.
   if (useInspectorV2(c)) {
     const native = await import("../../inspector/native-host");

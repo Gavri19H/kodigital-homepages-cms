@@ -6,12 +6,13 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/model";
 import {
   createProductOffer, deleteProductOffer, duplicateProductOffer, InvalidProductOffer,
-  listProductOffers, loadProductOffer, saveProductOffer,
+  listProductOffers, loadProductOffer, saveProductOffer, StaleProductOffer,
 } from "../../../../public/leadgen/dynamic/l8/store";
 import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server/identity";
 import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
 import { createStripeApi, stripeApiBase, StripeApiError, type StripeApi } from "../../../../public/leadgen/dynamic/l10/server/stripe-api";
 import type { AdminContext } from "../../offers-handlers";
+import { staleRecord } from "../../record-etag";
 
 function missingOffer(c: AdminContext): Response {
   return c.json({ error: "This product offer doesn't exist." }, 404);
@@ -378,9 +379,11 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
   try {
     const id = c.req.param("id");
     if (id === undefined) return c.json(await createProductOffer(c.env.DB, input), 201);
-    const doc = await saveProductOffer(c.env.DB, id, input);
+    const { opened, ...edited } = Object(input) as { opened?: unknown };
+    const doc = await saveProductOffer(c.env.DB, id, opened === undefined ? input : edited, opened);
     return doc ? c.json(doc) : missingOffer(c);
   } catch (error) {
+    if (error instanceof StaleProductOffer) return staleRecord(c);
     if (error instanceof InvalidProductOffer) return c.json({ error: error.message, issues: error.issues }, 400);
     throw error;
   }

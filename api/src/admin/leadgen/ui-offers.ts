@@ -77,6 +77,7 @@ import type {
 } from "./db-types";
 import { buildPaging, type OfferUsageReport } from "./offers-handlers";
 import { reportCells } from "./builder-list";
+import { CHANGED_ONLY } from "./record-etag";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
 import type { Paging } from "./router";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
@@ -2714,7 +2715,7 @@ function renderAnalyticsPanel(
 // — the B1 contract + the §10.1 placements editor), archive confirm, cap
 // conditional + fallback picker.
 
-const LG_EDITOR_SCRIPT = `
+const lgEditorScript = (builder: boolean) => `
 (function () {
   var root = document.getElementById('lg-offer-editor');
   var form = document.getElementById('lg-editor-form');
@@ -3280,7 +3281,16 @@ const LG_EDITOR_SCRIPT = `
   }
 
   // --- Save (§9.6: disable + spinner while saving) -----------------------------------------
-  if (saveBtn) {
+  if (saveBtn) {${builder ? `
+    ${CHANGED_ONLY}
+    // Only what was changed here is sent, so an older window never puts back what someone else changed since.
+    var openedBody = collectBody({}), openedLists = JSON.parse(root.getAttribute('data-opened-lists'));
+    function sendChanged(body, also) {
+      var sent = lgChangedOnly(body, openedBody);
+      Object.keys(also || {}).forEach(function (key) { sent[key] = body[key]; });
+      sent.opened = openedLists;
+      return getJson('PATCH', apiUrl, sent);
+    }` : ""}
     var sentences = function (errors) { return Object.keys(errors).map(function (key) { return errors[key]; }).join(' '); };
     // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
     // own edits of this Offer along in "also": the price and how it is set are one answer.
@@ -3302,10 +3312,12 @@ const LG_EDITOR_SCRIPT = `
       saveBtn.disabled = true;
       saveBtn.classList.add('lg-saving');
       setStatus('Saving\\u2026');
-      return getJson('PATCH', apiUrl, body).then(function (res) {
+      return ${builder ? "sendChanged(body, also)" : "getJson('PATCH', apiUrl, body)"}.then(function (res) {
         saveBtn.disabled = false;
         saveBtn.classList.remove('lg-saving');
-        if (res.ok) {
+        if (res.ok) {${builder ? `
+          openedBody = body;
+          openedLists = { placements: res.body.placements, headers: res.body.headers, region_rules: res.body.region_rules };` : ""}
           dirty = false;
           setStatus('Saved');
           window.showToast('Offer saved', 'success');
@@ -3389,7 +3401,7 @@ const LG_EDITOR_SCRIPT = `
 //
 // Progressive-enhancement island over the region-rule rows: reads + writes the
 // HIDDEN canonical data-rule-field="values" input (comma-joined — the contract
-// LG_EDITOR_SCRIPT.collectRegionRules consumes), so the two islands never
+// lgEditorScript's collectRegionRules consumes), so the two islands never
 // couple beyond that field. Country/State come from dropdowns (State filtered
 // by country via the lg-region-geo island); City/ZIP are free-text chips; ZIP
 // is client-validated /^\\d{5}$/; Country/State tokens validate against the
@@ -3890,7 +3902,7 @@ interface EditorPageData {
 function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: NativeOfferHost): string {
   const o = data.offer;
   const content = `${renderLeadgenTabs("offers")}
-<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}">
+<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}"${native ? ` data-opened-lists="${escapeHtml(JSON.stringify({ placements: o.placements, headers: o.headers, region_rules: o.region_rules }))}"` : ""}>
   <div class="lg-editor-head">
     <a href="/admin/leadgen/offers" class="btn btn-outline">&#8592; Offers</a>
     <h2 class="lg-editor-title">${escapeHtml(o.offer_name)}</h2>
@@ -3930,7 +3942,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
     styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES + "\n#lg-link-values [hidden]{display:none}\n" + (native ? native.styles : ""),
     scripts:
       LG_SHARED_SCRIPT +
-      LG_EDITOR_SCRIPT +
+      lgEditorScript(!!native) +
       LG_REGION_EDITOR_SCRIPT +
       LG_STATIC_CREATIVE_SCRIPT +
       (native ? PAYLOAD_BUILDER_V2_SCRIPT : PAYLOAD_BUILDER_SCRIPT) +

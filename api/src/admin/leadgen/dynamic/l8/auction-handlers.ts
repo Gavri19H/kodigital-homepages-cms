@@ -6,6 +6,7 @@ import { pickBySplit } from "../../../../public/leadgen/dynamic/l8/split";
 import { deriveOs } from "../../../../public/leadgen/resolver";
 import type { LeadgenRuleConditions } from "../../db-types";
 import type { AdminContext } from "../../offers-handlers";
+import { staleOpened } from "../../record-etag";
 import { VISITOR_RULE_FIELDS, type RuleBuilderField } from "../../rule-fields";
 import { conditionsSentence, parseStoredConditions, RULES_BUILDER_OPS, ruleValueText } from "../../ui-rules-builder";
 
@@ -183,6 +184,12 @@ export async function putMembers(c: AdminContext): Promise<Response> {
       return c.json({ error: "Enter a share from 0 to 100 for each product offer." }, 400);
     }
     seen.add(member.offer);
+  }
+  if (Array.isArray(body.opened)) {
+    const list = (rows: unknown[]) => rows.filter(isRecord).map(row => JSON.stringify([row.offer, row.share])).sort();
+    const now = list((await readAuction(db, c.req.param("id")!))?.members ?? []);
+    const stale = staleOpened(c, list(body.opened), now);
+    if (stale && staleOpened(c, list(body.members), now)) return stale;
   }
   const wanted = JSON.stringify(body.members);
   try {
