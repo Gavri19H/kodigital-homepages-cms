@@ -130,6 +130,10 @@ export const PRODUCT_OFFER_KEY_SLOTS = {
   ],
 } as const;
 
+/** Every other key comes from the payment provider and carries the name the provider gives it. */
+export const isOwnKey = (slot: string): boolean => slot === "app_internal_key";
+export const OWN_KEY_NOTE = "Made by us";
+
 // RULING C-32: an offer can keep a key set per mode ("Keys for: Test / Live") next to the shared set. The mode's own
 // key is "<mode>_<shared name>"; the checkout reads it for the offer's current mode, else the shared key
 // (productOfferKeyGet in leadgen/dyn-vault.ts). Without a mode key the shared key serves both modes, as before.
@@ -138,7 +142,7 @@ export function productOfferKeyName<P extends OfferDoc["provider"]>(
   slot: (typeof PRODUCT_OFFER_KEY_SLOTS)[P][number]["slot"],
   mode?: OfferDoc["mode"],
 ): string {
-  const shared = slot === "app_internal_key" ? slot : `${provider}_${slot}`;
+  const shared = isOwnKey(slot) ? slot : `${provider}_${slot}`;
   return mode ? productOfferModeKeyName(shared, mode) : shared;
 }
 

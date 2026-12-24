@@ -1502,7 +1502,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     lastCollected = null;
   }
-  // A named choice and an exact number that are one stored value (Size and Exact size): the one given last wins. Stored
+  // A named choice and an exact number or colour that are one stored value (Size and Exact size): the one given last wins. Stored
   // as a look both show it, and the save would take a number typed back to the opened one for no change and the name for
   // the change. So the number alone carries the value there, and the name goes back as it was opened.
   function pairStored(pair, record) {
@@ -1517,12 +1517,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!pair || inputSessions[pair.name] !== session || inputSessions[pair.exact] !== session) return;
     var box = fields[pair.exact].querySelector('[data-insp-input]');
     var binding = session.bindings[pair.name], opened = session.owner.snapshot;
-    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value;
+    // A colour list has its own word for no colour ("Theme"); a number box takes it as empty.
+    var none = (session.bindings[pair.exact] || {}).absentOption || '';
+    var stored = pairStored(pair, opened), number = id === pair.name ? pair.px[readControl(id)] : box.value === none ? '' : box.value;
     delete session.paired[pair.name];
     // Without a number to carry the value the name marked counts again.
     if (id === pair.exact && unfinished(box)) return;
     if (id === pair.name) {
-      box.value = stored && number !== undefined ? String(number) : '';
+      box.value = stored && number !== undefined ? String(number) : none;
       touch(session.state, pair.exact);
     }
     if (number === undefined || number === '') {
@@ -1612,6 +1614,34 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     // The catalogue bindings (row templates such as rules.$row.*), not the session's row-resolved copies.
     var binding = data.bindings[id];
+    if (binding && binding.kind === 'scalar') {
+      if (recordOwner(binding) !== 'part') return;
+      // One stored value under two rows of a part (a Highlight's Width and Width in its row): the last edit counts.
+      var twins = Object.keys(fields).filter(function (other) {
+        var same = data.bindings[other];
+        return other !== id && other.split('/')[0] === id.split('/')[0] && same && same.kind === 'scalar'
+          && same.path === binding.path && recordOwner(same) === recordOwner(binding);
+      });
+      twins.forEach(function (other) {
+        session.state.touched.delete(other);
+        if (session === primary && lastCollected) lastCollected.touched.delete(other);
+      });
+      if (twins.length) {
+        var edited;
+        // As below: another row still being filled in can't be drawn yet, and Save names it.
+        try { edited = draftRecord(session); } catch (error) {
+          if (error && error.name === 'InspectorSaveError') return;
+          throw error;
+        }
+        // Only now: without its binding a row takes no pick until it is shown again.
+        twins.forEach(function (other) {
+          delete session.bindings[other];
+          delete inputSessions[other];
+          showField(other, session, edited);
+        });
+      }
+      return;
+    }
     if (!binding || binding.kind !== 'widget' || !binding.owns) return;
     var shared = binding.owns.filter(function (path) { return SHARED_ROW_PATHS.indexOf(path) !== -1; });
     if (!shared.length) return;
@@ -2387,15 +2417,15 @@ function presetLooks(): Record<string, Record<string, string[]>> {
   return out;
 }
 
-/** The named choices of a part whose options are one number each, with the exact number beside them: one stored value. */
-function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number> }[] {
+/** The named choices of a part whose options are one number or one colour each, with the exact field beside them: one stored value. */
+function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number | string> }[] {
   const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
   return part.filter(row => row.look_kind === "value" && row.factor === undefined).flatMap(exact => part.flatMap(name => {
-    const key = name.look[0]!, px: Record<string, number> = {};
+    const key = name.look[0]!, px: Record<string, number | string> = {};
     if (name.look_kind !== "preset" || name.entry !== exact.entry || name.role !== exact.role || key !== exact.look[0]) return [];
     for (const { option, stored } of name.binding.valueMap) {
       const value = name.options[String(stored)]?.[key];
-      if (typeof value !== "number") return [];
+      if (typeof value !== "number" && !(typeof value === "string" && /colour$/.test(key))) return [];
       px[option] = value;
     }
     return [{ name: name.control, exact: exact.control, role: name.role, key, px }];

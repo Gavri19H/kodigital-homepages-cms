@@ -87,7 +87,7 @@ describe("motion custom properties", () => {
     const draw = (values: LookValues) => lookCss(LOOK_SCOPE, { headline: values }, BP);
     const targets = selectors.map(sel => `${LOOK_SCOPE} ${sel}`);
     const target = targets.join(",");
-    const loops = targets.flatMap(sel => [`${sel}[data-lg-loop]:not([data-lg-loop=shine])`, `${sel}[data-lg-loop=shine]::after`]);
+    const loops = targets.flatMap(sel => [`${sel}[data-lg-loop]:not([data-lg-loop=shine],[data-lg-stick-motion],[data-lg-stick-arriving])`, `${sel}[data-lg-loop=shine]::after`]);
     const repeatRule = `${loops.join(",")}{animation-iteration-count:1!important}`;
     const { phases, values } = LOOK_SHAPE.motion;
     const legal: LookValues = {};

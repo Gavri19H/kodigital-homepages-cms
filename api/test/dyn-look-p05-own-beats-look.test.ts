@@ -73,6 +73,35 @@ const KNOWN = [
   "part-number/style/number-colour", "part-number/style/number-size",
   "part-yes-no/style/more-style/space-above-and-below-overrides-the-section-gap",
 ];
+/** The sample part shows no value of these, so there is nothing to compare. What a part shows depends a little on the parts beside
+ *  it on its screen (the space between two parts): another number of settings moves the parts and can change this list. */
+const NOT_SHOWN = [
+  "part-choice/style/picked-answer-colour", "part-choice/style/more-style/icon-colour", "part-multi-select/animation/gap-between-answers",
+  "part-number/style/more-style/space-above-and-below-overrides-the-section-gap", "part-date/style/border", "part-date/style/more-style/alignment",
+  "part-email/style/border", "part-email/style/label-colour", "part-email/style/more-style/alignment", "part-phone/style/more-style/alignment",
+  "part-name/style/more-style/alignment", "part-address/style/more-style/alignment", "part-zip/style/more-style/alignment",
+  "part-free-text/style/label-size", "part-free-text/style/label-weight", "part-free-text/style/more-style/alignment",
+  "part-amount/style/more-style/alignment", "part-car/style/answers-per-row", "part-car/style/answer-height", "part-car/style/exact-card-width",
+  "part-car/style/exact-card-height", "part-car/style/card-colour", "part-car/style/corners", "part-car/style/gap-between-answers",
+  "part-car/style/border", "part-car/style/picked-answer-colour", "part-car/style/answer-text", "part-car/style/answer-text-weight",
+  "part-car/style/exact-answer-text-size", "part-car/style/more-style/alignment", "part-car/animation/gap-between-answers",
+  "part-tick-box/style/ticked-colour", "part-text/style/box-shape, heading", "part-text/style/box-shape, body", "part-text/style/box-shape, helper",
+  "part-text/style/box-shape, category_label", "part-table/style/alignment", "part-trust/style/size", "part-trust/style/exact-size",
+  "part-trust/style/weight", "part-trust/style/line-height", "part-trust/style/text-colour",
+  "part-card/style/more-placement/space-above-and-below-overrides-the-section-gap", "part-line-chart/style/running-value-size",
+  "part-bars-chart/style/look", "part-bars-chart/style/segment-count", "part-bars-chart/style/segment-gap", "part-bars-chart/style/segment-corners",
+  "part-scale/style/segment-count", "part-scale/style/segment-gap", "part-scale/style/segment-corners", "part-plan-cards/style/badge-colour",
+  "part-plan-cards/style/corners", "part-plan-cards/style/columns-on-desktop", "part-plan-cards/animation/plans-come-in",
+  "part-addon-offer/style/button-colour", "part-addon-offer/style/button-width", "part-addon-offer/style/button-height",
+  "part-addon-offer/style/button-corners",
+];
+/** Twelve parts to a screen. A screen draws one button only, so equal parts stand apart. */
+const SCREENS = Math.ceil(CASES.length / 12);
+/** The settings are asked in four cases, each a quarter of the screens, and the full test run cuts this file between them
+ *  (scripts/ci/test-pieces.json). More cases cost more: settings with the same look share a drawing only inside a case. */
+const QUARTERS = [1, 2, 3, 4], quarterOf = (i: number) => QUARTERS[i % SCREENS % QUARTERS.length]!;
+/** All together at least this many settings must be seen. No case sees all of them, so each may miss its share of the rest only. */
+const LEAST = 170, SPARE = Math.floor((CASES.filter(c => !NOT_SHOWN.includes(c.name)).length - LEAST) / QUARTERS.length);
 afterAll(closePages);
 describe("a part's own old setting wins over the funnel's look", () => {
   it("every setting is asked", () => {
@@ -80,10 +109,19 @@ describe("a part's own old setting wins over the funnel's look", () => {
     expect(ASKED.filter(a => !CASES.some(c => c.name === a.name && Object.keys(c.other).length)).map(a => a.name)).toEqual([]);
   });
 
-  it("what a part's own value changes on the page stays when the funnel gives every element another value", async () => {
-    // The first of its values that the page shows on the sample part. A screen draws one button only, so equal parts stand apart.
-    const screens = Math.ceil(CASES.length / 12);
-    for (const group of Array.from({ length: screens }, (_, k) => CASES.filter((_c, i) => i % screens === k))) {
+  it("every setting is in one quarter, and the quarters together see at least 170 settings", () => {
+    expect(QUARTERS.flatMap(q => CASES.filter((_c, i) => quarterOf(i) === q)).length).toBe(CASES.length);
+    expect(new Set(CASES.map(c => c.name)).size).toBe(CASES.length);
+    expect(NOT_SHOWN.filter(name => !CASES.some(c => c.name === name))).toEqual([]);
+    expect(SPARE).toBeGreaterThanOrEqual(0);
+    expect(CASES.length - NOT_SHOWN.length - QUARTERS.length * SPARE).toBeGreaterThanOrEqual(LEAST);
+  });
+
+  it.each(QUARTERS)("what a part's own value changes on the page stays when the funnel gives every element another value: quarter %i of the screens", async quarter => {
+    const cases = CASES.filter((_c, i) => quarterOf(i) === quarter);
+    // The first of its values that the page shows on the sample part.
+    for (const screen of Array.from({ length: SCREENS }, (_, k) => k).filter(k => quarterOf(k) === quarter)) {
+      const group = CASES.filter((_c, i) => i % SCREENS === screen);
       const plain = await draw(group.map(c => c.plain));
       for (let n = 0; n < 5; n++) {
         const left = group.filter(c => !c.cells.length && c.found[n]);
@@ -95,10 +133,13 @@ describe("a part's own old setting wins over the funnel's look", () => {
         }
       }
     }
-    const seen = CASES.filter(c => c.cells.length), byLook: Record<string, Case[]> = {}, lost: Obj = {};
+    const seen = cases.filter(c => c.cells.length), unseen = cases.filter(c => !c.cells.length).map(c => c.name), byLook: Record<string, Case[]> = {}, lost: Obj = {};
     for (const c of seen) (byLook[json([c.other, besideOf(c.name)])] ??= []).push(c);
     for (const group of Object.values(byLook).flatMap(chunks)) {
-      const own = await draw(group.map(c => c.own)), under = await draw(group.map(c => c.own), everywhere(group[0]!.other, besideOf(group[0]!.name)));
+      // The visitor page never comes to a screen with nothing but a question group, so that one gets a part beside it.
+      const parts = group.map(c => c.own);
+      if (parts.length === 1 && group[0]!.name.startsWith("part-question-group/")) parts.push(part("part-contact", 999));
+      const own = await draw(parts), under = await draw(parts, everywhere(group[0]!.other, besideOf(group[0]!.name)));
       group.forEach((c, i) => own.forEach((parts, w) => {
         const where = `${c.name} at ${WIDTHS[w]}`;
         if (!parts[i] || !under[w]![i]) return void (lost[where] = "not drawn");
@@ -109,8 +150,9 @@ describe("a part's own old setting wins over the funnel's look", () => {
         }
       }));
     }
-    console.log(`SEEN ${seen.length} of ${CASES.length}; not shown by the sample part: ${CASES.filter(c => !c.cells.length).map(c => c.name).join(" | ")}`);
-    expect(seen.length).toBeGreaterThanOrEqual(170);
+    console.log(`SEEN in quarter ${quarter}: ${seen.length} of ${cases.length}; not shown by the sample part: ${unseen.join(" | ")}`);
+    const missed = unseen.filter(name => !NOT_SHOWN.includes(name));
+    expect(missed.length, `the page shows no value of ${missed.join(", ")}`).toBeLessThanOrEqual(SPARE);
     for (const [where, cells] of Object.entries(lost)) console.log("LOST", where, json(cells));
     expect([...new Set(Object.keys(lost).map(where => where.replace(/ at \d+$/, "")))].filter(name => !KNOWN.includes(name)).sort()).toEqual([]);
   }, 1_800_000);

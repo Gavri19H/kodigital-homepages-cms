@@ -1,3 +1,4 @@
+import { recordedPage } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
@@ -88,7 +89,7 @@ it("preserves page and sheet bytes with no looks and with step colours alone", a
       const html = renderer.page(input, null);
       if (looks) expect(html).toContain("#123456");
       expect(sheet(looks)).toBe(looks ? selectors + "{color:#123456!important}" : "");
-      hashes.push(createHash("sha256").update(html).digest("hex"));
+      hashes.push(createHash("sha256").update(recordedPage(html)).digest("hex"));
     }
     expect(hashes).toEqual([
       "0cb514e98e5ab40f878d7f573fcfda7d7bb4c1fa89f00e06c1453cea77dd515e",

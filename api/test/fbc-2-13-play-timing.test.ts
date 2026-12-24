@@ -253,7 +253,7 @@ describe.skipIf(!hasSqlite)("L2-13 Play through the real section save and previe
     expect(view.studio.draftSection).toHaveBeenCalledOnce();
     expect(view.requests.mock.calls.map(([url]) => url)).toEqual([api + "/sections/preview"]);
     expect(JSON.parse(String(view.requests.mock.calls[0]![1].body))).toEqual({
-      content_json: JSON.stringify(draft.content), runtime: true, section_public_id: saved.public_id,
+      content_json: JSON.stringify(draft.content), look_read_back: true, runtime: true, section_public_id: saved.public_id,
       headline: draft.headline_text, viewport: "desktop", continue_mode: "button",
       continue_timing: timer(5), dyn: reveal(0.5), display_mode: "screen",
     });

@@ -1532,7 +1532,46 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (hist && hist.replaceState) { hist.replaceState(null, '', (loc.pathname || '') + (loc.search || '') + hash); return; }
     loc.hash = hash;
   }
+  // The A/B tab is drawn for the page's own funnel. When another one is chosen (a badge on the board, the list on the tab),
+  // the page opens with that funnel, so its name, its shares and every request of the tab belong together. The choice stands
+  // in the address only with that navigation: whoever answers "Stay" keeps a page that works on its own funnel.
+  var leavingForAb = false;
+  function openAbOf(funnelPub) {
+    var board = readBlob('lg-board-data');
+    var rows = (board && board.funnels) ? board.funnels : [];
+    var variant = '';
+    var i;
+    for (i = 0; i < rows.length; i++) { if (rows[i].public_id === funnelPub) { variant = rows[i].active_variant_public_id || ''; } }
+    var own = funnelPub === funnelPublicId;
+    if (own ? saveTargetFunnelPublicId() === funnelPublicId : variant === '') { return false; }
+    var query = new URLSearchParams(window.location.search || '');
+    if (own) {
+      // The page's own funnel while Themes or Templates work on another one: the page opens afresh, or the other funnel's layout
+      // would stay on it under this one's name. Another address is what makes the browser load it, and ask before edits are lost.
+      if (query.get('open') === 'ab') { query.delete('open'); } else { query.set('open', 'ab'); }
+    } else {
+      if (query.get('variant') === variant) { return false; }
+      query.set('variant', variant);
+    }
+    leavingForAb = true;
+    window.location.href = window.location.pathname + '?' + query.toString() + '#tab=ab&funnel=' + encodeURIComponent(funnelPub);
+    return true;
+  }
+  var abFunnelSel = root.querySelector('[data-ab-funnel]');
+  if (abFunnelSel) {
+    abFunnelSel.addEventListener('change', function () {
+      var chosen = abFunnelSel.value;
+      abFunnelSel.value = funnelPublicId; // still true if the person chooses to stay on this page
+      openAbOf(chosen);
+      leavingForAb = false;
+    });
+  }
   function activate(name) {
+    if (name === 'ab') {
+      var clicked = window.__lgAbFunnel || ''; // set by a badge on the board for this one press
+      window.__lgAbFunnel = '';
+      if (openAbOf(clicked || saveTargetFunnelPublicId())) { return; }
+    }
     var i;
     for (i = 0; i < tabs.length; i++) {
       if (tabs[i].getAttribute('data-tab') === name) { tabs[i].className = 'lg-qtab active'; } else { tabs[i].className = 'lg-qtab'; }
@@ -1572,6 +1611,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var connectionsAnalyticsStale = false;
   function leaveBoardIfStale(target) {
     if (target === 'builder') { return; }
+    if (leavingForAb) { leavingForAb = false; return; }
     var refreshConnections = target === 'dyn-connectors' && connectionsAnalyticsStale;
     if (!window.__lgPanelsStale && !refreshConnections) { return; }
     window.__lgPanelsStale = false;
@@ -3021,7 +3061,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     frameDirty = false; frameDirtyPaths.clear();
     themeDirty = false;
     themeDirtyPaths = {};
-    dirty = variantDirty || allocDirty || overridesDirty;
+    dirty = variantDirty || overridesDirty;
     populateAllControls();
   });
 
@@ -3044,7 +3084,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         workingTheme = {};
         themeDirty = false;
         themeDirtyPaths = {};
-        dirty = variantDirty || allocDirty || overridesDirty || frameDirty;
+        dirty = variantDirty || overridesDirty || frameDirty;
       }
       populateAllControls();
       return;
@@ -3067,7 +3107,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       workingTheme = {};
       themeDirty = false;
       themeDirtyPaths = {};
-      dirty = variantDirty || allocDirty || overridesDirty || frameDirty;
+      dirty = variantDirty || overridesDirty || frameDirty;
     }
     if (detail.funnel_public_id !== saveTargetFunnelPublicId()) { return; }
     populateAllControls();
@@ -3089,7 +3129,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var k;
     for (k in themeDirtyPaths) { if (Object.prototype.hasOwnProperty.call(themeDirtyPaths, k)) { return; } }
     themeDirty = false;
-    dirty = variantDirty || allocDirty || overridesDirty || frameDirty;
+    dirty = variantDirty || overridesDirty || frameDirty;
   });
 
   // ==========================================================================
@@ -4428,38 +4468,25 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
   // Fork an arm, then apply the new arm's traffic split (and shrink the
   // original's to match, keeping Σ==10000) — the SAME §16.2 fork+allocation
-  // mechanism "Add variant" and "A/B this theme" share (forkThenSplit below).
+  // mechanism "Add variant" and "A/B this theme" share (addArm below).
   // themeIdOrNull !== null additionally assigns that preset as the new arm's
   // theme override (frame_overrides_json.theme_id) — the theme A/B one-click
   // path; null leaves the fork's own cloned theme untouched (the generic "Add
   // variant" path).
-  // §16.2 line 35 (quotes-handlers.ts putVariantHandler): a traffic_allocation_bp
-  // CHANGE on an ACTIVE variant whose funnel has a RUNNING test is refused
-  // (409) — "the operator rebalances via stop -> edit -> start, and START
-  // bumps the revision + re-gates Σ==10000 + cleanly re-buckets." fork's own
-  // precondition requires a running test to bootstrap the 2nd arm, so
-  // forkThenSplit/saveAllocations always hit this guard when they try to
-  // set a CUSTOM split afterward — both ride that exact stop -> edit -> start
-  // cycle below rather than the old bare concurrent PUTs.
-  // P8-1 F7: WHICH funnel's experiment that cycle stops and restarts is the
-  // caller's answer, never this DOM badge's — [data-stop-experiment] is the
-  // A/B tab's chip for the EDITOR-selected funnel, so a Themes-rail action on
-  // another funnel would stop/start a live test nobody is looking at.
-  function findRunningExperimentId() {
-    var stopBtn = root.querySelector('[data-stop-experiment]');
-    return stopBtn ? stopBtn.getAttribute('data-stop-experiment') : null;
+  // A change of shares is ONE request (PUT /funnels/:id/traffic): the server keeps a running test running and re-buckets.
+  // shares = { <version public id>: bp }.
+  // The A/B tab writes to the funnel it is DRAWN for: while a person stays on this page, the chosen one may be another.
+  function abTabFunnelPublicId() { return funnelPublicId; }
+  function saveSharesReq(shares) {
+    return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(abTabFunnelPublicId()) + '/traffic', {
+      method: 'PUT', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ shares: shares })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; }); });
   }
-  function stopExperimentReq(id) {
-    return fetch('/api/admin/leadgen/experiments/' + encodeURIComponent(id) + '/stop', {
-      method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+  function sharesError(body, fallback) {
+    return (body && body.fields && body.fields.traffic_allocation_bp) ? body.fields.traffic_allocation_bp : ((body && body.error) ? body.error : fallback);
   }
-  function startExperimentReq(id) {
-    return fetch('/api/admin/leadgen/experiments/' + encodeURIComponent(id) + '/start', {
-      method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
-  }
-
   // P6 fixes3 (E1): the A/B tab now carries the server's fork precondition on
   // the button itself (data-add-variant-state, computed in quotes-tabs/ab.ts)
   // and disables it with a visible reason, so the A/B tab's own "Add variant"
@@ -4504,116 +4531,34 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
   // The split, asked ONCE and before any request, so a cancelled prompt leaves
   // nothing behind on any funnel. null = cancelled or out of range.
-  function promptForkSplit() {
-    var pctStr = window.prompt("New variant's share of traffic, in percent (the rest stays with the current variant):", '50');
+  function promptForkSplit(first) {
+    var pctStr = window.prompt(first + "New variant's share of traffic, in percent (the rest stays with the current variant):", '50');
     if (pctStr === null) { return null; }
     var pct = parseFloat(pctStr);
     if (!(pct >= 0 && pct <= 100)) { showMsg('lg-quote-error', 'Enter a number between 0 and 100.'); return null; }
-    var newBp = Math.round(pct * 100);
-    return { newBp: newBp, keepBp: 10000 - newBp };
+    return Math.round(pct * 100);
   }
 
-  // P8-1 F7: the TARGET funnel's RUNNING experiment id — resolved, or created
-  // and started. Byte-for-byte the shape quotes-tabs/templates.ts's "A/B
-  // templates" already runs against its own target (ensureRunningThenFork:
-  // GET the quote structure -> that funnel's ab_tests -> the running one, else
-  // POST /funnels/:id/experiments then POST /experiments/:id/start), because
-  // nothing page-local carries ANOTHER funnel's experiment id: the #lg-board-
-  // data blob has no ab_tests, and [data-stop-experiment] is the A/B tab's
-  // badge for the editor-selected funnel only. Two readers of one concept, one
-  // implementation shape (contract R1) — not a second invented flow.
-  function ensureRunningTestOnTarget() {
-    return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/structure', {
-      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (structRes) {
-      var want = saveTargetFunnelPublicId();
-      var funnels = (structRes.ok && structRes.body && structRes.body.funnels) ? structRes.body.funnels : [];
-      var funnel = null;
-      var i;
-      for (i = 0; i < funnels.length; i++) { if (funnels[i].public_id === want) { funnel = funnels[i]; } }
-      var abTests = funnel ? (funnel.ab_tests || []) : [];
-      var running = null;
-      for (i = 0; i < abTests.length; i++) { if (abTests[i].status === 'running') { running = abTests[i]; } }
-      if (running) { return running.public_id; }
-      return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId()) + '/experiments', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({})
-      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (createRes) {
-        if (!createRes.ok || !createRes.body || !createRes.body.public_id) { throw new Error((createRes.body && createRes.body.error) ? createRes.body.error : 'Could not create an A/B test.'); }
-        var createdId = createRes.body.public_id;
-        return startExperimentReq(createdId).then(function (startRes) {
-          if (!startRes.ok) { throw new Error((startRes.body && startRes.body.error) ? startRes.body.error : 'Could not start the A/B test.'); }
-          return createdId;
-        });
-      });
-    });
-  }
-
-  // The shared TAIL of every fork+split: fork sourceVariant, then run the
-  // §16.2 stop -> edit -> start cycle on runningTestId (null = that funnel has
-  // no running test). Callers differ ONLY in which funnel's arm + experiment
-  // they hand it: "Add variant" the editor's, "A/B this theme" the target's.
-  function forkThenSplit(sourceVariant, runningTestId, themeIdOrNull, split) {
-    var newBp = split.newBp;
-    var keepBp = split.keepBp;
+  // "Add variant" and "A/B this theme": ONE request, so the new version comes with its share and its theme, and with start the
+  // test begins with it, or nothing happens at all.
+  function addArm(sourceVariant, arm) {
     return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(sourceVariant) + '/fork', {
-      method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }).then(function (res) {
-      if (!res.ok || !res.body || !res.body.public_id) {
-        showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not add a variant.');
-        return null;
-      }
-      var newVariantId = res.body.public_id;
-      var newPatch = { traffic_allocation_bp: newBp };
-      if (themeIdOrNull) { newPatch.frame_overrides_json = { theme_id: themeIdOrNull }; }
-      var stopStep = runningTestId ? stopExperimentReq(runningTestId) : Promise.resolve({ ok: true, body: null });
-      return stopStep.then(function (stopRes) {
-        if (!stopRes.ok) {
-          showMsg('lg-quote-error', (stopRes.body && stopRes.body.error) ? stopRes.body.error : 'The variant was added, but stopping the test to set its split failed — set it from the A/B tab.');
-          return;
-        }
-        return Promise.all([
-          fetch('/api/admin/leadgen/variants/' + encodeURIComponent(newVariantId), {
-            method: 'PUT', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify(newPatch)
-          }).then(function (r2) { return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; }); }),
-          fetch('/api/admin/leadgen/variants/' + encodeURIComponent(sourceVariant), {
-            method: 'PUT', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ traffic_allocation_bp: keepBp })
-          }).then(function (r3) { return r3.json().then(function (j3) { return { ok: r3.ok, body: j3 }; }); })
-        ]).then(function (results) {
-          var failed = null;
-          var k;
-          for (k = 0; k < results.length; k++) { if (!results[k].ok) { failed = results[k].body; break; } }
-          if (failed) {
-            showMsg('lg-quote-error', (failed && failed.error) ? failed.error : 'The variant was added, but saving the traffic split failed — set it from the A/B tab.');
-            return;
-          }
-          var startStep = runningTestId ? startExperimentReq(runningTestId) : Promise.resolve({ ok: true, body: null });
-          return startStep.then(function (startRes) {
-            if (!startRes.ok) {
-              showMsg('lg-quote-error', (startRes.body && startRes.body.fields && startRes.body.fields.traffic_allocation_bp) ? startRes.body.fields.traffic_allocation_bp : ((startRes.body && startRes.body.error) ? startRes.body.error : 'The split saved, but restarting the test failed — start it from the A/B tab.'));
-              return;
-            }
-            window.location.href = '/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/edit?variant=' + encodeURIComponent(sourceVariant);
-          });
-        });
-      });
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ arm: arm })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; }); }).then(function (res) {
+      if (!res.ok) { showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not add a variant. Nothing was changed.'); return; }
+      window.location.href = '/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/edit?variant=' + encodeURIComponent(sourceVariant);
     });
   }
 
-  function forkWithAllocation(themeIdOrNull) {
+  function addVariantToOwnTest() {
     var blockedWhy = addVariantBlockedReason();
     if (blockedWhy) { showMsg('lg-quote-error', blockedWhy); return; }
-    var split = promptForkSplit();
+    var split = promptForkSplit('');
     if (split === null) { return; }
     hideMsg('lg-quote-error');
-    // The A/B tab's own button: the editor-selected arm, and the running test
-    // its own badge names.
-    forkThenSplit(variantPublicId, findRunningExperimentId(), themeIdOrNull, split).catch(function () {
+    addArm(variantPublicId, { share_bp: split }).catch(function () {
       showMsg('lg-quote-error', 'Network error while adding a variant.');
     });
   }
@@ -4627,13 +4572,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // most destructive form yet. Funnel, arm and experiment now all resolve to
   // the SAME target the rest of this rail writes to.
   function abThisThemeOnTarget(themeId) {
-    var split = promptForkSplit();
+    var split = promptForkSplit('The test on "' + targetFunnelName() + '" starts at once.\\n');
     if (split === null) { return; }
     hideMsg('lg-quote-error');
-    var sourceVariant = saveTargetVariantPublicId();
-    ensureRunningTestOnTarget().then(function (runningTestId) {
-      return forkThenSplit(sourceVariant, runningTestId, themeId, split);
-    }).catch(function (err) {
+    addArm(saveTargetVariantPublicId(), { share_bp: split, start: true, theme_id: themeId }).catch(function (err) {
       showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while A/B-ing this theme.');
     });
   }
@@ -4703,7 +4645,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
     var addVariantBtn = byId('lg-add-variant');
     if (addVariantBtn) {
-      addVariantBtn.addEventListener('click', function () { forkWithAllocation(null); });
+      addVariantBtn.addEventListener('click', function () { addVariantToOwnTest(); });
     }
 
     // The embedded theme-manager reloads ITSELF (a real navigation, not a
@@ -4822,66 +4764,43 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     recomputeAllocSum();
   }
 
+  // null = a field that holds no number.
+  function typedShares() {
+    var inputs = allocInputs(), shares = {}, i;
+    for (i = 0; i < inputs.length; i++) {
+      var pct = parseFloat(inputs[i].value);
+      if (!isFinite(pct)) { return null; }
+      shares[inputs[i].getAttribute('data-variant-id')] = Math.round(pct * 100);
+    }
+    return shares;
+  }
   var saveAllocBtn = byId('lg-save-allocations');
-  if (saveAllocBtn) {
-    saveAllocBtn.addEventListener('click', function () {
-      var inputs = allocInputs();
-      var edits = [];
-      var i;
-      for (i = 0; i < inputs.length; i++) {
-        var vid = inputs[i].getAttribute('data-variant-id');
-        var pct = parseFloat(inputs[i].value);
-        if (!vid || !isFinite(pct)) { continue; }
-        edits.push({ vid: vid, bp: Math.round(pct * 100) });
-      }
-      saveAllocBtn.disabled = true;
-      // §16.2 stop -> edit -> start (see forkWithAllocation's doc comment
-      // above): a traffic_allocation_bp CHANGE while the funnel's test is
-      // RUNNING is refused (409) — stop first when one is running, restart
-      // after the edits land (start re-gates Σ==10000 + bumps the revision).
-      var runningTestId = findRunningExperimentId();
-      var stopStep = runningTestId ? stopExperimentReq(runningTestId) : Promise.resolve({ ok: true, body: null });
-      stopStep.then(function (stopRes) {
-        if (!stopRes.ok) {
-          saveAllocBtn.disabled = false;
-          showMsg('lg-quote-error', (stopRes.body && stopRes.body.error) ? stopRes.body.error : 'Stopping the running test to edit allocations failed.');
-          return;
-        }
-        var puts = [];
-        var j;
-        for (j = 0; j < edits.length; j++) {
-          puts.push(fetch('/api/admin/leadgen/variants/' + encodeURIComponent(edits[j].vid), {
-            method: 'PUT', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ traffic_allocation_bp: edits[j].bp })
-          }).then(function (r) { return r.json().then(function (j2) { return { ok: r.ok, body: j2 }; }); }));
-        }
-        return Promise.all(puts).then(function (results) {
-          var k;
-          var failed = null;
-          for (k = 0; k < results.length; k++) { if (!results[k].ok) { failed = results[k].body; break; } }
-          if (failed) {
-            saveAllocBtn.disabled = false;
-            showMsg('lg-quote-error', (failed && failed.fields && failed.fields.traffic_allocation_bp) ? failed.fields.traffic_allocation_bp : 'Allocation save failed');
-            return;
-          }
-          var startStep = runningTestId ? startExperimentReq(runningTestId) : Promise.resolve({ ok: true, body: null });
-          return startStep.then(function (startRes) {
-            saveAllocBtn.disabled = false;
-            if (!startRes.ok) {
-              showMsg('lg-quote-error', (startRes.body && startRes.body.fields && startRes.body.fields.traffic_allocation_bp) ? startRes.body.fields.traffic_allocation_bp : ((startRes.body && startRes.body.error) ? startRes.body.error : 'Allocations saved, but restarting the test failed — start it from the A/B tab.'));
-              return;
-            }
-            // this side-save owns the allocation inputs' dirty contribution —
-            // a full success clears it (no spurious beforeunload afterwards)
-            allocDirty = false;
-            showMsg('lg-quote-ok', 'Allocations saved.');
-            recomputeAllocSum();
-          });
-        });
-      });
+  // Saves the shares on the A/B tab. Always a promise: true when what was typed at the press is stored.
+  function saveAllocations() {
+    var shares = typedShares();
+    if (!shares) { showMsg('lg-quote-error', 'Enter a number between 0 and 100.'); return Promise.resolve(false); }
+    hideMsg('lg-quote-error');
+    if (saveAllocBtn) { saveAllocBtn.disabled = true; }
+    return saveSharesReq(shares).then(function (res) {
+      if (saveAllocBtn) { saveAllocBtn.disabled = false; }
+      if (!res.ok) { showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed')); return false; }
+      // Shares typed while the save was on its way are not stored: the page still asks before they are lost.
+      allocDirty = JSON.stringify(typedShares()) !== JSON.stringify(shares);
+      // What a field was sent as is what it goes back to: its value attribute, which typing never changes.
+      var inputs = allocInputs(), i;
+      for (i = 0; i < inputs.length; i++) { inputs[i].setAttribute('value', String(shares[inputs[i].getAttribute('data-variant-id')] / 100)); }
+      var status = root.querySelector('[data-ab-status="running"]');
+      if (status && res.body.running_revision) { status.textContent = 'Running · rev ' + res.body.running_revision; }
+      showMsg('lg-quote-ok', allocDirty ? 'Allocations saved. What you typed since then is not saved yet.' : 'Allocations saved.');
+      recomputeAllocSum();
+      return true;
+    }).catch(function () {
+      if (saveAllocBtn) { saveAllocBtn.disabled = false; }
+      showMsg('lg-quote-error', 'Network error while saving the shares. Reload the page to see what is stored.');
+      return false;
     });
   }
+  if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { saveAllocations(); }); }
 
   var createExpBtn = byId('lg-create-experiment');
   if (createExpBtn) {
@@ -4894,7 +4813,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     createExpBtn.addEventListener('click', function () {
       createExpBtn.disabled = true;
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
-      fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/experiments', {
+      // the funnel this tab names, never the quote's first one
+      fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(abTabFunnelPublicId()) + '/experiments', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({})
@@ -5313,7 +5233,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // elements were removed from the rendered HTML with the P3b board rewrite.
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
-  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
+  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   ${inspectorHost ? `function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
@@ -5469,13 +5389,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
+    // Before the host check: the A/B tab stands inside the settings host and has its own save.
+    if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
     // The settings host tracks its own drafts separately from the Templates controls.
     if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
-    if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (VARIANT_FIELD_IDS[id] === 1) { markVariantDirty(); return; }
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
     // the deleted structure panel (those ids are SSR'd nowhere). Everything else
@@ -7628,7 +7549,7 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
     if (t.closest('[data-add-funnel]')) { ev.stopPropagation(); addFunnel(); return; }
     var pv = t.closest('[data-preview]');
     if (pv) { ev.stopPropagation(); var pf2 = funnelOfEl(pv); if (pf2 && pf2.model) { previewFunnel(pf2.model); } return; }
-    if (t.closest('[data-ab-badge]')) { ev.stopPropagation(); gotoTab('ab'); return; }
+    if (t.closest('[data-ab-badge]')) { ev.stopPropagation(); window.__lgAbFunnel = funnelOfEl(t).pub; gotoTab('ab'); return; }
     var tpChip = t.closest('[data-theme-picker]');
     if (tpChip) {
       ev.stopPropagation();
@@ -7862,10 +7783,30 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     revealPublishFixTarget('activation', '#lg-preflight-panel');
   }
 
-  function checkAllowsPublish() {
+  var publishCheckAsked = false;
+  // "retry" does the press again. When a check couldn't run and nothing else is wrong, the server is asked once more first.
+  function checkAllowsPublish(retry) {
     var check = byId('lg-preflight-panel');
     if (check && check.getAttribute('data-preflight-state') === 'pass') return true;
-    openPublishCheck();
+    if (publishCheckAsked) return false;
+    var errors = check ? Array.prototype.slice.call(check.querySelectorAll('[data-problem-severity="error"]')) : [];
+    if (!errors.length || check.querySelector('.lg-preflight-block') || !errors.every(function (row) {
+      return row.getAttribute('data-problem-path').indexOf('activation.check.unavailable') === 0;
+    })) { openPublishCheck(); return false; }
+    publishCheckAsked = true;
+    fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation', { credentials: 'same-origin' }).then(function (response) {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (body) {
+      publishCheckAsked = false;
+      renderPreflight(body.activation_preflight);
+      if (check.getAttribute('data-preflight-state') === 'pass') retry();
+      else openPublishCheck();
+    }).catch(function () {
+      publishCheckAsked = false;
+      openPublishCheck();
+      showMsg('lg-quote-error', "The check couldn't run. Try again.");
+    });
     return false;
   }
 
@@ -7969,7 +7910,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
     if (!payload.enabled) { publishWrite(submit); return; }
-    if (!checkAllowsPublish()) return;
+    if (!checkAllowsPublish(function () { site.save.click(); })) return;
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
@@ -8004,7 +7945,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
         showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
         return;
       }
-      if (!checkAllowsPublish()) return;
+      if (!checkAllowsPublish(function () { site.save.click(); })) return;
       publishWrite(function () {
         return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
       });
@@ -8070,7 +8011,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       makePublishDraft(live);
       return;
     }
-    if (!checkAllowsPublish()) return;
+    if (!checkAllowsPublish(function () { choosePublishStatus(target); })) return;
     // Active is derived from a site. These are the operator's existing site
     // controls; the preview-site selector never chooses a publication target.
     var candidates = sites.filter(function (site) { return site.toggle.checked; });

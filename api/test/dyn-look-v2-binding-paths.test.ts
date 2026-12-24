@@ -32,7 +32,9 @@ const options = owned.flatMap((sample, i) => {
     binding: { ...row.binding, owns: owned.map(s => s.path), valueMap: choices } };
   return [{ ...sample, row: direct }, { ...sample, row: preset }];
 });
-const inventory = [...owned, ...options];
+/** The same rows and records in a group of another name: how a headline counts stays in count_up when it is saved (S0-0075). */
+const elsewhere = <T>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll("props.dyn.count_up", "props.dyn.sample").replaceAll('"count_up"', '"sample"'));
+const inventory = elsewhere([...owned, ...options]);
 
 describe("X64 binding paths", () => {
   it("keeps the ordinary home, type override and C6 fallback in order", () => {
@@ -122,12 +124,12 @@ describe("X64 binding paths", () => {
       expect(plan.clear.map(c => c.path)).toEqual([path]);
       expect(lookSaveRequests(plan)[0]!.body).toEqual({ content_json: { components: [{ ...node, props: { dyn: {} } }] } });
     }
-    const preset = options.find(s => s.row.look_kind === "preset")!.row;
-    const row = { ...preset, binding: { ...preset.binding, clears: { [choices[0]!.option]: ["props.dyn.count_up.seconds"] } } };
-    const content = { components: [count({ from: 0, in_turn: false, seconds: 2 })] };
+    const preset = elsewhere(options.find(s => s.row.look_kind === "preset")!.row);
+    const row = { ...preset, binding: { ...preset.binding, clears: { [choices[0]!.option]: ["props.dyn.sample.seconds"] } } };
+    const content = { components: [elsewhere(count({ from: 0, in_turn: false, seconds: 2 }))] };
     const plan = planLookSave({ scope: "part", targetId: "s", rows: [row], control: { id: row.control, value: null },
       current: { section: { content_json: content }, nodePath: [0] } });
-    expect(plan.clear.map(c => c.path)).toEqual([...owned.map(s => s.path), "props.dyn.count_up.seconds"]);
+    expect(plan.clear.map(c => c.path)).toEqual([...elsewhere(owned).map(s => s.path), "props.dyn.sample.seconds"]);
     expect(lookSaveRequests(plan)[0]!.body).toEqual({ content_json: { components: [{ ...node, props: { dyn: {} } }] } });
   });
 

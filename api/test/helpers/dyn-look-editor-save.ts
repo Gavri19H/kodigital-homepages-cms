@@ -142,7 +142,8 @@ export function valuesFor(row: MapRow, binding: EditorBinding, colours: readonly
   const a = within(spec, binding.number, 0.25), b = within(spec, binding.number, 0.125);
   if (a === undefined || b === undefined || a === b) return `${row.control}: no number range for ${key}`;
   const stored = isObj(spec) && spec.stored !== undefined ? (v: number) => `${v}px` : (v: number) => v;
-  return { a: { control: a, label: String(a), values: { [key]: stored(a) } }, b: { [key]: stored(b) } };
+  const own = row.desktop && !key.endsWith("@desktop") ? `${key}@desktop` : key; // a desktop row stores the desktop key
+  return { a: { control: a, label: String(a), values: { [own]: stored(a) } }, b: { [own]: stored(b) } };
 }
 /** Values for the same keys that differ from `values` (the shape's ranges, theme colours, enum members). */
 function varied(values: LookValues, colours: readonly string[]): LookValues | string {
@@ -445,6 +446,8 @@ const MEASURE = `async arg => {
   const drawnIn = els.map(({ el, e }) => Object.values(e.states || {}).some(list => matches(el, list)));
   const drawnInArg = els.map(({ el, e }) => Boolean(arg.state) && matches(el, e.states && e.states[arg.state] || ""));
   const placeDraws = drawnInArg.some(Boolean);
+  // An element that is never drawn outside a state (the progress row always sticks) is measured as it is drawn.
+  const always = drawnIn.length > 0 && drawnIn.every(Boolean);
   const undo = [];
   if (arg.state && arg.qid && base.length && showScreen(base[0].n)) undo.push(screenBack);
   if (arg.state && !placeDraws) for (const { el, e } of els) {
@@ -466,7 +469,7 @@ const MEASURE = `async arg => {
     await settle(3000);
   }
   const out = els.map(({ el, e }, n) => {
-    if (!arg.state) return { ...base[n], inState: !drawnIn[n] };
+    if (!arg.state) return { ...base[n], inState: always || !drawnIn[n] };
     const pattern = e.states && e.states[arg.state] || "";
     if (!(placeDraws ? drawnInArg[n] : matches(el, pattern))) return { ...base[n], inState: false };
     // The picked marker is meaningful only in a verified state reading.
@@ -554,7 +557,7 @@ export function drawsSaved(place: Place, measured: Map<string, Drawn[]>, row: Ma
     if (reported.has(check.props.join())) continue;
     const els = (measured.get(key) ?? []).filter(el => el.inState);
     if (!els.length) { problems.push(`${where}: no ${row.role} element of the edited ${row.binding.owner === "part" ? "part" : "funnel"} is drawn${/^state\./.test(key) ? " in its state" : " outside its states"}, so ${key} cannot show`); continue; }
-    if (key.endsWith("@phone") && width === 1280) {
+    if ((key.endsWith("@phone") && width === 1280) || (key.endsWith("@desktop") && width === 390)) {
       const prior = (before?.get(key) ?? []).filter(el => el.inState).map(el => drawnOf(check, el, v));
       const after = els.map(el => drawnOf(check, el, v));
       if (prior.length !== after.length || prior.some((value, i) => !value || value !== after[i])) {

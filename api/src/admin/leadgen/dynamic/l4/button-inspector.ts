@@ -83,7 +83,7 @@ function html(): string {
 
 // The catalogue's "On tap" wording and order (catalogue entry part-button, Action tab).
 const tapOrder: readonly ButtonDo[] = ["continue", "skip", "go_to", "link", "copy", "popup_open", "popup_close", "price_list", "scroll"];
-const tapLabels: Record<ButtonDo, string> = {
+export const tapLabels: Record<ButtonDo, string> = {
   continue: "Go to the next screen",
   skip: "Skip a screen",
   go_to: "Go to a chosen screen",
@@ -208,7 +208,7 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
           if (!first && part.type === 'ContinueButton') first = part;
         });
       }
-      message(root.querySelector('[data-l4-extra-continue]'), first && first !== node
+      message(root.querySelector('[data-l4-extra-continue]'), first && first !== node${v2 ? " && !(node.question_id && first.question_id === node.question_id)" : ""}
         ? 'This additional button is hidden while it uses plain Continue. Choose a different action to show it on the canvas and to visitors.' : '');
     }
 

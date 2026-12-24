@@ -4818,6 +4818,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         if (typeof canvasDraftSection === 'function') {
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
+          previewBody.look_read_back = true;
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
           previewBody.subheadline = draft.subheadline_text || '';
@@ -10333,7 +10334,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   }
   // headline (golden :314-317) / continue (golden :352-355): outline + name
   // tag ONLY — no handles (§6.2: handles are field-type-only presentation).
-  function decorateSimpleSelection(el, kind) {
+  function decorateSimpleSelection(el, kind${inspector ? ", node" : ""}) {
     var wrap = ensureSelectionWrap(el);
     var outline = frameCreate('div');
     outline.setAttribute('data-selection-chrome', '1');
@@ -10345,7 +10346,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     tag.setAttribute('data-selection-chrome', '1');
     tag.style.cssText = 'position:absolute;top:-30px;left:-6px;background:#1B3A5C;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px 6px 6px 0;pointer-events:none;white-space:nowrap;display:flex;align-items:center;gap:6px';
     if (kind === 'continue') {
-      tag.appendChild(document.createTextNode('Continue button'));
+      tag.appendChild(document.createTextNode(${inspector ? "window.__studio && window.__studio.partTitle ? window.__studio.partTitle(node) : " : ""}'Continue button'));
       var chip = frameCreate('span');
       chip.style.cssText = 'display:inline-flex;align-items:center;gap:3px;background:rgba(255,255,255,.18);padding:1px 6px;border-radius:10px;font-size:10px';
       chip.appendChild(document.createTextNode('funnel layout'));
@@ -10433,7 +10434,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // §6.2 measured selection chrome LAST — after the ghost/choice-X inserts, so
     // getBoundingClientRect reflects the node's final laid-out box.
     if (selKind === 'field') { decorateFieldSelection(selEl, selQid, selNode); }
-    else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind); }
+    else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind${inspector ? ", selNode" : ""}); }
     // badges/chips/handles change the document height — keep the frame sized.
     updateCanvasFrameHeight();
     if (typeof reopenScrollPending !== 'undefined' && reopenScrollPending && selEl && selEl.scrollIntoView) {

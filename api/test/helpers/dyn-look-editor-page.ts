@@ -17,7 +17,7 @@ export type Obj = Record<string, any>;
 export const WIDTHS = [390, 1280] as const;
 /** 320, the narrowest phone, only in the cases that ask for it. */
 export type Width = 320 | (typeof WIDTHS)[number];
-export type Where = "page" | "canvas" | "preview" | "other screen";
+export type Where = "page" | "canvas" | "preview" | "play" | "other screen";
 const EDITOR = "https://editor.invalid", VISITOR = "https://visitor.example", HEIGHT = 844;
 
 export const text = (id: string, words: string, more: Obj = {}): Obj => ({ type: "TextBlock", question_id: id, props: { role: "body", text: words, ...more } });
@@ -98,9 +98,10 @@ export async function startBoth({ cars = false } = {}) {
       const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string };
       db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ ...JSON.parse(row.content_json), components: parts }), SEC.a);
     },
-    /** `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
+    /** `site`: the "Site branding" picked for Preview and Play; the page is always the visitor site's.
+     *  `read` runs inside the drawing with `arg`; null = not drawn yet. `asShown`: the canvas in the width the editor gives it.
      *  `open`: the screen the editor has open, the first one when not given. */
-    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a): Promise<T> {
+    async measure<T, A>(where: Where, width: Width, read: (arg: A) => T | null, arg: A, asShown = false, open: string = SEC.a, site?: string): Promise<T> {
       if (where === "page") {
         await page.setViewportSize({ width, height: HEIGHT });
         const res = await page.goto(VISITOR + "/lg");
@@ -110,15 +111,29 @@ export async function startBoth({ cars = false } = {}) {
       }
       // The third screen is open in the editor when the first one is to be drawn as "another screen".
       const section = where === "other screen" ? SEC.c : open;
-      const res = await editor.goto(`${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=61`);
+      // ▶ Play stands on the developer page.
+      const res = await editor.goto(where === "play" ? `${EDITOR}/admin/leadgen/developer?section=${section}&quote_id=61` : `${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=61`);
       if (res?.status() !== 200) throw new Error("editor: " + res?.status());
       await editor.locator("#lg-studio-canvas-frame").waitFor();
       await editor.locator(`[data-canvas-viewport="${width < 1000 ? "mobile" : "desktop"}"]`).first().evaluate((el: any) => el.click());
+      if (site) {
+        const pick = editor.locator("[data-preview-site]");
+        await pick.locator(`option[value="${site}"]`).waitFor({ state: "attached" });
+        await pick.evaluate((el: any, id) => { el.value = id; el.dispatchEvent(new (globalThis as any).Event("change", { bubbles: true })); }, site);
+      }
       let frame: Frame;
       if (where === "canvas") frame = asShown ? (await (await editor.waitForSelector("#lg-studio-canvas-frame")).contentFrame())! : await wide("#lg-studio-canvas-frame", width);
       else if (where === "preview") {
         await editor.locator("[data-preview-show]").first().click();
         frame = await wide(`[data-overlay-page="${width < 1000 ? "phone" : "desktop"}"] iframe`, width);
+      } else if (where === "play") {
+        await editor.locator(`[data-preview-in] option[value="${FUNNEL}"]`).waitFor({ state: "attached" });
+        await editor.locator("[data-preview-in]").evaluate((el: any, id) => {
+          if (el.value !== id) { el.value = id; el.dispatchEvent(new (globalThis as any).Event("change", { bubbles: true })); }
+        }, FUNNEL);
+        await editor.locator("[data-play-screen]").click();
+        const shell = await wide(".studio-play-surface iframe", width);
+        frame = (await (await shell.waitForSelector("iframe[srcdoc]")).contentFrame())!;
       } else {
         await editor.waitForFunction(id => [...(globalThis as any).document.querySelectorAll("[data-preview-screen] option, select option")].some((o: any) => o.value === id), SEC.a);
         await editor.evaluate(id => {

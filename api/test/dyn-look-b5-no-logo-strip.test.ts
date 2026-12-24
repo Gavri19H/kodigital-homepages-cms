@@ -1,5 +1,5 @@
 // B5, S0's ruling on the "No logo" hint (REQUESTS 3119): "the strip may lie over the preview or outside it, but take no height
-// in it". The visitor's page of a funnel with a theme draws nothing there (fbc-6a-03-logo-chip.test.ts, first case), so with
+// in it". The visitor's page draws nothing there (fbc-6a-03-logo-chip.test.ts), so with
 // the hint every part has to stand exactly where it stands without it.
 import type { Frame } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -57,7 +57,7 @@ describe("the 'No logo' hint in the section editor", () => {
     expect(seen.withHint).toEqual(seen.without);
   }, 180_000);
 
-  it("a funnel without a theme: its page draws the hint too, so the preview keeps its room", async () => {
+  it("a funnel without a theme: its page draws nothing there either, so the hint lies over the preview too", async () => {
     frame({});
     const section = JSON.parse((await editor.call("GET", `/sections/${editor.ids.sections["part-text"]}`)).text);
     const funnel = editor.db.prepare("SELECT public_id, theme_json FROM leadgen_funnels").get() as Obj;
@@ -65,7 +65,7 @@ describe("the 'No logo' hint in the section editor", () => {
       match_live: true, frame_context: { funnel_public_id: funnel.public_id } })).text).preview.css as string;
     expect(await css()).toMatch(/lg-frame-logo-fallback[^{}]*\{position:absolute/);
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = NULL").run();
-    expect(await css()).not.toMatch(/lg-frame-logo-fallback[^{}]*\{position:absolute/);
+    expect(await css()).toMatch(/lg-frame-logo-fallback[^{}]*\{position:absolute/);
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ?").run(funnel.theme_json);
   });
 });
