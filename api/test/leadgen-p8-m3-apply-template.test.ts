@@ -1095,10 +1095,10 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     expect(servedFrame(h, funnelPublic).header.logo_align).toBe("right");
   });
 
-  it("a value that differs from EVERY template base: preserved when the template is silent, named when it is not", async () => {
+  it.each(["older", "newer"] as const)("a value that differs from EVERY template base: preserved when the template is silent, named when it is not (%s funnel)", async kind => {
     const h = harness();
     const { funnelPublic } = await newPristineFunnel(h);
-    await markOlderEngine(h.sdb, funnelPublic); // B3-1 F2: on a new funnel the template neither names nor replaces the thickness; its own case comes with that repair
+    if (kind === "older") await markOlderEngine(h.sdb, funnelPublic); // a new funnel is born on the newer engine
     const t1 = await newSavedTemplate(h, "ROASTC F9 Diff One");
     const t2 = await newSavedTemplateB(h, "ROASTC F9 Diff Two");
 
@@ -1131,6 +1131,9 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
     const served = servedFrame(h, funnelPublic);
     expect(served.background.image_media_id, "silence never erases the operator's own pick").toBe(OPERATOR_BG_MEDIA_ID);
     expect(served.progress.thickness, "…and the warned-about leaf really is replaced").toBe("l");
+    // A saved look wins over the frame on the page: the old "s" (4px) may not stay there. None, or the template's 12px, is right.
+    const { theme_json } = h.sdb.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(funnelPublic) as { theme_json: string | null };
+    expect(JSON.parse(theme_json ?? "{}").looks?.progress_track?.["size.height"] ?? "12px", "…on the drawn page too").toBe("12px");
     expect(
       ((column(h, funnelPublic)["background"] ?? {}) as Record<string, unknown>)["image_media_id"],
       "the preserved leaf stays IN THE COLUMN, so the next template must warn about it too",
@@ -1472,5 +1475,180 @@ d("P8 S4.1 — M1: the three progress render truths, re-measured", () => {
     const at = (html: string, name: string): number => html.indexOf(`data-frame-region="${name}"`);
     expect(at(underBack, "progress")).toBeLessThan(at(underBack, "back"));
     expect(at(aboveBack, "progress")).toBeGreaterThan(at(aboveBack, "back"));
+  });
+});
+
+// =============================================================================
+// B3-1 F2. A new funnel keeps these settings as looks (theme_json.looks), which the page draws over the frame. The
+// apply must name the ones the template replaces, clear exactly those looks, and leave the others as looks.
+d("B3-1 F2 — a new funnel: the template also replaces the settings that are kept as looks", () => {
+  const theme = (h: Harness, funnel: string) => JSON.parse(
+    (h.sdb.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(funnel) as { theme_json: string }).theme_json,
+  ) as { engine?: string; looks?: Record<string, Record<string, unknown>> };
+  // Control, the operator's value, and the look role that holds it. The template record sets every one of these.
+  const replacedByTemplate = [
+    ["progress.thickness", "s", "progress_track"],
+    ["progress.color_role", "accent", "progress_fill"],
+    ["progress.show_label", false, "progress_label"],
+    ["progress.position", "in_card", "progress_row"],
+  ] as const;
+  // The template says nothing about these two.
+  const kept = [
+    ["header.background_role", "accent", "header_row"],
+    ["footer.typography_scope.font_family", "Inter", "footer_row"],
+  ] as const;
+
+  it("names every replaced setting in the dialog, then really replaces it; a setting the template is silent on stays", async () => {
+    const h = harness();
+    const { funnelPublic } = await newPristineFunnel(h);
+    expect(theme(h, funnelPublic).engine, "a new funnel runs on the newer engine").toBe("dyn");
+    const tpl = await newSavedTemplate(h, "B3-1 F2 One");
+    const template = flat(tpl.frameJson);
+    for (const [path, value] of replacedByTemplate) {
+      expect(template.get(path), `${path}: the template disagrees`).not.toBeUndefined();
+      expect(template.get(path), `${path}: the template disagrees`).not.toBe(value);
+    }
+    for (const [path] of kept) expect(template.get(path) ?? null, `${path}: the template is silent`).toBeNull();
+
+    const saved = await operatorSaves(h, funnelPublic, [...replacedByTemplate, ...kept].map(([path, value]) => [path, value] as const));
+    expect(saved.status).toBe(200);
+    const before = theme(h, funnelPublic).looks;
+    const rowBefore = readFunnel(h, funnelPublic);
+    for (const [path, , role] of [...replacedByTemplate, ...kept]) {
+      expect(before?.[role], `${path} is stored as a look`).toBeDefined();
+      expect(flat(JSON.parse(rowBefore.frame_config_json!)).has(path), `${path} is not in the frame`).toBe(false);
+    }
+
+    const dry = await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId, dry_run: true });
+    expect(dry.status).toBe(200);
+    expect(dry.json.replaced_customisations.slice().sort()).toEqual(replacedByTemplate.map(([path]) => path).slice().sort());
+    const said = new Map((dry.json.changes as Array<{ path: string; from: unknown; to: unknown }>).map(change => [change.path, change]));
+    for (const [path, value] of replacedByTemplate) {
+      expect([said.get(path)?.from, said.get(path)?.to], `${path}: from the value that really stands there`).toEqual([value, template.get(path)]);
+    }
+    expect((dry.json.confirmations as string[]).join(" ")).toContain("you had customised");
+    expect(dry.json.confirmations, "the looks by name, before the press").toContain(
+      "It replaces looks you set: Progress colour, Show the progress label, Progress position, Progress thickness. Undo brings them back.");
+    expect(dry.json.undo, "nothing to undo before the press").toBeUndefined();
+    expect(readFunnel(h, funnelPublic), "the dialog writes nothing").toEqual(rowBefore);
+    expect(theme(h, funnelPublic).looks).toEqual(before);
+
+    const applied = await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId });
+    expect(applied.status).toBe(200);
+    expect(applied.json.changes, "the apply does what the dialog said").toEqual(dry.json.changes);
+    const after = theme(h, funnelPublic);
+    expect(after.engine).toBe("dyn");
+    expect(after.looks, "only the looks the template is silent on are left").toEqual(
+      Object.fromEntries(kept.map(([, , role]) => [role, before![role]])));
+    // The template's values reach the page: nothing of the funnel is left over them.
+    const served = flat(servedFrame(h, funnelPublic));
+    for (const [path] of replacedByTemplate) expect(served.get(path), path).toEqual(template.get(path));
+    const column = flat(JSON.parse(readFunnel(h, funnelPublic).frame_config_json!));
+    for (const [path] of kept) expect(column.has(path), `${path} is not copied into the frame`).toBe(false);
+    // The editor still shows the kept ones.
+    const shown = flat((await req(h, "GET", `/funnels/${funnelPublic}/frame`)).json.frame_config);
+    for (const [path, value] of kept) expect(shown.get(path), path).toBe(value);
+  });
+
+  it("Undo brings back the frame, the looks and the template used before, in one write", async () => {
+    const h = harness();
+    const { funnelPublic } = await newPristineFunnel(h);
+    const first = await newSavedTemplateB(h, "B3-1 F2 Before");
+    const second = await newSavedTemplate(h, "B3-1 F2 After");
+    const url = `/funnels/${funnelPublic}/apply-template`;
+    await req(h, "POST", url, { template_id: first.publicId });
+    await operatorSaves(h, funnelPublic, [["background.image_media_id", OPERATOR_BG_MEDIA_ID],
+      ...[...replacedByTemplate, ...kept].map(([path, value]) => [path, value] as const)]);
+    const [row, before] = [readFunnel(h, funnelPublic), theme(h, funnelPublic)];
+
+    const applied = await req(h, "POST", url, { template_id: second.publicId });
+    expect(applied.json.undo).toBeDefined();
+    expect(theme(h, funnelPublic)).not.toEqual(before);
+    const undone = await req(h, "POST", url, { undo: applied.json.undo });
+    expect(undone.status).toBe(200);
+    expect(readFunnel(h, funnelPublic), "frame and template").toEqual(row);
+    expect(theme(h, funnelPublic), "looks and engine").toEqual(before);
+    // The same Undo a second time finds another state and writes nothing.
+    expect((await req(h, "POST", url, { undo: applied.json.undo })).status).toBe(412);
+    expect(theme(h, funnelPublic)).toEqual(before);
+  });
+
+  it.each([["progress.thickness", "m", "l", "thickness"], ["progress.align", "center", "left", "alignment"]] as const)(
+    "a stored choice without a look value (%s: %s) is named, replaced and brought back by Undo", async (path, value, own, name) => {
+    const h = harness();
+    const { funnelPublic } = await newPristineFunnel(h);
+    const template = async (label: string) => {
+      const frame_json = effectiveFrame("centered").frame;
+      Object.assign(frame_json.progress, { [path.split(".")[1]!]: own });
+      if (label.endsWith("After")) frame_json.progress.style = "dots";
+      return (await req(h, "POST", "/frame-template-records", { name: label, frame_json })).json.public_id as string;
+    };
+    const url = `/funnels/${funnelPublic}/apply-template`;
+    await req(h, "POST", url, { template_id: await template("B3-1 F1 Before") });
+    await operatorSaves(h, funnelPublic, [[path, value]]);
+    const [row, before] = [readFunnel(h, funnelPublic), theme(h, funnelPublic)];
+    expect(flat(JSON.parse(row.frame_config_json!)).get(path), "kept in the frame").toBe(value);
+
+    const template_id = await template("B3-1 F1 After");
+    const dry = await req(h, "POST", url, { template_id, dry_run: true });
+    expect(dry.json.replaced_customisations).toEqual([path]);
+    expect(dry.json.confirmations).toContain(`It replaces looks you set: Progress ${name}. Undo brings them back.`);
+    const applied = await req(h, "POST", url, { template_id });
+    expect(flat(servedFrame(h, funnelPublic)).get(path), "the template's value").toBe(own);
+    expect((await req(h, "POST", url, { undo: applied.json.undo })).status).toBe(200);
+    expect(readFunnel(h, funnelPublic)).toEqual(row);
+    expect(theme(h, funnelPublic)).toEqual(before);
+  });
+
+  it("Undo never overwrites a later change, and takes nothing but what the save itself would accept", async () => {
+    const h = harness();
+    const { funnelPublic } = await newPristineFunnel(h);
+    const tpl = await newSavedTemplate(h, "B3-1 F2 Late");
+    const url = `/funnels/${funnelPublic}/apply-template`;
+    await operatorSaves(h, funnelPublic, [["progress.thickness", "s"]]);
+    const { undo } = (await req(h, "POST", url, { template_id: tpl.publicId })).json;
+    const state = () => [readFunnel(h, funnelPublic), theme(h, funnelPublic)];
+    const applied = state();
+    for (const bad of [null, {}, { ...undo, looks: undefined }, { ...undo, looks: { progress_track: { "size.height": "url(x)" } } },
+      { ...undo, looks: { nothing: {} } }, { ...undo, frame_config_json: "{" }, { ...undo, frame_config_json: { template: "centered" } },
+      { ...undo, frame_config_json: '{"template":"centered","version":1,"progress":{"style":"nope"}}' },
+      { ...undo, frame_template_id: 999_999 }, { ...undo, revision: "no" }]) {
+      const reply = await req(h, "POST", url, { undo: bad });
+      expect([400, 412], JSON.stringify(bad)).toContain(reply.status);
+      expect(state(), JSON.stringify(bad)).toEqual(applied);
+    }
+    await operatorSaves(h, funnelPublic, [["progress.color_role", "accent"]]);
+    const later = state();
+    expect((await req(h, "POST", url, { undo })).status).toBe(412);
+    expect(state()).toEqual(later);
+  });
+
+  it("clearing the template keeps every look, and a second apply still names what it replaces", async () => {
+    const h = harness();
+    const { funnelPublic } = await newPristineFunnel(h);
+    const tpl = await newSavedTemplate(h, "B3-1 F2 Two");
+    await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId });
+    await operatorSaves(h, funnelPublic, [["progress.thickness", "s"]]);
+    const looks = theme(h, funnelPublic).looks;
+    expect(looks?.progress_track).toBeDefined();
+    await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: null });
+    expect(theme(h, funnelPublic).looks).toEqual(looks);
+    const dry = await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: tpl.publicId, dry_run: true });
+    expect(dry.json.replaced_customisations).toContain("progress.thickness");
+  });
+
+  it("one version only: a setting the funnel keeps as a look is not promised to change", async () => {
+    const h = harness();
+    const { funnelPublic, variantPublic } = await newPristineFunnel(h);
+    const tpl = await newSavedTemplate(h, "B3-1 F2 Three");
+    await operatorSaves(h, funnelPublic, [["progress.thickness", "s"]]);
+    const looks = theme(h, funnelPublic).looks;
+    const reply = await req(h, "POST", `/funnels/${funnelPublic}/apply-template`,
+      { scope: "variant", variant_id: variantPublic, template_id: tpl.publicId });
+    expect(reply.status).toBe(200);
+    const paths = (reply.json.changes as Array<{ path: string }>).map(c => c.path);
+    expect(paths).toContain("progress.style");
+    expect(paths).not.toContain("progress.thickness");
+    expect(theme(h, funnelPublic).looks).toEqual(looks);
   });
 });

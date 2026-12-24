@@ -35,6 +35,7 @@ import admin from "../src/admin/router";
 import { renderThemesTabPanel } from "../src/admin/leadgen/quotes-tabs/themes";
 import { renderTemplatesTabPanel, LOGO_UNREACHABLE_CANVAS_TEXT } from "../src/admin/leadgen/quotes-tabs/templates";
 import { mintPublicId } from "../src/leadgen/ids";
+import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import type { Env } from "../src/env";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
@@ -670,11 +671,11 @@ describeDb("P8-2 B4 — choosing a site re-renders the Themes canvas (island →
 // ===========================================================================
 
 describeDb("P8-2 B4 — the Themes canvas matches the Templates canvas for the same funnel and site", () => {
-  it("both canvases' OWN posted bodies compose the same frame regions and the same CSS bytes, both with the site's logo and footer", async () => {
+  it.each(["older", "newer"] as const)("both canvases' OWN posted bodies compose the same frame regions and the same CSS bytes, both with the site's logo and footer (%s funnel)", async kind => {
     const sdb = createDb(DatabaseSync as DatabaseSyncCtor);
     const env = buildEnv(d1FromSqlite(sdb), makeKvStub());
     const { quote, funnel, variant } = await seedQuote(env);
-    await markOlderEngine(sdb, funnel); // B3-1 F3: on a new funnel the Templates canvas lacks three of the page's rules; its own case comes with that repair
+    if (kind === "older") await markOlderEngine(sdb, funnel); // a new funnel is born on the newer engine
     await admin.request(`${API}/funnels/${funnel}/frame`, jsonInit("PUT", { frame_config_json: { template: "centered", version: 1 } }), env);
     const section = await seedSection(env, "B4 Parity Target");
     await admin.request(`${API}/variants/${variant}`, jsonInit("PUT", { sections: [{ section_id: section.id }] }), env);
@@ -851,5 +852,101 @@ describe("P8-2 FIX-ROUND-2 (N1) — the Themes chooser card matches the library 
     expect(nameEl["className"], "the SAME reused class the funnel-builder library card uses").toBe("lg-lc-name");
     expect(nameEl["textContent"]).toBe(LONG_NAME);
     expect(nameEl["title"], "fail-before: '' (nm.title was never assigned)").toBe(LONG_NAME);
+  });
+});
+
+// ===========================================================================
+// B3-1 F3. A new funnel (newer engine, no header parts): the Templates canvas draws the saved looks and the page's rules
+// ===========================================================================
+
+describeDb("B3-1 F3 — a new funnel's Templates canvas draws what its visitor sees", () => {
+  type Preview = { preview: { css: string; html: string } };
+  const seed = async () => {
+    const sdb = createDb(DatabaseSync as DatabaseSyncCtor);
+    const env = buildEnv(d1FromSqlite(sdb), makeKvStub());
+    const { funnel, variant } = await seedQuote(env);
+    const section = await seedSection(env, "F3 Screen");
+    await admin.request(`${API}/variants/${variant}`, jsonInit("PUT", { sections: [{ section_id: section.id }] }), env);
+    const put = (frame: object) => admin.request(`${API}/funnels/${funnel}/frame`, jsonInit("PUT", { frame_config_json: frame }), env);
+    const draw = async (body: object = {}) => {
+      const { preview } = await json<Preview>(await admin.request(`${API}/variants/${variant}/preview`,
+        jsonInit("POST", { mode: "section", section_public_id: section.public_id, ...body }), env), "templates canvas");
+      // The page carries a counter that every save moves; it draws nothing.
+      return { ...preview, html: preview.html.replace(/ data-content-version="\d+"/, "") };
+    };
+    const themes = async () => (await json<Preview>(await admin.request(`${API}/sections/preview`, jsonInit("POST", {
+      section_public_id: section.public_id, headline_text: "F3 Screen", activity: "quote_funnel", vertical: "auto",
+      content_json: JSON.stringify({ components: [{ type: "ContinueButton", question_id: "q_c", props: { label: "Continue" } }] }),
+      frame_context: { funnel_public_id: funnel, variant_public_id: variant },
+    }), env), "themes canvas")).preview;
+    const looks = () => JSON.parse((sdb.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?")
+      .get(funnel) as { theme_json: string }).theme_json).looks;
+    return { sdb, put, draw, themes, looks };
+  };
+  const frame = { template: "centered", version: 1 };
+
+  it("draws the saved thickness, bar colour and header background", async () => {
+    const h = await seed();
+    await h.put(frame);
+    const plain = (await h.draw()).css;
+    await h.put({ ...frame, progress: { thickness: "l", color_role: "accent" }, header: { background_role: "accent" } });
+    expect(Object.keys(h.looks()).sort()).toEqual(["header_row", "progress_fill", "progress_track"]);
+    const { css } = await h.draw();
+    // The look sheet is the only place these three are drawn. The Themes canvas already carries it.
+    expect(css).not.toBe(plain);
+    const thick = ".lg-progress-track{height:12px!important}";
+    expect(plain).not.toContain(thick);
+    expect(css).toContain(thick);
+    const sheet = (text: string) => [...text.matchAll(/[^{}]*(?:progress-track|progress-fill|frame-header)[^{}]*\{[^{}]*!important[^{}]*\}/g)].map(m => m[0]);
+    expect(sheet(css).length).toBeGreaterThan(sheet(plain).length);
+    expect(sheet(css)).toEqual(sheet((await h.themes()).css));
+    h.sdb.close();
+  });
+
+  it("an unsaved change wins over the saved look, as its save would, and writes nothing", async () => {
+    const h = await seed();
+    await h.put({ ...frame, progress: { style: "percent", position: "in_card", show_label: false, thickness: "l" } });
+    const looks = h.looks();
+    const saved = await h.draw();
+    for (const change of [{ position: "top" }, { show_label: true }, { thickness: "s" }]) {
+      const draft = { ...frame, progress: { style: "percent", position: "in_card", show_label: false, thickness: "l", ...change } };
+      const drawn = await h.draw({ draft_frame_config: draft });
+      expect(drawn, JSON.stringify(change)).not.toEqual(saved);
+      expect(h.looks(), "a preview saves nothing").toEqual(looks);
+      await h.put(draft);
+      expect(drawn, JSON.stringify(change) + " draws like its save").toEqual(await h.draw());
+      await h.put({ ...draft, progress: { ...draft.progress, position: "in_card", show_label: false, thickness: "l" } });
+      expect(h.looks()).toEqual(looks);
+    }
+    h.sdb.close();
+  });
+
+  it("an unsaved \"Follow the template\" (null) draws the template's value, as its save would, and writes nothing", async () => {
+    const h = await seed();
+    const thick = effectiveFrame("centered").frame;
+    thick.progress.thickness = "l";
+    h.sdb.prepare("INSERT INTO leadgen_frame_templates (id, public_id, name, frame_json) VALUES (901, 'lgft_f3', 'F3 thick', ?)").run(JSON.stringify(thick));
+    h.sdb.prepare("UPDATE leadgen_funnels SET frame_template_id = 901").run();
+    const bar = (progress: object = {}) => ({ ...frame, progress: { style: "bar", ...progress } });
+    await h.put(bar());
+    const fromTemplate = await h.draw();
+    for (const pick of ["s", "m"]) { // Thin is stored as a look, Medium in the frame
+      await h.put(bar({ thickness: pick }));
+      const [picked, looks] = [await h.draw(), h.looks()];
+      expect(picked, pick).not.toEqual(fromTemplate);
+      expect(await h.draw({ draft_frame_config: bar({ thickness: null }) }), `unsaved, over ${pick}`).toEqual(fromTemplate);
+      expect(h.looks(), "a preview saves nothing").toEqual(looks);
+      expect(await h.draw(), "a preview saves nothing").toEqual(picked);
+      await h.put(bar({ thickness: null }));
+      expect(await h.draw(), `saved, over ${pick}`).toEqual(fromTemplate);
+    }
+    h.sdb.close();
+  });
+
+  it("an unsaved theme keeps the funnel's own looks, as the theme save does", async () => {
+    const h = await seed();
+    await h.put({ ...frame, progress: { thickness: "l" } });
+    expect((await h.draw({ draft_theme: null })).css).toContain(".lg-progress-track{height:12px!important}");
+    h.sdb.close();
   });
 });
