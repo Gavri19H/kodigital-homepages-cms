@@ -262,6 +262,17 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
   };
   return Object.fromEntries((await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!))))).flat());
 }
+/** The visitor page on the screen of the parts, with its scripts, for a case that types or clicks or needs real positions. */
+export async function onPage<T>(roots: string[], fixture: ReturnType<typeof lookFixture>, width: (typeof WIDTHS)[number], run: (page: Page) => Promise<T>): Promise<T> {
+  await openPages();
+  const shown = pages.get(`page ${width}`)!, { page } = shown;
+  shown.html = visitorPage((await drawFourPlaces(fixture, 390)).page!, roots);
+  await page.goto("https://p05.invalid/", { waitUntil: "load" });
+  await page.waitForTimeout(400);
+  await settled(page);
+  await reach(page, roots);
+  return run(page);
+}
 export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
 export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
 /** The same value, apart from the browser's rounding: a number may differ by a hundredth. */

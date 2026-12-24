@@ -237,7 +237,7 @@ export const LOOK_CSS_TABLE: {
       keys: ["size.width"],
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
-        return [["width", width], ...(c.role === "unit_switch" && width !== "auto" ? [["min-width", "0"] as const] : [])];
+        return [["width", width], ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];
       },
     },
     {
@@ -247,7 +247,7 @@ export const LOOK_CSS_TABLE: {
       write: c => {
         const height = String(c.get("size.height"));
         return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
-          ...(c.role === "unit_switch" && height !== "auto" ? [["min-height", "0"] as const] : [])];
+          ...(c.role === "unit_switch" ? [["min-height", height === "auto" ? "auto" : "0"] as const] : [])];
       },
     },
     {
@@ -417,7 +417,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; sizedItem?: "shrink" | "share";
+  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair";
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -802,6 +802,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (scale !== 1 && (size.startsWith("var(") || size.endsWith("pt"))) return ["font-size", `calc(${size} * ${scale})`];
     return ["font-size", scale === 1 ? size : scaleCssLength(size, scale)];
   } : undefined;
+  // "auto" at one width takes back the 0 a set size wrote for every width: the look Underline has its lowest size again.
+  const lowest = def.id !== "unit_switch" ? [] : ([["size.width", "min-width", "5rem"], ["size.height", "min-height", "36px"]] as const)
+    .flatMap(([key, prop, value]): Decl[] => c.has(key) && c.get(key) === "auto" ? [[prop, value]] : []);
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
@@ -810,7 +813,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // growth and default basis to use an authored width, unless the author set a basis.
     if (el.sizedItem === "shrink" && c.has("size.width") && !c.has("place.bleed")) {
       decls = [...decls, ["flex-shrink", String(c.get("size.width")).endsWith("px") ? "0" : "1"]];
-    } else if (el.sizedItem === "share" && c.get("size.basis") === undefined &&
+    } else if (el.sizedItem === "pair" && c.has("size.width") && c.get("size.basis") === undefined) {
+      // Side by side on one row: each grows to the set width at most.
+      const width = decls.find(([p]) => p === "width")![1];
+      decls = [...decls, ["flex", "1 1 0"], ["max-width", width === "auto" ? "none" : width]];
+    } else if (el.sizedItem && el.sizedItem !== "shrink" && c.get("size.basis") === undefined &&
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
@@ -827,6 +834,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         if (p !== `margin-${edge}` || v.startsWith("-") || v.startsWith("calc(-")) return [];
         return [[edge, `max(${v},env(safe-area-inset-${edge}))`]];
       });
+    }
+    if (def.colourMarksPicked && def.states?.picked) {
+      const isColour = ([p]: Decl) => p === "color" || p.startsWith("background"), colours = decls.filter(isColour);
+      // :where, so a set colour keeps the weight every other value has.
+      const others = `:where(:not(${def.states.picked.replaceAll("&", "")}))`;
+      if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
+      decls = decls.filter(d => !isColour(d));
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
@@ -861,6 +875,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (fontSize[1] !== scaled(element.sel)[1]) out.push(rule(forms(scope, { ...element, sel }, partScope), [fontSize]));
     }
   }
+  if (lowest.length) out.push(rule(els.flatMap(el => forms(scope, { ...el, sel: el.sel + ':is([data-p03-look="underline"] *)' }, partScope)), lowest));
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
     const s = c.has(key) ? afterScope(before, registry) : null;

@@ -1,3 +1,4 @@
+import { PICKER_KEEPS } from "../shared/look-mark";
 // The flag-on inspector owns the canvas iframe. Decorate its actual question elements after
 // the first paint and after Studio replaces the frame contents. Play runs the visitor packs.
 export const questionCanvasScript = `
@@ -83,6 +84,7 @@ export const questionCanvasScript = `
       });
       if (country.starts_in === 'united_states' && list.some(function (offer) { return offer.iso === 'US'; })) select.value='US';
       marked(select);
+      if (select.hasAttribute('data-lg-look')) ${JSON.stringify(PICKER_KEEPS)}.forEach(function (keep) { select.style.setProperty(keep[0],keep[1],'important'); });
     }
     var units = dyn.units;
     if (part.type === 'NumberInputQuestion' && units && units.pair && units.switch_look !== 'hidden' && !region.querySelector('[aria-label="Unit"],[data-l2-units]')) {

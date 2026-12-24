@@ -225,6 +225,12 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   let proxies: HTMLInputElement[] = [];
   let partsShown: string[] = [];
   let lastEdit: { unit: Unit; stored: string; values: string[] } | undefined;
+  // The error mark stands on the stored field, which is hidden: the fields the visitor sees carry it too.
+  function markWrong(): void {
+    const wrong = input.getAttribute("aria-invalid") === "true";
+    for (const proxy of proxies) if (wrong) proxy.setAttribute("aria-invalid", "true"); else proxy.removeAttribute("aria-invalid");
+  }
+  if (typeof MutationObserver !== "undefined") new MutationObserver(markWrong).observe(input, { attributes: true, attributeFilter: ["aria-invalid"] });
   function refresh(): void {
     const stored = input.value;
     if (stored !== lastEdit?.stored) lastEdit = undefined;
@@ -328,6 +334,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
       } else row.append(proxy, part);
       return proxy;
     });
+    markWrong();
     refresh();
     chosen.set(key, label);
     const id = "ready:unit_" + field;
