@@ -571,13 +571,25 @@ const pictureLibraryScript = String.raw`
       grid.textContent = '';
       shown = items.slice(start, start + limit).map(function (item) {
         var row = document.createElement('div'), button = document.createElement('button');
-        var image = document.createElement('img'), caption = document.createElement('span'), count = document.createElement('span');
+        var image = document.createElement(session.kind === 'video' ? 'video' : 'img');
+        var caption = document.createElement('span'), count = document.createElement('span');
         row.setAttribute('role', 'listitem');
         button.type = 'button';
         button.className = 'lg-media-item';
         button.setAttribute('data-media-pick', item.storage_key); // Studio delegates this pick to applyMediaPick.
         image.setAttribute('src', mediaSrc(item.storage_key));
-        image.setAttribute('alt', '');
+        if (session.kind === 'video') {
+          // Its first picture stands still; pointing at the tile or reaching it by keyboard plays it.
+          image.muted = image.loop = image.playsInline = true;
+          image.preload = 'metadata';
+          image.style.cssText = 'max-width:100%;height:64px;object-fit:contain';
+          var play = function () { var started = image.play(); if (started) started.catch(function () { /* The still picture stays. */ }); };
+          var stop = function () { image.pause(); };
+          button.addEventListener('mouseenter', play);
+          button.addEventListener('focus', play);
+          button.addEventListener('mouseleave', stop);
+          button.addEventListener('blur', stop);
+        } else image.setAttribute('alt', '');
         caption.textContent = item.filename || item.storage_key;
         caption.appendChild(count);
         button.appendChild(image);
@@ -590,7 +602,8 @@ const pictureLibraryScript = String.raw`
       previous.disabled = page === 0;
       next.disabled = start + limit >= items.length;
       range.textContent = items.length ? (start + 1) + '–' + Math.min(start + limit, items.length) + ' of ' + items.length : '';
-      status.textContent = items.length ? '' : needle ? 'No matching pictures.' : 'No pictures in the library.';
+      status.textContent = items.length ? '' : (needle ? 'No matching ' : 'No ') +
+        (session.kind === 'video' ? 'videos' : 'pictures') + (needle ? '.' : ' in the library.');
       readCounts();
     }
     function load() {
@@ -603,7 +616,7 @@ const pictureLibraryScript = String.raw`
       return request.then(function (body) {
         if (current !== session || current.loading !== request) return;
         current.items = body.media.filter(function (item) {
-          return item && item.storage_key && (!item.mime_type || item.mime_type.indexOf('image/') === 0);
+          return item && item.storage_key && (item.mime_type || 'image/').indexOf(current.kind + '/') === 0;
         });
         render();
       }).catch(function () {
@@ -696,9 +709,10 @@ const pictureLibraryScript = String.raw`
       if (typeof uploadMediaFile === 'function') file.removeEventListener('change', uploadMediaFile);
       results.textContent = '';
       singleTarget = null;
-      file.setAttribute('accept', typeof mediaPickTarget !== 'undefined' && mediaPickTarget && mediaPickTarget.kind === 'video' ? 'video/*' : 'image/*');
+      var kind = typeof mediaPickTarget !== 'undefined' && mediaPickTarget && mediaPickTarget.kind === 'video' ? 'video' : 'image';
+      file.setAttribute('accept', kind + '/*');
       upload.disabled = drop.disabled = false;
-      session = site === null ? null : { site: site };
+      session = site === null ? null : { site: site, kind: kind };
       page = 0;
       shown = [];
       grid.textContent = search.value = '';
