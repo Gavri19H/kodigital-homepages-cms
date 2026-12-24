@@ -344,33 +344,84 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(await asksToStay()).toBe(false);
     }, 120_000);
 
-    it("the step list changed on Templates and in the settings panel: both changes are stored; the same step twice is said and both stay on the screen", async () => {
-      const screen = dayScreen();
-      await send("PUT", `/dyn/l6/progress?quote=${quote.public_id}`, { sections: { segments: [{ label: "One", screens: [screen] }, { label: "Two", screens: [] }], hide_on: [], hide_unmapped: false } });
+    describe("the step list changed on Templates and in the settings panel", () => {
+      const CLASH = "The steps were changed on Templates and here. Those on Templates are saved. Take the change here back, then make it again.";
       const names = () => stored("progress")!.sections.segments.map((step: Obj) => step.label);
-      await open("templates");
-      await namedSteps("Two on Templates", 1);
-      await panelStep("One in the panel", 0);
-      await pressAndWait();
-      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
-      expect(names()).toEqual(["One in the panel", "Two on Templates"]);
-      expect(stored("progress")!.sections.segments[0].screens, "its screens stand").toEqual([screen]);
-      // The panel shows the joined list, so its next change keeps the other step.
-      await panelStep("One again", 0);
-      await pressAndWait();
-      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
-      expect(names()).toEqual(["One again", "Two on Templates"]);
+      const steps = (...labels: string[]) => send("PUT", `/dyn/l6/progress?quote=${quote.public_id}`,
+        { sections: { segments: labels.map((label, i) => ({ label, screens: i ? [] : [dayScreen()] })), hide_on: [], hide_unmapped: false } });
+      const refused = async () => {
+        await pressAndWait();
+        expect.soft((await said()).ok).toEqual([]);
+        expect.soft((await said()).error).toContain(CLASH);
+        expect(await asksToStay()).toBe(true);
+      };
 
-      await namedSteps("Mine on Templates", 0);
-      await panelStep("Mine in the panel", 0);
-      await pressAndWait();
-      expect.soft((await said()).ok).toEqual([]);
-      expect.soft((await said()).error).toContain("The same steps were changed on Templates, and those are saved. Reload the page to see them, then make this change again.");
-      expect(names()).toEqual(["Mine on Templates", "Two on Templates"]);
-      expect(await page.locator("[data-l6-label]").first().inputValue()).toBe("Mine on Templates");
-      expect(await panelSteps().first().inputValue()).toBe("Mine in the panel");
-      expect(await asksToStay()).toBe(true);
-    }, 120_000);
+      it("refused aloud, both stay on the screen, the rest of the press is saved; taken back here, the next press saves", async () => {
+        await steps("One", "Two");
+        await open("templates");
+        await panelStep("One in the panel", 0);
+        await gap("7");
+        await namedSteps("Two on Templates", 1);
+        await type("Open all day");
+        await refused();
+        expect([names(), stored("progress")!.sections.gap_px, tagline()]).toEqual([["One", "Two on Templates"], 7, "Open all day"]);
+        expect(await page.locator("[data-l6-label]").nth(1).inputValue()).toBe("Two on Templates");
+        expect(await panelSteps().first().inputValue()).toBe("One in the panel");
+        await refused();
+        expect(names(), "a second press stores no guess either").toEqual(["One", "Two on Templates"]);
+        await panelStep("One", 0);
+        await expect.poll(() => panelSteps().nth(1).inputValue(), { message: "the panel shows the list from Templates" }).toBe("Two on Templates");
+        await panelStep("One again", 0);
+        await pressAndWait();
+        expect(await said()).toEqual({ ok: ["Saved."], error: "" });
+        expect([names(), stored("progress")!.sections.gap_px]).toEqual([["One again", "Two on Templates"], 7]);
+        expect(await asksToStay()).toBe(false);
+      }, 120_000);
+
+      it("typed on in the panel while the save runs: the second press keeps the step from Templates", async () => {
+        await steps("One", "Two");
+        await open("templates");
+        await namedSteps("Two on Templates", 1);
+        await panelStep("O", 0);
+        let go = () => {};
+        const waiting = new Promise<void>(resolve => { hold = (_, answer) => { resolve(); return new Promise<void>(done => { go = () => { void answer().then(done); }; }); }; });
+        await top().click();
+        await waiting;
+        await panelStep("One in the panel", 0);
+        hold = null;
+        go();
+        await expect.poll(async () => (await said()).error).toContain(CLASH);
+        await expect.poll(() => top().isEnabled()).toBe(true);
+        await refused();
+        expect(names()).toEqual(["One", "Two on Templates"]);
+      }, 120_000);
+
+      it("a step removed and one added on Templates, another renamed in the panel: nothing lands on another step", async () => {
+        await steps("One", "Two", "Three");
+        await open("templates");
+        await panelStep("Two in the panel", 1);
+        await page.locator("[data-l6-segment]").nth(1).locator("[data-l6-remove]").evaluate((button: any) => button.click());
+        await page.locator('[data-dyn-progress-controls="dyn_sections"] [data-l6-add]').evaluate((button: any) => button.click());
+        await namedSteps("Four", 2);
+        await refused();
+        expect(names()).toEqual(["One", "Three", "Four"]);
+      }, 120_000);
+
+      it("saved in the panel first: Templates says the same, and takes the panel's list once its change is taken back", async () => {
+        await steps("One", "Two");
+        await open("templates");
+        await namedSteps("Two on Templates", 1);
+        await panelStep("One in the panel", 0);
+        await page.locator("[data-insp-host-save]").evaluate((button: any) => button.click());
+        await page.locator("[data-insp-host-status]").getByText("Saved.").waitFor({ state: "attached" });
+        await pressAndWait();
+        expect((await said()).error).toContain("The steps were changed in the settings panel and here. Those in the settings panel are saved. Take the change here back, then make it again.");
+        expect(names()).toEqual(["One in the panel", "Two"]);
+        await namedSteps("Two", 1);
+        await expect.poll(() => page.locator("[data-l6-label]").first().inputValue()).toBe("One in the panel");
+        expect(await asksToStay()).toBe(false);
+      }, 120_000);
+    });
 
     it("a refused rule list gives the settings panel its choice back: taken back there, it is not stored later", async () => {
       const id = "fn-popups/where-and-how-often/if-another-pop-up-is-open";

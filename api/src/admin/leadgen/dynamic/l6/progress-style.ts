@@ -230,6 +230,7 @@ const editorScript = String.raw`
     var savedVersion;
     var cleanDraft;
     var screensHere = [];
+    var fromPanel = null; // saved in the settings panel while a change waits here
     var parts = key === 'sections' ? segmentEditor(block, changed) : null;
 
     function read() {
@@ -241,6 +242,7 @@ const editorScript = String.raw`
       if (event) event.stopPropagation(); // The progress PUT owns these fields.
       if (!ready || busy) return;
       dirty = signature(read()) !== cleanDraft;
+      if (!dirty && fromPanel) show(fromPanel, screensHere); // the change was taken back
       status.textContent = dirty ? 'Unsaved changes to progress ' + key + '.' : loadedStatus();
     }
     fields.addEventListener('input', changed);
@@ -257,6 +259,7 @@ const editorScript = String.raw`
       savedVersion = signature(saved);
       if (noSteps) noSteps.hidden = !!savedVersion;
       cleanDraft = signature(read());
+      fromPanel = null;
       dirty = false;
       ready = true;
     }
@@ -283,6 +286,9 @@ const editorScript = String.raw`
       var value = read();
       if (signature(current) !== savedVersion) {
         if (signature(value) !== signature(current)) {
+          if (fromPanel && signature(fromPanel) === signature(current)) {
+            throw new Error('The steps were changed in the settings panel and here. Those in the settings panel are saved. Take the change here back, then make it again.');
+          }
           throw new Error('Another editor changed this progress style. Reload the page to review its saved settings before applying your changes.');
         }
         show(current, data.screens);
@@ -329,6 +335,7 @@ const editorScript = String.raw`
         if (!ready || busy) return;
         if (!dirty) show(saved[key], screensHere);
         else if (signature(saved[key]) === cleanDraft) savedVersion = cleanDraft; // the fields here stood as they were
+        else fromPanel = saved[key];
       } };
     if (pageSave) pageSave.addEventListener('click', function () {
       if (busy) return;
