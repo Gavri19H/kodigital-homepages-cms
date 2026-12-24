@@ -5475,6 +5475,19 @@ ${ENGINE_WAY_SCRIPT}
     });
   }
   var saveInFlight = false;
+  // The section as the page shows it, in the form it is saved in.
+  function sectionNow() {
+    function value(id) { var el = document.getElementById(id); return el ? el.value : undefined; }
+    var sub = value('lg-section-subheadline');
+    return {
+      section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
+      headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : sub.trim() !== '' ? sub : null,
+      continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      design_overrides: state.design_overrides || null
+    };
+  }
+  var sectionSent = ''; // the section on the page as the running Save took it
   function submitInspectorSection(url, options) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
@@ -5487,6 +5500,7 @@ ${ENGINE_WAY_SCRIPT}
       var body = collectSection();
       var submitted = JSON.stringify(body);
       options.body = submitted;
+      sectionSent = JSON.stringify(sectionNow());
       if (!savedSectionBody) { return inspectorApi.lookSaves ? inspectorApi.lookSaves.fetch(url, options) : fetch(url, options); }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
@@ -5516,7 +5530,10 @@ ${ENGINE_WAY_SCRIPT}
           Object.assign(savedSectionBody, JSON.parse(options.body));
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
+          // The page takes over the stored parts now. What was typed since the press stays a difference.
+          var later = JSON.stringify(sectionNow()) !== sectionSent;
           return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
+            sectionSent = later ? '' : JSON.stringify(sectionNow());
             if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
             return reply;
           });
@@ -22472,7 +22489,7 @@ ${inspector ? "" : `
           saveBtn.disabled = false;
           res.ownersPending = complete === false;
           // What was typed after the press is not in this save: the mark stays, and the page doesn't open again.
-          if (dirty || sectionLooksChanged(savedSectionBody || JSON.parse(sent.body))) { markDirty(); res.ownersPending = true; }
+          if (dirty || JSON.stringify(sectionNow()) !== sectionSent) { markDirty(); res.ownersPending = true; }
           return res;
         });
       }).then(function (res) {
@@ -22570,19 +22587,11 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   // Save stays off while nothing has changed, as the changes panel says. Some controls
   // (the headline strip) change the section without marking it dirty, so the served
   // fields and the section model are also compared with the section as opened.
-  function sectionLooksChanged(saved) {
-    if (!saved) { return true; }
-    function value(id) { var el = document.getElementById(id); return el ? el.value : undefined; }
-    var sub = value('lg-section-subheadline');
-    var now = {
-      section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
-      headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : trimStr(sub) !== '' ? sub : null,
-      continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
-      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
-      design_overrides: state.design_overrides || null
-    };
+  function sectionLooksChanged() {
+    if (!savedSectionBody) { return true; }
+    var now = sectionNow();
     return Object.keys(now).some(function (key) {
-      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(saved[key]);
+      return now[key] !== undefined && JSON.stringify(now[key]) !== JSON.stringify(savedSectionBody[key]);
     });
   }
   var saveOffUnchanged = false;
@@ -22599,7 +22608,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
     saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
-      ownersChanged() || sectionLooksChanged(savedSectionBody));
+      ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');
   }

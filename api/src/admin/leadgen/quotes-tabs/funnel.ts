@@ -1952,7 +1952,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
       saveBtn.disabled = true;
       var warned = 0;
       var target = saveTargetFunnelPublicId();
-      var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(target);
+      var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       function here() { return target === saveTargetFunnelPublicId(); }
       // The press: what is on the page now is what this Save sends. A later edit stays unsaved.
       var pressed = pressedEdits(target);
