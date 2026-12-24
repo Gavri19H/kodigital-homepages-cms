@@ -1,11 +1,22 @@
 import type { LookCssContext, LookCssDecl } from "../css";
 
+/** The ring of a busy element, drawn after its words (RQ-P04-05, G12). It is the old pay button's ring
+ *  (dynamic/l10/client/ui.ts whilePaying). The look player turns it. */
+export function spinnerRing(shown: boolean): LookCssDecl[] {
+  if (!shown) return [["content", "none"]];
+  return [["content", '""'], ["display", "inline-block"], ["box-sizing", "border-box"], ["inline-size", "1em"], ["block-size", "1em"],
+    ["vertical-align", "-.15em"], ["margin-inline-start", "var(--lg-space-xs)"], ["border", "2px solid currentColor"],
+    ["border-inline-end-color", "transparent"], ["border-radius", "50%"]];
+}
+
 export function write(c: LookCssContext, state: string): LookCssDecl[] {
   const out: LookCssDecl[] = [];
   const effect = `state.${state}.effect`;
   if (c.has(effect)) out.push(["--lg-look-effect", String(c.get(effect))]);
-  if (state === "no_step" && c.has("state.no_step.visible")) {
-    if (c.get("state.no_step.visible") === false) return [...out, ["display", "none"]];
+  if (c.has(`state.${state}.spinner`)) out.push(["--lg-look-spinner", String(c.get(`state.${state}.spinner`))]);
+  const visible = `state.${state}.visible`;
+  if (c.has(visible)) {
+    if (c.get(visible) === false) return [...out, ["display", "none"]];
     // An explicit true can undo a base false. Keep the stored layout when one is set.
     const layout = c.get("place.layout");
     return [...out, ["display", layout === "grid" ? "grid" : layout ? "flex" : "revert"]];
