@@ -153,7 +153,7 @@
   },
   "ALL /api/admin/leadgen/*": {
     "effect": "none",
-    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:190)."
+    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:191)."
   },
   "POST /api/admin/leadgen/analytics/rebuild-range": {
     "effect": "none",
@@ -223,16 +223,16 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4560)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4575)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4568)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4583)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
     "proof": "dyn-f-mount.test.ts",
-    "reason": "Successful dynamic routes that declare a public change purge each site where the affected quote is enabled (src/admin/leadgen/router.ts:236)."
+    "reason": "Successful dynamic routes that declare a public change purge each site where the affected quote is enabled (src/admin/leadgen/router.ts:237)."
   },
   "POST /api/admin/leadgen/experiments/:id/start": {
     "effect": "purges",
@@ -244,7 +244,7 @@
   },
   "POST /api/admin/leadgen/frame-template-records": {
     "effect": "none",
-    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1062)."
+    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:1089)."
   },
   "DELETE /api/admin/leadgen/frame-template-records/:id": {
     "effect": "purges",
@@ -256,11 +256,11 @@
   },
   "PUT /api/admin/leadgen/frame-template-records/:id/default": {
     "effect": "none",
-    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1135)."
+    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1162)."
   },
   "POST /api/admin/leadgen/frame-template-records/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1107)."
+    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1134)."
   },
   "DELETE /api/admin/leadgen/funnels/:id": {
     "effect": "purges",
@@ -451,7 +451,7 @@
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4112)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:4127)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
@@ -487,7 +487,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5923)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5929)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
@@ -771,6 +771,6 @@
   },
   "POST /api/admin/leadgen/looks/plan": {
     "effect": "none",
-    "reason": "Returns the look panel's reads and save plans; writes nothing (src/admin/leadgen/router.ts:307)."
+    "reason": "Returns the look panel's reads and save plans; writes nothing (src/admin/leadgen/router.ts:308)."
   }
 }

@@ -109,8 +109,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await button.click();
     await there.locator("[data-lg-looks-compare-card]").first().waitFor();
     expect.soft((await there.locator("[data-lg-looks-compare-card] h4").allInnerTexts()).join(), "each screen by its name").toMatch(/^Card 1 · First screen,Card 2 · Your day$/);
+    await there.evaluate(() => { const w = globalThis as any; w.movedTold = 0; w.document.addEventListener("lg:engine-moved", () => { w.movedTold++; }); });
     await there.locator("[data-lg-looks-move-confirm]").click();
     await there.locator("[data-lg-looks-move-result]").filter({ hasText: "Moved" }).waitFor();
+    expect.soft(await there.evaluate(() => (globalThis as any).movedTold), "the canvases are told of the move once").toBe(1);
     expect.soft(asked, "the question names the funnel").toEqual(["Move Harbour funnel to the new engine? Live pages will use the new engine."]);
 
     await page.bringToFront();
