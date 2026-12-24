@@ -3,6 +3,7 @@ import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registr
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/test-endings";
+import { loadPersonalValues } from "../../../../public/leadgen/dynamic/l11/server/personal";
 import { validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
@@ -103,6 +104,7 @@ export async function renderConnectorsPanel(
     }
   }
   const popups = Array.from(popupNames, ([id, name]) => ({ id, name }));
+  const { personal } = await loadPersonalValues(db, quoteId);
   return `<section data-l11-connectors data-quote-public-id="${escapeHtml(quote.public_id)}">
   <style>
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
@@ -125,6 +127,7 @@ export async function renderConnectorsPanel(
   <script type="application/json" data-l11-part-names>${jsonForScriptTag(partNames)}</script>
   <script type="application/json" data-l11-answers>${jsonForScriptTag(connectorAnswerNames(answerScreens))}</script>
   <script type="application/json" data-l11-hidden-answers>${jsonForScriptTag(hiddenAnswersForSave(rows))}</script>
+  <script type="application/json" data-l11-personal>${jsonForScriptTag([...personal])}</script>
   <script type="application/json" data-l11-pixel-problems>${jsonForScriptTag(pixelProblems)}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;

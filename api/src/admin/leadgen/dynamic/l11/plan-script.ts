@@ -1,5 +1,6 @@
 import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
+import { isGoogleAnalytics, isGoogleHash } from "../../../../public/leadgen/dynamic/l11/shared/google";
 import { UNIT_CHOSEN_PREFIX } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
 import { DYN_MOMENTS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { PLAN_MOMENT_LABELS } from "./moment-labels";
@@ -40,6 +41,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var answerNames = new Set(JSON.parse(panel.querySelector('script[data-l11-answers]').textContent));
   var partNames = JSON.parse(panel.querySelector('script[data-l11-part-names]').textContent);
   var hiddenAnswers = new Set(JSON.parse(panel.querySelector('script[data-l11-hidden-answers]').textContent));
+  var personal = new Set(JSON.parse(panel.querySelector('script[data-l11-personal]').textContent));
+  var isGoogleAnalytics = ${embedFn(isGoogleAnalytics)};
+  var isGoogleHash = ${embedFn(isGoogleHash)};
   var quote = panel.getAttribute('data-quote-public-id');
   var dialog = panel.querySelector('dialog[data-l11-cell]');
   var bodyTemplate = dialog.querySelector('[data-l11-cell-body]').cloneNode(true);
@@ -97,15 +101,36 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return badges;
   }
 
-  // The answers a field reads, by the names in its variables.
-  function answersRead(template, spans) {
-    var names = [];
+  function variablesRead(template, spans) {
+    var refs = [];
     template.replace(slotToken, function (token, key) {
       var span = Object.prototype.hasOwnProperty.call(spans, key) && spans[key];
-      if (span && typeof span['var'] === 'string' && span['var'].indexOf('answer:') === 0) names.push(span['var'].slice(7));
+      if (span && typeof span['var'] === 'string') refs.push(span['var']);
       return token;
     });
-    return names;
+    return refs;
+  }
+  // The answers a field reads, by the names in its variables.
+  function answersRead(template, spans) {
+    return variablesRead(template, spans).filter(function (ref) { return ref.indexOf('answer:') === 0; }).map(function (ref) { return ref.slice(7); });
+  }
+
+  // S0-0145: the server leaves these fields out for Google Analytics (l11/server/personal.ts).
+  function personalProblem(connector, cell) {
+    if (!isGoogleAnalytics(connector)) return '';
+    function fieldsReading(test) {
+      return cell.fields.filter(function (field) {
+        return 'template' in field.source && !isGoogleHash(field) && variablesRead(field.source.template, field.source.spans).some(test);
+      }).map(function (field) { return field.name; });
+    }
+    var never = fieldsReading(function (ref) { return personal.has(ref); });
+    var asksPerson = Array.from(personal).some(function (ref) { return ref.indexOf('answer:') === 0; });
+    var some = asksPerson ? fieldsReading(function (ref) { return ref === 'ready:m_answer' || ref === 'ready:m_answer_words'; })
+      .filter(function (name) { return never.indexOf(name) < 0; }) : [];
+    return [
+      never.length ? 'Sends no value for ' + never.join(', ') + ': Google forbids personal data in Google Analytics.' : '',
+      some.length ? 'Sends ' + some.join(', ') + ' only for questions that ask no personal data: Google forbids it in Google Analytics.' : ''
+    ].filter(Boolean).join(' ');
   }
 
   // A field that reads a hidden answer (R7-246), or one this funnel does not have (R6B-28), goes out without it.
@@ -277,6 +302,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
           var problem = answerProblem(cell);
           if (problem.missing) unanswered++;
           if (problem.text) append(line, 'p', problem.text).className = 'form-help';
+          var kept = personalProblem(connector, cell);
+          if (kept) append(line, 'p', kept).className = 'form-help';
         });
         if (!td.firstChild) gridMark(td, '\u2013', 'Not used by this connection');
         var add = append(td, 'button', '+');
@@ -424,7 +451,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return { template: input.value, spans: spans };
   }
 
-  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules, mayReadHidden) {
+  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules, mayReadHidden, google) {
     var row = document.importNode(fieldTemplate.content, true).querySelector('[data-l11-cell-field]');
     parent.appendChild(row);
     function find(selector) { return row.querySelector(selector); }
@@ -603,7 +630,19 @@ export const PLAN_SCRIPT = String.raw`(function () {
       try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
       return answersRead(variable.value, spans).some(function (name) { return hiddenAnswers.has(name); });
     }
+    var googleNote = append(find('[data-l11-variable]'), 'p', 'Google forbids personal data in Google Analytics, so this field is not sent.');
+    googleNote.className = 'form-help';
+    googleNote.setAttribute('data-l11-google-personal', '');
+    function showGoogle() {
+      var spans;
+      try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
+      googleNote.hidden = !google || mode.value !== 'variable' ||
+        isGoogleHash({ name: name.value, transforms: readSteps().map(function (step) { return step.c; }) }) ||
+        !variablesRead(variable.value, spans).some(function (ref) { return personal.has(ref); });
+    }
+    ['input', 'change', 'click'].forEach(function (type) { row.addEventListener(type, showGoogle); });
     function showSource() {
+      showGoogle();
       hiddenNote.hidden = mayReadHidden() || !readsHidden();
       if (mayReadHidden()) picker.setAttribute('data-dyn-var-hidden-answers', '');
       else picker.removeAttribute('data-dyn-var-hidden-answers');
@@ -831,7 +870,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var syncExisting = function () {};
     function addField(field) {
       var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices, details, base.rules,
-        function () { return account && action.value === 'set_password'; });
+        function () { return account && action.value === 'set_password'; }, isGoogleAnalytics(connector));
       readers.set(editor.row, { read: editor.read, flags: editor.flags, refresh: editor.refresh, keepLabel: editor.keepLabel, originalName: field && field.name });
       syncExisting();
       addButton.disabled = readers.size >= 40;
@@ -924,6 +963,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
         }
         if (amplitude && (amp.value !== 'event' || base.op !== undefined)) cell.op = amp.value;
         writeCell(moment, connector, original, cell);
+        gridStatus.textContent = personalProblem(connector, cell);
       } catch (error) { find('[data-l11-cell-status]').textContent = error.message; }
     });
     var discard = find('[data-l11-remove-cell]');
