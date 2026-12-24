@@ -568,7 +568,6 @@ export interface OwnFamily {
   content?: [RegExp, Obj][];
   /** Forms of the part without which the setting is not offered or draws nothing. `values`: what this form stores, where it differs from the captured save. */
   forms?: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]>;
-<<<<<<< df023c373
   /** What the part needs beyond its props: a required answer, questions inside it. */
   prepare?: [RegExp, (part: Obj) => void][];
   /** What an option stores, where the captured save or the map says it otherwise. */
@@ -577,10 +576,8 @@ export interface OwnFamily {
   plays?: [RegExp, Play][];
   /** Controls whose value is set in a way of their own; the result as setValue gives it. */
   set?: [RegExp, (at: ReturnType<Page["locator"]>, option: string) => Promise<(() => Promise<string | null>) | null>][];
-=======
   /** What must stand around the part for the setting to show (a neighbour in its row). Changes the screen and says what the part itself gets. */
   stage?: [RegExp, (screen: Stored, list: Obj[], index: number) => (part: Obj) => Obj][];
->>>>>>> 0169a94f9
   /** Controls that are not pressed the common way. */
   saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
 }
@@ -1063,12 +1060,9 @@ export async function openAsold() {
         for (const [control, add] of family?.content ?? []) if (control.test(row.control)) part.props = { ...part.props, ...structuredClone(add), ...add.dyn && { dyn: { ...part.props?.dyn, ...structuredClone(add.dyn) } } };
         return part;
       });
-<<<<<<< df023c373
     for (const part of parts) for (const [control, fix] of family?.prepare ?? []) if (control.test(row.control)) fix(part);
     const own = family?.values?.find(([control]) => control.test(row.control))?.[1];
-=======
     if (stage) for (const part of parts) Object.assign(part, stage(part));
->>>>>>> 0169a94f9
     /** The value as this form of the part stores it. */
     const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option] ?? own?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
     const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
