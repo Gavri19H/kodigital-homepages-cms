@@ -106,6 +106,8 @@ export interface PublicSectionComponent {
   // draw-api v1 §2/§8: the part's own sparse look, copied as stored (the page's part look sheet reads it here; the
   // markup's root gets the matching data-lg-look). Absent ⇒ byte-identical config.
   look?: Looks;
+  /** A layout listed for its own movement only: it says nothing about whether its screen has something to show. */
+  moves_only?: true;
   props: Record<string, unknown>;
   dyn?: Record<string, unknown>;
   client_validation?: Record<string, unknown>;
@@ -885,6 +887,7 @@ export function projectSectionComponents(
         if (node.props?.dyn !== undefined || ruled || moves) {
           const layout = projectInSection(node, claims, partId);
           if (ruled && layout.conditional) layout.conditional = numericBounds(layout.conditional);
+          if (moves && layout.dyn === undefined && !(ruled && layout.conditional)) layout.moves_only = true;
           if (layout.dyn !== undefined || moves || (ruled && layout.conditional !== undefined)) push(layout, inherited);
           if (ruled && layout.conditional !== undefined) inner = [...inherited, layout.conditional];
         }
@@ -1169,7 +1172,14 @@ export function buildPublicConfig(
       applyDynamicSectionRules(target, config.dyn);
     } else {
       for (const section of target) {
-        section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
+        section.components = section.components.filter(c => {
+          if (!isLayoutContainerType(c.type) || c.dyn !== undefined) return true;
+          // The page may still be on the newer engine by its theme or progress style: a layout keeps its movement then, not its rule.
+          if (!hasPartMotion(c.look) || decideEngine({ config, themeDyn: page?.themeDyn, framePacks: page?.framePacks, marker }) !== "dyn") return false;
+          delete c.conditional;
+          c.moves_only = true;
+          return true;
+        });
       }
       applyScreenRules(target, config.dyn);
     }

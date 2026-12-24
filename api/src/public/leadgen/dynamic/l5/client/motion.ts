@@ -100,9 +100,9 @@ function entryLook(el: HTMLElement, part: Part): EntryLook | undefined {
   const enter = type === "slide" ? "fade_up" : type === "scale" ? "pop" :
     type === "fade" || type === "fade_up" || type === "fade_down" || type === "pop" || type === "grow" || type === "none" ? type : undefined;
   if (!enter && !start && !distance && durationMs === undefined && delayMs === undefined &&
-      staggerMs === undefined && !curve && !loop &&
-      // A loop's time or end alone is no movement: it goes with the loop the part has already.
-      !((loopMs !== undefined || untilTouch) && (part.dyn?.motion?.loop ?? "none") !== "none")) return;
+      staggerMs === undefined && !curve && (!loop || loop === "none") &&
+      // "None", or a loop's time or end alone, is no movement: it goes with the loop the part has already.
+      !((loop || loopMs !== undefined || untilTouch) && (part.dyn?.motion?.loop ?? "none") !== "none")) return;
   return { enter, start, distance, curve, durationMs, delayMs, staggerMs, loop, loopMs, untilTouch };
 }
 
@@ -244,7 +244,7 @@ ${on}=zoom]{animation:lg-dyn-zoom 4s ease-in-out infinite}
 ${on}=wiggle]{animation:lg-dyn-wiggle 2s ease-in-out infinite}
 ${on}=marquee]{animation:lg-dyn-marquee 12s linear infinite}
 :root:has(${on}=marquee]),:root:has(${on}=marquee]) body,.lg-dyn-popup-host :has(>${on}=marquee]){overflow-x:clip}
-${on}]${timed}:not(${on}=shine]),${on}=shine]${timed}::after{animation-duration:var(--lg-loop-ms),var(--lg-dyn-motion-ms,300ms)!important}`;
+${on}]${timed}:not(${on}=shine],[data-lg-stick-motion],[data-lg-stick-arriving]),${on}=shine]${timed}::after{animation-duration:var(--lg-loop-ms),var(--lg-dyn-motion-ms,300ms)!important}`;
   document.head.appendChild(style);
 }
 

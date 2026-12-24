@@ -62,8 +62,10 @@ function page(edge: Edge | Edge[], values: LookValues, reduced = false, triggers
     const pin = pins[i]!;
     const box = pin.getBoundingClientRect();
     Object.assign(pin, { offsetHeight: box.height });
-    pin.getBoundingClientRect = () => pin.getAttribute("data-lg-stick-motion")?.includes("-scale")
-      ? { ...box, height: box.height * 0.92, bottom: box.height * 0.92 } : box;
+    pin.getBoundingClientRect = () => {
+      const by = { scale: 0.92, grow: 0.5 }[/-(scale|grow)/.exec(pin.getAttribute("data-lg-stick-motion") ?? "")?.[1] ?? ""] ?? 1;
+      return { ...box, height: box.height * by, bottom: box.height * by };
+    };
     root.style.paddingTop = root.style.paddingBottom = "4px";
     root.getBoundingClientRect = () => {
       const height = 1000 + parseFloat(root.style["padding-bottom"]!);
@@ -188,6 +190,12 @@ it("uses the stored arrival once at each fixed edge, including its distance, del
     expect(ui.pin.listeners.get("animationend")).toEqual([]);
     expect(ui.pin.listeners.get("animationcancel")).toEqual([]);
   }
+});
+
+it("Grow grows from half, and the page keeps the bar's whole room meanwhile", () => {
+  const ui = page("bottom", { "motion.in.type": "grow", "motion.in.duration_ms": 400 });
+  expect(ui.motion()).toContain("scale(.5)");
+  expect(ui.root.style["padding-bottom"]).toBe("24px");
 });
 
 it("holds the room through the exit, cancels on scroll back and clears pending work on leave", () => {

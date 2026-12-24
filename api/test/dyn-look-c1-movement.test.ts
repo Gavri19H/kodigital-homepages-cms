@@ -1,9 +1,11 @@
 // C1 · Movement: every movement the panel offers is seen to move on the visitor page, at 390 and 1280. What is measured is where the part
 // stands on screen, frame after frame, never the stored value or the style that carries it (lesson L10).
 import type { Page } from "playwright";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { motionChoices, motionPlayed } from "../src/public/leadgen/look/motion-played";
 import { closePages, onPage, part, ROOT, WIDTHS } from "./helpers/dyn-look-p05-draw";
+import { lookCss } from "../src/public/leadgen/look/css";
+import { isSectionVisible } from "../src/public/leadgen/runtime/dependencies";
 import { effectiveThemeDyn, dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
@@ -153,8 +155,8 @@ describe.each(WIDTHS)("at %i", width => {
     });
   }, TIMEOUT);
 
-  it("a loop's time and end without a loop leave the part as it was: there from the first frame, still", async () => {
-    await page("q_move", [node("part-button", "q_move", "button", { "motion.loop.duration_ms": 3000, "motion.loop.repeat": "until_touch" })], width, async p => {
+  it.each([{ "motion.loop.duration_ms": 3000, "motion.loop.repeat": "until_touch" }, { "motion.loop.effect": "none" }])("a loop's time and end, or None, leave the part as it was: there from the first frame, still", async look => {
+    await page("q_move", [node("part-button", "q_move", "button", look)], width, async p => {
       expect(await p.evaluate(root => (globalThis as any).document.querySelector(root).hasAttribute("data-lg-motion"), ROOT("q_move"))).toBe(false);
     }, { looks: { headline: { "text.size": 20 } } });
   }, TIMEOUT);
@@ -230,6 +232,25 @@ it("a group is named to the player when it has a movement of its own, and only t
   expect(named({ group_box: { "box.pad_x": 4 } })).toEqual(["h"]);
   expect(named({ group_box: { "motion.loop.effect": "zoom" } })).toEqual(["g", "h"]);
   expect(motionPlayed("group_box", "motion.loop.effect", false, "theme")).toBe(false);
+});
+
+it("a screen with nothing to show is skipped, also with a moving group around its parts", () => {
+  const rule = { when: [{ field: "a", op: "equals", value: "yes" }] };
+  const parts = (look?: Obj) => projectSectionComponents([{ type: "Stack", question_id: "g", props: {}, ...look && { look },
+    children: [{ type: "QuestionHeadline", question_id: "h", props: { text: "A" }, conditional: rule }] }] as never);
+  const listed = parts({ group_box: { "motion.loop.effect": "zoom" } });
+  expect(listed[0]!.moves_only).toBe(true);
+  vi.stubGlobal("__LG_DYN__", true);
+  try {
+    for (const a of ["yes", "no"]) expect(isSectionVisible({ components: listed } as never, { a })).toBe(isSectionVisible({ components: parts() } as never, { a }));
+    expect(isSectionVisible({ components: listed } as never, { a: "no" })).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("a loop's repeat and time stay with the loop: not the button's glow, not a pinned bar's arrival", () => {
+  const css = lookCss(".r", { button: { "motion.loop.repeat": "forever" } } as never, { mobileMax: "480px", desktopMin: "640px" } as never);
+  expect(css).toContain("animation-iteration-count:infinite,1!important");
+  expect(css).toContain(":not([data-lg-loop=shine],[data-lg-stick-motion],[data-lg-stick-arriving])");
 });
 
 it("a part inside another part's drawing is offered no movement: nothing plays it", () => {
