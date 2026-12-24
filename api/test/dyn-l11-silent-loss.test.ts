@@ -478,6 +478,20 @@ describe("R7-078 a whole column at once", () => {
     await vi.waitFor(() => expect(ui.document.querySelector("[data-l11-status]")!.textContent).toBe("Saved"));
     expect((await mount()).access.get().plan).toEqual(ui.access.get().plan);
   });
+  // Google Analytics' terms forbid personal data, hashed or not; a person can still add a field by hand.
+  it("adds no field that reads a name, a mail address, a phone or an address, though the funnel asks for them", async () => {
+    section(82, ["first_name", "last_name", "email", "phone", "address"].map(name => question(name, name)));
+    const ga = google();
+    store({ v: 1, connectors: [ga], plan: [] });
+    const ui = await mount();
+    fill(ui, ga)!.click();
+    const read = ui.access.get().plan.flatMap(row => row.cells.flatMap(item => item.fields.map(entry => {
+      const source = entry.source as { spans?: Record<string, { var: string }>; event?: string };
+      return [row.moment, entry.name, ...Object.values(source.spans ?? {}).map(span => span.var), source.event ?? ""].join(" ");
+    })));
+    expect(read.length).toBeGreaterThan(20);
+    expect(read.filter(line => /mail|\bem\b|\bfn\b|\bln\b|first_?name|last_?name|phone|address|answer:/i.test(line))).toEqual([]);
+  });
 });
 
 // Review of R7-033: the filter names a part as the editor does, and a name belongs to its screen.
