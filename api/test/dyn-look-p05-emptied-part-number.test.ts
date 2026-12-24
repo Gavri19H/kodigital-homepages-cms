@@ -18,7 +18,7 @@ const BOXES = SPEC_FILES.flatMap(file => Object.entries(file.bindings)).flatMap(
 /** The page needs these numbers: the server's sentence when they are emptied. */
 const FILL = "Fill time must be between 0.2 and 60 seconds.";
 const NEEDED: Record<string, string> = {
-  "part-ring-loader/animation/takes": FILL, "part-line-chart/animation/takes": FILL, "part-scale/animation/takes": FILL,
+  "part-ring-loader/animation/takes": FILL, "part-line-chart/animation/takes": FILL, "part-scale/animation/takes": FILL, "part-bars-chart/animation/all-bars-take": FILL,
   "part-line-chart/content/points-on-the-line": "The line needs a whole number of points between 2 and 12.",
 };
 /** A number the server takes only from its own list. */
@@ -74,7 +74,7 @@ describe.skipIf(!hasSqlite)("an emptied number box on a part's screen", () => {
     await editor.save();
   }
 
-  it("knows them", () => { expect(BOXES.filter(b => b.shown !== "").length).toBe(46); });
+  it("knows them", () => { expect(BOXES.filter(b => b.shown !== "").length).toBe(47); }); // 46 and Bars, All bars take
 
   it.each(BOXES.filter(b => b.shown !== "").map(b => [b.id, b] as const))("%s", { timeout: TIMEOUT }, async (id, { entry, number, shown }) => {
     const part = editor.part(entry);
