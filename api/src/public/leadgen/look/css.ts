@@ -960,8 +960,11 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const { open } = boxesOf(registry);
   // `within`: the rule only for the elements of an @scope (X32), still with no specificity past the scope.
   let within = "";
+  // X30 (b): keep every column gap reset, including neighbours and skipped titles, outside painted cards.
+  const paintedCard = def.id === "column" ? `${BLEED}:not(.lg-frame-slot--bare *)` : "";
+  let outsideCard = paintedCard ? `:not(${paintedCard} *)` : "";
   const zero = (sels: string[], props: string[]) => {
-    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel})${within}`), props.map(p => [p, "0"] as const)));
+    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel}${outsideCard})${within}`), props.map(p => [p, "0"] as const)));
   };
   // The rules `draw` writes, inside `at` (an @scope block), `inside` naming the elements of the scope.
   const inBlock = (at: string, inside: string, draw: () => void) => {
@@ -997,7 +1000,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // X30 (b): a column gap stops at the painted question card, whether it is the column itself or inside the slot.
   // Bare cards count as wrappers. Stored column padding (X41) still replaces the design inset.
   const gapPadding = (target: string, side: "top" | "bottom") => {
-    const unpainted = def.id === "column" ? `:not(${BLEED}:not(.lg-frame-slot--bare *))` : "";
+    const unpainted = paintedCard ? `:not(${paintedCard})` : "";
     zero([`${target}${open}${unpainted}:has(> *)`], [`padding-${side}`]);
     inside(`${target}${open}`, side, true, unpainted);
   };
@@ -1110,6 +1113,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
     if (!draws) gapPadding(me, near);
   }
+  outsideCard = ""; // X41: stored column padding still replaces the design inset.
   for (const side of pads) {
     if (side === "left" || side === "right") {
       innerPadding(me, levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*`), side);

@@ -7,6 +7,8 @@ const bp = { desktopMin: "640px", mobileMax: "480px" };
 const slot = '.lg-frame-region[data-frame-region="section_slot"]';
 const card = ".lg-question-card:not(.lg-frame-region .lg-question-card)";
 const open = ":not(.lg-card[data-lg-choice],.lg-btn.lg-btn-answer[data-lg-choice],[data-l9-plan])";
+const painted = ".lg-question-card:not(.lg-frame-slot--bare *)";
+const outside = `:not(${painted} *)`;
 const keys = ["place.above", "place.below", "place.above_after.progress_row"];
 const side = (key: string) => key === "place.below" ? "bottom" : "top";
 const paint: LookValues[] = [{ "box.fill.colour": "#123456" }, { "box.border.width": 2 }, { "box.shadow.step": "md" }];
@@ -18,7 +20,7 @@ const sheet = (role: string, key: string, extra: LookValues = {}) => themeLookSh
 for (const key of keys) describe(`column ${key}`, () => {
   const edge = side(key);
   const conditional = key.startsWith("place.above_after.");
-  const target = `:is(${slot},${card})${open}:not(.lg-question-card:not(.lg-frame-slot--bare *)):has(> *)`;
+  const target = `:is(${slot},${card})${open}:not(${painted}):has(> *)${outside}`;
   const reset = `${LOOK_SCOPE} :where(${target})${conditional ? ":where(:scope,:scope *)" : ""}{padding-${edge}:0!important}`;
 
   for (const [width, value] of [["max-width: 480px", 17], ["min-width: 640px", 29]] as const) {
@@ -28,6 +30,12 @@ for (const key of keys) describe(`column ${key}`, () => {
       const [values, sides] = blocks;
       expect(values!.includes(`margin-${edge}:${value}px!important`)).toBe(true);
       expect(sides!.includes(reset)).toBe(true);
+      // X30(b) also applies to the first/last descendants in the conditional gap scope.
+      const within = conditional ? ":where(:scope,:scope *)" : "";
+      for (const property of ["margin", "padding"]) {
+        const end = property === "padding" ? ":has(> *)" : "";
+        expect(sides!.includes(`${end}${outside})${within}{${property}-${edge}:0!important}`)).toBe(true);
+      }
       expect(sides!.includes(`padding-${edge === "top" ? "bottom" : "top"}:0!important`)).toBe(false);
     });
   }
@@ -50,7 +58,7 @@ for (const key of keys) describe(`column ${key}`, () => {
 
 it("excludes nested controls, cards, badges and their contents from the column reset", () => {
   const css = lookSideCss(LOOK_SCOPE, { column: { "place.above": 17 } }, bp);
-  const inner = css.split("}").find(rule => rule.endsWith(":has(> *)){padding-top:0!important") && rule.includes(":nth-child("));
+  const inner = css.split("}").find(rule => rule.endsWith(`:has(> *)${outside}){padding-top:0!important`) && rule.includes(":nth-child("));
   expect(inner).toBeDefined();
   const boxes = inner!.split(`):not(${slot},`)[1]?.split("):not(:is(")[0];
   for (const selector of [".lg-btn.lg-continue", ".lg-input", ".lg-card-panel", ".lg-get-app > .lg-get-app-badge",

@@ -13,7 +13,13 @@ const gap = { "place.above": 17, "place.below": 17 };
 
 // Keep the same first question on the visitor page and in the Studio draft.
 // A theme id alone selects a minimal frame, so remove it for the legacy shell.
-async function render(place: Place, card: Card, values: Record<string, number> | null = gap) {
+const headline = { type: "QuestionHeadline", question_id: "title", bind: "section_headline" };
+const grid = { type: "IconCardAnswerGrid", question_id: "choice", choices: [{ value: "one", label: "One" }] };
+const badge = { type: "SecureFormBadge", question_id: "trust", props: { text: "Secure" } };
+const columns = { type: "Columns", children: [headline, { ...badge, question_id: "inner" }] };
+
+async function render(place: Place, card: Card, values: Record<string, number> | null = gap,
+  components: object[] = [headline, grid]) {
   const h = await setup();
   const frame = card === "frameless" ? null : JSON.stringify({
     template: "centered", version: 1, header: { enabled: true, row_height_px: 64 }, back: { style: "hidden" },
@@ -26,10 +32,7 @@ async function render(place: Place, card: Card, values: Record<string, number> |
   if (typeof record === "string") throw new Error(record);
   const question = {
     continue_mode: "button", design_overrides_json: null, headline_text: "Question",
-    content_json: JSON.stringify({ components: [
-      { type: "QuestionHeadline", question_id: "title", bind: "section_headline" },
-      { type: "ContinueButton", question_id: "next" },
-    ] }),
+    content_json: JSON.stringify({ components }),
   };
   const input = structuredClone(h.input);
   Object.assign(input.funnel, { frame_config_json: frame, theme_json: theme });
@@ -49,6 +52,11 @@ function matches(el: MiniNode | null, sel: Selector, scope?: MiniNode): boolean 
     if (s.type === "combinator") {
       const left = sel.slice(0, i);
       if (s.value === "child") return matches(el.parentNode, left, scope);
+      if (s.value === "next-sibling" || s.value === "later-sibling") {
+        const siblings = el.parentNode?.children ?? [];
+        const before = siblings.slice(0, siblings.indexOf(el));
+        return (s.value === "next-sibling" ? before.slice(-1) : before).some(p => matches(p, left, scope));
+      }
       if (s.value !== "descendant") throw Error(s.value);
       for (let p = el.parentNode; p; p = p.parentNode) if (matches(p, left, scope)) return true;
       return false;
@@ -64,7 +72,11 @@ function matches(el: MiniNode | null, sel: Selector, scope?: MiniNode): boolean 
         if (s.selectors.some(x => matches(el, x, scope)) === (s.kind === "not")) return false;
         break;
       case "has":
-        if (!el.all().some(c => s.selectors.some(x => matches(c, x, el)))) return false;
+        if (!s.selectors.some(x => {
+          const step = x[1];
+          const root = step?.type === "combinator" && step.value.endsWith("sibling") ? el.parentNode : el;
+          return root?.all().some(c => matches(c, x, el));
+        })) return false;
         break;
       case "nth-child": case "nth-last-child": {
         const shown: MiniNode[] = el.parentNode!.children.filter(c => !s.of || s.of.some(x => matches(c, x, scope)));
@@ -87,16 +99,17 @@ function drawing(html: string) {
   const css = parse(doc.querySelectorAll("style").map(node => node.textContent).join("\n"));
   // Read the design's shorthand and the important longhands separately. The
   // latter override the former regardless of the order of the two sheets.
+  const parsed = new Map<string, Selector[]>();
   function hits(el: MiniNode, property: RegExp, important: boolean) {
     const found: string[] = [];
     css.walkDecls(property, d => {
       const r = d.parent;
       if (r?.type !== "rule" || !!d.important !== important) return;
-      if (d.prop.startsWith("margin") && d.value === "0") return;
-      if (!important && !r.selector.endsWith(".lg-question-card")) return;
-      const selectors: Selector[] = [];
-      transform({ filename: "column.css", code: Buffer.from(r.selector + "{}"),
+      if (el === card && !important && !r.selector.endsWith(".lg-question-card")) return;
+      const selectors: Selector[] = parsed.get(r.selector) ?? [];
+      if (!selectors.length) transform({ filename: "column.css", code: Buffer.from(r.selector + "{}"),
         visitor: { Selector(sel) { selectors.push(sel); } } });
+      parsed.set(r.selector, selectors);
       if (selectors.some(s => matches(el, s))) {
         const width = r.parent?.type === "atrule" ? r.parent.params + " " : "";
         found.push(width + d.prop + ":" + d.value);
@@ -131,6 +144,27 @@ for (const place of ["page", "canvas"] as const) {
     });
   }
 
+  for (const kind of ["default", "frameless", "card", "bare"] as const) {
+    for (const [last, part] of [[".lg-card-grid", grid], [".lg-columns", columns]] as const) {
+      it(`${place} · ${kind} · X30(b) first badge and last ${last} keep spacing inside paint`, async () => {
+        async function spacing(values: typeof gap | null) {
+          const { card, hits } = drawing(await render(place, kind, values, [badge, part]));
+          expect(card.querySelector(".lg-secure-badge")).toBeTruthy();
+          expect(card.querySelector(last)).toBeTruthy();
+          const space = /^(margin|padding)(-|$)/;
+          return card.all().map(el => ({
+            design: hits(el, space, false), overrides: hits(el, space, true),
+          }));
+        }
+        const baseline = await spacing(null);
+        const drawn = await spacing(gap);
+        if (kind === "bare") {
+          expect(drawn.flatMap(el => el.overrides)).toEqual(expect.arrayContaining(["margin-top:0", "margin-bottom:0"]));
+        } else expect(drawn).toEqual(baseline);
+      });
+    }
+  }
+
   it(`${place} · X41 stored column padding still replaces the design inset`, async () => {
     const { card, slot, hits } = drawing(await render(place, "default", { "box.pad.top": 11, "box.pad.bottom": 13 }));
     const padding = /^padding-(top|bottom)$/;
@@ -141,24 +175,26 @@ for (const place of ["page", "canvas"] as const) {
 
 const browserTest = it.skipIf(!existsSync(chromium.executablePath()));
 for (const place of PLACES) for (const width of WIDTHS) {
-  browserTest(`${place} ${width} · 17px outside the painted card, unchanged headline inset`, async () => {
+  browserTest(`${place} ${width} · 17px outside the painted card, unchanged headline and grid insets`, async () => {
     const browser = await chromium.launch();
     onTestFinished(() => browser.close());
     const page = await browser.newPage({ viewport: VIEWPORTS[width] });
     await page.route("**/*", route => route.fulfill({ status: 404, body: "" }));
     async function measure(values: typeof gap | null) {
       await load(page, await render(place, "default", values), "column");
-      return page.evaluate<{ inset: number; outside: number; padding: string }>(`(() => {
+      return page.evaluate<{ inset: number; bottom: number; outside: number; padding: string }>(`(() => {
         const card = document.querySelector(".lg-question-card");
         const title = card.querySelector(".lg-headline").getBoundingClientRect();
+        const last = card.querySelector(".lg-card-grid").getBoundingClientRect();
         const progress = document.querySelector(".lg-frame-progress").getBoundingClientRect();
         const box = card.getBoundingClientRect(), style = getComputedStyle(card);
-        if (!title.height || !progress.height || style.backgroundColor === "rgba(0, 0, 0, 0)") throw Error("Missing painted edge");
-        return { inset: title.top - box.top, outside: box.top - progress.bottom, padding: style.paddingBottom };
+        if (!last.height || !title.height || !progress.height || style.backgroundColor === "rgba(0, 0, 0, 0)") throw Error("Missing painted edge");
+        return { inset: title.top - box.top, bottom: box.bottom - last.bottom, outside: box.top - progress.bottom, padding: style.paddingBottom };
       })()`);
     }
     const baseline = await measure(null);
     expect(baseline.inset).toBeGreaterThanOrEqual(width === 390 ? 28 : 44);
+    expect(baseline.bottom).toBeGreaterThanOrEqual(width === 390 ? 24 : 40);
     expect(await measure(gap)).toEqual({ ...baseline, outside: 17 });
   });
 }
