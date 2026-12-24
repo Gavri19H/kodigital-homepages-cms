@@ -443,7 +443,7 @@
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2164)."
+    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2165)."
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
@@ -455,7 +455,7 @@
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2837)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2838)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
