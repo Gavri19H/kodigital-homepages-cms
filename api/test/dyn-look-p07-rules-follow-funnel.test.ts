@@ -1,6 +1,6 @@
 // R7-267 (WI-04): show/hide rules offer the funnel's variables however the section was opened, also when the funnel is
 // chosen in the section editor's own Funnel list. In the real editor, with a real save.
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFailed, onTestFinished } from "vitest";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
@@ -22,6 +22,31 @@ beforeAll(async () => {
 }, 200_000);
 afterAll(async () => { await editor?.stop(); await closePages(); });
 
+// A case that runs into its time limit says why: what the page reported, what it still waits for, and whether it answers at all.
+// A Studio listener that fails reports on the console (emitStudioEvent catches it), so an endless change shows there, not as a page error.
+function watch() {
+  const { page } = editor, from = Date.now(), log: string[] = [], waiting = new Map<unknown, string>();
+  const say = (text: string) => { if (log.length < 80) log.push(`${Date.now() - from} ms ${text.slice(0, 400)}`); };
+  const on = {
+    pageerror: (e: Error) => say("page error: " + (e.stack ?? e.message)),
+    console: (m: any) => { if (m.type() === "error") say("console: " + m.text()); },
+    // Playwright closes a dialog by itself only while nobody listens.
+    dialog: (d: any) => { say(`dialog (${d.type()}): ${d.message()}`); void d.dismiss().catch(() => {}); },
+    framenavigated: (f: any) => { if (f === page.mainFrame()) say("page " + f.url()); },
+    request: (r: any) => { waiting.set(r, r.method() + " " + r.url()); },
+    requestfinished: (r: any) => { waiting.delete(r); },
+    requestfailed: (r: any) => { say("failed: " + waiting.get(r)); waiting.delete(r); },
+  };
+  for (const [name, listen] of Object.entries(on)) page.on(name as any, listen as any);
+  const beat = setInterval(async () => {
+    const asked = Date.now(), silent = new Promise<string>(done => setTimeout(done, 4000, "gives no answer in 4 s"));
+    const state = await Promise.race([page.evaluate("1").then(() => `answers after ${Date.now() - asked} ms`, e => "refused: " + e.message), silent]);
+    say(`the page ${state}; open requests: ${[...waiting.values()].slice(0, 4).join(", ") || "none"}`);
+  }, 5000);
+  onTestFailed(() => console.log("What the page did:\n" + log.join("\n")));
+  return () => { clearInterval(beat); for (const [name, listen] of Object.entries(on)) page.off(name as any, listen as any); };
+}
+
 const offered = () => editor.page.locator('[data-inspector-cond="when"] optgroup option').evaluateAll(all => all.map((o: any) => [o.value, o.textContent]));
 async function open(query = "") {
   await editor.page.goto(`${EDIT}/${section}/edit?q=${part}${query}`);
@@ -29,6 +54,7 @@ async function open(query = "") {
 }
 
 it.each([1280, 390])("at %i: the list is the one the funnel's own link gives, and a rule made with it is stored", async width => {
+  onTestFinished(watch());
   await editor.page.setViewportSize({ width, height: 1000 });
   await open(`&quote_id=${editor.ids.quote}`);
   const fromFunnel = await offered();
