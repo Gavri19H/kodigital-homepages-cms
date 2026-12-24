@@ -29,7 +29,8 @@ const readings: Record<string, [LookValue, string]> = {
   "motion.count.in_turn": [false, "false"],
 };
 const keys = Object.keys(readings);
-const property = (key: string) => `--lg-look-${key.replaceAll(".", "-")}`;
+// RQ-P04-31: motion.<phase>.<value> is written as --lg-look-play-<phase>-<value>.
+const property = (key: string) => `--lg-look-${key.replace("motion.", "play.").replaceAll(".", "-")}`;
 const sample: Measured = { sel: ".sample", n: 0, pseudo: "", visible: true, selfHidden: false,
   after: [], sib: null, css: {}, roles: {} };
 
