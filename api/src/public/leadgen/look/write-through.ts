@@ -28,7 +28,7 @@ import {
   drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, legacyValues, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles, secondIn, withTargets,
   type LookTarget,
 } from "./project";
-import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { groupsOfKind, mergedLooks, PART_ENTRIES, removeLeaf, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -139,12 +139,15 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): Map
   return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
 }
 
+/** Whether the record's own check takes a value at a path: a corner "Small" is none for the box that holds a number of pixels. */
+type Holds = (path: string, value: unknown) => boolean;
+
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
  *  control's scope (`looks`): the stored value (a preset's option, else the value itself, a "<n>px" text as n, a #RRGGBB
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
-export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  return inverseField(row, record, looks, selector, false);
+export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector, holds?: Holds): { path: string; stored: unknown; look: LookValues } | undefined {
+  return inverseField(row, record, looks, selector, false, holds);
 }
 
 /** Each set of values a trial can mean on a row with a second setting: as it is stored in `record`, else every state its
@@ -166,7 +169,7 @@ function* withStates(row: MapRow, record: Obj, stored: unknown, own: readonly Lo
   yield* choose(0, new Map());
 }
 
-export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean): { path: string; stored: unknown; look: LookValues } | undefined {
+export function inverseField(row: MapRow, record: Obj, looks: unknown, selector: Selector | undefined, markup: boolean, holds?: Holds): { path: string; stored: unknown; look: LookValues } | undefined {
   if (isRowMembership(row.binding)) return;
   const b = row.binding;
   const groups = bindingFields(row, record);
@@ -188,7 +191,7 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   const selected = selector?.path ?? source?.path;
   const tries: { path: string; stored: unknown }[] = [];
   const trial = (stored: unknown, path = home) => {
-    if (path && stored != null && (selected === undefined || path === selected)) tries.push({ path, stored });
+    if (path && stored != null && (selected === undefined || path === selected) && (!holds || holds(path, stored))) tries.push({ path, stored });
   };
   const options = firstField ? firstField.options ?? {} : row.options;
   for (const [key, option] of Object.entries(options)) {
@@ -306,12 +309,12 @@ export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undef
 
 /** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
  *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
-function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
+function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>(), holds?: Holds): Obj {
   const matched = new Set<string>();
   const candidates: MapRow[] = [], hidden = owner === "frame" ? rows.filter(row => outOfForce(row, looks)) : [];
   const shown = controls(rows, record).flatMap(({ row, source }) => {
     if (hidden.includes(row)) return [];
-    const field = shownField(row, record, looks, source);
+    const field = shownField(row, record, looks, source, holds);
     if (row.binding.owner === owner && row.binding.kind !== "widget" && row.look_kind === "preset") {
       if (field) {
         for (const key of Object.keys(field.look)) matched.add(row.role + ":" + key);
@@ -763,6 +766,122 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
     out = { theme: next, frame: isObj(cleared?.frame_config_json) ? cleared.frame_config_json : current.frame };
     if (kept.includes(edit)) out.frame = setPath(structuredClone(out.frame), bindingHomes(row)[0]!, value);
   }
+  return out;
+}
+
+// OM2-02: the old controls of a theme. A saved theme, and the values a funnel keeps beside theme_id, hold them at the same
+// places, so both are read and planned as a theme record. A funnel's own inline theme holds only two of the groups.
+/** The theme controls stored in `record`: a saved theme or a funnel's theme_json. */
+export function themeRows(record: Obj, saved: boolean, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
+  const inline = !saved && typeof record.theme_id !== "string";
+  return rows.filter(r => r.kind === "look" && r.role !== "" && (r.binding?.owner === "theme" || r.binding?.owner === "funnel-theme")
+    && (!inline || bindingHomes(r).every(p => p.startsWith("dyn.") || p.startsWith("button_defaults."))))
+    .map(r => r.binding.owner === "theme" ? r : { ...r, binding: { ...r.binding, owner: "theme" } } as MapRow);
+}
+
+/** The record without the old values a look lies over: the page draws the look. (A saved theme always holds a button size
+ *  and a field height, so there an old value can stand beside a look.) */
+function underLooks(record: Obj, rows: readonly MapRow[], holds?: Holds): Obj {
+  let out = record;
+  for (const row of rows) for (const path of bindingHomes(row, record)) {
+    if (at(out, path.split(".")) == null) continue;
+    const bare = structuredClone(out);
+    removeLeaf(bare, path);
+    if (shownField(row, bare, record.looks, undefined, holds)) out = bare;
+  }
+  return out;
+}
+
+/** The theme as the editor is shown it, its looks read back into their old fields (the same object when none). */
+export function themeReadBack(record: Obj, saved: boolean, holds?: Holds, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  if (!isObj(record.looks)) return record;
+  const local = themeRows(record, saved, rows);
+  return readBack(underLooks(record, local, holds), local, record.looks, "frame", undefined, holds);
+}
+
+/** What a save's body says about a control: a value, taken away, or nothing. A dyn group is always sent whole; the other
+ *  groups are merged per field (a saved theme's PATCH) or replaced (`whole`, a funnel's theme_json). */
+function sentAs(row: MapRow, body: Obj, whole: boolean): "value" | "gone" | undefined {
+  let out: "gone" | undefined;
+  for (const path of [...bindingHomes(row), ...row.binding.valueMap.flatMap(e => e.path ?? [])]) {
+    const [top, key, ...rest] = path.split(".") as [string, string, ...string[]];
+    if (!Object.hasOwn(body, top) || body[top] === undefined) continue;
+    const group = body[top];
+    if (isObj(group) && !Object.hasOwn(group, key) && !whole) continue;
+    if (at(group, [key, ...rest]) != null) return "value";
+    out = "gone";
+  }
+  return out;
+}
+
+export interface ThemeSave {
+  id: string; saved: boolean;
+  /** The stored record, the record the save would store, and the body that was sent. */
+  stored: Obj; now: Obj; body: Obj; whole: boolean;
+  /** The body was made from the read-back view: a shown field it leaves out is taken away. */
+  resets: boolean;
+  /** The check the view was made with (themeReadBack): what it did not show can't have been taken away. */
+  holds?: Holds;
+  /** An older page draws this theme too, or no page does yet: a pick stays in its field and the look over it goes, so
+   *  every page draws the pick. */
+  stays: boolean;
+}
+
+/** `now` with each changed old control written through its row and without the shown fields that came back unchanged; the
+ *  same object when there is nothing to do. A look sent in the same save wins over the old field. */
+export function themeLooksThrough(save: ThemeSave, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  const { stored, now, body, saved } = save;
+  const local = themeRows(now, saved, rows), looks = stored.looks, bare = underLooks(stored, local);
+  const resets = save.resets && body.looks === undefined;
+  const edits = controls(local, now).flatMap(({ row, source }): LookEdit[] => {
+    const sent = sentAs(row, body, save.whole);
+    const looked = rowDestinations(row).some(({ role, key }) => roleLooks(body.looks, role)?.[key] !== undefined || !same(roleLooks(looks, role)?.[key], roleLooks(now.looks, role)?.[key]));
+    const edit = sent && !looked ? editOf(row, bare, now, looks, now.looks, sent === "gone" && resets && !!shownField(row, bare, looks, source, save.holds), source) : null;
+    return edit ? [{ row, ...edit }] : [];
+  });
+  let out = now;
+  if (isObj(looks)) {
+    const under = (row: MapRow) => bindingHomes(row, stored).find(path => at(stored, path.split(".")) != null && at(bare, path.split(".")) == null);
+    out = withoutEchoes(bare, now, local.filter(row => !under(row)), looks);
+    // An old value under a look, sent back as the look shows it, stays as it was stored.
+    for (const row of local) {
+      const path = under(row), field = path && shownField(row, bare, looks);
+      if (path && field && holdsField(out, field)) out = setPath(structuredClone(out), path, structuredClone(at(stored, path.split("."))));
+    }
+  }
+  for (const { row, value, selector, was } of edits) {
+    if (save.stays) {
+      const over: Record<string, Obj> = {};
+      for (const { role, key } of rowDestinations(row)) for (const k of [key, ...exclusivePartners(key)]) {
+        if (roleLooks(out.looks, role)?.[k] !== undefined) (over[role] ??= {})[k] = null;
+      }
+      if (Object.keys(over).length) out = withLooks(out, over);
+      continue;
+    }
+    const control = { id: row.control, value, ...selector, ...(row.with && { was, shown: themeReadBack(out, saved, undefined, rows) }) };
+    const patch = planned({ scope: "theme", targetId: save.id, role: row.role, changes: {}, control }, out, local)?.[0]?.body as Obj | undefined;
+    if (!patch) continue;
+    const next = structuredClone(out);
+    for (const [top, group] of Object.entries(patch)) if (top !== "looks" && isObj(group)) {
+      const fields = (isObj(next[top]) ? next[top] : (next[top] = {})) as Obj;
+      for (const [key, v] of Object.entries(group)) {
+        // A group this save brought, or one beside theme_id (refused when empty), goes with its last value. Any other stays:
+        // it can decide the page engine. Only a saved theme must hold every one of its basic controls.
+        const empty = isObj(v) && !Object.keys(v).length && (typeof next.theme_id === "string" || at(stored, [top, key]) === undefined);
+        if (v === null || empty || (!saved && top === "controls")) delete fields[key];
+        else fields[key] = v;
+      }
+      if (!Object.keys(fields).length && (typeof next.theme_id === "string" || stored[top] === undefined)) delete next[top];
+    }
+    out = withLooks(next, patch.looks as Obj);
+  }
+  return same(out, now) ? now : out;
+}
+
+function withLooks(record: Obj, patch: Obj): Obj {
+  const out = { ...record }, looks = mergedLooks(record.looks, patch as Parameters<typeof mergedLooks>[1]);
+  if (looks) out.looks = looks;
+  else delete out.looks;
   return out;
 }
 

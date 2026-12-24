@@ -53,7 +53,7 @@ import { stateToken } from "./looks-move/token";
 // "theme_id must exist in the store" check (theme.ts's validateTheme stays
 // PURE and only checks structure) and resolves the record for the GET
 // projection's effective_tokens.
-import { getThemeRecord, mergeLooks, mergeThemeDyn, ownValueWords, themeRecordExists, validateThemeBody } from "./themes-handlers";
+import { getThemeRecord, mergeLooks, mergeThemeDyn, ownValueWords, themeHolds, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
 import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
@@ -65,7 +65,7 @@ import { bindingHomes } from "../../public/leadgen/look/project";
 import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
-  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
+  controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, themeLooksThrough, themeReadBack, writeFrameEdits,
   type LookEdit,
 } from "../../public/leadgen/look/write-through";
 import {
@@ -539,8 +539,28 @@ async function themeProjection(
   // D9/B3: the funnel's own values beside theme_id draw on top of its saved theme; `own` (only when it holds any)
   // is what the saved theme's rows show over that record in this funnel's editor (studio-records.ts).
   const tokens = resolveTokens(design, theme, null, withFunnelOwnValues(themeRecord, saved));
-  const own = funnelOwnThemeValues(saved);
-  return { theme: stored, effective_tokens: tokens.roles, problems, ...(own !== null && { own }) };
+  // OM2-02: the funnel's own looks in their old controls. A funnel that holds only looks still has no theme of its own,
+  // so there they come beside it (`shown`).
+  const view = saved && themeReadBack(saved, false, themeHolds);
+  const shown = view !== saved && (await funnelDrawsLooks(db, cache, funnel.public_id)) === true ? view : saved;
+  const none = themeJsonKind(saved) === "none";
+  const own = funnelOwnThemeValues(shown);
+  return { theme: none ? stored : editorThemeJson(shown), effective_tokens: tokens.roles, problems,
+    ...(own !== null && { own }), ...(none && shown !== saved && { shown: editorThemeJson(shown) }) };
+}
+
+/** The theme_json a save stores: a changed old control goes to the funnel's own look, a shown one that came back
+ *  unchanged is dropped. `whole`: the body replaces each group it names. */
+async function funnelThemeThrough(c: AdminContext, funnel: LeadgenFunnelRow, now: Record<string, unknown>, body: Record<string, unknown>,
+  whole: boolean): Promise<Record<string, unknown>> {
+  const stored = parsedJsonRecord(funnel.theme_json) ?? {};
+  // Another theme brings its own values: what is missing in the body was not taken away by a person.
+  const save = { id: funnel.public_id, saved: false, stored, now, body, whole, holds: themeHolds, resets: stored["theme_id"] === now["theme_id"]
+    && (themeJsonKind(stored) !== "none" || c.req.header("X-Lg-Look-Read-Back") === "1") };
+  const through = themeLooksThrough({ ...save, stays: false });
+  if (through === now || (await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) !== true) return now;
+  // As in frameLooksThrough: an older version in an A/B test reads only the old field.
+  return (await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) === false ? themeLooksThrough({ ...save, stays: true }) : through;
 }
 
 /** What "Save as a new theme" takes along of a funnel's own: its looks over those of its saved theme, and its own theme
@@ -739,6 +759,7 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
     }
   }
 
+  raw = await funnelThemeThrough(c, funnel, raw, rawBody, true);
   return { serialized: JSON.stringify(raw), raw, own: false };
 }
 
@@ -781,8 +802,9 @@ async function prepareFunnelOwnDyn(
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   const validation = validateThemeForSave(next);
   if (validation.theme === null) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
-  const serialized = Object.keys(next).length === 0 ? null : JSON.stringify(next);
-  return { serialized, raw: serialized === null ? null : next, own: true };
+  const raw = await funnelThemeThrough(c, funnel, next, { dyn: patch, looks: looksPatch }, false);
+  const serialized = Object.keys(raw).length === 0 ? null : JSON.stringify(raw);
+  return { serialized, raw: serialized === null ? null : raw, own: true };
 }
 
 // ---------------------------------------------------------------------------
