@@ -550,7 +550,7 @@ async function asNewTheme(cache: KVNamespace, saved: Record<string, unknown> | n
   for (const [role, values] of Object.entries(funnelLooksOf(saved) ?? {})) {
     if (!isRecord(values)) { own[role] = values; continue; }
     const kept = Object.entries(values).filter(([key, value]) => {
-      const [issue] = validateLook({ [role]: { [key]: value } }, "theme");
+      const [issue] = validateLook({ [role]: { [key]: value } }, "theme", true);
       if (issue) left.add(issue.message);
       return !issue;
     });

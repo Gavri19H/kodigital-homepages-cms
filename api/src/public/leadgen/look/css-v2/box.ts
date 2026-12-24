@@ -33,6 +33,6 @@ export function write(c: LookCssContext): LookCssDecl[] {
   if (c.has("size.box_sizing")) out.push(["box-sizing", `${c.get("size.box_sizing")}-box`]);
   if (c.has("size.basis")) out.push(["flex-basis", `${c.get("size.basis")}px`]);
   if (c.has("size.aspect_ratio")) out.push(["aspect-ratio", String(c.get("size.aspect_ratio")).replace(":", " / ")]);
-  if (c.has("box.shadow.step")) out.push(["box-shadow", `var(--lg-shadow-${c.get("box.shadow.step")})`]);
+  if (c.has("box.shadow.step") && c.get("box.shadow.step") !== "own") out.push(["box-shadow", `var(--lg-shadow-${c.get("box.shadow.step")})`]);
   return out;
 }

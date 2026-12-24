@@ -34,7 +34,7 @@ import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-hand
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
 import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
-import { lookPanelRole } from "./model";
+import { SHADOW_STEPS, lookPanelRole, shadowChanges, type ShadowLevels } from "./model";
 
 type Obj = Record<string, unknown>;
 type Engine = "dyn" | "classic";
@@ -68,7 +68,7 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ row: Lead
     row: funnel, id, engine: dyn ? "dyn" : "classic", current: { theme, frame },
     src: {
       funnelTheme: looksOf(theme), savedTheme: looksOf(saved),
-      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks),
+      old: { funnel: { theme, frame }, ...(saved && { theme: { theme: saved } }) }, rows: funnelReadRows(saved?.looks, MAP_ROWS, looksOf(theme), theme),
     },
     below: { savedTheme: looksOf(saved), ...(saved && { old: { theme: { theme: saved } } }), rows: MAP_ROWS },
   };
@@ -81,6 +81,8 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const bad = (field: string, message: string) => c.json({ error: message, fields: { [field]: message } }, 400);
   const { scope, targetId, role, changes, part, funnelId, customStyling, draft } = body;
+  /** Shadow settings the panel takes back to what is stored: their null never clears the Cards setting behind them. */
+  const takenBack: unknown[] = Array.isArray(body["takenBack"]) ? body["takenBack"] : [];
   if (scope !== "theme" && scope !== "funnel" && scope !== "part") {
     return bad("scope", 'scope must be "theme" (a saved theme), "funnel" (a funnel\'s own looks) or "part" (one part of a section).');
   }
@@ -206,9 +208,17 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   }
 
   Object.assign(reply, { scope, targetId: id, engine });
+  let shadow: ShadowLevels | undefined;
   if (typeof role === "string") {
+    if (levels) {
+      // What the Cards shadow gives, also where the funnel's own numbers cover it now.
+      const without = { ...src, funnelTheme: undefined }, values = effectiveLook(role, without);
+      const cards = Object.keys(cardsBehind(role, without)).filter(key => key.startsWith("box.shadow.")).map(key => [key, values[key]!] as const);
+      shadow = { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below), steps: SHADOW_STEPS,
+        ...(cards.length && { cards: Object.fromEntries(cards) }) };
+    }
     Object.assign(reply, {
-      role, model: { ...lookPanelRole(role, partRows, scope), ...(levels && { levels: { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below) } }) }, values: effectiveLook(role, own ?? src),
+      role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
       ...(Object.keys(behind).length && { notes: Object.fromEntries(Object.keys(behind).map(key => [key, CARDS_NOTE])) }),
     });
@@ -217,9 +227,9 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (engine === "classic") return c.json({ error: OLDER_ENGINE_REFUSAL }, 409);
     try {
       const { requests, refused } = saveLooks([{
-        scope, targetId: id, role: role as string, changes: changes as LookChanges,
+        scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow, takenBack as string[]) : changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, rows, behind, dryRun: true });
+      }], { scope, current, rows, dryRun: true, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);
