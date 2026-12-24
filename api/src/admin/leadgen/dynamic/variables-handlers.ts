@@ -1,5 +1,6 @@
 import { flattenComponents, type DynamicComponentNode, type LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
 import { dynPartId, parseSectionComponents } from "../../../public/leadgen/config-dto";
+import { hiddenAnswerOptions } from "../../../public/leadgen/dynamic/l2/shared/secret-rules";
 import { answerRefNames } from "../../../public/leadgen/dynamic/l1/answer-key";
 import { answerQuestionsBySection } from "../../../public/leadgen/dynamic/l1/answer-questions";
 import { dynReadyVariables, dynVariableSources, type DynReadyVariable } from "../../../public/leadgen/dynamic/registry";
@@ -7,7 +8,7 @@ import { idSelector, type AdminContext } from "../offers-handlers";
 import type { RuleBuilderField } from "../rule-fields";
 
 type ValueType = DynReadyVariable["valueType"];
-type VariableItem = Pick<DynReadyVariable, "id" | "label" | "valueType"> & { example?: string };
+type VariableItem = Pick<DynReadyVariable, "id" | "label" | "valueType"> & { example?: string; hidden?: true };
 interface SectionRow {
   id: number;
   public_id: string;
@@ -84,6 +85,7 @@ function answerVariables(
         label,
         valueType: valueTypeOf(node.type === "DateQuestion" ? "date" : answer.answerType, field.stored_choices),
         example: field.choices?.[0]?.label,
+        ...(hiddenAnswerOptions(node.props?.dyn) && { hidden: true as const }),
         ...(current && { screen: section_name }),
         ...(id === current?.id && before && { part: partRef(node) }),
       });
