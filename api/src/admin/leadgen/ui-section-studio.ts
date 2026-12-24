@@ -9121,7 +9121,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!surface || !frame || !el.getBoundingClientRect || !surface.getBoundingClientRect || !frame.getBoundingClientRect) { return; }
     lastCenteredQid = qid;
     var sr = surface.getBoundingClientRect(), fr = frame.getBoundingClientRect(), qr = el.getBoundingClientRect();
-    var left = fr.left + qr.left, right = fr.left + qr.right;
+    var left = fr.left + qr.left, right = fr.left + qr.right;${inspector ? `
+    var scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)
+    left = fr.left + qr.left * scale; right = fr.left + qr.right * scale;` : ""}
     if (left >= sr.left && right <= sr.right) { return; }
     var shift = (right - left) > sr.width ? left - sr.left - 8 : (left + right) / 2 - (sr.left + sr.right) / 2;
     surface.scrollLeft = Math.max(0, surface.scrollLeft + shift);
@@ -9831,24 +9833,25 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (target && target.setAttribute) { target.setAttribute('draggable', 'true'); }
       if (!moved) { return; }
       var frame = canvasFrameEl();
-      var frameLeft = 0, frameTop = 0;
+      var frameLeft = 0, frameTop = 0${inspector ? ", scale = 1" : ""};
       if (startedInFrame && viaParent && frame && frame.getBoundingClientRect) {
         var fr = frame.getBoundingClientRect();
         frameLeft = fr.left;
-        frameTop = fr.top;
+        frameTop = fr.top;${inspector ? `
+        scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)` : ""}
       }
       var ref = findRef(qid);
       if (!ref) { return; }
       if (!ref.node.design_overrides) { ref.node.design_overrides = {}; }
       if (!ref.node.design_overrides.size) { ref.node.design_overrides.size = {}; }
       if (wSide) {
-        var deltaX = (upEv.clientX - frameLeft) - startX;
+        var deltaX = (upEv.clientX - frameLeft)${inspector ? " / scale" : ""} - startX;
         var rawWidth = wSide === 'left' ? (startWidth - deltaX) : (startWidth + deltaX);
         var clamped = snapWidthCustomPx(rawWidth);
         ref.node.design_overrides.size.width = { custom_px: clamped };
       }
       if (hSide) {
-        var deltaY = (upEv.clientY - frameTop) - startY;
+        var deltaY = (upEv.clientY - frameTop)${inspector ? " / scale" : ""} - startY;
         var rawHeight = hSide === 'top' ? (startHeight - deltaY) : (startHeight + deltaY);
         var clampedH = snapHeightCustomPx(rawHeight);
         ref.node.design_overrides.size.height = { custom_px: clampedH };
@@ -9976,7 +9979,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (viaParent && frame && frame.getBoundingClientRect) {
         var fr = frame.getBoundingClientRect();
         fx = clientX - fr.left;
-        fy = clientY - fr.top;
+        fy = clientY - fr.top;${inspector ? `
+        var scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)
+        fx /= scale; fy /= scale;` : ""}
       }
       clearDropClasses();
       dropHint = null;
@@ -10561,8 +10566,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       chip.className = 'studio-container-chip' + (qid === selectedQuestionId ? ' studio-container-chip-selected' : '');
       chip.setAttribute('data-container-chip', qid);
       chip.setAttribute('title', 'Select this ' + typeLabel(type));
-      chip.appendChild(document.createTextNode(typeLabel(type)));
-      node.insertBefore(chip, node.firstChild);
+${inspector ? `      // Last and empty (studio/preview.ts writes the name with CSS): in front, the first real part would get the space between parts,
+      // and the look rules count every filled element as a part.
+      chip.setAttribute('aria-label', typeLabel(type));
+      node.appendChild(chip);` : `      chip.appendChild(document.createTextNode(typeLabel(type)));
+      node.insertBefore(chip, node.firstChild);`}
     }
   }
   function clearDropClasses() {
@@ -18713,7 +18721,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
         var endX = upEv.clientX;
         var frame = canvasFrameEl();
         if (startedInFrame && viaParent && frame && frame.getBoundingClientRect) {
-          endX = upEv.clientX - frame.getBoundingClientRect().left;
+          endX = upEv.clientX - frame.getBoundingClientRect().left;${inspector ? `
+          endX /= frame.getBoundingClientRect().width / frame.offsetWidth || 1; // the frame may be drawn smaller` : ""}
         }
         var ref = findRef(qid);
         if (!ref) { return; }

@@ -1,8 +1,9 @@
 // l1-phone pack: the phone country picker. Split from l1-inputs (L5b-INT4-1)
 // so only funnels that store phone_country download this code.
-import { PICKER_KEEPS, takeLookMark } from "../../shared/look-mark";
+import { PICKER_KEEPS } from "../../shared/look-mark";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_DYN_VARS } from "../../shared/actions";
+import { phoneCountryCss } from "../phone-country-css";
 import { addPackStyles } from "./input-styles";
 import type { InputPart, PhoneCountry } from "./inputs";
 
@@ -10,14 +11,6 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 const addInputStyles = (marker: string, rules: string) => addPackStyles("lg-dyn-l1-phone", marker, rules);
 let inputEngine: LgDynEngineApi;
-
-const phoneCountryCss = `
-.l1-phone-country{display:flex;align-items:stretch;min-width:0;max-width:100%}
-.l1-phone-country:has(input[hidden]){display:none}
-.l1-phone-country>select.lg-input{width:auto;max-width:48%;padding-inline:var(--lg-space-sm);border-start-end-radius:0;border-end-end-radius:0;cursor:pointer}
-.l1-phone-country>input,.l1-phone-country>.lg-field-box{flex:1;min-width:0}
-.l1-phone-country input.lg-input{border-start-start-radius:0;border-end-start-radius:0}
-`;
 
 function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: PhoneCountry): void {
   const offers = country.countries_offered;
@@ -29,12 +22,16 @@ function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: Ph
   for (const prop of ["width", "marginLeft", "marginRight"] as const) {
     if (box.style[prop]) { wrap.style[prop] = box.style[prop]; box.style[prop] = ""; }
   }
+  // A width stored as a look is written by the style sheet: with the field's tag the box takes it (look/roles/input.ts).
+  // With an icon the tag is on the field inside that box.
+  const look = input.getAttribute("data-lg-look");
+  if (look) wrap.setAttribute("data-lg-look", look);
   const focused = document.activeElement === input;
   box.before(wrap);
   const select = wrap.appendChild(document.createElement("select"));
   select.className = "lg-input";
-  takeLookMark(input, select);
-  if (select.hasAttribute("data-lg-look")) {
+  if (look) {
+    select.setAttribute("data-lg-look", look);
     for (const [name, value] of PICKER_KEEPS) select.style.setProperty(name, value, "important");
     input.style.setProperty("margin-inline-start", "0", "important");
   }
