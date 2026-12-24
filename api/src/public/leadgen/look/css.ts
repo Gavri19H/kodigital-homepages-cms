@@ -43,7 +43,7 @@ import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
 import { ROLES, THEME_ONLY_PARTS, endsWithSelector, splitSelectorList, type RoleDef } from "./roles";
 import {
-  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook,
+  CUSTOM_STYLING, LOOK_ROLES, LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameDrawn, parseLookKey, validateLook, widthsUnder,
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
@@ -1291,6 +1291,8 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
       const inherited = out[role];
       if (isObj(inherited)) {
         for (const key of Object.keys(values)) {
+          const widths = widthsUnder(role, key);
+          if (widths.length && (values[key] === null || !validateLook({ [role]: { [key]: values[key] } }, "funnel").length)) for (const other of widths) delete inherited[other];
           const partners = exclusivePartners(key);
           if (!partners.some(other => Object.hasOwn(inherited, other))) continue;
           if (validateLook({ [role]: { [key]: values[key] } }, "funnel").length) continue;

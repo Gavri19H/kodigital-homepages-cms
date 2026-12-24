@@ -23,7 +23,7 @@ import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
 import { bindingFields, companionTargets, indexedField, isRowMembership, primaryPath, rowDestinations, rowLookKey } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import {
-  LOOK_SHAPE, parseLookKey, validateLook,
+  LOOK_SHAPE, parseLookKey, validateLook, widthsUnder,
   type LookKey, type LookScope, type LookSpec, type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 import shape from "./shape.v2.json";
@@ -342,7 +342,7 @@ function walk(role: RoleId, src: StoredLooks): Map<LookKey, { value: LookValue; 
     } else if (prior) return;
     if (validateLook({ [role]: { [key]: value } }, level).length) return;
     // Even a hidden funnel choice blocks its theme partners. Keep same-level companions together.
-    for (const other of exclusivePartners(key)) if (!excluded.has(other)) excluded.set(other, level);
+    for (const other of [...exclusivePartners(key), ...widthsUnder(role, key)]) if (!excluded.has(other)) excluded.set(other, level);
     if (excluded.has(key) && excluded.get(key) !== level) return;
     out.set(key, { value: value as LookValue, source: prior?.source ?? source });
   };
