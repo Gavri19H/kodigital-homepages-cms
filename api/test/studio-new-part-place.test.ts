@@ -257,6 +257,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const drag = async (above: string, below: string) => {
       await page.locator('[data-rail-tab="add"]').click();
       const tile = page.locator('[data-part-group] [data-part-id="part-text"]').first();
+      // The canvas shows every part the outline has, and stands still: else the place is measured on the drawing before.
+      const at = () => page.evaluate(id => {
+        const doc = (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument;
+        return [doc.querySelectorAll("[data-question-id]").length, Math.round(doc.querySelector(`[data-question-id="${id}"]`).getBoundingClientRect().top)].join();
+      }, below);
+      await expect.poll(async () => { const was = await at(); await page.waitForTimeout(700); return was === await at(); }, { timeout: 10_000 }).toBe(true);
       await tile.evaluate(el => { (el as any).scrollIntoView({ block: "nearest" }); });
       await page.evaluate(id => { (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector(`[data-question-id="${id}"]`).scrollIntoView({ block: "center" }); }, below);
       const from = (await tile.boundingBox())!, frame = (await page.locator("#lg-studio-canvas-frame").boundingBox())!;
@@ -267,6 +273,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 });
       await page.mouse.move(frame.x + frame.width / 2, y, { steps: 8 });
       await page.mouse.move(frame.x + frame.width / 2, y, { steps: 2 });
+      const now = ((await drawn(above))!.bottom + (await drawn(below))!.top) / 2;
+      expect(Math.abs(now - y), "the canvas stands still under the mouse").toBeLessThan(3);
       await page.mouse.up();
     };
     const order = () => page.locator("[data-outline-qid]").evaluateAll(all => all.map(li => (li as any).getAttribute("data-outline-qid") as string));
@@ -274,6 +282,20 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(async () => (await order()).length).toBe(long.length + 2);
     expect(known().has((await order())[1]!), "between the first two").toBe(false);
     await drag("q_text11", "q_text12");
+    await expect.poll(async () => (await order()).length).toBe(long.length + 3);
+    // The next drag begins before the canvas has drawn the part just dropped: the canvas doesn't run back to that part under the mouse.
+    await drag("q_text1", "q_text2");
+    const top = () => drawn("q_text12").then(at => at!.top), tile = (await page.locator('[data-part-group] [data-part-id="part-text"]').first().boundingBox())!;
+    await page.evaluate(() => { (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector('[data-question-id="q_text12"]').scrollIntoView({ block: "center" }); });
+    const before = await top();
+    await page.mouse.move(tile.x + 10, tile.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(tile.x + 40, tile.y + 20, { steps: 4 });
+    await page.waitForTimeout(2_000);
+    expect(Math.abs(await top() - before), "it moves by the new part's height at most").toBeLessThan(150);
+    await page.mouse.move(tile.x + 10, tile.y + 8);
+    await page.mouse.up();
+    await page.evaluate(() => { (globalThis as any).document.querySelector('[data-studio-topbar] [data-studio-act="undo"]').click(); });
     await expect.poll(async () => (await order()).length).toBe(long.length + 3);
     await save();
     expect(shape(stored(), known())).toBe(["q_text0 NEW", ...long.slice(1, 12).map(n => n.question_id), "NEW q_text12 q_text13 q_next"].join(" "));
