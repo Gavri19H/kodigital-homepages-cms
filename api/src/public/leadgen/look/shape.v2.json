@@ -416,7 +416,7 @@
     },
     "place.layout": {
       "enum": ["stack", "row", "grid", "wrap"],
-      "not_on": ["divider", "review_card", "body_text", "button"]
+      "not_on": ["divider", "review_card", "body_text"]
     },
     "place.columns": {
       "oneOf": [{ "int": [1, 6] }, { "ratio": [1, 9] }, { "enum": ["auto"] }],
@@ -450,8 +450,7 @@
         "page",
         "header_row",
         "progress_fill",
-        "frame_background",
-        "picture"
+        "frame_background"
       ]
     },
     "box.border.sides": {
