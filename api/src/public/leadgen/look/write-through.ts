@@ -241,8 +241,12 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
     if (isObj(home) && Object.hasOwn(home, leaf)) { (at(out, segs.slice(0, -1)) as Obj)[leaf] = structuredClone(home[leaf]); continue; }
     for (let n = segs.length; n > 0; n--) {
       const parent = at(out, segs.slice(0, n - 1)), leaf = segs[n - 1]!;
+      const had = at(stored, segs.slice(0, n));
+      // A group below props.dyn that held a setting of its own, cleared in this save, goes too: the part check refuses
+      // an empty one (as save.ts dropEmptiedGroups). A group stored empty stays as stored.
+      const cleared = n > 2 && segs[0] === "props" && segs[1] === "dyn" && isObj(had) && Object.keys(had).length > 0;
       if (!isObj(parent) || (n < segs.length && (!isObj(parent[leaf]) || Object.keys(parent[leaf] as Obj).length
-        || at(stored, segs.slice(0, n)) !== undefined))) break;
+        || (had !== undefined && !cleared)))) break;
       delete parent[leaf];
     }
   }
