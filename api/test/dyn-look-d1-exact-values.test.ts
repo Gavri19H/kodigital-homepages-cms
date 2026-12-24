@@ -41,7 +41,7 @@ describe.skipIf(!hasSqlite)("R7-175 what was set is what is kept", () => {
     expect(editor.part("part-card").props.dyn.card_detail).toMatchObject({ edge: "right", border_px: 3 });
     await show("part-card");
     expect(await code.inputValue()).toBe("#11223380");
-    await drawn("part-card", "borderRightColor").toBe("rgba(17, 34, 51, 0.502)");
+    await drawn("part-card", "borderRightColor").toBe("rgba(17, 34, 51, 0.5)") /* 80 of FF, as Chromium writes it */;
     // Refused with its reason at the field; the colour before stays.
     await row(id).locator("summary").click();
     await code.fill("#1122");

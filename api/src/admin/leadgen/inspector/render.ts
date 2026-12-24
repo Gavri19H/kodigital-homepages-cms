@@ -52,7 +52,7 @@ const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new 
   ["part-picture-answers/action/only-after-these-answers", []],
   ["part-multi-select/action/only-after-these-answers", []],
   ["part-yes-no/action/only-after-these-answers", []],
-  ["part-card/style/corners", []],
+  ["part-card/style/corners", ["Funnel default", "Small", "Medium", "Large", "Extra large"]],
   ["part-dropdown/action/only-after-these-answers", ["Any answer"]],
   ["part-car/action/only-after-these-answers", ["Any make"]],
   ["part-plan-cards/content/picked-first", []],

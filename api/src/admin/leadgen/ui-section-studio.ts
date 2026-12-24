@@ -2232,8 +2232,8 @@ const PANEL_SHADOW_LABELS: Record<(typeof LEADGEN_PANEL_SHADOWS)[number], string
   lg: "Large",
   xl: "Extra large",
 };
-const PANEL_RADIUS_LABELS: Record<(typeof LEADGEN_PANEL_RADII)[number], string> = {
-  none: "None",
+// None belongs to the full editor (R7-175 #8); this list stays as it was.
+const PANEL_RADIUS_LABELS: Partial<Record<(typeof LEADGEN_PANEL_RADII)[number], string>> = {
   sm: "Small",
   md: "Medium",
   lg: "Large",
@@ -2300,7 +2300,7 @@ const CONTAINER_PROP_CONTROLS: ReadonlyArray<{ type: string; controls: readonly 
       { key: "width", label: "Width", kind: "enum", values: LEADGEN_PANEL_WIDTHS, valueLabels: PANEL_WIDTH_LABELS },
       { key: "background", label: "Background", kind: "enum", values: LEADGEN_PANEL_BACKGROUNDS, valueLabels: PANEL_BACKGROUND_LABELS },
       { key: "shadow", label: "Shadow", kind: "enum", values: LEADGEN_PANEL_SHADOWS, valueLabels: PANEL_SHADOW_LABELS },
-      { key: "radius", label: "Corner rounding", kind: "enum", values: LEADGEN_PANEL_RADII, valueLabels: PANEL_RADIUS_LABELS },
+      { key: "radius", label: "Corner rounding", kind: "enum", values: LEADGEN_PANEL_RADII.filter(radius => radius !== "none"), valueLabels: PANEL_RADIUS_LABELS },
       { key: "padding", label: "Inner spacing", kind: "enum", values: LEADGEN_PANEL_PADDINGS, valueLabels: PANEL_PADDING_LABELS },
     ],
   },
