@@ -85,6 +85,9 @@ function partMargins(parts: HTMLElement[]) {
     return result;
   }
   function clearFacing(box: HTMLElement, edge: Edge): void {
+    // "Pull up over the part above" is stored in this very margin. The space of the part above counts, and the
+    // pull-up is taken off it, as in the editor.
+    if (edge === "top" && box.style.getPropertyValue("margin-block-start").startsWith("calc(-1 ")) return;
     margins[edge].set(box, "0px");
     // A lone wrapper can collapse with its child's own margin as well.
     if (box.matches(spaceWrappers) || box.classList.contains("lg-el-row") || box.hasAttribute("data-lg-dyn")) {

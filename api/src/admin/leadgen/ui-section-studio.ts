@@ -1488,6 +1488,10 @@ html,body{margin:0;padding:0;background:#fff}
 .btn-danger{background:#dc2626;border-color:#dc2626;color:#fff}
 `;
 
+const STUDIO_CANVAS_MOTION_CSS = `
+/* The canvas blocks scripts, so show pending parts without waiting for the entrance fallback. */
+[data-lg-motion="pending"]{opacity:1!important}`;
+
 // §6.1.4 canvas srcdoc shell (DEV-66): a COMPLETE same-origin document whose
 // body mounts the SAME #lg-studio-canvas-render region the island re-renders
 // (the island replaces the mount's markup with style + html per render — the
@@ -1513,7 +1517,7 @@ export function studioCanvasFrameSrcdoc(
     // sandbox now grants allow-scripts — the scripting grant exists ONLY so
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
-    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
     `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
   );
 }
@@ -9020,7 +9024,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!surface || !frame || !el.getBoundingClientRect || !surface.getBoundingClientRect || !frame.getBoundingClientRect) { return; }
     lastCenteredQid = qid;
     var sr = surface.getBoundingClientRect(), fr = frame.getBoundingClientRect(), qr = el.getBoundingClientRect();
-    var left = fr.left + qr.left, right = fr.left + qr.right;
+    var left = fr.left + qr.left, right = fr.left + qr.right;${inspector ? `
+    var scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)
+    left = fr.left + qr.left * scale; right = fr.left + qr.right * scale;` : ""}
     if (left >= sr.left && right <= sr.right) { return; }
     var shift = (right - left) > sr.width ? left - sr.left - 8 : (left + right) / 2 - (sr.left + sr.right) / 2;
     surface.scrollLeft = Math.max(0, surface.scrollLeft + shift);
@@ -9730,24 +9736,25 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (target && target.setAttribute) { target.setAttribute('draggable', 'true'); }
       if (!moved) { return; }
       var frame = canvasFrameEl();
-      var frameLeft = 0, frameTop = 0;
+      var frameLeft = 0, frameTop = 0${inspector ? ", scale = 1" : ""};
       if (startedInFrame && viaParent && frame && frame.getBoundingClientRect) {
         var fr = frame.getBoundingClientRect();
         frameLeft = fr.left;
-        frameTop = fr.top;
+        frameTop = fr.top;${inspector ? `
+        scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)` : ""}
       }
       var ref = findRef(qid);
       if (!ref) { return; }
       if (!ref.node.design_overrides) { ref.node.design_overrides = {}; }
       if (!ref.node.design_overrides.size) { ref.node.design_overrides.size = {}; }
       if (wSide) {
-        var deltaX = (upEv.clientX - frameLeft) - startX;
+        var deltaX = (upEv.clientX - frameLeft)${inspector ? " / scale" : ""} - startX;
         var rawWidth = wSide === 'left' ? (startWidth - deltaX) : (startWidth + deltaX);
         var clamped = snapWidthCustomPx(rawWidth);
         ref.node.design_overrides.size.width = { custom_px: clamped };
       }
       if (hSide) {
-        var deltaY = (upEv.clientY - frameTop) - startY;
+        var deltaY = (upEv.clientY - frameTop)${inspector ? " / scale" : ""} - startY;
         var rawHeight = hSide === 'top' ? (startHeight - deltaY) : (startHeight + deltaY);
         var clampedH = snapHeightCustomPx(rawHeight);
         ref.node.design_overrides.size.height = { custom_px: clampedH };
@@ -9875,7 +9882,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (viaParent && frame && frame.getBoundingClientRect) {
         var fr = frame.getBoundingClientRect();
         fx = clientX - fr.left;
-        fy = clientY - fr.top;
+        fy = clientY - fr.top;${inspector ? `
+        var scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)
+        fx /= scale; fy /= scale;` : ""}
       }
       clearDropClasses();
       dropHint = null;
@@ -10282,7 +10291,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       nodes[i].className = qid === selectedQuestionId ? base + ' ' + SELECT_CLASS : base;
       // §5.4: legacy frame-scope node → amber badge (unless Keep-acknowledged
       // this session). Inserted as a SIBLING above the node element.
-      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true && nodes[i].parentNode) {
+      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true${inspector ? " && ref" : ""} && nodes[i].parentNode) {
         nodes[i].parentNode.insertBefore(buildFrameBadge(qid, nodeType), nodes[i]);
       }
       // R2 P8 M6/R4 — the "fills: city" chip is GONE from the canvas. It was
@@ -10460,8 +10469,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       chip.className = 'studio-container-chip' + (qid === selectedQuestionId ? ' studio-container-chip-selected' : '');
       chip.setAttribute('data-container-chip', qid);
       chip.setAttribute('title', 'Select this ' + typeLabel(type));
-      chip.appendChild(document.createTextNode(typeLabel(type)));
-      node.insertBefore(chip, node.firstChild);
+${inspector ? `      // Last and empty (studio/preview.ts writes the name with CSS): in front, the first real part would get the space between parts,
+      // and the look rules count every filled element as a part.
+      chip.setAttribute('aria-label', typeLabel(type));
+      node.appendChild(chip);` : `      chip.appendChild(document.createTextNode(typeLabel(type)));
+      node.insertBefore(chip, node.firstChild);`}
     }
   }
   function clearDropClasses() {
@@ -18607,7 +18619,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
         var endX = upEv.clientX;
         var frame = canvasFrameEl();
         if (startedInFrame && viaParent && frame && frame.getBoundingClientRect) {
-          endX = upEv.clientX - frame.getBoundingClientRect().left;
+          endX = upEv.clientX - frame.getBoundingClientRect().left;${inspector ? `
+          endX /= frame.getBoundingClientRect().width / frame.offsetWidth || 1; // the frame may be drawn smaller` : ""}
         }
         var ref = findRef(qid);
         if (!ref) { return; }

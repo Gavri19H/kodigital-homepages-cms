@@ -68,6 +68,8 @@ export interface LookCssContext {
   textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
   phone?: true;
+  /** The part has a maximum width of its own, also on an element that draws only the width. */
+  ownMaxWidth?: boolean;
   /** A row or stack must cancel wrapping set by the base layout. */
   baseWrap?: boolean;
   /** The part holds other parts (Group, Columns, Card). */
@@ -252,8 +254,13 @@ export const LOOK_CSS_TABLE: {
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
     {
+      // A field's own width never makes it wider than its place; the same cap as for the older setting (l2/answer-cards.ts).
+      // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.
       keys: ["size.width"],
-      write: c => [["width", pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!)], ...fieldSides(c)],
+      write: c => {
+        const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
+        return [["width", width], ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []), ...fieldSides(c)];
+      },
     },
     {
       // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
@@ -431,7 +438,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; except?: readonly string[]; sizedItem?: "shrink" | "share";
+  only?: readonly string[]; except?: readonly string[]; holds?: string; sizedItem?: "shrink" | "share";
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -476,12 +483,17 @@ function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, par
       flow.sel === `${el.sel.slice(0, at)}:not(${el.sel.slice(at)})`);
     if (own) flow.listItem = own.listItem = flow.sel.slice(0, at);
   }
-  return els;
+  // Fifteen parts draw the same field, and its split rules are long: write each once, at its last place, so the order stays.
+  // ponytail: only a role with `except`; for every role it would change the sheets the other roles' tests keep.
+  if (!els.some(el => el.except)) return els;
+  const same = (a: El, b: El) => (["sel", "pseudo", "only", "except", "holds", "container", "sizedItem"] as const).every(k => a[k] === b[k]);
+  return els.filter((el, i) => !els.some((later, j) => j > i && same(el, later)));
 }
 /** The element itself, `tag` on its part root: the container when there is one (`:where(<container>)<tag> <sel>`), else
  *  the element's first compound. */
 function self(el: El, tag = ""): string {
   if (el.container !== undefined) return `:where(${el.container})${tag} ${el.sel}`;
+  if (el.holds) return `${el.sel}:has(${el.holds}${tag})`;
   const end = firstCompoundEnd(el.sel);
   return el.sel.slice(0, end) + tag + el.sel.slice(end);
 }
@@ -698,6 +710,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap", layoutPart: opts.layoutPart,
+          ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };

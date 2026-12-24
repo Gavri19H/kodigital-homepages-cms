@@ -39,6 +39,8 @@ export interface RoleElement {
   only?: string[];
   /** Draw every look key of the role but these on this element: a box round it takes them. */
   except?: string[];
+  /** The element is a box round the tagged field, which is the part's own root: written `<selector>:has(<holds>)`. */
+  holds?: string;
   sizedItem?: "shrink" | "share";
   /** Sibling selector for decorations preceding the first in-flow child. Used only for its parent's top padding. */
   outOfFlowBefore?: string;

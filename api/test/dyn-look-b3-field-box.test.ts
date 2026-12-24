@@ -26,6 +26,9 @@ const entryOf = (name: string) => `part-${name.split(" ")[0]}`;
 const field = (name: string, serial: number): Obj => {
   const node = part(entryOf(name), serial) as Obj;
   if (name.startsWith("car as buttons")) return { ...node, type: "ButtonAnswerGroup" };
+  if (name.endsWith("an icon")) node.props = { ...node.props, icon: name.startsWith("phone") ? "phone" : "mail" };
+  if (name.includes("country picker")) node.props.dyn = { ...node.props.dyn, phone_country: { country: { picker: "flag_and_code", starts_in: "united_states",
+    countries_offered: [{ iso: "IL", pattern: "il" }, { iso: "US", pattern: "nanp" }] } } };
   if (name.startsWith("name ")) node.props.dyn = { ...node.props.dyn, input_look: { name_layout: name.slice(5).replaceAll(" ", "_") } };
   if (name === "number without a unit switch") delete node.props.dyn.units;
   return node;
@@ -34,8 +37,9 @@ const inSection = (node: Obj) => ({ section: { content_json: { components: [node
 /** The look the page and the editor read from an old value; empty when the value has no look and stays in its old field. */
 const lookOf = (row: (typeof MAP_ROWS)[number], node: Obj): Obj => Object.fromEntries(rowRoles(row)
   .map(role => [role, effectiveLook(role, { rows: [row], old: { part: { node } } } as never)] as const).filter(([, look]) => Object.keys(look).length));
-const PARTS = ["address", "amount", "car", "car with its list", "car as buttons", "car as buttons with its list", "date", "email", "free-text",
-  "name", "name side by side", "name stacked", "number", "number without a unit switch", "phone", "zip"];
+const PARTS = ["address", "amount", "car", "car with its list", "car as buttons", "car as buttons with its list", "date", "email", "email with an icon", "free-text",
+  "name", "name side by side", "name stacked", "number", "number without a unit switch", "phone", "phone with a country picker",
+  "phone with a country picker and an icon", "zip"];
 const SETTINGS = /^part-[a-z-]+\/style\/(more-style\/space-above-and-below-overrides-the-section-gap|more-style\/alignment|width|box-height)$/;
 /** Roots come as text, field, text, field, …, text. Per field: the free way to the text above and below, then left edge (from the card),
  *  width and height of every label and every field drawn in it. */
@@ -48,7 +52,7 @@ function placesInPage({ roots }: { roots: string[]; props: string[] }): (Drawing
     if (!own || !card || !found[i - 1] || !found[i + 1]) return null;
     // Everything of the part stands after the text above it and before the text below it, with or without a box of its own.
     const after = (a: any, b: any) => !!(a.compareDocumentPosition(b) & 4);
-    const seen = [...card.querySelectorAll(".lg-label,.lg-input,.lg-card,.lg-btn-answer")].filter(el => after(found[i - 1], el) && after(el, found[i + 1]) && drawn(el));
+    const seen = [...card.querySelectorAll(".lg-label,.lg-input,.lg-field-icon,.lg-card,.lg-btn-answer")].filter(el => after(found[i - 1], el) && after(el, found[i + 1]) && drawn(el));
     if (!seen.length) return null;
     const round = (n: number) => String(Math.round(n * 2) / 2);
     const top = Math.min(...seen.map(el => box(el).top)), bottom = Math.max(...seen.map(el => box(el).bottom));
@@ -80,6 +84,9 @@ describe.skipIf(!hasSqlite)("a field stands where its old setting put it", () =>
       const [a, b, page] = [old[where], look[where], old[where.replace(/^\w+/, "page")]].map(d => d?.[i]), words = (d: Drawing | null | undefined) => d ? `${d.way} ${d.seen!.map(s => s.join("/")).join(" ")}` : "not drawn";
       const same = a && b && page && String(a.seen) === String(b.seen) && [a, page].some(d => String(d.way) === String(b.way));
       if (cars.on && a?.seen!.some(([kind]) => kind!.includes("lg-vehicle-text"))) off.push(`${where} | the list of cars is not drawn`);
+      const drawn = a?.seen!.map(([kind]) => kind!) ?? [];
+      if (name.endsWith("an icon") && !drawn.some(kind => kind.includes("lg-field-icon"))) off.push(`${where} | the icon is not drawn`);
+      if (name.includes("country picker") && drawn.filter(kind => kind.includes("lg-input")).length < 2) off.push(`${where} | the country list is not drawn`);
       if (!same) off.push(`${where} | ${what} | old ${words(a)} | look ${words(b)}`);
     };
     for (const row of MAP_ROWS.filter(r => r.entry === entryOf(name) && r.kind === "look" && SETTINGS.test(r.control))) {

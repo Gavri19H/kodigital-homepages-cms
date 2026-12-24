@@ -62,6 +62,7 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // the store — this handler only reads it, never writes).
 import {
   resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
+  followTheme,
 } from "../../public/leadgen/designs/theme";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
@@ -2737,6 +2738,13 @@ async function previewRuntimeScripts(
   return scripts;
 }
 
+// The page of a funnel with a theme draws nothing where the logo is missing. The editor's hint and its link lie over the picture
+// there, right under the header, so they cover neither the brand name nor the back arrow. Beside a brand name they share one box.
+const hintBox = ".lg-header-inner>div:has(>.lg-frame-logo-fallback)", ownHint = ":not(.lg-header-inner>div)>.lg-frame-logo-fallback";
+const logoHintCss = `.lg-frame-header--static:has(.lg-frame-logo-fallback){position:relative}` +
+  `:is(${hintBox},${ownHint},${ownHint}-link){position:absolute;z-index:5;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap}` +
+  `${ownHint}-link{margin-top:40px!important}`;
+
 export async function previewSectionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
@@ -3235,7 +3243,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         // Write header and draft looks once, together, after the draft pack's pin rules.
         (dynPage ? partLookSheet(LOOK_SCOPE, drawnParts(draftInHeader ? headerNodes : headerNodes.concat(renderNodes)),
           renderDesign.breakpoints, { design: renderDesign, levels }) : "") +
-        (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : ""),
+        (panel ? "#lg-funnel-root [data-lg-section] > .lg-question-card{background:transparent}" : "") +
+        (inspector && frame.composition !== null && followTheme(themeTokens ?? frame.composition.effectiveTokens) ? logoHintCss : ""),
       desktop: drawn,
       mobile: drawn,
       component_count: componentCount,

@@ -184,14 +184,17 @@ registerInspectorWidget({
     var before = { minHeight: el.style.minHeight, boxSizing: el.style.boxSizing };
     var moved = false;
     m04Dragging = true;
-    function frameTop(viaParent) {
-      return viaParent && frame && frame.getBoundingClientRect ? frame.getBoundingClientRect().top : 0;
+    // Outside the frame the pointer is in the editor's pixels; the canvas may be drawn smaller.
+    function frameY(clientY, viaParent) {
+      if (!viaParent || !frame || !frame.getBoundingClientRect) return clientY;
+      var box = frame.getBoundingClientRect();
+      return (clientY - box.top) / (box.width / frame.offsetWidth || 1);
     }
     function heightAt(clientY, viaParent) {
-      return m04Snap(startHeight + (clientY - frameTop(viaParent)) - startY);
+      return m04Snap(startHeight + frameY(clientY, viaParent) - startY);
     }
     function move(ev, viaParent) {
-      if (ev.clientY - frameTop(viaParent) === startY && !moved) return;
+      if (frameY(ev.clientY, viaParent) === startY && !moved) return;
       moved = true;
       // Preview only: the canvas re-renders the saved value from the server after the drop.
       el.style.boxSizing = 'border-box';

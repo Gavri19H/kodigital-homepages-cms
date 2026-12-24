@@ -151,7 +151,7 @@ import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } fr
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
   validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
-  registeredFrameProgressStyle, hasQuestionCardChoice,
+  registeredFrameProgressStyle,
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -6303,8 +6303,8 @@ export function renderComposedVariantPreview(
     headerNodes = parseSectionComponents(header[0].section.content_json);
     headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes);
   }
-  // Play draws the visitor's frame slot for every frame composition. Only the dynamic frame CSS depends on frameLayout.
-  const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
+  // A newer page always carries the frame's own styles (serve.ts, dynamicRuntimeTags): its preview does too.
+  const frameLayout = dynamicPage && composition;
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const markup = hasHeaderParts
     ? resolved.sections.map(({ section }) => ({ nodes: parseSectionComponents(section.content_json) })) : undefined;
@@ -6370,7 +6370,9 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (hasHeaderParts || framePacks.length || playProgress ||
+    // Without them Play draws no header, progress row, Back or footer (studio/play.ts, headerPreview), so a page on the newer engine
+    // always sends them. The list is the older engine's, whose preview stays as it was.
+    const customHeader = frame && (dynamicPage || hasHeaderParts || framePacks.length || playProgress ||
       frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||

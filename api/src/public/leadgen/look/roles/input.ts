@@ -22,7 +22,8 @@ const BOXES = { "part-name": ".lg-name-group", "part-address": ".lg-address-fiel
   "part-car": ':is(.lg-vehicle,.lg-vehicle-dropdown,.lg-searchable-dropdown)[data-component-type$="DropdownQuestion"]' };
 /** The width and the side space act on that box, as the old setting does, or on a field that has none; never on both. */
 const PLACE = ["size.width", "size.max_width", "place.left", "place.right"];
-const ALONE = `${FIELD}:where(:not(:is(.lg-name-group,.lg-address-fieldset,.lg-currency,.lg-vehicle,.lg-vehicle-dropdown,.lg-searchable-dropdown) *))`;
+const IN_BOX = ".lg-name-group,.lg-address-fieldset,.lg-currency,.lg-vehicle,.lg-vehicle-dropdown,.lg-searchable-dropdown,.l1-phone-country";
+const ALONE = `${FIELD}:where(:not(:is(${IN_BOX},.lg-field-box) *))`;
 
 export const role: RoleDef = {
   id: "input", label: "Input field", owner: "S4",
@@ -32,6 +33,11 @@ export const role: RoleDef = {
       { part, selector: FIELD, except: PLACE },
       { part, selector: (BOXES as Record<string, string>)[part] ?? ALONE, only: PLACE },
     ]),
+    // With an icon the field and the icon share a box, and the icon goes along with it.
+    ...["part-email", "part-date", "part-free-text", "part-phone", "part-zip"].map(part => (
+      { part, selector: `.lg-field-box:where(:not(:is(${IN_BOX}) *))`, holds: FIELD, only: PLACE })),
+    // With a country picker the list and the field share this box, and the box takes the width and the side.
+    { part: "part-phone", selector: ".l1-phone-country", only: PLACE },
     { part: "part-number", selector: FIELD + ":where([data-l2-proxy])", sizedItem: "share",
       only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
   ],

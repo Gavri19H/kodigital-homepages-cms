@@ -37,11 +37,30 @@ export const iconlistWidget: InspectorWidgetDef = {
       var region = doc && doc.getElementById('lg-studio-canvas-render');
       if (!region) return;
       function paint() {
+        paintLists(region, function (id) { var ref = findRef(id); return ref && ref.node; });
+      }
+      observer = new MutationObserver(paint);
+      observer.observe(region, { childList: true });
+      paint();
+    }
+    // Another screen, drawn without scripts too (studio/preview.ts names its parts).
+    var other = document.querySelector('.studio-preview-canvas');
+    if (other) other.addEventListener('load', function () {
+      var body = other.contentDocument && other.contentDocument.body;
+      function find(id, nodes) {
+        return (nodes || []).reduce(function (found, node) {
+          return found || (node.question_id === id ? node : find(id, node.children));
+        }, null);
+      }
+      if (body) paintLists(body, function (id) { return find(id, other.drawnParts); });
+    });
+    function paintLists(region, nodeOf) {
+        var doc = region.ownerDocument;
         var roots = region.querySelectorAll('p.lg-text-list[data-question-id]');
         Array.prototype.forEach.call(roots, function (root) {
           if (root.hasAttribute('data-p05-list-preview')) return;
-          var ref = findRef(root.getAttribute('data-question-id'));
-          var dyn = ref && ref.node.props && ref.node.props.dyn;
+          var node = nodeOf(root.getAttribute('data-question-id'));
+          var dyn = node && node.props && node.props.dyn;
           var options = dyn && dyn.icon_list;
           // A list with P05 settings is drawn by its previewMarkup (data-p05-list-preview).
           if (!options || !Array.isArray(options.items)) return;
@@ -91,10 +110,6 @@ export const iconlistWidget: InspectorWidgetDef = {
             });
           }
         });
-      }
-      observer = new MutationObserver(paint);
-      observer.observe(region, { childList: true });
-      paint();
     }
     frame.addEventListener('load', connect);
     Promise.resolve().then(connect);
