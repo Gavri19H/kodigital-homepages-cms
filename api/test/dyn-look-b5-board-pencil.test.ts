@@ -103,7 +103,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("[data-template-menu] [role=menuitem]", { hasText: "Your week" }).click();
     await page.locator("[data-funnel-col] [data-sec-chip]").first().waitFor();
     await pencil("[data-funnel-col]").waitFor();
-    await page.evaluate(() => (window as any).__LG_INSPECTOR__.screens?.open("fn-board"));
+    await page.evaluate(() => (globalThis as any).window.__LG_INSPECTOR__.screens?.open("fn-board"));
     await page.locator('[data-insp-control="fn-board/funnel/btns-7"] button', { hasText: "Open in the editor" }).click();
     await editor(spare);
   }, 60_000);
