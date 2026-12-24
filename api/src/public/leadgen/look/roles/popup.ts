@@ -10,13 +10,18 @@
 // dyn-legacy.generated.ts) targets these elements.
 import type { RoleDef } from "../roles";
 
+// A message draws its fill and its words from its own two variables (after-answer.ts css): at the top or the bottom of the screen
+// the fill is a layer over the card's colour, which a background-color would stay under. A question's own bar colour or look sets
+// the same variables on its message (r6-p11/toast-model.ts toastStyle) and so counts before this one.
+const message = { "background-color": "--lg-dyn-toast-bg", color: "--lg-dyn-toast-fg" } as const;
+
 export const role: RoleDef = {
   id: "popup", label: "Pop-up", owner: "S5",
   elements: [
     { part: "page", selector: ".lg-dyn-popup-host > [data-lg-section]" },
     { part: "page", selector: ".lg-dyn-popup-host > .lg-dyn-popup-backdrop", only: ["box.backdrop_blur"] },
-    { part: "page", selector: "[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)", fixedEdge: "bottom" },
-    { part: "page", selector: "[data-l2-toast=top]", fixedEdge: "top" },
-    { part: "page", selector: "[data-l2-toast=inline]" },
+    { part: "page", selector: "[data-l2-toast=bottom]:not(:has(> .lg-dyn-popup--sheet[data-lg-dyn-popup-open]) > *)", fixedEdge: "bottom", asVars: message },
+    { part: "page", selector: "[data-l2-toast=top]", fixedEdge: "top", asVars: message },
+    { part: "page", selector: "[data-l2-toast=inline]", asVars: message },
   ],
 };

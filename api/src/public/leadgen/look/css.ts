@@ -447,7 +447,7 @@ function scoped(scope: string, sel: string): string {
 interface El {
   sel: string; pseudo: string; container?: string; tick?: string; list?: string;
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
-  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair";
+  only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair"; asVars?: Readonly<Record<string, string>>;
   outOfFlowBefore?: string;
   listItem?: string;
   layoutBox?: "root" | "slot";
@@ -894,6 +894,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const others = `:where(:not(${def.states.picked.replaceAll("&", "")}))`;
       if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
       decls = decls.filter(d => !isColour(d));
+    }
+    if (el.asVars) {
+      const own = el.asVars, vars = decls.filter(([p]) => Object.hasOwn(own, p));
+      if (vars.length) out.push(`${forms(scope, el, partScope).join(",")}{${vars.map(([p, v]) => `${own[p]}:${v}`).join(";")}}`);
+      decls = decls.filter(([p]) => !Object.hasOwn(own, p));
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.

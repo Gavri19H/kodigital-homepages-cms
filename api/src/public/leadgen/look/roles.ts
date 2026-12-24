@@ -43,6 +43,9 @@ export interface RoleElement {
   inner?: boolean;
   ownLayout?: boolean;
   fixedEdge?: "bottom" | "top";
+  /** These properties are written as the element's own variables (property -> variable), without !important: the element's
+   *  stylesheet draws them, and a value the part itself sets on the element counts before the look. */
+  asVars?: Readonly<Record<string, string>>;
 }
 
 export interface RoleDef {
