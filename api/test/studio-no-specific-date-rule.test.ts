@@ -88,7 +88,7 @@ async function visit(screens: Obj[][], { hideFirst = false } = {}) {
 describe("on the page", () => {
   const two = [[date(), next("n0")], [words("yes", "yes"), next("n1"), back], [words("end")]];
 
-  it("tick = Yes with an empty date; a date after it = No; the tick again = Yes; taken away = No", async () => {
+  it("tick = Yes with an empty date; a date after it = No; the tick again = Yes; taken away = neither, as before it", async () => {
     const page = await visit([[date(), next("n0")], [words("end")]]);
     expect(page.rule(), "open and untouched: neither").toBeUndefined();
     page.tick(true);
@@ -98,7 +98,9 @@ describe("on the page", () => {
     page.tick(true);
     expect([page.rule(), page.answers()]).toEqual(["yes", { target: "" }]);
     page.tick(false);
-    expect([page.rule(), page.answers()]).toEqual(["no", { target: "" }]);
+    expect([page.rule(), page.answers()]).toEqual([undefined, { target: "" }]);
+    page.next(0);
+    expect([page.at(), page.rule()], "left").toEqual([1, "no"]);
   });
 
   it("a screen for Yes only, forward and Back", async () => {
@@ -148,6 +150,20 @@ describe("on the page", () => {
     const page = await visit([[date(), next("n0")], [words("no"), next("n1")].map(part => ({ ...part, conditional: { when: FIELD, op: "eq", value: "no" } })), [words("end")]]);
     page.next(0);
     expect([page.at(), page.rule(), page.answers()]).toEqual([1, "no", {}]);
+  });
+
+  it("a date given, then taken away: neither; then left: No; back on the screen it stays No until the tick", async () => {
+    const page = await visit([[date(), next("n0")], [words("mid"), next("n1"), back], [words("end")]]);
+    page.type("2027-07-01");
+    expect(page.rule(), "a date").toBe("no");
+    page.type("");
+    expect(page.rule(), "taken away").toBeUndefined();
+    page.next(0);
+    expect([page.at(), page.rule(), page.answers().target || ""]).toEqual([1, "no", ""]);
+    page.back(1);
+    expect([page.at(), page.rule()], "back: it was answered").toEqual([0, "no"]);
+    page.tick(true);
+    expect(page.rule()).toBe("yes");
   });
 
   it("two date questions on one screen each have their own", async () => {
@@ -211,7 +227,8 @@ describe("in the editor", () => {
       expect((await send("PATCH", "/sections/" + screens[1]!.public_id, { content_json: { components: [...parts, next("n")] } })).status).toBe(200);
       expect(await fields()).toEqual([]);
       const found = (await send("GET", `/dyn/check/section/${screens[2]!.public_id}?scope=quotes`)).json;
-      expect(JSON.stringify(found), "the publish check has no code in its words").not.toContain("dyn:l1:no_date_");
+      expect(found.findings.length).toBeGreaterThan(0);
+      expect(JSON.stringify(found.findings.map((f: Obj) => f.message)), "the publish check has no code in its words").not.toContain("dyn:l1:no_date_");
       expect((await send("GET", flow)).json.settings.screens[0].show_when.conditions[0].when, "the rule itself stays").toBe(FIELD);
       expect(JSON.stringify((await send("PUT", flow, { ...rule, codes: true })).json), "a save says which condition").toContain("Choose a field from the list for condition 1.");
     }

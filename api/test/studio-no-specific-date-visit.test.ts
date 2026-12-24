@@ -74,6 +74,7 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
     const editor = await context.newPage();
     editor.on("dialog", d => { d.accept().catch(() => {}); });
     await editor.goto(`https://editor.invalid/admin/leadgen/quotes/${quote.public_id}/edit`);
+    await editor.locator('[data-tab-area="logic"]').click();
     await editor.locator('.lg-qtab[data-tab="dyn-flow"]').click();
     const row = editor.locator(`[data-l12-screen="${screen}"]`).filter({ has: editor.locator("[data-l12-show-add]") }).first();
     await row.waitFor({ state: "attached" });

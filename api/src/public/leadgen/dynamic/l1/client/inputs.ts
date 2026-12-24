@@ -365,7 +365,7 @@ function mountNoSpecificDate(input: HTMLInputElement, label: string, field: stri
     row.setAttribute("data-selected", String(checked));
     if (checked) wrap.setAttribute("data-l1-no-date", "");
     else wrap.removeAttribute("data-l1-no-date");
-    keepNoDate(field, checked);
+    keepNoDate(field, checked, !!input.value);
   }
   // Back on this screen after a reload: the tick stands as it was left, unless a date was given since.
   if (wasNoDate(field)) sync(true);
@@ -379,7 +379,7 @@ function mountNoSpecificDate(input: HTMLInputElement, label: string, field: stri
     input.dispatchEvent(new Event("change", { bubbles: true }));
     clearing = false;
   });
-  const editDate = () => { if (!clearing && (checkbox.checked || input.value)) sync(false); };
+  const editDate = () => { if (!clearing) sync(false); };
   input.addEventListener("input", editDate);
   input.addEventListener("change", editDate);
 }

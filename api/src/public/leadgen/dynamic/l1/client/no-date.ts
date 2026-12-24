@@ -32,9 +32,12 @@ export function noDateBoot(api: LgDynEngineApi): void {
   void Promise.resolve().then(() => { starting = false; });
 }
 
-/** The tick was set or taken away, or a date was given. */
-export function keepNoDate(field: string | undefined, ticked: boolean): void {
-  if (engine && field) ticks()[field] = ticked;
+/** The tick was set or taken away, or the date was edited. With neither a tick nor a date the question is as open as before:
+ *  no answer until its screen is left (noDateAsked). */
+export function keepNoDate(field: string | undefined, ticked: boolean, given: boolean): void {
+  if (!engine || !field) return;
+  if (ticked || given) ticks()[field] = ticked;
+  else delete ticks()[field];
 }
 /** Taking the tick away changes no answer, so nothing else tells the rules. */
 export function noDateChanged(): void {
