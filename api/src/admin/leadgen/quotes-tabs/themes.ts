@@ -570,7 +570,9 @@ export const THEME_LIBRARY_ACTIONS = `
         if (!response.ok) {
           var fields = data.fields || {};
           var detail = Object.keys(fields).map(function (key) { return fields[key]; }).join(' ');
-          throw new Error(detail || data.error || 'Could not read or save the theme.');
+          var refused = new Error(detail || data.error || 'Could not read or save the theme.');
+          refused.refused = response.status < 500; // the server said no; any other failure leaves open what it did
+          throw refused;
         }
         return data;
       });

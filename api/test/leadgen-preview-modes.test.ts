@@ -30,6 +30,7 @@ import type {
   LeadgenQuoteRow,
   LeadgenSectionRow,
 } from "../src/admin/leadgen/db-types";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -515,8 +516,9 @@ describeDb("preview modes — POST /variants/:id/preview (13 §13.4)", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("draft_frame_config / draft_theme render for THIS response only — nothing persists (C5)", async () => {
+  it.each(["older", "newer"] as const)("draft_frame_config / draft_theme render for THIS response only — nothing persists (C5) (%s funnel)", async kind => {
     const fx = await seedFixture();
+    if (kind === "older") await markOlderEngine(fx.sdb, fx.funnelPublicId); // nothing stored; a new funnel stores its engine
     const storedBefore = fx.sdb
       .prepare("SELECT frame_config_json AS f, theme_json AS t FROM leadgen_funnels WHERE public_id = ?")
       .get(fx.funnelPublicId) as { f: string | null; t: string | null };
@@ -548,7 +550,7 @@ describeDb("preview modes — POST /variants/:id/preview (13 §13.4)", () => {
       .get(fx.funnelPublicId) as { f: string | null; t: string | null };
     expect(storedAfter).toEqual(storedBefore);
     expect(storedAfter.f).toBe(JSON.stringify(FRAME_CONFIG));
-    expect(storedAfter.t).toBeNull();
+    expect(storedAfter.t).toBe(kind === "older" ? null : '{"engine":"dyn"}');
 
     // A schema-invalid draft → 400 + §3.6 problems (no silent legacy render).
     const bad = await postPreview(fx, { mode: "frame", draft_frame_config: { bogus: {} } });
@@ -558,6 +560,32 @@ describeDb("preview modes — POST /variants/:id/preview (13 §13.4)", () => {
 
     const badTheme = await postPreview(fx, { mode: "section", draft_theme: { palette: { nope: "#123456" } } });
     expect(badTheme.status).toBe(400);
+  });
+
+  it("a new funnel's saved bar thickness is drawn without a draft, and an unsaved position beats the saved one", async () => {
+    const fx = await seedFixture();
+    const progress = { ...FRAME_CONFIG.progress, thickness: "l", position: "top" };
+    const save = await admin.request(`${API}/funnels/${fx.funnelPublicId}/frame`,
+      jsonInit("PUT", { frame_config_json: { ...FRAME_CONFIG, progress } }), fx.env);
+    expect(save.status, await save.clone().text()).toBe(200);
+    const preview = async (body: object) => {
+      const res = await postPreview(fx, { mode: "section", ...body });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const { html, css } = ((await res.json()) as V25Preview).preview;
+      const [bar, logo] = ["progress", "logo"].map(region => html!.indexOf(`data-frame-region="${region}"`)) as [number, number];
+      expect(Math.min(bar, logo), "both regions are drawn").toBeGreaterThan(-1);
+      return { html: html!, css, barFirst: bar < logo };
+    };
+
+    // As the Templates tab after a reload: nothing changed, so it sends no draft.
+    const reopened = await preview({});
+    expect(reopened.barFirst, "saved position").toBe(true);
+    // The look's own rule, or the frame's class: either draws Thick.
+    expect(reopened.css.includes(".lg-progress-track{height:12px!important}") || reopened.html.includes("lg-frame-progress--th-l"),
+      "saved thickness").toBe(true);
+
+    const draft = await preview({ draft_frame_config: { ...FRAME_CONFIG, progress: { ...progress, position: "above_unit" } } });
+    expect(draft.barFirst, "unsaved position").toBe(false);
   });
 
   it("v2.5 modes on a LEGACY funnel (no frame) compose the pinned legacy shell — never a 500", async () => {

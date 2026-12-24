@@ -12,7 +12,7 @@ import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/st
 import { fieldCss } from "../src/public/leadgen/dynamic/r6-p04/appearance";
 import { packsFor } from "../src/public/leadgen/dynamic/registry";
 import { role } from "../src/public/leadgen/look/roles/answer_card";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { parseDom, specIfMatches, visiblePage } from "./helpers/leadgen-visible-paint";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
@@ -81,6 +81,7 @@ beforeAll(async () => {
   expect(section.status).toBe(201);
   sectionPath = "/api/admin/leadgen/sections/" + section.json.public_id;
   const route = `/admin/leadgen/sections/${section.json.public_id}/edit?quote_id=${quote.json.id}`;
+  await markOlderEngine(db, (quote.json.funnels as { public_id: string }[])[0]!.public_id); // a new funnel is born on the newer engine
   classic = await inspector(route);
   await markNewerEngine(db);
   newer = await inspector(route);

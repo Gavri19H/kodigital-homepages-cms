@@ -8,6 +8,9 @@ export function compareToken(i: { versionId: string; sections: { id: string; rev
   return "lm1-" + fnv1a64(JSON.stringify([i.versionId, sections]));
 }
 
+/** What a write is built from, as one short mark (Apply template and its Undo, frame-handlers.ts). */
+export const stateToken = (...state: unknown[]): string => `"t-${fnv1a64(JSON.stringify(state))}"`;
+
 function fnv1a64(text: string): string {
   let hash = 0xcbf29ce484222325n;
   for (let index = 0; index < text.length; index++) {

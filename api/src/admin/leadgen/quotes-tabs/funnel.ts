@@ -19,6 +19,7 @@
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
@@ -37,6 +38,8 @@ import { FUNNEL_TOKEN_ROLES } from "../../../public/leadgen/designs/theme";
 // selected; the visitor-facing resolution path is untouched (I1/I2).
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { ENTRY_KNOWN_SLOT_FIELDS } from "../../../public/leadgen/resolver";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { clearedByNull } from "../../../public/leadgen/look/write-through";
 // R2 P2 tail (item 2): the preset-resolve algorithm quotes-tabs/themes.ts's
 // THEMES_TAB_SCRIPT already uses (MINOR-1) — extracted to a shared module so
 // this island's own one-Save theme path (normalizedThemePut) resolves a
@@ -1835,7 +1838,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
-        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
+        getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
       var page = pageSave(funnelBase);
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
@@ -1851,6 +1854,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
+        if (clearedPhoneFrame && getPath(workingFrame, 'mobile.logo_size') === null) { // taken back and saved
+          clearPath(workingFrame, 'mobile.logo_size');
+          if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
         if (res1.body !== null) { frameDirty = false;${inspectorHost ? " frameDirtyPaths.clear();" : ""} }${inspectorHost ? `
         var target = saveTargetFunnelPublicId();
@@ -2107,9 +2114,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var group = path.split('.')[0];
     var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
     if (path === 'mobile.logo_size' && value === null) {
-      if (getPath(target, path) === undefined) { return; }
-      clearPath(target, path);
-      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      if (getPath(target, path) == null) { return; }
+      // The funnel's size is a look: the save must say it was taken back (null), a missing field is no reset.
+      if (target === workingFrame) { setPath(target, path, null); }
+      else {
+        clearPath(target, path);
+        if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      }
       // Reopening the tab must not restore the deleted funnel size from the boot projection.
       if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
     } else {
@@ -2838,15 +2849,21 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     return shown;
   }
+  // The settings whose own look is none of their options: no choice is pressed until the person picks one.
+  var FRAME_FIELD_OF = ${JSON.stringify(Object.fromEntries(MAP_ROWS.flatMap(row => clearedByNull(row) ? [[row.control, clearedByNull(row)]] : [])))};
+  function unmatchedFrameFields() {
+    return (frameState.unmatched_presets || []).map(function (id) { return FRAME_FIELD_OF[id]; })
+      .filter(function (path) { return path && getPath(workingFrame, path) == null; });
+  }
   function populateAllControls() {
-    var eff = clientEffective();
+    var eff = clientEffective(), unmatched = unmatchedFrameFields();
     var controls = root.querySelectorAll('[data-frame-key]');
     var i;
     for (i = 0; i < controls.length; i++) {
       var el = controls[i];
       var val = getPath(eff, el.getAttribute('data-frame-key'));
       if (el.type === 'checkbox') { el.checked = val === true; }
-      else if (el.type === 'radio') { el.checked = String(val) === el.value; }
+      else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { el.value = val === null || val === undefined ? '' : String(val); }
     }
     var manual = root.querySelector('[data-manual-logo]');
@@ -5772,19 +5789,25 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   function placeInlineErr(p, nearEl) {
     if (!nearEl || !nearEl.parentNode) { board.insertBefore(p, board.firstChild); return; }
     var host = nearEl.parentNode; var before = nearEl.nextSibling;
-    if (isRowFlow(host)) {
+    // "+ section" is too narrow to hold the message: it takes a whole row of the page's card.
+    if (isRowFlow(host) && !(nearEl.hasAttribute && nearEl.hasAttribute('data-add-shared-section'))) {
       host = (nearEl.querySelector ? nearEl.querySelector('.lg-col-body') : null) || nearEl;
       before = host.firstChild;
     }
     if (isRowFlow(host)) { p.style.flex = '1 0 100%'; }
     host.insertBefore(p, before);
   }
-  function showInlineErr(nearEl, msg) {
+${ENGINE_WAY_SCRIPT}
+  function showInlineErr(nearEl, msg, body) {
     clearInlineErrs();
+    var saved = document.getElementById('lg-quote-ok');
+    if (saved) { saved.hidden = true; } // "Saved." of an earlier save doesn't stand above a refusal
     var p = document.createElement('div');
     p.className = 'lg-board-inline-err';
     p.setAttribute('role', 'alert');
     p.appendChild(document.createTextNode(msg));
+    var way = body && engineWay(body);
+    if (way) { p.appendChild(way); }
     placeInlineErr(p, nearEl);
     if (p.scrollIntoView) { p.scrollIntoView({ block: 'nearest' }); }
   }
@@ -5876,7 +5899,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var refusedCol = ancestorWithAttr(nearEl, 'data-funnel-col');
         dropProvisional(refusedCol);
         unhideProvisional(refusedCol);
-        showInlineErr(nearEl, firstFieldError(res.body));
+        showInlineErr(nearEl, firstFieldError(res.body), res.body);
         return;
       }
       reloadPage();
@@ -5910,8 +5933,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
         suppressNextLibClick = false;
-        if (onError) { onError(firstFieldError(res.body)); return; }
-        showInlineErr(nearEl, firstFieldError(res.body)); return;
+        if (onError) { onError(firstFieldError(res.body), res.body); return; }
+        showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
       }
       reloadPage();
     });
@@ -6056,19 +6079,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     var ordinal = maxOrdinal + 1;
     req('POST', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnels', { funnel_name: 'New funnel ' + ordinal }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
   function duplicateFunnel(pub) {
     req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
   function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -6081,7 +6104,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -6104,7 +6127,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   function deleteFunnel(pub) {
     req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     });
   }
@@ -6324,7 +6347,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var next = nameEl.textContent.replace(/^\\s+|\\s+$/g, '');
       if (!commit || next === '' || next === original) { nameEl.textContent = original; return; }
       req('PATCH', API + '/funnels/' + encodeURIComponent(funnelPub), { funnel_name: next }).then(function (res) {
-        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body)); return; }
+        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body), res.body); return; }
         reloadPage();
       });
     }
@@ -6431,7 +6454,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       // every 200 closed the new tab behind a generic "Something went wrong".
       var p = (res.body && res.body.preview) || null;
       var body = p ? (p.desktop || p.html || '') : '';
-      if (!res.ok || !body) { if (w) { w.close(); } showInlineErr(null, firstFieldError(res.body)); return; }
+      if (!res.ok || !body) { if (w) { w.close(); } showInlineErr(null, firstFieldError(res.body), res.body); return; }
       // Markup + chrome CSS arrive separately, so the tab needs a document
       // around them. Static title: no author string is interpolated here.
       var doc = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
@@ -6806,8 +6829,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
-            if (onError) { onError(firstFieldError(res.body)); return; }
-            showInlineErr(null, firstFieldError(res.body)); return;
+            if (onError) { onError(firstFieldError(res.body), res.body); return; }
+            showInlineErr(null, firstFieldError(res.body), res.body); return;
           }
           reloadPage();
         });
@@ -6862,8 +6885,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // use). Success reloads the page (ctx.save's own tail), which tears the
     // dialog down.
     hide(err);
-    abCtx.save({ kind: 'ab', allocations: allocations }, function (msg) {
-      showErr(abDialog.querySelector('[data-ab-error]'), msg);
+    abCtx.save({ kind: 'ab', allocations: allocations }, function (msg, body) {
+      var err = abDialog.querySelector('[data-ab-error]'); var way = body && engineWay(body);
+      showErr(err, msg);
+      if (way) { err.appendChild(way); }
     });
   }
   function revertAbToFixed() {
@@ -6994,8 +7019,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // same [data-ruled-error] line the client-side checks above use). Success
     // reloads the page (ctx.save's own tail), which tears the dialog down.
     hide(err);
-    ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg) {
-      showErr(ruledDialog.querySelector('[data-ruled-error]'), msg);
+    ruledCtx.save({ kind: 'ruled', cases: cases, default_section_id: def }, function (msg, body) {
+      var err = ruledDialog.querySelector('[data-ruled-error]'); var way = body && engineWay(body);
+      showErr(err, msg);
+      if (way) { err.appendChild(way); }
     });
   }
   function revertRuledToFixed() {

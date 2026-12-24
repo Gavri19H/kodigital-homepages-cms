@@ -84,6 +84,8 @@
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
 import { escapeHtml } from "../templates/layout";
+import { copiedName, originalName } from "../../leadgen/copy-name";
+import { embedFn } from "./embed-fn";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
@@ -107,6 +109,7 @@ import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
+import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
 import { differentHereModule, copyLookModule } from "./looks-copy/studio";
@@ -193,6 +196,7 @@ import {
 // v3.1 §3 design tokens — the ONLY color/type/spacing/radius/geometry values
 // the re-chromed shell may use; sourced here so the Gate-1b token audit can
 // verify every computed style traces to this single module (contract §13).
+import { ENGINE_WAY_SCRIPT } from "./looks-move/engine-way";
 import { STUDIO_COLOR, STUDIO_GEOMETRY, STUDIO_RADIUS, STUDIO_TYPE } from "./studio-tokens";
 // F18 Vehicle database: which component types may take their choices from the
 // vehicle list (the island gets the same sets as one JSON literal).
@@ -1101,12 +1105,12 @@ export function renderStudioSettings(view: StudioSectionView, mapsKeyConfigured:
   <form id="lg-section-form" novalidate style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end">
     <div class="form-group" style="flex:1.5;margin:0">
       <label class="form-label" for="lg-section-headline" style="display:block;font-size:11px;font-weight:700;color:${STUDIO_COLOR.mutedLabel};margin-bottom:5px">Question headline *</label>
-      <input id="lg-section-headline" name="headline_text" required aria-required="true" value="${escapeHtml(view.headline_text)}" style="width:100%;padding:10px 13px;font-size:15px;font-weight:600;color:${STUDIO_COLOR.ink};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white}" />
+      <textarea id="lg-section-headline" name="headline_text" required aria-required="true" rows="1" style="width:100%;padding:10px 13px;font-size:15px;font-weight:600;color:${STUDIO_COLOR.ink};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white};font-family:inherit;resize:none;field-sizing:content">${escapeHtml(view.headline_text)}</textarea>
       ${hiddenChip("section_headline")}
     </div>
     <div class="form-group" style="flex:1.2;margin:0">
       <label class="form-label" for="lg-section-subheadline" style="display:block;font-size:11px;font-weight:700;color:${STUDIO_COLOR.mutedLabel};margin-bottom:5px">Subheadline <span style="font-weight:500;color:${STUDIO_COLOR.sectionEyebrow}">&#183; optional</span></label>
-      <input id="lg-section-subheadline" name="subheadline_text" value="${escapeHtml(view.subheadline_text ?? "")}" style="width:100%;padding:10px 13px;font-size:13.5px;color:${STUDIO_COLOR.text2Strong};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white}" />
+      <textarea id="lg-section-subheadline" name="subheadline_text" rows="1" style="width:100%;padding:10px 13px;font-size:13.5px;color:${STUDIO_COLOR.text2Strong};border:1px solid ${STUDIO_COLOR.stripInputBorder};border-radius:${STUDIO_RADIUS.control}px;outline:none;background:${STUDIO_COLOR.white};font-family:inherit;resize:none;field-sizing:content">${escapeHtml(view.subheadline_text ?? "")}</textarea>
       ${hiddenChip("section_subheadline")}
     </div>
     <div style="flex:0 0 auto;padding-bottom:11px;font-size:11.5px;color:${STUDIO_COLOR.faintSub};display:flex;align-items:center;gap:6px;max-width:150px;line-height:1.35">
@@ -4814,6 +4818,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
           previewBody.design_overrides = draft.design_overrides || null;
+          previewBody.headline = draft.headline_text || '';
+          previewBody.subheadline = draft.subheadline_text || '';
           if (draft.continue_timing || (draft.dyn && draft.dyn.continue_timing)) {
             previewBody.continue_timing = draft.continue_timing;
             previewBody.dyn = draft.dyn;
@@ -4857,6 +4863,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   InspectorContext & { lazyWidgetsUrl?: string; modules?: typeof studioModules }): string {
   return `
   var studioListeners = Object.create(null);
+${ENGINE_WAY_SCRIPT}
   function emitStudioEvent(event, detail) {
     (studioListeners[event] || []).forEach(function (fn) {
       try { fn(detail); } catch (err) { console.error('Studio event', event, err); }
@@ -4865,6 +4872,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
   // Register before the adapter's capture listener, which collects the selected part.
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
+  var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
       emitStudioEvent('before-save', { cancel: function (message) {
@@ -5093,7 +5101,7 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           return reply.json().then(function (saved) {
             if (reply.ok) { return openCopy(); }
             throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
-              (saved.error || 'Save failed') + '. Save again to keep them in the copy.');
+              (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
           });
         });
       }).catch(function (error) {
@@ -5108,6 +5116,30 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         feedback(error.message);
       });
     }
+    function addCopyChoice(row) {
+      var choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'btn btn-sm btn-outline';
+      var label = row.funnel_name + ' · ' + row.variant_label;
+      choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
+      choice.addEventListener('click', function () { editCopy(row); });
+      choices.appendChild(choice);
+    }
+    // After a save refused because of an older funnel: only the funnels a copy helps, live or not. The funnel (or the
+    // quote) this page was opened from comes first; when that leaves one, the press makes its copy at once.
+    offerEngineCopy = function (rows) {
+      if (saveBusy() || copying) { return; }
+      var from = new URLSearchParams(window.location.search);
+      [['funnel_public_id', 'funnel'], ['quote_public_id', 'quote_id']].forEach(function (key) {
+        var mine = rows.filter(function (row) { return row[key[0]] === from.get(key[1]); });
+        if (mine.length) { rows = mine; }
+      });
+      while (choices.firstChild) { choices.removeChild(choices.firstChild); }
+      rows.forEach(addCopyChoice);
+      error.hidden = saveAll.hidden = true;
+      notice.hidden = picker.hidden = cancel.hidden = false;
+      if (rows.length === 1) { editCopy(rows[0]); } else { choices.firstChild.focus(); }
+    };
     // Replace the classic usage reader in V2 so the scope header and Save
     // guard share the very same GET. No Save-time read for an untouched form.
     loadUsage = function () {
@@ -5123,16 +5155,13 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           notice.hidden = !liveCount;
           if (liveCount) {
             var names = new Map();
-            rows.forEach(function (row) {
-              names.set(row.funnel_public_id, row.funnel_name);
-              var choice = document.createElement('button');
-              choice.type = 'button';
-              choice.className = 'btn btn-sm btn-outline';
-              var label = row.funnel_name + ' · ' + row.variant_label;
-              choice.textContent = row.quote_name === row.funnel_name ? label : row.quote_name + ' · ' + label;
-              choice.addEventListener('click', function () { editCopy(row); });
-              choices.appendChild(choice);
+            // The server copies only a section on a version's own page; on a quote's shared first page there is no such button.
+            var own = rows.filter(function (row) {
+              return usageRows.some(function (used) { return used.variant_public_id === row.variant_public_id; });
             });
+            copy.hidden = !own.length;
+            rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
+            (own.length ? own : rows).forEach(addCopyChoice);
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
@@ -5259,6 +5288,9 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; seenInputs[key] = el.value; }
         if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
       });
+    } else {
+      // A draft takes them as they wait in the panel.
+      Object.keys(stripTextIds).forEach(function (key) { if (paths.indexOf(key) !== -1) { target[key] = record[key]; } });
     }
     var changed = false;
     var previousOverrides = target.design_overrides;
@@ -5390,6 +5422,57 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
       json: function () { return Promise.resolve(body); }
     };
   }
+  // C-0028: the server files a saved setting where the page reads it (node.look) and hands the parts back as the editor
+  // shows them. An editor that stays open after a save takes them over: with its own copy, the next save would read the
+  // missing look as a reset. What was typed while the save ran is laid on top and stays to be saved.
+  function layOver(base, was, now) {
+    var plain = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
+    Object.keys(Object.assign({}, was, now)).forEach(function (key) {
+      if (JSON.stringify(was[key]) === JSON.stringify(now[key])) { return; }
+      if (plain(base[key]) && plain(was[key]) && plain(now[key])) { layOver(base[key], was[key], now[key]); return; }
+      if (now[key] === undefined) { delete base[key]; } else { base[key] = cloneJson(now[key]); }
+    });
+  }
+  function takeStoredParts(list, sent, stored) {
+    function byId(nodes, into) {
+      (nodes || []).forEach(function (node) { into[node.question_id] = node; byId(node.children, into); });
+      return into;
+    }
+    function alone(node) { var copy = cloneJson(node); delete copy.children; return copy; }
+    var was = byId(sent, {}), is = byId(stored, {});
+    (function visit(nodes) {
+      nodes.forEach(function (node) {
+        var id = node.question_id, children = node.children;
+        if (was[id] && is[id]) {
+          var next = alone(is[id]);
+          layOver(next, alone(was[id]), alone(node));
+          Object.keys(node).forEach(function (key) { delete node[key]; });
+          Object.assign(node, next);
+          if (children) { node.children = children; }
+        }
+        if (children) { visit(children); }
+      });
+    }(list));
+  }
+  function acceptStoredSection(sentJson, reply) {
+    return reply.clone().json().catch(function () { return {}; }).then(function (saved) {
+      var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+      var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
+      if (!inspectorApi.acceptSavedParts) { return; }
+      inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
+      if (!stored || JSON.stringify(stored) === sentJson) { return; }
+      var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
+      if (collected && collected.changed) {
+        var ref = findRef(node.question_id);
+        ref.list[ref.index] = collected.record;
+      }
+      takeStoredParts(state.content.components, sent.components, stored.components);
+      takeStoredParts(content.components, sent.components, stored.components);
+      savedSectionBody.content_json = JSON.stringify(content);
+      inspectorApi.acceptSavedParts(content.components, true);
+      if (selectedNode()) { inspectorApi.select(selectedNode()); }
+    });
+  }
   var saveInFlight = false;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
@@ -5420,7 +5503,9 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
-        if (body.content_json !== undefined) { options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' }); }
+        if (body.content_json !== undefined) {
+          options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
+        }
       }
       options.body = JSON.stringify(body);
       return fetch(url, options).then(function (reply) {
@@ -5428,10 +5513,12 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
           Object.assign(savedSectionBody, JSON.parse(options.body));
-          if (body.content_json && inspectorApi.acceptSavedParts) { inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components); }
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
-          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+          return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
+            if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+            return reply;
+          });
         }
         return reply;
       });
@@ -5477,6 +5564,11 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     state: function () {
       var open = studioSectionState();
       return state.section_settings_loaded ? withSectionInputs(open) : open;
+    },
+    // The title or subtitle as it stands now, also while it waits in a panel for Save.
+    titleText: function (key) {
+      var edit = pendingSectionEdit();
+      return edit && edit.paths.indexOf(key) !== -1 ? edit.record[key] : withStripText({})[key];
     },
     draftSection: function () {
       var draft = {
@@ -6045,7 +6137,8 @@ const SECTION_STUDIO_SCRIPT = (
     updateHistoryButtons();
   }
   function historyPush() {
-    var now = historyState();
+${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
+` : ""}    var now = historyState();
     if (now === lastSnapshot) { return false; }
     var typing = typingFocus();
     if (typing !== null && typing === lastPushFocus && undoStack.length > 0 && redoStack.length === 0) {
@@ -6221,12 +6314,12 @@ const SECTION_STUDIO_SCRIPT = (
     return c;
   }
   function removeChoiceFromNode(node, value) {
-    var idx = choiceIndexOf(node, value);
+${inspector ? PRUNE_DELETED_ANSWER + "\n" : ""}    var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
     var removedObj = node.choices[idx];
     node.choices.splice(idx, 1);
-    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
+${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
     else if (String(selectedChoiceValue) === String(value && typeof value === 'object' ? value.value : value)) { selectedChoiceValue = null; }
     afterModelChange();
     return true;
@@ -7555,10 +7648,14 @@ const SECTION_STUDIO_SCRIPT = (
     });
     return found;
   }
-  function uniqueFieldName(base) {
+  function uniqueFieldName(base) {${inspector ? `
+    var originalName = ${embedFn(originalName)};
+    var copiedName = ${embedFn(copiedName)};
+    var id = (Math.random().toString(36) + '0000000').slice(2, 8);
+    return copiedName(originalName(base), id, fieldExists, 55);` : `
     var name = base + '_copy', n = 2;
     while (fieldExists(name)) { name = base + '_copy' + n; n += 1; }
-    return name;
+    return name;`}
   }
   function internalFieldsOf() {
     var fields = [];
@@ -9024,7 +9121,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     if (!surface || !frame || !el.getBoundingClientRect || !surface.getBoundingClientRect || !frame.getBoundingClientRect) { return; }
     lastCenteredQid = qid;
     var sr = surface.getBoundingClientRect(), fr = frame.getBoundingClientRect(), qr = el.getBoundingClientRect();
-    var left = fr.left + qr.left, right = fr.left + qr.right;
+    var left = fr.left + qr.left, right = fr.left + qr.right;${inspector ? `
+    var scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)
+    left = fr.left + qr.left * scale; right = fr.left + qr.right * scale;` : ""}
     if (left >= sr.left && right <= sr.right) { return; }
     var shift = (right - left) > sr.width ? left - sr.left - 8 : (left + right) / 2 - (sr.left + sr.right) / 2;
     surface.scrollLeft = Math.max(0, surface.scrollLeft + shift);
@@ -9734,24 +9833,25 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (target && target.setAttribute) { target.setAttribute('draggable', 'true'); }
       if (!moved) { return; }
       var frame = canvasFrameEl();
-      var frameLeft = 0, frameTop = 0;
+      var frameLeft = 0, frameTop = 0${inspector ? ", scale = 1" : ""};
       if (startedInFrame && viaParent && frame && frame.getBoundingClientRect) {
         var fr = frame.getBoundingClientRect();
         frameLeft = fr.left;
-        frameTop = fr.top;
+        frameTop = fr.top;${inspector ? `
+        scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)` : ""}
       }
       var ref = findRef(qid);
       if (!ref) { return; }
       if (!ref.node.design_overrides) { ref.node.design_overrides = {}; }
       if (!ref.node.design_overrides.size) { ref.node.design_overrides.size = {}; }
       if (wSide) {
-        var deltaX = (upEv.clientX - frameLeft) - startX;
+        var deltaX = (upEv.clientX - frameLeft)${inspector ? " / scale" : ""} - startX;
         var rawWidth = wSide === 'left' ? (startWidth - deltaX) : (startWidth + deltaX);
         var clamped = snapWidthCustomPx(rawWidth);
         ref.node.design_overrides.size.width = { custom_px: clamped };
       }
       if (hSide) {
-        var deltaY = (upEv.clientY - frameTop) - startY;
+        var deltaY = (upEv.clientY - frameTop)${inspector ? " / scale" : ""} - startY;
         var rawHeight = hSide === 'top' ? (startHeight - deltaY) : (startHeight + deltaY);
         var clampedH = snapHeightCustomPx(rawHeight);
         ref.node.design_overrides.size.height = { custom_px: clampedH };
@@ -9879,7 +9979,9 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (viaParent && frame && frame.getBoundingClientRect) {
         var fr = frame.getBoundingClientRect();
         fx = clientX - fr.left;
-        fy = clientY - fr.top;
+        fy = clientY - fr.top;${inspector ? `
+        var scale = fr.width / frame.offsetWidth || 1; // the frame may be drawn smaller (studio/preview.ts)
+        fx /= scale; fy /= scale;` : ""}
       }
       clearDropClasses();
       dropHint = null;
@@ -10286,7 +10388,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       nodes[i].className = qid === selectedQuestionId ? base + ' ' + SELECT_CLASS : base;
       // §5.4: legacy frame-scope node → amber badge (unless Keep-acknowledged
       // this session). Inserted as a SIBLING above the node element.
-      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true && nodes[i].parentNode) {
+      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true${inspector ? " && ref" : ""} && nodes[i].parentNode) {
         nodes[i].parentNode.insertBefore(buildFrameBadge(qid, nodeType), nodes[i]);
       }
       // R2 P8 M6/R4 — the "fills: city" chip is GONE from the canvas. It was
@@ -10464,8 +10566,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       chip.className = 'studio-container-chip' + (qid === selectedQuestionId ? ' studio-container-chip-selected' : '');
       chip.setAttribute('data-container-chip', qid);
       chip.setAttribute('title', 'Select this ' + typeLabel(type));
-      chip.appendChild(document.createTextNode(typeLabel(type)));
-      node.insertBefore(chip, node.firstChild);
+${inspector ? `      // Last and empty (studio/preview.ts writes the name with CSS): in front, the first real part would get the space between parts,
+      // and the look rules count every filled element as a part.
+      chip.setAttribute('aria-label', typeLabel(type));
+      node.appendChild(chip);` : `      chip.appendChild(document.createTextNode(typeLabel(type)));
+      node.insertBefore(chip, node.firstChild);`}
     }
   }
   function clearDropClasses() {
@@ -11569,7 +11674,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var el = document.querySelector('[data-studio-rename-warning]');
     if (!el) { return; }
     if (!oldField || newField === oldField) { el.hidden = true; el.textContent = ''; return; }
-    // §7.4: the destructive control carries its CONSEQUENCE inline, counted
+${inspector ? `    // A new name takes the question's own Offer mappings along when the section is saved; rules keep the name they were given.
+    var part = selectedNode(), refs = findConditionalRefs(oldField), msg = '';
+    var mapCount = state.answer_maps.filter(function (map) { return map && part && map.question_id === part.question_id; }).length;
+    if (mapCount > 0) { msg = 'Saving takes ' + (mapCount === 1 ? 'the Offer mapping' : 'the ' + mapCount + ' Offer mappings') + ' of this question along to the new name. '; }
+    msg += 'Rules that use "' + oldField + '" keep the old name.';
+` : `    // §7.4: the destructive control carries its CONSEQUENCE inline, counted
     // against the live mapping model ("will unlink N Offer mappings").
     var mapCount = 0, mi;
     for (mi = 0; mi < state.answer_maps.length; mi++) {
@@ -11582,7 +11692,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     } else {
       msg = 'Renaming this internal field can break Offer mappings that reference "' + oldField + '" (the mapping panel shows exact usage).';
     }
-    if (refs.length > 0) {
+`}    if (refs.length > 0) {
       msg += ' ' + refs.length + ' dependency reference(s) still point at it: ' + refs.join(', ') + ' — update them before saving.';
     }
     el.hidden = false;
@@ -18611,7 +18721,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
         var endX = upEv.clientX;
         var frame = canvasFrameEl();
         if (startedInFrame && viaParent && frame && frame.getBoundingClientRect) {
-          endX = upEv.clientX - frame.getBoundingClientRect().left;
+          endX = upEv.clientX - frame.getBoundingClientRect().left;${inspector ? `
+          endX /= frame.getBoundingClientRect().width / frame.offsetWidth || 1; // the frame may be drawn smaller` : ""}
         }
         var ref = findRef(qid);
         if (!ref) { return; }
@@ -19617,7 +19728,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   if (choiceAdd) {
     choiceAdd.addEventListener('click', function () {
       var c = choiceContainer();
-      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); }
+      // Collected at once, like "+ Add value" below: a row the part doesn't know is lost when the panel redraws.
+      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); collectChoices(); }
     });
   }
   // Rework §6.5: the authored "Other" values editor controls — enable toggle
@@ -20875,9 +20987,33 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { return true; } }
     return false;
   }
-  function repairStaleAnswerKeys() {
+${inspector ? `  // A question under a new save name takes its Offer mappings along at the edit itself, value lists included. The names seen
+  // are kept per question: a setting being typed is in the content only for its Undo step, and Undo brings the old name back.
+  function carryRenamedKeys() {
+    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = {});
+    walkTree(state.content.components, 1, function (n) {
+      if (!n || !n.question_id || trimStr(n.internal_field) === '') { return; }
+      var name = trimStr(n.internal_field), was = seen[n.question_id] || (seen[n.question_id] = []), keys = null;
+      if (was.indexOf(name) === -1) { was.push(name); }
+      if (was.length === 1) { return; }
+      state.answer_maps.forEach(function (e) {
+        if (!e || e.question_id !== n.question_id) { return; }
+        keys = keys || answerKeysOf(n).map(function (k) { return k.key; });
+        if (keys.indexOf(e.internal_field) !== -1) { return; }
+        was.some(function (old) {
+          var to = name + e.internal_field.slice(old.length);
+          if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
+          e.internal_field = to;
+          return true;
+        });
+      });
+    });
+  }
+  carryRenamedKeys();
+` : ""}  function repairStaleAnswerKeys() {
     var i, e, node, keys, k, known, rep, movedAny = false, rq, list, still, at;
-    // a listed "not sent" mapping that is gone, or whose key the question
+${inspector ? `    carryRenamedKeys();
+` : ""}    // a listed "not sent" mapping that is gone, or whose key the question
     // records again, is no longer stale: its Remove would delete a WORKING
     // mapping (review 3: an Address back to one part left the note, and
     // Remove emptied the ZIP field)
@@ -21035,7 +21171,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';
   }
   function renderInspectorMapping() {
-    var wrap = document.querySelector('[data-studio-inspector-mapping]');
+${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
+` : ""}    var wrap = document.querySelector('[data-studio-inspector-mapping]');
     if (!wrap) { return; }
     clearChildren(wrap);
     var node = selectedNode();
@@ -22198,12 +22335,14 @@ ${inspector ? "" : `
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed'; }
+          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
+            var way = engineWay(res.body, offerEngineCopy);
+            if (way) { errEl.appendChild(way); }` : ""} }
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
           routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
-          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields });` : ""}
+          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}

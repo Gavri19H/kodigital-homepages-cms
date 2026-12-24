@@ -745,6 +745,8 @@ const script = String.raw`
     }
   });
   function p09AddPart() {
+    var add = document.querySelector('[data-rail-tab="add"]');
+    if (add) add.click(); // the list of parts stands behind this tab
     var tab = document.getElementById('lg-add-parts-tab');
     if (tab) tab.click();
     var search = document.querySelector('[data-part-search]');

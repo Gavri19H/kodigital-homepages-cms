@@ -14,6 +14,7 @@ import {
   __resetDynamicRegistryForTests, dynAdminRoutes, dynComponents, dynThemeGroups, usesDynamic,
 } from "../src/public/leadgen/dynamic/registry";
 import { decideEngine, lookSaveRequests, planLookSave, readEngineMarker } from "../src/public/leadgen/look";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { createDb, env as sqliteEnv, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const API = "/api/admin/leadgen";
@@ -117,6 +118,7 @@ const sectionRows = () => db.prepare("SELECT * FROM leadgen_sections ORDER BY id
 async function quoteWith(name: string, screens: string[]) {
   const quote = await call<Quote>("POST", "/quotes", { quote_name: name, activity: "quote_funnel", verticals: ["life"] }, 201);
   const funnel = quote.funnels[0]!;
+  await markOlderEngine(db, funnel.public_id); // only an older funnel can be moved; a new one is born on the newer engine
   const sections: string[] = [];
   for (const screen of screens) {
     sections.push((await call("POST", "/sections", { section_name: `${name} ${screen}`, headline_text: screen,

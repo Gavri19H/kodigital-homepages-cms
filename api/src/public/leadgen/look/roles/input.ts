@@ -22,12 +22,17 @@ export const role: RoleDef = {
   elements: [
     { part: "part-dropdown", selector: FIELD },
     { part: "part-number", selector: FIELD },
-    { part: "part-number", selector: FIELD + ":where([data-l2-proxy])", sizedItem: "share",
+    { part: "part-number", selector: FIELD + ":where([data-l2-proxy]:not([data-l2-proxy=ft],[data-l2-proxy=in]))", sizedItem: "share",
+      only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
+    // Feet and inches stand side by side: each takes the set width, or half the row when both don't fit.
+    { part: "part-number", selector: FIELD + ":where([data-l2-proxy=ft],[data-l2-proxy=in])", sizedItem: "pair",
       only: ["size.width", "size.basis", "place.bleed", "box.pad.left", "box.pad.right"] },
     { part: "part-email", selector: FIELD },
     { part: "part-date", selector: FIELD },
     { part: "part-free-text", selector: FIELD },
     { part: "part-phone", selector: FIELD },
+    // With a country picker the field shares this box, and the width is the box's.
+    { part: "part-phone", selector: ".l1-phone-country", only: ["size.width"] },
     { part: "part-name", selector: FIELD },
     { part: "part-address", selector: FIELD },
     { part: "part-zip", selector: FIELD },

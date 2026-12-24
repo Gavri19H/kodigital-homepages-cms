@@ -5,6 +5,7 @@ import { numberAppearance, unitCss, unitLinksCss } from "./shared/number-appeara
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { CHOICE_UNITS_KEY, L2_CHOICE_TYPES, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "./shared/types";
 import { alternatePerBase, UNIT_COUNTRIES, unitLabels, splitHeight, switchLabel, switchUnits } from "./shared/units-math";
+import { lookAttrs } from "../../look/css";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -144,6 +145,7 @@ function previewUnits(value: unknown, node: Record<string, unknown>, html: strin
   const labels = split ? ["ft", "in"] : [units.height_input && active === "b" ? "in" : names[active]];
   const style = { ...numberAppearance(appearance ?? {}), ...unitAlignment(node) };
   if (big) style["data-l2-look"] = "big";
+  Object.assign(style, lookAttrs(node)); // as the page script marks its box (shared/look-mark.ts)
   const attributes = Object.entries(style).map(([key, attr]) => ` ${key}="${escapeHtml(attr)}"`).join("");
   const compact = appearance?.look === "underline" && units.pair === "cm_ftin";
   const buttons = switchUnits(units).map(unit =>

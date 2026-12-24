@@ -319,7 +319,11 @@ describe("B1 · frame restore", () => {
     const nextFrame = { version: 1, template: "header-footer", header: { enabled: true } };
     const following = await sendFrame({ frame_config_json: nextFrame }, tag!);
     expect(following.status).toBe(200);
-    expect(JSON.parse(records().frame_config_json)).toEqual(nextFrame);
+    // The header's visibility stands at ONE place: in the frame where the funnel had it there, else as a look (header
+    // piece, S0 row 3379).
+    const kept = original.frame_config_json !== null, after = records();
+    expect(JSON.parse(after.frame_config_json)).toEqual(kept ? nextFrame : { ...nextFrame, header: {} });
+    expect(JSON.parse(after.theme_json ?? "{}").looks?.header_row).toEqual(kept ? undefined : { "box.visible": true });
   });
 
   it("keeps the stored pair out of an unversioned GET", async () => {

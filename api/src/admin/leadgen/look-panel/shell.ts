@@ -20,7 +20,13 @@ export interface LookTabsOptions {
   model: LookPanelRole;
   values: Record<string, unknown>;
   grey?: Record<string, unknown>;
+  /** key -> a sentence under a stored value, shown while that value stands in the row. */
+  notes?: Record<string, string>;
   onChange(key: string, value: unknown): void;
+  /** Save must be a press target before leaving a number commits it. */
+  onTyping?(active: boolean): void;
+  /** Decorations which can move the next control must wait for the rows. */
+  onRedraw?(): void;
   /** The object kindsSource() writes into the page script. */
   kinds?: any;
   /** Which level is edited; a kind reads it as ctx.scope. Default "part". */
@@ -28,7 +34,7 @@ export interface LookTabsOptions {
 }
 
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
-export function lookTabs(host: any, o: LookTabsOptions): void {
+export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
   var values: Record<string, unknown> = {};
   Object.keys(o.values || {}).forEach(function (k) { values[k] = o.values[k]; });
@@ -62,24 +68,274 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     if (typeof value === "string") return HEX.test(value) ? value.toUpperCase() : words(value).replace(/(\d)px$/, "$1 px");
     return Array.isArray(value) ? "custom curve" : "custom";
   }
-  // Two values for one property (chips and an exact value): the one set last replaces the other. A minimum height goes
-  // to 0, not to "not set", or the default minimum would hold a smaller exact height.
+  // Two values for one property (a step or chips, and exact values): the one set last replaces the other. model.rivals
+  // names them; a chips row can add its own pair. A minimum height goes to 0, not to "not set", or the default minimum
+  // would hold a smaller exact height.
   var pairs: any[] = o.model.tabs.flatMap(function (tab) { return tab.presets.flatMap(function (p) { return p.pair ? [p.pair] : []; }); });
-  function set(key: string, value: unknown): void {
-    if (value === null || value === undefined) delete values[key];
-    else values[key] = value;
+  var rivals: Record<string, readonly string[]> = o.model.rivals || {};
+  // A step that draws several numbers (the shadow: model.drawn) is one choice with them. This level stores, at each width,
+  // nothing, a step, or numbers that draw a whole shadow together with what lies below: never a few numbers alone, which
+  // would draw a hard edge or a shadow in the text colour. own = this level, below = the levels under it.
+  var drawn: Record<string, Record<string, Record<string, unknown>>> = o.model.drawn || {};
+  var own: Record<string, unknown> = {}, below: Record<string, unknown> = o.model.levels ? o.model.levels.below : grey;
+  Object.keys(o.model.levels ? o.model.levels.own : values).forEach(function (k) { own[k] = (o.model.levels ? o.model.levels.own : values)[k]; });
+  // Numbers Save will refuse, by key: shown and sent, so that the person reads why, but no part of the shadow.
+  var refusable: Record<string, unknown> = {};
+  // The own step that numbers took the place of in this visit, by its key: Reset brings it back.
+  var replaced: Record<string, unknown> = {};
+  function stepOf(base: string): string | undefined {
+    return drawn[base] ? base : (rivals[base] || []).filter(function (name) { return drawn[name]; })[0];
+  }
+  type Form = { step?: any; numbers?: Record<string, unknown> };
+  /** What counts at one width: a step, numbers, or neither. At the desktop width "neither" means the base width's. */
+  function form(step: string, end: string, underneath?: boolean): Form {
+    var numbers: Record<string, unknown> = {}, mine = false;
+    if (!underneath && own[step + end] !== undefined) return { step: own[step + end] };
+    rivals[step]!.forEach(function (name) {
+      if (!underneath && own[name + end] !== undefined) { numbers[name] = own[name + end]; mine = true; }
+      else if (below[name + end] !== undefined) numbers[name] = below[name + end];
+    });
+    if (!mine && below[step + end] !== undefined) return { step: below[step + end] };
+    if (mine && below[step + end] !== undefined) rivals[step]!.forEach(function (name) { if (own[name + end] === undefined) delete numbers[name]; });
+    return Object.keys(numbers).length ? { numbers: numbers } : {};
+  }
+  function counts(step: string, end: string, underneath?: boolean): Form {
+    var here = form(step, end, underneath);
+    return end && here.step === undefined && !here.numbers ? form(step, "") : here;
+  }
+  /** An offset without a blur (a hard edge), or a shadow without a colour (drawn in the text colour). */
+  function broken(step: string, end: string): boolean {
+    var here = form(step, end), base: Form = end ? form(step, "") : {};
+    if (here.step !== undefined || (!here.numbers && base.step !== undefined)) return false;
+    function at(name: string): unknown { return (here.numbers || {})["box.shadow." + name] ?? (base.numbers || {})["box.shadow." + name]; }
+    return (!at("colour") && Boolean(at("x") || at("y") || at("blur") || at("spread"))) || (Boolean(at("x") || at("y")) && !at("blur"));
+  }
+  /** Complete an edit from a base step, or supply a missing colour and blur for a new shadow. */
+  function complete(step: string, end: string): void {
+    var numbers = form(step, end).numbers, base: Form = end ? form(step, "") : {};
+    if (!numbers) return;
+    var under = base.step !== undefined ? drawn[step]![base.step] || {} : base.numbers || {};
+    var missing = rivals[step]!.filter(function (name) { return numbers![name] === undefined; });
+    if (base.step !== undefined) missing.forEach(function (name) { if (under[name] !== undefined) own[name + end] = under[name]; });
+    var colour = missing.filter(function (name) { return under[name] === undefined && /\.colour$/.test(name); })[0];
+    var blur = "box.shadow.blur";
+    var needsBlur = (numbers["box.shadow.x"] || numbers["box.shadow.y"]) && numbers[blur] === undefined && under[blur] === undefined;
+    if ((!colour && !needsBlur) || !rivals[step]!.some(function (name) { return numbers![name] ?? under[name]; })) return; // None draws nothing
+    var steps = drawn[step]!, like = steps[(replaced[step + end] ?? counts(step, end, true).step) as string] || steps[Object.keys(steps)[0]!];
+    if (like && colour) own[colour + end] = like[colour];
+    if (like && needsBlur) own[blur + end] = like[blur];
+  }
+  /** A number past its field's limits, or between its steps (12.5 where only whole numbers count). */
+  function outside(name: string, value: unknown): boolean {
+    return typeof value === "number" && o.model.tabs.some(function (tab) {
+      return tab.keys.some(function (k) {
+        var c: any = k.control;
+        return k.key === name && c.kind === "number" && (value < c.min || value > c.max || (value - c.min) % c.step !== 0);
+      });
+    });
+  }
+  function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
+    var before = Object.assign({}, own, refusable), names = rivals[step]!, key = base + end;
+    var whole = !broken(step, end), follow = false;
+    // Desktop numbers at either level can lean on the shared line.
+    var desktop = !end ? form(step, DESKTOP).numbers : undefined;
+    var phone: Form = desktop ? form(step, "") : {};
+    var prior = phone.numbers || {};
+    // An old step supplies only the missing colour. Missing desktop lengths draw as zero.
+    if (phone.step !== undefined && broken(step, DESKTOP)) prior = { "box.shadow.colour": drawn[step]![phone.step]?.["box.shadow.colour"] };
+    function clearNumbers(at: string): void { names.forEach(function (name) { delete own[name + at]; }); }
+    // Compare both desktop lines over the shared values below. A step supplies no individual lengths or colour.
+    function sameDesktop(): boolean {
+      var shared = form(step, "", true).numbers;
+      function picture(underneath: boolean) {
+        var line = counts(step, DESKTOP, underneath);
+        const numbers = line.numbers || drawn[step]![line.step];
+        if (!numbers) return line.step;
+        return names.map(function (name) { return numbers[name] ?? shared?.[name] ?? (/\.colour$/.test(name) ? undefined : 0); });
+      }
+      return same(picture(false), picture(true));
+    }
+    function takeBack(): void {
+      clearNumbers(end);
+      if (replaced[step + end] !== undefined) own[step + end] = replaced[step + end];
+      delete replaced[step + end];
+    }
+    delete refusable[key];
+    if (outside(base, value)) refusable[key] = value;
+    else if (value === null || value === undefined) {
+      var shared: Form = end ? form(step, "") : {};
+      var under = counts(step, end, true), from: any = replaced[step + end] ?? under.step, draws = drawn[step]![from];
+      var left = names.filter(function (name) { return name !== base && own[name + end] !== undefined; });
+      var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
+      var none = sizes.length > 0 && sizes.every(function (name) { return own[name + end] === 0; });
+      // Resetting the last different desktop size takes the colour with it, even if the colour differs.
+      var resetSize = end === DESKTOP && base !== step && own[key] !== undefined && !/\.colour$/.test(base);
+      follow = resetSize && sizes.every(function (name) {
+        return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? shared.numbers?.[name] ?? drawn[step]![shared.step as string]?.[name] ?? 0);
+      });
+      delete own[key];
+      if (follow) takeBack();
+      else if (base === step) { /* the step alone */ }
+      // Over a shared step only this size follows it. Completing the others would replace their zeros.
+      else if (resetSize && draws && !none && form(step, "").step !== undefined) {
+        if (draws[base] !== 0) own[key] = draws[base];
+        follow = true;
+      }
+      // Numbers below: this one comes back on its own (a colour filled in for it goes with it).
+      else if (from === undefined && under.numbers && !none) {
+        if (!sizes.length && !names.every(function (name) { return under.numbers![name] !== undefined; })) clearNumbers(end);
+      }
+      // Another number was changed too: this one takes the step's value. Otherwise the step itself is back.
+      else if (draws && !none && left.length === names.length - 1 && left.some(function (name) { return !same(own[name + end], draws![name]); })) own[key] = draws[base];
+      else takeBack();
+      if (whole && broken(step, end)) takeBack();
+      // After the last shared Reset, keep or remove the desktop line as a whole.
+      if (!end && ![step].concat(names).some(function (name) { return own[name] !== undefined; })) {
+        if (sameDesktop()) {
+          clearNumbers(DESKTOP);
+          delete own[step + DESKTOP];
+          delete replaced[step + DESKTOP];
+          desktop = undefined;
+        }
+      }
+    } else if (base === step) {
+      clearNumbers(end);
+      names.forEach(function (name) { delete refusable[name + end]; });
+      own[key] = value;
+      delete replaced[key];
+    } else {
+      var now = counts(step, end);
+      if (own[step + end] !== undefined) replaced[step + end] = own[step + end];
+      delete own[step + end];
+      // One number typed over a step: the others are filled from it, so that the shadow keeps its size.
+      if (!chip && now.step !== undefined) Object.assign(own, Object.fromEntries(Object.entries(drawn[step]![now.step] || {}).map(function (e) { return [e[0] + end, e[1]]; })));
+      own[key] = value;
+    }
+    if (refusable[key] === undefined) {
+      // Reset adds nothing to a line where this level has no number left.
+      var adds = function (at: string): boolean { return (value !== null && value !== undefined) || names.some(function (name) { return own[name + at] !== undefined; }); };
+      if (!follow && (end || !chip || base === step) && adds(end)) complete(step, end);
+      var inherited = desktop && below[step] !== undefined ? form(step, DESKTOP, true).numbers : undefined;
+      if (inherited && Object.keys(inherited).length < names.length && sameDesktop()) {
+        // Release 1's partial desktop line follows the typed field and colour. Keep its other missing lengths at zero.
+        clearNumbers(DESKTOP);
+        const line = form(step, "").numbers;
+        if (!chip && line) names.forEach(function (name) {
+          if (name !== base && !/\.colour$/.test(name) && inherited![name] === undefined && line[name]) own[name + DESKTOP] = 0;
+        });
+      } else if (desktop && adds(DESKTOP)) {
+        // A desktop box-shadow reads base numbers, not the base step. Missing lengths draw as zero.
+        var after = form(step, "").numbers || {};
+        names.forEach(function (name) {
+          if (desktop![name] !== undefined) return;
+          var fallback = /\.colour$/.test(name) ? undefined : 0;
+          var old = prior[name] ?? fallback;
+          if (old !== undefined && !same(old, after[name] ?? fallback)) own[name + DESKTOP] = old;
+        });
+      }
+    }
+    [""].concat(DESKTOP).forEach(function (at) {
+      var shown = form(step, at);
+      [step].concat(names).forEach(function (name) {
+        var full = name + at, mine = refusable[full] ?? own[full];
+        var now: any = refusable[full] ?? (o.model.levels ? (name === step ? shown.step : (shown.numbers || {})[name]) : own[full]);
+        if (now === undefined) delete values[full]; else values[full] = now;
+        if (!same(mine, before[full])) o.onChange(full, mine ?? null);
+      });
+    });
+  }
+  function set(key: string, value: unknown, chip?: boolean): void {
     var end = key.slice(-DESKTOP.length) === DESKTOP ? DESKTOP : "";
-    if (value !== null && value !== undefined) pairs.forEach(function (pair) {
-      var at = [pair[0] + end, pair[1] + end].indexOf(key);
-      if (at < 0) return;
-      var other = pair[1 - at] + end;
+    var base = end ? key.slice(0, -end.length) : key, given = value !== null && value !== undefined, step = stepOf(base);
+    if (step) {
+      setDrawn(step, base, end, value, chip);
+      redraw();
+      return;
+    }
+    if (given) values[key] = value;
+    else delete values[key];
+    var others = (rivals[base] || []).slice();
+    pairs.forEach(function (pair) {
+      var at = pair.indexOf(base);
+      if (at >= 0 && others.indexOf(pair[1 - at]) < 0) others.push(pair[1 - at]);
+    });
+    if (given) others.forEach(function (name) {
+      var other = name + end;
       if (values[other] === undefined) return;
       if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
       o.onChange(other, values[other] ?? null);
     });
     o.onChange(key, value === undefined ? null : value);
-    refreshers.forEach(function (fn) { fn(); });
+    redraw();
   }
+  // A field is left while the mouse button or the key that leaves it is still down. Redrawing right then removes the
+  // field being pressed, and the press goes nowhere: wait for the release, then keep the cursor in its place.
+  var down = false, waiting = false, disarm = function () {};
+  var editing: any = null;
+  var tracked = new WeakSet();
+  function redraw(): void {
+    if (down) { waiting = true; return; }
+    waiting = false;
+    refreshers.forEach(function (fn) { fn(); });
+    if (o.onRedraw) o.onRedraw();
+  }
+  // Even a partial number ("-") or an edit taken back can read as the original value.
+  function track(field: any): void {
+    tracked.add(field);
+    function typing(active: boolean): void {
+      editing = active ? field : null;
+      if (o.onTyping && field.getAttribute("type") === "number") o.onTyping(active);
+    }
+    field.addEventListener("input", function () { typing(true); });
+    field.addEventListener("change", function () { typing(false); }); // Enter or an arrow can commit in place
+    field.addEventListener("blur", function () {
+      if (editing === field) typing(false);
+      if (waiting && !down) redraw(); // left the panel without a change or another press here
+    });
+  }
+  function fieldsOf(row: any): any[] { return Array.from(row.querySelectorAll("input,select,textarea,button")); }
+  function released(first: any, dragged: boolean): void {
+    down = false;
+    if (tabRow.parentNode !== host) return;
+    var field = doc.activeElement;
+    if (field && field === editing) return;
+    if (first && field === first) {
+      if (dragged) return; // keep the hand selection; blur can finish a pending redraw
+      if (!waiting) field.select();
+    }
+    if (!waiting) return;
+    var row = host.contains(field) ? field.closest("[data-look-key]") : null;
+    var at = row ? fieldsOf(row).indexOf(field) : -1;
+    redraw();
+    var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
+    if (!next) return;
+    next.focus();
+    if (next.select) next.select(); // a number filled in meanwhile is replaced by what is typed, not joined to it
+  }
+  function hold(ends: string[]): (start: any) => void {
+    return function (start: any) {
+      disarm();
+      down = true;
+      var first = start?.type === "pointerdown" && start.button === 0 && tracked.has(start.target)
+        && start.target !== doc.activeElement ? start.target : null;
+      var dragged = false;
+      function end(event: any): void {
+        if (first && (event.type === "pointermove" || event.type === "pointerup") &&
+          Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 3) dragged = true;
+        if (event.type === "pointermove" && event.buttons || event.type === "change" && event.target.tagName !== "SELECT") return;
+        var press = disarm;
+        disarm();
+        setTimeout(function () { if (press === disarm) released(event.type === "pointerup" ? first : null, dragged); }, 0);
+      }
+      disarm = function () { ends.forEach(function (name) { doc.removeEventListener(name, end, true); }); };
+      ends.forEach(function (name) { doc.addEventListener(name, end, true); });
+    };
+  }
+  // A scroll by touch ends with pointercancel, and an opened list can swallow the release: then its pick, or the next move
+  // without a button, ends the press.
+  // Save is a sibling of the tabs in both panels. Include it and the space beside it.
+  (host.parentNode || host).onpointerdown = hold(["pointerup", "pointercancel", "pointermove", "change"]);
+  host.onkeydown = hold(["keyup"]);
 
   // What an empty control shows: the theme's value in a few words, never as a colour code.
   function unset(themes: unknown, control: any): string {
@@ -97,6 +353,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
       roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      track(hex);
       roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
       hex.addEventListener("change", function () {
         var v = String(hex.value).trim();
@@ -132,6 +389,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         var v = Number(text);
         if (isFinite(v)) done(control.text ? v + control.unit : v);
       });
+      track(field); // Commit first so ending the draft never disables Save mid-press.
       wrap.appendChild(field);
       if (control.unit) wrap.appendChild(el("span", {}, control.unit));
       return wrap;
@@ -360,7 +618,7 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
         return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
       }, function (i) {
-        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null); });
+        picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null, true); });
       });
       line.row = row;
       line.refresh = chips.refresh;
@@ -417,6 +675,8 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
         // A minimum that no chip means and no exact value replaces would else be stored and not seen.
         var least: any = hiddenKey ? values[hiddenKey + line!.end] : undefined;
         if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
+        var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
+        if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
@@ -435,4 +695,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
     });
     hooks.forEach(function (hook) { guarded(function () { hook.afterGroup(body, o.role); }); });
   });
+  // A readback during typing must keep the native input (even "-" has a caret but no value yet).
+  return function keepEditing(next: Record<string, unknown>, model: LookPanelRole, pending: boolean): boolean {
+    if (!editing && !(pending && down && waiting)) return false;
+    values = next;
+    own = Object.assign({}, model.levels ? model.levels.own : next);
+    waiting = true;
+    return true;
+  };
 }

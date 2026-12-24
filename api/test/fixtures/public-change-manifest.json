@@ -169,11 +169,11 @@
   },
   "POST /api/admin/leadgen/auctions": {
     "effect": "none",
-    "reason": "Creates auction configuration with no participating offers (src/admin/leadgen/auctions-handlers.ts:653)."
+    "reason": "Creates auction configuration with no participating offers (src/admin/leadgen/auctions-handlers.ts:655)."
   },
   "DELETE /api/admin/leadgen/auctions/:id": {
     "effect": "none",
-    "reason": "Archive and hard delete both check for referencing funnel variants (src/admin/leadgen/auctions-handlers.ts:951, src/admin/leadgen/auctions-handlers.ts:970)."
+    "reason": "Archive and hard delete both check for referencing funnel variants (src/admin/leadgen/auctions-handlers.ts:953, src/admin/leadgen/auctions-handlers.ts:972)."
   },
   "PATCH /api/admin/leadgen/auctions/:id": {
     "effect": "purges",
@@ -182,24 +182,24 @@
   },
   "PUT /api/admin/leadgen/auctions/:id/banner": {
     "effect": "none",
-    "reason": "Sets banner configuration used when auction results render (src/admin/leadgen/auctions-handlers.ts:2249)."
+    "reason": "Sets banner configuration used when auction results render (src/admin/leadgen/auctions-handlers.ts:2271)."
   },
   "PUT /api/admin/leadgen/auctions/:id/offers": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:466)."
+    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:467)."
   },
   "POST /api/admin/leadgen/auctions/:id/rules": {
     "effect": "none",
-    "reason": "Adds a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2056)."
+    "reason": "Adds a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2078)."
   },
   "DELETE /api/admin/leadgen/auctions/:id/rules/:rule_id": {
     "effect": "none",
-    "reason": "Removes a rule from live auction evaluation (src/admin/leadgen/auctions-handlers.ts:2152)."
+    "reason": "Removes a rule from live auction evaluation (src/admin/leadgen/auctions-handlers.ts:2174)."
   },
   "PATCH /api/admin/leadgen/auctions/:id/rules/:rule_id": {
     "effect": "none",
-    "reason": "Edits a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2129)."
+    "reason": "Edits a rule evaluated during a visitor auction (src/admin/leadgen/auctions-handlers.ts:2151)."
   },
   "POST /api/admin/leadgen/auctions/:id/buckets": {
     "effect": "none",
@@ -219,15 +219,15 @@
   },
   "POST /api/admin/leadgen/auctions/:id/simulate": {
     "effect": "none",
-    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2501)."
+    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2523)."
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4332)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:4417)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4340)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:4425)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -244,7 +244,7 @@
   },
   "POST /api/admin/leadgen/frame-template-records": {
     "effect": "none",
-    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:825)."
+    "reason": "Creates an unassigned frame template in the library (src/admin/leadgen/frame-handlers.ts:980)."
   },
   "DELETE /api/admin/leadgen/frame-template-records/:id": {
     "effect": "purges",
@@ -256,11 +256,11 @@
   },
   "PUT /api/admin/leadgen/frame-template-records/:id/default": {
     "effect": "none",
-    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:898)."
+    "reason": "Selects the library default for authoring. Existing public frames use their saved references (src/admin/leadgen/frame-handlers.ts:1053)."
   },
   "POST /api/admin/leadgen/frame-template-records/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:870)."
+    "reason": "Copies a frame template into a new unassigned library record (src/admin/leadgen/frame-handlers.ts:1025)."
   },
   "DELETE /api/admin/leadgen/funnels/:id": {
     "effect": "purges",
@@ -312,17 +312,17 @@
   },
   "POST /api/admin/leadgen/offers": {
     "effect": "none",
-    "reason": "Creates an offer and default placement for later attachment to an auction (src/admin/leadgen/offers-handlers.ts:1005)."
+    "reason": "Creates an offer and default placement for later attachment to an auction (src/admin/leadgen/offers-handlers.ts:1019)."
   },
   "DELETE /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:466)."
+    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:467)."
   },
   "PATCH /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Editing an offer can change the tracking flag stored for its auctions or the redirect target in a quote’s snapshot (src/admin/leadgen/offers-handlers.ts:1566, src/admin/leadgen/offers-handlers.ts:1596)."
+    "reason": "Editing an offer can change the tracking flag stored for its auctions or the redirect target in a quote’s snapshot (src/admin/leadgen/offers-handlers.ts:1580, src/admin/leadgen/offers-handlers.ts:1610)."
   },
   "POST /api/admin/leadgen/offers/:id/creative-preview": {
     "effect": "none",
@@ -330,15 +330,15 @@
   },
   "POST /api/admin/leadgen/offers/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies the offer and its placements under new IDs for later attachment (src/admin/leadgen/offers-handlers.ts:2290)."
+    "reason": "Copies the offer and its placements under new IDs for later attachment (src/admin/leadgen/offers-handlers.ts:2334)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3042, src/public/leadgen/config-dto.ts:938)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3086, src/public/leadgen/config-dto.ts:944)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
-    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3091)."
+    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3135)."
   },
   "POST /api/admin/leadgen/offers/:id/payload/sample-answers": {
     "effect": "none",
@@ -426,36 +426,36 @@
   },
   "POST /api/admin/leadgen/sections": {
     "effect": "none",
-    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1079)."
+    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1081)."
   },
   "DELETE /api/admin/leadgen/sections/:id": {
     "effect": "none",
-    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1844)."
+    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1878)."
   },
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2281, src/public/leadgen/config-dto.ts:938)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2281, src/public/leadgen/config-dto.ts:944)."
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1772)."
+    "reason": "Dry-run validation of a section edit writes nothing (src/admin/leadgen/sections-handlers.ts:1806)."
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2094)."
+    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:2159)."
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3884)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3969)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
-    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1115)."
+    "reason": "Dry-run validation of a new section writes nothing (src/admin/leadgen/sections-handlers.ts:1117)."
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2740)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2825)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
@@ -483,7 +483,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5839)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5844)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",

@@ -11,7 +11,7 @@ export function wantsLookVersion(c: AdminContext): boolean {
 type StoredRecord = string | null | object;
 
 // Like a section revision, a frame revision covers both columns its PUT can change.
-async function recordTag(stored: StoredRecord, theme?: string | null): Promise<string> {
+export async function recordTag(stored: StoredRecord, theme?: string | null): Promise<string> {
   const json = typeof stored === "string" ? stored : JSON.stringify(stored ?? null);
   if (theme === undefined) return `"r-${await sha256Hex(json)}"`;
   const hashes = await Promise.all([sha256Hex(json), sha256Hex(theme ?? "null")]);

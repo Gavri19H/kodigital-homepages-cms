@@ -36,10 +36,10 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
-import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { mediaHtml, sidePicturePixels, TILE_SIZE_PX, type PublicAnswerMedia, type PublicMediaItem, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
-import { isPictureRadius, stickOption } from "../dynamic/l3/options";
+import { iconListOption, iconListTextUnused, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { lookAttrs } from "../look/css";
@@ -1301,6 +1301,9 @@ function textAlignCss(node: LeadgenComponentNode, design: DefaultFunnelDesign): 
   return followTheme(design) && isPlacementAlign(align) ? TEXT_ALIGN_CSS[align] : undefined;
 }
 
+/** A line break typed into a title is a new line on the page. A text without one draws as before. */
+const typedLines = (text: string | undefined | null) => text?.includes("\n") ? "pre-line" : undefined;
+
 export function renderQuestionHeadline(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -1321,7 +1324,7 @@ export function renderQuestionHeadline(
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) }) +
     `>${content}</h1>`
   );
 }
@@ -1342,7 +1345,7 @@ export function renderSubheadline(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
   const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
-    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design) })}>` +
+    `<p class="lg-subheadline"${hydration(node)}${style({ color, "text-align": textAlignCss(node, design), "white-space": typedLines(text) })}>` +
     `${content}</p>`
   );
 }
@@ -2314,9 +2317,9 @@ export function renderMultiChoiceCardGroup(
   const markerResolutions = choices.map((c) => resolveSelectedMarker(node, c.style, design));
   const anyMark = markerResolutions.some((m) => m === "mark");
   // X07: under a mark group every .lg-card-multi is the styles.ts 2-column
-  // grid (ring | text), otherwise the base flex column — the Answer text
-  // alignment is expressed in whichever layout the card really has.
-  const textFamily: ChoiceTextFamily = anyMark ? "card_mark_grid" : "card";
+  // grid (ring | text), otherwise the base flex column, and Picture on the right has its own three columns: the alignment follows
+  // whichever layout the card really has.
+  const textFamily: ChoiceTextFamily = anyMark && (ctx?.classic_studio || dynOption(node, "choice_look")?.look !== "picture_right") ? "card_mark_grid" : "card";
   const card = (c: LeadgenChoice, index: number): string => {
     const titleText = typeof c.title === "string" && c.title !== "" ? c.title : c.label;
     const desc =
@@ -5198,8 +5201,8 @@ function highlightedText(
   return html + esc(text.slice(plain));
 }
 
-// W3: Body text "List with icons" - each line of the text is a list row with
-// a tick in the theme's success (or accent) colour in front.
+// W3: Body text "List with icons" - each item, or without items each line of the text, is a list row with its icon
+// or a tick in the theme's success (or accent) colour in front. Page, preview and canvas all draw it here.
 function iconListText(
   node: LeadgenComponentNode, design: DefaultFunnelDesign, list: Record<string, unknown>, ctx?: LeadgenSectionRenderCtx,
 ): string {
@@ -5207,9 +5210,17 @@ function iconListText(
   const tick =
     `<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="${esc(colour)}" stroke-width="3" ` +
     `stroke-linecap="round" stroke-linejoin="round" style="flex:none;align-self:center"><path d="M5 12l5 5L20 7"/></svg>`;
+  // The items are the list's only source: a text stored beside them (the sample a new list once came with) is not drawn.
+  const { items, icon_gap_px: gap } = (iconListOption.project(list, node as unknown as Record<string, unknown>) ?? {}) as IconListOptions<PublicMediaItem>;
+  const row = (icon: string, copy: string) =>
+    `<span class="lg-text-li" role="listitem" style="display:flex;gap:${gap === undefined ? "0.5em" : gap + "px"}">${icon}${copy}</span>`;
+  if (items) {
+    return items.map(({ icon, title, line }) => row((icon && mediaHtml(icon, "s")) || tick,
+      `<span style="overflow-wrap:anywhere"><strong>${esc(title)}</strong>${line ? `<br><span>${esc(line)}</span>` : ""}</span>`)).join("");
+  }
+  if (iconListTextUnused(node)) return "";
   return (propStr(node, "text") ?? "").split("\n").map(line =>
-    `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em">${tick}<span>${highlightedText(node, design, {}, line, ctx)}</span></span>`,
-  ).join("");
+    row(tick, `<span>${highlightedText(node, design, {}, line, ctx)}</span>`)).join("");
 }
 
 function renderTextBlockHeading(
@@ -5226,7 +5237,7 @@ function renderTextBlockHeading(
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
   return (
     `<h2 class="lg-text-heading"${hydration(node)}` +
-    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design) }) +
+    style({ "font-family": design.headline.fontFamily, color, "text-align": textAlignCss(node, design), "white-space": typedLines(propStr(node, "text")) }) +
     `>${highlightedText(node, design, { "font-weight": "inherit" }, undefined, ctx)}</h2>`
   );
 }
@@ -6046,22 +6057,28 @@ function withServerAttrs(node: DynamicComponentNode, html: string, marker?: stri
   const look = scopeOnSlot(part.look) ? {} : lookAttrs(part);
   const dyn = node.props?.dyn;
   const options = typeof dyn === "object" && dyn !== null && !Array.isArray(dyn) ? dyn : {};
-  if (!html || (marker === undefined && options !== dyn && !Object.keys(look).length)) return html;
+  // A group a look replaced still redraws its markup, also when the look is scoped on the slot (scopeOnSlot).
+  const looked = Object.values(part.look ?? {}).some(values => Object.keys(values ?? {}).length > 0);
+  if (!html || (marker === undefined && options !== dyn && !looked)) return html;
 
   const attrs = new Map<string, string>();
   const preview = inPlainMediaScope();
   const classicStudio = ctx?.classic_studio ?? false;
-  const groups = options === dyn ? dynOptionGroups() : [];
+  const groups = options === dyn || looked ? dynOptionGroups() : [];
+  const stored = (group: (typeof groups)[number]): unknown => Object.hasOwn(options, group.key)
+    ? (options as Record<string, unknown>)[group.key]
+    : group.lookRole && Object.keys(part.look?.[group.lookRole] ?? {}).length ? {} : undefined;
   // A group's own markup redraw (legal rich text) runs before any preview wrapper changes the part's markup.
   for (const group of groups) {
-    if (!group.markup || !Object.hasOwn(options, group.key)) continue;
+    const value = group.markup && stored(group);
+    if (!group.markup || value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    html = group.markup((options as Record<string, unknown>)[group.key], node, html, classicStudio);
+    html = group.markup(value, node, html, classicStudio);
   }
   for (const group of groups) {
-    if (!Object.hasOwn(options, group.key)) continue;
+    const value = stored(group);
+    if (value === undefined) continue;
     if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
-    const value = (options as Record<string, unknown>)[group.key];
     // A script-free admin preview also draws what the visitor pack adds after boot.
     if (preview && group.previewMarkup) html = group.previewMarkup(value, node, html, ctx?.preview);
     if (!group.serverAttrs) continue;

@@ -40,6 +40,7 @@
   "exclusive_pairs": [
     ["text.size", "text.scale"],
     ["size.height", "size.min_height"],
+    ["size.row_width", "size.width", "size.max_width"],
     ["box.shadow.step", "box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"]
   ],
   "values": {
@@ -67,7 +68,8 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
         "info_card", "info_card_text", "group_box", "review_card", "review_text", "divider", "slot",
         "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "brand_strip"
+        "brand_strip",
+        "header_logo", "header_name", "header_badge", "link"
       ]
     },
     "box.backdrop_blur": {
@@ -80,7 +82,8 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
         "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider",
         "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle",
-        "compare_label", "frame_image", "brand_strip"
+        "compare_label", "frame_image", "brand_strip",
+        "header_logo", "header_name", "header_badge", "link"
       ]
     },
     "box.overlay.colour": "colour",
@@ -434,7 +437,8 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip"
+        "frame_image", "brand_strip",
+        "header_logo", "header_name", "header_badge", "link"
       ],
       "reader": "markup"
     },
@@ -565,6 +569,11 @@
           "row",
           "grid"
         ],
+        "header_logo": [
+          "small",
+          "medium",
+          "large"
+        ],
         "chart_drawing": [
           "continuous",
           "segments",
@@ -610,6 +619,28 @@
       },
       "reader": "markup"
     },
+    "size.row_height": {
+      "px": [32, 2000],
+      "not_on": [
+        "page", "column", "progress_row", "progress_track", "progress_fill", "progress_label", "pinned_bar", "popup",
+        "footer_row", "frame_background", "back_button", "headline", "sub_line", "body_text", "helper_text",
+        "legal_text", "highlight", "big_number", "field_label", "error_text", "chart_label", "chart_drawing",
+        "answer_list", "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button",
+        "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
+        "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
+        "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+        "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link"
+      ],
+      "reader": "markup",
+      "v2": "the header as a compact row of this height; the frame's own code draws it and keeps the logo and Back inside"
+    },
+    "size.row_width": {
+      "enum_per_role": {
+        "progress_row": ["content", "full"]
+      },
+      "reader": "markup",
+      "v2": "the progress row as wide as the content or as the page"
+    },
     "place.brand_slot": {
       "enum_per_role": {
         "brand_strip": ["above_section", "below_section", "above_header", "below_footer"]
@@ -626,7 +657,8 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip"
+        "frame_image", "brand_strip",
+        "header_logo", "header_name", "header_badge", "link"
       ],
       "reader": "markup"
     }
@@ -691,6 +723,24 @@
         ]
       },
       "text_colour": "colour",
+      "text_weight": {
+        "int": [100, 900],
+        "step": 100,
+        "only_on": ["picked", "upcoming"],
+        "not_on": [
+          "page", "column", "header_row", "progress_row", "progress_track",
+          "progress_fill", "pinned_bar", "popup", "footer_row", "frame_background",
+          "back_button", "headline", "sub_line", "body_text", "helper_text",
+          "legal_text", "highlight", "big_number", "field_label", "error_text",
+          "chart_label", "chart_drawing", "answer_list", "answer_card", "answer_text",
+          "answer_picture", "answer_tick", "chip", "button", "button_text",
+          "input", "unit_switch", "slider", "slider_fill", "slider_handle",
+          "info_card", "info_card_text", "group_box", "review_card", "review_text",
+          "picture", "divider", "slot", "header_counter", "rating_mark",
+          "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
+          "frame_image", "brand_strip", "header_logo", "header_name", "header_badge", "link"
+        ]
+      },
       "opacity": {
         "num": [
           0,
@@ -933,11 +983,11 @@
   "count": {
     "box": 30,
     "text": 13,
-    "size": 6,
+    "size": 8,
     "place": 21,
-    "states": 85,
+    "states": 87,
     "motion": 19,
-    "total": 174
+    "total": 178
   },
   "roles": [
     {
@@ -1187,8 +1237,37 @@
       "owner": "S5",
       "added": "v2.3 (CR-S2-39)",
       "elements": []
+    },
+    {
+      "id": "header_logo",
+      "owner": "S5",
+      "added": "slice B1",
+      "elements": []
+    },
+    {
+      "id": "header_name",
+      "owner": "S5",
+      "added": "slice B1",
+      "elements": []
+    },
+    {
+      "id": "header_badge",
+      "owner": "S5",
+      "added": "slice B1",
+      "elements": []
+    },
+    {
+      "id": "link",
+      "owner": "S3",
+      "added": "v2 (C1, B282-B284)",
+      "elements": []
     }
   ],
+  "frame_drawn": {
+    "header_row": ["box.visible", "place.content_align"],
+    "header_name": ["box.visible"],
+    "header_badge": ["box.visible"]
+  },
   "roles_note": "38 roles (X34: progress_track, progress_fill, progress_label added before G1); owners of the 5 M0-scout roles are S2's proposal pending S0's ruling. A role after G1 = one file look/roles/<role>.ts + its map rows; no core edit. v2: 44 roles (slot added, S2; answer_list (CR-S4-6), slider_fill and slider_handle (CR-S4-10) added, S4; frame_background and back_button added, S5, CR-S5-7); column adds the in-frame question card; answer_picture adds the picture wrapper .lg-l2-media. answer_picture also adds .lg-l2-media on part-choice, part-multi-select, part-yes-no and part-tick-box (CR-S4-7 b), with check 7 for its size and text values. CR-S2-33 brings the total to 51 roles by appending header_counter, rating_mark, rating_avatar, review_byline, slide_control, compare_handle and compare_label after slot. v2.3 (CR-S2-39) appends frame_image and brand_strip after compare_label for a total of 53 roles.",
   "g1_roles": [
     "page",
@@ -1266,6 +1345,7 @@
       "<look key> or <role>:<look key>": "<constant look value written with the row's value (X64: may name another role), so every CSS property the old field set has one owner>"
     },
     "factor?": "X64: a number the old stored value is multiplied by to give the look value (e.g. 1000: seconds -> ms); the read back divides; must round-trip exactly",
+    "role_by_node?": "a Text part draws another element for each kind of text: {\"<props.role>\": \"<role id>\"}; `role` stands for every kind not named; a part without a kind is a heading (look/project.ts rowFor)",
     "binding_paths_v2": "X64: a look row whose binding has no path reads and writes through the binding's owns paths (or a valueMap option's path); each must be a real stored path the reader resolves and round-trips"
   },
   "field_forms": {

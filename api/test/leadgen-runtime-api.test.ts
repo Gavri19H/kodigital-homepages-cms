@@ -33,8 +33,11 @@ import { mintPublicId, isPublicId } from "../src/leadgen/ids";
 import { verifyConfigToken, type ConfigTokenTuple } from "../src/public/leadgen/attempt";
 import { assignVariant } from "../src/public/leadgen/ab-hash";
 import { sha256Hex } from "../src/public/leadgen/auction/parse";
+import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import { seedPageFiles } from "../src/edge/static-cache";
 import { parseHtml } from "./helpers/mini-dom";
 import { parseDom, specIfMatches, type ParsedEl } from "./helpers/leadgen-visible-paint";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // The v2 (R9, 05 §5.3) token tuple for a funnel with NO answer maps and NO
 // auction: session_id "" by default — the /lg/attempt route now MINTS + binds
@@ -477,9 +480,10 @@ const SERVER_ONLY_DENY = [
 // ===========================================================================
 
 describeDb("GET /lg/:quote_slug — funnel shell (§17.2 / §28)", () => {
-  it("200 shell: distinct lgf_/lgn_ data attrs, chrome CSS, cache headers + ETag + nosniff", async () => {
+  it.each(["older", "newer"] as const)("200 shell: distinct lgf_/lgn_ data attrs, chrome CSS, cache headers + ETag + nosniff (%s funnel)", async kind => {
     const { sdb, env } = newHarness();
     const seeded = await seedActivatedFunnel(env, sdb, { quoteName: "Life Quote", slug: "life" });
+    if (kind === "older") await markOlderEngine(sdb, seeded.funnelId); // a new funnel is born on the newer engine, with its own runtime file
 
     const res = await get(env, "/lg/life");
     expect(res.status, `shell: ${await res.clone().text()}`).toBe(200);
@@ -507,15 +511,16 @@ describeDb("GET /lg/:quote_slug — funnel shell (§17.2 / §28)", () => {
     // the versioned hydration engine; the ENGINE (not the shell) fetches
     // /lg/attempt and sets data-lg-ready="1".
     expect(html).toContain('<script type="application/json" id="lg-config">');
-    expect(html).toContain(`src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer`);
+    expect(html).toContain(kind === "older" ? `src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer` : `src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}" defer`);
     expect(html).toContain("__LG_PREHYDRATE_QUEUE__");
     expect(html).not.toContain("__LG_BOOTSTRAP__");
     expect(html).not.toContain('data-lg-ready="1"');
   });
 
-  it("returns 304 for the current shell ETag and fresh markup for the previous template's ETag", async () => {
+  it.each(["older", "newer"] as const)("returns 304 for the current shell ETag and fresh markup for the previous template's ETag (%s funnel)", async kind => {
     const { sdb, env, store } = newHarness();
-    await seedActivatedFunnel(env, sdb, { quoteName: "Life Quote", slug: "life" });
+    const seeded = await seedActivatedFunnel(env, sdb, { quoteName: "Life Quote", slug: "life" });
+    if (kind === "older") await markOlderEngine(sdb, seeded.funnelId); // a new funnel is born on the newer engine, with its own runtime file
     const first = await get(env, "/lg/life");
     const etag = first.headers.get("ETag") ?? "";
     expect(etag).not.toBe("");
@@ -537,7 +542,7 @@ describeDb("GET /lg/:quote_slug — funnel shell (§17.2 / §28)", () => {
     const refreshed = await get(env, "/lg/life", { "If-None-Match": previous });
     expect(refreshed.status).toBe(200);
     expect(refreshed.headers.get("ETag")).toBe(etag);
-    expect(await refreshed.text()).toContain(`src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer`);
+    expect(await refreshed.text()).toContain(kind === "older" ? `src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer` : `src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}" defer`);
   });
 
   it("GET /lg serves the NULL-slug root activation", async () => {
@@ -1288,9 +1293,10 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     expect(html.slice(bannersAt, html.indexOf(">", bannersAt))).toMatch(/\shidden\b/);
   });
 
-  it("bakes #lg-config = the SAME LeadgenPublicConfig JSON /lg/config serves (§3.2b), runtime tag (§3.2c), no pre-set ready", async () => {
+  it.each(["older", "newer"] as const)("bakes #lg-config = the SAME LeadgenPublicConfig JSON /lg/config serves (§3.2b), runtime tag (§3.2c), no pre-set ready (%s funnel)", async kind => {
     const { sdb, env } = newHarness();
-    await seedActivatedFunnelTwoSections(env, sdb, { quoteName: "Cfg Shell Quote", slug: "cfgshell" });
+    const seeded = await seedActivatedFunnelTwoSections(env, sdb, { quoteName: "Cfg Shell Quote", slug: "cfgshell" });
+    if (kind === "older") await markOlderEngine(sdb, seeded.funnelId); // a new funnel is born on the newer engine, with its own runtime file
 
     const html = await (await get(env, "/lg/cfgshell")).text();
     const inline = parseInlineConfig(html);
@@ -1302,8 +1308,17 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     expect(inline).toEqual(overHttp);
 
     // §3.2c: the versioned hydration-engine tag (route lands in its own slice).
-    const runtime = parseHtml(html).querySelector(`head script[src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"][defer][onerror]`);
+    const runtime = parseHtml(html).querySelector(kind === "older" ? `head script[src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"][defer][onerror]`
+      : `head script[src="/lg/runtime/dyn/${LG_DYN_ENGINE_FILE}"][defer]`);
     expect(runtime?.textContent).toBe("");
+    // During a release an older server can be asked for this file. The older page asks again ([onerror]); for a newer page
+    // the server puts the files it names into the shared cache before the page goes out (F4, edge-dyn-files-seed.test.ts).
+    if (kind === "newer") {
+      const shared = new Map<string, Response>();
+      vi.stubGlobal("caches", { default: { match: async (key: string) => shared.get(key), put: async (key: string, file: Response) => { shared.set(key, file); } } });
+      try { await seedPageFiles(TENANT_ORIGIN, html); } finally { vi.unstubAllGlobals(); }
+      expect(await shared.get(TENANT_ORIGIN + runtime!.getAttribute("src"))?.text(), "the script waits in the shared cache").toBe(LG_DYN_ENGINE_JS);
+    }
     // the shell must NOT pre-set readiness — the ENGINE sets data-lg-ready="1".
     expect(html).not.toContain('data-lg-ready="1"');
     // The pre-hydration queue and option exclusion still ship in the shell.

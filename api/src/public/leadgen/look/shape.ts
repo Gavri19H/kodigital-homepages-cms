@@ -132,6 +132,7 @@ const LABELS: Readonly<Record<string, string>> = {
   "text.italic": "Italic", "text.decoration": "Underline or strike-through", "text.align": "Text alignment",
   "text.smoothing": "Text smoothing",
   "size.width": "Width", "size.height": "Height", "size.min_height": "Minimum height", "size.max_width": "Maximum width",
+  "size.row_height": "Compact row height", "size.row_width": "Row width",
   "place.above": "Space above", "place.below": "Space below", "place.left": "Space on the left", "place.right": "Space on the right",
   "place.align": "Alignment", "place.gap": "Space between items", "place.layout": "Layout", "place.columns": "Columns",
 };
@@ -427,11 +428,17 @@ export function lookKeyOffered(role: string, key: string): boolean {
   return LOOK_ROLES.includes(role) && spec !== undefined && lookSpecOn(spec, role) !== null;
 }
 
+const FRAME_DRAWN = LOOK_SHAPE.frame_drawn as Readonly<Record<string, readonly string[]>>;
+/** Values of a frame element that are written back into the frame's settings (reader.ts): the frame's own code draws
+ *  them on this element, the sheet does not. A "@phone" or "@desktop" twin has no such setting and stays CSS. */
+export const frameDrawn = (role: string, key: string): boolean => Object.hasOwn(FRAME_DRAWN, role) && FRAME_DRAWN[role]!.includes(key);
+
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
   return SHIPPED.validate(v, where);
 }
 
-export interface Refused { role: RoleId; key: LookKey; reason: string }
+/** `held`: nothing is wrong with this setting; it was held back because of another one, whose reason it carries. */
+export interface Refused { role: RoleId; key: LookKey; reason: string; held?: true }
 
 /** Check each setting independently so one refusal never removes a valid sibling. */
 export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; refused: Refused[] } {

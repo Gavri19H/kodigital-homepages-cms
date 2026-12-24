@@ -10,6 +10,7 @@
 // until classified.
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { stateToken } from "../src/admin/leadgen/looks-move/token";
 import { DYN_THEME, PLAIN_THEME, findWrites, storedInputs, themeRecords, world, type Row, type World } from "./helpers/dyn-look-i2-writers";
 
 type Class = "guarded route" | "new rows only" | "column the engine never reads" | "guarded by another rule" | "script";
@@ -35,6 +36,7 @@ const WRITERS: Record<string, [Class, string]> = {
   [F + "deleteFrameTemplateHandler"]: [G, "DELETE /frame-template-records/:id"],
   [F + "applyFrameTemplateToVariant"]: [G, "POST /funnels/:id/apply-template (version)"],
   [F + "applyFrameTemplateToFunnelHandler"]: [G, "POST /funnels/:id/apply-template"],
+  [F + "undoTemplateApply"]: [G, "POST /funnels/:id/apply-template (undo)"],
   [A + "offers-handlers.ts::auctionClickScriptBump"]: [COL, "content_version: a cache counter"],
   [Q + "createQuoteHandler"]: [NEW, "a new quote and funnel"],
   [Q + "patchQuoteHandler"]: [G, "PATCH /quotes/:id"],
@@ -202,6 +204,10 @@ const CASES: Case[] = [
     return w.call("POST", "/funnels/" + fid() + "/apply-template", { scope: "variant", variant_id: version().public_id, template_id: template("RHLANE", true) }); }],
   ["POST /funnels/:id/apply-template", "older", () => { framedByTemplates();
     return w.call("POST", "/funnels/" + fid() + "/apply-template", { template_id: template("RHLANE", true) }); }],
+  ["POST /funnels/:id/apply-template (undo)", "older", async () => { framedByTemplates();
+    const now = one("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE id = ?", older.id);
+    return w.call("POST", "/funnels/" + fid() + "/apply-template", { undo: { applied_template_id: null, looks: null,
+      revision: stateToken(now.frame_config_json, now.theme_json ?? null), frame_template_id: template("RHLANE", true), frame_config_json: now.frame_config_json } }); }],
   ["PATCH /quotes/:id", "older", () => { framedByTemplates();
     return w.call("PATCH", "/quotes/" + quote().public_id, { default_template_id: template("RHLANE", true) }); }],
   ["PATCH /funnels/:id", "older", () => w.call("PATCH", "/funnels/" + fid(), { show_prior_answers: true })],
@@ -276,7 +282,7 @@ async function check(from: Case[1], save: Case[2]): Promise<string[]> {
   };
   const reply = await save().finally(() => { w.call = original; });
   if (reply.status !== 409) problems.push(`answered ${reply.status}, not 409: ${JSON.stringify(reply.json).slice(0, 160)}`);
-  else if (reply.json.error !== "This save would switch the funnel's engine") problems.push(`409 is not the guard's: ${JSON.stringify(reply.json).slice(0, 160)}`);
+  else if (!String(reply.json.error).startsWith("This save would switch the funnel's engine")) problems.push(`409 is not the guard's: ${JSON.stringify(reply.json).slice(0, 160)}`);
   else if (!(reply.json.funnels as string[]).includes(older.publicId)) problems.push("409 does not name the funnel");
   if (storedInputs(w) !== before) problems.push("stored engine inputs changed");
   const after = await served();

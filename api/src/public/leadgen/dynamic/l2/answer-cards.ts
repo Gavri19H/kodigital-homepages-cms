@@ -149,11 +149,19 @@ export function answerCardCss(
     const choices = node.type === "TwoButtonYesNo"
       ? [{ value: true, style: props.yesStyle }, { value: false, style: props.noStyle }]
       : Array.isArray(node.choices) ? node.choices : [];
-    // The card's inline choice_text alignment is horizontal for a column of photo
-    // and text. In the right-picture grid that axis is vertical. The shared look
-    // already centres cards with no inline alignment.
-    if (look.look === "picture_right" && (record(props.choice_text).align || choices.some(item => record(record(item).style).align))) {
-      css += `${root}[data-l2-look="picture_right"] > button[data-lg-choice]{align-items:center!important}`;
+    // The card's inline choice_text alignment is horizontal for a column. In a row that axis is vertical, so "Left" would mean the top
+    // edge. Rows: the lists with their "Other" card, a Buttons answer unless its media stands on top, any answer with media beside its words.
+    const { place } = record(dyn.answer_media), own = "button[data-lg-choice]", withMedia = ":has(> :is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img))", list = look.look === "picture_right" ? '[data-l2-look="picture_right"]' : look.look === "list_circles" || look.look === "list_ticks" ? "" : undefined;
+    const rows = list !== undefined ? [`${list} > ${own}`, `${list} > button[data-lg-other-trigger]`] : record(dyn.multi_style).buttons === true ? [` > ${own}${place === "top" || place === "background" ? `:not(${withMedia})` : ""}`]
+      : (place === "left" || place === "right") && !record(dyn.answer_style).look ? [` > ${own}${withMedia}`] : [];
+    if (record(props.choice_text).align || choices.some(item => record(record(item).style).align)) css += rows.map(row => `${root}${row}{align-items:center!important}`).join("");
+    // Beside a picture on the right the words fill their own column, and Center or Right moves each line inside it. Left draws as nothing
+    // stored. No !important on the words: an alignment stored as a look goes first.
+    const partAlign = record(props.choice_text).align;
+    if (look.look === "picture_right" && [partAlign, ...choices.map(item => record(record(item).style).align)].some(align => align === "center" || align === "right")) {
+      const beside = `${root}[data-l2-look="picture_right"][data-l2-look]`, answer = `${beside} > button:is(.lg-btn-answer,.lg-card)[data-lg-choice]:not([hidden])`;
+      css += `${answer}{justify-items:stretch}${answer} > :is(.lg-card-title,.lg-tscard-title,.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub){text-align:inherit}`;
+      if (partAlign === "center" || partAlign === "right") css += `${beside} > button[data-lg-other-trigger]:not([hidden]){justify-content:${partAlign === "right" ? "flex-end" : "center"}}`;
     }
     if (record(dyn.answer_style).look === "round_pop") {
       // Focus has its own outline. The transparent border must not shrink the photo.

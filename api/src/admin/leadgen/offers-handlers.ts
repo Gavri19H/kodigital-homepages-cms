@@ -54,9 +54,11 @@ import {
   clickoutMetaEventName,
 } from "../../leadgen/clickout-meta";
 import { STATIC_CREATIVE_FIELDS, validateStaticCreativeField } from "../../leadgen/static-creative";
+import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
+import { staleRecord } from "./record-etag";
 import {
   inferSchemaFromExample,
   splitPayloadSchemaErrors,
@@ -957,6 +959,16 @@ export async function listOffersHandler(c: AdminContext): Promise<Response> {
   });
 }
 
+type FixedPrice = Pick<LeadgenOfferRow, "status" | "bid_source" | "send_only_json" | "static_bid_value" | "static_bid_currency">;
+/** The offer bids its own fixed price, so a price that counts as 0 never wins. A send-only offer bids nothing here. */
+export const competesAtFixedPrice = (offer: Pick<FixedPrice, "status" | "bid_source"> & Partial<Pick<FixedPrice, "send_only_json">>): boolean =>
+  offer.status === "active" && offer.bid_source === "static" && (offer.send_only_json ?? null) === null;
+/** The auction counts a price in a currency without a rate as 0 (leadgen/fx.ts, onMissingRate "zero"). */
+async function unratedCurrency(db: D1Database, offer: FixedPrice): Promise<string | null> {
+  if (!competesAtFixedPrice(offer) || (await normalizeToUsd(db, 1, offer.static_bid_currency)).usd !== null) return null;
+  return `There is no exchange rate for ${offer.static_bid_currency} yet, so this price would count as 0. Choose USD, or ask for the rate to be added.`;
+}
+
 // ---------------------------------------------------------------------------
 // POST /offers — the §10.1 create modal
 // ---------------------------------------------------------------------------
@@ -974,6 +986,8 @@ export async function createOfferHandler(c: AdminContext): Promise<Response> {
 
   const { errors, value } = validateOfferCreate(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
+  const unrated = await unratedCurrency(c.env.DB, { ...value, status: "active", send_only_json: null });
+  if (unrated !== null) return c.json({ error: "Validation failed", fields: { static_bid_currency: unrated } }, 400);
 
   const publicId = mintPublicId("offer");
   const statements = [
@@ -1817,6 +1831,24 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
       }
     }
   }
+  // An active fixed-price Offer without a price competes at 0. A save may not leave it so; one that already was so
+  // (a new Offer starts active, before its price is typed) saves on. A send-only CPA Offer books nothing, so it needs
+  // none; a send-only CPL is refused above.
+  const next: FixedPrice = {
+    status: mergedField(existing, updates, "status"),
+    bid_source: mergedField(existing, updates, "bid_source"),
+    send_only_json: mergedField(existing, updates, "send_only_json") ?? null,
+    static_bid_value: mergedField(existing, updates, "static_bid_value") ?? null,
+    static_bid_currency: mergedField(existing, updates, "static_bid_currency") ?? null,
+  };
+  const priceless = (offer: FixedPrice) => competesAtFixedPrice(offer) && !((offer.static_bid_value ?? 0) > 0);
+  if (priceless(next) && !priceless(existing) && errors["static_bid_value"] === undefined) {
+    errors["static_bid_value"] = "This offer needs a price. Type a number, or change how it gets its price.";
+  }
+  if ((!competesAtFixedPrice(existing) || next.static_bid_currency !== existing.static_bid_currency) && errors["static_bid_currency"] === undefined) {
+    const unrated = await unratedCurrency(c.env.DB, next);
+    if (unrated !== null) errors["static_bid_currency"] = unrated;
+  }
   // 0064 (owner 2026-10-08, R2): the click event is available on EVERY Offer
   // — the 0058 "Static — no provider request only" rule is gone. ON needs
   // somewhere to send to.
@@ -1938,6 +1970,17 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   // --- atomic write (offer row + replace-set collections) ----------------
   const statements: D1PreparedStatement[] = [];
+  // Two people at once: one empties the price, the other starts the offer, and each check is right on the row it read.
+  // So the whole batch fails ("malformed JSON") when that row's price has changed since, except to what this save writes
+  // (Save pressed twice).
+  const priced = (["status", "bid_source", "send_only_json", "static_bid_value", "static_bid_currency"] as const).filter((column) => column in existing);
+  if (priced.some((column) => updates.has(column))) {
+    statements.push(
+      c.env.DB.prepare(
+        `SELECT CASE WHEN ${priced.map((column) => `(${column} IS ? OR ${column} IS ?)`).join(" AND ")} THEN 1 ELSE json('changed ' || id) END FROM leadgen_offers WHERE id = ?`,
+      ).bind(...priced.flatMap((column) => [existing[column] ?? null, next[column] ?? null]), existing.id),
+    );
+  }
   if (updates.size > 0) {
     const columns = [...updates.keys()];
     const setClauses = columns.map((column) => `${column} = ?`);
@@ -2055,6 +2098,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     // in-set cases; this types any residual constraint race as a 400
     // instead of a 500 — the batch rolled back atomically).
     const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("malformed JSON")) return staleRecord(c);
     if (placementInputs !== null && message.includes("leadgen_offer_placements")) {
       return c.json(
         {

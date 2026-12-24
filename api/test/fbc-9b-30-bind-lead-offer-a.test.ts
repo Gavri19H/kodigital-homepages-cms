@@ -40,6 +40,8 @@ afterEach(() => {
 async function createOffer() {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   db = createDb();
+  // A fixed price is saved only in a currency with a rate.
+  db.prepare("INSERT INTO leadgen_fx_rates (date, currency, usd_rate) VALUES ('2026-01-01', 'CAD', 0.7)").run();
   const { status, json } = await call(db, "POST", "/api/admin/leadgen/offers", {
     offer_name: "Local partner", activity: "quote_funnel", vertical: "business_loans", provider: "Local provider",
     conversion_tracking_method: "s2s_postback", offer_type: "cpl", calls_provider_api: false, bid_source: "static",

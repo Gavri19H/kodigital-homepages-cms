@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAndSave, sqliteDumps, type Dump, type OpenSaveIO, type Report } from "../scripts/dyn-guard/open-and-save";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { addSite, call, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const base = "/api/admin/leadgen";
 const site = "harness-site";
@@ -279,10 +279,11 @@ describe.skipIf(!hasSqlite)("contract §1 measure 5, L10-08 — open and save", 
     expect(report.equal).toBe(false);
   });
 
-  it("restricts a quotes run to stored settings and preserves inheritance on an older funnel", async () => {
+  it.each(["older", "newer"] as const)("restricts a quotes run to stored settings and preserves inheritance (%s funnel)", async kind => {
     const created = await call(db, "POST", base + "/quotes", { activity: "quote_funnel", verticals: ["finance"], quote_name: "Inherited" });
     expect(created.status).toBe(201);
     const { funnels, id: quoteId, public_id: quote } = created.json as unknown as Id & { funnels: Id[] };
+    if (kind === "older") await markOlderEngine(db, funnels[0]!.public_id); // nothing stored; a new funnel stores its engine
     const before = rawDump(db);
     const report = await openAndSave({ dump: () => rawDump(db), admin: (method, path, body) => call(db, method, path, body) }, { only: "quotes" });
     expect(report.routes.every(r => r.status === 200 && !r.error)).toBe(true);
@@ -295,7 +296,7 @@ describe.skipIf(!hasSqlite)("contract §1 measure 5, L10-08 — open and save", 
     ]);
     const after = rawDump(db);
     expect(after.leadgen_dyn_quote_settings).toEqual([]);
-    expect(after.leadgen_funnels![0]).toMatchObject({ theme_json: null, frame_config_json: null });
+    expect(after.leadgen_funnels![0]).toMatchObject({ theme_json: kind === "older" ? null : '{"engine":"dyn"}', frame_config_json: null });
     expect(ordered(report.rows)).toEqual(ordered(expectedChanges(db, before, after)));
   });
 });

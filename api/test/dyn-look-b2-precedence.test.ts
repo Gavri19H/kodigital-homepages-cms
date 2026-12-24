@@ -15,7 +15,7 @@ import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import { progressColours, stepLabelColours } from "../src/public/leadgen/dynamic/l6/progress-colours";
 import { resolveFrameComposition } from "../src/public/leadgen/serve";
 import { frameLookEdits, writeFrameEdits } from "../src/public/leadgen/look/write-through";
-import { lookSpecOf, oldFieldOf } from "../src/public/leadgen/look/project";
+import { exclusivePartners, lookSpecOf, oldFieldOf, rowFor } from "../src/public/leadgen/look/project";
 import { markupRecord } from "../src/public/leadgen/look/reader";
 import type { Looks, LookValues } from "../src/public/leadgen/look/shape";
 
@@ -40,7 +40,7 @@ function nodeOf(entry: string) {
     for (const clause of path?.split("&") ?? []) {
       if (clause.startsWith("!")) continue;
       const [field, value] = clause.split("=");
-      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? true);
+      setPath(node, field!, value === "false" ? false : value === "true" ? true : value ?? (field === "props.dyn.icon_list" ? {} : true));
     }
     if (lookEntryOf(PART_ENTRIES, node) === entry) return node;
   }
@@ -91,6 +91,15 @@ function checkMarkup(row: MapRow, base: Obj, mine: LookValues, other: LookValues
   }
 }
 
+/** The row on each element its part can draw: a Text part's kind picks the element (role_by_node), without a kind it is a heading. */
+function onEachKind(mapped: MapRow, skeleton: Obj): { row: MapRow; node: Obj; kind: string }[] {
+  if (!mapped.role_by_node) return [{ row: mapped, node: skeleton, kind: "" }];
+  return [undefined, "body", ...Object.keys(mapped.role_by_node)].map(kind => {
+    const node = kind ? setPath(structuredClone(skeleton), "props.role", kind) : skeleton;
+    return { row: rowFor(mapped, node), node, kind: kind ? `, kind ${kind}` : ", no kind" };
+  });
+}
+
 const partRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "part" && r.binding.path);
 const frameRows = MAP_ROWS.filter(r => r.kind === "look" && r.role !== "" && r.binding.owner === "frame" && r.binding.path);
 
@@ -100,9 +109,8 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
     expect(partRows.length + frameRows.length).toBeGreaterThan(0);
   });
 
-  for (const row of partRows) {
-    it(`part ${row.control}${oneValuePreset(row) ? " (one preset value: stored and drawn unchanged)" : ""}`, () => {
-      const skeleton = nodeOf(row.entry);
+  for (const { row, node: skeleton, kind } of partRows.flatMap(r => onEachKind(r, nodeOf(r.entry)))) {
+    it(`part ${row.control}${kind}${oneValuePreset(row) ? " (one preset value: stored and drawn unchanged)" : ""}`, () => {
       const pair = twoValues(row, skeleton, "part");
       expect(pair, `two valid stored values of ${row.control}`).toBeDefined();
       const [record, other] = pair!;
@@ -117,7 +125,8 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
         expect(drawn).not.toBe(node);
         const look = (drawn!.look as Record<string, Obj>)[row.role]!;
         for (const key of Object.keys(other)) if (key in mine) expect(look[key]).toEqual(mine[key]);
-        for (const key of Object.keys(look)) expect(key in other).toBe(true);
+        // REQUESTS 2319 (S0): a value and its rivals (exclusive_pairs) are one choice, so the whole nearer side is carried.
+        for (const key of Object.keys(look)) expect([key, ...exclusivePartners(key)].some(k => k in other)).toBe(true);
         checkMarkup(row, skeleton!, mine, other, drawn!.look as Looks);
         if (!Object.keys(other).every(isMarkup)) expect(Object.keys(lookAttrs(drawn as { look?: never }))).toEqual(["data-lg-look"]);
         expect(node).not.toHaveProperty("look");
@@ -221,4 +230,17 @@ describe("S2-B2 draw precedence: an old field draws at its level where another l
       .toEqual(["#0f1f3d", { color: "#7a90ab", opacity: "1" }]);
     expect(stored).toBe(JSON.stringify(through.frame));
   });
+});
+
+// Review of 6c5fef12: a width look takes the place of the frame's number only. A part's exact width and its "at most"
+// width live side by side, whatever another level stores.
+it("a part keeps its own old width beside another level's other width", () => {
+  const card = (props: Obj, look?: LookValues) => ({ type: "CardPanel", props, ...(look && { look: { info_card: look } }) });
+  const saved = (values: LookValues) => ({ saved: { info_card: values } as Looks });
+  const exact = { dyn: { card_detail: { width_px: 280 } } };
+  const old = [card(exact)], small = [card({ width: "s" })];
+  expect(nodesWithOldLooks(old, saved({ "size.max_width": 500 }))).toBe(old);
+  expect(nodesWithOldLooks([card(exact, { "size.max_width": 320 })], saved({ "size.width": 400 })))
+    .toEqual([card(exact, { "size.max_width": 320, "size.width": "280px" })]);
+  expect(nodesWithOldLooks(small, saved({ "size.width": 400 }))).toBe(small);
 });

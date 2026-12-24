@@ -224,7 +224,10 @@ it.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")("repla
     noRows.mockRestore();
     const result = await request("PUT", url, body);
     expect(result.status).toBe(original.status);
-    expect(result.status).toBe(link.quote_id === 10 ? 409 : 200);
+    // Quote 10 was refused (409) until 16 December: e7672825 (#27, approved) checks a required partner field along each
+    // funnel's auction path, no longer card by card, and this quote passes that. leadgen-gates.test.ts "#27" b and e keep
+    // the refusal: a required field that no page of the path asks for is still 409.
+    expect(result.status, "quote " + link.quote_id).toBe(200);
     const reply = await result.json<{ problems: Problem[]; activation_preflight?: QuoteActivationPreflight }>();
     const verdict = reply.activation_preflight ?? reply;
     const added = verdict.problems.filter(p => p.path.startsWith("activation.check."));

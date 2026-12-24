@@ -23,6 +23,8 @@ export async function openCatalogue() {
     }
   }
   db.prepare("INSERT INTO media(filename,storage_key,mime_type) VALUES ('hero.webp','hero.webp','image/webp')").run();
+  // An offer priced in a currency without a rate can't be saved.
+  db.prepare("INSERT INTO leadgen_fx_rates (date, currency, usd_rate) VALUES ('2026-01-01', 'EUR', 1.1)").run();
   (db.exec as (sql: string) => void)("PRAGMA foreign_keys=ON");
   const environment = env(db);
   // The SQLite test adapter always calls run() for D1 batch statements.
@@ -68,7 +70,7 @@ export async function openCatalogue() {
   for (const name of ["Example A", "Example B"]) {
     const item = await request("POST", "/offers", { offer_name: name, activity: "quote_funnel", vertical: "finance",
       placements: ["default"], offer_type: "cpl", conversion_tracking_method: "s2s_postback",
-      calls_provider_api: false, bid_source: "static", cap_enabled: false });
+      calls_provider_api: false, bid_source: "static", static_bid_value: 5, cap_enabled: false });
     const row = await request("GET", "/offers/" + item.id);
     targets.push({ id: row.id, placement: row.placements[0].id });
   }

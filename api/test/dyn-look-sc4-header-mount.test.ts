@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { headerPartModule } from "../src/admin/leadgen/looks-header/slot-picker";
 import { studioModules } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { miniDocument } from "./helpers/mini-dom";
 import { servedWidgetChunk } from "./helpers/studio-widget-chunk";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -31,7 +31,8 @@ async function createEditor(mode: "header" | "screen") {
   const section = created.json.public_id as string;
   const route = `/admin/leadgen/sections/${section}/edit?quote_id=${quote.json.id}`;
   const settings = `/api/admin/leadgen/dyn/header-area/settings?quote=${quote.json.id}`;
-  return { section, route, settings };
+  const [{ public_id: funnel }] = quote.json.funnels as [{ public_id: string }];
+  return { section, route, settings, funnel };
 }
 
 afterEach(async () => {
@@ -45,7 +46,8 @@ afterEach(async () => {
 });
 
 it("mounts one hidden picker in the newer-engine inspector even before a header is assigned", async () => {
-  const { section, route } = await createEditor("header");
+  const { section, route, funnel } = await createEditor("header");
+  await markOlderEngine(db, funnel); // the older engine's page comes first here; a new funnel is born on the newer one
   expect(studioModules.filter(mod => mod.key === "header-part")).toHaveLength(1);
   const classic = await page(db, route);
   await markNewerEngine(db);

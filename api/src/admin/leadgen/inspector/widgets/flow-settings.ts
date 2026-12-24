@@ -624,6 +624,12 @@ const progressScript = `
           Number.isSafeInteger(position.at) && position.at >= 0) return position;
     } catch (_) { /* A missing or unreadable hint falls back to the last step. */ }
   }
+  // As the save writes them (studio-records.ts progressWriteBody): new steps take over the screens that hide the bar.
+  function hiddenScreens(record, view) {
+    var counter = record.counter || {};
+    if (view.key === 'counter_hidden') return counter.hide_on || [];
+    return !view.separate && record.sections.hide_on || counter.bar_hide_on || counter.hide_on || [];
+  }
   function populateProgress(record, slot, ctx) {
     var view = viewFor(slot, ctx);
     if (!view.field) return;
@@ -641,8 +647,7 @@ const progressScript = `
       view.separate = !segments || !segments.length;
       view.group = view.key === 'counter_hidden' || view.separate ? 'counter' : 'sections';
       view.list = view.key === 'progress_hidden' && view.separate ? 'bar_hide_on' : 'hide_on';
-      var group = record[view.group] || {};
-      var hidden = group[view.list] || group.hide_on || [];
+      var hidden = hiddenScreens(record, view);
       chips(view, hidden.indexOf(view.id) === -1 ? '' : 'hide', ['', 'hide']);
     }
     view.ready = true;
@@ -652,7 +657,7 @@ const progressScript = `
     if (!view || !view.ready) return;
     if (view.key !== 'in_steps') {
       var group = record[view.group];
-      var hidden = group && (group[view.list] || group.hide_on) || [];
+      var hidden = hiddenScreens(record, view);
       if ((hidden.indexOf(view.id) !== -1) === (view.value === 'hide')) return;
       if (!group) group = record[view.group] = { hide_on: [] };
       // The first separate edit retains the bar visibility of every other screen.

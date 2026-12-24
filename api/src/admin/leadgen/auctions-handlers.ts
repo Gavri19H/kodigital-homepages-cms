@@ -44,6 +44,7 @@ import { buildWhereClause, type FilterCondition } from "../query-filters";
 import {
   auctionClickScriptBump,
   commitLeadgenContentChange,
+  competesAtFixedPrice,
   buildPaging,
   escapeLike,
   idSelector,
@@ -58,6 +59,7 @@ import type {
   LeadgenAuctionApi,
   LeadgenAuctionBannerRow,
   LeadgenAuctionRow,
+  LeadgenOfferRow,
   LeadgenAuctionRuleAction,
   LeadgenAuctionRuleApi,
   LeadgenAuctionRuleRow,
@@ -285,11 +287,11 @@ function settingReaders(body: Record<string, unknown>, errors: FieldErrors) {
     assign(raw as T);
   };
 
-  const intField = (key: string, assign: (val: number) => void, min = 0): void => {
+  const intField = (key: string, assign: (val: number) => void, min = 0, refusal = `${key} must be an integer >= ${min}`): void => {
     if (body[key] === undefined) return;
     const raw = body[key];
     if (typeof raw !== "number" || !Number.isInteger(raw) || raw < min) {
-      errors[key] = `${key} must be an integer >= ${min}`;
+      errors[key] = refusal;
       return;
     }
     assign(raw);
@@ -336,7 +338,7 @@ function buildAuctionSettings(
   intField("max_carriers_per_offer", (n) => (v.max_carriers_per_offer = n), 0);
   intField("max_total_carriers", (n) => (v.max_total_carriers = n), 0);
   intField("timeout_ms", (n) => (v.timeout_ms = n), 0);
-  intField("carrier_normalization_version", (n) => (v.carrier_normalization_version = n), 1);
+  intField("carrier_normalization_version", (n) => (v.carrier_normalization_version = n), 1, "The card matching version must be a whole number, 1 or more.");
 
   toggleField("dynamic_cards", (n) => (v.dynamic_cards = n === 1));
   toggleField("mixed_payout_warn", (n) => (v.mixed_payout_warn = n));
@@ -1186,7 +1188,11 @@ interface PlacementRefRow {
   offer_id: number;
   offer_activity: string;
   offer_vertical: string;
-  offer_status: string;
+  offer_status: LeadgenOfferRow["status"];
+  offer_name: string;
+  bid_source: LeadgenOfferRow["bid_source"];
+  send_only_json?: string | null;
+  static_bid_value: number | null;
 }
 
 interface PreparedPlacement {
@@ -1264,7 +1270,8 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
     if (ids.length === 0) continue;
     const marks = ids.map(() => "?").join(",");
     const res = await c.env.DB.prepare(
-      `SELECT p.id AS placement_id, p.offer_id AS offer_id,
+      // o.*: send_only_json is not there before migration 0068.
+      `SELECT o.*, p.id AS placement_id, p.offer_id AS offer_id,
               o.activity AS offer_activity, o.vertical AS offer_vertical, o.status AS offer_status
        FROM leadgen_offer_placements p JOIN leadgen_offers o ON o.id = p.offer_id
        WHERE p.id IN (${marks})`,
@@ -1288,6 +1295,11 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
     }
   }
 
+  const { results: savedRows } = await c.env.DB.prepare(
+    "SELECT offer_placement_id, static_bid_override, enabled FROM leadgen_auction_offers WHERE auction_id = ?",
+  ).bind(auction.id).all<Pick<PreparedPlacement, "offer_placement_id" | "static_bid_override" | "enabled">>();
+  const saved = new Map(savedRows.map((r) => [r.offer_placement_id, r]));
+
   for (let i = 0; i < parsed.length; i++) {
     const p = parsed[i]!;
     const ref = placementMap.get(p.offer_placement_id);
@@ -1305,6 +1317,16 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
         errors[`offers.${i}.offer_placement_id`] = "offer activity/vertical does not match the auction's Quote";
         continue;
       }
+    }
+    // A fixed-price offer that is on here without a price competes at 0. So would one its partner prices, with a 0 typed
+    // here, once it is changed to a fixed price. One that already stood here so saves on.
+    const fixed = competesAtFixedPrice({ ...ref, status: ref.offer_status });
+    const priceless = (row: Pick<PreparedPlacement, "static_bid_override" | "enabled"> | undefined) =>
+      row?.enabled === 1 && (fixed ? !((row.static_bid_override ?? ref.static_bid_value ?? 0) > 0) : row.static_bid_override === 0);
+    if ((ref.send_only_json ?? null) === null && priceless(p) && !priceless(saved.get(p.offer_placement_id))) {
+      errors[`offers.${i}.static_bid_override`] = fixed
+        ? `"${ref.offer_name}" needs a price above 0 here. Type its price for this split, or give the offer a price.`
+        : `"${ref.offer_name}" can't have a price of 0 here. Type a price above 0, or leave it empty.`;
     }
   }
 

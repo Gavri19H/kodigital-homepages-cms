@@ -57,6 +57,9 @@ export const bindings: Record<ControlId, Binding> = {
       { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },
     ],
   },
+  [iconList + "/style/space-between-icon-and-words"]: {
+    ...partKey("KR6-P05-26", "TextBlock"), absentOption: "", number: { min: 0, max: 60, step: 1 },
+  },
   [iconList + "/style/icon-colour"]: {
     ...partKey("K6b-23", "TextBlock"), colour: "theme-role", absentOption: "Theme: Success",
   },
