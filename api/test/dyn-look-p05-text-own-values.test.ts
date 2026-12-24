@@ -1,9 +1,11 @@
 // A Text part's own simple values (Style tab: Text colour, Line height, Alignment) belong to the element the part draws: a heading, a
 // paragraph, a small text or a label. They win over the theme's look of that element, before and after a "Different here" save, and
 // that save changes only what the person changed. Drawn in the four places, at 390 and 1280.
+import { Script } from "node:vm";
 import "../src/admin/router";
 import { afterAll, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { herePlan, hereView } from "../src/admin/leadgen/looks-copy/here";
 import { rowFor } from "../src/public/leadgen/look/project";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
@@ -11,6 +13,7 @@ import type { Looks } from "../src/public/leadgen/look/shape";
 import { partLookEdits, partReadBack, partWithoutEchoes, writePartEdits } from "../src/public/leadgen/look/write-through";
 import { closePages, measure, part, PROPS, ROOT, type Drawing } from "./helpers/dyn-look-p05-draw";
 import { lookFixture } from "./helpers/dyn-look-places";
+import { miniDocument } from "./helpers/mini-dom";
 
 type Obj = Record<string, any>;
 const KINDS = [
@@ -150,6 +153,20 @@ describe("a Text part's own simple values", () => {
     const edited = structuredClone(view);
     edited.components[0].design_overrides = { featureColor: "#1A237E" };
     expect(save(edited)).toEqual({ ...old, [role]: { "text.colour": "#1A237E" } });
+  });
+
+  it.each(KINDS)("$name: picking the default takes a stored value no option means away from the element the part draws", ({ kind, role }) => {
+    const id = "part-text/style/more-placement/space-above-and-below-overrides-the-section-gap", others = { "text.colour": "#C2185B" };
+    const stored = { ...text(1, kind, false), look: { [role]: { "place.above": 13, "place.below": 13, ...others } } };
+    const record = (partReadBack({ components: [stored] }) as Obj).components[0];
+    expect(record.unmatched_presets).toEqual([id]);
+    const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] }));
+    const window = {} as Obj;
+    new Script(inspectorClientScript()).runInNewContext({ window, document, selectedNode: () => record });
+    window.__LG_INSPECTOR__.populate("part-text", record);
+    const chips = document.querySelector(`[data-insp-control="${id}"]`)!.querySelectorAll("[data-insp-option]");
+    chips.find(chip => chip.getAttribute("data-insp-option") === "Section gap")!.click();
+    expect(window.__LG_INSPECTOR__.collect(record).record.look).toEqual({ [role]: others });
   });
 
   it("a row without a part, or on another kind of part, stays as the map says", () => {
