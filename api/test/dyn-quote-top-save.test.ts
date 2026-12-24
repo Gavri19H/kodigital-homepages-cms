@@ -203,6 +203,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect([stored("flow"), EDITS["dyn-popups"]!.stored(stored("popups")), EDITS["dyn-variables"]!.stored(stored("variables"))]).toEqual([null, false, [["Harbour offer", 45]]]);
       expect(await asksToStay(), "the refused change is still there").toBe(true);
       expect(await address.inputValue()).toBe("Not An Address");
+      hold = null;
       await address.fill("day-one");
       const others = [sent("/l1/variables"), sent("/l7/settings")];
       await pressAndWait();

@@ -5388,7 +5388,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var names = [];
         failed.forEach(function (change) { addName(names, ownerLabels[change.owner] || 'Settings'); });
         left.concat(refused.map(function (item) { return item.name; })).forEach(function (name) { addName(names, name); });
-        var saved = before.filter(function (name) { return names.indexOf(name) === -1; });
+        // Refused in the funnel's own steps: that sentence is about them, so only the tabs are named as saved.
+        var saved = before.filter(function (name) {
+          return names.indexOf(name) === -1 && (!lost || PANEL_AREAS.some(function (area) { return ownerLabels[area] === name; }) ||
+            Object.keys(topSave.tabs).some(function (key) { return topSave.tabs[key].save && topSave.tabs[key].label === name; }));
+        });
         showOutcome('lg-quote-error', [names.length ? 'Unsaved changes in ' + names.join(', ') + '.' : '', lost ? own.text : '']
           .concat(refused.map(function (item) { return item.text; }), saved.length ? 'Saved: ' + saved.join(', ') + '.' : '')
           .filter(Boolean).join(' '));

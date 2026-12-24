@@ -654,7 +654,9 @@ ${ENGINE_WAY_SCRIPT}
   var running = null;
   function saveOnce() {
     if (running) return running;
-    running = saveVariables();
+    var answer = saveVariables();
+    if (!saving) return answer; // stopped by a field, nothing was sent
+    running = answer;
     function done() { running = null; }
     running.then(done, done);
     return running;
