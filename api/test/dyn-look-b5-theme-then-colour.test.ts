@@ -14,7 +14,7 @@ describe.skipIf(!hasSqlite)("Theme and a border colour in one save", () => {
   const theme = () => row("border").locator('[data-insp-option="Theme"]').evaluate((el: any) => el.click());
   const colour = (part: Obj) => part.look?.input?.["box.border.colour"] ?? part.props?.dyn?.field_appearance?.border_colour;
 
-  it.each([["nothing stored", undefined, NEW], ["another colour stored", OLD, NEW], ["the same colour stored", NEW, NEW]] as const)("%s", async (_name, stored, typed) => {
+  it.each([["nothing stored", undefined, NEW], ["another colour stored", OLD, NEW], ["the same colour stored", NEW, NEW], ["the same colour stored, one no name means", OLD, OLD]] as const)("%s", async (_name, stored, typed) => {
     for (const order of ["theme first", "colour first"] as const) {
       const part = editor.part("part-email"); part.look = stored ? { input: { "box.border.colour": stored } } : undefined; if (!stored) delete part.look;
       delete part.props.dyn?.field_appearance; delete part.design_overrides?.border_color; editor.setPart("part-email", part);

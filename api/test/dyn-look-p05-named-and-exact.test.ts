@@ -36,6 +36,7 @@ describe.skipIf(!hasSqlite)("a named choice and an exact number that are one val
     expect(PAIRS.map(pair => pair.name).sort()).toEqual([
       "part-choice/style/corners", "part-headline/style/size", "part-multi-select/style/corners", "part-picture-answers/style/corners",
       "part-picture/style/corners", "part-email/style/corners", "part-subheadline/style/size", "part-trust/style/size",
+      "part-email/style/border", "part-free-text/style/border", // a name and its exact colour
     ].sort());
   });
 
