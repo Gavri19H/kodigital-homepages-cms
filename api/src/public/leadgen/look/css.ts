@@ -138,7 +138,7 @@ const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.s
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
- *  value (custom property --lg-look-motion-<phase>-<value>). The L1 test enumerates the shape against it. */
+ *  value (custom property --lg-look-play-<phase>-<value>). The L1 test enumerates the shape against it. */
 export const LOOK_CSS_TABLE: {
   values: readonly Entry[];
   states: Readonly<Record<string, (v: LookValue) => Decl[]>>;
@@ -969,7 +969,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const motion = PHASES.flatMap(phase => {
     const decls = MOTION_ENTRIES.flatMap(([value, css]): Decl[] => {
       const key = `motion.${phase}.${value}`;
-      return c.has(key) ? [[`--lg-look-motion-${phase}-${value}`, css(c.get(key)!)]] : [];
+      return c.has(key) ? [[`--lg-look-play-${phase}-${value}`, css(c.get(key)!)]] : [];
     });
     decls.push(...writeMotion(c, phase));
     return decls;
@@ -1307,7 +1307,7 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
 // name once per sheet, outside responsive blocks. With "*" and no initial value an
 // unset property still reads as "" and var() keeps its fallback.
 function withLocalProperties(css: string): string {
-  const names = css.match(/(?<=[{;])--lg-look-(?:motion-[\w-]+|off)(?=:)/g);
+  const names = css.match(/(?<=[{;])--lg-look-(?:play-[\w-]+|off)(?=:)/g);
   if (!names) return css;
   return [...new Set(names)].map(name => `@property ${name}{syntax:"*";inherits:false}`).join("") + css;
 }
