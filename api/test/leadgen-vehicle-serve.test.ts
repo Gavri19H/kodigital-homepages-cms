@@ -15,6 +15,7 @@ import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
 import { VEHICLE_API_BASE, VEHICLE_LIVE_KEY, vehicleMakesKey } from "../src/leadgen/vehicles/format";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -202,10 +203,10 @@ function insertSection(sdb: SqliteDb, components: unknown[]): { id: number } {
   return sdb.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(publicId) as { id: number };
 }
 
-async function activatedFunnel(env: Env, sdb: SqliteDb, slug: string, components: unknown[]): Promise<void> {
+async function activatedFunnel(env: Env, sdb: SqliteDb, slug: string, components: unknown[]): Promise<string> {
   const res = await admin.request(`${API}/quotes`, jsonInit("POST", { quote_name: `Q ${slug}`, activity: "quote_funnel", verticals: ["life"] }), env);
   expect(res.status, await res.clone().text()).toBe(201);
-  const quote = (await res.json()) as { id: number; public_id: string; funnels: Array<{ variants: Array<{ public_id: string }> }> };
+  const quote = (await res.json()) as { id: number; public_id: string; funnels: Array<{ public_id: string; variants: Array<{ public_id: string }> }> };
   const section = insertSection(sdb, components);
   const put = await admin.request(`${API}/variants/${quote.funnels[0]!.variants[0]!.public_id}`, jsonInit("PUT", { sections: [{ section_id: section.id }] }), env);
   expect(put.status, await put.clone().text()).toBe(200);
@@ -218,6 +219,7 @@ async function activatedFunnel(env: Env, sdb: SqliteDb, slug: string, components
     .run(quote.id, shared.id, pagePublicId);
   const act = await admin.request(`${API}/quotes/${quote.public_id}/activation/site-1`, jsonInit("PUT", { enabled: true, slug }), env);
   expect(act.status, await act.clone().text()).toBe(200);
+  return quote.funnels[0]!.public_id;
 }
 
 const shell = async (
@@ -295,15 +297,17 @@ describeDb("F18 serve.ts — the funnel page with a 'Vehicle database' question"
     expect(media.reads).toHaveLength(2);
   });
 
-  it("an unreadable list (no live snapshot) still serves the page: the vehicle questions are typed-answer boxes and the config has no vehicle key", async () => {
+  it.each(["older", "newer"] as const)("an unreadable list (no live snapshot) still serves the page: the vehicle questions are typed-answer boxes and the config has no vehicle key (%s funnel)", async kind => {
     const media = makeMedia({});
     const { env, sdb } = newEnv(media.bucket);
-    await activatedFunnel(env, sdb, "nolist", [MAKE_CARDS, YEAR_BUTTONS]);
+    const funnel = await activatedFunnel(env, sdb, "nolist", [MAKE_CARDS, YEAR_BUTTONS]);
+    if (kind === "older") await markOlderEngine(sdb, funnel); // a new funnel is born on the newer engine, whose page marks each part
     const page = await shell(env, "nolist");
     expect(page.status).toBe(200);
     expect(media.reads).toEqual([VEHICLE_LIVE_KEY]);
     expect(page.config["vehicle"]).toBeUndefined();
-    expect(page.html).toMatch(/<div class="lg-vehicle"[^>]*data-lg-vehicle="make"><input class="lg-input lg-vehicle-text"[^>]*placeholder="Type your car&#39;s make"/);
+    expect(kind === "older" ? page.html : page.html.replaceAll(' data-lg-part="IconCardAnswerGrid:0"', ""))
+      .toMatch(/<div class="lg-vehicle"[^>]*data-lg-vehicle="make"><input class="lg-input lg-vehicle-text"[^>]*placeholder="Type your car&#39;s make"/);
     expect(page.html).not.toContain("Typed Make");
     // Review fix: a degraded page is never cached — not in the page cache,
     // not by the browser or CDN — so the next request tries the list again.

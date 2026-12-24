@@ -34,6 +34,7 @@ import { rowHash } from "../../scripts/dyn-look/map-gen/spec";
 import { makePart, parts as prepare } from "./dyn-look-check7-inputs";
 import { PLACES, setup, teardown, type Check7Harness, type Place, type Stage } from "./dyn-look-check7-pages";
 import { drawPlace } from "./dyn-look-check7-pages";
+import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./leadgen-analytics-harness";
 
@@ -189,7 +190,7 @@ async function world() {
     await settle(promises);
     return { status: res.status, text: await res.text() };
   };
-  const ids = await loadFixture(call, fixture);
+  const ids = await loadFixture(call, fixture, id => markOlderEngine(h.db, id));
   const row = (table: string, id: string) => h.db.prepare(`SELECT * FROM ${table} WHERE public_id=?`).get(id) as Row;
   const themes = () => JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>;
   const quote = row("leadgen_funnels", ids.funnel).quote_id!;

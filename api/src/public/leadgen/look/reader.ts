@@ -1,13 +1,14 @@
 import { isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
-import { bindingHomes, lookSpecOf, oldFieldOf } from "./project";
-import { validateLook, type Looks } from "./shape";
+import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
+import { frameDrawn, validateLook, type Looks } from "./shape";
 import { controls, holdsField, inverseField, same, shownField } from "./write-through";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 
-function isMarkup(key: string): boolean {
+function isMarkup(role: string, key: string): boolean {
+  if (frameDrawn(role, key)) return true;
   const spec = lookSpecOf(key);
   return typeof spec === "object" && spec.reader === "markup";
 }
@@ -29,9 +30,23 @@ function setField(copy: Obj, path: string, value: unknown, expected?: unknown): 
   else if (expected === undefined || same(at[leaf], expected)) delete at[leaf];
 }
 
+/** null in the frame for every value whose place a look takes (project.ts replacedBy): it also covers the page
+ *  template's value, which merges under this record. The same record when there is none. */
+export function withoutReplaced<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
+  if (!looks || !isObj(record)) return record;
+  let copy: Obj | undefined;
+  for (const row of rows) {
+    const held = row.kind === "look" && row.binding.owner === "frame" ? looks[row.role] : undefined;
+    if (!held || !row.look.some(key => replacedBy(rowLookKey(row, key)).some(other => held[other] != null))) continue;
+    for (const home of bindingHomes(row, record)) setField(copy ??= structuredClone(record), home, null);
+  }
+  return (copy ?? record) as T;
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
+  record = withoutReplaced(record, looks, rows);
   if (!looks || !isObj(record)) return record;
   let copy: Obj | undefined;
   for (const row of rows) {
@@ -40,7 +55,7 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     if (row.binding.fields) {
       // Explicit leaves are independent. A markup choice never clears a sibling or restores a CSS-only source.
       for (const { source } of controls([row], record)) {
-        if (!source?.fields.some(f => isMarkup(f.key))) continue;
+        if (!source?.fields.some(f => isMarkup(f.role, f.key))) continue;
         const field = inverseField(row, record, looks, source, true);
         if (field && !holdsField(copy ?? record, field)) setField(copy ??= structuredClone(record), field.path, field.stored);
       }
@@ -50,7 +65,7 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     // Editor read-back defers to an existing field. Here the direct look wins, so
     // give the same inverse only the type needed to select the binding's path.
     const field = shownField(row, { type: record.type }, looks);
-    if (!field || !Object.keys(field.look).some(isMarkup) || validateLook({ [row.role]: field.look }, "part").length) continue;
+    if (!field || !Object.keys(field.look).some(key => isMarkup(row.role, key)) || validateLook({ [row.role]: field.look }, "part").length) continue;
     const { path, stored } = field;
     const { valueMap } = row.binding;
     // Explicit options can use the default path. For a direct value, an enumerated

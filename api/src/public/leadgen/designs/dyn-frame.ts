@@ -82,6 +82,9 @@ export function dynFrameCss(
       `#lg-funnel-root [data-frame-region="progress"]{max-width:${width}px;margin-top:0;padding-top:1rem;` +
       (bare ? "background:transparent}}" : "background:var(--lg-dyn-role-card_background)}}");
   }
+  if (isFramePixelCount(progress.width_desktop_px, 1) && progress.style !== "hidden") {
+    css += `@media (min-width: ${breakpoints.desktopMin}){#lg-funnel-root [data-frame-region="progress"]{width:${progress.width_desktop_px}px}}`;
+  }
   if (customStickyRow(frame)) {
     const { row_height_px: height, row_margin_top_px: margin, row_padding_px: padding } = progress;
     css += "#lg-funnel-root .lg-frame-progress.lg-frame-progress--sticky{" +

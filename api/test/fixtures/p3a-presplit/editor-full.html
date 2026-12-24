@@ -1562,6 +1562,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   // per thing), interpolated from the one server map so the pill, the
   // apply-confirm sentences and the tiles cannot drift.
   var PROGRESS_LABELS = {"hidden":"No progress bar","bar":"Bar","dots":"Dots","numbered":"Numbered","percent":"Percent","icon_on_track":"Icon on track"};
+  // The page frame's settings by their path, in the words of their panel (A/B dialog).
+  var SETTING_NAMES = {"header.enabled":"Show the header","header.logo_alt":"Header logo description for screen readers","header.logo_size":"Header logo size","mobile.logo_size":"Header logo size on phones","header.row_height_px":"Header row height","header.logo_align":"Header alignment","header.brand_name_mode":"Header brand name","header.brand_name":"Header brand name","header.sticky":"Header stays on top while scrolling","header.background_role":"Header background","header.secure_badge.enabled":"Header secure badge","header.secure_badge.text":"Header badge text","progress.style":"Progress style","progress.icon":"Progress marker icon on track","progress.color_role":"Progress colour","progress.show_label":"Show the progress label","progress.label_active":"Progress active and completed steps","progress.label_upcoming":"Progress upcoming steps","progress.align":"Progress alignment","progress.position":"Progress position","mobile.progress_position":"Progress position on phones","progress.thickness":"Progress thickness","progress.width":"Progress width","progress.width_desktop_px":"Progress width on desktop","progress.sticky":"Progress stays on top while scrolling","progress.row_height_px":"Progress sticky row minimum height","progress.row_margin_top_px":"Progress space above sticky row","progress.row_padding_px":"Progress sticky row vertical padding","background.role":"Background colour","background.style":"Background style","section_slot.max_width_px":"Content area width on desktop","mobile.side_margin_px":"Content area side margin on phones","section_slot.align":"Content area alignment","section_slot.card":"Content area card around the questions","section_slot.padding":"Content area padding","back.style":"Back button look","back.label":"Back button label","back.history_fallback":"On the first screen go back to the previous page","disclosure.enabled":"Show the disclosure","disclosure.location":"Disclosure where it goes","disclosure.link_label":"Disclosure link label","disclosure.text":"Disclosure text","trust_strip.enabled":"Trust strip logos","trust_strip.source":"Trust strip logos from","benefit_bar.enabled":"Benefit bar","footer.enabled":"Show the footer","footer.palette_scope.background":"Footer background","footer.palette_scope.text":"Footer text","footer.palette_scope.link":"Footer links","footer.typography_scope.size":"Footer text size","footer.link_underline":"Footer underline links","footer.link_separator":"Footer between links","footer.block_gap":"Footer space between blocks","redirect.badge_on":"Show the redirect badge","redirect.badge_text":"Redirect badge","redirect.headline":"Redirect headline","redirect.message_on":"Show the redirect message","redirect.message":"Redirect message","redirect.countdown_line":"Redirect countdown line","redirect.stay_label":"Redirect stay here label","redirect.corners":"Redirect corners","redirect.headline_size":"Redirect headline size","redirect.shadow":"Redirect shadow","redirect.animation":"Redirect animation","redirect.animation_role":"Redirect animation colour","redirect.track_role":"Redirect animation track","redirect.animation_size":"Redirect animation size","redirect.show_seconds":"Show the redirect seconds","redirect.only_headline":"Animation only version headline","redirect.only_message":"Animation only version message","redirect.only_link":"Animation only version link text"};
   function progressStyleLabel(v) {
     return (v !== null && v !== undefined && PROGRESS_LABELS[v]) ? PROGRESS_LABELS[v] : String(v);
   }
@@ -2007,6 +2009,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     var stored = (boot.frame && boot.frame.frame_config) || {};
     if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
+      // "Same" sends null, as the save does (funnel.ts writeConfigValue).
+      ['mobile.logo_size', 'mobile.progress_position'].forEach(function (key) {
+        if (getPath(stored, key) && !getPath(myFrame, key)) { setPath(body.draft_frame_config, key, null); }
+      });
     }
     var draftTheme = currentDraftTheme();
     if (draftTheme !== undefined) { body.draft_theme = draftTheme; }
@@ -3318,8 +3324,8 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     for (i = 0; i < layers.length; i++) { if (getPath(layers[i], path) !== undefined) { return true; } }
     return false;
   }
-  // Every leaf that would move on the new arm, counted. Deliberately a COUNT
-  // and not a sentence: designs/frames.ts computeTemplateApply already owns the
+  // Every leaf that would move on the new arm, counted and named (S0, 24 Dec).
+  // Names only, not a sentence per leaf: designs/frames.ts computeTemplateApply already owns the
   // operator register for "what changes" (the apply dialog paints its words
   // above), and a second set of sentences here would be two wordings for one
   // event — the drift this slice exists to remove. Walks the template's OWN
@@ -3331,7 +3337,12 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     if (typeof a !== 'object' && typeof b !== 'object') { return false; }
     return JSON.stringify(a) === JSON.stringify(b);
   }
-  function countArmChanges(cand, prefix, acc) {
+  function settingName(path) {
+    if (SETTING_NAMES[path]) { return SETTING_NAMES[path]; }
+    var words = path.replace(/[._]/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  function countArmChanges(cand, prefix, acc, names) {
     var cur = currentEffectiveFrame();
     var key;
     var path;
@@ -3341,10 +3352,11 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       if (prefix === '' && (key === 'template' || key === 'version')) { continue; }
       path = prefix === '' ? key : prefix + '.' + key;
       value = cand[key];
-      if (isRecord(value)) { acc = countArmChanges(value, path, acc); continue; }
+      if (isRecord(value)) { acc = countArmChanges(value, path, acc, names); continue; }
       if (value === undefined) { continue; }
       if (pinnedAbove(path)) { continue; }
       if (sameLeaf(getPath(cur, path), value)) { continue; }
+      if (names) { names.push(settingName(path)); }
       acc = acc + 1;
     }
     return acc;
@@ -3474,12 +3486,13 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       el.appendChild(text('This funnel already uses this template \u2014 both arms would look the same.'));
       return;
     }
-    var total = countArmChanges(chosen.frame_json || {}, '', 0);
+    var names = [];
+    var total = countArmChanges(chosen.frame_json || {}, '', 0, names);
     if (total === 0) {
       el.appendChild(text('Nothing this template sets would change on the new arm \u2014 this funnel\u2019s own saved layout settings already decide those.'));
       return;
     }
-    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting.' : ' layout settings.')));
+    el.appendChild(text('The new arm differs from the current one in ' + total + (total === 1 ? ' layout setting: ' : ' layout settings: ') + names.join(', ') + '.'));
   }
   function findTemplateByDbId(dbId) {
     var i;
@@ -7199,7 +7212,7 @@ if (!document.getElementById('toast-animations')) {
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
-        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
+        getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       var step1 = frameDirty
         ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
         : Promise.resolve({ ok: true, body: null });
@@ -7208,6 +7221,10 @@ if (!document.getElementById('toast-animations')) {
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
+        if (clearedPhoneFrame && getPath(workingFrame, 'mobile.logo_size') === null) { // taken back and saved
+          clearPath(workingFrame, 'mobile.logo_size');
+          if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
         if (res1.body !== null) { frameDirty = false; }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
@@ -7442,9 +7459,13 @@ if (!document.getElementById('toast-animations')) {
     var group = path.split('.')[0];
     var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
     if (path === 'mobile.logo_size' && value === null) {
-      if (getPath(target, path) === undefined) { return; }
-      clearPath(target, path);
-      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      if (getPath(target, path) == null) { return; }
+      // The funnel's size is a look: the save must say it was taken back (null), a missing field is no reset.
+      if (target === workingFrame) { setPath(target, path, null); }
+      else {
+        clearPath(target, path);
+        if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      }
       // Reopening the tab must not restore the deleted funnel size from the boot projection.
       if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
     } else {
@@ -8173,15 +8194,21 @@ if (!document.getElementById('toast-animations')) {
     }
     return shown;
   }
+  // The settings whose own look is none of their options: no choice is pressed until the person picks one.
+  var FRAME_FIELD_OF = {"theme-header/header/show-the-header":"header.enabled","theme-header/header/logo-size":"header.logo_size","theme-header/header/logo-size-on-phones":"mobile.logo_size","theme-header/header/header-row-height":"header.row_height_px","theme-header/header/alignment":"header.logo_align","theme-header/header/brand-name":"header.brand_name_mode","theme-header/header/header-background":"header.background_role","theme-header/extras/secure-badge":"header.secure_badge.enabled","theme-progress/look/colour":"progress.color_role","theme-progress/look/show-the-label-e-g-step-2-of-5":"progress.show_label","theme-progress/look/active-and-completed-steps":"progress.label_active","theme-progress/look/upcoming-steps":"progress.label_upcoming","theme-progress/look/alignment":"progress.align","theme-progress/look/position":"progress.position","theme-progress/look/position-on-phones":"mobile.progress_position","theme-progress/look/thickness":"progress.thickness","theme-progress/look/width":"progress.width","theme-progress/look/width-on-desktop":"progress.width_desktop_px","theme-progress/look/sticky-row-minimum-height":"progress.row_height_px","theme-progress/look/space-above-sticky-row":"progress.row_margin_top_px","theme-progress/look/sticky-row-vertical-padding":"progress.row_padding_px","theme-frame/footer/background":"footer.palette_scope.background","theme-frame/footer/text":"footer.palette_scope.text","theme-frame/footer/font":"footer.typography_scope.font_family"};
+  function unmatchedFrameFields() {
+    return (frameState.unmatched_presets || []).map(function (id) { return FRAME_FIELD_OF[id]; })
+      .filter(function (path) { return path && getPath(workingFrame, path) == null; });
+  }
   function populateAllControls() {
-    var eff = clientEffective();
+    var eff = clientEffective(), unmatched = unmatchedFrameFields();
     var controls = root.querySelectorAll('[data-frame-key]');
     var i;
     for (i = 0; i < controls.length; i++) {
       var el = controls[i];
       var val = getPath(eff, el.getAttribute('data-frame-key'));
       if (el.type === 'checkbox') { el.checked = val === true; }
-      else if (el.type === 'radio') { el.checked = String(val) === el.value; }
+      else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { el.value = val === null || val === undefined ? '' : String(val); }
     }
     var manual = root.querySelector('[data-manual-logo]');

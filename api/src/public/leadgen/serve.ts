@@ -106,6 +106,7 @@ import { flattenComponents, isChildrenBearingType, LEADGEN_MAX_CONTAINER_DEPTH }
 // warning (frame_scope_component) already reads.
 import { COMPONENT_CATALOG } from "./components/registry";
 import { getFunnelDesign, type FunnelDesign } from "./designs/registry";
+import { iconListItemsCss } from "./dynamic/iconlist/client/css";
 import { dynamicPartCss, dynamicControlCss, funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR, stuckLayoutResetCss } from "./designs/default-funnel/styles";
 import { LEADGEN_FONT_FACE_CSS, onDemandFontFaceCss } from "./designs/fonts.generated";
 import { TEXT_WEIGHTS } from "./components/typography";
@@ -1271,6 +1272,7 @@ export function dynamicPageCss(
     (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], dyn?.motion) : "") +
     // Only suppress automatic focus when the keyboard listener is present to restore the ring.
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
+    iconListItemsCss(visible.sections.flatMap(section => section.components)) +
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
     themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
     partLookSheet(LOOK_SCOPE, looks?.parts ? drawnParts(looks.parts) : visible.sections.flatMap(section => section.components),

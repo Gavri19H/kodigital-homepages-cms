@@ -41,6 +41,7 @@ describe("v2.5 chart drawing (Q11b)", () => {
       progress_label: ["label", "no_label"],
       brand_strip: ["row", "grid"],
       chart_drawing: variants,
+      header_logo: ["small", "medium", "large"],
     });
   });
 });

@@ -2,9 +2,8 @@
 // - part-text: a Text part's body paragraph `p.lg-text-body` (components/presets.ts renderTextBlockBody :5223). The
 //   icon-list form of the same paragraph (`p.lg-text-body.lg-text-list`, :5220) is part-iconlist, so it is left out
 //   here; otherwise a theme box value would be drawn on the list and again on each of its lines.
-// - part-iconlist (TextBlock + props.dyn.icon_list): each line `span.lg-text-li` (presets.ts iconListText :5181). The
-//   newer-engine items keep that element: dynamic/iconlist/client/pack.ts:56 clones the `.lg-text-li` row and
-//   dynamic/r6-p05/iconlist.ts:71 reuses its opening tag. The line's words inherit from it.
+// - part-iconlist (TextBlock + props.dyn.icon_list): each line `span.lg-text-li` (presets.ts iconListText), drawn by
+//   the server for typed lines and for items alike; no script redraws it. The line's words inherit from it.
 // - part-table: dynamic/table/render.ts:37-41 — body cells `td`, row heads `th[scope="row"]`, column heads
 //   `thead th[scope="col"]` (no header-text role in the shape, so the column heads are body text too).
 // - part-trust (TrustBar, LogoStrip, TextBlock reassurance / secure_badge): the trust message `span.lg-trustbar-text`

@@ -48,6 +48,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 // REAL evaluator stack — seam (e)'s §21.4 single source of truth.
 import { conditionsMatch } from "../src/leadgen/auction-rules";
 import type { LeadgenRuleConditions } from "../src/admin/leadgen/db-types";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -841,8 +842,9 @@ const RICH_FRAME_CONFIG = {
 // ===========================================================================
 
 describeDb("quote builder EXECUTED island — (a) boot decode equals server truth", () => {
-  it("workingFrame equals GET frame_config and clientEffective() equals effective_frame for a rich stored config", async () => {
+  it.each(["older", "newer"] as const)("workingFrame equals GET frame_config and clientEffective() equals effective_frame for a rich stored config (%s funnel)", async kind => {
     const h = await studioHarness();
+    if (kind === "older") await markOlderEngine(h.sdb, h.funnelPublicId); // a new funnel is born on the newer engine
     const put = await admin.request(
       `${API}/funnels/${h.funnelPublicId}/frame`,
       jsonInit("PUT", { frame_config_json: RICH_FRAME_CONFIG }),
@@ -859,7 +861,11 @@ describeDb("quote builder EXECUTED island — (a) boot decode equals server trut
     expect(studio.probe.workingFrame).toEqual(server.frame_config);
     // the island's populate-only merge equals the server's ONE effectiveFrame
     // implementation — template ⊕ stored, byte-deep (§13.2 parity)
-    expect(studio.probe.clientEffective()).toEqual(server.effective_frame);
+    // On a newer-engine funnel the saved thickness and label are looks: frame_config
+    // shows them, effective_frame is the column alone. The editor shows the saved values.
+    const { effective_frame: served } = server;
+    expect(studio.probe.clientEffective()).toEqual(kind === "older" ? served
+      : { ...served, progress: { ...(served["progress"] as object), ...RICH_FRAME_CONFIG.progress } });
     expect(studio.probe.currentTemplateId()).toBe("header-cta");
 
     // RE-CHANNELLED (P7 D2 fallout / R2): this used to observe the island's

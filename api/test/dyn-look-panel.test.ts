@@ -21,7 +21,7 @@ import { themeScreenClientScript } from "../src/admin/leadgen/inspector/spec/scr
 import { LOOK_SHAPE, ROLES, lookKeyOffered } from "../src/public/leadgen/look/index";
 import type { Env } from "../src/env";
 import { createDb, env as sqliteEnv, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateLook } from "../src/public/leadgen/look/index";
@@ -131,6 +131,7 @@ async function setup(o: { newer: boolean; funnelLooks?: unknown; themeLooks?: un
   }), env), "create theme");
   await json(await admin.request(`${API}/funnels/${funnel}/theme`, req("PUT", { theme_json: { theme_id: theme.item.id } }), env), "apply theme");
   if (o.newer) await markNewerEngine(sdb, funnel);
+  else await markOlderEngine(sdb, funnel); // a new funnel is born on the newer engine; these cases are about an older one
   if (o.themeLooks) await json(await admin.request(`${API}/themes/${theme.item.id}`, req("PATCH", { looks: o.themeLooks }), env), "theme looks");
   if (o.funnelLooks) await json(await admin.request(`${API}/funnels/${funnel}/theme`, req("PUT", { looks: o.funnelLooks }), env), "funnel looks");
   return { sdb, env, funnel, themeId: theme.item.id };
