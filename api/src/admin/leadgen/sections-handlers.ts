@@ -1685,6 +1685,13 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
 }
 
+/** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
+export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { content_json: content };
+  await writeLooksThrough(c, section, merged, true);
+  return merged["content_json"] as Record<string, unknown>;
+}
+
 /** `draft`, the editor's unsaved view of `stored`, as a save would store it: on a part that has a look, every change is written there.
  *  A part without one keeps its old fields: nothing competes with them. `resets`: as in writeLooksThrough. */
 function partsAsStored(stored: unknown, draft: Record<string, unknown>, resets: boolean): Record<string, unknown> {

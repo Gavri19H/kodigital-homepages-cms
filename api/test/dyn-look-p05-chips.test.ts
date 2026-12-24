@@ -56,9 +56,7 @@ describe.skipIf(!hasSqlite)("a chip does what the old option did", () => {
     store(entry, original);
     await panel(entry, role);
     await press(`${PANEL} [data-look-preset="${control}"] [data-look-chip="${label}"]`);
-    await press(`${PANEL} [data-look-save]`);
-    await editor.page.locator(`${PANEL} [data-look-status]`).filter({ hasText: /\w/ }).filter({ hasNotText: /^(Saving|Loading|Save before)/ }).waitFor();
-    expect(await editor.page.locator(`${PANEL} [data-look-status]`).innerText(), `${label}: the save`).toMatch(/^Saved/);
+    await editor.save();
     await panel(entry, role);
     expect((await chipsOf(control)).filter(c => c.picked).map(c => c.label), `${label}: picked after a reload`).toEqual([label]);
     return content(entry).components[1]!;

@@ -9,6 +9,7 @@ import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { lookCss } from "../src/public/leadgen/look/css";
 import { LOOK_ROLES, lookKeyOffered } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { saveSection } from "./helpers/dyn-look-section-save";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
@@ -172,10 +173,7 @@ it.each([390, 1280])("in the editor at %i: No on a Headline is saved, drawn on t
   };
   const panel = page.locator('[data-studio-module="different-here"]');
   const row = panel.locator(`[data-look-key="${KEY}"]`), choice = row.locator("select").first();
-  const save = async () => {
-    await panel.locator("[data-look-save]").click();
-    await panel.locator("[data-look-status]").filter({ hasText: /^Saved/ }).waitFor({ state: "visible" });
-  };
+  const save = () => saveSection(page);
   await pick();
   expect(await row.innerText()).toContain(LABEL);
   await choice.selectOption({ label: "No" });

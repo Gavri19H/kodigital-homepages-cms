@@ -6,6 +6,7 @@ import admin from "../../src/admin/router";
 import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type AdminCall, type Fixture, type FixtureIds } from "./dyn-look-p05-fixture-load";
 import { makeKvStub } from "./leadgen-analytics-harness";
+import { saveSection } from "./dyn-look-section-save";
 import { createDb, env, type SqliteDb } from "./x06-a2-sqlite";
 
 const ORIGIN = "https://studio.test";
@@ -72,19 +73,7 @@ export async function startEditor(): Promise<Editor> {
       content.components[1] = part;
       db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), ids.sections[entry]!);
     },
-    async save() {
-      // The editor loads itself again after a save.
-      const sent = page.waitForResponse(res => res.request().method() === "PATCH"), loaded = page.waitForEvent("load");
-      sent.catch(() => {});
-      loaded.catch(() => {});
-      await page.locator("#lg-section-save").click();
-      const all = page.locator("[data-insp-save-all]");
-      const first = await Promise.race([sent.then(() => "sent"), all.waitFor().then(() => "asks", () => "sent")]);
-      if (first === "asks") await all.click();
-      const res = await sent;
-      if (!res.ok()) throw new Error(`the save was refused (${res.status()}): ${(await res.text()).slice(0, 300)}`);
-      await loaded;
-    },
+    save: () => saveSection(page),
     db, ids, page, writes, errors, call,
     async open(entry, width, from = ids.quote) {
       await page.setViewportSize({ width, height: 1000 });
