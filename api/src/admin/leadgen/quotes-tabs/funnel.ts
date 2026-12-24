@@ -1542,10 +1542,17 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var variant = '';
     var i;
     for (i = 0; i < rows.length; i++) { if (rows[i].public_id === funnelPub) { variant = rows[i].active_variant_public_id || ''; } }
-    if (funnelPub === funnelPublicId || variant === '') { return false; }
+    var own = funnelPub === funnelPublicId;
+    if (own ? saveTargetFunnelPublicId() === funnelPublicId : variant === '') { return false; }
     var query = new URLSearchParams(window.location.search || '');
-    if (query.get('variant') === variant) { return false; }
-    query.set('variant', variant);
+    if (own) {
+      // The page's own funnel while Themes or Templates work on another one: the page opens afresh, or the other funnel's layout
+      // would stay on it under this one's name. Another address is what makes the browser load it, and ask before edits are lost.
+      if (query.get('open') === 'ab') { query.delete('open'); } else { query.set('open', 'ab'); }
+    } else {
+      if (query.get('variant') === variant) { return false; }
+      query.set('variant', variant);
+    }
     leavingForAb = true;
     window.location.href = window.location.pathname + '?' + query.toString() + '#tab=ab&funnel=' + encodeURIComponent(funnelPub);
     return true;
@@ -1564,7 +1571,6 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var clicked = window.__lgAbFunnel || ''; // set by a badge on the board for this one press
       window.__lgAbFunnel = '';
       if (openAbOf(clicked || saveTargetFunnelPublicId())) { return; }
-      if (clicked === funnelPublicId) { lgSetHashParam('funnel', clicked); }
     }
     var i;
     for (i = 0; i < tabs.length; i++) {

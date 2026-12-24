@@ -291,6 +291,60 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(whole()).toEqual(WHOLE);
   }, 60_000);
 
+  const templatesOf = async (name: string) => {
+    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await page.locator("#lg-tpl-target-name").getByText(name, { exact: true }).waitFor();
+  };
+  const tagline = () => page.locator('.lg-qpanel[data-panel="templates"] [data-frame-key="header.tagline"]').first();
+  const typeTagline = (words: string) => tagline().evaluate((el: any, v) => { el.value = v; for (const name of ["input", "change"]) el.dispatchEvent(new (globalThis as any).Event(name, { bubbles: true })); }, words);
+  const layouts = () => rows("SELECT frame_config_json AS f FROM leadgen_funnels WHERE public_id IN (?, ?) ORDER BY id", first.public_id, second.public_id).map(r => JSON.parse(r.f ?? "{}").header?.tagline);
+  /** The page of the first funnel, with the second one chosen in Templates and its layout loaded; then the board. */
+  const lagoonChosen = async () => {
+    for (const [f, words] of [[first, "Harbour words"], [second, "Lagoon words"]] as const) await send("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, header: { tagline: words } } });
+    await board();
+    await templatesOf("Harbour funnel");
+    await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
+    await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
+  };
+  const ownBadge = async () => {
+    await page.locator('.lg-qtab[data-tab="builder"]').click();
+    await page.locator(`[data-funnel-col][data-funnel-public-id="${first.public_id}"] [data-ab-badge]`).click();
+  };
+
+  it("the page's own badge while Templates work on the other funnel: address, name and layout are the page's own again, and Save writes there", async () => {
+    await lagoonChosen();
+    await ownBadge();
+    await tab().locator("[data-ab-funnel-name]").getByText("Harbour funnel", { exact: true }).waitFor();
+    await expect.poll(() => page.url()).toContain("funnel=" + first.public_id);
+    await templatesOf("Harbour funnel");
+    await expect.poll(() => tagline().inputValue()).toBe("Harbour words");
+    await typeTagline("New harbour words");
+    await page.locator("#lg-variant-save").click();
+    await expect.poll(layouts).toEqual(["New harbour words", "Lagoon words"]);
+    // Once more the same way: the second press works like the first.
+    await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
+    await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
+    await ownBadge();
+    await tab().locator("[data-ab-funnel-name]").getByText("Harbour funnel", { exact: true }).waitFor();
+    await templatesOf("Harbour funnel");
+    await expect.poll(() => tagline().inputValue()).toBe("New harbour words");
+  }, 90_000);
+
+  it("the same with an unsaved change of the other funnel: asked first; after Stay everything is still the other funnel's", async () => {
+    await lagoonChosen();
+    await typeTagline("Typed for Lagoon");
+    const asked: string[] = [];
+    page.on("dialog", d => { asked.push(d.type()); void d.dismiss(); });
+    await ownBadge();
+    await expect.poll(() => asked).toEqual(["beforeunload"]);
+    await page.waitForTimeout(500);
+    expect(page.url()).toContain("funnel=" + second.public_id);
+    await templatesOf("Lagoon funnel");
+    expect(await tagline().inputValue()).toBe("Typed for Lagoon");
+    await page.locator("#lg-variant-save").click();
+    await expect.poll(layouts).toEqual(["Harbour words", "Typed for Lagoon"]);
+  }, 90_000);
+
   it("Add variant with its own share: the test never stops", async () => {
     const test = await send("POST", `/funnels/${first.public_id}/experiments`, {});
     await send("POST", `/experiments/${test.public_id}/start`);
