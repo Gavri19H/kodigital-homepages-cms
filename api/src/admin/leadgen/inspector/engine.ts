@@ -1597,6 +1597,23 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // "Only when" in the Opens when widget and "Show when" in the pop-up rule widget: rules.$row.show_when). After an
   // edit in one, the other redraws from the draft, so both always show the value Save writes.
   var SHARED_ROW_PATHS = ['rules.$row.show_when'];
+  // A twin that could not be drawn yet, because another row was half filled in: drawn with the first edit that reads again.
+  function drawWaitingTwins(session) {
+    if (!session.waitingTwins || !session.waitingTwins.length) return;
+    var edited;
+    try { edited = draftRecord(session); } catch (error) {
+      if (error && error.name === 'InspectorSaveError') return;
+      throw error;
+    }
+    var waiting = session.waitingTwins;
+    session.waitingTwins = [];
+    // Only now: without its binding a row takes no pick until it is shown again.
+    waiting.forEach(function (other) {
+      delete session.bindings[other];
+      delete inputSessions[other];
+      showField(other, session, edited);
+    });
+  }
   function repaintSharedRows(id, session) {
     var moveOn = '${screenControlIds.whenToMove}';
     if (id.endsWith('/can-be-tapped') || id === moveOn) {
@@ -1626,22 +1643,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         session.state.touched.delete(other);
         if (session === primary && lastCollected) lastCollected.touched.delete(other);
       });
-      if (twins.length) {
-        var edited;
-        // As below: another row still being filled in can't be drawn yet, and Save names it.
-        try { edited = draftRecord(session); } catch (error) {
-          if (error && error.name === 'InspectorSaveError') return;
-          throw error;
-        }
-        // Only now: without its binding a row takes no pick until it is shown again.
-        twins.forEach(function (other) {
-          delete session.bindings[other];
-          delete inputSessions[other];
-          showField(other, session, edited);
-        });
-      }
+      session.waitingTwins = (session.waitingTwins || []).filter(function (other) { return other !== id && twins.indexOf(other) === -1; }).concat(twins);
+      drawWaitingTwins(session);
       return;
     }
+    drawWaitingTwins(session);
     if (!binding || binding.kind !== 'widget' || !binding.owns) return;
     var shared = binding.owns.filter(function (path) { return SHARED_ROW_PATHS.indexOf(path) !== -1; });
     if (!shared.length) return;
