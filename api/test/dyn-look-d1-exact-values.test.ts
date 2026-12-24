@@ -36,7 +36,9 @@ describe.skipIf(!hasSqlite)("R7-175 what was set is what is kept", () => {
     await code.pressSequentially("#11223380");
     await code.press("Tab");
     await editor.save();
-    expect(editor.part("part-card").props.dyn.card_detail).toMatchObject({ border_colour: "own_11223380", edge: "right", border_px: 3 });
+    // The save keeps a part's look under its new keys (look/write-through.ts); the reopened editor reads it back below.
+    expect(editor.part("part-card").look.info_card).toMatchObject({ "box.border.colour": "#11223380" });
+    expect(editor.part("part-card").props.dyn.card_detail).toMatchObject({ edge: "right", border_px: 3 });
     await show("part-card");
     expect(await code.inputValue()).toBe("#11223380");
     await drawn("part-card", "borderRightColor").toBe("rgba(17, 34, 51, 0.502)");
@@ -111,7 +113,7 @@ describe.skipIf(!hasSqlite)("R7-175 what was set is what is kept", () => {
     await show("part-card");
     await chip(id, "None");
     await editor.save();
-    expect(editor.part("part-card").props.radius).toBe("none");
+    expect(editor.part("part-card").look.info_card).toMatchObject({ "box.corners.all": 0 });
     await show("part-card");
     expect(await pressed(id)).toEqual(["None"]);
     await drawn("part-card", "borderTopLeftRadius").toBe("0px");
