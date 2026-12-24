@@ -724,6 +724,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    if (stored === undefined && binding.older) binding.older.forEach(function (item) {
+      if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
+    });
     // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
     // INT-M18 union: only WC-3's array form names superseded siblings (WC-4's per-option record is a write rule).
     if (stored === undefined && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {

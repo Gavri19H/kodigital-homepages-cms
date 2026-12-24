@@ -44,6 +44,7 @@ const bindings: Record<ControlId, Binding> = {
   },
   [control("yes-label")]: existing("props.yesLabel", "ui-section-studio.ts:475", { absentOption: "" }),
   [control("no-label")]: existing("props.noLabel", "ui-section-studio.ts:475", { absentOption: "" }),
+  [control("question-label")]: existing("props.label", "presets.ts labelLine", { absentOption: "" }),
   [control("help-line")]: existing("props.helper", "ui-section-studio.ts:475", { absentOption: "" }),
   [control("saved-as")]: existing("answer_type", "components/registry.ts:95", {
     valueMap: choices({ "Yes / No": "boolean" }),

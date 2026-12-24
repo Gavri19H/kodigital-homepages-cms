@@ -61,6 +61,8 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
   return {
     ...std(entry),
     ...motionBindings,
+    // Drawn above the box by the Yes / No renderer (presets.ts labelLine).
+    [control("question-label")]: { kind: "scalar", owner: "part", path: "props.label", key: "existing:props.label", absentOption: "" },
     [control("card-around-it")]: {
       kind: "widget", widget: "r6-p02-3", config: { use: "tick-box" },
       covers: ["card-around-it", "style/look", "box-size", "text-size"].map(control),
