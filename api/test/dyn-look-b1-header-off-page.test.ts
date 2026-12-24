@@ -11,6 +11,7 @@ let both: Both;
 /** Saved themes. A theme that shows the header on computers also moves its box to the left edge there, as release 1 draws it
  *  (dyn-look-b1-header-as-live), so where the content stands is asked under a theme that says nothing about showing. */
 const LOOKS = { nothing: undefined, shown: { "box.visible": true, "box.visible@desktop": true }, right: { "place.content_align@desktop": "right" },
+  hidden: { "box.visible@desktop": false }, words: { "place.content_align@desktop": "right", "text.align@desktop": "left" },
   both: { "box.visible": true, "box.visible@desktop": true, "place.content_align@desktop": "right" } };
 const themes = {} as Record<keyof typeof LOOKS, string>;
 beforeAll(async () => {
@@ -96,6 +97,47 @@ it("the page frame's own older field, without any save: Off and Centre win at bo
   store("right", { logo_align: "center" });
   expect(await seen()).toEqual(centre);
 }, 120_000);
+it("On over a theme that hides the header on computers, and On over a theme that shows it there: at both widths where the setting puts it", async () => {
+  const set = await alone({});
+  store("hidden");
+  expect((await seen())[1280], "the theme hides it").toBe(null);
+  for (const theme of ["hidden", "shown"] as const) {
+    store(theme, {}, { header_row: { "box.visible": true } });
+    expect(await seen(), theme).toEqual(set);
+  }
+}, 180_000);
+
+/** Where every text and picture of the header stands. */
+const texts = (width: (typeof WIDTHS)[number]) => both.measure("page", width, () => {
+  const d = (globalThis as any).document, band = d.querySelector(".lg-frame-header");
+  if (!band) return null;
+  return [...band.querySelectorAll("*")].filter((e: any) => e.matches("img,svg") || [...e.childNodes].some((n: any) => n.nodeType === 3 && n.data.trim())).map((e: any) => {
+    const range = d.createRange(); range.selectNodeContents(e);
+    const r = (e.matches("img,svg") ? e : range).getBoundingClientRect();
+    return `${e.className?.baseVal ?? e.className} ${Math.round(r.left)} ${Math.round(r.right)}`;
+  });
+}, undefined);
+it("the theme's text side for computers, which its own Right held back, moves nothing when the funnel says Centre", async () => {
+  const header = { tagline: "Sample words under it", secure_badge: { enabled: true, text: "Safe" } }, centre = { header_row: { "place.content_align": "center" } };
+  const at = async (theme: keyof typeof LOOKS) => { store(theme, header, centre); return { 390: await texts(390), 1280: await texts(1280) }; };
+  const plain = await at("nothing");
+  expect(plain[1280].length, "the name, the line under it and the badge").toBeGreaterThan(2);
+  expect(await at("words")).toEqual(plain);
+}, 180_000);
+
+it("a version's own page frame choice stays as it was: Off has no header, and its Centre does not reach the theme's Right for computers", async () => {
+  const version = (header?: Obj) => both.db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = ? WHERE id = 61").run(header ? JSON.stringify({ header }) : null);
+  try {
+    store("shown");
+    version({ enabled: false });
+    expect(await seen()).toEqual({ 390: null, 1280: null });
+    store("right");
+    version();
+    const theirs = await seen();
+    version({ logo_align: "center" });
+    expect(await seen()).toEqual(theirs);
+  } finally { version(); }
+}, 180_000);
 it("a value the funnel itself has for computers stays: shown there, off on phones", async () => {
   store("nothing", {}, { header_row: { "box.visible": false, "box.visible@desktop": true } });
   const now = await seen();

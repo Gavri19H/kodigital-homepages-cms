@@ -436,8 +436,9 @@ export const frameDrawn = (role: string, key: string, values?: object): boolean 
   // The frame knows one value for every width: with a twin the sheet draws them all.
   !(values && LOOK_TWINS.some(suffix => Object.hasOwn(values, key + suffix)));
 const LOOK_TWINS = [LOOK_SHAPE.desktop.suffix, LOOK_SHAPE.phone.suffix];
-/** The frame's own setting knows one value for every width: whoever sets it (the nearer level, a pick) also takes away these values
- *  for one width. The one place that says so, for the page (css.ts mergeThemeLooks), the panel (project.ts walk) and the save. */
+/** The frame's own setting knows one value for every width. The funnel's value takes these values for one width away from the saved
+ *  theme, on the page (css.ts mergeThemeLooks) and in the panel (project.ts walk); a pick saved in the page frame's settings also takes
+ *  the funnel's own (write-through.ts writeFrameEdits). A look saved in the Looks panel leaves the funnel's own where they are. */
 export const widthsUnder = (role: string, key: string): readonly LookKey[] => frameDrawn(role, key) ? LOOK_TWINS.map(suffix => key + suffix) : [];
 
 export function validateLook(v: unknown, where: LookScope): DynIssue[] {
