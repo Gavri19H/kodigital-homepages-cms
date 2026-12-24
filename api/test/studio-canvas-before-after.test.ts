@@ -85,7 +85,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       words: Array.from(box.querySelectorAll("small,strong,[data-lg-compare-chips] span")).filter((el: any) => !el.hidden).map((el: any) => el.textContent) };
   });
   const cases: Record<string, Obj> = {
-    plain: {}, colour: { handle_colour: "accent" }, start: { start: 20 }, both: { handle_colour: "#aa2200", start: 80, left_label: "Now", right_label: "Goal", left_chips: ["Fast"] },
+    plain: {}, colour: { handle_colour: "accent" }, start: { start: 20 }, both: { handle_colour: "own_aa2200", start: 80, left_label: "Now", right_label: "Goal", left_chips: ["Fast"] },
     hint: { handle_hint: "wiggles_until_first_touch" }, pair: { look: "side_by_side", left_caption: "One" }, tall: { height_px: 180, gradient: true, right_caption: "After" }, square: { shape: "square" },
   };
 
@@ -114,7 +114,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 120_000);
 
   it("inside a card and beside a text, with an answer in the label", async () => {
-    const dyn = { left_label: "At {{v:s1}}", spans: { s1: { var: "answer:goal", fallback: "your goal" } }, handle_colour: "#aa2200", start: 30 };
+    const dyn = { left_label: "At {{v:s1}}", spans: { s1: { var: "answer:goal" } }, handle_colour: "own_aa2200", start: 30 };
     await make([{ type: "CardPanel", question_id: "card", props: {}, children: [compare("in", dyn), { ...compare("left", dyn), layout: { row: "r1" } },
       { type: "TextBlock", question_id: "right", props: { role: "body", text: "Beside" }, layout: { row: "r1" } }] }]);
     await open();
@@ -141,6 +141,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await field.evaluate((el: any) => { for (let up = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
     await field.fill("30");
     await field.blur();
-    await expect.poll(async () => (await drawn(canvas, "one")).handle?.at).toBe(30);
+    // What the editor holds first, then what the canvas shows: the redraw waits 300 ms and asks the server.
+    await expect.poll(() => page.evaluate(() => (globalThis as any).window.__LG_INSPECTOR__.studio.state().content.components[0].props.dyn.compare.start as number)).toBe(30);
+    await expect.poll(async () => (await drawn(canvas, "one")).handle?.at, { timeout: 10_000 }).toBe(30);
   }, 120_000);
 });

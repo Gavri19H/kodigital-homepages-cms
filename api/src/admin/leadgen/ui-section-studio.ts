@@ -18586,7 +18586,9 @@ ${inspector ? `      if (gridAt === list.length) {
       if (btn.getAttribute('data-add-starter') === 'questions_one_screen') { insertQuestionsOnOneScreen(); return; }
       addFromLibrary(btn.getAttribute('data-add-component'), libraryChildTypesOf(btn), libraryPropsOf(btn));
     });
-    libraryEl.addEventListener('dragstart', function (ev) {
+${inspector ? `    // The next part is on its way: the canvas no longer scrolls to the one before it under the mouse.
+    if (document.addEventListener) { document.addEventListener('dragstart', function () { showAddedQid = null; }, true); }
+` : ""}    libraryEl.addEventListener('dragstart', function (ev) {
       var btn = ev.target && ev.target.closest ? ev.target.closest('[data-add-component]') : null;
       if (!btn || !ev.dataTransfer) { return; }
       // v3.1 audit-round G FIX 4: carry the tile's childTypes + defaultProps

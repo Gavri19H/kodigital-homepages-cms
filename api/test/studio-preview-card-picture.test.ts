@@ -3,8 +3,9 @@
 // document in the same window without scripts, so nothing but the drawing itself is compared.
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import admin from "../src/admin/router";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
@@ -17,10 +18,14 @@ const kinds = ["own frame, Card", "own frame, None", "saved template Centered ca
 
 describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Preview and on the page", { timeout: 120_000 }, () => {
   let browser: Browser;
+  const refused: string[] = [];
   beforeAll(async () => { browser = await chromium.launch(); });
   afterAll(async () => { await browser?.close(); });
 
   async function open(kind: (typeof kinds)[number]): Promise<BrowserContext> {
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false); // as in the product: only files named dyn-* have the dynamic parts on by themselves
+    ensureDynamicRegistered();
+    refused.length = 0;
     const db = seed();
     onTestFinished(() => db.close());
     await markNewerEngine(db, FUNNEL);
@@ -53,6 +58,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
         ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, bindings, ctx)
         : await leadgenPublicRouter.request(req.url(), { headers: { Cookie: "ko_sid=test" } }, visitor, ctx);
       await Promise.all(promises);
+      if (response.status >= 400) refused.push(`${req.method()} ${url.pathname}${url.search}: ${response.status} ${(await response.clone().text()).slice(0, 300)}`);
       await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain", body: Buffer.from(await response.arrayBuffer()) });
     });
     return context;
@@ -102,7 +108,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("Centered card in the Pr
       await shown.locator(headline).first().waitFor({ state: "visible" }).catch(async error => {
         const says = await editor.locator("[data-overlay-note], [data-overlay-theme]").allInnerTexts(), frames = editor.locator(`[data-overlay-page="${key}"] iframe`);
         const inside = await frames.count() ? await shown.locator("body").evaluate((b: any) => b.innerHTML.slice(0, 1500)).catch(String) : "no page";
-        throw new Error(`${label}: ${error}\n${says.join(" | ")}\n${inside}`);
+        throw new Error(`${label}: ${error}\n${says.join(" | ")}\n${inside}\nrefused: ${refused.join("\n")}`);
       });
       const visitor = await context.newPage();
       await visitor.setViewportSize(size);
