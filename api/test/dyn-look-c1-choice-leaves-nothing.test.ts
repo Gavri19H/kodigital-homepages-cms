@@ -64,21 +64,32 @@ function panel(stored: Obj, draft?: Obj) {
   const draftNow = (): Obj => structuredClone(inspector.collect(node).record);
   return { shows: (name: string) => options(name).filter(o => o.getAttribute("aria-pressed") === "true").map(o => o.getAttribute("data-insp-option")).join(),
     press: (name: string, label: string) => options(name).find(o => o.getAttribute("data-insp-option") === label)!.click(), draft: draftNow,
+    own: (): Obj => draftNow().props?.dyn?.card_detail ?? {},
     save: (): Obj => { const before = { components: [stored] }, sent = { components: [draftNow()] };
       return (writePartEdits(partWithoutEchoes(before, sent), partLookEdits(before, sent, undefined, true)) as { components: Obj[] }).components[0]!; } };
 }
 /** What the two settings mean together, in words of the panel, written here by hand: a border of its own over the one Outline brings. */
 const CLEAR = { "box.fill.colour": "#00000000" }, NEUTRAL = { "box.border.width": 1, "box.border.style": "solid", "box.border.colour": "border" };
 const FILL: Obj = { Card: {}, "Outline only": { ...CLEAR, ...NEUTRAL }, None: CLEAR }, EDGE: Obj = { "Card colour": undefined, None: { "box.border.width": 0, "box.border.style": "none" }, Neutral: NEUTRAL };
-const meant = (fill: string, edge: string): Obj => EDGE[edge] ? { ...(fill === "Card" ? {} : CLEAR), ...EDGE[edge] } : FILL[fill];
+/** No Border chip is marked beside a colour or a width that none of them means (S0 1962): then the own fields say what the border is. */
+const meant = (fill: string, edge: string, own: Obj = {}): Obj => {
+  const look: Obj = EDGE[edge] ? { ...(fill === "Card" ? {} : CLEAR), ...EDGE[edge] } : { ...FILL[fill] };
+  if (edge === "None") return look;
+  if (own.border_colour !== undefined) look["box.border.colour"] = own.border_colour.replace(/^own_/, "#");
+  if (own.border_px !== undefined) look["box.border.width"] = own.border_px;
+  return look;
+};
 const card = (look: Obj): Obj => ({ type: "CardPanel", question_id: "q", ...(Object.keys(look).length && { look: { info_card: look } }) });
-/** The Card's fill said out loud is the same picture as none. */
-const drawn = (node: Obj): Obj => { const look = { ...node.look?.info_card }; if (look["box.fill.colour"] === "card_background") delete look["box.fill.colour"]; return look; };
+/** The Card's fill said out loud is the same picture as none, and so is a solid line beside a width or a colour of its own. */
+const drawn = (node: Obj): Obj => bare(node.look?.info_card ?? {});
+const bare = (own: Obj): Obj => { const look = { ...own }; if (look["box.fill.colour"] === "card_background") delete look["box.fill.colour"]; if (look["box.border.style"] === "solid") delete look["box.border.style"]; return look; };
 
 describe("Card: Background and Border, every order", () => {
   const PRESSES = [["background", "Card"], ["background", "Outline only"], ["background", "None"], ["border", "None"], ["border", "Neutral"], ["border", "Card colour"]] as const;
   const WAYS = ["same visit", "left and back", "Undo", "Undo and Redo", "saved and loaded again"] as const;
-  const STORED = [["nothing", {}], ["Card", { "box.fill.colour": "card_background" }], ["Outline", FILL["Outline only"]], ["None with Neutral", meant("None", "Neutral")]] as const;
+  const STORED = [["nothing", {}], ["Card", { "box.fill.colour": "card_background" }], ["Outline", FILL["Outline only"]], ["None with Neutral", meant("None", "Neutral")],
+    ["Neutral 3 px wide", { ...NEUTRAL, "box.border.width": 3 }], ["None with a border of its own colour", { ...CLEAR, ...NEUTRAL, "box.border.colour": "#123456" }],
+    ["Card with its own width and colour", { ...NEUTRAL, "box.border.width": 3, "box.border.colour": "#123456" }]] as const;
   it.each(STORED.flatMap(([name, look]) => WAYS.map(way => [name, way, look] as const)))("stored %s, %s", (_name, way, look) => {
     for (const first of PRESSES) for (const second of PRESSES) {
       const label = `${first.join(" ")}, then ${second.join(" ")}`;
@@ -86,10 +97,10 @@ describe("Card: Background and Border, every order", () => {
       const opened = ui.draft();
       // Fills the panel again, so nothing is pressed after it in the same visit.
       const check = (when: string) => {
-        const shows = [ui.shows("background"), ui.shows("border")] as const, saved = ui.save();
-        expect(drawn(saved), `${label}, ${when}: shows ${shows.join(" + ")}`).toEqual(meant(...shows));
+        const shows = [ui.shows("background"), ui.shows("border"), ui.own()] as const, saved = ui.save();
+        expect(drawn(saved), `${label}, ${when}: shows ${JSON.stringify(shows)}`).toEqual(bare(meant(...shows)));
         const again = panel(saved);
-        expect(meant(again.shows("background"), again.shows("border")), `${label}, ${when}: opened again`).toEqual(drawn(saved));
+        expect(bare(meant(again.shows("background"), again.shows("border"), again.own())), `${label}, ${when}: opened again`).toEqual(drawn(saved));
         expect(drawn(again.save()), `${label}, ${when}: saved again without a press`).toEqual(drawn(saved));
         return saved;
       };
@@ -108,15 +119,25 @@ describe("Card: Background and Border, every order", () => {
     }
   });
 });
-it("Card: a border of another kind stays when the background changes, and goes with a press on Border", () => {
-  for (const own of [{ ...NEUTRAL, "box.border.colour": "brand_primary" }, { ...NEUTRAL, "box.border.width": 3 }, { ...NEUTRAL, "box.border.colour": "#123456" }]) {
-    for (const [fill, look] of [["Card", {}], ["Soft wash", { "box.fill.colour": "surface_wash" }], ["Outline only", CLEAR]] as const) {
-      const ui = panel(card({ ...CLEAR, ...own }));
-      ui.press("background", "Soft wash");
-      ui.press("background", fill);
-      expect(drawn(ui.save()), `${JSON.stringify(own)} ${fill}`).toEqual({ ...look, ...own });
-      ui.press("border", "Accent");
-      expect(drawn(ui.save())).toEqual({ ...look, ...NEUTRAL, "box.border.colour": "accent" });
-    }
+it("Card: another border keeps a width and a colour of its own, and None ends them", () => {
+  for (const own of [{ "box.border.width": 3 }, { "box.border.colour": "#123456" }, { "box.border.width": 3, "box.border.colour": "#123456" }] as Obj[]) {
+    const ui = panel(card({ ...CLEAR, ...NEUTRAL, ...own }));
+    ui.press("background", "Soft wash");
+    expect(ui.save().look.info_card).toEqual({ "box.fill.colour": "surface_wash", ...NEUTRAL, ...own });
+    ui.press("border", "Accent");
+    expect(ui.save().look.info_card).toEqual({ "box.fill.colour": "surface_wash", ...NEUTRAL, "box.border.colour": "accent", ...own });
+    ui.press("border", "None");
+    expect(ui.save().look.info_card).toEqual({ "box.fill.colour": "surface_wash", ...EDGE.None });
+  }
+});
+it("a duplicated Card changed before its first save is stored as the original would be", () => {
+  for (const look of [FILL["Outline only"], { ...NEUTRAL, "box.border.width": 3 }, meant("None", "None")]) for (const [name, label] of [["background", "Soft wash"], ["background", "Card"], ["border", "None"], ["border", "Accent"], ["border", "Card colour"]] as const) {
+    const stored = card(look), ui = panel(stored);
+    ui.press(name, label);
+    const opened = (partReadBack({ components: [stored] }) as { components: Obj[] }).components[0]!, before = { components: [stored] }, copies = { copy: { from: "q", look: opened.look } };
+    const sent = { components: [opened, { ...ui.draft(), question_id: "copy" }] };
+    const out = (writePartEdits(partWithoutEchoes(before, sent, undefined, copies), partLookEdits(before, sent, undefined, true, copies)) as { components: Obj[] }).components;
+    expect(out[0], "the original").toEqual(stored);
+    expect({ ...out[1], question_id: "q" }, `${JSON.stringify(look)}: ${label}`).toEqual(ui.save());
   }
 });

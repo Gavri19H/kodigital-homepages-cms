@@ -2425,10 +2425,12 @@ export function inspectorBootstrapJson(): string {
  *  in the client: picking the default takes both out). A kind of text with an element of its own (role_by_node) has its own
  *  entry, "<control>@<kind>". */
 function presetLooks(): Record<string, Record<string, string[]>> {
+  // A Card's border width and colour have fields of their own beside Background and Border: they stay with the default (look/write-through.ts CARD_BORDER).
+  const ownBorder = (control: string, key: string) => /^part-card\/style\/(background|border)$/.test(control) && key.startsWith("box.border.") && !(control.endsWith("/border") && key === "box.border.style");
   const out: Record<string, Record<string, string[]>> = {};
   for (const row of MAP_ROWS) {
     if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
-    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role).flatMap(key => [key, ...exclusivePartners(key)])]));
+    const keysOf = (at: typeof row) => Object.fromEntries(rowRoles(at).map(role => [role, rowKeys(at, role).filter(key => !ownBorder(row.control, key)).flatMap(key => [key, ...exclusivePartners(key)])]));
     out[row.control] = { ...out[row.control], ...keysOf(row) };
     for (const kind of Object.keys(row.role_by_node ?? {})) out[`${row.control}@${kind}`] = keysOf(rowFor(row, { type: "TextBlock", props: { role: kind } }));
   }

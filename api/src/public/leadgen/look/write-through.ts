@@ -25,7 +25,7 @@ import { fieldPaddingBlockForPx } from "../designs/theme";
 import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
-import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
+import { dropEmptiedGroups, groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -68,7 +68,8 @@ export function controls(rows: readonly MapRow[], record: Obj) {
   return out;
 }
 
-/** A removed member has no control to edit. Drop its old index before replaying the surviving fields in draft order. */
+/** A removed member has no control to edit. Drop its old index before replaying the surviving fields in draft order.
+ *  `before` undefined: a duplicate, whose list as it was opened isn't known; every index of its look without a member goes. */
 function removals(rows: readonly MapRow[], before: unknown, now: Obj, looks: unknown, nodePath?: number[]) {
   const edits: LookEdit[] = [];
   for (const row of rows) for (const { path, fields } of bindingFields(row, now)) {
@@ -76,7 +77,8 @@ function removals(rows: readonly MapRow[], before: unknown, now: Obj, looks: unk
     const { role, key } = fields[0]!, prior = at(looks, [role, key, "items"]);
     if (!isObj(prior) || (nodePath && !same(prior, at(now.look, [role, key, "items"])))) continue;
     const live = new Set([...itemMembers(now, path)].map(m => m.index)), items = { ...prior };
-    for (const { index } of itemMembers(before, path)) if (!live.has(index)) delete items[index];
+    const known = before === undefined ? Object.keys(prior).map(Number) : [...itemMembers(before, path)].map(m => m.index);
+    for (const index of known) if (!live.has(index)) delete items[index];
     if (!same(prior, items)) edits.push({ row, value: null, nodePath,
       prune: { [role]: { [key]: Object.keys(items).length ? { items } : null } } });
   }
@@ -160,7 +162,10 @@ export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS, drag
  *  colour as own_RRGGBB) at the path the control reads, whose forward reading gives exactly stored new keys; undefined
  *  when no value of the control means them. */
 export function shownField(row: MapRow, record: Obj, looks: unknown, selector?: Selector): { path: string; stored: unknown; look: LookValues } | undefined {
-  return inverseField(row, record, unexplained(row, record, looks), selector, false);
+  const left = unexplained(row, record, looks), own = row.control === CARD_BORDER[1] ? roleLooks(left, row.role) : undefined;
+  return inverseField(row, record, left, selector, false)
+    // A width of its own beside the border the choice names: both are shown, each in its place.
+    ?? (own && Number(own["box.border.width"]) > 0 ? inverseField(row, record, { ...(left as Obj), [row.role]: { ...own, "box.border.width": 1 } }, selector, false) : undefined);
 }
 
 /** A Card's Background and its Border write the same keys ("Outline only" is a border too, stored exactly like None with Border Neutral), and
@@ -174,15 +179,17 @@ function unexplained(row: MapRow, record: Obj, looks: unknown): unknown {
   if (at < 1 || !own) return looks;
   const left = { ...own };
   for (const before of CARD_BORDER.slice(0, at === 1 ? 1 : 2)) {
-    for (const key of Object.keys(shownField(cardRow(before), record, looks)?.look ?? {})) if (key.startsWith("box.border.")) delete left[key];
+    for (const [key, value] of Object.entries(shownField(cardRow(before), record, looks)?.look ?? {})) if (key.startsWith("box.border.") && same(left[key], value)) delete left[key];
   }
   return { ...(looks as Obj), [row.role]: left };
 }
-/** The edits of one Card with a change to any of CARD_BORDER written out: its stored values go, then Background, the settings that were not
- *  touched and the pressed ones are written, so a press always counts and nothing of a former choice is left. */
+/** The edits of one Card with a change to any of CARD_BORDER written out: its stored values go, then Background, Border and a colour and a
+ *  width of its own are written, as the panel shows them, so nothing of a former choice is left. Border None ends the last two. */
 function cardEdits(edits: LookEdit[], rows: readonly MapRow[], was: Obj, now: Obj, nodePath: number[]): LookEdit[] {
   const role = "info_card", stored = roleLooks(was.look, role), family = CARD_BORDER.flatMap(control => rows.find(row => row.control === control) ?? []);
-  if (!same(stored, roleLooks(now.look, role)) || !edits.some(edit => family.includes(edit.row))) return edits;
+  // Changed beside these settings (the default picked over a fill or a line none of the choices means takes that value out, inspector/engine.ts).
+  const edge = (look?: Obj) => [look?.["box.border.width"], look?.["box.border.colour"]];
+  if (!same(edge(stored), edge(roleLooks(now.look, role))) || !edits.some(edit => family.includes(edit.row))) return edits;
   const values = family.map(row => {
     const edit = edits.find(e => e.row === row), shown = shownField(row, was, was.look);
     return { row, pressed: !!edit, keys: Object.keys(shown?.look ?? {}), value: edit ? edit.value : (shown ?? oldFieldOf(row, now))?.stored };
@@ -194,8 +201,7 @@ function cardEdits(edits: LookEdit[], rows: readonly MapRow[], was: Obj, now: Ob
     const plain = whole && Object.entries(background.row.options).find(([, option]) => same(option, bare));
     if (plain) background.value = plain[0];
   }
-  const rest = [border, ...exact].filter(v => v !== undefined);
-  const write = [background, ...rest.filter(v => !v.pressed), ...rest.filter(v => v.pressed)].filter(v => v !== undefined && v.value != null);
+  const write = [background, border, ...exact.filter(v => v.pressed || border?.value !== "none")].filter(v => v !== undefined && v.value != null);
   // A border that none of them accounts for (a line style beside a width of its own) goes with a press on Border only.
   const gone = border?.pressed ? family.flatMap(row => rowKeys(row, role)) : values.flatMap(v => v.keys);
   const prune = { [role]: Object.fromEntries(gone.map(key => [key, null])) } as LookEdit["prune"];
@@ -347,6 +353,8 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
       unmatched.add(row.control);
       continue;
     }
+    // A Card without a fill of its own has the default Background, whatever its border is.
+    if (row.control === CARD_BORDER[0] && roleLooks(looks, row.role)?.["box.fill.colour"] == null) continue;
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.
@@ -431,6 +439,36 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
   return kept ? { value: null } : null;
 }
 
+/** Id of a part duplicated since the last save → the part it was made from and the look it carried then, as the Studio tells it. */
+export type PartCopies = Readonly<Record<string, { from: string; look?: unknown }>>;
+/** A duplicate has no stored record yet. It is compared with the stored part it was made from (`source`, the nearest stored one before it),
+ *  wearing the look the COPY was made with: that part may have been saved otherwise since. So every rule of a save is the original's own.
+ *  Is there no such part, or is it another kind by now, the copy's fields count as set in this save: only its look shows how it was opened. */
+function copyAsOpened(node: Obj, look: unknown, source: Obj | undefined, rows: readonly MapRow[]): Obj {
+  const alike = source && source.type === node.type && same(groupsOfKind(source), groupsOfKind(node));
+  const { children: _children, look: _look, ...own } = alike ? source : structuredClone(node), out = own as Obj;
+  if (!alike) for (const { row, source: field } of controls(partLookRows(node, rows), node)) {
+    for (const path of field ? [field.path.replace("$row", String(field.row))] : [...bindingHomes(row, node), ...row.binding.valueMap.flatMap(e => e.path ?? [])]) {
+      const segs = path.split("."), home = at(out, segs.slice(0, -1));
+      if (!home || typeof home !== "object" || !Object.hasOwn(home, segs.at(-1)!)) continue;
+      delete (home as Obj)[segs.at(-1)!];
+      dropEmptiedGroups(out, path, "part");
+    }
+  }
+  return isObj(look) ? { ...out, look } : out;
+}
+/** What each part of a save is compared with: its stored record by its question id, a duplicate as it was made, else nothing. */
+function openedAs(before: unknown, rows: readonly MapRow[], copies: PartCopies = {}) {
+  const opened = byQuestion(before), made = (id: string) => Object.hasOwn(copies, id) ? copies[id] : undefined;
+  return (node: Obj): { was?: Obj; copied?: true } => {
+    const id = typeof node.question_id === "string" ? node.question_id : "", was = opened.get(id), copy = was ? undefined : made(id);
+    if (!copy) return { was };
+    const seen = new Set([id]);
+    let from: string | undefined = copy.from;
+    while (from !== undefined && !opened.has(from) && !seen.has(from)) { seen.add(from); from = made(from)?.from; }
+    return { was: copyAsOpened(node, copy.look, from === undefined ? undefined : opened.get(from), rows), copied: true };
+  };
+}
 const byQuestion = (content: unknown) => {
   const opened = new Map<string, Obj>();
   for (const [node] of walk(componentsOf(content))) {
@@ -490,17 +528,19 @@ function membershipEdits(before: unknown, after: unknown, rows: readonly MapRow[
 /** Part scope: the controls of `after` (a section content) whose old field changed from `before` (the stored
  *  content, as the editor was shown it). A node is matched by its question id; a node new in this save is compared
  *  with nothing. `resets`: the save was made from the read-back view. */
-export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false): LookEdit[] {
-  const opened = byQuestion(before);
+export function partLookEdits(before: unknown, after: unknown, rows: readonly MapRow[] = MAP_ROWS, resets = false, copies?: PartCopies): LookEdit[] {
+  const openedOf = openedAs(before, rows, copies);
   const out: LookEdit[] = resets && membershipRows(rows).length ? membershipEdits(before, after, rows) : [];
   for (const [node, nodePath] of walk(componentsOf(after))) {
-    const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
+    const { was, copied } = openedOf(node);
     const local = partLookRows(node, rows);
-    if (was?.look) out.push(...removals(local, was, node, was.look, nodePath));
-    const own: LookEdit[] = [];
+    if (was?.look) out.push(...removals(local, copied ? undefined : was, node, was.look, nodePath));
+    const own: LookEdit[] = [], line = node.type === "CardPanel" && roleLooks(was?.look, "info_card")?.["box.border.style"], left = roleLooks(node.look, "info_card");
+    // A Card's line style alone, taken out with the default Border, is no change of the settings that share the border.
+    const nowLooks = line && left && left["box.border.style"] === undefined ? { ...(node.look as Obj), info_card: { ...left, "box.border.style": line } } : node.look;
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
-      const edit = editOf(row, was, node, was?.look, node.look, resets, source);
+      const edit = editOf(row, was, node, was?.look, nowLooks, resets, source);
       if (edit) own.push({ row, nodePath, ...edit });
     }
     out.push(...(resets && was && node.type === "CardPanel" ? cardEdits(own, local, was, node, nodePath) : own));
@@ -532,13 +572,13 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
 }
 
 /** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). */
-export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
-  const opened = byQuestion(before);
+export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS, copies?: PartCopies): Obj {
+  const openedOf = openedAs(before, rows, copies);
   const old = groups(before, rows), next = groups(after, rows, true);
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
-    const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows).filter(row => !staysInField(row)), was.look) : node;
+    const { was, copied } = openedOf(node);
+    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(copied ? node : was, rows).filter(row => !staysInField(row)), was.look) : node;
     if (Object.hasOwn(kept, "unmatched_presets")) {
       kept = { ...kept };
       delete kept.unmatched_presets;
