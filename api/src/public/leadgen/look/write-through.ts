@@ -351,6 +351,9 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
       unmatched.add(row.control);
       continue;
     }
+    // A Card without a fill of its own has the default Background, and a width or a colour of its own is shown where it is set (CARD_BORDER).
+    if (row.control === CARD_BORDER[0] && roleLooks(looks, row.role)?.["box.fill.colour"] == null) continue;
+    if (row.control === CARD_BORDER[1] && (roleLooks(looks, row.role)?.["box.border.style"] ?? "solid") === "solid") continue;
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.
