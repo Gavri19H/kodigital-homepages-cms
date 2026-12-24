@@ -67,7 +67,7 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
         "info_card", "info_card_text", "group_box", "review_card", "review_text", "divider", "slot",
         "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "brand_strip"
+        "brand_strip", "link"
       ]
     },
     "box.backdrop_blur": {
@@ -80,7 +80,7 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle",
         "info_card", "info_card_text", "group_box", "review_card", "review_text", "picture", "divider",
         "slot", "header_counter", "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle",
-        "compare_label", "frame_image", "brand_strip"
+        "compare_label", "frame_image", "brand_strip", "link"
       ]
     },
     "box.overlay.colour": "colour",
@@ -434,7 +434,7 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip"
+        "frame_image", "brand_strip", "link"
       ],
       "reader": "markup"
     },
@@ -626,7 +626,7 @@
         "button", "button_text", "input", "unit_switch", "slider", "slider_fill", "slider_handle", "info_card",
         "info_card_text", "group_box", "review_card", "review_text", "picture", "divider", "slot", "header_counter",
         "rating_mark", "rating_avatar", "review_byline", "slide_control", "compare_handle", "compare_label",
-        "frame_image", "brand_strip"
+        "frame_image", "brand_strip", "link"
       ],
       "reader": "markup"
     }
@@ -1186,6 +1186,12 @@
       "id": "brand_strip",
       "owner": "S5",
       "added": "v2.3 (CR-S2-39)",
+      "elements": []
+    },
+    {
+      "id": "link",
+      "owner": "S3",
+      "added": "v2 (C1, B282-B284)",
       "elements": []
     }
   ],

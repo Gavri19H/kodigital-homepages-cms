@@ -3,6 +3,7 @@ import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import { decideEngine } from "../look/engine";
+import type { RoleId } from "../look/shape";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
 export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page"
@@ -48,6 +49,9 @@ export interface DynOptionGroupDef {
   // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15); node = the part,
   // for a group shared by several slices that serves each part type its own slice's pack (field_appearance).
   valuePacks?(value: unknown, node?: Record<string, unknown>): readonly string[];
+  // The look role this group's values can be stored as instead. A save then removes the emptied group from the part;
+  // its markup, previewMarkup and serverAttrs still run, with {} as the value, while the part stores that role.
+  lookRole?: RoleId;
   packs: string[];
 }
 
