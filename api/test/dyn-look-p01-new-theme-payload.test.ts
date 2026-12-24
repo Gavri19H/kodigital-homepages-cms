@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
 
-// Recorded from the served THEME_MGR_SCRIPT at b68b101dc before B1d moves the controls.
+// Recorded from the served THEME_MGR_SCRIPT at b68b101dc before B1d moves the controls. Since bb5ee91bd the script also marks an answer
+// the server refused (three lines, 149 characters): length, bytes and hash below are taken again from there; the payload is unchanged.
 const BASE_PAYLOAD = `{
         name: 'New theme',
         roles: {
@@ -12,9 +13,9 @@ const BASE_PAYLOAD = `{
         typography: { headline_font: 'Newsreader', body_font: 'Inter', base_px: 16 },
         controls: { field_height: 'medium', button_size: 'm', corners: 'rounded' }
       }`;
-const BASE_LENGTH = 65_120;
-const BASE_BYTES = 65_128;
-const BASE_SHA256 = "e93bb329ac642901aa1ba47017583d198477b4d614c03e1080531669a970ef82";
+const BASE_LENGTH = 65_269;
+const BASE_BYTES = 65_277;
+const BASE_SHA256 = "f173dcd83a0f150e14634c2ab37e974f588524ec4b635e6bffe6c13211103097";
 
 test("wireNewTheme keeps the complete new-theme payload byte-identical", () => {
   const payload = THEME_MGR_SCRIPT.match(

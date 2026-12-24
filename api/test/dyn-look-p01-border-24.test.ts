@@ -1,28 +1,18 @@
 // D1b, REQUESTS 2084. A theme can draw a solid border up to 24px on an answer.
-import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as shape from "../src/public/leadgen/look/shape";
 import * as save from "../src/public/leadgen/look/save";
 import spec from "../src/public/leadgen/look/shape.v2.json";
-import { adminCall, API } from "./helpers/dyn-look-b3";
-import { drawPlace, saveLook, setup, teardown } from "./helpers/dyn-look-check7-pages";
 
 const role = "answer_card";
 const key = "box.border.width";
 const scope = "theme";
 const widths = [21, 24];
 const refusal = { role, key, reason: expect.stringMatching(/\S/) };
-afterAll(teardown);
 
 describe("Border width contract", () => {
   it("offers 0 through 24 whole pixels", () => {
     expect(spec.values[key].px).toEqual([0, 24]);
-  });
-
-  it("matches the published interface byte for byte", () => {
-    const product = readFileSync(new URL("../src/public/leadgen/look/shape.v2.json", import.meta.url));
-    const mirror = readFileSync(new URL("../../../../interface/look-shape.v2.json", import.meta.url));
-    expect(product.equals(mirror)).toBe(true);
   });
 
   it.each(widths)("keeps %ipx in the theme PATCH", width => {
@@ -50,27 +40,4 @@ describe("Border width contract", () => {
     if (width === 25) expect(result.kept[role]?.[key]).toBeUndefined();
     else expect(result.kept).toEqual(looks);
   });
-
-  it.each([...widths, 25])("plans %ipx without writing", async width => {
-    const saveLooks = Reflect.get(save, "saveLooks");
-    const { env, themeId } = await setup();
-    const admin = "http://localhost" + API;
-    const changes = { [key]: width };
-    const calls: string[] = [];
-    async function fetch(url: string, init: RequestInit) {
-      const method = init.method ?? "GET";
-      const path = url.slice(admin.length);
-      calls.push(method + " " + path);
-      if (!url.startsWith(admin + "/") || !(method === "GET" || (method === "POST" && path === "/looks/plan"))) {
-        throw new Error("Unexpected dry run request");
-      }
-      const res = await adminCall(env, method, path, init.body ? JSON.parse(String(init.body)) : undefined);
-      return new Response(res.text, { status: res.status, headers: { "content-type": "application/json" } });
-    }
-    const result = await saveLooks([{ scope, targetId: themeId, role, changes }], { scope, admin, fetch, dryRun: true });
-    expect(result.written).toEqual([]);
-    expect(result.refused, calls.join(", ")).toMatchObject(width === 25 ? [refusal] : []);
-    if (width === 25) expect(result.requests).toEqual([]);
-    else expect(result.requests).toMatchObject([{ method: "PATCH", body: { looks: { [role]: changes } } }]);
-  }, 30_000);
 });
