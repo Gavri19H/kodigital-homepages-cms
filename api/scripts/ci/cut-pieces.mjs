@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readBlob } from "./read-blob.mjs";
 
-const LONGEST = 300;
+const LONGEST = 240;
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const seconds = read("./test-seconds.json"), { whole } = read("./test-pieces.json");
 const folder = process.argv[2], runs = new Map();
@@ -32,6 +32,7 @@ for (const [name, time] of Object.entries(seconds).filter(([, s]) => s > LONGEST
   let low = hooks + Math.max(...times) * 1.05, high = hooks + sum;
   while (high - low > 0.05) { const most = (low + high) / 2; if (cutsFor(times, hooks, most).length < Math.ceil(time / LONGEST)) high = most; else low = most; }
   const at = cutsFor(times, hooks, high);
+  if (!at.length) continue; // one case is nearly the whole file
   const share = (from, to) => (hooks + times.slice(from, to).reduce((a, b) => a + b, 0)) / (hooks + sum);
   split[name] = { cuts: at.map(i => Number((i / times.length).toFixed(6))), shares: [0, ...at].map((from, k) => Number(share(from, at[k]).toFixed(3))) };
 }
