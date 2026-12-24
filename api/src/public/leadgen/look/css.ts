@@ -32,6 +32,7 @@ import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
   scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
+import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
@@ -411,6 +412,7 @@ interface El {
   only?: readonly string[]; sizedItem?: "shrink" | "share";
   outOfFlowBefore?: string;
   listItem?: string;
+  layoutBox?: "root" | "slot";
 }
 /** R-k: a listed element as its row-based container (`<list>:has(> <the element's own compound>)`). */
 const asList = (el: El): El => {
@@ -424,11 +426,21 @@ const afterTargets = (els: readonly El[], before: string, role: string): El[] =>
 
 /** The role's elements drawn at this scope: "frame" / "page" elements only without a part scope; a `within` element
  *  once per element of its container role (none when the container has none; a pseudo-element holds nothing). */
-function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, partScope: string | undefined): El[] {
+function drawnElements(def: RoleDef, registry: ReadonlyMap<string, RoleDef>, partScope: string | undefined, layoutPart = false): El[] {
   const els = (def.elements ?? []).flatMap(({ part, selector: sel, pseudo: suffix, within, tick, list, ...flags }): El[] => {
     if (partScope && THEME_ONLY_PARTS.has(part)) return [];
     const pseudo = suffix === "::before" || suffix === "::after" ? suffix : "";
-    if (within === undefined) return [{ sel, pseudo, ...flags, tick, list: pseudo ? undefined : list }];
+    if (within === undefined) {
+      let layoutBox: El["layoutBox"];
+      if (layoutPart) {
+        if (def.id === "slot" && !flags.only) layoutBox = "slot";
+        if (def.id === "info_card" || def.id === "group_box" ||
+            (def.id === "pinned_bar" && part === "part-sticky")) layoutBox = "root";
+        // collapsible.ts appends each body to a direct item. Tag the Foldout root without adding specificity.
+        if (def.id === "group_box" && part === "part-foldout") sel = `:where([data-lg-show-as="collapsible"]) > * > ${sel}`;
+      }
+      return [{ sel, pseudo, ...flags, tick, list: pseudo ? undefined : list, layoutBox }];
+    }
     return (registry.get(within)?.elements ?? []).filter(c => !c.pseudo && !("only" in c && c.only))
       .map(c => ({ sel, pseudo, ...flags, container: c.selector }));
   });
@@ -452,10 +464,14 @@ function self(el: El, tag = ""): string {
   return el.sel.slice(0, end) + tag + el.sel.slice(end);
 }
 /** The selectors of `el`, each starting with the scope and ending with its pseudo-element; `wrap` puts the element in
- *  context (a state pattern part with "&"). Theme scope: one selector; part scope: two — the tagged part root is the
- *  element's own root compound, or the tagged root is an ancestor. */
+ *  context (a state pattern part with "&"). A layout box is the tagged element itself or the direct child of its
+ *  tagged placement wrapper (presets.ts scopeOnSlot). Other elements can be deeper inside the tagged part. */
 function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: string) => s): string[] {
-  const out = partScope ? [wrap(self(el, partScope)), `${partScope} ${wrap(self(el))}`] : [wrap(self(el))];
+  const out = [wrap(self(el, partScope))];
+  if (partScope && el.layoutBox !== "slot") {
+    const ancestor = el.layoutBox === "root" ? `:where(.lg-el)${partScope} >` : partScope;
+    out.push(`${ancestor} ${wrap(self(el))}`);
+  }
   // The overlay host can be the scope root itself or a section inside it.
   if (scope && el.pseudo && el.only?.includes("box.overlay.stop")) {
     return out.map(sel => `:is(${scope},${scope} *):is(${sel})${el.pseudo}`);
@@ -554,7 +570,7 @@ export function lookSideCss(scope: string, looks: Looks, breakpoints: LookBreakp
 }
 
 // `extras`: the registered role and sheet extras go with lookCss only (lookSideCss draws spacing, never an extra).
-function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions,
+function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, opts: LookCssOptions & { layoutPart?: boolean },
   write: typeof roleRules, extras = false, levels?: LookLevels): string {
   if (!isObj(looks)) return "";
   const registry = new Map((opts.roles ?? ROLES).map(def => [def.id, def]));
@@ -636,7 +652,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       }
       return themeTextSize(design, role, selector, phone);
     };
-    const elements = drawnElements(def, registry, opts.partScope);
+    const elements = drawnElements(def, registry, opts.partScope, opts.layoutPart);
     // A separate backdrop owns blur instead of the surface. Other keys (e.g. gap) can draw on both.
     const backdrop = elements.some(el => el.only?.includes("box.backdrop_blur"));
     const overlays = extras ? elements.filter(el => el.pseudo && el.only?.includes("box.overlay.stop")) : [];
@@ -926,8 +942,8 @@ const BOX_ROLES: readonly RoleId[] = [
   "answer_card", "answer_text", "answer_picture", "answer_tick", "chip", "button", "input", "unit_switch",
   "info_card", "info_card_text", "group_box", "review_card",
 ];
-// X30 (a): the column's own padding is structural and counts as part of a gap it sets, unless the look paints a box.
-// Every role stays protected as a descendant. Footer and progress rows can be painted by default, so they are not here.
+// X30 (a): a transparent column's padding counts as part of a gap it sets. The design's card is checked in sideRules.
+// Every box role stays protected as a descendant. Only the column leaves this list: footer and progress rows can be painted by default.
 const DRAWN_BOX_ROLES = BOX_ROLES.filter(id => id !== "column");
 /** X32 stops at an answer card's own compound. For padding resets inside a wrapper keep the full selectors:
  *  a bare last compound could be any button or span, and these selectors can themselves contain :has(). */
@@ -960,8 +976,11 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const { open } = boxesOf(registry);
   // `within`: the rule only for the elements of an @scope (X32), still with no specificity past the scope.
   let within = "";
+  // X30 (b): keep every column gap reset, including neighbours and skipped titles, outside painted cards.
+  const paintedCard = def.id === "column" ? `${BLEED}:not(.lg-frame-slot--bare *)` : "";
+  let outsideCard = paintedCard ? `:not(${paintedCard} *)` : "";
   const zero = (sels: string[], props: string[]) => {
-    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel})${within}`), props.map(p => [p, "0"] as const)));
+    out.push(rule(sels.map(sel => `${scope ? `${scope} ` : ""}:where(${sel}${outsideCard})${within}`), props.map(p => [p, "0"] as const)));
   };
   // The rules `draw` writes, inside `at` (an @scope block), `inside` naming the elements of the scope.
   const inBlock = (at: string, inside: string, draw: () => void) => {
@@ -983,16 +1002,23 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   };
   // A slot or column can reach a padded part through several wrappers. Exclude the part and everything inside it
   // from the padding reset, without changing the path that finds the preceding role.
-  const innerPadding = (from: string, wrappers: string[], side: string) => {
+  const innerPadding = (from: string, wrappers: string[], side: string, filter = "") => {
     const { box, open } = boxesOf(registry, true);
     const outside = box ? `${open}:not(${from} ${box} *)` : "";
-    zero([`:is(${wrappers.join(",")})${outside}:has(> *)`], [`padding-${side}`]);
+    zero([`:is(${wrappers.join(",")})${outside}${filter}:has(> *)`], [`padding-${side}`]);
   };
-  const inside = (from: string, side: "top" | "bottom", withPadding: boolean) => {
+  const inside = (from: string, side: "top" | "bottom", withPadding: boolean, filter = "") => {
     const edge = side === "top" ? FIRST : LAST;
     const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
     zero(levels.map(down), [`margin-${side}`]);
-    if (withPadding) innerPadding(from, levels.map(down), side);
+    if (withPadding) innerPadding(from, levels.map(down), side, filter);
+  };
+  // X30 (b): a column gap stops at the painted question card, whether it is the column itself or inside the slot.
+  // Bare cards count as wrappers. Stored column padding (X41) still replaces the design inset.
+  const gapPadding = (target: string, side: "top" | "bottom") => {
+    const unpainted = paintedCard ? `:not(${paintedCard})` : "";
+    zero([`${target}${open}${unpainted}:has(> *)`], [`padding-${side}`]);
+    inside(`${target}${open}`, side, true, unpainted);
   };
   // mediaCss and hiddenMediaCss hide native media when a replacement is inserted.
   // It can still be the first child, so guard both paths to its immediate wrapper.
@@ -1087,10 +1113,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     inBlock(s.at, ":where(:scope,:scope *)", () => {
       if (!above) resetLeadingTitle(":scope", outer);
       zero(levels.map(k => `*:has(${path(k, FIRST, outer)})`), ["padding-top", "margin-top"]);
-      if (!draws && !above) {
-        zero([`${me}${open}:has(> *)`], ["padding-top"]);
-        inside(`${me}${open}`, "top", true);
-      }
+      if (!draws && !above) gapPadding(me, "top");
     });
   }
   if (below) {
@@ -1104,11 +1127,9 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     zero(levels.map(k => `*${open}:has(${path(k, edge)})`), [`margin-${near}`]);
     zero(levels.flatMap(k => near === "top" ? before(`*${open} ${path(k, edge)}`)
       : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
-    if (!draws) {
-      zero([`${me}${open}:has(> *)`], [`padding-${near}`]);
-      inside(`${me}${open}`, near, true);
-    }
+    if (!draws) gapPadding(me, near);
   }
+  outsideCard = ""; // X41: stored column padding still replaces the design inset.
   for (const side of pads) {
     if (side === "left" || side === "right") {
       innerPadding(me, levels.map(k => `${me} > ${`*${open} > `.repeat(k - 1)}*`), side);
@@ -1234,21 +1255,26 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
   opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels } = {}): string {
-  const seen = new Set<string>();
-  let css = "";
+  // A leaf and a layout can share a slot look. Keep first-use order, but restrict the
+  // shared box selectors whenever any instance is a layout, even if the leaf came first.
+  const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
     const node = stack.pop();
     if (!isObj(node)) continue;
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
-    if (id !== undefined && !seen.has(id)) {
-      seen.add(id);
-      const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign() };
-      const levels = typeof node.type === "string" ? opts.levels : undefined;
-      css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
-        lookSideCss(scope, node.look as Looks, breakpoints, part);
+    if (id !== undefined) {
+      const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
+      if (layoutPart || !parts.has(id)) parts.set(id, { node, layoutPart });
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+  }
+  let css = "";
+  for (const [id, { node, layoutPart }] of parts) {
+    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
+    const levels = typeof node.type === "string" ? opts.levels : undefined;
+    css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
+      lookSideCss(scope, node.look as Looks, breakpoints, part);
   }
   return withLocalProperties(css);
 }

@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { parse } from "postcss";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { LEADGEN_MAX_CONTAINER_DEPTH } from "../src/public/leadgen/components/content-schema";
-import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
+import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import groupMap from "../src/public/leadgen/look/map/part-group.json";
+import { toPublicComponent, type LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { resolveTokens } from "../src/public/leadgen/designs/theme";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
@@ -14,7 +16,7 @@ import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
-import { parseHtml } from "./helpers/mini-dom";
+import { miniDocument, parseHtml, type MiniNode } from "./helpers/mini-dom";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -176,6 +178,132 @@ async function preview(path: string, body: Part) {
   expect(status, JSON.stringify(json.fields)).toBe(200);
   return json.preview as Page & { events_html: string };
 }
+
+const { collapsibleHooks } = await vi.importActual<{
+  collapsibleHooks: { decorateComponent(part: object, element: MiniNode): void };
+}>("../src/public/leadgen/dynamic/l3/client/collapsible");
+
+// Resolve the group box selectors on the rendered tree. Mini DOM supports descendant
+// chains, but needs help with direct children and the decorated Stack exclusions.
+function groupHits(root: MiniNode, selector: string) {
+  const stack = selector.includes(":not([data-lg-show-as])");
+  const plain = selector.replace(":is(#lg-funnel-root,.lg-preview) ", "").replace(/:where\(([^()]+)\)/g, "$1")
+    .replace(":not([data-lg-show-as]):not([data-lg-stick]):not(:has(> [data-lg-scratch-cover]))", "");
+  const [first, ...children] = plain.split(/\s*>\s*/);
+  let hits = root.querySelectorAll(first!);
+  for (const child of children) hits = hits.flatMap(n => n.children.filter(c => c.closest(child) === c));
+  return stack ? hits.filter(n => !n.hasAttribute("data-lg-show-as") && !n.hasAttribute("data-lg-stick") &&
+    !n.children.some(c => c.hasAttribute("data-lg-scratch-cover"))) : hits;
+}
+
+const exactGap = groupMap.find(row => row.control === "part-group/style/exact-gap")!;
+for (const place of ["page", "canvas", "Preview", "Play"]) {
+  for (const kind of ["group", "foldout"]) for (const wrapped of [false, true]) {
+    it(place + " " + kind + (wrapped ? " with slot" : "") + " keeps Exact gap and box off nested layouts", async () => {
+      const text = (id: number) => makePart("part-text", id);
+      const inner = layout("foldout", null, 3, [text(4), text(5)]);
+      const questions = makePart("part-question-group", 6);
+      const children = kind === "group" ? [questions, inner] :
+        [layout("group", null, 2, [text(7), questions, inner]), layout("group", null, 8, [text(9), text(10)])];
+      const outer = layout(kind, null, 1, children);
+      outer.look = { [exactGap.role]: { ...Object.assign({}, ...properties.map(([, values]) => values)),
+        [exactGap.look[0]!]: 40 }, ...(wrapped && { slot: { "place.offset_x": 2 } }) };
+      const components = [outer];
+      const draft = { section_public_id: SEC.a, content_json: { components } };
+      const page = place === "page" ? await visitor(components) : place === "canvas" ?
+        await preview("sections", { ...draft, frame_context: context, viewport: "mobile", studio_canvas: true, match_live: true }) :
+        documentPage((await preview("sections", { ...draft, runtime: true, theme_from: context,
+          ...(place === "Play" ? { studio_play: true, play_screen: true } : { studio_preview: true }) })).events_html);
+      const doc = miniDocument(page.html);
+      const element = (part: Part) => doc.querySelector('[data-question-id="' + part.question_id + '"]')!;
+      const box = element(outer);
+      expect((wrapped ? box.parentNode : box)?.hasAttribute("data-lg-look")).toBe(true);
+      expect(box.querySelectorAll(".lg-qgrid")).toHaveLength(1);
+      if (place !== "canvas") {
+        Object.assign(doc, { createElementNS: (_ns: string, tag: string) => doc.createElement(tag) });
+        vi.stubGlobal("document", doc);
+        try {
+          for (const part of kind === "group" ? [inner] : [outer, inner]) {
+            collapsibleHooks.decorateComponent(toPublicComponent(part as LeadgenComponentNode), element(part));
+          }
+        } finally { vi.unstubAllGlobals(); }
+        expect(element(inner).querySelectorAll("[data-lg-fold-body]")).toHaveLength(1);
+      }
+      const bodies = box.querySelectorAll("[data-lg-fold-body]");
+      const own = bodies.filter(body => body.parentNode?.parentNode === box);
+      expect(own).toHaveLength(kind === "foldout" && place !== "canvas" ? 2 : 0);
+      const expected = own.length ? own : [box];
+      const sheet = parse(page.css);
+      for (const declaration of [...properties.map(([, , value]) => value), "gap:40px"]) {
+        const hits = new Set<MiniNode>();
+        sheet.walkRules(rule => {
+          if (!rule.selector.includes("[data-lg-look=") ||
+            !rule.nodes.some(d => d.type === "decl" && d.important && d.prop + ":" + d.value === declaration)) return;
+          for (const selector of rule.selectors) for (const node of groupHits(doc.root, selector)) hits.add(node);
+        });
+        expect.soft([...hits].map(n => expected.indexOf(n)), declaration).toEqual(expected.map((_, i) => i));
+      }
+    });
+  }
+}
+
+const button = () => ({ ...makePart("part-button", 1), props: { label: "Continue", dyn: {
+  stick: { to: "bottom" }, button_look: { inset_px: 16 },
+} }, look: { button: { "place.left": 0, "place.right": "auto" } } });
+
+for (const canvas of [true, false]) {
+  it((canvas ? "framed canvas" : "visitor") + " puts left alignment after the last Continue pin rule", async () => {
+    const components = [button()];
+    const page = canvas ? await preview("sections", { frame_context: context, viewport: "mobile", studio_canvas: true,
+      match_live: true, section_public_id: SEC.a, content_json: { components } }) : await visitor(components);
+    const tag = parseHtml(page.html).querySelector('.lg-continue[data-lg-pin="bottom"][data-lg-pin-sizing="inset"]')
+      ?.getAttribute("data-lg-look");
+    expect(tag).toBeTruthy();
+    const order: string[] = [];
+    parse(page.css).walkRules(rule => {
+      if (rule.selector.endsWith("[data-lg-pin-sizing]") && rule.toString().includes("margin-inline:auto!important")) order.push("pin");
+      if (rule.selector.includes('.lg-btn.lg-continue[data-lg-look="' + tag + '"]') &&
+        rule.toString().includes("margin-left:0px!important")) order.push("left");
+    });
+    expect(order.filter(value => value === "left")).toHaveLength(1);
+    expect(order.slice(-2)).toEqual(["pin", "left"]);
+  });
+}
+
+it("visitor resets the funnel's exact button height for a part minimum", async () => {
+  db.prepare("UPDATE leadgen_funnels SET theme_json=?").run(JSON.stringify({
+    engine: "dyn", looks: { button: { "size.height": "90px" } },
+  }));
+  const page = await visitor([{ ...makePart("part-button", 1), look: { button: { "size.min_height": 120 } } }]);
+  const tag = parseHtml(page.html).querySelector(".lg-continue")?.getAttribute("data-lg-look");
+  const declarations: string[] = [];
+  parse(page.css).walkRules(rule => {
+    if (rule.selector.includes('[data-lg-look="' + tag + '"]')) declarations.push(...rule.nodes.map(d => d.toString()));
+  });
+  expect(declarations).toContain("min-height:120px!important");
+  expect(declarations).toContain("height:auto!important");
+});
+
+it("framed canvas emits a look shared by header and draft once", async () => {
+  detached("header", [card()]);
+  const page = await preview("sections", { frame_context: context, viewport: "mobile", studio_canvas: true,
+    match_live: true, section_public_id: SEC.a, content_json: { components: [card()] } });
+  check(page, "card", radius(13), 1);
+});
+
+it("framed canvas styles the unsaved header draft", async () => {
+  detached("header", [card(23)]);
+  const page = await preview("sections", { frame_context: context, viewport: "mobile", studio_canvas: true,
+    match_live: true, section_public_id: SEC.b, display_mode: "header", content_json: { components: [card(17)] } });
+  check(page, "card", radius(17));
+});
+
+it("quote preview styles the screen below the header", async () => {
+  detached("header", [card(23)]);
+  screen([card(17)]);
+  const page = await preview("variants/" + variant, { site_id: site, mode: "section" });
+  check(page, "card", radius(17), 1);
+});
 
 for (const copy of [false, true]) {
   const suffix = copy ? " with drawing copy" : " without drawing copy";
