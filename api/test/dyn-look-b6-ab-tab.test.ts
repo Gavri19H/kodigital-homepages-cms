@@ -337,6 +337,28 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       await button().click();
       await isGone();
     }, 60_000);
+    it("with unsaved shares and Stay: beside the version stands that it is deleted, what was typed stays, and it can't be pressed again", async () => {
+      await toDelete();
+      page.removeAllListeners("dialog");
+      const asked: string[] = [];
+      page.on("dialog", d => { asked.push(d.type()); void (d.type() === "beforeunload" ? d.dismiss() : d.accept()); });
+      await tab().locator("[data-alloc-input]").first().fill("70");
+      await button().click();
+      await says().getByText("Variant B is deleted. Reload the page to go on without it.").waitFor();
+      await expect.poll(() => asked).toEqual(["confirm", "beforeunload"]);
+      expect([versions(first).length, await button().isDisabled(), await tab().locator("[data-alloc-input]").first().inputValue()]).toEqual([1, true, "70"]);
+    }, 60_000);
+    it.each([["deleted", true], ["still here", false]] as const)("an answer of success that can't be read: the page looks, and the version is %s", async (_name, stored) => {
+      await toDelete();
+      await page.route(`**/variants/${versions(first)[1]}`, async route => {
+        if (stored) await send("DELETE", `/variants/${versions(first)[1]}`);
+        await route.fulfill({ status: 200, contentType: "text/html", body: "<html>" });
+      });
+      await button().click();
+      if (stored) return isGone();
+      await says().getByText("The server did not answer, and variant B is still here. Try again.").waitFor();
+      expect(await button().isEnabled()).toBe(true);
+    }, 60_000);
     it("the answer and the look are both lost: a sentence that promises nothing; pressed again it shows what is there", async () => {
       await toDelete();
       let lose = loseAnswer = true;
