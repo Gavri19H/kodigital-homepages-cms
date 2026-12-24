@@ -167,8 +167,9 @@ it.each([["gain", "lose", 1], ["lose", "lose", 0]])("the button's screen shows o
   await t.place([await t.section("Goal", [must, next]), pick, b]);
   await t.flow({ screens: [shows(pick, is(from)), shows(b, is(to))] });
   expect(await t.rows("jump_to_skipped")).toHaveLength(count);
-  // The same condition on the button itself.
-  await t.edit(pick, next, jump(b, when(from)));
+  // The same condition on the button itself, on the screen that asks: a part can only follow a question of its own screen.
+  await t.edit(pick, must, next, jump(b, when(from)));
+  await t.place([pick, b]);
   await t.flow({ screens: [shows(b, is(to))] });
   expect(await t.rows("jump_to_skipped")).toHaveLength(count);
 });
