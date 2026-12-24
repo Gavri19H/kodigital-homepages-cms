@@ -487,7 +487,21 @@ async function apply(h: Harness, l: Loaded, c: Case, op: Op): Promise<string[]> 
   } catch (e) {
     return [`${where}: ${(e as Error).message}`];
   }
-  return checkOneOwner(readStored(h, c), l.rows, c.role, c.key, c.scope, op);
+  const after = readStored(h, c);
+  const field = c.scope === "part" ? COUNT_FIELDS[c.key] : undefined;
+  return field ? checkCount(after, c, field, op) : checkOneOwner(after, l.rows, c.role, c.key, c.scope, op);
+}
+
+/** S0-0075 (1eb2f73a): how a headline counts has one place too, the part's own count_up, which is also the switch; the look keeps none.
+ *  Here the save gets seconds in place of the look's milliseconds. */
+const COUNT_FIELDS: Readonly<Record<string, string>> = { "motion.count.from": "from", "motion.count.duration_ms": "seconds", "motion.count.in_turn": "in_turn" };
+function checkCount(s: StoredRecords, c: Case, field: string, op: Op): string[] {
+  const node = s.part!.node, own = valuesAt(node, `props.dyn.count_up.${field}`);
+  const want = op === "reset" ? [] : [field === "seconds" ? Number(c.value) / 1000 : c.value];
+  const problems: string[] = [];
+  if (JSON.stringify(own) !== JSON.stringify(want)) problems.push(`part ${c.role} ${c.key} after ${op}: count_up.${field} holds ${JSON.stringify(own)}, want ${JSON.stringify(want)}`);
+  if (has(((node.look as Obj | undefined)?.[c.role] as Obj | undefined)?.[c.key])) problems.push(`part ${c.role} ${c.key} after ${op}: also stored in the look`);
+  return problems;
 }
 
 /** After restore: seeds every binding kind's old fields (seedPathsOf) of the case's rows into the stored records. */
