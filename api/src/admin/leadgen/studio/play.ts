@@ -299,7 +299,8 @@ export function seedPlayAnswers(answers: Record<string, unknown>, others: PlayRe
 /** One screen shown alone (Preview): its place among the funnel's screens decides the progress row and Back, as for a visitor who walked there. */
 export function placeAloneScreen(before: number, after: number): void {
   // The played document runs this source: its global object is the window.
-  type Row = Element & { hidden: boolean; style: { width: string } };
+  // Element here is the worker's own type, not a browser's: it knows attributes only.
+  type Row = Element & { hidden: boolean; style: { width: string }; textContent: string | null; querySelector(q: string): Row | null; querySelectorAll(q: string): ArrayLike<Row> };
   const { document } = globalThis as unknown as { document: { querySelectorAll(q: string): ArrayLike<Row> } };
   const runtime = (globalThis as unknown as { __LG_DYN__?: { register(lane: string, hooks: object): void } }).__LG_DYN__;
   if (!runtime) return;
@@ -313,10 +314,10 @@ export function placeAloneScreen(before: number, after: number): void {
       el.setAttribute("data-lg-progress-current", String(now));
       el.setAttribute("data-lg-progress-total", String(total));
       if (el.hasAttribute("aria-valuetext")) el.setAttribute("aria-valuetext", words);
-      const bar = el.querySelector("[data-lg-progress-bar]") as Row | null, label = el.querySelector("[data-lg-progress-label]");
+      const bar = el.querySelector("[data-lg-progress-bar]"), label = el.querySelector("[data-lg-progress-label]");
       const text = el.getAttribute("data-mode") === "percent" ? share : words;
       if (bar) bar.style.width = share;
-      el.querySelectorAll(".lg-step").forEach((dot, i) => { if (i === before) dot.setAttribute("data-active", "true"); else dot.removeAttribute("data-active"); });
+      Array.from(el.querySelectorAll(".lg-step")).forEach((dot, i) => { if (i === before) dot.setAttribute("data-active", "true"); else dot.removeAttribute("data-active"); });
       if (label) label.textContent = text;
       else if (!bar) el.textContent = text;
       return true;
