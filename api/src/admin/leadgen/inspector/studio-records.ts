@@ -708,7 +708,7 @@ export function studioRecordsScript(): string {
           var headers = { 'Content-Type': 'application/json' };
           if (owner === 'frame') headers['X-Look-Version'] = '1';
           if (etag) headers['If-Match'] = etag;
-          if (themeOwner) Object.assign(headers, lookVersion);
+          if (themeOwner) Object.assign(headers, lookVersion, { 'X-Lg-Look-Read-Back': '1' });
           var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel, currentTheme) : next;
           var method = typeof def.method === 'function' ? def.method(funnel, paths) : def.method || 'PUT';
           var target = def.target ? def.target(funnel, paths) : url;
@@ -1128,7 +1128,7 @@ export function studioRecordsScript(): string {
           if (also) ownValues = isObject(also.own) && themeId(also.theme) === savedItem.id ? also.own : {};
           return withOwnValues(savedItem, ownValues);
         }
-        var theme = body && body.theme;
+        var theme = body && (body.theme || body.shown);
         if (quoteEditor && !own(theme, 'theme_id')) return theme || {};
         var dyn = theme && !own(theme, 'theme_id') && theme.dyn && typeof theme.dyn === 'object' ? theme.dyn : null;
         return dyn ? { dyn: JSON.parse(JSON.stringify(dyn)) } : {};
@@ -1145,7 +1145,7 @@ export function studioRecordsScript(): string {
           return !isName(path) && path.split('.')[0] !== 'dyn';
         })) {
           checkInlineTheme(record, paths);
-          return inlineThemeBody(current.theme || {}, record, paths);
+          return inlineThemeBody(current.theme || current.shown || {}, record, paths);
         }
         if (funnelValues(row, paths)) {
           if (current.theme.theme_id !== record.id) throw new Error(assignmentChanged);

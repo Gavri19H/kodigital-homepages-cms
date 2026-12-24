@@ -45,7 +45,8 @@ import {
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { validateLook, type Looks } from "../../public/leadgen/look";
-import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
+import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks } from "../../public/leadgen/look/engine-guard";
+import { same, themeLooksThrough, themeReadBack } from "../../public/leadgen/look/write-through";
 import {
   LEADGEN_THEMES_KV_KEY,
   getThemeRecord,
@@ -733,7 +734,41 @@ async function refreshThemeConsumers(c: AdminContext, themeId: string, reason: s
 
 export async function listThemesHandler(c: AdminContext): Promise<Response> {
   const records = await readThemeRecords(c.env.CACHE);
-  return c.json({ items: Object.values(records) });
+  return c.json({ items: await shownThemes(c.env, Object.values(records)) });
+}
+
+/** OM2-02: who draws a saved theme's looks. "none": only older pages use it, and they never draw a look. "all": every page
+ *  does. "some": older pages use it too, or no page uses it yet. */
+async function themeLooksDrawn(env: Env, record: ThemeRecord): Promise<"all" | "some" | "none"> {
+  const ids = await affectedFunnels(env.DB, { themes: [{ id: record.id, record }] });
+  if (!ids.length) return "some";
+  const [engines, drawing] = await Promise.all([funnelEngines(env.DB, env, ids), funnelsDrawingLooks(env.DB, env, ids)]);
+  if (![...drawing.values()].includes(true)) return "none";
+  return engines.size === ids.length && [...engines.values()].every(engine => engine === "dyn") ? "all" : "some";
+}
+
+/** Whether the save would take `value` at `path` of a theme. */
+export function themeHolds(path: string, value: unknown): boolean {
+  const patch = path.split(".").reduceRight<unknown>((inner, key) => ({ [key]: inner }), value) as Record<string, unknown>;
+  const { errors } = validateThemeBody(patch, { id: "", name: "", roles: {}, typography: {}, controls: {} } as unknown as ThemeRecord);
+  return !Object.keys(errors).some(key => key === path || key.startsWith(path + "."));
+}
+
+/** A saved theme as the editor is shown it: its looks in their old controls. Never stored (updateThemeHandler). */
+async function shownTheme(env: Env, record: ThemeRecord): Promise<ThemeRecord> {
+  const stored = record as unknown as Record<string, unknown>, view = themeReadBack(stored, true, themeHolds);
+  return view === stored || (await themeLooksDrawn(env, record)) === "none" ? record : view as unknown as ThemeRecord;
+}
+const shownThemes = (env: Env, records: ThemeRecord[]) => Promise.all(records.map(record => shownTheme(env, record)));
+
+/** The record a save stores: a changed old control goes to its look, a shown one that came back unchanged is dropped. */
+async function themeThrough(env: Env, stored: ThemeRecord, now: ThemeRecord, body: Record<string, unknown>): Promise<ThemeRecord> {
+  const save = { id: now.id, saved: true, whole: false, resets: true, body, holds: themeHolds,
+    stored: stored as unknown as Record<string, unknown>, now: now as unknown as Record<string, unknown> };
+  const through = themeLooksThrough({ ...save, stays: false });
+  if (through === save.now) return now;
+  const drawn = await themeLooksDrawn(env, stored);
+  return drawn === "none" ? now : (drawn === "all" ? through : themeLooksThrough({ ...save, stays: true })) as unknown as ThemeRecord;
 }
 
 // X3 (ruling 3b): the funnels a saved theme is used by, so an edit from one funnel can ask before it changes all.
@@ -749,12 +784,16 @@ export async function getThemeHandler(c: AdminContext): Promise<Response> {
   if (id === "") return c.json({ error: "Not Found" }, 404);
   const record = await getThemeRecord(c.env.CACHE, id);
   if (record === null) return c.json({ error: "Not Found" }, 404);
-  return recordJson(c, record, { item: record });
+  return recordJson(c, record, { item: await shownTheme(c.env, record) });
 }
 
 export async function createThemeHandler(c: AdminContext): Promise<Response> {
-  const body = await readJsonBody(c);
-  if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const posted = await readJsonBody(c);
+  if (posted === null) return c.json({ error: "Invalid JSON body" }, 400);
+  // A copy is made from the record the editor was shown: the look says it already, so its old field is not stored too.
+  const source = typeof posted.id === "string" ? (await readThemeRecords(c.env.CACHE))[posted.id] : undefined;
+  const body = source === undefined || !same(posted.looks, source.looks) ? posted
+    : themeLooksThrough({ id: source.id, saved: true, stored: source as unknown as Record<string, unknown>, now: posted, body: {}, whole: false, resets: false, stays: true });
   const { value, errors } = validateThemeBody(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
@@ -787,7 +826,7 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   await writeThemeRecords(c.env.CACHE, next);
   // A missing KV record may already have references in imported funnels.
   const warning = await refreshThemeConsumers(c, id, "leadgen.theme.create");
-  return c.json({ item: record, items: Object.values(next), ...(warning && { cache_refresh_warning: warning }) }, 201);
+  return c.json({ item: await shownTheme(c.env, record), items: await shownThemes(c.env, Object.values(next)), ...(warning && { cache_refresh_warning: warning }) }, 201);
 }
 
 export async function updateThemeHandler(c: AdminContext): Promise<Response> {
@@ -807,9 +846,9 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
 
   const record: ThemeRecord = Object.keys(body).length === 1 && body.name !== undefined
     ? { ...current, name: value.name }
-    : { id, ...value };
+    : await themeThrough(c.env, current, { id, ...value }, body);
   if (JSON.stringify(current) === JSON.stringify(record)) {
-    return recordJson(c, current, { item: current, items: Object.values(existing) });
+    return recordJson(c, current, { item: await shownTheme(c.env, current), items: await shownThemes(c.env, Object.values(existing)) });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
@@ -821,7 +860,7 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const next = { ...latest, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
   const warning = await refreshThemeConsumers(c, id, "leadgen.theme.update");
-  const payload: Record<string, unknown> = { item: record, items: Object.values(next) };
+  const payload: Record<string, unknown> = { item: await shownTheme(c.env, record), items: await shownThemes(c.env, Object.values(next)) };
   if (warning !== null) payload["cache_refresh_warning"] = warning;
   return recordJson(c, record, payload);
 }
