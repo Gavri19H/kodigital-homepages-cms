@@ -67,7 +67,9 @@ function setUp() {
   /** The funnel's own page, as a visitor gets it. */
   const visit = async (quoteId: number) => {
     addSite(db, "main", "Main", "finance");
+    db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('main', 'main.example', 'active')").run();
     await ok("PUT", `/quotes/${quoteId}/activation/main`, { enabled: true, slug: "harbour" });
+    Object.assign(kv, { getWithMetadata: async () => ({ value: null, metadata: null, cacheStatus: null }) }); // nothing cached
     return leadgenPublicRouter.request("https://main.example/lg/harbour", {}, bindings, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
   };
   return { db, ask, call, ok, meanwhile, visit };
@@ -244,17 +246,22 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
   });
 
   it("the preview of one version ends with the very sheet its visitor's page has; a page on the older engine has none", async () => {
-    const { oldVersion, newVersion } = await mixed("B");
+    const { oldOne, oldVersion, newVersion } = await mixed("B");
     const sheet = async (version: string) => {
       const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" });
       const at = preview.css.indexOf(":root{--lg-dyn-");
       return at < 0 ? undefined : preview.css.slice(at) as string;
     };
+    const start = await w.ok("POST", "/sections", { section_name: "Start", headline_text: "Start", activity: "quote_funnel", vertical: "finance", status: "active", content_json: plain });
+    await w.ok("PUT", `/quotes/${w.quote.id}/shared-page`, { sections: [{ section_id: start.id }] });
     const page = await (await w.visit(w.quote.id)).text();
     const live = /<style id="lg-dyn-theme"[^>]*>([\s\S]*?)<\/style>/.exec(page)?.[1];
     expect(live, "the visitor's page has one").toMatch(/^:root\{--lg-dyn-/);
     expect(await sheet(newVersion)).toBe(live);
     expect(await sheet(oldVersion)).toBeUndefined();
+    const canvas = await w.ok("POST", "/sections/preview", { content_json: plain, headline: "Second", section_public_id: oldOne.public_id, viewport: "desktop",
+      frame_context: { funnel_public_id: w.funnel, variant_public_id: oldVersion } });
+    expect(canvas.preview.css, "nor has its screen in the editor").not.toContain(":root{--lg-dyn-");
   });
 
   it.each(["the first version", "the second version"])("an A/B test where only %s is older: the refusal, the engine answer and the button agree, and one move takes both", async which => {
@@ -370,7 +377,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const uses = page.locator('[data-insp-entry="theme-templates"] [data-insp-control$="this-funnel-uses"] select');
     await uses.waitFor({ state: "visible" });
     const scope = page.locator('[data-insp-entry="theme-templates"] [data-insp-option="All versions of this funnel"]');
-    if (await scope.count()) await scope.first().click();
+    await page.locator('[data-insp-entry="theme-templates"] summary', { hasText: "Apply dialog" }).click();
+    await scope.click();
     cut = true;
     await uses.selectOption({ label: "Thin bar" });
     const said = page.locator('[data-insp-entry="theme-templates"] [data-theme-screen-status]');
