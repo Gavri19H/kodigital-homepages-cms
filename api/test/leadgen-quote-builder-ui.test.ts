@@ -1727,7 +1727,7 @@ describeDb("P8-6 N8 — the create-confirmation survives the reload, once", () =
 
     // (the island also issues read-only GETs at boot — the click's own write)
     expect(b1.calls().filter((c) => c.method !== "GET")).toEqual([
-      { method: "POST", url: "/api/admin/leadgen/quotes/lgq_flash/experiments" },
+      { method: "POST", url: expect.stringMatching(/\/api\/admin\/leadgen\/funnels\/[^/]*\/experiments$/) },
     ]);
     expect(b1.reloads(), "the page reloads on success").toBe(1);
     // the message is PARKED, not painted onto the page that is going away

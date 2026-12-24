@@ -104,6 +104,7 @@ import {
 import { lookPlanHandler } from "./look-panel/plan-route";
 import {
   createFunnelExperimentHandler,
+  putFunnelTrafficHandler,
   createFunnelVariantHandler,
   createQuoteExperimentHandler,
   createQuoteFunnelHandler,
@@ -435,6 +436,7 @@ routes.delete("/variants/:id", deleteVariantHandler);
 routes.get("/funnels/:id/variants", listFunnelVariantsHandler);
 routes.post("/funnels/:id/variants", createFunnelVariantHandler);
 routes.post("/funnels/:id/experiments", createFunnelExperimentHandler);
+routes.put("/funnels/:id/traffic", putFunnelTrafficHandler);
 routes.get("/funnels/:id/frame", getFunnelFrameHandler);
 routes.put("/funnels/:id/frame", putFunnelFrameHandler);
 routes.get("/funnels/:id/theme", getFunnelThemeHandler);
