@@ -22411,12 +22411,15 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   if (archiveBtn) {
     archiveBtn.addEventListener('click', function () {
       if (!state.public_id) { return; }
-      if (!window.confirm('Archive this Section? It can be reactivated later from the Sections list.')) { return; }
+      if (!window.confirm('Archive this Section? It can be reactivated later from the Sections list.'
+        + (dirty ? ' Your unsaved changes will be lost. To keep them, press Cancel and save first.' : ''))) { return; }
       var errEl = document.getElementById('lg-section-error');
+      // DELETE removes a section for good when no funnel uses it. Archive only sets the status, as in the Sections list.
       fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
-        method: 'DELETE',
+        method: 'PATCH',
         credentials: 'same-origin',
-        headers: { 'Accept': 'application/json' }
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ status: 'archived' })
       }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }).catch(function () { return { ok: r.ok, body: null }; });
       }).then(function (res) {
