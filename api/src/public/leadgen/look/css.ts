@@ -997,6 +997,10 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       return c.has(key) ? write(c.get(key)!) : [];
     });
     decls.push(...writeStates(c, name));
+    // A browser paints a native tick in its accent colour, never in its background (r6-p02/binary-css.ts).
+    if (partScope && def.id === "answer_tick" && name === "picked") {
+      decls.push(...decls.filter(([p]) => p === "background-color").map(([, v]) => ["accent-color", v] as const));
+    }
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
     const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
