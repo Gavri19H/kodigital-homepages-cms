@@ -25,9 +25,6 @@ jobs:
             run: test/dyn-look-c1-movement.test.ts test/dyn-look-c1-count-up.test.ts -t "planted|names|named|level|offered|visitor|headline"
           - part: related
             run: test/dyn-look-panel.test.ts test/dyn-look-n4-client-motion.test.ts test/dyn-look-n4-client-stick.test.ts test/dyn-l5-motion-runtime.test.ts test/dyn-l5-motion-option.test.ts test/dyn-l5-theme-motion.test.ts test/dyn-look-m6-motion.test.ts test/dyn-look-v2-check-motion.test.ts test/dyn-look-v2-motion-writers.test.ts test/dyn-w2g-motion.test.ts test/wc-4-parts-motion.test.ts test/dyn-look-p01-canvas-motion.test.ts test/dyn-look-s9-popup-motion.test.ts test/fbc-7b-13-popup-frame-motion.test.ts test/fbc-7b-07-progress-motion.test.ts test/dyn-r7-live-render.test.ts test/dyn-look-p05-generator.test.ts test/x1-default-equivalence.test.ts test/dyn-look-c1-own-saves.test.ts test/dyn-look-i5-parity.test.ts test/dyn-look-p01-b6-panels.test.ts test/dyn-look-p07-panel-reach.test.ts test/fbc-1-theme-dyn-packs.test.ts
-    env:
-      P05_PROOFS: '1'
-      P05_STATE: ${{ github.workspace }}/proof-state
     defaults:
       run:
         working-directory: api
@@ -42,6 +39,5 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: mkdir -p "$P05_STATE" && cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
       - name: ${{ matrix.part }}
         run: npx vitest run ${{ matrix.run }} --reporter=verbose
