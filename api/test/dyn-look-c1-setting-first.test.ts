@@ -69,7 +69,7 @@ describe("the running value of a line chart", () => {
   const sample = ALL.screens.find(screen => screen.entry === "part-line-chart")!.section.content_json.components[1]!;
   const chart = (px?: number, look?: number): Obj => ({ ...sample, question_id: "q_line", layout: undefined, props: { ...sample.props, dyn: { chart: { running_position: "below", line_draws: "instant", ...px && { running_px: px } } } },
     ...look && { look: { chart_label: { "text.size": look } } } });
-  const CASES = { ownalone: chart(28), lookalone: chart(undefined, 40), both: chart(28, 40), neither: chart() };
+  const CASES = { ownalone: chart(22), lookalone: chart(undefined, 40), both: chart(22, 40), neither: chart() };
   let h: Check7Harness;
   beforeAll(async () => { h = await dressed({}, {}, Object.entries(CASES).map(([name, node]) => ({ name, mode: "page" as const, components: [node] }))); }, TIMEOUT);
   afterAll(close, TIMEOUT);
@@ -86,11 +86,11 @@ describe("the running value of a line chart", () => {
       } finally { await page.close(); }
     }
     console.log(`running value ${width}: ${JSON.stringify(sizes)}`);
-    expect(sizes.ownalone[0]).toBe(28);
-    expect(sizes.both[0], "both stored").toBe(28);
-    expect(sizes.lookalone[0], "only the look: as before").toBe(40);
-    expect(sizes.both[1], "the chart's other words keep the look").toBe(sizes.lookalone[1]);
-    expect(sizes.neither[0]).not.toBe(28);
+    expect(sizes.ownalone![0]).toBe(22);
+    expect(sizes.both![0], "both stored").toBe(22);
+    expect(sizes.lookalone![0], "only the look: as before").toBe(40);
+    expect(sizes.both![1], "the chart's other words keep the look").toBe(sizes.lookalone![1]);
+    expect(sizes.neither![0]).not.toBe(22);
   }, TIMEOUT);
 });
 
