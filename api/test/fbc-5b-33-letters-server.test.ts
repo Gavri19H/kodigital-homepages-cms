@@ -39,7 +39,7 @@ it("accepts the widened preset at schema save and lists it for an unknown preset
   expect(validatePayloadSchema(invalid).errors).toEqual([{
     code: "free_text_constraint_invalid",
     path: "Lname",
-    message: "Pattern must be one of: none, letters, letters_hyphen_apostrophe, digits, custom. Pick one from the Pattern dropdown.",
+    message: "The pattern can’t be read. Pick one from the list again.",
   }]);
 });
 
