@@ -458,6 +458,7 @@ async function operatorSaves(
 async function newSavedFunnel(h: Harness): Promise<{ funnelPublic: string; saved: EffectiveFrameConfig }> {
   const quote = await req(h, "POST", "/quotes", { quote_name: "Q", activity: "quote_funnel", verticals: ["life"] });
   const funnelPublic = quote.json.funnels[0].public_id as string;
+  await markOlderEngine(h.sdb, funnelPublic); // on a new funnel the header settings are looks: a template names and replaces them with B3-1 F2, whose cases come with that repair
   // The operator's own customisations, made in the builder before any template
   // is applied — these are the leaves that must not vanish silently. Each is
   // one control's `writeConfigValue` call, on a key that control really offers
@@ -1053,6 +1054,7 @@ d("P8 F9 — F-B: an operator's chosen value is preserved, or named — never si
   it("the j12 scenario, step for step: the leaf the operator chose survives the apply that agrees with it, and is NAMED by the apply that overrules it", async () => {
     const h = harness();
     const { funnelPublic } = await newPristineFunnel(h);
+    await markOlderEngine(h.sdb, funnelPublic); // B3-1 F2, as in newSavedFunnel
     const agrees = await newSavedTemplate(h, "ROASTC F9 Agrees"); // header.logo_align = "left"
     const overrules = await newSavedTemplateB(h, "ROASTC F9 Overrules"); // header.logo_align = "right"
     expect(agrees.frameJson.header.logo_align, "the fixture really agrees with the operator").toBe("left");
@@ -1223,6 +1225,7 @@ d("P8 F4 — F-2: a variant's own template wins for that arm, so A/B templates p
   it("the funnel's OWN authored leaves still win over an arm's template — an apply is not a licence to overwrite the operator", async () => {
     const h = harness();
     const { quotePublic, funnelPublic, variantPublic } = await newPristineFunnel(h);
+    await markOlderEngine(h.sdb, funnelPublic); // armFrame reads the frame alone; on a new funnel the choice is a look, drawn over every arm (dyn-look-b1-kept-choice)
     const t1 = await newSavedTemplate(h, "ROASTC Arm Base 2");
     const t2 = await newSavedTemplateB(h, "ROASTC Arm Other 2");
     await req(h, "POST", `/funnels/${funnelPublic}/apply-template`, { template_id: t1.publicId });

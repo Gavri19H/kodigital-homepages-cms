@@ -865,7 +865,10 @@ describeDb("quote builder EXECUTED island — (a) boot decode equals server trut
     // shows them, effective_frame is the column alone. The editor shows the saved values.
     const { effective_frame: served } = server;
     expect(studio.probe.clientEffective()).toEqual(kind === "older" ? served
-      : { ...served, progress: { ...(served["progress"] as object), ...RICH_FRAME_CONFIG.progress } });
+      // The header's side and badge are looks too, since the header piece.
+      : { ...served, progress: { ...(served["progress"] as object), ...RICH_FRAME_CONFIG.progress },
+        header: { ...(served["header"] as Record<string, unknown>), logo_align: RICH_FRAME_CONFIG.header.logo_align,
+          secure_badge: { ...((served["header"] as Record<string, any>)["secure_badge"]), ...RICH_FRAME_CONFIG.header.secure_badge } } });
     expect(studio.probe.currentTemplateId()).toBe("header-cta");
 
     // RE-CHANNELLED (P7 D2 fallout / R2): this used to observe the island's
