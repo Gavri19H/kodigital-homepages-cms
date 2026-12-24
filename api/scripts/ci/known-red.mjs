@@ -1,6 +1,6 @@
 // Run from api after downloading all shard artifacts.
 import { readFileSync } from "node:fs";
-import vitest from "vitest/package.json" with { type: "json" };
+import { readBlob } from "./read-blob.mjs";
 
 const shardCount = 17;
 function fail(message) {
@@ -27,27 +27,6 @@ function readList(path) {
   return entries;
 }
 
-// Vitest 4's BlobReporter writes a flatted table. Strings *inside* table
-// objects and arrays are indices. Resolve each slot once, including cycles.
-function readBlob(path) {
-  const table = JSON.parse(readFileSync(path, "utf8"));
-  if (!Array.isArray(table) || !Array.isArray(table[0])) throw Error("invalid blob");
-  for (const item of table) {
-    if (typeof item === "string") continue;
-    for (const key of Object.keys(item)) {
-      const ref = item[key];
-      if (typeof ref !== "string") continue;
-      if (!/^\d+$/.test(ref) || !Object.hasOwn(table, ref)) throw Error("invalid blob reference");
-      item[key] = table[ref];
-    }
-  }
-  const [version, files, errors] = table[0];
-  if (version !== vitest.version || !Array.isArray(files) || !files.length || !Array.isArray(errors)) {
-    throw Error("incompatible or empty blob");
-  }
-  return { files, errors };
-}
-
 const reds = readList("test/known-red.txt");
 const skips = readList("test/known-skip.txt");
 for (const name of reds.keys()) {
@@ -55,9 +34,14 @@ for (const name of reds.keys()) {
 }
 
 const cases = new Map();
+const { split } = JSON.parse(readFileSync("scripts/ci/test-pieces.json", "utf8"));
+const pieces = new Map(Object.keys(split).map(name => [name, []]));
 let fileCount = 0;
 let passed = 0;
 let failed = 0;
+
+// As in piece-runner.mjs: a describe without a case counts as one.
+const countCases = tasks => tasks.reduce((n, t) => n + (t.type === "suite" && t.tasks.length ? countCases(t.tasks) : 1), 0);
 
 function visit(task, parent = "") {
   if (typeof task.name !== "string") throw Error("missing task name");
@@ -98,7 +82,11 @@ for (let i = 1; i <= shardCount; i++) {
     if (errors.length) fail(`shard ${i}: ${errors.length} unhandled errors`);
     for (const file of files) {
       if (file.type !== "suite") throw Error("invalid file task");
-      fileCount++;
+      if (file.meta?.piece || pieces.has(file.name)) {
+        pieces.set(file.name, [...(pieces.get(file.name) ?? []), { ...file.meta?.piece, found: countCases(file.tasks) }]);
+      } else {
+        fileCount++;
+      }
       visit(file);
     }
   } catch (error) {
@@ -114,6 +102,20 @@ for (let i = 1; i <= shardCount; i++) {
   } catch (error) {
     fail(`${base}.exit: ${error.message}`);
   }
+}
+
+// Every piece of every split file has to be here exactly once, cut from the same list of cases, without a gap or an overlap.
+for (const [name, got] of pieces) {
+  const count = (split[name]?.cuts.length ?? 0) + 1;
+  got.sort((a, b) => a.piece - b.piece);
+  if (got.length !== count || got.some((p, i) => p.piece !== i + 1 || p.pieces !== count)) {
+    fail(`pieces of ${name}: expected 1 to ${count}, found ${got.map(p => p.piece ?? "the whole file").join(", ") || "none"}`);
+  } else if (got.some(p => p.cases !== got[0].cases || p.names !== got[0].names)) {
+    fail(`pieces of ${name}: collected different cases (${got.map(p => p.cases).join(", ")})`);
+  } else if (got.some((p, i) => p.from !== (got[i - 1]?.to ?? 0) || p.found !== p.to - p.from) || got.at(-1).to !== got[0].cases) {
+    fail(`pieces of ${name}: ${got.map(p => `${p.found} cases for ${p.from} to ${p.to}`).join(", ")} of ${got[0].cases}`);
+  }
+  if (got.length) fileCount++;
 }
 
 function compare(list, kind, label) {

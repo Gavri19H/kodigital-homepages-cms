@@ -25,6 +25,8 @@ beforeAll(async () => {
   root = mkdtempSync(join(api, ".ci-known-red-"));
   reports = join(root, ".vitest-reports");
   mkdirSync(join(root, "test"));
+  mkdirSync(join(root, "scripts/ci"), { recursive: true });
+  writeFileSync(join(root, "scripts/ci/test-pieces.json"), '{ "split": {} }'); // the pieces have their own test, ci-pieces.test.ts
   const fixtures: Record<string, string> = {
     mixed: `describe("group", () => {
       it("green", () => {});
