@@ -1,4 +1,4 @@
-import { withLogoChip } from "./helpers/no-logo-chip";
+import { recordedPage } from "./helpers/recorded-page";
 import { createHash } from "node:crypto";
 import { chromium, type FrameLocator, type Page } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
@@ -118,7 +118,7 @@ it("B2b · None without stored looks and with an unset phone margin preserves vi
   // Live identity only. /lg and its inline styles at 80aa9a6cf, plus the same
   // runtime image sizing sheet as the explicit-zero R7-121 fixture.
   const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
-  expect.soft(sha256(withLogoChip(await response!.text()))).toBe("f980dbf4e578ef28089d97d17a408027575fe170513f64ebbeb9ebc695637f1c");
+  expect.soft(sha256(recordedPage(await response!.text()))).toBe("f980dbf4e578ef28089d97d17a408027575fe170513f64ebbeb9ebc695637f1c");
   const root = page.locator('#lg-funnel-root[data-lg-ready="1"]');
   type Sheet = { ownerNode: { textContent: string | null } | null };
   const sheets = await root.evaluate(node => Array.from(node.ownerDocument.styleSheets,

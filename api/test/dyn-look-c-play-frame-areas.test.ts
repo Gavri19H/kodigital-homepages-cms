@@ -82,7 +82,7 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
       expect(page.map(a => a.name), "the page shows it, or this case says nothing").toContain(name);
     }
     expect(page.filter(a => a.name === "free_text").map(a => a.words)).toEqual(["Words top", "Words one", "Words low"]);
-    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined), where);
+    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.a, "visitor"), where);
   }, 180_000);
   it.each(WIDTHS)("Play and Preview started on the second screen: its own areas, its progress step and Back, %s", async width => {
     await both.measure("page", width, read, undefined);
@@ -94,6 +94,6 @@ describe.each(["newer", "older"])("the areas of the page frame, a plain header, 
     const page = (await both.page.evaluate(read))! as Area[];
     expect(page.filter(a => a.name === "free_text").map(a => a.words)).toEqual(["Words top", "Words two", "Words late", "Words low"]);
     expect(page.find(a => a.name === "progress")!.step).toBe("2 of 4");
-    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.b), where);
+    for (const where of ["play", "preview"] as const) same(page, await both.measure(where, width, read, undefined, false, SEC.b, "visitor"), where);
   }, 180_000);
 });

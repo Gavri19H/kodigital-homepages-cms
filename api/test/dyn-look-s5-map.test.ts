@@ -429,6 +429,16 @@ describe("dyn-look-s5-map", () => {
       const noWhy = base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "picture", look: [], why: "later" } : r));
       expect(parityProblems(entry, noWhy, expectedControls(entry)).length).toBeGreaterThan(0);
     });
+    it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+      const entry = "part-picture", control = "part-picture/style/more-placement/width-in-its-row";
+      const file = new URL("../src/public/leadgen/look/map/part-picture.json", import.meta.url);
+      const own = (JSON.parse(readFileSync(file, "utf8")) as MapRow[]).find(r => r.control === control)!;
+      const bad = (change: Partial<MapRow>) => parityProblems(entry, syntheticRows(entry).map(r => r.control === control ? { ...own, ...change } : r), expectedControls(entry));
+      expect(bad({})).toEqual([]);
+      expect(bad({ owner: "S9", binding: { ...own.binding, path: "props.dyn.another" } as MapRow["binding"] })).toHaveLength(1);
+      const other = syntheticRows(entry).find(r => r.control !== control && r.control.startsWith("part-picture/style/"))!.control;
+      expect(parityProblems(entry, syntheticRows(entry).map(r => r.control === other ? { ...own, control: other } : r), expectedControls(entry))).toHaveLength(1);
+    });
     it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
       const entry = "part-picture", base = syntheticRows(entry);
       const found = (more: object) => parityProblems(entry, base.map((r, i) => (i === 0 ? { ...r, kind: "", role: "", look: [], why: "Changes the width. Not mapped yet. Owner: P03.", ...more } : r)), expectedControls(entry));

@@ -317,6 +317,14 @@ describe("planted", () => {
     expect(parity.listed).toBe(UNIVERSE_SIZE);
   });
 
+  it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+    const own = MAP_ROWS.find(r => r.control === "part-choice/style/more-style/width-in-its-row") as unknown as MapRow;
+    const problems = (at: string, row: MapRow) => checkParity(universe, full().map(r => r.control === at ? row : r), shapeKeys, "G2").problems;
+    expect(problems(own.control, own)).toEqual([]);
+    expect(problems(own.control, { ...own, binding: { ...own.binding, path: "props.dyn.another" } as MapRow["binding"] })).toEqual([`not mapped (G2): ${own.control}`]);
+    expect(problems(target, { ...own, control: target })).toEqual([`not mapped (G2): ${target}`]);
+  });
+
   it("X57: v2 additions still count as absent in v1 at G1, but one remaining unmapped row fails G2", () => {
     const current = loadLook().shapeKeys;
     const rows = full();

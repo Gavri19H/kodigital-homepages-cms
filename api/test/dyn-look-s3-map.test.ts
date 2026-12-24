@@ -104,6 +104,13 @@ describe("dyn-look-s3-map", () => {
     it("planted: an empty kind without an X20 explanation is caught", () => {
       expect(parityProblems([{ control: "a", entry: "x", kind: "" }], ["a"])).toEqual(["row without kind: a"]);
     });
+    it("planted: a proven own save passes; changed after its proof, or without one, it is caught", () => {
+      const control = "part-headline/style/more-placement/width-in-its-row", other = "part-headline/style/alignment";
+      const row = (JSON.parse(readFileSync(`${lookDir}map/part-headline.json`, "utf8")) as Row[]).find(r => r.control === control)!;
+      expect(parityProblems([row], [control])).toEqual([]);
+      expect(parityProblems([{ ...row, binding: { ...row.binding, path: "props.dyn.another" } }], [control])).toEqual([`row without kind: ${control}`]);
+      expect(parityProblems([{ ...row, control: other }], [other])).toEqual([`row without kind: ${other}`]);
+    });
     it("planted: a refiled row passes only with an owner in its why, and without a role", () => {
       const row = { control: "a", entry: "x", kind: "", role: "", why: "Changes the width. Not mapped yet. Owner: P03." };
       expect(parityProblems([row], ["a"])).toEqual([]);
