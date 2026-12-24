@@ -45,7 +45,7 @@ import { cacheExecutionCtx } from "../../public/html-pipeline";
 import { escapeHtml } from "../templates/layout";
 import { commitLeadgenContentChange, idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
 import { mintPublicId } from "../../leadgen/ids";
-import { sha256Hex } from "../../leadgen/meta-hash";
+import { stateToken } from "./looks-move/token";
 // v3.1 §10.1: a funnel's theme_json may reference a KV `lg-funnel-themes`
 // record ({theme_id}) instead of the legacy inline shape — this module owns
 // the funnel PUT /funnels/:id/theme write path, so it performs the
@@ -54,7 +54,7 @@ import { sha256Hex } from "../../leadgen/meta-hash";
 // projection's effective_tokens.
 import { getThemeRecord, mergeLooks, mergeThemeDyn, themeRecordExists, validateThemeBody } from "./themes-handlers";
 import { funnelDrawsLooks, funnelRunsDynEngine } from "./sections-handlers";
-import { guardRecord, recordJson, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
+import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 
 import { engineSwitchRefusal, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
@@ -358,6 +358,21 @@ async function showFrameLooks(
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
 }
 
+/** The stored frame without the fields a look of the funnel's lies over: there the page draws the look, so a template has
+ *  the look to replace. The same frame on a funnel that draws no looks. */
+async function frameUnderLooks(c: AdminContext, funnel: LeadgenFunnelRow, stored: Record<string, unknown> | null) {
+  const looks = parsedJsonRecord(funnel.theme_json)?.["looks"];
+  let out = stored;
+  if (stored && looks) for (const row of frameLookRows) {
+    const path = bindingHomes(row, stored)[0]?.split(".") ?? [], without = structuredClone(out!), last = path.pop();
+    const at = path.reduce<unknown>((group, key) => isRecord(group) ? group[key] : undefined, without);
+    if (last === undefined || !isRecord(at) || at[last] === undefined) continue;
+    delete at[last];
+    if (shownField(row, without, looks)) out = without;
+  }
+  return out !== stored && (await funnelDrawsLooks(c.env.DB, c.env.CACHE, funnel.public_id)) === true ? out : stored;
+}
+
 // An applied template: `merged` was computed from `shown` (the frame with the funnel's looks read back). A look the
 // template replaces is cleared, or it would still win on the page; every other look stays one, without a copy in the frame.
 function templateLooksThrough(funnel: LeadgenFunnelRow, stored: Record<string, unknown>, shown: Record<string, unknown>,
@@ -387,8 +402,7 @@ const asRead = (funnel: LeadgenFunnelRow, theme: boolean) => ({
   row: [funnel.id, funnel.frame_template_id, funnel.frame_config_json, ...(theme ? [funnel.theme_json ?? null] : [])],
 });
 
-/** What the question before the press was built from and would write. The press sends it back (If-Match). */
-const applyRevision = async (...state: unknown[]): Promise<string> => `"t-${await sha256Hex(JSON.stringify(state))}"`;
+/** The press sends back what its question was built from and would write (If-Match); without it only the row read counts. */
 const askedAbout = (c: AdminContext, revision: string): boolean => (c.req.header("If-Match")?.trim() || revision) === revision;
 
 // {undo}: what an apply that replaced looks answered with. It puts the frame, the looks and the template back in one
@@ -400,7 +414,7 @@ async function undoTemplateApply(c: AdminContext, funnel: LeadgenFunnelRow, undo
   if (!isRecord(undo)) return invalid();
   const { frame_template_id: templateId, frame_config_json: frameJson } = undo;
   if (undo["applied_template_id"] !== funnel.frame_template_id ||
-    undo["revision"] !== await recordTag(funnel.frame_config_json, funnel.theme_json ?? null)) return changedSince();
+    undo["revision"] !== stateToken(funnel.frame_config_json, funnel.theme_json ?? null)) return changedSince();
   if (templateId !== null && (typeof templateId !== "number" || !(await resolveFrameTemplateRow(c.env.DB, String(templateId))))) {
     return c.json({ error: "The template used before no longer exists, so nothing was changed." }, 400);
   }
@@ -1109,8 +1123,8 @@ async function applyFrameTemplateToVariant(
         confirmations: [after ? "This version will use the template’s page frame." : "This version will use the base design."],
       };
   const preview = { ...result, changes, confirmations: changes.length ? confirmations : ["This version’s layout stays the same."] };
-  const revision = await applyRevision(variant.frame_template_id, changes);
-  if (dryRun) return c.json({ ...preview, applied: false, revision });
+  const revision = stateToken(variant.frame_template_id, changes);
+  if (dryRun) return c.json({ ...preview, applied: false, ...(wantsLookVersion(c) && { revision }) });
   if (!askedAbout(c, revision)) return staleRecord(c);
   // Slice 3.1c: a save that would switch the funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { variants: [rowAfterSave(variant, { frame_template_id: templateId })] });
@@ -1200,7 +1214,7 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
     return applyFrameTemplateToVariant(c, funnel, body.variant_id, templateId, templateDefaults, dryRun);
   }
 
-  const stored = parsedJsonRecord(funnel.frame_config_json);
+  const stored = await frameUnderLooks(c, funnel, parsedJsonRecord(funnel.frame_config_json));
   // The funnel's looks count as its own settings: the page draws them over the frame.
   const shown = await frameLooksShown(c, funnel, stored, stored && frameForValidation(stored, funnel.theme_json));
   const currentDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
@@ -1224,9 +1238,9 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   const undo = replaced.length === 0 ? undefined : {
     frame_template_id: funnel.frame_template_id, frame_config_json: funnel.frame_config_json,
     looks: themeJson === undefined ? null : parsedJsonRecord(funnel.theme_json)?.["looks"], // null: none was cleared
-    applied_template_id: templateId, revision: await recordTag(nextFrame, nextTheme),
+    applied_template_id: templateId, revision: stateToken(nextFrame, nextTheme),
   };
-  const revision = await applyRevision(funnel.frame_template_id, funnel.frame_config_json, funnel.theme_json ?? null, nextFrame, nextTheme);
+  const revision = stateToken(funnel.frame_template_id, funnel.frame_config_json, funnel.theme_json ?? null, nextFrame, nextTheme);
 
   if (dryRun) {
     return c.json({
@@ -1236,7 +1250,7 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
       changes: applied.changes,
       replaced_customisations: applied.replaced_customisations,
       confirmations: applied.confirmations,
-      revision,
+      ...(wantsLookVersion(c) && { revision }),
       ...(undo && { undo_after: undo }), // the editor keeps it before the press: the answer to the write may never arrive
     });
   }
@@ -1247,7 +1261,7 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
     { frame_template_id: templateId, frame_config_json: materialise ? serialized : undefined, theme_json: themeJson })] });
   if (refused) return c.json(refused, 409);
   // That guard may just have written the engine marker beside looks this Apply leaves alone.
-  if (undo && themeJson === undefined) undo.revision = await recordTag(nextFrame, (await resolveFunnelRow(c.env.DB, String(funnel.id)))?.theme_json ?? null);
+  if (undo && themeJson === undefined) undo.revision = stateToken(nextFrame, (await resolveFunnelRow(c.env.DB, String(funnel.id)))?.theme_json ?? null);
   const { where, row } = asRead(funnel, themeJson !== undefined);
   const update = await (materialise
     ? c.env.DB.prepare("UPDATE leadgen_funnels SET frame_template_id = ?, frame_config_json = ?, theme_json = COALESCE(?, theme_json), updated_at = unixepoch()" + where)

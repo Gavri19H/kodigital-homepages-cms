@@ -4373,7 +4373,7 @@ export async function funnelRunsDynEngine(db: D1Database, cache: KVNamespace, fu
   const page = await funnelPageEngine(db, cache, funnelPublicId);
   if (page === null) return null;
   if (page.marker === true) return true; // on every version
-  const served = !page.config || decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks }) === "dyn";
+  const served = !page.config || decideEngine({ config: page.config, themeDyn: page.themeDyn, framePacks: page.framePacks, marker: page.marker }) === "dyn";
   if (page.config && served === any) return served; // the served version alone settles it
   const funnel = await db.prepare("SELECT id FROM leadgen_funnels WHERE public_id = ? LIMIT 1").bind(funnelPublicId).first<{ id: number }>();
   if (funnel === null) return served;

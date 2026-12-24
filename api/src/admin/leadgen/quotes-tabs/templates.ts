@@ -2974,7 +2974,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     applyChosenTemplate = choice;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', Accept: 'application/json' },
+      headers: { 'content-type': 'application/json', Accept: 'application/json', 'X-Look-Version': '1' }, // asks for the revision too
       body: JSON.stringify(Object.assign({ dry_run: true }, body))
     }).then(function (res) {
       if (applyChosenTemplate !== choice || targetFunnel !== targetFunnelPublicId()) { return; }

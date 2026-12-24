@@ -1215,6 +1215,7 @@ function themeLibraryClientScript(): string {
     function request(path, method, body, revision) {
       var headers = body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' };
       if (revision) headers['If-Match'] = revision;
+      if (body && body.dry_run) headers['X-Look-Version'] = '1'; // asks for the revision to send back
       return libraryRequest(api + path, { method: method || 'GET', credentials: 'same-origin',
         headers: headers, body: body === undefined ? undefined : JSON.stringify(body) });
     }

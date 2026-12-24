@@ -10,7 +10,7 @@
 // until classified.
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { recordTag } from "../src/admin/leadgen/record-etag";
+import { stateToken } from "../src/admin/leadgen/looks-move/token";
 import { DYN_THEME, PLAIN_THEME, findWrites, storedInputs, themeRecords, world, type Row, type World } from "./helpers/dyn-look-i2-writers";
 
 type Class = "guarded route" | "new rows only" | "column the engine never reads" | "guarded by another rule" | "script";
@@ -207,7 +207,7 @@ const CASES: Case[] = [
   ["POST /funnels/:id/apply-template (undo)", "older", async () => { framedByTemplates();
     const now = one("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE id = ?", older.id);
     return w.call("POST", "/funnels/" + fid() + "/apply-template", { undo: { applied_template_id: null, looks: null,
-      revision: await recordTag(now.frame_config_json, now.theme_json ?? null), frame_template_id: template("RHLANE", true), frame_config_json: now.frame_config_json } }); }],
+      revision: stateToken(now.frame_config_json, now.theme_json ?? null), frame_template_id: template("RHLANE", true), frame_config_json: now.frame_config_json } }); }],
   ["PATCH /quotes/:id", "older", () => { framedByTemplates();
     return w.call("PATCH", "/quotes/" + quote().public_id, { default_template_id: template("RHLANE", true) }); }],
   ["PATCH /funnels/:id", "older", () => w.call("PATCH", "/funnels/" + fid(), { show_prior_answers: true })],

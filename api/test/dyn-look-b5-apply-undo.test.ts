@@ -97,6 +97,22 @@ async function world() {
   return { ...w, quote, funnel, template, row, otherTab, path: `/funnels/${funnel}/apply-template` };
 }
 
+/** A funnel without the marker and its two versions, each on a screen of its own; the engine is what its screen makes it. */
+async function mixVersions(w: Awaited<ReturnType<typeof world>>, older: "A" | "B") {
+  const make = (name: string) => w.ok("POST", "/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance", status: "active", content_json: plain });
+  const [first, second] = [await make("First"), await make("Second")];
+  const one = w.quote.funnels[0].variants[0];
+  await w.ok("PUT", `/variants/${one.id}`, { sections: [{ section_id: first.id }] });
+  w.db.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label, status) SELECT 'lgn_00000000000000000000000002', id, 'B', 'active' FROM leadgen_funnels WHERE public_id = ?").run(w.funnel);
+  const two = w.db.prepare("SELECT id, public_id FROM leadgen_funnel_variants WHERE variant_label = 'B'").get() as Obj;
+  await w.ok("PUT", `/variants/${two.id}`, { sections: [{ section_id: second.id }] });
+  w.db.prepare("UPDATE leadgen_funnels SET theme_json = json_remove(theme_json, '$.engine') WHERE public_id = ?").run(w.funnel);
+  const [oldOne, newOne] = older === "A" ? [first, second] : [second, first];
+  w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(newer), newOne.id);
+  const [oldVersion, newVersion] = older === "A" ? [one, two] : [two, one];
+  return { oldOne, oldVersion: oldVersion.public_id as string, newVersion: newVersion.public_id as string };
+}
+
 describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => {
   let w: Awaited<ReturnType<typeof world>>;
   beforeEach(async () => { w = await world(); });
@@ -113,7 +129,7 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
   });
 
   it("another tab saves between the question and the press: the press goes out against what the question was about", async () => {
-    const dry = await w.call("POST", w.path, { template_id: w.template.id, dry_run: true });
+    const dry = await w.call("POST", w.path, { template_id: w.template.id, dry_run: true }, undefined, { "X-Look-Version": "1" });
     expect(dry.json.confirmations.join(" ")).toContain("It replaces looks you set");
     expect(dry.json.revision, "the state the question was built from").toEqual(expect.any(String));
     await w.otherTab();
@@ -126,7 +142,7 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
 
   it("the way back is there before the write, and it is the one the answer brings", async () => {
     const before = w.row();
-    const dry = await w.call("POST", w.path, { template_id: w.template.id, dry_run: true });
+    const dry = await w.call("POST", w.path, { template_id: w.template.id, dry_run: true }, undefined, { "X-Look-Version": "1" });
     expect(dry.json.undo_after, "handed out with the question").toBeDefined();
     const applied = await w.call("POST", w.path, { template_id: w.template.id }, undefined, { "If-Match": dry.json.revision });
     expect(applied.status).toBe(200);
@@ -170,26 +186,11 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
     expect(changed.json.frame_json.progress).toEqual({ style: "bar" });
   });
 
-  /** A funnel without the marker and its two versions, each on a screen of its own; the engine is what its screen makes it. */
-  const mixed = async (older: "A" | "B") => {
-    const make = (name: string) => w.ok("POST", "/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "finance", status: "active", content_json: plain });
-    const [first, second] = [await make("First"), await make("Second")];
-    const one = w.quote.funnels[0].variants[0];
-    await w.ok("PUT", `/variants/${one.id}`, { sections: [{ section_id: first.id }] });
-    w.db.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, variant_label, status) SELECT 'lgn_00000000000000000000000002', id, 'B', 'active' FROM leadgen_funnels WHERE public_id = ?").run(w.funnel);
-    const two = w.db.prepare("SELECT id, public_id FROM leadgen_funnel_variants WHERE variant_label = 'B'").get() as Obj;
-    await w.ok("PUT", `/variants/${two.id}`, { sections: [{ section_id: second.id }] });
-    w.db.prepare("UPDATE leadgen_funnels SET theme_json = json_remove(theme_json, '$.engine') WHERE public_id = ?").run(w.funnel);
-    const [oldOne, newOne] = older === "A" ? [first, second] : [second, first];
-    w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?").run(JSON.stringify(newer), newOne.id);
-    const [oldVersion, newVersion] = older === "A" ? [one, two] : [two, one];
-    return { oldOne, oldVersion: oldVersion.public_id as string, newVersion: newVersion.public_id as string };
-  };
   const drawn = async (version: string) => { const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" }); return preview.html + preview.css as string; };
   const counts = () => w.db.prepare("SELECT public_id, content_version FROM leadgen_funnel_variants ORDER BY id").all() as Obj[];
 
   it.each(["A", "B"] as const)("a mixed A/B test with looks, version %s older: a look and a page setting reach the visitors who can see them, on both versions", async older => {
-    const { oldVersion, newVersion } = await mixed(older);
+    const { oldVersion, newVersion } = await mixVersions(w, older);
     // (1) A look of the funnel's own: the newer version draws it, so its page is made anew.
     const was = counts(), before = await drawn(newVersion);
     const look = await w.ok("PUT", `/funnels/${w.funnel}/theme`, { looks: { headline: { "text.size": 47 } } });
@@ -207,13 +208,29 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
   });
 
   it.each(["A", "B"] as const)("a mixed A/B test with looks, version %s older: Apply template names and replaces the look, Undo brings it back", async older => {
-    const { newVersion } = await mixed(older);
+    const { newVersion } = await mixVersions(w, older);
     const before = w.row(), page = await drawn(newVersion);
     const dry = await w.ok("POST", w.path, { template_id: w.template.id, dry_run: true });
     expect.soft(dry.confirmations.join(" ")).toContain("It replaces looks you set: Progress thickness");
     const applied = await w.ok("POST", w.path, { template_id: w.template.id });
     expect.soft(w.row().theme.looks?.progress_track).toBeUndefined();
     expect.soft(await drawn(newVersion)).not.toBe(page);
+    expect(applied.undo).toBeDefined();
+    await w.ok("POST", w.path, { undo: applied.undo });
+    expect(w.row()).toEqual(before);
+  });
+
+  it.each(["a mixed A/B test", "a funnel on the newer engine"])("%s with the bar Thin in the page frame and Thick in its look: Apply template names the look and takes it, Undo brings both back", async kind => {
+    const version = kind.startsWith("a mixed") ? (await mixVersions(w, "B")).newVersion : w.quote.funnels[0].variants[0].public_id as string;
+    w.db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?")
+      .run(JSON.stringify({ version: 1, template: "centered", progress: { thickness: "s" } }), w.funnel);
+    const before = w.row(), page = await drawn(version);
+    expect(page, "the page draws the look").toMatch(/lg-progress-track\{height:12px!important\}/);
+    const dry = await w.ok("POST", w.path, { template_id: w.template.id, dry_run: true });
+    expect.soft(dry.confirmations.join(" ")).toContain("It replaces looks you set: Progress thickness");
+    const applied = await w.ok("POST", w.path, { template_id: w.template.id });
+    expect.soft(w.row().theme.looks?.progress_track, "the template wins").toBeUndefined();
+    expect.soft(await drawn(version)).not.toMatch(/lg-progress-track\{height:12px!important\}/);
     expect(applied.undo).toBeDefined();
     await w.ok("POST", w.path, { undo: applied.undo });
     expect(w.row()).toEqual(before);
@@ -246,7 +263,7 @@ describe.skipIf(!hasSqlite)("Apply template and Undo lose nobody's work", () => 
   });
 
   it("the preview of one version ends with the very sheet its visitor's page has; a page on the older engine has none", async () => {
-    const { oldOne, oldVersion, newVersion } = await mixed("B");
+    const { oldOne, oldVersion, newVersion } = await mixVersions(w, "B");
     const sheet = async (version: string) => {
       const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" });
       const at = preview.css.indexOf(":root{--lg-dyn-");
@@ -386,4 +403,51 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(w.row(), "the server did it").not.toEqual(before);
     await undoWorks(said.locator("button", { hasText: "Undo" }), before);
   }, 90_000);
+
+  it("an operator on a mixed A/B test: a setting, Apply, Undo and one Move, seen on both versions", async () => {
+    const { oldVersion, newVersion } = await mixVersions(w, "B");
+    const drawn = async (version: string) => { const { preview } = await w.ok("POST", `/variants/${version}/preview`, { mode: "section" }); return (preview.html + preview.css as string).replace(/ data-content-version="\d+"/g, ""); }; // each save counts it up
+    const both = async () => [await drawn(oldVersion), await drawn(newVersion)];
+    const picture = async (name: string) => { const dir = process.env.B5_PICTURES; if (dir) await page.screenshot({ path: `${dir}/${width}-${name}.png`, fullPage: true }); };
+    // 1 A setting: the panel shows the look's Thick; Thin reaches both versions.
+    await open("?screen=theme-progress");
+    const thickness = page.locator('[data-insp-entry="theme-progress"] [data-insp-control="theme-progress/look/thickness"]');
+    const lookTab = page.locator('[data-insp-entry="theme-progress"] [data-insp-tab-btn="Look"]');
+    await lookTab.click();
+    await thickness.waitFor({ state: "visible" });
+    const picked = () => thickness.evaluate((box: any) => box.querySelector("select")?.selectedOptions[0]?.textContent ?? box.querySelector('[aria-pressed="true"],[aria-checked="true"]')?.textContent);
+    await expect.poll(picked, { message: "the panel shows the look" }).toMatch(/Thick/);
+    await picture("1-before");
+    const start = await both();
+    const choice = thickness.locator("select");
+    if (await choice.count()) await choice.selectOption({ label: "Thin" }); else await thickness.getByText("Thin", { exact: true }).click();
+    await page.locator("#lg-variant-save").click();
+    await expect.poll(async () => (await both()).map((now, i) => now !== start[i]), { timeout: 10_000, message: "both versions move" }).toEqual([true, true]);
+    await page.waitForTimeout(500);
+    await picture("2-saved");
+    await page.reload();
+    await lookTab.click();
+    await expect.poll(picked, { timeout: 10_000, message: "after a reload" }).toMatch(/Thin/);
+    // 2 Apply: the person's own look is named, replaced on both versions, and Undo brings it back.
+    await w.ok("PUT", `/funnels/${w.funnel}/theme`, { looks: { progress_track: { "size.height": "12px" } } });
+    const own = w.row(), ownPages = await both();
+    await open();
+    await question();
+    await picture("3-question");
+    await page.locator("#lg-tpl-apply-confirm-btn").click();
+    const undo = page.locator("#lg-tpl-apply-undo-btn");
+    await undo.waitFor({ state: "visible" });
+    await picture("4-applied");
+    expect(w.row().theme.looks?.progress_track).toBeUndefined();
+    await undoWorks(undo, own);
+    expect(await both()).toEqual(ownPages);
+    // 3 Move once: the button is there, and it says how many versions it took.
+    await open("?screen=part-defaults&move=engine");
+    await page.locator("[data-lg-looks-move-open]").click();
+    await page.locator("[data-lg-looks-move-confirm]").click({ timeout: 30_000 });
+    await expect.poll(() => page.locator("[data-lg-looks-move-result]").innerText()).toBe("Moved. All 2 versions of this funnel now use the new engine.");
+    await picture("5-moved");
+    expect(w.row().theme.engine).toBe("dyn");
+    expect((await w.ok("GET", `/funnels/${w.funnel}/engine`)).dyn_engine).toBe(true);
+  }, 180_000);
 });
