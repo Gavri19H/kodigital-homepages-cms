@@ -1,122 +1,196 @@
-name: Tests (shards)
+name: Shadows piece, its own files
 
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+# Trial branch looks/ci/c-shadows-2 only, never merged: the test files that touch or load the shadows piece,
+# and check 7 for the four parts whose map rows it changes.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
+    branches: ['looks/ci/c-shadows-2']
 
 permissions:
   contents: read
 
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/16
+  files:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
       LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        name: [f1, f2, f3, f4, f5, f6, check7]
     defaults:
       run:
         working-directory: api
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
           node-version: '22.23.4'
           cache: npm
           cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Tests (shard ${{ matrix.shard }}/16)
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Tests
+        env:
+          NAME: ${{ matrix.name }}
         run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-16
           mkdir -p .vitest-reports
           code=0
-          npx vitest run --shard=${{ matrix.shard }}/16 --reporter=verbose --reporter=blob --outputFile.blob="$report.json" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
+          report=".vitest-reports/blob-$NAME.json"
+          if [ "$NAME" = check7 ]; then
+            LOOKS_CHECK7_ROLES='info_card|pinned_bar|button|popup' npx vitest run test/dyn-look-check7.test.ts --reporter=default --reporter=blob --outputFile.blob="$report" || code=$?
+          else
+            npx vitest run --shard="${NAME#f}/6" --reporter=default --reporter=blob --outputFile.blob="$report" \
+              test/dyn-look-b2-precedence.test.ts \
+              test/dyn-look-b3-save-where-edited.test.ts \
+              test/dyn-look-b4-read-back.test.ts \
+              test/dyn-look-empty-option.test.ts \
+              test/dyn-look-engine-marker.test.ts \
+              test/dyn-look-goal-e-empty-title.test.ts \
+              test/dyn-look-goal-r1-d-r-h-t-c.test.ts \
+              test/dyn-look-goal-r1b-tool.test.ts \
+              test/dyn-look-hydrate-play.test.ts \
+              test/dyn-look-hydrate.test.ts \
+              test/dyn-look-i2-engine.test.ts \
+              test/dyn-look-i3-editor-save.test.ts \
+              test/dyn-look-i3-one-owner.test.ts \
+              test/dyn-look-i5-parity.test.ts \
+              test/dyn-look-l1-css.test.ts \
+              test/dyn-look-l1-engine.test.ts \
+              test/dyn-look-l1-extras.test.ts \
+              test/dyn-look-l1-map.test.ts \
+              test/dyn-look-l1-project.test.ts \
+              test/dyn-look-l1-save.test.ts \
+              test/dyn-look-l1-shape.test.ts \
+              test/dyn-look-l1-typepaths.test.ts \
+              test/dyn-look-m6-motion.test.ts \
+              test/dyn-look-n4-client-motion.test.ts \
+              test/dyn-look-n4-client-p.test.ts \
+              test/dyn-look-n4-client-stick.test.ts \
+              test/dyn-look-n4-copy-measure.test.ts \
+              test/dyn-look-n4-copy-save.test.ts \
+              test/dyn-look-n4-draw3-css.test.ts \
+              test/dyn-look-n4-roots-edge.test.ts \
+              test/dyn-look-p01-b6-panels.test.ts \
+              test/dyn-look-p01-b7-group-clear.test.ts \
+              test/dyn-look-p01-clearold-here.test.ts \
+              test/dyn-look-p01-column-gap.test.ts \
+              test/dyn-look-p01-commit500.test.ts \
+              test/dyn-look-p01-core-check.test.ts \
+              test/dyn-look-p01-exclusive-levels.test.ts \
+              test/dyn-look-p01-layout-look.test.ts \
+              test/dyn-look-p01-nested-layout.test.ts \
+              test/dyn-look-p01-part-height.test.ts \
+              test/dyn-look-p01-readback-partial.test.ts \
+              test/dyn-look-p01-readback-unmatched.test.ts \
+              test/dyn-look-p01-save-callers.test.ts \
+              test/dyn-look-p01-save-cleared.test.ts \
+              test/dyn-look-p01-save-entry.test.ts \
+              test/dyn-look-p01-save-pairs.test.ts \
+              test/dyn-look-p01-save-r4.test.ts \
+              test/dyn-look-p01-save-version.test.ts \
+              test/dyn-look-p01-small-rows.test.ts \
+              test/dyn-look-p01-undo-complete.test.ts \
+              test/dyn-look-p01-undo-record.test.ts \
+              test/dyn-look-p01-weak-version.test.ts \
+              test/dyn-look-p05-asold-planted.test.ts \
+              test/dyn-look-p05-asold.test.ts \
+              test/dyn-look-p05-chips.test.ts \
+              test/dyn-look-p05-elsewhere.test.ts \
+              test/dyn-look-p05-generator.test.ts \
+              test/dyn-look-p05-item-breaks.test.ts \
+              test/dyn-look-p05-moved-in.test.ts \
+              test/dyn-look-p05-offered.test.ts \
+              test/dyn-look-p05-oldside.test.ts \
+              test/dyn-look-p05-one-value.test.ts \
+              test/dyn-look-p05-refile.test.ts \
+              test/dyn-look-p05-show-as.test.ts \
+              test/dyn-look-p05-theme-first.test.ts \
+              test/dyn-look-p07-section-saves.test.ts \
+              test/dyn-look-panel-hosts.test.ts \
+              test/dyn-look-panel.test.ts \
+              test/dyn-look-part-packs.test.ts \
+              test/dyn-look-q11b-proof.test.ts \
+              test/dyn-look-q11b-shape.test.ts \
+              test/dyn-look-r3-f2-continue.test.ts \
+              test/dyn-look-r7-editor-theme-json.test.ts \
+              test/dyn-look-ring-host.test.ts \
+              test/dyn-look-s3-map.test.ts \
+              test/dyn-look-s4-map.test.ts \
+              test/dyn-look-s4-sc19-marker.test.ts \
+              test/dyn-look-s4-sc19-variant.test.ts \
+              test/dyn-look-s5-progress-map.test.ts \
+              test/dyn-look-s5-sc19-progress.test.ts \
+              test/dyn-look-s5-sc19-row.test.ts \
+              test/dyn-look-s6-copy.test.ts \
+              test/dyn-look-s6-here-studio.test.ts \
+              test/dyn-look-s6-here.test.ts \
+              test/dyn-look-s6-propose.test.ts \
+              test/dyn-look-s6-stored-index.test.ts \
+              test/dyn-look-s9-custom-css.test.ts \
+              test/dyn-look-s9-pin-fade-unit.test.ts \
+              test/dyn-look-s9-popup-motion.test.ts \
+              test/dyn-look-sc13-shape.test.ts \
+              test/dyn-look-sc14-census.test.ts \
+              test/dyn-look-sc14-dimensions.test.ts \
+              test/dyn-look-sc14-evidence.test.ts \
+              test/dyn-look-sc14-forms.test.ts \
+              test/dyn-look-sc14-frame.test.ts \
+              test/dyn-look-sc14-inverse.test.ts \
+              test/dyn-look-sc14-items.test.ts \
+              test/dyn-look-sc14-leaves.test.ts \
+              test/dyn-look-sc14-media.test.ts \
+              test/dyn-look-sc14-nonlist.test.ts \
+              test/dyn-look-sc14-placement.test.ts \
+              test/dyn-look-sc14-project.test.ts \
+              test/dyn-look-sc14-save.test.ts \
+              test/dyn-look-sc14-strict.test.ts \
+              test/dyn-look-sc18-items-read.test.ts \
+              test/dyn-look-sc18-row-read.test.ts \
+              test/dyn-look-sc18-shape.test.ts \
+              test/dyn-look-sc19-frame.test.ts \
+              test/dyn-look-sc19-offers.test.ts \
+              test/dyn-look-sc21-check7.test.ts \
+              test/dyn-look-sc22-phone-measure.test.ts \
+              test/dyn-look-sc22-yesno-evidence.test.ts \
+              test/dyn-look-shadow-old-numbers.test.ts \
+              test/dyn-look-shadow-one-choice.test.ts \
+              test/dyn-look-shadow-step-none.test.ts \
+              test/dyn-look-slot-row-scope.test.ts \
+              test/dyn-look-t3-reader.test.ts \
+              test/dyn-look-t3-slot.test.ts \
+              test/dyn-look-t3-steps.test.ts \
+              test/dyn-look-v2-binding-paths.test.ts \
+              test/dyn-look-v2-check-css.test.ts \
+              test/dyn-look-v2-check-markup.test.ts \
+              test/dyn-look-v2-companion-projection.test.ts \
+              test/dyn-look-v2-companion-save.test.ts \
+              test/dyn-look-v2-factor.test.ts \
+              test/dyn-look-v2-markup-canvas.test.ts \
+              test/dyn-look-v2-markup-page.test.ts \
+              test/dyn-look-v2-markup-preview.test.ts \
+              test/dyn-look-v2-phase-keys.test.ts \
+              test/dyn-look-v2-slider-roles.test.ts \
+              test/dyn-look-w10-part-chips.test.ts \
+              test/dyn-look-w3-markup-offered.test.ts \
+              test/dyn-look-wi10-picker.test.ts \
+              test/dyn-look-x-thickness.test.ts \
+              test/dyn-r7-k4-editor.test.ts \
+              test/p07-look-number-width.test.ts \
+              test/p07-refused-save-says-why.test.ts \
+              || code=$?
+          fi
+          echo "Vitest exit code $code"
+          test -s "$report"
+          exit "$code"
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: blob-${{ matrix.shard }}
+          name: blob-${{ matrix.name }}
           path: api/.vitest-reports/*
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: node scripts/ci/known-red.mjs
