@@ -398,7 +398,7 @@ describe("R7-033 the Parts filter names parts", () => {
     expect(second).toMatch(/^[A-Z][a-z ]+ · sent as its text on the page$/);
     expect(third).toMatch(/^[A-Z][a-z ]+ · sent as "p4"$/);
     const picked = parts.querySelectorAll("option").find(node => node.textContent.startsWith("goal_note"))!;
-    picked.selected = true;
+    Object.assign(picked, { selected: true });
     set(ui.editor, "event", "seen");
     click(ui.editor, "Save cell");
     expect(ui.access.get().plan[0]!.cells[0]!.rules.parts).toEqual(["part_goal_note"]);
