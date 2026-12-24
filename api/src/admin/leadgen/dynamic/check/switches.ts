@@ -1,5 +1,5 @@
 import { openingLander } from "../../../../public/leadgen/serve";
-import { type CheckFinding, type CheckRule } from "./traps";
+import { isRecord, type CheckFinding, type CheckRule } from "./traps";
 
 // Settings that look switched on but do nothing until another one is set.
 
@@ -22,4 +22,19 @@ export const landerClosed: CheckRule = async (model, { db }) => {
   });
 };
 
-export const RULES: readonly CheckRule[] = [landerClosed];
+// R7-338. A returning visitor is one with saved progress, and only Remember progress saves it (l12/client/progress.ts).
+export const returningLink: CheckRule = model => {
+  const flow = model.areas.flow;
+  if (!isRecord(flow) || !Array.isArray(flow.links) || flow.remember) return [];
+  const findings = new Map<string, CheckFinding>();
+  for (const link of flow.links) {
+    if (!isRecord(link) || link.who !== "returning" || typeof link.section !== "string") continue;
+    const name = model.screens.find(screen => screen.section === link.section)?.sectionName;
+    findings.set(link.section, { rule: "returning_link", key: `returning_link.${link.section}`, level: "warning",
+      message: `The link to ${name ? `“${name}”` : "a screen"} is for returning visitors, but Remember progress is off, so it opens the ` +
+        "first screen for everyone. Turn on “Remember progress” in the funnel's Flow settings, or let anyone open the link." });
+  }
+  return [...findings.values()];
+};
+
+export const RULES: readonly CheckRule[] = [landerClosed, returningLink];

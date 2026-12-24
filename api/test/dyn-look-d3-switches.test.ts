@@ -19,3 +19,18 @@ it("says which part of the opening lander is missing until it opens", async () =
   await lander({ lander_enabled: false });
   expect(await rows()).toEqual([]);
 });
+
+// R7-338 "Returning-visitor link says it needs Remember progress": without it no visitor has saved progress to return to.
+it("says that a link for returning visitors needs Remember progress", async () => {
+  const plans = await t.section("Plans");
+  await t.place([await t.section("First"), plans]);
+  const link = (who: string) => ({ links: [{ id: "a", section: plans.public_id, who }] });
+  const rows = () => t.rows("returning_link");
+  expect(await rows()).toEqual([]);
+  await t.flow(link("returning"));
+  expect(await rows()).toEqual([row(`returning_link.${plans.public_id}`, "Plans", "Remember progress")]);
+  await t.flow({ ...link("returning"), remember: { days: 30 } });
+  expect(await rows()).toEqual([]);
+  await t.flow(link("anyone"));
+  expect(await rows()).toEqual([]);
+});
