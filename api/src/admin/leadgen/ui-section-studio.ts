@@ -4814,6 +4814,8 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
           previewBody.design_overrides = draft.design_overrides || null;
+          previewBody.headline = draft.headline_text || '';
+          previewBody.subheadline = draft.subheadline_text || '';
           if (draft.continue_timing || (draft.dyn && draft.dyn.continue_timing)) {
             previewBody.continue_timing = draft.continue_timing;
             previewBody.dyn = draft.dyn;
@@ -5259,6 +5261,9 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
         if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; seenInputs[key] = el.value; }
         if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
       });
+    } else {
+      // A draft takes them as they wait in the panel.
+      Object.keys(stripTextIds).forEach(function (key) { if (paths.indexOf(key) !== -1) { target[key] = record[key]; } });
     }
     var changed = false;
     var previousOverrides = target.design_overrides;
@@ -5477,6 +5482,11 @@ function studioInspectorClient({ live, themeId, lazyWidgetsUrl, modules = shared
     state: function () {
       var open = studioSectionState();
       return state.section_settings_loaded ? withSectionInputs(open) : open;
+    },
+    // The title or subtitle as it stands now, also while it waits in a panel for Save.
+    titleText: function (key) {
+      var edit = pendingSectionEdit();
+      return edit && edit.paths.indexOf(key) !== -1 ? edit.record[key] : withStripText({})[key];
     },
     draftSection: function () {
       var draft = {
