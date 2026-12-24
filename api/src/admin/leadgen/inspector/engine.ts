@@ -1912,6 +1912,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }, function (error) {
       var session = sessions[owner.name];
       if (session && session.owner !== owner) session = null;
+      // What a half-stored write did store is the new baseline: a value put back since is a change again.
+      if (error && error.stored) {
+        var stored = cloneRecord(owner.saving.snapshot);
+        error.stored.paths.forEach(function (path) { writePath(stored, path, readPath(error.stored.record, path), owner.saving.snapshot); });
+        owner.saving.snapshot = stored;
+      }
       // Fold writes made on intervening panels back into the loaded record.
       // The active panel keeps its inputs and retries them with this baseline.
       var pending = changedPaths(owner, owner.record, owner.record, session ? session.selectionWrites : owner.paths);

@@ -56,8 +56,9 @@ describe("v2.4 markup offers", () => {
     for (const suffix of widths) {
       const count = (list: string[]) => LOOK_ROLES.reduce((sum, role) =>
         sum + list.filter(key => lookKeyOffered(role, key + suffix)).length, 0);
-      expect(count(compact), suffix).toBe(9437);
-      expect(count(expanded), suffix).toBe(12458);
+      // 9437 and 12458 before: the picked and upcoming step weight is not offered on list_icon, which has no steps.
+      expect(count(compact), suffix).toBe(9435);
+      expect(count(expanded), suffix).toBe(12456);
     }
   });
 

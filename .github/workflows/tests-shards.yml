@@ -66,8 +66,8 @@ jobs:
           report=.vitest-reports/blob-${{ matrix.shard }}-16
           mkdir -p .vitest-reports
           code=0
-          # Parts 1 to 15: packed by measured seconds, two files at a time. Part 16: files that touch the source folder, one by one.
-          if [ "${{ matrix.shard }}" = 16 ]; then part=alone; workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
+          # Parts 1 to 15: packed by measured seconds, four files at a time (the machines have four cores). Part 16: files that touch the source folder, one by one.
+          if [ "${{ matrix.shard }}" = 16 ]; then part=alone; workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=4); fi
           node scripts/ci/pack.mjs "$part" 15 > /tmp/files.txt
           mapfile -t files < /tmp/files.txt
           test "${#files[@]}" -gt 0

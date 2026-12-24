@@ -160,7 +160,7 @@ import {
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
-import { carriedThemeProblems, readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
+import { carriedThemeProblems, readThemeForDisplay, sentThemeProblems } from "../../public/leadgen/designs/theme-display";
 import {
   contrastRatioAA,
   editorThemeJson,
@@ -6572,6 +6572,7 @@ async function composedVariantPreviewResponse(
     } else {
       const v = readThemeForDisplay(raw);
       problems.push(...v.problems);
+      if (v.theme !== null) problems.push(...sentThemeProblems(raw, parseJsonColumn(owner.funnel.theme_json)));
       if (v.theme !== null) draftTheme = raw;
     }
   }

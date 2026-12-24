@@ -499,6 +499,7 @@ export async function countIn(page: Page, html: string, asks: readonly { pid: st
   return await page.evaluate(`(${JSON.stringify(asks).replace(/</g, "\\u003c")}).map(a => {
     const roots = Array.from(document.querySelectorAll('[data-question-id="' + a.qid + '"]')).filter(r => {
       const s = r.closest("[data-lg-section-id]"); return !s || s.getAttribute("data-lg-section-id") === a.pid; });
+    if (a.selectors.includes(".lg-el")) return roots.length;
     return roots.reduce((n, r) => n + a.selectors.reduce((m, s) => m + (r.matches(s) ? 1 : 0) + r.querySelectorAll(s).length, 0), 0);
   })`) as number[];
 }
@@ -509,9 +510,11 @@ export async function measure(page: Page, html: string, t: Target, row: MapRow, 
   await page.mouse.move(0, 0);
   await page.setContent(html, { waitUntil: "load" });
   await page.evaluate(GAP_DEFINE);
-  const role = roleById(row.role);
-  if (!role) throw new Error(`Unknown role ${row.role}`);
-  const elements = elementsOf(row, t);
+  const found = roleById(row.role);
+  if (!found) throw new Error(`Unknown role ${row.role}`);
+  const SPACE = "[data-lg-part-space]", slot = row.role === "slot";
+  const role = slot ? { ...found, elements: [...found.elements, { part: row.entry, selector: SPACE }] } : found;
+  const elements = slot ? [...elementsOf(row, t), { selector: SPACE }] : elementsOf(row, t);
   const out = new Map<string, Drawn[]>();
   const groups = new Map<string | null, string[]>();
   for (const key of keys) {
@@ -521,7 +524,7 @@ export async function measure(page: Page, html: string, t: Target, row: MapRow, 
   for (const [state, list] of groups) {
     const props = [...new Set(list.flatMap(k => checkOf(baseKey(k))?.props ?? []))];
     const reader = measureArgs(role, props);
-    if (t.qid) reader.scope = `[data-question-id="${t.qid}"]`;
+    if (t.qid) reader.scope = `[data-question-id="${t.qid}"]` + (slot ? `,.lg-el:has(> [data-question-id="${t.qid}"])` : "");
     const arg = { qid: t.qid, pid: String(t.section.public_id), elements, state, reader };
     const input = JSON.stringify(arg).replace(/</g, "\\u003c");
     const drawn = await page.evaluate(`((__name) => (${MEASURE})(${input}))(f => f)`) as Drawn[];

@@ -662,7 +662,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           if (selector === "span.lg-secure-badge-text") return design.secureFormBadge.fontSize;
           if (selector === "span.lg-trustbar-text") return design.trustBar.fontSize;
           break;
-        case "list_icon": return "1em";
+        case "link": case "list_icon": return "1em";
         case "chip": return selector === ".lg-category" ? design.categoryLabel.fontSize : "0.8em";
         case "big_number":
           if (selector === "figure.lg-dyn-highlight > strong") return "var(--lg-dyn-number-size,var(--lg-space-xxl))";

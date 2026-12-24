@@ -707,6 +707,8 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
       node.answer_type = "object";
       Object.assign(node.props as Obj, { slider_type: "dual_range", label: "Range" });
     }
+    // The note needs a link of its own, or the role "link" is drawn nowhere.
+    if (node.type === "LegalNote") node.props = { ...(node.props as Obj), html: 'Read our <a href="/terms">terms</a> first.', dyn: { ...((node.props as Obj | undefined)?.dyn as Obj), legal: { link_colour: "accent" } } };
     const heading = headings.find(e => e.part !== id);
     if (!heading) throw new Error(`Missing check 7 preceding role for ${id}`);
     const before = makePart(heading.part, 2 * serial - 1);
