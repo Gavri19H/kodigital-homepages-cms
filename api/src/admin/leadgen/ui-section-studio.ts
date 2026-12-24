@@ -18135,10 +18135,10 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return;
     }
     var wasDirty = dirty;
-    // Read and written in one turn of the page's saves: another save of the same layout can't fall in between.
+    ${inspector ? `// Read and written in one turn of the page's saves: another save of the same layout can't fall in between.
     var saves = typeof window !== 'undefined' && window.__LG_LOOK_SAVES__ ||
       { enqueue: function (job) { return job(); }, fetch: function (url, init) { return fetch(url, init); } };
-    saves.enqueue(function () { return saves.fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+    saves.enqueue(function () { return saves.fetch(` : "fetch("}'/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json' }
     }).then(function (r) {
@@ -18149,7 +18149,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         return null;
       }
       var merged = mergeFrameGroups(res.body ? res.body.frame_config : null, group);
-      return saves.fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+      return ${inspector ? "saves." : ""}fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -18161,11 +18161,11 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
         }
-        return true;
+        ${inspector ? "return true;" : "finishMoveToFrame(qid, funnel, wasDirty);"}
       });
-    }); }).then(function (moved) {
+    })${inspector ? `; }).then(function (moved) {
       if (moved) { finishMoveToFrame(qid, funnel, wasDirty); }
-    }).catch(function () {
+    })` : ""}.catch(function () {
       showRefusal('Funnel-layout save failed — the element stays in this Section.');
     });
   }
