@@ -6100,6 +6100,8 @@ export interface ComposedVariantPreviewInput {
   // defaults off). ONLY composedVariantPreviewResponse (the REAL admin
   // builder/Templates preview route) opts in.
   adminPreview?: boolean;
+  /** Preview and Play show the visitor's page, so they leave the no-logo hint out: it would push everything down. */
+  asVisitor?: boolean;
   // Rework §8.8 (follow-up round, conductor-granted): the admin "Open Site
   // settings" link frame.ts renders ONLY when adminPreview AND this are both
   // set (never a guessed/fabricated href). Same pass-through discipline as
@@ -6365,7 +6367,7 @@ export function renderComposedVariantPreview(
       // ComposedVariantPreviewInput.adminPreview's doc comment), never
       // hardcoded, so this function's OTHER caller (the byte-parity test)
       // keeps its live-serve-identical contract when it omits the flag.
-      adminPreview: input.adminPreview === true,
+      adminPreview: input.adminPreview === true && !input.asVisitor,
       siteSettingsHref: input.siteSettingsHref ?? null,
       sectionsHtml,
       bannersMountHtml: LG_BANNERS_MOUNT_HTML,
@@ -6812,6 +6814,7 @@ async function composedVariantPreviewResponse(
     // builder/Templates preview route — the one caller that should show the
     // no-logo hint (see ComposedVariantPreviewInput.adminPreview's comment).
     adminPreview: true,
+    asVisitor: typeof body.play_header === "boolean", // only Preview and Play send it
     // Rework §8.8 (follow-up round): the previewed site's real Site-settings
     // admin URL, when a site_id was given (null when none was — no fabricated
     // href).
