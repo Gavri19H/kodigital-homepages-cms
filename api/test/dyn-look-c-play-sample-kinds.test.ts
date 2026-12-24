@@ -19,7 +19,7 @@ const KINDS: Record<string, Kind> = {
   "drop-down": { part: q("DropdownQuestion", "drp", { choices, answer_type: "enum" }), sample: "second", stored: { drp_a: "second" }, boxes: { drp_a: "second" }, bad: "gone" },
   "date": { part: q("DateQuestion", "dat", { answer_type: "string" }, { min: "2020-01-01", max: "2030-12-31" }), sample: "2027-03-04", stored: { dat_a: "2027-03-04" }, boxes: { dat_a: "2027-03-04" }, bad: "soon" },
   "address, one box": { part: q("AddressAutocompleteQuestion", "one", {}, { fields: [{ field: "full_address" }] }), sample: "1 Main St", stored: { one_a: "1 Main St" }, boxes: { one_a: "1 Main St" } },
-  "address, several boxes": { part: q("AddressAutocompleteQuestion", "adr", {}, { fields: [{ field: "street" }, { field: "city" }] }), sample: "1 Main St", stays: true,
+  "address, several boxes": { part: q("AddressAutocompleteQuestion", "adr", {}, { fields: [{ field: "street", required: true }, { field: "city", required: true }] }), sample: "1 Main St", stays: true,
     stored: { adr_a_street: "1 Main St" }, boxes: { adr_a_street: "1 Main St", adr_a_city: "" } },
   "phone": { part: q("PhoneInputQuestion", "tel", { answer_type: "string" }), sample: "(415) 555-0134", stored: { tel_a: "4155550134" }, boxes: { tel_a: "4155550134" }, bad: "call me" },
   "email": { part: q("EmailInputQuestion", "eml", { answer_type: "string" }), sample: "a@example.com", stored: { eml_a: "a@example.com" }, boxes: { eml_a: "a@example.com" }, bad: "nobody" },
@@ -95,8 +95,16 @@ describe("Play with sample answers, every kind of question", () => {
       check(seen, "first screen");
       if (kind.own) return; // the pop-up of its default lies over the button, as on the page
       await frame.locator('[data-question-id="q_next"]:visible').click();
-      if (kind.stays) await frame.locator("[data-lg-error-for]:visible").first().waitFor({ timeout: 8_000 });
-      else await frame.locator('[data-question-id="q_on"]:visible').waitFor({ timeout: 8_000 });
+      if (kind.stays) {
+        // Continue checks the answers in the press itself. The box without a sample is still the person's to fill; then it goes on.
+        expect((await frame.evaluate(read))!.screen, "the second box is required and empty").toBe(SEC.a);
+        const second = frame.locator("[data-lg-input]:visible").nth(1);
+        if (await second.getAttribute("type") === "range") await second.evaluate((el: any) => { el.value = "80"; el.dispatchEvent(new (globalThis as any).Event("input", { bubbles: true })); });
+        else await second.fill("Springfield");
+        await both.editor.keyboard.press("Escape"); // the pop-up of this answer, the person's own
+        await frame.locator('[data-question-id="q_next"]:visible').click();
+      }
+      await frame.locator('[data-question-id="q_on"]:visible').waitFor({ timeout: 8_000 });
     }, 120_000);
     it("a later screen: the same after Continue", async () => {
       await screen(SEC.a, [text("q_words", "Some words"), next()]);
