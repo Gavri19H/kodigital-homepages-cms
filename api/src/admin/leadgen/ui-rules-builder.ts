@@ -3357,6 +3357,8 @@ export const quoteRulesScript = (v2: boolean): string => `(function () {
   var cardsEl = qs(listEl, '[data-qr-cards]');
   var editingPublicId = null;   // null when creating
 ${v2 ? `  var openedBody = null;        // the open rule as the window showed it
+  var saving = false;           // a second press never makes a second rule
+  function saved() { saving = false; }
   ${CHANGED_ONLY}
 ` : ""}  var cardErr = null;           // { pub, msg }: a refused card action's reason
   var mountedConditions = null; // window.lgRulesBuilder mount handle
@@ -3858,13 +3860,13 @@ ${v2 ? "    openedBody = rule ? collectBody() : null;\n" : ""}    modal.hidden =
     var body = ${v2 ? "lgChangedOnly(collectBody(), openedBody)" : "collectBody()"};
     var url = editingPublicId ? (API + '/routing-rules/' + encodeURIComponent(editingPublicId)) : (API + '/quotes/' + encodeURIComponent(quotePublicId) + '/routing-rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
-    fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+${v2 ? "    if (saving) { return; }\n    saving = true;\n" : ""}    fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
       .then(function (res) {
         if (res.status === 404 && editingPublicId) { showErr(RULE_GONE_TEXT); refetch(); return; }
         if (!res.ok) { showErr(errorText(res.body) || ('Save failed (' + res.status + ').')); return; }
         cardErr = null; showRailErr(''); closeModal(); refetch();
-      }, function () { showErr('Network error saving the rule.'); });
+      }, function () { showErr('Network error saving the rule.'); })${v2 ? ".then(saved, saved)" : ""};
   }
   // OWNER 2026-09-27 (Ido): the API answers {error:"Validation failed",
   // fields:{feed_name:"…"}} and this used to print only the bare "Validation
@@ -4191,6 +4193,8 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
   var currentRules = [];
   var editingPublicId = null; // null while creating
 ${allowFallback ? `  var openedBody = null; // the open rule as the window showed it
+  var saving = false; // a second press never makes a second rule
+  function saved() { saving = false; }
   ${CHANGED_ONLY}
 ` : ""}  var mountedConditions = null;
 
@@ -4671,12 +4675,12 @@ ${allowFallback ? "        if (openedBody) { openedBody.conditions_json = parseC
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
     var method = editingPublicId ? 'PATCH' : 'POST';
-${allowFallback ? "    body = lgChangedOnly(body, openedBody);\n" : ""}    fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+${allowFallback ? "    if (saving) { return; }\n    saving = true;\n    body = lgChangedOnly(body, openedBody);\n" : ""}    fetch(url, { method: method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (!res.ok) { showModalError(fieldsErrorText(res.body)); return; }
         closeModal(); refetchRules();
-      }, function () { showModalError('Network error saving the rule.'); });
+      }, function () { showModalError('Network error saving the rule.'); })${allowFallback ? ".then(saved, saved)" : ""};
   }
   function deleteFromModal() {
     if (!editingPublicId) { closeModal(); return; }

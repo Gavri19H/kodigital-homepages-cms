@@ -9,7 +9,7 @@ const ORIGIN = "https://studio.test/admin/leadgen";
 const SHOTS = process.env.X1_SHOTS;
 const CHANGED = "Changes were made in another tab or by someone else.";
 let editor: Editor;
-beforeAll(async () => { editor = await startEditor(); }, 200_000);
+beforeAll(async () => { editor = await startEditor(); editor.page.on("dialog", dialog => void dialog.accept()); }, 200_000);
 afterAll(async () => { await editor?.stop(); await closePages(); });
 
 // As the editor reads it back: a setting may be stored as a look instead of in the layout.
@@ -57,7 +57,6 @@ it.each([1280, 390])("Templates at %i: the second window is told, keeps its draf
 // The section half of the same move: its version moves on for the content alone, and a refusal undoes the layout.
 async function studio() {
   const { page } = editor;
-  if (!page.listenerCount("dialog")) page.on("dialog", dialog => void dialog.accept());
   const made = await editor.call("POST", "/sections", { activity: fixture().quote.activity, vertical: (fixture().quote.verticals as string[])[0],
     section_name: "Old progress", headline_text: "A headline", content_json: { components: [
       { type: "ProgressBar", question_id: "q_bar", props: { mode: "step" } }, { type: "TextBlock", question_id: "q_text", props: { text: "Stay" } }] } });

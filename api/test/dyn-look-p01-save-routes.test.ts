@@ -1,7 +1,7 @@
 // SAVE-ROUTES-24, the server's half: a save from an older window is refused in plain words and nothing is stored;
 // the newest window saves twice in a row; a sender that says nothing about versions works as before.
 import { runInNewContext } from "node:vm";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { savedThemeProviderScript } from "../src/admin/leadgen/inspector/screen-host";
 import { CHANGED_ONLY } from "../src/admin/leadgen/record-etag";
 import admin from "../src/admin/router";
@@ -51,6 +51,10 @@ it("shared first page", async () => {
   expect(first.status, JSON.stringify(first.json)).toBe(200);
   refused(await put(sections[0]!, opened));
   expect(JSON.stringify((await put(sections[1]!, first.json.shared_page.pages_tag)).json.shared_page.sections)).toContain(sections[1]);
+  // The other way round: the second window reloaded and saved, now the first one is older.
+  const third = await put(sections[0]!, (await send("GET", `/quotes/${quote}/shared-page`)).json.shared_page.pages_tag);
+  expect(third.status).toBe(200);
+  refused(await put(sections[1]!, first.json.shared_page.pages_tag));
   expect((await put(sections[0]!)).status).toBe(200);
 });
 
@@ -66,6 +70,7 @@ it("pop-up rules", async () => {
   expect((await send("GET", path)).tag).toBe(first.tag);
   const second = await send("PUT", path, { rules: [rule("one", 2), rule("two", 3)] }, first.tag);
   expect(second.status).toBe(200);
+  refused(await send("PUT", path, { rules: [rule("one", 3)] }, first.tag)); // the other way round
   const emptied = await send("PUT", path, { rules: [] }, second.tag);
   expect(emptied.status).toBe(200);
   expect((await send("PUT", path, { rules: [rule("two", 3)] }, emptied.tag)).status).toBe(200);
@@ -80,6 +85,7 @@ it("connections: the save answers with the tag of what it stored", async () => {
   const first = await send("PUT", path, opened.json, opened.tag);
   expect(first.status, JSON.stringify(first.json)).toBe(200);
   expect(first.tag).toBe((await send("GET", path)).tag);
+  expect((await send("PUT", path, opened.json, first.tag)).status).toBe(200); // twice in a row
   expect((await send("PUT", path, area, '"older"')).status).toBe(412);
 });
 
@@ -93,6 +99,8 @@ it("funnel order", async () => {
   refused(await put([a, c, b], opened));
   expect(ids()).toEqual([b, a, c]);
   expect((await put([b, c, a], [b, a, c])).status).toBe(200);
+  refused(await put([a, b, c], [b, a, c])); // the other way round
+  expect(ids()).toEqual([b, c, a]);
   expect((await put(opened)).status).toBe(200);
 });
 
@@ -106,6 +114,8 @@ it("site on/off, address and settings", async () => {
   refused(await put({ slug: "two", opened }));
   expect(stored()).toMatchObject({ slug: "one", s: JSON.stringify(mine) });
   expect((await put({ slug: "two", settings_overrides: mine, opened: { enabled: false, slug: "one", settings: mine } })).status).toBe(200);
+  refused(await put({ slug: "one", settings_overrides: mine, opened: { enabled: false, slug: "one", settings: mine } })); // the other way round
+  expect(stored()).toMatchObject({ slug: "two" });
   expect((await put({ slug: "three" })).status).toBe(200);
 });
 
@@ -116,6 +126,7 @@ it("a version's own look", async () => {
   expect(first.status, JSON.stringify(first.json)).toBe(200);
   refused(await put(two, null));
   expect((await put(two, one)).status).toBe(200);
+  refused(await put(one, one)); // the other way round
   expect((await put(one)).status).toBe(200);
 });
 
@@ -126,28 +137,79 @@ it("Apple Pay file", async () => {
   refused(await send("PUT", path, { body: "old", site_ids: ["site-a"] }, opened));
   expect((await send("GET", path)).json).toMatchObject({ body: "new", sites: [{ enabled: true }, { enabled: true }] });
   expect((await send("PUT", path, { body: "newer", site_ids: ["site-b"] }, first.tag)).status).toBe(200);
+  refused(await send("PUT", path, { body: "new", site_ids: ["site-a"] }, first.tag)); // the other way round
   expect((await send("PUT", path, { body: "old", site_ids: [] })).status).toBe(200);
 });
 
-it("saved theme: the settings panel keeps what another window changed in the same group", async () => {
-  let provider: { read(): Promise<Json>; write(record: Json, paths: string[]): Promise<void> } | undefined;
-  let stored: Json = { id: "t1", name: "Theme", controls: { corners: "rounded", button_size: "m" }, dyn: { motion: { speed: "slow", enter: "fade" } } };
-  const sent: Json[] = [];
-  runInNewContext(savedThemeProviderScript("t1"), {
-    window: { __LG_INSPECTOR__: { records: (_: string, p: typeof provider) => { provider = p; } } },
-    fetch: async (_: string, init: Json) => {
-      if (init.method === "PATCH") sent.push(JSON.parse(init.body));
-      return { ok: true, status: 200, text: async () => JSON.stringify({ item: stored }) };
-    },
+type Provider = { read(): Promise<Json>; write(record: Json, paths: string[]): Promise<void> };
+describe("saved theme, the settings panel", () => {
+  const CLASH = "Someone else changed this setting. Save again to use yours.", SIZE = "controls.button_size", CORNERS = "controls.corners";
+  let stored: Json, sent: Json[], refuse: boolean;
+  beforeEach(() => {
+    stored = { id: "t1", name: "Theme", controls: { corners: "rounded", button_size: "m" }, dyn: { motion: { speed: "slow", enter: "fade" } } };
+    sent = [];
+    refuse = false;
   });
-  const record = structuredClone(await provider!.read());
-  stored = { ...stored, controls: { corners: "square", button_size: "m" }, dyn: { motion: { speed: "slow", enter: "none" } } };
-  record.controls.button_size = "l";
-  delete record.dyn.motion.speed;
-  await provider!.write(record, ["controls.button_size", "dyn.motion.speed"]);
-  expect(sent).toHaveLength(1);
-  expect(sent[0]!.controls).toEqual({ corners: "square", button_size: "l" });
-  expect(sent[0]!.dyn.motion).toEqual({ enter: "none" });
+  async function open() {
+    let provider: Provider | undefined;
+    runInNewContext(savedThemeProviderScript("t1"), {
+      window: { __LG_INSPECTOR__: { records: (_: string, p: Provider) => { provider = p; } } },
+      fetch: async (_: string, init: Json) => {
+        await new Promise(r => setTimeout(r, 2));
+        if (init.method === "PATCH") {
+          if (refuse) return { ok: false, status: 400, text: async () => '{"error":"Not saved"}' };
+          const body = JSON.parse(init.body);
+          sent.push(body);
+          for (const [key, value] of Object.entries(body)) stored = { ...stored, [key]: { ...stored[key], ...value as Json } };
+        }
+        const now = JSON.stringify({ item: stored });
+        return { ok: true, status: 200, text: async () => now };
+      },
+    });
+    const record = structuredClone(await provider!.read());
+    return { record, save: (...paths: string[]) => provider!.write(record, paths).then(() => "", (error: Error) => error.message) };
+  }
+  it("keeps what another window changed in the same group", async () => {
+    const w = await open();
+    stored = { ...stored, controls: { corners: "square", button_size: "m" }, dyn: { motion: { speed: "slow", enter: "none" } } };
+    w.record.controls.button_size = "l";
+    delete w.record.dyn.motion.speed;
+    expect(await w.save(SIZE, "dyn.motion.speed")).toBe("");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.controls).toEqual({ corners: "square", button_size: "l" });
+    expect(sent[0]!.dyn.motion).toEqual({ enter: "none" });
+  });
+  it.each([true, false])("the same setting in two windows, first %s: told once, then the save counts", async first => {
+    const one = await open(), two = await open(), [a, b] = first ? [one, two] : [two, one];
+    a.record.controls.button_size = "l";
+    expect(await a.save(SIZE)).toBe("");
+    b.record.controls.button_size = "s";
+    expect(await b.save(SIZE)).toBe(CLASH);
+    expect(stored.controls.button_size).toBe("l");
+    expect(await b.save(SIZE)).toBe("");
+    a.record.controls.button_size = "xl";
+    expect(await a.save(SIZE)).toBe(CLASH);
+    expect(stored.controls.button_size).toBe("s");
+  });
+  it("one person, two quick saves: both count, nobody is blamed", async () => {
+    const w = await open();
+    w.record.controls.button_size = "l";
+    const first = w.save(SIZE);
+    w.record.controls.corners = "square";
+    const second = w.save(CORNERS);
+    w.record.controls.button_size = "s";
+    expect([await first, await second, await w.save(SIZE)]).toEqual(["", "", ""]);
+    expect(stored.controls).toEqual({ corners: "square", button_size: "s" });
+  });
+  it("a refused save is not taken for a stored one", async () => {
+    const w = await open();
+    refuse = true;
+    w.record.controls.button_size = "l";
+    expect(await w.save(SIZE)).toBe("Not saved");
+    refuse = false;
+    expect(await w.save(SIZE)).toBe("");
+    expect(stored.controls.button_size).toBe("l");
+  });
 });
 
 it("a form sends only the settings changed in it; a new record sends all", () => {

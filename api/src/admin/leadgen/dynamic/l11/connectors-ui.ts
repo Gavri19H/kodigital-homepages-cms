@@ -833,10 +833,10 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       method: 'PUT', credentials: 'same-origin', body: JSON.stringify(submitted),
       headers: { 'Content-Type': 'application/json', 'If-Match': panel.getAttribute('data-l11-tag') || '*' }
     });
-    // Input, access and missing-quote rejections precede the write. Every other
+    // Input, access, missing-quote and older-window rejections precede the write. Every other
     // outcome, including a lost response, may already have committed.
     var ownership = request.then(function (response) {
-      return [400, 401, 403, 404].indexOf(response.status) < 0;
+      return [400, 401, 403, 404, 412].indexOf(response.status) < 0;
     }, function () { return true; }).then(function (mayBeSaved) {
       localIds.forEach(function (id) {
         if (mayBeSaved) freshKeys.delete(id);

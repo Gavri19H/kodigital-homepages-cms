@@ -56,22 +56,23 @@ it.each([1280, 390])("Pop-ups at %i: an older window is refused in words, keeps 
 
 it("Connections: an older window never wipes a connection added since", async () => {
   const path = `/dyn/l11/quotes/${quote}/connectors`, status = page.locator("[data-l11-status]");
-  const area = await api("GET", path);
-  const hook = (id: string) => ({ id, name: id, kind: "web", web: { method: "POST", url: "https://example.com/" + id, headers: [], body: "json" } });
+  const area = await api("GET", path), ID: Obj = { hook_one: "11111111-1111-4111-8111-111111111111", hook_two: "22222222-2222-4222-8222-222222222222" };
+  const names = async () => (await api("GET", path)).connectors.map((c: Obj) => c.name);
+  const hook = (name: string) => ({ id: ID[name], name, kind: "web", web: { method: "POST", url: "https://example.com/" + name, headers: [], body: "json" } });
   await api("PUT", path, { ...area, connectors: [hook("hook_one")] });
   await open("dyn-connectors");
-  await page.locator('[data-l11-card="hook_one"]').waitFor({ state: "attached" });
+  await page.locator(`[data-l11-card="${ID.hook_one}"]`).waitFor({ state: "attached" });
   await api("PUT", path, { ...area, connectors: [hook("hook_one"), hook("hook_two")] });
-  await click('[data-l11-card="hook_one"] [data-l11-remove]');
+  await click(`[data-l11-card="${ID.hook_one}"] [data-l11-remove]`);
   await click("[data-l11-save]");
   await expect.poll(() => status.innerText()).toMatch(RELOAD);
   await shot("connections");
-  expect((await api("GET", path)).connectors.map((c: Obj) => c.id)).toEqual(["hook_one", "hook_two"]);
+  expect(await names()).toEqual(["hook_one", "hook_two"]);
   await open("dyn-connectors");
   for (const id of ["hook_one", "hook_two"]) {
-    await click(`[data-l11-card="${id}"] [data-l11-remove]`);
+    await click(`[data-l11-card="${ID[id]}"] [data-l11-remove]`);
     await click("[data-l11-save]");
-    await expect.poll(async () => (await api("GET", path)).connectors.map((c: Obj) => c.id)).not.toContain(id);
+    await expect.poll(names).not.toContain(id);
     await expect.poll(() => status.innerText()).toBe("Saved");
   }
 }, 90_000);
@@ -89,9 +90,9 @@ it("routing rule: an older window saves its name and keeps the newer order and m
 }, 60_000);
 
 it("site address: an older window is told, and never undoes the newer address", async () => {
-  const site = (editor.db.prepare("SELECT id FROM sites LIMIT 1").get() as Obj | undefined)?.id ?? "older-site";
-  if (site === "older-site") editor.db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES (?, 'Older', 'older.example', 'health', 'active')").run(site);
-  const path = `/quotes/${quote}/activation`, slug = `[data-site-id="${site}"] [data-site-slug]`;
+  const site = "older-site";
+  editor.db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES (?, 'Older', 'older.example', 'health', 'active')").run(site);
+  const path = `/quotes/${quote}/activation`, slug = `[data-site-slug][aria-label="Address for Older"]`;
   const stored = async () => (await api("GET", path)).sites.find((s: Obj) => s.site_id === site).slug;
   await open("activation");
   await page.locator(slug).waitFor({ state: "attached" });
@@ -108,6 +109,12 @@ it("site address: an older window is told, and never undoes the newer address", 
     await expect.poll(stored).toBe(value);
     await page.waitForTimeout(200);
   }
+  // Deactivate on a site that is off does nothing, and the next address still saves.
+  await click(`[data-site-id="${site}"] [data-deactivate]`);
+  await page.waitForTimeout(300);
+  await fill(slug, "after-off");
+  await click(`[data-site-id="${site}"] [data-save-activation]`);
+  await expect.poll(stored).toBe("after-off");
 }, 60_000);
 
 it("shared first page: an older board is told, and never removes a section added since", async () => {
@@ -133,4 +140,91 @@ it("shared first page: an older board is told, and never removes a section added
   await open("builder");
   await remove();
   await expect.poll(stored).toEqual(ids.slice(1));
+  // One person, a second edit while the first is still being saved: never told about somebody else, and it works right after.
+  await page.waitForTimeout(500);
+  const answers: number[] = [];
+  const watch = (r: { url(): string; request(): { method(): string }; status(): number }) => { if (r.request().method() === "PUT" && r.url().endsWith("/shared-page")) answers.push(r.status()); };
+  page.on("response", watch);
+  await page.evaluate(`['${ids[1]}', '${ids[2]}'].forEach(id => {
+    document.querySelector('[data-chip-scope="shared"][data-section-public-id="' + id + '"] [data-chip-kebab]').click();
+    document.querySelector('[data-board-menu]:not(.lg-hidden) [data-menu-action="remove"]').click();
+  })`);
+  await expect.poll(stored).toEqual([ids[2]]);
+  await page.waitForTimeout(500);
+  expect(answers).toEqual([200]);
+  page.off("response", watch);
+}, 90_000);
+
+it("Pop-ups, one person: the settings panel and the table save in turn, both count", async () => {
+  const path = `/dyn/l7/settings?quote=${quote}`, status = page.locator("[data-l7-status]"), once = '[data-l7-rows] select[name="once"]';
+  const rule = async () => (await api("GET", path)).rules[0] as Obj;
+  const panel = '[data-insp-control="fn-popups/where-and-how-often/if-another-pop-up-is-open"]';
+  const choose = async (label: string) => {
+    await page.locator(panel).getByText(label, { exact: true }).first().evaluate(el => (el as unknown as { click(): void }).click());
+    await click("[data-insp-host-save]");
+  };
+  await open("dyn-popups");
+  await page.locator(once).first().waitFor({ state: "attached" });
+  await page.locator(panel).waitFor({ state: "attached" });
+  const table = async (value: string, stored: unknown) => {
+    await fill(once, value);
+    await click("[data-l7-save]");
+    await expect.poll(() => status.innerText()).toBe("Saved");
+    expect((await rule()).once).toBe(stored);
+  };
+  await choose("Skip this time");
+  await expect.poll(async () => (await rule()).if_another_open).toBe("skip_time");
+  await table("always", false);
+  expect((await rule()).if_another_open).toBe("skip_time");
+  await choose("Wait, then open");
+  await expect.poll(async () => (await rule()).if_another_open).toBe("wait_then_open");
+  expect((await rule()).once).toBe(false);
+  await table("visitor", true);
+  expect((await rule()).if_another_open).toBe("wait_then_open");
+}, 90_000);
+
+it("one person pressing twice quickly: one new rule, one move, no word about somebody else", async () => {
+  const rules = async () => (await api("GET", `/quotes/${quote}/routing-rules`)).items.length;
+  const before = await rules();
+  await open("builder");
+  const twice = (selector: string) => page.locator(selector).first().evaluate(el => { const b = el as unknown as { click(): void }; b.click(); b.click(); });
+  await click("[data-qr-new]");
+  await fill("[data-qr-modal-name]", "Twice");
+  await page.locator("[data-qr-modal-name]").waitFor();
+  const tag = page.locator('[data-qr-action="feed_name"] [data-qr-action-toggle]');
+  if (await tag.getAttribute("aria-checked") !== "true") await tag.click();
+  await fill("[data-qr-feed-name]", "twice");
+  await twice("[data-qr-save]");
+  await expect.poll(rules).toBe(before + 1);
+  await page.waitForTimeout(300);
+  expect(await rules()).toBe(before + 1);
+}, 60_000);
+
+it("funnel order: two quick presses make one move and never a refusal; an older board is told", async () => {
+  await api("POST", `/quotes/${quote}/funnels`, { funnel_name: "Second" });
+  await api("POST", `/quotes/${quote}/funnels`, { funnel_name: "Third" });
+  const order = () => (editor.db.prepare("SELECT f.public_id FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id WHERE q.public_id = ? ORDER BY f.display_order, f.id").all(quote) as Obj[]).map(f => f.public_id as string);
+  await open("builder");
+  const [a, b, c] = order() as [string, string, string];
+  const answers: number[] = [];
+  const watch = (r: { url(): string; status(): number }) => { if (r.url().endsWith("/funnel-order")) answers.push(r.status()); };
+  page.on("response", watch);
+  const menu = (id: string) => click(`[data-funnel-col][data-funnel-public-id="${id}"] [data-funnel-kebab]`);
+  await menu(a);
+  await page.locator('[data-board-menu]:not(.lg-hidden) [data-menu-action="move-right"]').evaluate(el => { const x = el as unknown as { click(): void }; x.click(); x.click(); });
+  await expect.poll(order).toEqual([b, a, c]);
+  await page.waitForTimeout(500);
+  expect(answers).toEqual([200]);
+  // Once the new board is there, the next move works.
+  await menu(a);
+  await click('[data-board-menu]:not(.lg-hidden) [data-menu-action="move-right"]');
+  await expect.poll(order).toEqual([b, c, a]);
+  await page.waitForTimeout(500);
+  await api("PUT", `/quotes/${quote}/funnel-order`, { order: [c, b, a] });
+  await menu(b);
+  await click('[data-board-menu]:not(.lg-hidden) [data-menu-action="move-right"]');
+  await expect.poll(() => page.locator("body").innerText()).toMatch(RELOAD);
+  await shot("order");
+  expect(order()).toEqual([c, b, a]);
+  page.off("response", watch);
 }, 90_000);

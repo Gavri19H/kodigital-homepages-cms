@@ -533,6 +533,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       if (response.ok) {
         cleanRules = sent;
         tag = response.headers.get('ETag');
+        if (typeof CustomEvent === 'function') root.dispatchEvent(new CustomEvent('lg:popup-rules-saved', { bubbles: true }));
         closeCondition();
         data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
@@ -540,6 +541,23 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     }).catch(function () {
       status.textContent = 'Could not save the pop-up rules. Try again.';
     }).then(function () { setBusy(false); });
+  });
+
+  // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.
+  document.addEventListener('lg:popup-panel-saved', function (event) {
+    if (!data || !tag || event.detail.before !== tag) return;
+    var clean = JSON.parse(cleanRules);
+    event.detail.rules.forEach(function (now) {
+      function mine(rule) { return rule.id === now.id; }
+      var was = clean.find(mine), rule = data.rules.find(mine);
+      if (was) Object.keys(Object.assign({}, was, now)).forEach(function (key) {
+        if (JSON.stringify(now[key]) === JSON.stringify(was[key])) return;
+        [was, rule].forEach(function (one) { if (one) { if (now[key] === undefined) delete one[key]; else one[key] = now[key]; } });
+      });
+    });
+    cleanRules = JSON.stringify(clean);
+    tag = event.detail.tag;
+    syncSave();
   });
 
   setBusy(true);

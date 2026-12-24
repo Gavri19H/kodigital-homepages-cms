@@ -625,7 +625,7 @@ export function studioRecordsScript(): string {
   }
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
-    var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
+    var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress', popupRules = owner === 'quote-area:popups';
     var confirmedProgress, unansweredFrame, failedFramePaths, told = {};
     function remember(record, saved, paths) {
       unansweredFrame = null;
@@ -716,9 +716,11 @@ export function studioRecordsScript(): string {
             var saved = next;
             if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
+            var before = etag;
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
             told = {};
+            if (popupRules && quoteEditor && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:popup-panel-saved', { detail: { rules: JSON.parse(JSON.stringify(saved.rules)), before: before, tag: etag } }));
             // The Themes tab of this window compares with what the window itself saved (theme-preset-resolve.ts themeSeen).
             var seen = themeOwner && window.__lgThemeSeen && window.__lgThemeSeen[funnel.public_id];
             if (seen) paths.forEach(function (path) { copyPath(seen, saved, path.split('.'), 0); });
@@ -1608,7 +1610,7 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  register('quote-area:popups', {
+  var popupSettings = register('quote-area:popups', {
     label: 'Pop-up settings',
     why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
     context: popupFunnel,
@@ -1618,6 +1620,11 @@ export function studioRecordsScript(): string {
       return { rules: body.rules };
     },
     saved: function (reply, submitted) { return submitted; }
+  });
+  // The table on the same tab saved the rules: read them again before the next edit here.
+  if (quoteEditor) document.addEventListener('lg:popup-rules-saved', function () {
+    popupSettings.forget();
+    inspector.records('quote-area:popups', popupSettings);
   });
   register('quote-area:progress', {
     label: 'Progress settings',

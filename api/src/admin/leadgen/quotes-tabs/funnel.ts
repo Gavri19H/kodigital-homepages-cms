@@ -5547,9 +5547,9 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', markBoardLoaded); } else { markBoardLoaded(); }
   // True (and the unsaved edit is dropped) while the board has not loaded yet.
-  function boardSaveBlocked(nearEl) {
+${inspectorHost ? "  var boardSaving = false; // a save of the first page or the order is on its way, or its new board is\n  function boardSaved() { boardSaving = false; }\n" : ""}  function boardSaveBlocked(nearEl) {
     if (!boardLoaded && document.readyState !== 'loading') { markBoardLoaded(); }
-    if (boardLoaded) { return false; }
+    if (boardLoaded${inspectorHost ? " && !boardSaving" : ""}) { return false; }
     // Every board edit changes the in-memory plan before it saves; back to the
     // plan the server rendered, so nothing half-loaded is ever sent later.
     BOARD = readBoardBlob(dataEl);
@@ -6042,16 +6042,15 @@ ${ENGINE_WAY_SCRIPT}
   // board-level inline banner, unchanged.
   function saveSharedSlots(putSlots, nearEl, onError) {
     if (boardSaveBlocked(nearEl)) { return; }
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_tag" : ""}).then(function (res) {
+${inspectorHost ? "    boardSaving = true;\n" : ""}    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_tag" : ""}).then(function (res) {
       if (!res.ok) {
-        // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
+${inspectorHost ? "        boardSaved();\n" : ""}        // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
         suppressNextLibClick = false;
         if (onError) { onError(firstFieldError(res.body), res.body); return; }
         showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
       }
-      reloadPage();
-    });
+      ${inspectorHost ? "Promise.resolve(refreshBoard()).then(boardSaved, boardSaved);\n    }, boardSaved" : "reloadPage();\n    }"});
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
@@ -6216,11 +6215,10 @@ ${ENGINE_WAY_SCRIPT}
     var to = dir === 'left' ? idx - 1 : idx + 1;
     if (to < 0 || to >= fs.length) { return; }
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
-${inspectorHost ? "    var opened = order.slice();\n" : ""}    var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
+${inspectorHost ? "    if (boardSaveBlocked(null)) { return; }\n    boardSaving = true;\n    var opened = order.slice();\n" : ""}    var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order${inspectorHost ? ", opened: opened" : ""} }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
-      reloadPage();
-    });
+      if (!res.ok) { ${inspectorHost ? "boardSaved(); " : ""}showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      ${inspectorHost ? "Promise.resolve(refreshBoard()).then(boardSaved, boardSaved);\n    }, boardSaved" : "reloadPage();\n    }"});
   }
   function renderGuard(blockers) {
     var guard = document.querySelector('[data-board-guard]');
