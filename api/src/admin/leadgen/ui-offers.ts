@@ -3323,7 +3323,7 @@ const LG_EDITOR_SCRIPT = `
             return new Promise(function (done) {
               pb.save(function (ok) {
                 if (!ok) {
-                  setStatus('Offer saved \\u2014 payload schema NOT saved (see the What it sends tab)');
+                  setStatus('Offer saved \\u2014 What it sends is not confirmed as saved (that tab says why)');
                   done('What it sends. The offer itself is saved; the reason is in the What it sends tab.');
                   return;
                 }

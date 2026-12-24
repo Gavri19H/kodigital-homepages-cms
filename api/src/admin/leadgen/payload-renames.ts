@@ -46,16 +46,45 @@ export function renamedPath(path: string, renames: readonly Rename[], before: re
   return known(inTurn) ? inTurn : once;
 }
 
-/**
- * What a save does to the links. `moved`: link id and its new name. `gone`: links that stand on a name which another field takes over;
- * they belong to a field that was deleted, and would send that question's answer as the other field.
- */
-export function linkChanges<Link extends { id: number; path: string }>(links: readonly Link[], renames: readonly Rename[], before: readonly string[], after: readonly string[]) {
-  const old = [...new Set([...before, ...links.map(link => link.path)])];
-  const target = new Map(old.map(path => [path, renamedPath(path, renames, before, after)]));
-  const taken = new Set(old.filter(path => target.get(path) !== path).map(path => target.get(path)));
+/** Each field of the sent list with the name it has in the version in use; null = it is new. Undefined = the page didn't say; a string = what is wrong with it. */
+export function readFieldNames(raw: unknown, sent: readonly string[]): Map<string, string> | string | undefined {
+  if (raw === undefined) return undefined;
+  const wrong = "The names the fields had before don't fit the list. Reload the page and make the change again.";
+  if (!Array.isArray(raw) || raw.length !== sent.length) return wrong;
+  const left = new Set(sent), now = new Map<string, string>();
+  for (const entry of raw) {
+    if (!Array.isArray(entry) || entry.length !== 2) return wrong;
+    const [path, was] = entry as unknown[];
+    if (typeof path !== "string" || !left.delete(path) || (was !== null && typeof was !== "string")) return wrong;
+    if (was === null) continue;
+    if (now.has(was)) return wrong;
+    now.set(was, path);
+  }
+  return now;
+}
+
+export interface LinkChanges { moved: (readonly [number, string])[]; gone: number[] }
+type Link = { id: number; path: string };
+
+/** The page says what became of each field: a link goes with its field, and goes away with it. */
+export function followFields(links: readonly Link[], names: ReadonlyMap<string, string>): LinkChanges {
   return {
-    moved: links.filter(link => target.get(link.path) !== link.path).map(link => [link.id, target.get(link.path)!] as const),
-    gone: links.filter(link => target.get(link.path) === link.path && taken.has(link.path)),
+    moved: links.filter(({ path }) => names.has(path) && names.get(path) !== path).map(({ id, path }) => [id, names.get(path)!] as const),
+    gone: links.filter(({ path }) => !names.has(path)).map(({ id }) => id),
   };
+}
+
+/**
+ * A page from before that: only a list of renames. No link is ever taken away for it. When two fields' questions would end on one name,
+ * nobody can tell which of them is meant: the two names and the shared one come back, and nothing may be saved.
+ */
+export function followRenames(links: readonly Link[], renames: readonly Rename[], before: readonly string[], after: readonly string[]): LinkChanges | { both: [string, string]; name: string } {
+  const old = [...new Set(links.map(({ path }) => path))], names = new Map(old.map(path => [path, renamedPath(path, renames, before, after)]));
+  const taken = new Map<string, string>();
+  for (const [path, name] of names) {
+    const other = taken.get(name);
+    if (other !== undefined) return { both: [other, path], name };
+    taken.set(name, path);
+  }
+  return { moved: links.filter(({ path }) => names.get(path) !== path).map(({ id, path }) => [id, names.get(path)!] as const), gone: [] };
 }

@@ -1,6 +1,7 @@
 // A new version of an offer's request and the links of the fields renamed in it are written together or not at all, and the same
 // save sent twice is stored once. Red on the base: the links move in a second step; when that breaks off, the version in use has the
 // new field names, the links still carry the old ones, and the partner gets those fields empty.
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
 import { buildPayload, type LeadgenPayloadSchema } from "../src/leadgen/payload";
@@ -89,7 +90,7 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
   it.each([
     ["the links", "BEFORE UPDATE ON leadgen_section_answer_maps"], ["the last link", "BEFORE UPDATE ON leadgen_section_answer_maps WHEN OLD.offer_payload_field_path = 'state'"],
     ["the offer's version in use", "BEFORE UPDATE OF active_payload_schema_id ON leadgen_offers"], ["the version itself", "BEFORE INSERT ON leadgen_offer_payload_schemas"],
-  ].flatMap(([name, when]) => [[name, "today's page", when, {}], [name, "a page that says its version", when, { expected_version: 1 }]] as const))(
+  ].flatMap(([name, when]) => [[name, "an older page", when, {}], [name, "a page that says its version", when, { expected_version: 1 }]] as const))(
     "broken off at %s, sent by %s: version and links are both old, the partner still gets every field, the same save works afterwards", async (_name, _page, when, more) => {
       const before = all(), partner = await sent(), body = { schema_json: NEW, renamed_paths: RENAMES, ...more };
       db.prepare(`CREATE TRIGGER cut ${when} BEGIN SELECT RAISE(ABORT, 'connection lost'); END`).run();
@@ -131,10 +132,11 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
     expect(all()).toEqual(before);
   });
 
+  // As the page sends it: a renamed field stays at its place in the list.
   it.each([
-    ["two fields that change places", ["a", "b"], ["a", "b"], [["a", "b"], ["b", "a"]], { a: "b", b: "a" }],
-    ["three names in a circle", ["a", "b", "c"], ["a", "b", "c"], [["a", "b"], ["b", "c"], ["c", "a"]], { a: "b", b: "c", c: "a" }],
-    ["three in a circle, sent in another order", ["a", "b", "c"], ["a", "b", "c"], [["a", "b"], ["c", "a"], ["b", "c"]], { a: "b", b: "c", c: "a" }],
+    ["two fields that change places", ["a", "b"], ["b", "a"], [["a", "b"], ["b", "a"]], { a: "b", b: "a" }],
+    ["three names in a circle", ["a", "b", "c"], ["b", "c", "a"], [["a", "b"], ["b", "c"], ["c", "a"]], { a: "b", b: "c", c: "a" }],
+    ["three in a circle, sent in another order", ["a", "b", "c"], ["b", "c", "a"], [["a", "b"], ["c", "a"], ["b", "c"]], { a: "b", b: "c", c: "a" }],
     ["two groups that change places", ["g.x", "g.y", "h.x"], ["h.x", "h.y", "g.x"], [["g", "h"], ["h", "g"]], { "g.x": "h.x", "g.y": "h.y", "h.x": "g.x" }],
     ["a group and a field that change places", ["g.x", "f"], ["f.x", "g"], [["g", "f"], ["f", "g"]], { "g.x": "f.x", f: "g" }],
     ["a renamed group, then a field in it", ["lead.zip", "lead.city"], ["person.code", "person.city"], [["lead", "person"], ["person.zip", "person.code"]], { "lead.zip": "person.code", "lead.city": "person.city" }],
@@ -159,24 +161,32 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
     expect(seen.filter(sql => /answer_maps/.test(sql) && /\b(LIKE|GLOB)\b/i.test(sql))).toEqual([]);
   });
 
+  // An older page (a tab opened before the release) can only send a list of renames.
   it.each([
-    ["a field", ["a", "b"], ["a"], [["b", "a"]], { b: "a" }, ["a"]],
-    ["a group", ["person.zip", "person.age", "lead.zip"], ["person.zip"], [["lead", "person"]], { "lead.zip": "person.zip", "person.age": "person.age" }, ["person.zip"]],
-    ["a field without a question, onto one with", ["a", "b"], ["a"], [["b", "a"]], {}, ["a"], ["a"]],
-  ] as [string, string[], string[], [string, string][], Obj, string[], string[]?][])(
-    "%s takes the name of a deleted one: the deleted one's question doesn't fill it, and the answer names that question", async (_name, before, after, pairs, now, gone, withQuestion) => {
-      expect((await post({ schema_json: list(...before) })).status).toBe(201);
-      linkTo(...withQuestion ?? before);
-      const kept = all(), body = { schema_json: list(...after), renamed_paths: renames(...pairs) };
-      db.prepare("CREATE TRIGGER cut BEFORE DELETE ON leadgen_section_answer_maps BEGIN SELECT RAISE(ABORT, 'connection lost'); END").run();
-      expect((await post(body)).status).toBeGreaterThanOrEqual(500);
-      expect(all()).toEqual(kept);
-      db.prepare("DROP TRIGGER cut").run();
-      const saved = await post(body);
-      expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+    ["delete a, rename b to a", ["a", "b"], ["a"], [["b", "a"]], ["a", "b"], "a"],
+    ["rename a to x, delete x, rename b to x", ["a", "b"], ["x"], [["a", "x"], ["b", "x"]], ["a", "b"], "x"],
+    ["a deleted group, another takes its name", ["person.zip", "lead.zip"], ["person.zip"], [["lead", "person"]], ["person.zip", "lead.zip"], "person.zip"],
+  ] as [string, string[], string[], [string, string][], string[], string][])("an older page, %s: two questions would fill one field, so nothing is saved and the sentence says what to do", async (_name, before, after, pairs, both, name) => {
+    expect((await post({ schema_json: list(...before) })).status).toBe(201);
+    linkTo(...before);
+    const kept = all(), refused = await post({ schema_json: list(...after), renamed_paths: renames(...pairs) });
+    expect([refused.status, refused.body.error]).toEqual([409, `Nothing was saved: the questions of “${both[0]}” and “${both[1]}” would both fill “${name}”. Copy your changes and reload this page. ` +
+      "Then delete the field, save, and only then rename the other one."]);
+    expect(all()).toEqual(kept);
+  });
+
+  it.each([
+    ["a took c's name, b took a's", ["a", "b"], ["c", "a"], [["a", "c"], ["b", "a"]], { a: "c", b: "a" }],
+    ["a and b changed places", ["a", "b"], ["b", "a"], [["a", "b"], ["b", "a"]], { a: "b", b: "a" }],
+  ] as [string, string[], string[], [string, string][], Obj][])("an older page sends the same save twice, %s: the links move once and none is lost", async (_name, before, after, pairs, now) => {
+    expect((await post({ schema_json: list(...before) })).status).toBe(201);
+    linkTo(...before);
+    const body = { schema_json: list(...after), renamed_paths: renames(...pairs) };
+    for (const _press of [1, 2, 3]) {
+      expect((await post(body)).status).toBe(201);
       expect(linked()).toEqual(now);
-      expect(saved.body.removed_answer_maps).toEqual(gone.map(name => ({ section_name: "Entry", question_key: name, internal_field: name, field: name })));
-    });
+    }
+  });
 
   it("two saves without a version at the same moment: one is stored whole, the other says it was not, with nothing of it left", async () => {
     const bindings = env(db), batch = bindings.DB.batch.bind(bindings.DB);
@@ -205,7 +215,7 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
     expect([linked().late, used().version, all().versions.length]).toEqual(["person.zip", 2, 2]);
   });
 
-  it("today's page says no version and is answered as before", async () => {
+  it("an older page says no version and is answered as before", async () => {
     const first = await post({ schema_json: NEW, renamed_paths: RENAMES });
     expect([first.status, first.body.version, first.body.warnings, first.body.remapped_answer_maps]).toEqual([201, 2, [], 3]);
     const second = await post({ schema_json: NEW, renamed_paths: [] });
@@ -233,4 +243,164 @@ describe.skipIf(!hasSqlite)("saving an offer's request", () => {
     expect(all()).toEqual(before);
     expect((await post({ example }, "payload-schemas/from-example")).status).toBe(201);
   });
+
+  // The page's own functions, cut out of the page it serves, against the real server. What a person does to the list is done to its items.
+  describe("the page", () => {
+    type Reply = { ok: boolean; status: number; body: any };
+    let html = "";
+    const part = (from: string, to: string) => { const i = html.indexOf(from), j = html.indexOf(to, i + 1); expect(i > 0 && j > i, from).toBe(true); return html.slice(i, j); };
+    const open = async () => {
+      const res = await admin.request(`/admin/leadgen/offers/${offer}/edit`, {}, env(db));
+      expect(res.status).toBe(200);
+      html = await res.text();
+      const said: string[] = [], timers: (() => void)[] = [], outcomes: string[] = [];
+      let carry = async (body: Obj): Promise<Reply> => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; };
+      const links = rows("SELECT m.offer_payload_field_path AS path, m.question_key, s.section_name FROM leadgen_section_answer_maps m JOIN leadgen_sections s ON s.id = m.section_id ORDER BY m.id");
+      const box: Obj = { answerMappings: links.map(link => ({ ...link })), uidSeq: 0, items: [], advReasons: {}, expandedOff: {}, activeVersion: 0, serverErrors: [], serverWarnings: [], savedSchemaJson: null, metaEl: { textContent: "" }, saveBtn: null,
+        sampleFieldsCache: null, apiBase: "/x", deepClone: (value: unknown) => JSON.parse(JSON.stringify(value)), isRecordVal: () => true, computeAdvReasons: () => [], lastSegment: (path: string) => path.split(".").at(-1),
+        itemByPath: (path: string) => box.items.find((item: Obj) => item.node.path === path), refreshValidation: () => ({ blocking: [], warnings: [] }), refreshPreview() {},
+        renderServerOutcome: (body: Obj) => { box.serverErrors = body.schema_errors ?? []; for (const link of body.removed_answer_maps ?? []) said.push(`${link.question_key} no longer fills ${link.field}`); },
+        window: { showToast: (text: string) => { said.push(text); }, setTimeout: (run: () => void) => timers.push(run) - 1, clearTimeout: (n: number) => { timers[n] = () => {}; } },
+        getJson: (_method: string, _url: string, body: Obj) => carry(JSON.parse(JSON.stringify(body))) };
+      runInNewContext([part("  function mappingsForPath(path) {", "  function answerFieldByName("), part("  function loadItemsFromChildren(", "  // --- client validation"), part("  function renamePrefix(", "  function renameSelected("),
+        part("  var SAVE_TIMEOUT_MS = 20000;", "  if (saveBtn && builderActive) {")].join("\n"), box);
+      const now = used();
+      box.loadItemsFromChildren(now.version ? JSON.parse(now.schema_json).root.children : [], now.version, true);
+      const press = (more?: Obj) => new Promise<string>(done => {
+        const tell = (outcome: string) => { outcomes.push(outcome); done(outcome); };
+        if (more) box.sendVersion(more, tell); else box.sendVersion({}, (outcome: string, body: Obj) => { if (outcome === "saved") box.renderServerOutcome(body); box.last = body; tell(outcome); });
+      });
+      return { box, said, press, timers, rename: (from: string, to: string) => { box.renamePrefix(from, to); }, remove: (path: string) => { box.items = box.items.filter((item: Obj) => item.node.path !== path && !item.node.path.startsWith(path + ".")); },
+        add: (path: string) => { box.items.push({ uid: ++box.uidSeq, node: field(path) }); }, carry: (next: (body: Obj, normal: typeof carry) => Promise<Reply>) => { const normal = carry; carry = body => next(body, normal); },
+        toRemove: () => box.linksToRemove().map((link: Obj) => link.question_key) as string[] };
+    };
+    const start = async (...paths: string[]) => {
+      expect((await post({ schema_json: list(...paths) })).status).toBe(201);
+      linkTo(...paths);
+      return open();
+    };
+    type Page = Awaited<ReturnType<typeof open>>;
+
+    it.each([
+      ["two fields change places", ["a", "b"], p => { p.rename("a", "t"); p.rename("b", "a"); p.rename("t", "b"); }, { a: "b", b: "a" }, []],
+      ["three in a circle", ["a", "b", "c"], p => { p.rename("a", "t"); p.rename("c", "a"); p.rename("b", "c"); p.rename("t", "b"); }, { a: "b", b: "c", c: "a" }, []],
+      ["two groups change places", ["g.x", "h.x"], p => { p.rename("g", "t"); p.rename("h", "g"); p.rename("t", "h"); }, { "g.x": "h.x", "h.x": "g.x" }, []],
+      ["a group, then a field in it", ["lead.zip", "lead.city"], p => { p.rename("lead", "person"); p.rename("person.zip", "person.code"); }, { "lead.zip": "person.code", "lead.city": "person.city" }, []],
+      ["delete a, rename b to a", ["a", "b"], p => { p.remove("a"); p.rename("b", "a"); }, { b: "a" }, ["a"]],
+      ["rename a to x, delete x, rename b to x", ["a", "b"], p => { p.rename("a", "x"); p.remove("x"); p.rename("b", "x"); }, { b: "x" }, ["a"]],
+      ["delete a group, another takes its name", ["person.zip", "person.age", "lead.zip"], p => { p.remove("person"); p.rename("lead", "person"); }, { "lead.zip": "person.zip" }, ["person.zip", "person.age"]],
+      ["delete a, rename b to a, delete it, add a new a", ["a", "b", "c"], p => { p.remove("a"); p.rename("b", "a"); p.remove("a"); p.add("a"); }, { c: "c" }, ["a", "b"]],
+      ["delete a, add a new a", ["a", "b"], p => { p.remove("a"); p.add("a"); }, { b: "b" }, ["a"]],
+      ["nothing renamed", ["a", "b"], p => { p.add("c"); }, { a: "a", b: "b" }, []],
+    ] as [string, string[], (p: Page) => void, Obj, string[]][])("%s: each question goes with its field, a deleted field's link is named before and after", async (_name, before, edit, now, gone) => {
+      const page = await start(...before);
+      edit(page);
+      expect(page.toRemove()).toEqual(gone);
+      expect(await page.press()).toBe("saved");
+      expect(linked()).toEqual(now);
+      expect(page.said.filter(text => /no longer fills/.test(text))).toEqual(gone.map(name => `${name} no longer fills ${name}`));
+      // The page goes on from there: another round of the same kind is right too.
+      expect(page.toRemove()).toEqual([]);
+      const [first] = Object.keys(now);
+      page.rename(now[first!], "later");
+      expect([await page.press(), linked()[first!]]).toEqual(["saved", "later"]);
+    });
+
+    const swap = (page: Page) => { page.rename("a", "t"); page.rename("b", "a"); page.rename("t", "b"); };
+
+    it("the answer gets lost, Save again: known as saved, nothing moves twice", async () => {
+      const page = await start("a", "b");
+      swap(page);
+      page.carry(async (body, normal) => { await normal(body); throw new Error("cut"); });
+      expect(await page.press()).toBe("unknown");
+      page.carry(async body => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; });
+      const before = all();
+      expect(await page.press()).toBe("saved");
+      expect(all()).toEqual(before);
+      expect([linked(), page.box.activeVersion]).toEqual([{ a: "b", b: "a" }, used().version]);
+    });
+
+    it.each([["before the second press", true], ["after the second press", false]])("the first save lands late, %s: stored once", async (_name, early) => {
+      const page = await start("a", "b"), at = used().version;
+      swap(page);
+      let first: Obj = {};
+      page.carry(async body => { first = body; throw new Error("cut"); });
+      expect(await page.press()).toBe("unknown");
+      page.carry(async body => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; });
+      if (early) expect((await post(first)).status).toBe(201);
+      expect(await page.press()).toBe("saved");
+      if (!early) expect((await post(first)).status).toBe(412);
+      expect([linked(), used().version]).toEqual([{ a: "b", b: "a" }, at + 1]);
+    });
+
+    it("the first save landed, more was changed since: that goes on top, with the right links", async () => {
+      const page = await start("a", "b"), at = used().version;
+      swap(page);
+      page.carry(async (body, normal) => { await normal(body); return { ok: false, status: 500, body: null }; });
+      expect(await page.press()).toBe("unknown");
+      page.carry(async body => { const r = await post(body); return { ok: r.status < 300, status: r.status, body: r.body }; });
+      page.rename("b", "c");
+      expect(await page.press()).toBe("saved");
+      expect([linked(), used().version]).toEqual([{ a: "c", b: "a" }, at + 2]);
+    });
+
+    it("pressed twice quickly: one after the other, each from what the first one left", async () => {
+      const page = await start("a", "b"), at = used().version;
+      swap(page);
+      expect(await Promise.all([page.press(), page.press()])).toEqual(["saved", "saved"]);
+      expect([linked(), page.box.activeVersion]).toEqual([{ a: "b", b: "a" }, at + 2]);
+    });
+
+    it("two tabs, the older one renames: nothing is written, and the sentence says what to do", async () => {
+      const older = await start("a", "b"), newer = await open();
+      newer.add("c");
+      expect(await newer.press()).toBe("saved");
+      const before = all();
+      older.rename("a", "z");
+      expect(await older.press()).toBe("newer");
+      expect(all()).toEqual(before);
+      expect(older.box.newerSays(older.box.last)).toBe(`Version ${used().version} is in use now, and it is not the one you sent. Nothing was saved. Somebody else may have saved it. ` +
+        "Copy your changes with Copy as code, then reload this page. Enter only your own changes again: putting the whole list back would undo the other person’s.");
+      // Pressed again it is still refused: nothing of it slips in later.
+      expect([await older.press(), JSON.stringify(all()) === JSON.stringify(before)]).toEqual(["newer", true]);
+    });
+
+    it("Reading the reply saves the list as well: a renamed field keeps its question there too", async () => {
+      const page = await start("a", "b"), reading = { carrier_parse_json: { fields: { price: "bid.price" } } };
+      page.rename("a", "z");
+      expect(await page.press(reading)).toBe("saved");
+      expect([linked(), JSON.parse(rows("SELECT carrier_parse_json AS j FROM leadgen_offer_payload_schemas ORDER BY id DESC")[0]!.j)]).toEqual([{ a: "z", b: "b" }, reading.carrier_parse_json]);
+    });
+
+    it("a pasted list that names an old version: the page keeps to the version in use, known fields keep their questions", async () => {
+      const page = await start("a", "b"), at = used().version;
+      page.box.loadItemsFromChildren(list("a", "n").root.children, page.box.activeVersion, false);
+      expect(page.toRemove()).toEqual(["b"]);
+      expect(await page.press()).toBe("saved");
+      expect([linked(), used().version]).toEqual([{ a: "a" }, at + 1]);
+      expect(html).toContain("loadItemsFromChildren(parsed.root.children, activeVersion, false)");
+    });
+  });
+
+  it("a map that doesn't fit the list, or comes without a version, is refused and nothing is written", async () => {
+    const before = all(), names = [["person.zip", "lead.zip"], ["person.city", "lead.city"], ["region", "state"]];
+    for (const more of [{ previous_paths: names }, ...[[], names.slice(1), [["x", null], ...names.slice(1)], [names[0], ["person.city", "lead.zip"], names[2]], "x", [1, 2, 3]].map(previous_paths => ({ previous_paths, expected_version: 1 }))]) {
+      const refused = await post({ schema_json: NEW, ...more });
+      expect([refused.status, /Reload/.test(refused.body.error)], JSON.stringify(more)).toEqual([400, true]);
+    }
+    expect(all()).toEqual(before);
+    expect((await post({ schema_json: NEW, previous_paths: names, expected_version: 1 })).status).toBe(201);
+    expect(paths()).toEqual(["person.zip", "person.city", "region"]);
+  });
+
+  it.each([["the links", "BEFORE UPDATE ON leadgen_section_answer_maps"], ["a link that goes away", "BEFORE DELETE ON leadgen_section_answer_maps"], ["the version in use", "BEFORE UPDATE OF active_payload_schema_id ON leadgen_offers"], ["the version", "BEFORE INSERT ON leadgen_offer_payload_schemas"]])(
+    "with the map, broken off at %s: nothing is written", async (_name, when) => {
+      const before = all(), body = { schema_json: list("person.zip", "region"), previous_paths: [["person.zip", "lead.zip"], ["region", "state"]], expected_version: 1 };
+      db.prepare(`CREATE TRIGGER cut ${when} BEGIN SELECT RAISE(ABORT, 'connection lost'); END`).run();
+      expect((await post(body)).status).toBeGreaterThanOrEqual(500);
+      expect(all()).toEqual(before);
+      db.prepare("DROP TRIGGER cut").run();
+      const saved = await post(body);
+      expect([saved.status, paths(), saved.body.removed_answer_maps]).toEqual([201, ["person.zip", "region"], [{ section_name: "Entry", question_key: "city", internal_field: "city", field: "lead.city" }]]);
+    });
 });

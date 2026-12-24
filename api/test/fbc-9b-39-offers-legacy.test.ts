@@ -369,7 +369,8 @@ describe("offers-legacy on the saved editors", () => {
     find(document, "#lg-editor-save").click();
     await expectSave(editor, "PATCH", "/api" + editor.path, offerBefore);
     await expectSave(editor, "POST", "/api" + editor.path + "/payload-schemas",
-      JSON.stringify({ schema_json: JSON.parse(expected), renamed_paths: [] }));
+      // Since 24 December a save says each field's name in the version in use, and that version (dyn-look-payload-save).
+      JSON.stringify({ schema_json: JSON.parse(expected), previous_paths: JSON.parse(expected).root.children.map(({ path }: { path: string }) => [path, path]), expected_version: JSON.parse(expected).version }));
   });
 
   it("keeps the Studio's Offers picker connected to the section's mapping and selection", async () => {

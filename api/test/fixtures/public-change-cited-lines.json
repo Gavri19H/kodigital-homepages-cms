@@ -169,11 +169,11 @@
     "`INSERT INTO leadgen_offer_placements (public_id, offer_id, placement_id, label, is_default)"
   ],
   "POST /api/admin/leadgen/offers/:id/payload-schemas": [
-    "const remapped = await rewriteAnswerMapPaths(c.env.DB, row.id, body[\"renamed_paths\"]);",
+    "await leadgenPublicChange(c.env, cacheExecutionCtx(c) as ExecutionContext | undefined, { variantIds: saved.variantIds, reason: \"leadgen.offer.links-removed\" });",
     "`SELECT section_id, COALESCE(MAX(id), 0) AS v"
   ],
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": [
-    "const created = await createSchemaVersion("
+    "const saved = await createSchemaVersion("
   ],
   "POST /api/admin/leadgen/offers/:id/payload/sample-answers": [
     "sample: classified.sample,"

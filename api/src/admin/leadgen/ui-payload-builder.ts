@@ -1770,11 +1770,25 @@ function payloadBuilderScript(builder: boolean) {
   // answer_mappings — read-only here by construction).
   function mappingsForPath(path) {
     var out = [];
-    var i;
+    var i, item = itemByPath(path), was = item ? storedNames[item.uid] : path;
     for (i = 0; i < answerMappings.length; i++) {
-      if (answerMappings[i].path === path) { out.push(answerMappings[i]); }
+      if (answerMappings[i].path === was) { out.push(answerMappings[i]); }
     }
     return out;
+  }
+  // Each field's name in the version in use, by the field's own number here; a new field has none. The questions' links follow
+  // their field by it, whatever was renamed, swapped or deleted in between.
+  var storedNames = {};
+  function namesNow() {
+    var out = {};
+    items.forEach(function (item) { out[item.uid] = item.node.path; });
+    return out;
+  }
+  // The questions whose field is no longer in the list: saving takes their links away.
+  function linksToRemove() {
+    var kept = {};
+    items.forEach(function (item) { if (storedNames[item.uid] !== undefined) { kept['=' + storedNames[item.uid]] = 1; } });
+    return answerMappings.filter(function (link) { return !kept['=' + link.path]; });
   }
   function answerFieldByName(internal) {
     var i;
@@ -1909,7 +1923,11 @@ function payloadBuilderScript(builder: boolean) {
   }
   function refreshAdvReasons(item) { advReasons[item.uid] = computeAdvReasons(item.node); }
 
-  function loadItemsFromChildren(children, version) {
+  // stored: these are the fields of the version in use. Otherwise a list was typed or pasted: a field with a known name is that field.
+  function loadItemsFromChildren(children, version, stored) {
+    var known = {};
+    if (!stored) { items.forEach(function (item) { known['=' + item.node.path] = storedNames[item.uid]; }); }
+    storedNames = {};
     items = [];
     advReasons = {};
     var i, cloned;
@@ -1918,6 +1936,8 @@ function payloadBuilderScript(builder: boolean) {
       if (!isRecordVal(cloned)) { continue; }
       uidSeq += 1;
       items.push({ uid: uidSeq, node: cloned });
+      var name = stored ? cloned.path : known['=' + cloned.path];
+      if (name !== undefined) { storedNames[uidSeq] = name; }
       advReasons[uidSeq] = computeAdvReasons(cloned);
     }
     activeVersion = version || 0;
@@ -2203,6 +2223,10 @@ function payloadBuilderScript(builder: boolean) {
     var warnRows = split.warnings.slice();
     var i;
     for (i = 0; i < serverWarnings.length; i++) { warnRows.push(serverWarnings[i]); }
+    linksToRemove().forEach(function (link) {
+      warnRows.push({ code: 'link_removed', path: '', message: 'The question \\u201c' + link.question_key + '\\u201d (' + link.section_name + ') fills \\u201c' + link.path +
+        '\\u201d, which is not in this list. Saving takes that link away.' });
+    });
     renderIssuesInto(
       document.getElementById('lg-pb-validation-list'),
       document.getElementById('lg-pb-validation-summary'),
@@ -2623,19 +2647,6 @@ function payloadBuilderScript(builder: boolean) {
   }
   // §6.1 rename: rewrite descendants atomically + the mapped-fields impact
   // warning listing affected answer mappings (builder_context.answer_fields).
-  // Renames since the last save. A Section mapping binds a payload field BY PATH
-  // (owner ruling 2026-08-12), so a rename must take its mappings with it: the
-  // save carries this list and the server moves the rows. Coalesced — renaming
-  // a to b then b to c sends a to c, never two hops applied in order.
-  var renameLog = [];
-  function logRename(from, to) {
-    var i;
-    if (from === to) { return; }
-    for (i = 0; i < renameLog.length; i++) {
-      if (renameLog[i].to === from) { renameLog[i].to = to; return; }
-    }
-    renameLog.push({ from: from, to: to });
-  }
   function renameSelected(newName, impactBox) {
     var isImplicit = selectedRef && selectedRef.kind === 'implicit';
     var oldPath = isImplicit ? selectedRef.path : itemByUid(selectedRef.uid).node.path;
@@ -2651,7 +2662,6 @@ function payloadBuilderScript(builder: boolean) {
       return;
     }
     var moved = renamePrefix(oldPath, newPath);
-    logRename(oldPath, newPath);
     if (isImplicit) { selectedRef = { kind: 'implicit', path: newPath }; }
     var mapped = [];
     var i, node, lf;
@@ -4838,6 +4848,10 @@ function payloadBuilderScript(builder: boolean) {
     serverWarnings = [];
     var i;
     for (i = 0; i < ((body && body.warnings) || []).length; i++) { serverWarnings.push(body.warnings[i]); }
+    ((body && body.removed_answer_maps) || []).forEach(function (link) {
+      serverWarnings.push({ code: 'link_removed', path: '', message: 'Saved. The question \\u201c' + link.question_key + '\\u201d (' + link.section_name + ') no longer fills \\u201c' + link.field +
+        '\\u201d: that field was deleted.' });
+    });
     refreshValidation();
     renderTree();
   }
@@ -4846,34 +4860,70 @@ function payloadBuilderScript(builder: boolean) {
   // worker was WAITING on D1), the browser gave up, the panel said "not saved" —
   // and the version HAD been written. He saved the same schema twice.
   //
-  // A lost or slow RESPONSE is not a failed WRITE. When the request does not come
-  // back cleanly we now ASK the server what the active version is and say what
-  // actually happened, instead of guessing "failed".
+  // A lost or slow RESPONSE is not a failed WRITE, and nothing is guessed about it here. Each save says which version this list was
+  // made from; the server stores it only while that version is in use, the questions' links together with it. So the same save can be
+  // sent again without harm: it is stored now, or the answer (412) holds the version in use, and what that holds says whose it is.
   var SAVE_TIMEOUT_MS = 20000;
-  function verifyAfterLostResponse(versionBefore, finish) {
-    getJson('GET', apiBase).then(function (res) {
-      var ctx = res && res.body && res.body.builder_context;
-      var landed = ctx && ctx.active_schema ? ctx.active_schema.version : null;
-      if (landed !== null && landed > versionBefore) {
-        activeVersion = landed;
-        renameLog = [];
-        savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Version in use: ' + landed; }
-        serverErrors = [];
-        refreshValidation();
-        if (window.showToast) { window.showToast('Saved as v' + landed + ', and in use. The answer was slow, so this was checked. Do NOT save again.', 'success'); }
-        finish(true);
-        return;
-      }
-      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time. Your edits are still here. It may still arrive: copy your changes, then reload and look at the version before you save again.' }];
-      refreshValidation();
-      if (window.showToast) { window.showToast('No answer yet \\u2014 the save may still arrive', 'error'); }
-      finish(false);
-    }).catch(function () {
-      serverErrors = [{ code: 'save_timeout', path: '', message: 'The save did not answer in time, and it can\\u2019t be checked whether a version was written. Copy your changes, then reload this page before you save again.' }];
-      refreshValidation();
-      finish(false);
+  var unanswered = []; // saves that got no answer; one of them may have arrived
+  function useVersion(version, sent) {
+    activeVersion = version;
+    unanswered = [];
+    var names = {};
+    Object.keys(storedNames).forEach(function (uid) { if (sent.names[uid] !== undefined) { names['=' + storedNames[uid]] = sent.names[uid]; } });
+    answerMappings = answerMappings.filter(function (link) { return names['=' + link.path] !== undefined; }).map(function (link) {
+      return Object.assign({}, link, { path: names['=' + link.path] });
     });
+    storedNames = sent.names;
+    savedSchemaJson = JSON.stringify({ version: version, root: JSON.parse(sent.root) });
+    if (metaEl) { metaEl.textContent = 'Version in use: ' + version; }
+  }
+  // Sends the whole list (more: what is saved with it) and says what became of it: done('saved' | 'unknown' | 'newer' | 'refused', body).
+  // One at a time: a second save (the list, the reading of the reply) is made from what the first one left.
+  var sending = false, waiting = [];
+  function sendVersion(more, tell) {
+    if (sending) { waiting.push(function () { sendVersion(more, tell); }); return; }
+    sending = true;
+    function done(outcome, answer) {
+      sending = false;
+      tell(outcome, answer);
+      var next = !sending && waiting.shift();
+      if (next) { next(); }
+    }
+    var body = Object.assign({
+      schema_json: JSON.parse(JSON.stringify(buildSchemaJson())),
+      previous_paths: items.map(function (item) { var was = storedNames[item.uid]; return [item.node.path, was === undefined ? null : was]; }),
+      expected_version: activeVersion
+    }, more);
+    var sent = { root: JSON.stringify(body.schema_json.root), more: JSON.stringify(more), names: namesNow() };
+    var settled = false;
+    function holds(current, save) {
+      return !!current && !!current.schema_json && JSON.stringify(current.schema_json.root) === save.root &&
+        (save.more === '{}' || JSON.stringify({ carrier_parse_json: current.carrier_parse_json }) === save.more);
+    }
+    function settle(res) {
+      if (settled) { return; }
+      settled = true;
+      window.clearTimeout(timer);
+      if (!res || !res.body || res.status >= 500) { unanswered.push(sent); done('unknown', null); return; }
+      if (res.ok && res.body.version) { useVersion(res.body.version, sent); done('saved', res.body); return; }
+      if (res.status !== 412) { done('refused', res.body); return; }
+      var current = res.body.current;
+      if (holds(current, sent)) { useVersion(current.version, sent); done('saved', { version: current.version }); return; }
+      var mine = unanswered.filter(function (save) { return holds(current, save); })[0];
+      if (!mine) { done('newer', res.body); return; }
+      // An earlier save did arrive. What was changed since then goes on top of it.
+      useVersion(current.version, mine);
+      sending = false;
+      sendVersion(more, tell);
+    }
+    var timer = window.setTimeout(function () { settle(null); }, SAVE_TIMEOUT_MS);
+    getJson('POST', apiBase + '/payload-schemas', body).then(settle, function () { settle(null); });
+  }
+  var NO_ANSWER = 'No answer yet. The save may still arrive. Your changes are still here. Press Save again: it can\\u2019t be saved twice.';
+  function newerSays(body) {
+    var version = body && body.current && body.current.version;
+    return (version ? 'Version ' + version + ' is in use now, and it is not the one you sent.' : 'The version this page was made from is no longer in use.') +
+      ' Nothing was saved. Somebody else may have saved it. Copy your changes with Copy as code, then reload this page. Enter only your own changes again: putting the whole list back would undo the other person\\u2019s.';
   }
   function saveSchemaVersion(done) {
     function finish(ok) { if (typeof done === 'function') { done(ok); } }
@@ -4885,45 +4935,27 @@ function payloadBuilderScript(builder: boolean) {
       return;
     }
     if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
-    var versionBefore = activeVersion;
-    var settled = false;
-    var timer = window.setTimeout(function () {
-      if (settled) { return; }
-      settled = true;
+    sendVersion({}, function (outcome, body) {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
-      verifyAfterLostResponse(versionBefore, finish);
-    }, SAVE_TIMEOUT_MS);
-    getJson('POST', apiBase + '/payload-schemas', { schema_json: buildSchemaJson(), renamed_paths: renameLog }).then(function (res) {
-      if (settled) { return; }
-      settled = true;
-      window.clearTimeout(timer);
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
-      if (res.ok && res.body && res.body.version) {
-        activeVersion = res.body.version;
-        renameLog = []; // the server moved the mapping rows with this version
-        savedSchemaJson = JSON.stringify(buildSchemaJson());
-        if (metaEl) { metaEl.textContent = 'Version in use: ' + res.body.version; }
-        renderServerOutcome(res.body);
+      if (outcome === 'saved') {
+        renderServerOutcome(body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
-        if (window.showToast) { window.showToast('Version ' + res.body.version + ' saved and in use', 'success'); }
+        if (window.showToast) { window.showToast('Version ' + body.version + ' saved and in use', 'success'); }
         refreshPreview();
         finish(true);
         return;
       }
-      renderServerOutcome(res.body);
-      if (serverErrors.length === 0 && res.body && res.body.error) {
-        serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
+      if (outcome === 'refused') { renderServerOutcome(body); }
+      if (serverErrors.length === 0) {
+        serverErrors = [outcome === 'unknown' ? { code: 'save_timeout', path: '', message: NO_ANSWER } :
+          { code: 'save_failed', path: '', message: outcome === 'newer' ? newerSays(body) : (body.error || 'Not saved.') }];
         refreshValidation();
       }
-      if (window.showToast) { window.showToast('Not saved \\u2014 fix the problems listed under Checks', 'error'); }
+      if (window.showToast) {
+        window.showToast(outcome === 'unknown' ? 'No answer yet \\u2014 the save may still arrive' : outcome === 'newer' ? 'Not saved \\u2014 a newer version is in use' :
+          'Not saved \\u2014 fix the problems listed under Checks', 'error');
+      }
       finish(false);
-    }).catch(function () {
-      if (settled) { return; }
-      settled = true;
-      window.clearTimeout(timer);
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
-      // Do NOT claim "not saved" — the request may have reached D1 and written.
-      verifyAfterLostResponse(versionBefore, finish);
     });
   }
   if (saveBtn && builderActive) {
@@ -4965,13 +4997,14 @@ function payloadBuilderScript(builder: boolean) {
         if (errEl) { errEl.hidden = false; errEl.textContent = 'The raw data must hold the whole list: an object with root and its children.'; }
         return;
       }
-      loadItemsFromChildren(parsed.root.children, typeof parsed.version === 'number' ? parsed.version : activeVersion);
+      loadItemsFromChildren(parsed.root.children, activeVersion, false); // the version in use is what the server said, whatever the text says
       selectedRef = null;
       serverErrors = [];
       renderAll();
       if (window.showToast) { window.showToast('Raw data applied to the list', 'success'); }
     });
   }
+  var NO_ANSWER_EXAMPLE = 'No answer yet. The new list may still arrive as a new version. Copy your changes, then reload this page to see it.';
   var exampleBtn = document.getElementById('lg-example-generate');
   if (exampleBtn && builderActive) {
     exampleBtn.addEventListener('click', function () {
@@ -4984,11 +5017,12 @@ function payloadBuilderScript(builder: boolean) {
         return;
       }
       exampleBtn.disabled = true;
-      getJson('POST', apiBase + '/payload-schemas/from-example', { example: raw }).then(function (res) {
+      getJson('POST', apiBase + '/payload-schemas/from-example', { example: raw, expected_version: activeVersion }).then(function (res) {
         exampleBtn.disabled = false;
         if (res.ok && res.body && res.body.schema_json) {
-          activeVersion = res.body.version || activeVersion;
-          loadItemsFromChildren(res.body.schema_json.root.children, activeVersion);
+          unanswered = [];
+          loadItemsFromChildren(res.body.schema_json.root.children, res.body.version, true);
+          savedSchemaJson = JSON.stringify(buildSchemaJson());
           selectedRef = null;
           serverErrors = [];
           renderAll();
@@ -4996,11 +5030,11 @@ function payloadBuilderScript(builder: boolean) {
           if (window.showToast) { window.showToast('List built from the example', 'success'); }
           return;
         }
-        var msg = (res.body && res.body.fields && res.body.fields.example) || (res.body && res.body.error) || 'Failed to generate schema';
+        var msg = (!res.body || res.status >= 500 ? NO_ANSWER_EXAMPLE : res.status === 412 ? newerSays(res.body) : '') || (res.body && res.body.fields && res.body.fields.example) || (res.body && res.body.error) || 'Failed to generate schema';
         if (errEl) { errEl.hidden = false; errEl.textContent = msg; }
       }).catch(function () {
         exampleBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Network error \\u2014 nothing was generated.'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = NO_ANSWER_EXAMPLE; }
       });
     });
   }
@@ -5755,37 +5789,33 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
       }
       parseSave.disabled = true;
       parseSave.classList.add('lg-saving');
-      getJson('POST', apiBase + '/payload-schemas', {
-        schema_json: buildSchemaJson(),
-        carrier_parse_json: built.config
-      }).then(function (res) {
+      sendVersion({ carrier_parse_json: built.config }, function (outcome, body) {
         parseSave.disabled = false;
         parseSave.classList.remove('lg-saving');
-        if (res.ok && res.body && res.body.version) {
-          activeVersion = res.body.version;
-          if (metaEl) { metaEl.textContent = 'Version in use: ' + res.body.version; }
+        if (outcome === 'saved') {
           renderParserSaveErrors([]);
-          renderServerOutcome(res.body);
-          if (window.showToast) { window.showToast('Reading of the reply saved. Version in use: ' + res.body.version, 'success'); }
+          renderServerOutcome(body);
+          if (window.showToast) { window.showToast('Reading of the reply saved. Version in use: ' + body.version, 'success'); }
           refreshPreview();
           return;
         }
-        var entries = (res.body && res.body.schema_errors) || [];
-        if (entries.length === 0 && res.body && res.body.fields) {
+        if (outcome !== 'refused') {
+          renderParserSaveErrors([{ message: outcome === 'unknown' ? NO_ANSWER : newerSays(body) }]);
+          if (window.showToast) { window.showToast(outcome === 'unknown' ? 'No answer yet \\u2014 the save may still arrive' : 'Not saved \\u2014 a newer version is in use', 'error'); }
+          return;
+        }
+        var entries = (body && body.schema_errors) || [];
+        if (entries.length === 0 && body.fields) {
           var k;
-          for (k in res.body.fields) {
-            if (hasOwn(res.body.fields, k)) {
-              entries.push({ path: k, message: res.body.fields[k] });
+          for (k in body.fields) {
+            if (hasOwn(body.fields, k)) {
+              entries.push({ path: k, message: body.fields[k] });
             }
           }
         }
-        if (entries.length === 0 && res.body && res.body.error) { entries = [{ message: res.body.error }]; }
+        if (entries.length === 0 && body.error) { entries = [{ message: body.error }]; }
         renderParserSaveErrors(entries);
         if (window.showToast) { window.showToast('Reading of the reply not saved \\u2014 fix the problems', 'error'); }
-      }).catch(function () {
-        parseSave.disabled = false;
-        parseSave.classList.remove('lg-saving');
-        renderParserSaveErrors([{ message: 'The server did not answer. Reload the page to see whether it was saved.' }]);
       });
     });
   }
@@ -5794,7 +5824,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
   if (builderActive) {
     var initialSchema = bootstrap.active_schema && bootstrap.active_schema.schema;
     if (initialSchema && initialSchema.root && Object.prototype.toString.call(initialSchema.root.children) === '[object Array]') {
-      loadItemsFromChildren(initialSchema.root.children, bootstrap.active_schema.version || 0);
+      loadItemsFromChildren(initialSchema.root.children, bootstrap.active_schema.version || 0, true);
     }
     renderAll();
     savedSchemaJson = JSON.stringify(buildSchemaJson());

@@ -134,18 +134,21 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
   }, WIDE);
 
   const issues = () => page.locator("#lg-pb-validation-list").innerText();
-  it.each([390, 1280])("a save without an answer says it may still arrive; one that landed is known, at %i", async width => {
+  it.each([390, 1280])("a save without an answer: Save again stores it once, and one that had landed is known, at %i", async width => {
     const versions = () => (db.prepare("SELECT COUNT(*) AS n FROM leadgen_offer_payload_schemas").get() as Obj).n as number;
-    const post = (url: URL) => url.pathname.endsWith("/payload-schemas");
+    const post = (url: URL) => url.pathname.endsWith("/payload-schemas"), save = () => page.locator("#lg-schema-save").evaluate((el: any) => el.click()), meta = () => page.locator("#lg-payload-meta").innerText();
+    const NO_ANSWER = "No answer yet. The save may still arrive. Your changes are still here. Press Save again: it can’t be saved twice.";
     await open(width);
     const before = versions();
     await page.route(post, route => route.request().method() === "POST" ? route.abort() : route.fallback());
-    await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
-    await expect.poll(issues, { timeout: 15_000 }).toContain("Your edits are still here. It may still arrive: copy your changes, then reload and look at the version before you save again.");
-    expect(await issues()).not.toMatch(/nothing was written/i);
+    await save();
+    await expect.poll(issues, { timeout: 15_000 }).toContain(NO_ANSWER);
     expect(versions()).toBe(before);
-    // The answer gets lost, the version doesn't.
     await page.unroute(post);
+    await save();
+    await expect.poll(meta, { timeout: 15_000 }).toBe(`Version in use: ${before + 1}`);
+    expect(await issues()).not.toContain("No answer yet");
+    // The answer gets lost, the version doesn't.
     await page.route(post, async route => {
       const req = route.request();
       if (req.method() !== "POST") return route.fallback();
@@ -154,11 +157,44 @@ describe.skipIf(!hasSqlite)("the words of a lead offer", () => {
       expect(res.status).toBe(201);
       await route.abort();
     });
-    await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
-    await expect.poll(() => page.locator("#lg-payload-meta").innerText(), { timeout: 15_000 }).toBe(`Version in use: ${before + 1}`);
-    expect(await issues()).not.toContain("did not answer in time");
-    expect(versions()).toBe(before + 1);
+    await save();
+    await expect.poll(issues, { timeout: 15_000 }).toContain(NO_ANSWER);
+    expect(versions()).toBe(before + 2);
     await page.unroute(post);
+    await save();
+    await expect.poll(meta, { timeout: 15_000 }).toBe(`Version in use: ${before + 2}`);
+    expect([versions(), (await issues()).includes("No answer yet")]).toEqual([before + 2, false]);
+  }, WIDE);
+
+  it.each([390, 1280])("rename one field, delete another and give its name away: the links go with their fields, the lost one is named before and after, at %i", async width => {
+    const good = stored(), list = { version: 1, root: { type: "object", children: ["alpha", "beta", "gamma"].map(name => ({ path: name, name, type: "string", source: "answer" })) } };
+    db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ? WHERE id = (SELECT MAX(id) FROM leadgen_offer_payload_schemas)").run(JSON.stringify(list));
+    db.prepare("INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json) VALUES (900, ?, 'Your home', 'quote_funnel', 'life', 'Home', '{\"components\":[]}')").run(mintPublicId("section"));
+    const { id, public_id } = db.prepare("SELECT id, public_id FROM leadgen_offer_payload_schemas ORDER BY id DESC").get() as Obj, offerId = (db.prepare("SELECT id FROM leadgen_offers WHERE public_id = ?").get(offer) as Obj).id;
+    ["alpha", "beta", "gamma"].forEach(name => db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id,
+      offer_payload_field_path, provider_expected_type, mapping_status, validation_status) VALUES (?, 900, ?, ?, ?, 'string', ?, ?, ?, ?, 'string', 'complete', 'ok')`).run("lgm_" + name, name, "ask_" + name, name, offerId, id, public_id, name));
+    const links = () => Object.fromEntries((db.prepare("SELECT question_key AS q, offer_payload_field_path AS f FROM leadgen_section_answer_maps WHERE section_id = 900 ORDER BY id").all() as Obj[]).map(({ q, f }) => [q, f]));
+    try {
+      await open(width);
+      const rename = async (from: string, to: string) => {
+        await field(from).evaluate((el: any) => el.click());
+        const input = page.locator('#lg-pb-editor [data-pb-field="name"]');
+        await input.evaluate((el: any, name) => { el.value = name; for (const type of ["input", "change"]) el.dispatchEvent(new (globalThis as any).Event(type, { bubbles: true })); }, to);
+        await field(to).waitFor({ state: "attached" });
+      };
+      await page.locator('[data-pb-act="del"][data-pb-act-path="alpha"]').evaluate((el: any) => el.click());
+      await expect.poll(issues, { timeout: 15_000 }).toContain("The question “ask_alpha” (Your home) fills “alpha”, which is not in this list. Saving takes that link away.");
+      await rename("beta", "alpha");
+      await rename("gamma", "delta");
+      expect(await issues()).toContain("“ask_alpha”");
+      await page.locator("#lg-schema-save").evaluate((el: any) => el.click());
+      await expect.poll(issues, { timeout: 15_000 }).toContain("Saved. The question “ask_alpha” (Your home) no longer fills “alpha”: that field was deleted.");
+      expect(links()).toEqual({ ask_beta: "alpha", ask_gamma: "delta" });
+    } finally {
+      db.prepare("DELETE FROM leadgen_sections WHERE id = 900").run();
+      db.prepare("DELETE FROM leadgen_section_answer_maps WHERE section_id = 900").run();
+      db.prepare("UPDATE leadgen_offer_payload_schemas SET schema_json = ? WHERE id = (SELECT MAX(id) FROM leadgen_offer_payload_schemas)").run(good);
+    }
   }, WIDE);
 
   it.each([390, 1280])("a change and a Type that disagree: the sentence names what doesn't fit, following it keeps the change, at %i", async width => {

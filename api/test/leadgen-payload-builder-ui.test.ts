@@ -568,10 +568,12 @@ describeDb("payload builder §6.1 — three-pane shell", () => {
     expect(html).toContain("renamePrefix");
     // A Section mapping binds a payload field BY PATH (owner ruling
     // 2026-08-12), so the warning names the mappings that follow the rename and
-    // the save carries the rename list that actually moves their rows.
+    // the save carries each field's name in the version in use, by which their
+    // rows move (ordered 24 December: a list of renames can't tell a swap, or a
+    // deleted field from the one that took its name; dyn-look-payload-save).
     expect(html).toContain("Section mapping");
-    expect(html).toContain("renamed_paths: renameLog");
-    expect(html).toContain("function logRename(");
+    expect(html).toContain("previous_paths: items.map(");
+    expect(html).not.toContain("renamed_paths");
   });
 
   it("§6.1 last-Test chip SSRs `passed <ts>` / `failed <ts>` from the additive last_test_at", async () => {
@@ -3122,6 +3124,9 @@ function answerSummaryIsland(
   const sandbox = {
     document: { createElement: fakeElement, createTextNode: fakeTextNode },
     answerMappings,
+    // The links go by the field's name in the version in use; here nothing was renamed since.
+    itemByPath: () => undefined,
+    storedNames: {},
   };
   return runInNewContext(
     `${source}\n({ fillAnswerSummary: fillAnswerSummary })`,
@@ -3300,7 +3305,7 @@ describeDb("payload builder — a note is not an error, and Save saves the tree"
     expect(saveBlock).toContain("pb.save(function (ok)");
     expect(saveBlock).toContain("window.location.reload()");
     // a FAILED payload save keeps the page (and the operator's work) intact
-    expect(saveBlock).toContain("payload schema NOT saved");
+    expect(saveBlock).toContain("is not confirmed as saved (that tab says why)");
   });
 });
 
@@ -3311,83 +3316,18 @@ describeDb("payload builder — a note is not an error, and Save saves the tree"
 // he saved the same schema again and got v17. A slow or lost RESPONSE now makes
 // the island ASK the server what the active version is and report the truth.
 
-interface LostResponseIsland {
-  verifyAfterLostResponse(versionBefore: number, finish: (ok: boolean) => void): void;
-}
-
-function lostResponseIsland(
-  html: string,
-  serverVersion: number | null,
-): { island: LostResponseIsland; toasts: string[]; errors: Array<Record<string, unknown>>; state: Record<string, unknown> } {
-  const script = extractScripts(html).find((s) => s.includes("function verifyAfterLostResponse("))!;
-  const source = sliceIslandFunction(script, "verifyAfterLostResponse");
-  const toasts: string[] = [];
-  const state: Record<string, unknown> = { activeVersion: 15, renameLog: [{ from: "a", to: "b" }], savedSchemaJson: "STALE" };
-  const errors: Array<Record<string, unknown>> = [];
-  const sandbox = {
-    apiBase: "/api/admin/leadgen/offers/lgo_x",
-    metaEl: { textContent: "" },
-    buildSchemaJson: () => ({ version: 1, root: { type: "object", children: [] } }),
-    refreshValidation: () => ({ blocking: [], warnings: [] }),
-    window: { showToast: (m: string) => toasts.push(m) },
-    getJson: (_m: string, _u: string) =>
-      Promise.resolve({
-        ok: true,
-        status: 200,
-        body: { builder_context: { active_schema: serverVersion === null ? null : { version: serverVersion } } },
-      }),
-    get activeVersion() { return state["activeVersion"]; },
-    set activeVersion(v: unknown) { state["activeVersion"] = v; },
-    get renameLog() { return state["renameLog"]; },
-    set renameLog(v: unknown) { state["renameLog"] = v; },
-    get savedSchemaJson() { return state["savedSchemaJson"]; },
-    set savedSchemaJson(v: unknown) { state["savedSchemaJson"] = v; },
-    get serverErrors() { return errors; },
-    set serverErrors(v: Array<Record<string, unknown>>) { errors.length = 0; for (const e of v) errors.push(e); },
-  };
-  const island = runInNewContext(
-    `${source}\n({ verifyAfterLostResponse: verifyAfterLostResponse })`,
-    sandbox,
-  ) as LostResponseIsland;
-  return { island, toasts, errors, state };
-}
-
-describeDb("payload builder — a lost response is verified, never called a failure", () => {
-  it("the version ADVANCED ⇒ it reports the save that actually landed and tells him NOT to save again", async () => {
-    const { html } = await richEditorPage();
-    const { island, toasts, errors, state } = lostResponseIsland(html, 16);
-    const ok = await new Promise<boolean>((resolve) => island.verifyAfterLostResponse(15, resolve));
-    expect(ok).toBe(true);
-    expect(toasts.join(" ")).toContain("Saved as v16");
-    expect(toasts.join(" ")).toContain("Do NOT save again");
-    expect(errors).toEqual([]); // no phantom failure in the panel
-    expect(state["activeVersion"]).toBe(16);
-    expect(state["renameLog"]).toEqual([]); // the server applied them with that version
-    expect(state["savedSchemaJson"]).not.toBe("STALE"); // the tree counts as saved
-  });
-
-  it("the version did NOT move ⇒ the save may still arrive: his edits stay, and he looks at the version first", async () => {
-    const { html } = await richEditorPage();
-    const { island, toasts, errors, state } = lostResponseIsland(html, 15);
-    const ok = await new Promise<boolean>((resolve) => island.verifyAfterLostResponse(15, resolve));
-    expect(ok).toBe(false);
-    expect(errors[0]?.["code"]).toBe("save_timeout");
-    // Ordered 24 December: after 20 s the save still runs (it once took 30.4 s and was written).
-    expect(String(errors[0]?.["message"])).toContain("It may still arrive: copy your changes, then reload and look at the version before you save again.");
-    expect(String(errors[0]?.["message"])).not.toContain("nothing was written");
-    expect(String(errors[0]?.["message"])).toContain("still here");
-    expect(toasts.join(" ")).toContain("may still arrive");
-    expect(state["activeVersion"]).toBe(15); // untouched
-    expect(state["savedSchemaJson"]).toBe("STALE"); // still dirty, so Save stays armed
-  });
-
-  it("the save is bounded and every exit routes through the verify, never through a guess", async () => {
+//
+// Ordered 24 December: the page no longer asks and guesses. Each save says which version it was made from, so it can be sent again without
+// harm; what a lost, late or doubled answer leads to is shown against the real server in dyn-look-payload-save.test.ts.
+describeDb("payload builder — a lost response is never called a failure", () => {
+  it("the save is bounded, says its version, and no exit claims that nothing was written", async () => {
     const { html } = await richEditorPage();
     const script = extractScripts(html).find((s) => s.includes("function saveSchemaVersion("))!;
     expect(script).toContain("var SAVE_TIMEOUT_MS = 20000");
-    expect(script).toContain("verifyAfterLostResponse(versionBefore, finish)");
-    // the old blind message is gone from the catch leg
+    expect(script).toContain("expected_version: activeVersion");
+    expect(script).toContain("The save may still arrive. Your changes are still here.");
     expect(script).not.toContain("Network error \\u2014 the schema was not saved.");
+    expect(["sendVersion", "newerSays", "saveSchemaVersion"].map(name => sliceIslandFunction(script, name)).join("\n")).not.toContain("nothing was written");
   });
 });
 

@@ -1331,7 +1331,7 @@ function activeSectionVariantSql(sectionId: SectionIdSql, includeSettings: boole
     )` + (includeSettings ? ` OR f.quote_id IN (${sectionSettingsQuoteIdsSql(sectionId)})` : "") + ")";
 }
 
-const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
+export const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
   const includeSettings = hasQuoteSettings ?? await hasSectionQuoteSettings(db);
   return `SELECT v.id FROM leadgen_funnel_variants v
     JOIN leadgen_funnels f ON f.id = v.funnel_id

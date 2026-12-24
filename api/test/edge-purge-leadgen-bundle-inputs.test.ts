@@ -208,6 +208,27 @@ it("section PATCH removing an answer map refreshes the mapping version used by t
   expect(afterBinding.answer_mapping_hash).toBe(createHash("sha256").update(JSON.stringify(versions)).digest("hex"));
 });
 
+it("deleting an offer's field takes its question's link away and refreshes the mapping version; a rename alone refreshes nothing", async () => {
+  const offer = seedAuctionOffer(db), field = (path: string) => ({ path, name: path, type: "string", source: "answer" });
+  const save = async (paths: string[], more: Record<string, unknown> = {}) =>
+    write("POST", `offers/${offer.offer_id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: paths.map(field) } }, ...more }, 201);
+  await save(["city", "insured"]);
+  const link = (path: string) => ({ question_id: "q1", offer_id: offer.offer_id, offer_payload_field_path: path, provider_expected_type: "string" });
+  const section = await addSection({ answer_maps: [link("insured")] });
+  db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (?, ?, 0)").run(live.quote, section);
+  const before = await prepared(), version = () => Number((db.prepare("SELECT s.version FROM leadgen_offers o JOIN leadgen_offer_payload_schemas s ON s.id = o.active_payload_schema_id WHERE o.id = ?").get(offer.offer_id) as { version: number }).version);
+
+  await save(["city", "is_insured"], { previous_paths: [["city", "city"], ["is_insured", "insured"]], expected_version: version() });
+  expect(purgeTags).not.toHaveBeenCalled();
+  expect((await prepared()).key).toBe(before.key);
+
+  await save(["city"], { previous_paths: [["city", "city"]], expected_version: version() });
+  expectChanges("leadgen.offer.links-removed", { alpha: [live.publicId], beta: [live.publicId] });
+  const after = await prepared();
+  expect(after.key).not.toBe(before.key);
+  expect(Object.values(after.bundle.shell.answerMapVersions)).toEqual(["0"]);
+});
+
 it.each([
   ["participant update", "leadgen.auction.offers"],
   ["offer edit", "leadgen.offer.update"],
