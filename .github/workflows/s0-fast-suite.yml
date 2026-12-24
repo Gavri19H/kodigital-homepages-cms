@@ -1,19 +1,19 @@
-name: Fast suite (trial)
+name: Files at a time (trial)
 on:
   push:
-    branches: ['ci/s0-pieces-1']
+    branches: ['ci/s0-workers-1']
 permissions:
   contents: read
 jobs:
   part:
-    name: part ${{ matrix.part }}
+    name: part 5, ${{ matrix.w }} at a time
     runs-on: ubuntu-24.04
     env:
       LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, alone1, alone2]
+        w: [2, 3, 4]
     defaults:
       run:
         working-directory: api
@@ -27,12 +27,12 @@ jobs:
       - name: Tests
         run: |
           nproc; free -g | head -2
-          node scripts/ci/pack.mjs ${{ matrix.part }} 15 > /tmp/files.txt; wc -l < /tmp/files.txt
+          node scripts/ci/pack.mjs 5 15 > /tmp/files.txt; wc -l < /tmp/files.txt
           mkdir -p .vitest-reports; code=0
-          if [[ "${{ matrix.part }}" == alone* ]]; then W="--no-file-parallelism"; else W="--fileParallelism --maxWorkers=2"; fi
+          W="--fileParallelism --maxWorkers=${{ matrix.w }}"; (while sleep 30; do uptime; free -m | sed -n 2p; done) & 
           mapfile -t files < /tmp/files.txt
-          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts $W --reporter=verbose --reporter=blob --outputFile.blob=.vitest-reports/blob-${{ matrix.part }}.json "${files[@]%%#*}" || code=$?
-          echo "Vitest exit code $code"; test -s .vitest-reports/blob-${{ matrix.part }}.json
+          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts $W --reporter=verbose --reporter=blob --outputFile.blob=.vitest-reports/blob-${{ matrix.w }}.json "${files[@]%%#*}" || code=$?
+          echo "Vitest exit code $code"; test -s .vitest-reports/blob-${{ matrix.w }}.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
-        with: { name: 'blob-${{ matrix.part }}', path: 'api/.vitest-reports/*', include-hidden-files: true, retention-days: 3 }
+        with: { name: 'blob-${{ matrix.w }}', path: 'api/.vitest-reports/*', include-hidden-files: true, retention-days: 3 }
