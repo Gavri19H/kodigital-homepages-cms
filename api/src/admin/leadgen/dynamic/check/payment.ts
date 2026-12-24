@@ -3,7 +3,8 @@ import { productOfferKeyListed, vaultList } from "../../../../leadgen/dyn-vault"
 import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
-import type { CheckoutSource } from "../../../../public/leadgen/dynamic/l8/quote-sources";
+import { quoteExtraListKeys, type CheckoutSource } from "../../../../public/leadgen/dynamic/l8/quote-sources";
+import { saleIsOver } from "../../../../public/leadgen/dynamic/l8/resolve";
 import { isTerminalPaidCheckout, projectCheckout } from "../../../../public/leadgen/dynamic/l9/model";
 import { checkoutAccountEmailIssue, type CheckoutAccountEmailInput } from "../../../../public/leadgen/dynamic/l9/rules";
 import { dynProductOfferReader, type DynPaymentOffer } from "../../../../public/leadgen/dynamic/registry";
@@ -133,10 +134,12 @@ export const paymentKeys: CheckRule = async (model: CheckModel, ctx) => {
 // A sale or extra price charges only through its coupon (l10/server/intent.ts readSelection refuses the list
 // without one), so a buyer offered that price cannot pay. The offer editor refuses new ones (l8/model.ts);
 // this row shows offers saved before that. On a live funnel it is a warning (owner ruling), never a block.
-async function listsWithoutCoupon(db: D1Database, ids: readonly string[]) {
+// Only lists a buyer can still be offered (l8/resolve.ts publicOffer): not a sale that is over, nor an extra list
+// that no screen or pop-up of this funnel applies. A sale that starts later counts.
+async function listsWithoutCoupon(db: D1Database, ids: readonly string[], quoteId: number) {
   const { results } = await db.prepare(`
     WITH requested(id) AS (SELECT value FROM json_each(?1))
-    SELECT o.public_id AS offer, o.name AS offer_name, l.public_id AS list, l.name AS list_name,
+    SELECT o.public_id AS offer, o.name AS offer_name, l.public_id AS list, l.name AS list_name, l.key, l.kind, l.ends_at,
       group_concat(p.name, ', ') AS products
     FROM leadgen_dyn_product_offers o
     JOIN leadgen_dyn_price_lists l ON l.product_offer_id = o.id AND l.kind IN ('sale', 'extra')
@@ -146,8 +149,11 @@ async function listsWithoutCoupon(db: D1Database, ids: readonly string[]) {
       SELECT m.product_offer_id FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id = m.auction_id
       WHERE a.status = 'active' AND a.public_id IN (SELECT id FROM requested)))
     GROUP BY l.id ORDER BY o.id, l.position, l.id
-  `).bind(JSON.stringify(ids)).all<{ offer: string; offer_name: string; list: string; list_name: string; products: string }>();
-  return results;
+  `).bind(JSON.stringify(ids))
+    .all<{ offer: string; offer_name: string; list: string; list_name: string; key: string; kind: "sale" | "extra"; ends_at: string | null; products: string }>();
+  const applied = results.some(row => row.kind === "extra") ? await quoteExtraListKeys(db, quoteId) : new Set<string>();
+  const now = Date.now();
+  return results.filter(row => row.kind === "extra" ? applied.has(row.key) : !saleIsOver(row.ends_at, now));
 }
 
 export const priceListCoupons: CheckRule = async (model, { db }) => {
@@ -168,7 +174,7 @@ export const priceListCoupons: CheckRule = async (model, { db }) => {
     });
   }
   if (!checkouts.length) return [];
-  const rows = await listsWithoutCoupon(db, [...new Set(checkouts.flatMap(checkout => checkout.ids))]);
+  const rows = await listsWithoutCoupon(db, [...new Set(checkouts.flatMap(checkout => checkout.ids))], model.quote.id);
   if (!rows.length) return [];
   const members = new Map<string, Set<string>>();
   const auctions = checkouts.flatMap(checkout => checkout.auction ?? []);

@@ -212,12 +212,12 @@ it.each(["email_before_checkout", "price_list_coupon"])("a paused funnel whose b
   expect(errors.filter(name => name !== "payment_keys")).toEqual([wanted]);
 });
 
-it.each(["state", "device", "utm_source"])("a pop-up rule on %s: the sentence says a pop-up doesn't know it", async field => {
+it.each([["state", "the visitor's state"], ["device", "the visitor's device"], ["utm_source", "the UTM source of the link"]])("a pop-up rule on %s: the sentence says a pop-up can't read it", async (field, words) => {
   await place(asking);
   const popup = await json("POST", "/sections", { section_name: "Offer", headline_text: "Offer", activity: "quote_funnel", vertical: "life", status: "active",
     continue_mode: "button", display_mode: "popup", content_json: { components: [text(), next] } }, 201);
   db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'popups', ?)").run(quote.id, JSON.stringify({ v: 1, rules: [{ id: "r1", popup: popup.public_id,
     trigger: { kind: "exit" }, where: [], once: true, show_when: { match: "all", conditions: [{ when: field, op: "eq", value: "CA" }] } }] }));
-  expect((await problems()).filter(p => p.message.includes(`“${field}”`)).map(p => [p.severity, p.message])).toEqual([["error",
-    `The “Show when” rule of “Offer” asks for “${field}”, but the visitor’s page doesn’t know this value in a pop-up`]]);
+  expect((await problems()).filter(p => p.message.includes(words)).map(p => [p.severity, p.message])).toEqual([["error",
+    `The rule of the pop-up “Offer” asks for ${words}. A pop-up can't read that. Choose an answer instead.`]]);
 });

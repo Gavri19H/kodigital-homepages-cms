@@ -13,7 +13,8 @@ export async function isLiveQuote(db: D1Database, quoteId: number): Promise<bool
 export type PublishState = "live" | "paused" | "draft";
 
 /** Paused: it has a site link, all are off, and one was on once. Nothing stores that directly: every writer of updated_at leaves a link
- *  that is off, and stays off, alone (S0, REQUESTS 4152), so a date later than created_at says it. */
+ *  that is off, and stays off, alone (S0, REQUESTS 4152), so a date later than created_at says it. A link that was off and touched
+ *  before that release may carry a later date too (S0 counted the live ones on 24 December: none). */
 export async function publishStateOf(db: D1Database, quoteId: number): Promise<PublishState> {
   const row = await db.prepare("SELECT MAX(enabled) AS live, MAX(updated_at > created_at) AS paused FROM leadgen_site_quotes WHERE quote_id = ?")
     .bind(quoteId).first<{ live: number | null; paused: number | null }>();
