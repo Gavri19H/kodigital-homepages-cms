@@ -185,19 +185,30 @@ export const timerWaiting: CheckRule = model => {
   return findings;
 };
 
-/** The same test as the page's (presets.ts renderImageBlockMedia), which draws an empty box with the word "Image"; a chosen video fills the box. */
+/** The same test as the page's (presets.ts renderImageBlockMedia and the picture answers), which draws nothing where no picture is chosen
+ *  (O28); a chosen video needs none. One line per part. The picture field a plain button answer may still carry is never drawn: not named. */
 const emptyPictures: CheckRule = model => {
   const findings: CheckFinding[] = [];
   for (const [section, screen] of new Map(model.screens.map(screen => [screen.section, screen]))) {
     let ordinal = 0;
     walkNodes(screen.nodes, node => {
       ordinal++;
+      if (isHiddenPart(node)) return;
+      const dyn = isRecord(node.props?.dyn) ? node.props.dyn : {}, media = isRecord(dyn.media) ? dyn.media : {};
+      const say = (message: string) => findings.push({ rule: "empty_picture", key: `empty_picture.${section}.${node.question_id || `#${ordinal}`}`, level: "warning",
+        message, section, qid: node.question_id, tab: "content" });
+      if (node.type === "ImageCardAnswerGrid" && node.props?.choice_source !== "vehicle") {
+        const { choices } = node as unknown as LeadgenComponentNode, own = isRecord(dyn[L2_KEYS.media]) ? (dyn[L2_KEYS.media] as Record<string, unknown>).items : undefined;
+        const empty = (Array.isArray(choices) ? choices : []).filter(choice => choice && isPendingMediaRef(choice.imageMediaId) && !(isRecord(own) && own[String(choice.value)])).length;
+        if (empty) say(empty === 1 ? "One answer has no picture yet; visitors see only its words" : `${empty} answers have no picture yet; visitors see only their words`);
+        return;
+      }
       if (node.type !== "ImageBlock" || node.props?.source === "auto_logo") return;
-      const ref = node.props?.logoMediaId, dyn = node.props?.dyn, media = isRecord(dyn) && isRecord(dyn.media) ? dyn.media : {};
+      const ref = node.props?.logoMediaId;
       if (typeof ref === "string" && !isPendingMediaRef(ref) && mediaUrl(ref) !== null) return;
       if (media.kind === "video" && typeof media.video === "string" && mediaUrl(media.video) !== null) return;
-      findings.push({ rule: "empty_picture", key: `empty_picture.${section}.${node.question_id || `#${ordinal}`}`, level: "warning",
-        message: "This picture has no image yet; visitors see an empty box", section, qid: node.question_id, tab: "content" });
+      say(dyn.compare !== undefined ? "This Before/after has no left picture yet; visitors see nothing here"
+        : media.kind === "video" ? "This picture has no video yet; visitors see nothing here" : "This picture has no image yet; visitors see nothing here");
     });
   }
   return findings;
