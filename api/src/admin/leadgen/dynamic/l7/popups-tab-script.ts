@@ -546,13 +546,9 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return response.json();
   }).then(function (settings) {
     data = settings;
-    function warnPlaced(name) {
-      append(warnings, 'p', name + ' is also placed on a page. Remove it from the page; pop-ups open from these rules.').className = 'alert alert-warning';
-    }
-    data.popups.forEach(function (p) {
-      if (p.placed) warnPlaced(p.name);
+    data.placed_popups.forEach(function (p) {
+      append(warnings, 'p', p.name + ' is also placed on ' + p.where + '. Remove it from there; pop-ups open from these rules.').className = 'alert alert-warning';
     });
-    (data.otherPlacedPopupNames || []).forEach(warnPlaced);
     renderPartPopups(data.part_popups);
     data.rules.forEach(renderRule);
     data.rules.forEach(markRuleSaved);

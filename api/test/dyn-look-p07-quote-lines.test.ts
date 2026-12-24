@@ -51,3 +51,36 @@ it.each([1280, 390])("R7-268 at %i: Today says which date it shows, and a number
   await shot(`r7-268-today-${width}`);
   expect(editor.errors).toEqual([]);
 }, 90_000);
+
+it.each([1280, 390])("R7-422 at %i: a pop-up that stands on a page is warned about by that page, the first page by its name, and Save goes through", async width => {
+  const popup = (name: string) => section({ section_name: name, display_mode: "popup", content_json: { components: [{ type: "TextBlock", question_id: "q_text", props: { text: "Wait" } }] } });
+  const first = await popup(`First ${width}`), later = await popup(`Later ${width}`);
+  await popup(`Free ${width}`);
+  // The two go onto pages 1 and 3 through the board's own save.
+  const own = fixture().screens.filter(screen => screen.placed !== false).map(screen => [editor.ids.sections[screen.entry]]);
+  own[0]!.push(first);
+  own[2]!.push(later);
+  const pages = own.map((ids, index) => ({ name: `P${index}`, slots: ids.map(section_id => ({ kind: "fixed", section_id })) }));
+  const put = await editor.call("PUT", `/variants/${editor.ids.variant}`, { pages });
+  expect(put.status, put.text).toBe(200);
+  editor.db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE quote_id = ?").run(quoteId);
+
+  await panel("dyn-popups", width);
+  const warnings = editor.page.locator("[data-l7-warnings] p");
+  await expect.poll(() => warnings.allInnerTexts()).toEqual(expect.arrayContaining([
+    `First ${width} is also placed on the first page. Remove it from there; pop-ups open from these rules.`,
+    `Later ${width} is also placed on page 3. Remove it from there; pop-ups open from these rules.`,
+  ]));
+  expect((await warnings.allInnerTexts()).join()).not.toContain(`Free ${width}`);
+  await shot(`r7-422-warning-${width}`);
+  await editor.page.locator("[data-l7-add]").click();
+  const row = editor.page.locator("[data-l7-rows] tr").last();
+  await row.locator('[name="popup"]').selectOption(first);
+  await row.locator('[name="kind"]').selectOption("leave");
+  const sent = editor.page.waitForResponse(res => res.request().method() === "PUT" && res.url().includes("/l7/settings"));
+  await editor.page.locator("[data-l7-save]").click();
+  expect((await sent).ok()).toBe(true);
+  await editor.page.reload();
+  await expect.poll(() => editor.page.locator('[data-l7-rows] [name="popup"]').evaluateAll(all => all.map((el: any) => el.value))).toContain(first);
+  expect(editor.errors).toEqual([]);
+}, 90_000);
