@@ -264,8 +264,8 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       let fadeHeight = 0;
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
-        // A scale effect changes the painted rectangle, never the room in the stack.
-        const size = /-(scale|grow)/.test(el.getAttribute(motionAttr) ?? "") || el.getAttribute("data-lg-motion") === "in" ? el.offsetHeight : el.getBoundingClientRect().height;
+        // A scale effect or a loop changes the painted rectangle, never the room in the stack.
+        const size = /-(scale|grow)/.test(el.getAttribute(motionAttr) ?? "") || el.getAttribute("data-lg-motion") === "in" || el.hasAttribute("data-lg-loop") ? el.offsetHeight : el.getBoundingClientRect().height;
         height += size;
         if (el.hasAttribute("data-lg-pin-fade") && !el.hasAttribute("data-lg-stick-hidden") && size) {
           fadeHeight = size + (parseFloat(getComputedStyle(el).bottom) || 0);

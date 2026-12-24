@@ -63,7 +63,8 @@ function page(edge: Edge | Edge[], values: LookValues, reduced = false, triggers
     const box = pin.getBoundingClientRect();
     Object.assign(pin, { offsetHeight: box.height });
     pin.getBoundingClientRect = () => {
-      const by = { scale: 0.92, grow: 0.5 }[/-(scale|grow)/.exec(pin.getAttribute("data-lg-stick-motion") ?? "")?.[1] ?? ""] ?? 1;
+      const by = { scale: 0.92, grow: 0.5 }[/-(scale|grow)/.exec(pin.getAttribute("data-lg-stick-motion") ?? "")?.[1] ?? ""] ??
+        (pin.getAttribute("data-lg-motion") === "in" ? 0.5 : pin.hasAttribute("data-lg-loop") ? 1.08 : 1);
       return { ...box, height: box.height * by, bottom: box.height * by };
     };
     root.style.paddingTop = root.style.paddingBottom = "4px";
@@ -195,6 +196,14 @@ it("uses the stored arrival once at each fixed edge, including its distance, del
 it("Grow grows from half, and the page keeps the bar's whole room meanwhile", () => {
   const ui = page("bottom", { "motion.in.type": "grow", "motion.in.duration_ms": 400 });
   expect(ui.motion()).toContain("scale(.5)");
+  expect(ui.root.style["padding-bottom"]).toBe("24px");
+});
+
+it.each([["its own entrance", "data-lg-motion", "in"], ["a loop", "data-lg-loop", "zoom"]])("the page keeps the bar's room when the window is resized during %s", (_, key, value) => {
+  const ui = page("bottom", {}, false, false);
+  expect(ui.root.style["padding-bottom"]).toBe("24px");
+  ui.pin.setAttribute(key, value);
+  ui.screen.dispatchEvent(new Event("resize"));
   expect(ui.root.style["padding-bottom"]).toBe("24px");
 });
 

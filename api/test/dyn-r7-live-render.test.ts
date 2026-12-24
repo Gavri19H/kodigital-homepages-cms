@@ -77,7 +77,7 @@ const liveAssets = {
   "l6.2e50927e.js": "l6.8c734910.js",
   "l5.661cfbbf.js": "l5.d0ad4e5e.js",
   "l4.3356d54a.js": "l4.ac8e0270.js",
-  "l3-stick.d9645431.js": "l3-stick.afd79e49.js",
+  "l3-stick.b4831fb3.js": "l3-stick.afd79e49.js",
   "l2-units.a5df5460.js": "l2-units.4c5edb83.js",
   "l2.ce0e912d.js": "l2.0022179c.js",
   "l11-account.dd817580.js": "l11-account.420fa1c2.js",

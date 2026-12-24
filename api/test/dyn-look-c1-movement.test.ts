@@ -282,6 +282,24 @@ describe.each(WIDTHS)("a pinned bar that slides in and has a loop, at %i", width
     });
   }, TIMEOUT);
 
+  it.each([["zoom", 0.5], ["wiggle", 0.1]] as const)("the room under the page stays the bar's own when the window is resized in the middle of %s", async (effect, part) => {
+    await barPage({ pinned_bar: { "motion.loop.effect": effect, "motion.loop.duration_ms": 1000 } }, width, async p => {
+      await comes(p);
+      const at = await p.evaluate(([root, part]) => {
+        const w = globalThis as any, el = w.document.querySelector(root), loop = el.getAnimations()[0];
+        loop.pause();
+        return [0, part].map(share => {
+          loop.currentTime = share * loop.effect.getComputedTiming().duration;
+          w.dispatchEvent(new w.Event("resize"));
+          return { room: Number(el.closest("[data-lg-stick-room]").getAttribute("data-lg-stick-room")), painted: el.getBoundingClientRect().height };
+        });
+      }, [ROOT("q_move"), part] as const);
+      expect(at[1]!.painted - at[0]!.painted, "it is in the middle of its movement").toBeGreaterThan(2);
+      expect(at[0]!.room).toBeGreaterThan(20);
+      expect(at[1]!.room).toBe(at[0]!.room);
+    });
+  }, TIMEOUT);
+
   /** At the end of the page the bar leaves: how far down it is at the last picture of that, or null when it does not move away. */
   const leaves = (p: Page) => p.evaluate(async root => {
     const w = globalThis as any, el = w.document.querySelector(root), before = el.getBoundingClientRect().top;
