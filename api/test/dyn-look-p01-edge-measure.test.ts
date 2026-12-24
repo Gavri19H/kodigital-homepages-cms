@@ -79,7 +79,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Edge to e
     const parts = ENTRIES.map((entry, i) => part(entry, i + 1)).map(node => /Question|Input|Group|YesNo|Grid/.test(node.type as string) ? { ...node, props: { ...node.props, label: "A question" } } : node);
     // Two of them share a row, as "Side by side with the next part" stores it.
     const pair = [part("part-text", 90), part("part-dropdown", 91)].map(node => ({ ...node, layout: { ...node.layout, row: "edge" } }));
-    const nodes = [...parts, ...pair], wrong: string[] = [], moved = new Set<string>(), alone = new Set<string>(), beside = new Set<string>();
+    const nodes: Record<string, any>[] = [...parts, ...pair], wrong: string[] = [], moved = new Set<string>(), alone = new Set<string>(), beside = new Set<string>();
     const design = getFunnelDesign("default"), sheet = (role: string, value: unknown) => lookCss(LOOK_SCOPE, { [role]: value } as never, design.breakpoints, { design } as never);
     await onPage([ROOT(nodes[0]!.question_id as string)], lookFixture({ parts: nodes, frame }), width, async page => {
       for (const role of ROLES) {
