@@ -99,7 +99,7 @@ export function valuesOf(row: MapRow, captured = captures()): Values[] | string 
 let browser: Browser | undefined;
 const packs = new Map([...Object.values(LG_DYN_PACKS).map(p => [p.file, p.js] as const), [LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS] as const]);
 /** The page's own script of this name; a "__HASH__" name is answered with the built one. */
-const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
+export const scriptOf = (name: string) => packs.get(name) ?? [...packs].find(([file]) => name.endsWith(".__HASH__.js") && file.startsWith(name.replace("__HASH__.js", "")))?.[1];
 /** A page's own requests stay open, as in dyn-look-p05-asold.ts. Answered with "not found", a visitor page gives up on its visit
  *  after 3.2 seconds, shows its error notice and enters the screen again: a slow machine measured that, a fast one the page before. */
 const open = (route: Route) => /^(fetch|xhr|ping)$/.test(route.request().resourceType());
@@ -212,7 +212,7 @@ export const planted = { stay: false };
 const idOf = (root: string) => root === "body" ? "q_check7_1" : /"([^"]+)"/.exec(root)![1]!;
 /** The visitor page with the hook. The harness's screen of the parts opens for returning visitors only (a rule of its flow);
  *  that one rule is taken off here, or nobody could reach the screen. */
-const visitorPage = (html: string, roots: string[]) => html.replace(/(<script[^>]*id="lg-config"[^>]*>)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, close: string) => {
+export const visitorPage = (html: string, roots: string[]) => html.replace(/(<script[^>]*id="lg-config"[^>]*>)([\s\S]*?)(<\/script>)/, (_all, open: string, json: string, close: string) => {
   const config = JSON.parse(json), id = idOf(roots[0]!);
   // Read off the page: the config does not name a layout part (Card, Group), and holds one that sticks with the screen's rule.
   const before = html.slice(0, html.search(new RegExp(`<[a-z][^<>]*\\bdata-(question|lg-dyn)-id="${id}"`))), name = [...before.matchAll(/<section\b[^>]*\bdata-lg-section-id="([^"]+)"/g)].at(-1)?.[1];

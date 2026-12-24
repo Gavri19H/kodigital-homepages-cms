@@ -70,11 +70,12 @@ const CLASSIC = [
 // pins.mts on 18a31ccb: [section, html sha, html length, island script sha, island script length].
 // Batch 3 (S0 row 3796) re-pinned these for exactly three places, both editors: the title and the subtitle are boxes that keep a line
 // break (an <input> drops a stored one when the section is opened and saved), and "+ Add choice" keeps the new row at once.
+// The script again for one place, both editors: Archive keeps the section and asks about unsaved changes (S0 row 3887).
 const PAGES: [string, string, number, string, number][] = [
-  ["lgs_01KZ18T46WAPWY3HXPT665X76A", "62d62680fa2158ec914b3b38693ecb6236e901ab0a2979eaa077e052bbfba31b", 538792, "75e31248ea3f258d0f79f3c79df75620b9ff90f1a843353a053c5a2f0d889cb6", 1478819],
-  ["lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J", "a3b376ce98d4e3415433daa4acf54f0a933f49085f111bb15bb0cf4b07866a5c", 518454, "75e31248ea3f258d0f79f3c79df75620b9ff90f1a843353a053c5a2f0d889cb6", 1478819],
-  ["lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", "5136b2c1be229a2e913d2d8a95b8c27549d188de4ff4b003dedfa0a5768dafc8", 525108, "75e31248ea3f258d0f79f3c79df75620b9ff90f1a843353a053c5a2f0d889cb6", 1478819],
-  ["lgs_x5synthetic", "71d2007169ad69eb3d44dbc5d99f20e2f6b231d6d6ba6a89704ad2d5e4137307", 524263, "75e31248ea3f258d0f79f3c79df75620b9ff90f1a843353a053c5a2f0d889cb6", 1478819],
+  ["lgs_01KZ18T46WAPWY3HXPT665X76A", "62d62680fa2158ec914b3b38693ecb6236e901ab0a2979eaa077e052bbfba31b", 538792, "88aff20716a7f3f08cf3ff119ff53a4719ec055535650d23f0d0a975e5c76987", 1479136],
+  ["lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J", "a3b376ce98d4e3415433daa4acf54f0a933f49085f111bb15bb0cf4b07866a5c", 518454, "88aff20716a7f3f08cf3ff119ff53a4719ec055535650d23f0d0a975e5c76987", 1479136],
+  ["lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", "5136b2c1be229a2e913d2d8a95b8c27549d188de4ff4b003dedfa0a5768dafc8", 525108, "88aff20716a7f3f08cf3ff119ff53a4719ec055535650d23f0d0a975e5c76987", 1479136],
+  ["lgs_x5synthetic", "71d2007169ad69eb3d44dbc5d99f20e2f6b231d6d6ba6a89704ad2d5e4137307", 524263, "88aff20716a7f3f08cf3ff119ff53a4719ec055535650d23f0d0a975e5c76987", 1479136],
 ];
 
 // bundle.mjs on 18a31ccb: the functions classic pages embed with embedFn (quote editor: pixelFieldIssue; dyn

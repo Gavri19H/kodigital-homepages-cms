@@ -9,14 +9,9 @@ import { ANSWER_TOAST_TYPES } from "./add-part";
 import { messagesCss, messagesScript } from "./messages";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
-// The approved prototype's plain part names, by catalogue name. A name the catalogue already gives is used as it is.
-const PLAIN_NAMES: Record<string, string> = {
-  "Headline": "Title", "Subheadline": "Subtitle", "Picture answers": "Picture cards", "Slides (carousel)": "Slides",
-  "Fold-out (FAQ)": "Fold-out list", "Sticky area": "Sticky bar", "Group (stack)": "Group", "Rating": "Stars",
-  "Legal line": "Fine print", "Bars chart": "Bar chart", "Plan cards": "Checkout", "Divider / spacer": "Spacer",
-  "Icon list / benefits list": "Icon list", "Trust badges and logo strip": "Trust badges", "Highlight / big stat": "Highlight",
-  "Tick box (consent)": "Tick box",
-};
+// The approved prototype's plain part names stand in the catalogue. Plan cards keeps its own name there, because Add part
+// offers it beside Checkout; in Layers both are the prototype's one Checkout.
+const PLAIN_NAMES: Record<string, string> = { "Plan cards": "Checkout" };
 
 // Project the inspector's type map into the labels needed by the rail, with the
 // rules of resolveEntry (inspector/engine.ts): equality before presence, then the

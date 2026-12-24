@@ -241,6 +241,9 @@ export const LOOK_CSS_TABLE: {
         ? [["-webkit-font-smoothing", "antialiased"], ["-moz-osx-font-smoothing", "grayscale"]]
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
+    // Lines of about the same length. The design evens out only .lg-headline (default-funnel/styles.ts), so nothing stored =
+    // drawn as before. The longhand, because text-wrap would also let a text wrap that must stay on one line.
+    one("text.balance", "text-wrap-style", v => v === true ? "balance" : "auto"),
     {
       // The own width of a field or an answer list never makes it wider than its place.
       // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.

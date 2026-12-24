@@ -151,6 +151,8 @@ export interface MapRow {
   with?: readonly MapWith[];
   /** The element by the kind of node drawn; `role` for every other. */
   role_by_node?: Readonly<Record<string, RoleId>>;
+  /** Only on a row without look values: the look keys its old setting draws on `role`. */
+  draws?: readonly LookKey[];
   /** true: the row's keys carry "@desktop". */
   desktop: boolean;
   /** behaviour/content rows only. */

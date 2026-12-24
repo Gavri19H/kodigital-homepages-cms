@@ -1,6 +1,6 @@
 {
   "base": "8f862743c730cde13b28df452b3e5bca1950b656",
-  "count": 1716,
+  "count": 1717,
   "controls": [
     "part-button/style/look",
     "part-button/style/corners",
@@ -1129,6 +1129,7 @@
     "part-bars-chart/animation/bars-grow",
     "part-bars-chart/animation/each-bar-takes",
     "part-bars-chart/animation/gap-between-bars",
+    "part-bars-chart/animation/all-bars-take",
     "part-bars-chart/animation/speed",
     "part-bars-chart/animation/numbers-count-up-with-the-bars",
     "part-bars-chart/animation/keeps-drawing-attention",

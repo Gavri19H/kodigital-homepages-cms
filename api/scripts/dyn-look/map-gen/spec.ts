@@ -40,6 +40,8 @@ export interface FamilyRule {
 export interface FamilySpec { plan: string; family: string; version: number; rules: FamilyRule[] }
 /** One control's row before generation (base-rows.json): what no family spec says. */
 export interface BaseRow { kind: MapRow["kind"]; role?: string; owner: MapRow["owner"]; why?: string; binding?: MapBinding;
+  /** The look keys the old setting draws, while the row has no look values (MapRow.draws). */
+  draws?: LookKey[];
   /** Filed as behaviour, ruled a look (behaviour-classification-2026-12-22.json, MISFILED-LOOK). */
   misfiled?: true }
 
