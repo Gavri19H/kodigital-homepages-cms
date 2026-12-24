@@ -248,6 +248,59 @@ describe("W01: an endless animation is read at its first moment, and a look that
   });
 });
 
+describe("W01: a picture the browser does not return at all (GitHub run 51472869433)", () => {
+  const row = textRow({ Centre: CENTRE });
+  /** The part shows the page's own time, so a fresh page that skips a step of the clock is another drawing. */
+  const clock = (html: string) => html.replace("</head>", () => `<script>setInterval(() => { for (const el of document.querySelectorAll("[data-question-id]")) el.style.paddingLeft = Math.round(performance.now() / 100) + "px"; }, 100)</script></head>`);
+  /** One row's drawing in a browser that refuses the pictures `refuse` names (small: a frame on the way; n counts each kind), and the log lines about them. */
+  async function refusing(refuse: (small: boolean, n: number) => boolean, look: string, use: (d: Drawing, log: string[]) => void): Promise<void> {
+    const count = { small: 0, whole: 0 }, log: string[] = [];
+    vi.doMock("playwright", async original => {
+      const real = await original<typeof import("playwright")>(), chromium = Object.create(real.chromium) as typeof real.chromium;
+      chromium.launch = async options => {
+        const browser = await real.chromium.launch(options), context = browser.newContext.bind(browser);
+        browser.newContext = async o => {
+          const own = await context(o), page = own.newPage.bind(own);
+          own.newPage = async () => {
+            const p = await page(), shot = p.screenshot.bind(p);
+            p.screenshot = async how => {
+              const small = !how?.fullPage;
+              if (refuse(small, ++count[small ? "small" : "whole"])) throw new Error("page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot");
+              return shot(how);
+            };
+            return p;
+          };
+          return own;
+        };
+        return browser;
+      };
+      return { ...real, chromium };
+    });
+    const told = vi.spyOn(console, "log").mockImplementation((...line) => { log.push(line.join(" ")); });
+    try { await onPlantedPages((html, a) => css(clock(html), a.look ? look : ""), async draw => use(await draw(row), log.filter(l => l.startsWith("no picture")))); }
+    finally { told.mockRestore(); vi.doUnmock("playwright"); vi.resetModules(); }
+  }
+  const DIFFERENT = "[data-question-id]{color:#c00!important}";
+
+  it.each([["the picture that is compared", false], ["a frame on the way", true]])("%s comes on the second try → passes, with one line in the log", (_what, kind) =>
+    refusing((small, n) => small === kind && n === 1, "", (d, log) => {
+      expect(d).toSatisfy(passes);
+      expect(log).toHaveLength(1);
+      expect(log[0]).toMatch(/^no picture, try 1 of 3: \w+ side, \w+ 390: page\.screenshot: .*Unable to capture screenshot \(browser [1-9]\d* MB, free \d+ MB, page \d+ x \d+ px\)$/);
+    }), TIMEOUT);
+  it("it never comes → red with the words \"no picture\", after three tries", () => refusing(small => !small, "", (d, log) => {
+    expect(d.unmeasured.join("\n")).toContain("no picture");
+    expect(d).not.toSatisfy(passes);
+    expect(new Set(log.map(l => l.slice(0, 24)))).toEqual(new Set(["no picture, try 1 of 3: ", "no picture, try 2 of 3: ", "no picture, try 3 of 3: "]));
+  }), TIMEOUT);
+  it.each([["every picture comes", 0], ["one picture comes on the second try", 1]])("a measured difference stays red: %s", (_what, refused) =>
+    refusing((small, n) => !small && n <= refused, DIFFERENT, (d, log) => {
+      expect(d.changes.length, "the difference is seen").toBeGreaterThan(0);
+      expect(d.unmeasured).toEqual([]);
+      expect(log, "no try because of a difference").toHaveLength(refused);
+    }), TIMEOUT);
+});
+
 describe("W01: a short start animation is recorded in every drawing, on a row that isn't motion", () => {
   // As the progress bar draws itself: once, in 400 ms. It ends in the part's own state, so only the recorded animation tells two starts apart.
   const row = textRow({ Centre: CENTRE });
