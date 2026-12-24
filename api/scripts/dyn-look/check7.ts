@@ -1551,8 +1551,8 @@ export function compare(role: string, key: string, check: Check, v: LookValue, e
     const picked = els.filter(el => el.picked);
     if (picked.length && picked.length === els.length)
       return { ok: false, message: `saved ${saved}, but all ${role} elements are picked` };
-    if (!picked.length && before.some(el => el.picked))
-      return { ok: false, message: `saved ${saved}, but no ${role} element is picked after the save` };
+    if (!picked.length)
+      return { ok: false, message: `saved ${saved}, but no ${role} element is picked after the save. This case needs at least one picked element.` };
     for (const el of picked) {
       const old = before.find(m => m.n === el.n && m.pseudo === el.pseudo);
       if (!old) return { ok: false, message: `The picked ${role} element has no before reading for ${what}.` };

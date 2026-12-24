@@ -32,3 +32,9 @@ it("reports an all-picked drawing or the loss of the picked button", () => {
     ok: false, message: expect.stringMatching(/no .*picked/i),
   });
 });
+
+it("requires a picked button even when none was picked before saving", () => {
+  expect(result([button(1, false, colour)], "unit_switch", "text.colour", [button(1, false, old)])).toMatchObject({
+    ok: false, message: expect.stringMatching(/case needs .*picked/i),
+  });
+});
