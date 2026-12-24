@@ -496,6 +496,31 @@ it.each([["Remove them", [{ url: "/funnels/f/theme", body: { theme_json: {} } }]
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ url: "/funnels/f/theme", body: { theme_json: { theme_id: sample.id, roles: { accent: "#c2410c" } } } }));
   });
 
+it.each([["Replace it", [{ url: "/funnels/f/theme", body: { theme_json: { theme_id: sample.id } } }]], ["Cancel", []]])(
+  "a saved theme on a funnel with a whole theme of its own asks in the page's own words, never in the browser's box: %s", async (answer, writes) => {
+    const sent: { url: string; body: unknown }[] = [], own = { palette: { brand_primary: "#c2410c" } };
+    const panel = ui("theme-library", "theme", async (input, init) => {
+      const url = String(input).replace("/api/admin/leadgen", "");
+      if (init?.method !== "GET" && init?.body) sent.push({ url, body: JSON.parse(String(init.body)) });
+      if (url === "/themes") return Response.json({ items: [sample] });
+      if (url.startsWith("/quotes?")) return Response.json({ items: [{ public_id: "q" }], paging: { has_next: false } });
+      if (url === "/quotes/q") return Response.json({ public_id: "q", quote_name: "Quiz", funnels: [
+        { public_id: "f", funnel_name: "Current", status: "active", theme_json: own, variants: [{ public_id: "v", status: "active" }] }] });
+      if (url === "/funnels/f/theme") return Response.json({ theme: own });
+      throw new Error("Unexpected request " + url);
+    });
+    panel.open(structuredClone(sample)); await nextTurn();
+    panel.press(library + "this-funnel/applies-to", "All versions");
+    panel.edit(library + "this-funnel/theme", sample.id);
+    const box = () => panel.document.querySelector("[data-lg-own-values]");
+    await vi.waitFor(() => expect(box()).not.toBeNull());
+    expect(box()!.querySelector("p")!.textContent).toBe("This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.");
+    expect(sent, "nothing is written before the answer").toEqual([]);
+    box()!.querySelectorAll("button").find(button => button.textContent === answer)!.click();
+    await nextTurn(); await nextTurn();
+    expect([sent, panel.confirm.mock.calls]).toEqual([writes, []]);
+  });
+
 it.skipIf(!hasSqlite)("creates, renames, copies and deletes saved templates through the real routes while preserving every built-in", async () => {
   const db = createDb();
   onTestFinished(() => db.close());
