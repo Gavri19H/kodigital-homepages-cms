@@ -1,0 +1,52 @@
+name: Own lane publish-check-e8fd1261
+# Throwaway, never merged: only the test files named here.
+on:
+  push:
+    branches: ['ci/publish-check-e8fd1261']
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: part ${{ matrix.part }}/2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            files: test/dyn-f-activation-dyn-fields.test.ts test/dyn-g-t11-shared-preflight.test.ts test/fbc-1-25-offer-map-lock.test.ts test/fbc-10-05-no-change-save.test.ts test/fbc-10-08-harness.test.ts test/fbc-10-14-library-copy.test.ts test/fbc-10-16-popups-branding.test.ts test/fbc-2-07-recent-copy-shared.test.ts test/fbc-2-15-tiles-samples.test.ts test/fbc-9b-10-build-checklist.test.ts test/leadgen-quotes-ui.test.ts
+          - part: 2
+            files: test/dyn-f-copy.test.ts test/dyn-look-b5-saved-theme-check.test.ts test/fbc-1-27-preflight-rows.test.ts test/fbc-10-07-usage-live.test.ts test/fbc-10-10-ab-copy.test.ts test/fbc-10-15-library-used.test.ts test/fbc-2-05-preview-live.test.ts test/fbc-2-14-theme-picker.test.ts test/fbc-8b-22-templates-preview-live.test.ts test/int-f10-noop-area-save.test.ts test/p07-draft-block-refused.test.ts
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Types, first part only
+        if: ${{ matrix.part == 1 }}
+        run: npx tsc --noEmit
+      - name: Run and name every red and every skipped case
+        if: ${{ !cancelled() }}
+        run: |
+          code=0
+          npx vitest run ${{ matrix.files }} --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=lane.json || code=$?
+          node -e 'const r=JSON.parse(require("fs").readFileSync("lane.json"));for(const f of r.testResults){if(!f.assertionResults.length)console.log("NOFILE",f.name.split("/").pop(),(f.message||"").slice(0,300));for(const a of f.assertionResults)if(a.status!=="passed")console.log(a.status.toUpperCase(),f.name.split("/").pop(),"|",a.fullName)}console.log("FILES",r.testResults.length,"PASSED",r.numPassedTests,"FAILED",r.numFailedTests,"NOT RUN",r.numPendingTests+(r.numTodoTests||0))'
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lane-${{ matrix.part }}
+          path: api/lane.json
+          retention-days: 3
