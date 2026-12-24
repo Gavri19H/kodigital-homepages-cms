@@ -312,7 +312,11 @@ describe.skipIf(!hasSqlite)("legal links on the CMS routes", () => {
   beforeEach(() => { db = createDb(); });
   afterEach(() => { db.close(); });
 
+  const addPopup = () => db.prepare(`INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json, display_mode)
+    VALUES (?, 'Partners', 'quote_funnel', 'finance', 'Partners', '{"components":[]}', 'popup')`).run(popup.popup);
+
   it("preserves all four links and the role on the stored LegalNote through an admin section PATCH", async () => {
+    addPopup();
     const sections = "/api/admin/leadgen/sections";
     const created = await call(db, "POST", sections, {
       section_name: "Legal line", activity: "quote_funnel", vertical: "finance", headline_text: "Agreement",
@@ -329,6 +333,31 @@ describe.skipIf(!hasSqlite)("legal links on the CMS routes", () => {
     const before = changes.get();
     expect((await call(db, "PATCH", path, patch)).status).toBe(200);
     expect(changes.get()).toEqual(before);
+  });
+
+  it("keeps a link to a pop-up deleted since on another edit, and refuses a new link to a deleted pop-up", async () => {
+    addPopup();
+    const sections = "/api/admin/leadgen/sections";
+    const created = await call(db, "POST", sections, {
+      section_name: "Legal line", activity: "quote_funnel", vertical: "finance", headline_text: "Agreement",
+      content_json: { components: [note(legal)] },
+    });
+    expect(created.status, JSON.stringify(created.json)).toBe(201);
+    db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(popup.popup);
+    const change = (part: ReturnType<typeof note>) => call(db, "PATCH", sections + "/" + created.json.id, { content_json: { components: [part] } });
+    const stored = () => (db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(created.json.id) as { content_json: string }).content_json;
+    const says = "A link opens a pop-up that no longer exists. Choose another one.", at = "components[0].props.dyn.legal.links[3].popup";
+
+    const edited = note(legal, html + " New words.");
+    const saved = await change(edited);
+    expect(saved.status, JSON.stringify(saved.json)).toBe(200);
+    expect(saved.json.problems).toContainEqual({ path: at, scope: "component", severity: "warning", message: says });
+    expect(JSON.parse(stored()).components).toEqual([edited]);
+
+    const before = stored();
+    const refused = await change(note({ ...legal, links: [web, disclosure, terms, { ...popup, popup: mintPublicId("section") }] }));
+    expect([refused.status, refused.json.fields]).toEqual([400, { ["content." + at]: says }]);
+    expect(stored()).toBe(before);
   });
 
   it("redirects the same link to each serving site's sole published page and returns 404 for missing or ambiguous picks", async () => {
