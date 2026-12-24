@@ -7758,10 +7758,30 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     revealPublishFixTarget('activation', '#lg-preflight-panel');
   }
 
-  function checkAllowsPublish() {
+  var publishCheckAsked = false;
+  // "retry" does the press again. When a check couldn't run and nothing else is wrong, the server is asked once more first.
+  function checkAllowsPublish(retry) {
     var check = byId('lg-preflight-panel');
     if (check && check.getAttribute('data-preflight-state') === 'pass') return true;
-    openPublishCheck();
+    if (publishCheckAsked) return false;
+    var errors = check ? Array.prototype.slice.call(check.querySelectorAll('[data-problem-severity="error"]')) : [];
+    if (!errors.length || check.querySelector('.lg-preflight-block') || !errors.every(function (row) {
+      return row.getAttribute('data-problem-path').indexOf('activation.check.unavailable') === 0;
+    })) { openPublishCheck(); return false; }
+    publishCheckAsked = true;
+    fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation', { credentials: 'same-origin' }).then(function (response) {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (body) {
+      publishCheckAsked = false;
+      renderPreflight(body.activation_preflight);
+      if (check.getAttribute('data-preflight-state') === 'pass') retry();
+      else openPublishCheck();
+    }).catch(function () {
+      publishCheckAsked = false;
+      openPublishCheck();
+      showMsg('lg-quote-error', "The check couldn't run. Try again.");
+    });
     return false;
   }
 
@@ -7865,7 +7885,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
     if (!payload.enabled) { publishWrite(submit); return; }
-    if (!checkAllowsPublish()) return;
+    if (!checkAllowsPublish(function () { site.save.click(); })) return;
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
@@ -7900,7 +7920,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
         showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
         return;
       }
-      if (!checkAllowsPublish()) return;
+      if (!checkAllowsPublish(function () { site.save.click(); })) return;
       publishWrite(function () {
         return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
       });
@@ -7966,7 +7986,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       makePublishDraft(live);
       return;
     }
-    if (!checkAllowsPublish()) return;
+    if (!checkAllowsPublish(function () { choosePublishStatus(target); })) return;
     // Active is derived from a site. These are the operator's existing site
     // controls; the preview-site selector never chooses a publication target.
     var candidates = sites.filter(function (site) { return site.toggle.checked; });

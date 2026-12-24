@@ -104,3 +104,66 @@ it("a switched-off rule is not named", async () => {
   await deleteQuestion();
   expect(about(await problems())).toEqual([]);
 });
+
+// S0, REQUESTS 4120 (1): the reader's three points, and (2) a paused funnel.
+it("a leftover Flow row of a screen taken out of the funnel, or shown only in a version that is off, stops nobody", async () => {
+  const [, screen] = await later({ match: "all", conditions: [isOwner] });
+  await deleteQuestion();
+  expect(about(await problems())).toEqual([["error", inShow]]);
+  await place(asking);
+  expect(about(await problems())).toEqual([]);
+  await json("PUT", enable, turnOn);
+  await json("PUT", enable, { ...turnOn, enabled: false });
+  await place(asking, screen!);
+  expect(about(await problems())).not.toEqual([]);
+  db.prepare("UPDATE leadgen_funnel_variants SET status = 'archived' WHERE public_id = ?").run(variant.public_id);
+  expect(about(await problems())).toEqual([]);
+});
+
+it.each(["state", "device", "hour", "utm_source"])("a Show when rule that asks for a deleted question called %s is named", async field => {
+  asking = await section("Asking 2", [{ ...ask, internal_field: field }, next]);
+  await later({ match: "all", conditions: [{ ...isOwner, when: field }] });
+  const named = async () => (await problems()).filter(p => p.message.includes(`asks for “${field}”`)).map(p => p.severity);
+  expect(await named()).toEqual([]);
+  await deleteQuestion();
+  expect(await named()).toEqual(["error"]);
+});
+
+const studio = async () => (await json<{ findings: { rule: string; level: string }[] }>("GET", `/dyn/check/section/${asking.public_id}?scope=quotes`))
+  .findings.filter(f => f.rule === "deleted_question" || f.rule === "dead_end").map(f => [f.rule, f.level]);
+const pause = async () => {
+  await json("PUT", enable, { ...turnOn, enabled: false });
+  db.prepare("UPDATE leadgen_site_quotes SET updated_at = created_at + 60").run();
+};
+it("Studio's Checks says Block for a draft and Warn for a live funnel, as Activation does, also for a newer finding", async () => {
+  await later({ match: "all", conditions: [isOwner] });
+  await deleteQuestion();
+  expect(await studio()).toEqual([["deleted_question", "block"]]);
+  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) SELECT id, ?, 1, 'on' FROM sites WHERE domain = 'deleted-field.example'").run(quote.id);
+  expect(await studio()).toEqual([["deleted_question", "warning"]]);
+  expect(about(await problems()).map(([level]) => level)).toEqual(["warning"]);
+});
+
+it("a paused funnel: a leftover rule only warns, a screen with no way on refuses", async () => {
+  await rule("owns_home");
+  await place(asking);
+  await json("PUT", enable, turnOn);
+  await pause();
+  await deleteQuestion();
+  expect(about(await problems())).toEqual([["warning", inRule]]);
+  expect(await studio()).toEqual([["deleted_question", "warning"]]);
+  await json("PUT", enable, turnOn);
+  await pause();
+  await json("PATCH", "/sections/" + asking.public_id, { content_json: { components: [text()] } });
+  expect(await studio()).toEqual(expect.arrayContaining([["deleted_question", "warning"], ["dead_end", "block"]]));
+  const refused = await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409);
+  expect(refused.problems.filter(p => p.severity === "error").map(p => p.path.split(".")[2])).toEqual(["dead_end"]);
+});
+
+it("a link that was only prepared, never changed, is still a draft", async () => {
+  await rule("owns_home");
+  await place(asking);
+  await json("PUT", enable, { ...turnOn, enabled: false });
+  await deleteQuestion();
+  expect(about(await problems())).toEqual([["error", inRule]]);
+});

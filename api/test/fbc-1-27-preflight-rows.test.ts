@@ -150,7 +150,11 @@ describe("L1-27 publish rows through the admin activation routes", () => {
       scope: "component", severity: "warning", message: "This offer pays with the visitor’s email, but no earlier screen asks for it: buyers see “Please enter your email before checking out” and cannot pay. Add an email question before this checkout.",
       fix_url: `/admin/leadgen/sections/${checkout.public_id}/edit?q=pay&tab=content` };
     // The price and the plan were never asked for at the provider: two warnings, as on the real server.
-    if (!live) expect(verdict.problems.filter(p => !p.path.startsWith("activation.check.provider_id."))).toEqual([error, email]);
+    const unasked = (field: string, message: string) => ({ ...error, severity: "warning",
+      path: `activation.check.provider_id.${checkout.public_id}.pay.${offer.id}.products[0].${field}`,
+      message: `${message} has not been checked yet (offer Membership, plan Four weeks)` });
+    if (!live) expect(verdict.problems).toEqual([
+      error, unasked("provider_ref", "Price “price_four_weeks”"), unasked("app_plan_id", "Plan “four_weeks”"), email]);
     expect(advisory.problems).toEqual(verdict.problems);
     expect(renderPublishBadge(verdict)).toContain(">Blocked (1 error)<");
     const blocked = await json<{ error: string; problems: Problem[] }>("PUT", enable, turnOn, 409);

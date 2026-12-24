@@ -247,8 +247,10 @@ function valueUses(model: CheckModel): ValueUse[] {
   const uses: ValueUse[] = [];
   for (const screen of distinctSections(model.screens)) sectionUses(uses, screen);
   for (const calc of rowsOf(model.areas.variables, "calcs")) calculationUses(uses, calc);
+  // Flow keeps the rows of screens taken out of the funnel, or shown only in a version that is off, and doesn't list them: not checked here.
+  const placed = new Set(model.screens.map(screen => screen.section));
   for (const row of rowsOf(model.areas.flow, "screens")) {
-    if (typeof row.section !== "string") continue;
+    if (typeof row.section !== "string" || !placed.has(row.section)) continue;
     showWhenUses(uses, { where: `flow.${row.section}`, section: row.section, context: "show-when rule" }, row.show_when);
   }
   for (const row of rowsOf(model.areas.popups, "rules")) {
@@ -293,7 +295,7 @@ export const unknownValues: CheckRule = async (model, ctx) => {
 
 /** Every rule of the funnel that asks for a question no screen of it asks (any more): routing rules, and the rules unknownValues reads. */
 export const deletedQuestions: CheckRule = async (model, { db }) => {
-  const asked = new Set(ENTRY_KNOWN_ROUTING_FIELDS);
+  const asked = new Set<string>();
   const names = new Map<string, string>();
   for (const screen of distinctSections(model.screens)) {
     names.set(screen.section, screen.sectionName);
@@ -317,7 +319,8 @@ export const deletedQuestions: CheckRule = async (model, { db }) => {
     .all<{ public_id: string; rule_name: string; conditions_json: string }>();
   for (const row of results) {
     for (const { field: ref } of rowsOf(parseJsonColumn(row.conditions_json), "groups")) {
-      if (typeof ref === "string" && !ref.startsWith("dyn:") && !ref.startsWith("ready:")) add(`routing.${row.public_id}`, `Routing rule “${row.rule_name}”`, ref, {});
+      // Only a routing rule can ask for a fact of the visit (state, device, hour, utm …); a "Show when" rule reads answers.
+      if (typeof ref === "string" && !ENTRY_KNOWN_ROUTING_FIELDS.has(ref) && !ref.startsWith("dyn:") && !ref.startsWith("ready:")) add(`routing.${row.public_id}`, `Routing rule “${row.rule_name}”`, ref, {});
     }
   }
   return [...findings.values()];

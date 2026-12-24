@@ -2299,9 +2299,10 @@ describeDb("#27 — required fields per auction path", () => {
       expect(warn.mock.calls.some((c) => c[0] === "leadgen preflight: auction path check skipped")).toBe(true);
       const stored = JSON.parse(String(store.get(`lg-preflight:v2:${variant}`))) as Verdict;
       expect(reqProblems(stored.problems)).toEqual([]);
-      // the gate never treats an unknown result as a pass (fail-closed: it errors instead of activating)
+      // the gate never treats an unknown result as a pass (fail-closed: a draft gets a 409 that says the check couldn't run)
       const gate = await admin.request(`${API}/quotes/${q.quotePublicId}/activation/site-1`, jsonInit("PUT", { enabled: true, slug: "s27r" }), env);
-      expect(gate.status).toBe(500);
+      expect(gate.status).toBe(409);
+      expect(((await gate.json()) as Verdict).problems.map((p) => p.path)).toContain("activation.check.unavailable");
     } finally {
       warn.mockRestore();
       boom.mockRestore();

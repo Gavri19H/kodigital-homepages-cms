@@ -8062,13 +8062,14 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   // Start the checker here so its reads overlap the existing preflight reads.
   const checkRows = (async (): Promise<Problem[]> => {
     try {
-      const [{ checkQuoteProblems }, { isLiveQuote }] = await Promise.all([import("./dynamic/check/index"), import("./dynamic/check/live")]);
-      const [rows, live] = await Promise.all([checkQuoteProblems(db, quote, undefined, cache), knownLive || isLiveQuote(db, quote.id)]);
-      // "Publish is off while the check has a block" (catalogue/specs/50-funnel.js, Status). A funnel that is already live
-      // keeps its findings as warnings; only missing checkout keys block it too.
-      return rows.map(row => ({
-        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : live ? "warning" : row.severity,
-      }));
+      const [{ checkQuoteProblems }, { publishLevel, publishStateOf }] = await Promise.all([import("./dynamic/check/index"), import("./dynamic/check/live")]);
+      const [rows, state] = await Promise.all([checkQuoteProblems(db, quote, undefined, cache), knownLive ? "live" as const : publishStateOf(db, quote.id)]);
+      // "Publish is off while the check has a block" (catalogue/specs/50-funnel.js, Status), by the funnel's state: publishLevel.
+      return rows.map(row => {
+        const rule = row.path.split(".")[2]!;
+        if (rule === "unavailable") return state === "live" ? { ...row, severity: "warning" } : row;
+        return { ...row, severity: publishLevel(rule, row.severity === "error" ? "block" : "warning", state) === "block" ? "error" : "warning" };
+      });
     } catch (error) {
       // An older schema has nothing to check. Else the check couldn't run: a draft waits, a live funnel keeps the existing verdict.
       if (/no such (table|column)/.test(String(error))) return [];

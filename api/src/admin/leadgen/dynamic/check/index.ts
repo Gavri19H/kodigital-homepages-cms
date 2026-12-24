@@ -16,7 +16,7 @@ import { pictureSizeFindings, type MediaCrudRow, type PictureBox } from "../../.
 import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
-import { isLiveQuote, levelFor, liveChangeRows } from "./live";
+import { isLiveQuote, levelFor, liveChangeRows, publishLevel, publishStateOf } from "./live";
 import { lostPartnerFields } from "./lost-partner-fields";
 import { RULES as PAYMENT_RULES } from "./payment";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
@@ -383,9 +383,10 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   for (const quote of quotes) {
     const model = await loadCheckModel(db, quote);
     const ctx = { db, env: c.env, cache: c.env.CACHE };
-    const [checks, text] = await Promise.all([
-      findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [],
+    const [found, text, state] = await Promise.all([
+      findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [], publishStateOf(db, quote.id),
     ]);
+    const checks = found.map(finding => ({ ...finding, level: publishLevel(finding.rule, finding.level, state) }));
     const owner = { quote: quote.public_id, quote_name: quote.quote_name };
     for (const finding of checks) {
       if (wholeQuote) findings.push({ ...studioFix(finding, model), ...owner });
