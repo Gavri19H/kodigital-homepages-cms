@@ -299,7 +299,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.waitForTimeout(1_500); // the editor's own redraws after opening are over
     const count = await all(), place = async (id: string) => (await drawn(id))!.top;
     const show = (id: string) => page.evaluate(id => { (globalThis as any).document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector(`[data-question-id="${id}"]`).scrollIntoView({ block: "center" }); }, id);
-    const pitch = await place("q_text2") - await place("q_text1");
+    const step = async () => await place("q_text1") - await place("q_text0"), without = await step();
     const take = async () => {
       await page.locator('[data-rail-tab="add"]').click();
       const tile = page.locator('[data-part-group] [data-part-id="part-text"]').first();
@@ -328,8 +328,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       answer();
       await expect.poll(all, { timeout: 10_000 }).toBeGreaterThan(count);
       await page.waitForTimeout(500);
-      const moved = await place("q_text30") - before;
-      expect(Math.abs(moved), `moved by ${moved}; one part takes ${pitch}`).toBeLessThan(pitch * 2);
+      // It moves by exactly the room the new part takes above it, and not by a scroll as well.
+      const moved = await place("q_text30") - before, room = await step() - without;
+      expect(room, "the new part is drawn between the first two").toBeGreaterThan(5);
+      expect(Math.abs(moved - room), `moved by ${moved}; the new part takes ${room}`).toBeLessThan(2);
       await page.mouse.up();
     } finally { answer(); redraw = undefined; }
   }, 120_000);
