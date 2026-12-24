@@ -21,6 +21,8 @@ import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
+import { embedFn } from "../embed-fn";
+import { reasonLine } from "../studio/messages";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -905,7 +907,16 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var variantPublicId = root.getAttribute('data-variant-public-id') || '';
 
   function byId(id) { return document.getElementById(id); }
-  function showMsg(id, text) { var el = byId(id); if (el) { el.textContent = text; el.hidden = false; } }
+  function showMsg(id, text) {
+    var el = byId(id);
+    if (!el) return;
+    el.textContent = text;
+    if (id === 'lg-quote-error' && text.indexOf('in another tab or by someone else') !== -1) {
+      el.textContent = '';
+      el.appendChild((${embedFn(reasonLine).replace(/\bconst /g, "var ")})({ text: text }));
+    }
+    el.hidden = false;
+  }
   function hideMsg(id) { var el = byId(id); if (el) { el.hidden = true; } }
 
   /* --- P8-6 N8: a confirmation that SURVIVES window.location.reload() -------
@@ -1638,12 +1649,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     return payload;
   }
 
-  function putJson(url, body) {
+  function putJson(url, body, headers) {
     return fetch(url, {
       method: 'PUT', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: headers || { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); });
   }
 
   function saveFailureText(res, what) {
@@ -1847,7 +1858,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           ? page.frame()
           : { ok: true, body: null };
       });` : `frameDirty
-        ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
+        ? putFrame(funnelBase, putJson)
         : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
@@ -1859,19 +1870,19 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { frameDirty = false;${inspectorHost ? " frameDirtyPaths.clear();" : ""} }${inspectorHost ? `
-        var target = saveTargetFunnelPublicId();
-        if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(target)) {
-          root.acceptPageFrame(target, res1.body);
+        if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear(); }
+        if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
+          var target = saveTargetFunnelPublicId();
+          acceptPageFrame(target, res1.body);
           if (root.refreshPageFrame) root.refreshPageFrame(target, res1.body.frame_config);
-        }` : ""}
+        }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
         return themeDirty
           ? normalizedThemePut(funnelBase)
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; }
+        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return (variantDirty || overridesDirty)
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())
@@ -1984,11 +1995,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var workingFrame = deepClone(frameState.frame_config || {});
   var workingTheme = deepClone(themeState.theme || {});
   var workingOverrides = deepClone(lgData.overrides || {});
-  var frameDirty = false;${inspectorHost ? `
+  var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.
   var frameDirtyPaths = new Set();
-  root.acceptPageFrame = function (id, saved) {
+  function acceptPageFrame(id, saved) {
     if (id !== saveTargetFunnelPublicId() || !saved.effective_frame) return;
     var pending = frameDirtyPaths.has('section_slot.card');
     var card = root.querySelector('[data-panel="templates"] [data-frame-key="section_slot.card"]');
@@ -2000,8 +2011,64 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     });
     workingFrame = next;
     frameState = saved;
+    unansweredFrame = null;
     if (card && card.frameSaved) card.frameSaved(saved, workingFrame, clientEffective().section_slot.card, pending);
-  };` : ""}
+  }${inspectorHost ? "\n  root.acceptPageFrame = acceptPageFrame;" : ""}
+  var renewFrame = false, unansweredFrame;
+  function putFrame(funnelBase, put) {
+    var url = funnelBase + '/frame', opened = frameState, target = saveTargetFunnelPublicId();
+    var waiting = root.pendingTheme && root.pendingTheme(target);
+    if (waiting) return waiting.then(function () {
+      if (target !== saveTargetFunnelPublicId()) throw new Error('The selected funnel changed. Review your changes and save again.');
+      return putFrame(funnelBase, put);
+    });
+    // A theme write advances the pair tag. Never adopt a different frame.
+    if (renewFrame) return fetch(url, { credentials: 'same-origin' }).then(function (reply) {
+      if (!reply.ok) throw new Error('Could not confirm the latest settings. Try again.');
+      return reply.json();
+    }).then(function (fresh) {
+      if (target !== saveTargetFunnelPublicId() || opened !== frameState) throw new Error('Review your changes and save again.');
+      if (JSON.stringify(fresh.frame_config) === JSON.stringify(opened.frame_config)) opened.frame_version = fresh.frame_version;
+      renewFrame = false;
+      return putFrame(funnelBase, put);
+    });
+    var sent = deepClone(workingFrame);
+    return put(url, { frame_config_json: sent }, {
+      'Content-Type': 'application/json', Accept: 'application/json',
+      'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
+    }).then(function (res) {
+      if (res.status !== 412) return res;
+      // A rejected PUT is never evidence of our own edit. Only a previous
+      // unanswered request can explain a saved value different from our draft.
+      return fetch(url, { credentials: 'same-origin' }).then(function (reply) {
+        return reply.ok ? reply.json() : null;
+      }).then(function (fresh) {
+        if (!fresh || opened !== frameState) return res;
+        var overlap = false, recovered = false, reverted = [];
+        frameDirtyPaths.forEach(function (path) {
+          var current = JSON.stringify(getPath(fresh.frame_config, path));
+          var before = JSON.stringify(getPath(opened.frame_config, path));
+          var draft = JSON.stringify(getPath(workingFrame, path));
+          if (current === before || current === draft) return;
+          if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
+          else if (draft === before) reverted.push(path);
+          else overlap = true;
+        });
+        if (overlap) {
+          throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
+        }
+        reverted.forEach(function (path) { frameDirtyPaths.delete(path); });
+        acceptPageFrame(target, fresh);
+        if (reverted.length) populateAllControls();
+        if (JSON.stringify(workingFrame) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
+        if (recovered) return putFrame(funnelBase, put);
+        return res;
+      }, function () { return res; });
+    }, function (error) {
+      if (opened === frameState && !error.status) unansweredFrame = sent;
+      throw error;
+    });
+  }
   var themeDirty = false;
   // P8-1 F6 (F5's defect-D neighbour): WHICH theme paths this session still
   // owes a write for. quotes-tabs/themes.ts's rail autosaves the very controls
@@ -2131,7 +2198,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     } else {
       if (workingFrame.template === undefined) { workingFrame.template = currentTemplateId(); }
       workingFrame.version = 1;
-      frameDirty = true;${inspectorHost ? " frameDirtyPaths.add(path);" : ""}
+      frameDirty = true; frameDirtyPaths.add(path);
     }
     markDirty();
   }
@@ -2925,10 +2992,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
+    unansweredFrame = null;
     workingFrame = deepClone(frameState.frame_config || {});
     footerBlocksTouched = false;
     workingTheme = {};
-    frameDirty = false;${inspectorHost ? " frameDirtyPaths.clear();" : ""}
+    frameDirty = false; frameDirtyPaths.clear();
     themeDirty = false;
     themeDirtyPaths = {};
     dirty = variantDirty || allocDirty || overridesDirty;
@@ -2992,6 +3060,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   document.addEventListener('lg:theme-autosaved', function (ev) {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || detail.funnel_public_id !== saveTargetFunnelPublicId()) { return; }
+    renewFrame = true;
     var paths = detail.paths || [];
     var pi;
     for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
@@ -5268,6 +5337,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           return true;
         });
         if (errors.length) throw new Error(errors.map(function (failure) { return failure.message; }).join(' '));
+        if (themeConflict || (report.saved || []).some(function (owner) { return owner === 'theme' || owner === 'funnel-theme'; })) renewFrame = true;
         checkTarget();
       });
     }
@@ -5280,15 +5350,18 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       deferFrame = frameDirty && pending().some(function (change) { return change.owner === 'frame'; });
       return saveOwners(deferFrame ? except.concat('frame') : except);
     }
-    function put(url, body) {
+    function put(url, body, headers) {
       checkTarget();
       return fetch(url, { method: 'PUT', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body)
+        headers: headers || { 'content-type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body)
       }).then(function (reply) {
         return reply.json().catch(function () { return null; }).then(function (saved) {
+          if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
           if (!reply.ok) {
             var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
-            throw new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+            var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
+            error.status = reply.status;
+            throw error;
           }
           checkTarget();
           // A null body means the step was skipped. An empty 2xx still clears its draft.
@@ -5297,7 +5370,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       });
     }
     function frame() {
-      return put(funnelBase + '/frame', { frame_config_json: workingFrame }).then(function (res) {
+      return putFrame(funnelBase, put).then(function (res) {
+        if (!res.ok) return res;
         var target = saveTargetFunnelPublicId();
         if (!deferFrame) {
           if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);

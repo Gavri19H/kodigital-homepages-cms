@@ -57,6 +57,22 @@ async function body(method: string, path: string, data?: unknown): Promise<strin
 const stored = () => (db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id = ?").get(funnel.id) as { theme_json: string | null }).theme_json;
 const store = (text: string | null) => db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = ?").run(text, funnel.id);
 
+// P01 tab conflicts: the revision covers both stored columns, including looks.
+// Keep every byte except a complete, quoted frame ETag in the boot data.
+function normalizeFrame(html: string, expected: number) {
+  const marks: string[] = [];
+  const text = html.replace(/"frame_version":"\\"f-[0-9a-fA-F]{64}\.[0-9a-fA-F]{64}\\""/g, mark => {
+    marks.push(mark);
+    return '"frame_version":"fixed"';
+  });
+  expect(marks, "frame versions replaced").toHaveLength(expected);
+  return { text, version: marks[0] };
+}
+
+async function quotePage() {
+  return normalizeFrame(await body("GET", `/admin/leadgen/quotes/${encodeURIComponent(quote.public_id)}/edit`), 1);
+}
+
 // The editor's endpoints and pages that send theme_json or decide on it (every point in the S2-R7 list).
 function reads(): Read[] {
   const q = encodeURIComponent(quote.public_id), f = encodeURIComponent(funnel.public_id);
@@ -70,10 +86,13 @@ function reads(): Read[] {
       read: async () => (await body("GET", `/quotes/${q}/activation`)).replace(/"computed_at":\d+/g, '"computed_at":0') },
     { name: "readable findings (GET /dyn/check/section/:id?scope=quotes)",
       read: () => body("GET", `/dyn/check/section/${encodeURIComponent(section.public_id)}?scope=quotes`) },
-    { name: "quote editor page", read: async () => unholdLooks(await body("GET", `/admin/leadgen/quotes/${q}/edit`)) },
+    { name: "quote editor page", read: async () => unholdLooks((await quotePage()).text) },
     { name: "themes manager page", read: () => body("GET", `/admin/leadgen/themes?tab=this-funnel&funnel=${f}`) },
     { name: "Studio page opened from the quote",
-      read: async () => unholdLooks(await body("GET", `/admin/leadgen/sections/${encodeURIComponent(section.public_id)}/edit?quote_id=${q}`)) },
+      read: async () => {
+        const html = await body("GET", `/admin/leadgen/sections/${encodeURIComponent(section.public_id)}/edit?quote_id=${q}`);
+        return unholdLooks(normalizeFrame(html, 0).text);
+      } },
   ];
 }
 
@@ -107,7 +126,7 @@ function writes(save: unknown): Read[] {
 
 // Fix round 2 (fix1d R-i, S0 conflict ruling): with a look stored, the editor pages hide the old controls the look holds
 // (inspector/engine.ts holdLookControls: each in <div data-insp-look-held hidden>, one note per entry). The two pages are
-// compared with ONLY that hiding undone, parsed as it is written; heldUndone counts the wrappers removed, so the
+// compared after frame normalization with only that hiding undone; heldUndone counts the wrappers removed, so the
 // R-i case below proves the hiding happened and is the only change. Every other read stays exact.
 let heldUndone = 0;
 function unholdLooks(html: string): string {
@@ -255,6 +274,15 @@ describe("every editor read and save: a funnel's looks never change what the edi
       expect(wrappers, path).toBe(outermostHeld(plain, held));
     }
     store(F1);
+  });
+
+  it("the quote frame version changes with looks and stays stable between reads", async () => {
+    store(F1);
+    const plain = (await quotePage()).version;
+    store(F2());
+    const looks = (await quotePage()).version;
+    expect(looks).not.toBe(plain);
+    expect((await quotePage()).version).toBe(looks);
   });
 
   it("F2 = {looks} reads exactly like F1 = NULL", async () => {

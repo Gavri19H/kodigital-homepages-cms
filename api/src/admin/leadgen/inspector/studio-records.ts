@@ -1,5 +1,6 @@
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
+import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
@@ -372,8 +373,8 @@ export function studioRecordsScript(): string {
     ? 'No funnel uses this theme yet. Apply it to a funnel to set its header, progress and page frame.'
     : 'No funnel uses this section yet. Add it to a funnel to change this.';
   var quoteEditor = document.getElementById('lg-quote-editor');
-  var assignmentChanged = 'The assigned theme changed. Reload the page to review it.';
-  var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
+  var assignmentChanged = 'The theme changed in another tab or by someone else. Review the assigned theme before saving.';
+  var couldNotLoad = 'Could not load these settings. Try again.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
@@ -437,7 +438,8 @@ export function studioRecordsScript(): string {
   }());
 
   function request(path, options) {
-    return fetch('/api/admin/leadgen' + path, options).then(function (reply) {
+    var init = !options && path.endsWith('/frame') ? { headers: { 'X-Look-Version': '1' } } : options;
+    return fetch('/api/admin/leadgen' + path, init).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
@@ -589,8 +591,10 @@ export function studioRecordsScript(): string {
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
-    var confirmedProgress;
+    var confirmedProgress, unansweredFrame, failedFramePaths;
     function remember(record, saved, paths) {
+      unansweredFrame = null;
+      failedFramePaths = null;
       snapshot = JSON.stringify(record);
       cached = JSON.parse(snapshot);
       if (progress) {
@@ -648,20 +652,26 @@ export function studioRecordsScript(): string {
       if (!paths.length) return;
       return Promise.resolve(read()).then(function (loaded) {
         if (!loaded) throw new Error(provider.why);
+        var waiting = owner === 'frame' && pendingTheme(funnel.public_id);
+        if (waiting) return waiting.then(read);
         // X3 (ruling 3b): a record shared beyond this funnel asks first (def.shared).
         return !def.shared ? loaded : def.shared(funnel, paths).then(function () { return loaded; });
       }).then(function (loaded) {
         // The screen can retain a draft across a local reassignment. Replay
         // only its paths on the newly loaded record, never its old identity.
         if (def.url(funnel) !== url || (owner === 'theme' && !quoteEditor && record.id !== loaded.id)) throw new Error(assignmentChanged);
+        // The inspector omits fields put back to their opening values. A failed
+        // frame PUT leaves those paths unconfirmed even alongside a new edit.
+        if (failedFramePaths) paths = Array.from(new Set(paths.concat(failedFramePaths)));
         var next = JSON.parse(snapshot);
         paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
-        if (JSON.stringify(next) === snapshot) return;
+        if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
         var themeOwner = owner === 'theme' || owner === 'funnel-theme';
         function send(currentTheme, again) {
           var headers = { 'Content-Type': 'application/json' };
+          if (owner === 'frame') headers['X-Look-Version'] = '1';
           if (etag) headers['If-Match'] = etag;
           if (themeOwner) Object.assign(headers, lookVersion);
           var body = def.body ? def.body(next, JSON.parse(snapshot), paths, funnel, currentTheme) : next;
@@ -682,7 +692,12 @@ export function studioRecordsScript(): string {
             }
             accepted(reply);
           }, function (error) {
-            if (etag && error.status === 412) {
+            if (owner === 'frame' && (!error.status || error.status === 412)) {
+              failedFramePaths = paths;
+              if (!error.status) unansweredFrame = next;
+              renewTag = true;
+            }
+            if (owner !== 'frame' && etag && error.status === 412) {
               renewTag = true;
               // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
               // a pop-up), which the progress tag covers. The settings stand as this page read them: send once more.
@@ -724,18 +739,24 @@ export function studioRecordsScript(): string {
               inspector.mergeFlowScreenEdits(fresh, before, submitted);
               paths = paths.filter(function (path) { return path !== 'screens'; });
             }
-            paths.forEach(function (path) {
-              var key = path.split('.')[0];
-              var current = JSON.stringify(fresh[key]);
-              if (current !== JSON.stringify(before[key]) && current !== JSON.stringify(next[key])) {
-                throw new Error('Another editor changed these settings. Reload the page to review the saved values.');
-              }
+            paths = paths.filter(function (path) {
+              // Frame controls can edit independent leaves of the same group.
+              var keys = owner === 'frame' ? path.split('.') : [path.split('.')[0]];
+              var current = JSON.stringify(pathValue(fresh, keys));
+              var original = JSON.stringify(pathValue(before, keys)), draft = JSON.stringify(pathValue(next, keys));
+              if (current === original || current === draft) return true;
+              // Undo our unanswered write. A different value belongs to another
+              // editor, so a reverted draft yields to it without writing it back.
+              if (unansweredFrame && current === JSON.stringify(pathValue(unansweredFrame, keys))) return true;
+              if (owner === 'frame' && draft === original) return false;
+              throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
             });
             paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
             next = fresh;
             etag = reply.etag;
             if (JSON.stringify(next) === freshText) {
               renewTag = progress && JSON.stringify(submitted) !== freshText;
+              if (owner === 'frame') def.saved(reply.body, next, funnel, paths);
               remember(flow || progress ? submitted : next, next, paths);
               return;
             }
@@ -752,6 +773,32 @@ export function studioRecordsScript(): string {
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
     } };
+    if (owner === 'frame') provider.target = function () { return funnel && funnel.public_id; };
+    // With every failed field reverted, saveOwner has no change to submit.
+    // Finish the same renewal here, after the inspector has released its draft.
+    if (owner === 'frame') provider.finishRetry = function (report) {
+      if (report.failed.some(function (item) { return item.owner === owner; })) return report;
+      function showSaved() {
+        inspector.records(owner, provider, cached);
+        return report;
+      }
+      if (!failedFramePaths) return showSaved();
+      return write(JSON.parse(snapshot), failedFramePaths).then(function () {
+        report.saved.push(owner);
+        return showSaved();
+      }, function (error) {
+        report.failed.push({ owner: owner, message: error.message });
+        return report;
+      });
+    };
+    if (owner === 'frame') provider.needsRetry = function () { return !!failedFramePaths; };
+    if (owner === 'frame') provider.advance = function (id, previous, saved) {
+      if (!funnel || funnel.public_id !== id || !etag || etag.replace(/^W\//, '') !== previous) return;
+      etag = saved.frame_version;
+      renewTag = false;
+      remember(def.read(saved));
+      inspector.records(owner, provider, cached);
+    };
     inspector.records(owner, provider);
     return provider;
   }
@@ -798,6 +845,85 @@ export function studioRecordsScript(): string {
     return copy;
   }
   var ownStyleOnly = 'This setting belongs to a saved theme. Assign a saved theme to this funnel on its Themes tab to change it.';
+  var inlineSettings = ${jsonForScriptTag(Object.fromEntries(Object.keys(INLINE_THEME_LABELS).map(path => [path, inlineThemeRefusal(path)])))};
+  var editingInline = false;
+  function setsInlineValue(record, path) {
+    return own(inlineSettings, path) && pathValue(record, path.split('.')) != null;
+  }
+  // Several chip rows have no empty choice. The strict PUT needs every remaining
+  // setting cleared together, so offer one removal on the affected theme panels.
+  function showInlineRemoval(record) {
+    if (!quoteEditor) return;
+    var paths = editingInline && record ? Object.keys(inlineSettings).filter(function (path) {
+      return setsInlineValue(record, path);
+    }) : [];
+    ['theme-fonts', 'part-defaults'].forEach(function (entry) {
+      var panel = root.querySelector('[data-insp-entry="' + entry + '"]');
+      if (!panel) return;
+      var previous = panel.querySelector('[data-insp-inline-remove]');
+      if (previous) previous.parentNode.removeChild(previous);
+      if (!paths.length) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-outline';
+      button.setAttribute('data-insp-inline-remove', '');
+      button.textContent = 'Remove settings that need a saved theme';
+      button.addEventListener('click', function () {
+        var labels = ${jsonForScriptTag(INLINE_THEME_LABELS)};
+        if (!window.confirm('Remove these settings from this funnel now?\n' + paths.map(function (path) { return labels[path]; }).join('\n'))) return;
+        button.disabled = true;
+        savedThemeRecord.write({}, paths).then(function () {
+          paths.forEach(function (path) { inspector.overtake('theme', path, undefined); });
+          inspector.refreshChanges(true);
+        }, function (error) {
+          button.disabled = false;
+          window.alert(error.message);
+        });
+      });
+      panel.appendChild(button);
+    });
+  }
+  // Save normally rebases each owner before sending its changes. Refuse these edits
+  // before that happens so every other pending field stays in the same draft.
+  function showInlineRefusals(changes) {
+    var messages = [];
+    var previous = root.querySelectorAll('[data-insp-inline-refusal]');
+    var theme = editingInline && changes.some(function (change) { return own(inlineSettings, change.path); }) &&
+      inspector.collectOwners().find(function (item) { return item.owner === 'theme'; });
+    if (theme) changes.forEach(function (change) {
+      if (!setsInlineValue(theme.record, change.path)) return;
+      var message = inlineSettings[change.path];
+      if (messages.indexOf(message) !== -1) return;
+      messages.push(message);
+      var row = root.querySelector('[data-insp-control="' + change.control + '"]');
+      if (!row) return;
+      if (!row.querySelector('[data-insp-inline-refusal]')) {
+        var note = document.createElement('p');
+        note.className = 'form-help';
+        note.setAttribute('role', 'status');
+        note.setAttribute('data-insp-inline-refusal', '');
+        note.textContent = message;
+        row.appendChild(note);
+      }
+    });
+    Array.prototype.forEach.call(previous, function (note) {
+      if (messages.indexOf(note.textContent) === -1) note.parentNode.removeChild(note);
+    });
+    return messages;
+  }
+  if (!Array.isArray(themeFunnels) && inspector.on && inspector.changes && inspector.saveOwners) {
+    inspector.on('changes', showInlineRefusals);
+    var saveOwners = inspector.saveOwners;
+    inspector.saveOwners = function (options) {
+      if (editingInline && (!options || !options.except || options.except.indexOf('theme') === -1)) {
+        var messages = showInlineRefusals(inspector.changes());
+        if (messages.length) return Promise.resolve({ saved: [], failed: [{ owner: 'theme', message: messages.join(' ') }] });
+      }
+      var retry = pageFrame.needsRetry() && (!options || !options.except || options.except.indexOf('frame') === -1);
+      var saving = saveOwners(options);
+      return retry ? saving.then(pageFrame.finishRetry) : saving;
+    };
+  }
   var savedThemeRecord = null;
   // D9/B3 (owner decision, 12-17: "the funnel's own edit wins for values edited after the release"): in a funnel's
   // own editor (the quote editor) a funnel on a saved theme keeps what is edited here as its own values beside
@@ -820,15 +946,24 @@ export function studioRecordsScript(): string {
   }
   function checkInlineTheme(record, paths) {
     if (paths.some(function (path) {
+      if (own(inlineSettings, path)) return setsInlineValue(record, path);
       var keys = path.split('.');
-      return (keys[0] === 'controls' || keys[0] === 'roles' ||
-        ['typography.headline_weight', 'typography.base_px', 'typography.headline_px',
-          'typography.line_height', 'typography.small_labels', 'typography.font_media'].includes(path)) &&
+      return (keys[0] === 'controls' || keys[0] === 'roles' || path === 'typography.font_media') &&
         pathValue(record, keys) !== undefined;
     })) throw new Error(ownStyleOnly);
   }
   function inlineThemeBody(theme, record, paths) {
-    paths.forEach(function (path) { copyPath(theme, record, path.split('.'), 0); });
+    paths.forEach(function (path) {
+      var keys = path.split('.');
+      if (own(inlineSettings, path) && pathValue(record, keys) == null) {
+        // An empty controls group is itself unknown to the strict theme save.
+        var group = theme[keys[0]];
+        if (isObject(group)) {
+          delete group[keys[1]];
+          if (!Object.keys(group).length) delete theme[keys[0]];
+        }
+      } else copyPath(theme, record, keys, 0);
+    });
     return { theme_json: theme };
   }
   // The saved theme with the funnel's own values on top, merged as a PATCH of the saved theme merges them (each group
@@ -845,6 +980,7 @@ export function studioRecordsScript(): string {
   }
   function registerSavedTheme() {
     var savedItem = null;
+    showInlineRemoval(null);
     ownValues = {};
     // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,
     // so the funnel keeps it as its value, as the quote editor's rows do. null: the row can't show a stored value for it,
@@ -966,7 +1102,11 @@ export function studioRecordsScript(): string {
       // D9/B3: a funnel-editor save changes nothing shared, so nothing is asked.
       shared: function (row, paths) { return funnelValues(row, paths) ? Promise.resolve() : askSharedTheme(row); },
       // C-37: checked once, when the theme record is first read (the panel's reads stay lazy).
-      assigned: function (row) { checkEngine(row); }
+      assigned: function (row, record) {
+        editingInline = funnelOwnTheme(row);
+        showInlineRemoval(record);
+        checkEngine(row);
+      }
     });
     // A save mixing settings of both: the funnel's own go to the funnel, the others (the name) to the saved theme. The
     // shared half goes first, with its question: a No then saves nothing. A later failure says which half is saved.
@@ -975,6 +1115,10 @@ export function studioRecordsScript(): string {
       if (!paths.length) return;
       // Read first: which half a setting belongs to depends on the funnel's own values.
       return Promise.resolve(savedThemeRecord.read()).then(function () {
+        if (editingInline) {
+          var blocked = paths.filter(function (path) { return setsInlineValue(record, path); });
+          if (blocked.length) return Promise.reject(new Error(blocked.map(function (path) { return inlineSettings[path]; }).join(' ')));
+        }
         var kept = paths.filter(keptByFunnel), shared = paths.filter(function (path) { return !keptByFunnel(path); });
         if (!kept.length || !shared.length) return write(record, paths);
         return Promise.resolve(write(record, shared)).then(function () {
@@ -1188,7 +1332,7 @@ export function studioRecordsScript(): string {
     // Only successful writes from this editor advance its funnel context.
     // The screen bindings are chosen at page load, so either owner can have
     // open controls or pending paths when the assignment changes.
-    inspector.themeAssignmentChanged = 'The theme changed in another tab. Reload to review it.';
+    inspector.themeAssignmentChanged = assignmentChanged;
     inspector.acceptFunnelTheme = function (id, theme) {
       if (!contextRequest) return;
       return contextRequest.then(function (row) {
@@ -1282,17 +1426,82 @@ export function studioRecordsScript(): string {
       return cleared.length ? { frame_config_json: record, cleared: cleared } : { frame_config_json: record };
     },
     saved: function (body, submitted, row) {
-      if (quoteEditor && quoteEditor.acceptPageFrame) quoteEditor.acceptPageFrame(row.public_id, body);
+      if (quoteEditor && quoteEditor.acceptPageFrame) {
+        quoteEditor.acceptPageFrame(row.public_id, body);
+        if (row.public_id === templateTarget && body.frame_version) templateVersion = body.frame_version;
+      }
       return body.frame_config || {};
     }
   });
-  if (quoteEditor) quoteEditor.refreshPageFrame = function (id, saved) {
-    if (!contextRequest) return;
-    contextRequest.then(function (row) {
-      if (!row || row.public_id !== id) return;
-      pageFrame.forget();
-      inspector.records('frame', pageFrame, saved);
+  // The quote and inspector islands share this tab's fetch. Observe the write
+  // receipt here so even a new caller participates without a list of save buttons.
+  // A GET is evidence of our write only if BOTH ends of the transition match.
+  var templateTarget, templateVersion, lastFrame;
+  if (quoteEditor) {
+    var data = document.getElementById('lg-quote-data');
+    var opened = data && JSON.parse(data.textContent);
+    templateTarget = opened && opened.funnel_public_id;
+    templateVersion = opened && opened.frame && opened.frame.frame_version;
+    document.addEventListener('lg:target-funnel-frame', function (event) {
+      if (!event.detail || !event.detail.frame) return;
+      templateTarget = event.detail.funnel_public_id;
+      templateVersion = event.detail.frame.frame_version;
     });
+    quoteEditor.refreshPageFrame = function (id, saved) {
+      // Templates can also acknowledge a deliberate retry after a 412.
+      if (lastFrame && id === templateTarget && id === lastFrame.id &&
+          JSON.stringify(saved) === JSON.stringify(lastFrame.config)) {
+        templateVersion = lastFrame.version;
+        return;
+      }
+      // Older servers and empty acknowledgements have no receipt.
+      if (!contextRequest) return;
+      contextRequest.then(function (row) {
+        if (!row || row.public_id !== id) return;
+        pageFrame.forget();
+        inspector.records('frame', pageFrame, saved);
+      });
+    };
+  }
+  // Wait through the receipt's projection before either panel builds a frame PUT.
+  var themeWrites = new Map();
+  function pendingTheme(id) { return themeWrites.get(encodeURIComponent(id)); }
+  if (quoteEditor) quoteEditor.pendingTheme = pendingTheme;
+  var transport = globalThis.fetch;
+  if (transport) globalThis.fetch = function (input, options) {
+    var response = transport(input, options);
+    var url = typeof input === 'string' ? input : String(input.url || input);
+    var origin = window.location && window.location.origin;
+    if (origin && url.indexOf(origin + '/') === 0) url = url.slice(origin.length);
+    if (url.indexOf('/api/admin/leadgen/') !== 0 || !/^(PUT|PATCH|POST|DELETE)$/i.test(options && options.method || input.method)) return response;
+    var observed = response.then(function (reply) {
+      var receipt = reply.ok && reply.headers && reply.headers.get('X-Frame-Change');
+      if (!receipt) return reply;
+      var change = JSON.parse(receipt);
+      // A shared section can keep the marker on several funnels.
+      if (Array.isArray(change)) change = change.find(function (item) { return item.id === (templateTarget || pageFrame.target()); });
+      if (!change) return reply;
+      var projection = change.projected ? reply.clone().json()
+        : request('/funnels/' + encodeURIComponent(change.id) + '/frame').then(function (fresh) { return fresh.body; });
+      return projection.then(function (saved) {
+        if (saved.frame_version !== change.version) return;
+        if (change.projected) lastFrame = { id: change.id, version: change.version, config: saved.frame_config };
+        pageFrame.advance(change.id, change.previous, saved);
+        if (change.id === templateTarget && templateVersion === change.previous && quoteEditor.acceptPageFrame) {
+          quoteEditor.acceptPageFrame(change.id, saved);
+          templateVersion = change.version;
+        }
+      }).then(function () { return reply; }, function () { return reply; });
+    });
+    var theme = /^\/api\/admin\/leadgen\/funnels\/([^/]+)\/theme(?:\?|$)/.exec(url);
+    if (theme) {
+      var id = theme[1];
+      var waiting = Promise.allSettled([themeWrites.get(id), observed]).then(function () {
+        if (themeWrites.get(id) === waiting) themeWrites.delete(id);
+      });
+      themeWrites.set(id, waiting);
+    }
+    return observed;
   };
   // C-9 / C-17b: a pop-up section opened from the Sections list (no funnel in view) edits the pop-up rules of a funnel
   // that uses it: the one holding the requested rule (?popup_rule=), else the first whose rules open this section.

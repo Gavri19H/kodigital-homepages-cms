@@ -61,10 +61,9 @@ import { leadgenPublicChange } from "../../edge/leadgen-change";
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
 // the store — this handler only reads it, never writes).
-import {
-  resolveTokens, validateTheme, winningThemeId, withFunnelOwnValues, type EffectiveTokens, type Problem, type ThemeRecord,
-  followTheme,
-} from "../../public/leadgen/designs/theme";
+import { followTheme, resolveTokens, winningThemeId, withFunnelOwnValues } from "../../public/leadgen/designs/theme";
+import type { EffectiveTokens, Problem, ThemeRecord } from "../../public/leadgen/designs/theme";
+import { readThemeForDisplay } from "../../public/leadgen/designs/theme-display";
 import {
   dynRoleVarsCss, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn,
 } from "../../public/leadgen/designs/theme-dyn";
@@ -118,6 +117,7 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
+import { frameChange, frameVersion } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -1708,9 +1708,13 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     return c.json({ ...(await readLooksBack(c, existing, await sectionDetailJson(c.env.DB, existing, stored))), problems: prepared.problems });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused (the row as this save stores it).
-  const refused = await engineSwitchRefusal(c.env, { sections: [rowAfterSave(existing,
-    { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })] });
+  const changes: ReturnType<typeof frameChange>[] = [];
+  const refused = await engineSwitchRefusal(c.env, {
+    sections: [rowAfterSave(existing, { ...value, address_validation_enabled: value.address_validation_enabled ? 1 : 0 })],
+    markerWritten: (before, theme) => changes.push(frameChange(before, frameVersion(before.frame_config_json, theme))),
+  });
   if (refused) return c.json(refused, 409);
+  if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
   const contentChanged = value.content_json !== existing.content_json;
   if (contentChanged && !mappingWrites.length &&
@@ -2419,7 +2423,7 @@ async function resolveSectionPreviewFrame(
   // the Themes canvas uses — the Themes tab's section chooser previews ANY
   // active section, including ones that belong to no variant, so it cannot
   // use the variant endpoint (which 400s "section_public_id is not a section
-  // of this variant"). Validated with the SAME validateTheme gate the stored
+  // of this variant"). Validated with the SAME display reader the stored
   // column takes: structurally invalid → 400 (never a silent fallback);
   // absent → the funnel's STORED theme_json, byte-identical to today.
   let draftTheme: Record<string, unknown> | null = null;
@@ -2427,7 +2431,7 @@ async function resolveSectionPreviewFrame(
     const rawDraftTheme = raw["draft_theme"];
     if (!isRecord(rawDraftTheme)) {
       fields["frame_context.draft_theme"] = "frame_context.draft_theme must be a JSON object";
-    } else if (validateTheme(rawDraftTheme).theme === null) {
+    } else if (readThemeForDisplay(rawDraftTheme).theme === null) {
       fields["frame_context.draft_theme"] = "frame_context.draft_theme is not a valid theme";
     } else {
       draftTheme = rawDraftTheme;
