@@ -74,7 +74,7 @@ function executeHead(html: string, dataLayer?: QueuedCall[]) {
   const frames: Array<() => void> = [];
   const timers: Array<() => void> = [];
   const window = createContext({
-    Date, document, dataLayer,
+    Date, document, dataLayer, URL, URLSearchParams, location: { href: `https://${host}/lg/home` },
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
     requestAnimationFrame: (fn: () => void) => frames.push(fn),
     setTimeout(fn: () => void, delay: number) {
