@@ -1,6 +1,6 @@
 // R7-032: a Name part keeps two answers, the picker had one row with the part's or the screen's name. R8-120: the order of an auction rule.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { questionsFor } from "../src/public/leadgen/dynamic/l1/client/resolve";
+import { vi } from "vitest"; const { questionsFor } = await vi.importActual<{ questionsFor(config: never): { find(name: string): { field: string } } }>("../src/public/leadgen/dynamic/l1/client/resolve");
 import { addSite, call, createDb, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
