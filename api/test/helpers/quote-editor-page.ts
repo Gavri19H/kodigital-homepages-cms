@@ -70,7 +70,10 @@ export async function quoteEditor(browser: Browser, width: number): Promise<Quot
     asksToStay: () => page.evaluate(() => !(globalThis as any).dispatchEvent(new (globalThis as any).Event("beforeunload", { cancelable: true }))),
     async stop() { await context.close(); db.close(); },
   };
-  page.on("pageerror", error => { editor.errors.push(error.message); });
+  // The board draws its pictures of the screens in sandboxed frames, where a browser refuses any look at service workers. Playwright's own
+  // "block" makes that look, not the page; exactly this message is left out, every other error counts.
+  const sandboxed = "Failed to read the 'serviceWorker' property from 'Navigator': Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag.";
+  page.on("pageerror", error => { if (error.message !== sandboxed) editor.errors.push(error.message); });
   page.on("dialog", dialog => { dialog.accept().catch(() => {}); });
   await context.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
