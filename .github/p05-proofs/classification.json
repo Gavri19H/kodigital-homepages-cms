@@ -1,0 +1,3080 @@
+{
+"rows": [
+{
+"control": "part-addon-offer/style/price-lines-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/skip-as",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/skip-position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/skip-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/skip-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-addon-offer/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-addon-offer/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/layout-of-the-boxes",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-address/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-address/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/animation/when-the-lookup-fills-the-boxes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-address/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-amount/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/animation/when-the-answer-is-valid",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-amount/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-answer-toast/animation/stays-for",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-answers-table/style/show-saved-values-on-the-preview-editor-only",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-answers-table/style/show-which-offer-each-answer-reaches-editor-only",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-bars-chart/style/direction",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/first-last",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/gradient-inside-each-bar",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/bar-thickness",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/value-position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/icon",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/tick-when-a-bar-is-full",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/card-around-it",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-bars-chart/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-bars-chart/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/bars-grow",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/each-bar-takes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/gap-between-bars",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/speed",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/numbers-count-up-with-the-bars",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-bars-chart/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-beforeafter/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-button/style/position",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-button/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-button/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-car/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/on-phones",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/picked-answer-looks",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/answer-text-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-car/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/animation/answers-come-in",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/animation/when-an-answer-is-picked",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-car/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/card-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/strength",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/border-edge",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/sit-on-a-corner-of-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/stick-to-the-screen",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-card/style/more-placement/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-card/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/animation/parts-inside-appear",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/animation/gap-between-them",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-card/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-checkout/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-checkout/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-choice/style/side-picture-width",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/style/side-picture-height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/style/circle-side",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/style/pictures-and-icons-on-the-answers/picture-fit",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/style/more-style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-choice/animation/gap-between-answers",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/animation/when-an-answer-is-picked",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-choice/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-columns/style/more-placement/stick-to-the-screen",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-columns/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/direction",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-contact/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/animation/boxes-come-in",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-contact/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/field-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/labels",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/eye-to-show-the-password",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-create-account/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-create-account/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-create-account/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/shape",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/lines",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/arrows",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/words-sit-in",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/pill-fill",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/pill-border",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/line-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/line-thickness",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/lit-words",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-cycle/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/words-appear",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/gap-between-words",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/lines",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/lit-words",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/repeat",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-cycle/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/look",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-date/style/clear-button-in-the-box",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-date/style/date-order",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-date/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-date/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/animation/when-the-live-line-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-date/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/buttons/hover-and-pressed-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/fields/field-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/fields/label",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/fields/focus-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/shapes/corners",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/shapes/borders",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/shapes/shadows",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/shapes/spacing",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/short-messages/style",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/short-messages/position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/short-messages/stays-for",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-defaults/short-messages/btns-5",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-defaults/checkout-plans/plans-shown-as",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/checkout-plans/picked-plan",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/checkout-plans/crossed-price",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/checkout-plans/crossed-price-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/motion/change-to-the-next-screen",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-defaults/motion/respect-reduce-motion-on-phones",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-defaults/motion/btns-5",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-defaults/motion/picked-answer-motion-stored-read-by-question-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-divider/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-dropdown/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-dropdown/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-email/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/border-opacity",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/link-the-label-to-the-email-box",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-email/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-email/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/animation/when-the-answer-is-valid",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-email/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-foldout/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/border-opacity",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-free-text/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/animation/when-the-answer-is-valid",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-free-text/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/badge-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/arrange",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-get-app/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-get-app/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-grid/style/more-placement/stick-to-the-screen",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-grid/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-group/style/more-placement/stick-to-the-screen",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-group/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-headline/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/animation/count-up-when-shown",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-headline/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/number-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/number-weight",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/label-position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/width",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/tiles-per-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/inside-a-tile",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/tile-labels",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/panel-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-highlight/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/count-up-when-shown",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/count-up-from",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/count-up-time",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/speed",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/several-numbers",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/tiles-appear",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/gap-between-tiles",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-highlight/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/columns-on-phones",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/icon-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-iconlist/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/animation/items-appear",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/animation/gap-between-items",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/animation/ticks",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-iconlist/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-in-page-progress/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/links",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/link-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/link-decoration",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/position",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-legal/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-legal/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-legal/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/line-shape",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/smooth-through-evenly-spaced-values",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/fill-under-the-line",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/fill-start-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/fill-end-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/colour-changes-from-start-to-end",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/end-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/middle-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/end-marker-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/point-tag-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/running-value-position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/point-labels",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/grid-lines",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/point-markers",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/middle-points",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/card-around-it",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-line-chart/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-line-chart/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/line-draws",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/takes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/speed",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/points-and-labels",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/callout",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/a-dot-travels-along-the-line",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/running-value-label",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/hide-running-value-after",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-line-chart/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/bar-thickness",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/while-filling-when-done",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-loading-steps/style/bar-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/bar-end-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/steps-not-started-yet",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-loading-steps/style/more-style/bar-ends",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/more-style/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-loading-steps/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/animation/bars-fill",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/animation/each-bar-takes",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-loading-steps/animation/speed",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-loading-steps/animation/different-time-per-step",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-loading-steps/animation/tick-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-loading-steps/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-multi-select/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-multi-select/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-name/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/layout",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-name/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/animation/when-the-answer-is-valid",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-name/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/unit-label-position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/unit-label-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/unit-label-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/show-live-value-above-the-number-field",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-number/style/live-value-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/live-value-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/space-above-live-value",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/space-below-live-value",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/unit-switch",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/height-in-the-second-unit",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-number/style/switch-order",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/switch-background",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/selected-unit-background",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/switch-text-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/switch-text-weight",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/live-line-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-number/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/animation/when-the-live-line-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-number/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-phone/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/animation/when-the-answer-is-valid",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-phone/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-picture-answers/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-picture-answers/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-picture/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/layout",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/picked-plan",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/price-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/old-price",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/old-price-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/badge-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/ribbon-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/ribbon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/badge-and-tag-on-plans-not-picked",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-plan-cards/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/animation/when-a-plan-is-picked",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/animation/most-popular-ribbon",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-cards/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/tabs-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/picture-shape",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/card",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-plan-stages/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/animation/stage-change",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/animation/stage-change-takes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/animation/auto-play",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-plan-stages/animation/next-stage-peeks-in",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-plan-stages/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/line-between-questions",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-question-group/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/animation/when-a-hidden-question-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-question-group/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/star-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/card-around-it",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-rating/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-rating/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/animation/stars-fill",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/animation/takes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/animation/score-counts-up",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-rating/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/layout",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/style/more-style/name",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/star-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/star-position",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/star-style",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/columns-on-desktop",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/long-text",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/more-style/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/animation/slides",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/seconds-per-slide",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/on-phones-visitors-can-swipe",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/more-motion/slides-move",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/more-motion/time-for-one-full-round-continuous-scroll",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/more-motion/slide-change",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/animation/more-motion/slide-change-takes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/animation/more-motion/next-card-peeks-in",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-reviews/animation/more-motion/wait-before-the-first-slide",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/more-motion/move-between-cards-with",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/more-motion/pause-while-touched",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-reviews/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/ring-thickness",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/ring-ends",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/track-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/number-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-ring-loader/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/animation/takes",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-ring-loader/animation/speed",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-ring-loader/animation/number-counts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/animation/ring",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/animation/at-100",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-ring-loader/animation/repeat",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-ring-loader/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/marker",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/zone-labels",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-scale/style/visitor-s-zone-label",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/grid-lines-behind",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/thickness",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/card-around-it",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-scale/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-scale/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/marker",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/takes",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/speed",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/bubble",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/number-counts-up-with-the-marker",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scale/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-scratch/style/how-it-opens",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-scratch/animation/opens-fully-when-scratched",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-slider/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-slider/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-slides/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-slides/animation/auto-play-every",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-slides/animation/wait-before-the-first-slide",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-slides/animation/time-on-each-slide-optional",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-slides/animation/pause-while-touched",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-sticky/style/stick-to",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-sticky/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-sticky/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-story/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-story/animation/each-slide-stays",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-story/animation/wait-before-the-first-slide",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-story/animation/at-the-last-slide",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-subheadline/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/width",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-subheadline/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/animation/count-up-when-shown",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/animation/count-up-time",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-subheadline/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/last-column",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/text-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-table/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/animation/rows-appear",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-table/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-text/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-text/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-tick-box/style/look",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-tick-box/style/box-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/text-size",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/card-around-it",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-tick-box/style/linked-words-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-tick-box/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/animation/when-ticked",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-tick-box/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/digits-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/position",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-timer/style/background",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-timer/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/animation/digits-change",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/animation/last-minute",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/animation/bar-that-empties",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-timer/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/font",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/background",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/box-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/box-strength",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/box-width",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/box-shape",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/badges-look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/logos",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/logo-height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/alignment",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/more-placement/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/more-placement/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/more-placement/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/more-placement/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/more-placement/space-above-and-below-overrides-the-section-gap",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-trust/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/animation/logos",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-trust/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-yes-no/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-yes-no/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-zip/style/look",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/icon-colour",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/fine-tune-position-up-to-48-px-each-way",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/when-it-sits-in-a-row-with-other-parts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/width-in-its-row",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/height",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/side-by-side-with-the-next-part",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/more-style/pull-up-over-the-part-above",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/style/look-for-the-whole-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "part-zip/animation/how-it-appears",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/animation/starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/animation/extra-wait-before-it-starts",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/animation/when-the-answer-is-valid",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/animation/when-the-answer-is-wrong",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "part-zip/animation/keeps-drawing-attention",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "screen-settings/look/counter",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/look/progress",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/look/count-this-screen-in-the-progress-same-as-this-screen-being-",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/look/keep-on-top-while-scrolling-this-screen-overrides-the-funnel",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/look/show-as",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/flow/show-this-screen-only-when",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/flow/back",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/flow/chosen-screen",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "screen-settings/flow/the-quiz-ends-after-this-screen",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-charts/charts/good",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-charts/charts/middle",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-charts/charts/bad",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-charts/charts/track",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-charts/charts/highlight",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-fonts/sizes/size-scale-phone-desktop",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/background/content-area/alignment",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/background/back-button/on-the-first-screen-go-back-to-the-previous-page",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/logos/show-on",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/logos/images/show-on",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/logos/images/btns-6",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/buttons/show-this-button-when",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-frame/redirect/btns-19",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-header/header/header-stays-on-top-while-scrolling",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-popups/pop-up-frame/tap-outside-closes-the-pop-up",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-progress/style/style",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-progress/style/fills-by",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-progress/style/count-the-current-screen-as-done",
+"verdict": "TRUE-BEHAVIOUR"
+},
+{
+"control": "theme-progress/look/track-same-colour-as-chart-colours-track",
+"verdict": "MISFILED-LOOK"
+},
+{
+"control": "theme-progress/look/stays-on-top-while-scrolling",
+"verdict": "TRUE-BEHAVIOUR"
+}
+]
+}
