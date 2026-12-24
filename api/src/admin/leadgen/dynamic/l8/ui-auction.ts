@@ -162,6 +162,14 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   }
   mountBuilder();
 
+  // R7-248: the one message stands under the form that was used, not at the bottom of the page.
+  ['click', 'submit'].forEach(function (type) {
+    root.addEventListener(type, function (e) {
+      var form = e.target.closest('form');
+      if (form && message.parentNode !== form) { form.appendChild(message); }
+    }, true);
+  });
+
   function busy(value) {
     pending = value;
     all(root, '[data-l8-controls]').forEach(function (el) { el.disabled = value; });

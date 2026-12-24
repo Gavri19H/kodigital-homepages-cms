@@ -182,6 +182,9 @@ describe("product offers in an auction", () => {
     el("l8-rule-form").fire("submit");
     expect(fetch).not.toHaveBeenCalled();
     expect(el("l8-message").textContent).toBe("Add at least one value to each list before saving the rule.");
+    // R7-248 "The refusal stands beside the Add rule button": next after the block that ends with that button.
+    const form = el("l8-rule-form");
+    expect([form.children.at(-1)!.id, form.children.at(-2)!.children.at(-1)!.id]).toEqual(["l8-message", "l8-add-rule"]);
     expect(entry.value).toBe("CA");
 
     mount.querySelectorAll("button").find(b => b.textContent === "Add")!.click();
