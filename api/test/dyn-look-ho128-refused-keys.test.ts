@@ -91,9 +91,20 @@ describe.skipIf(!hasSqlite)("the space above a picture after a given kind", () =
     for (const where of EVERYWHERE) expect.soft(own[where]![1]!.gap, where).toBe("40");
   }, 300_000);
 
-  it.each([["the width chosen in the older Width field", { design_overrides: { size: { width: "m" } } }, 160]] as const)("%s stays when a funnel look sets another width", async (_name, old, want) => {
-    const pic = { ...picture(), ...old }, now = await seen([pic.question_id], { parts: [pic, part("part-text", 9)], funnelLooks: { picture: { "size.width": "300px" } } });
-    for (const where of EVERYWHERE) expect.soft(now[where]![0]!.box[2], where).toBe(want);
+  // A setting's own value counts before a look of the funnel or the theme, whichever of the older fields holds it.
+  it.each([
+    ["a step", { design_overrides: { size: { width: "m" } } }], ["an exact number", { design_overrides: { size: { width: { custom_px: 210 } } } }],
+    ["Full", { design_overrides: { size: { width: "full" } } }], ["Edge to edge", { props: { dyn: { picture: { edge_to_edge: true } } } }],
+    ["Column width, edge", { props: { dyn: { picture: { column_width: "edge" } } } }],
+  ] as [string, Obj][])("the part's own older Width, %s, stays under a funnel's and a theme's width, for every screen and for the computer", async (_name, old) => {
+    const pic = picture();
+    Object.assign(pic, old, { props: { ...pic.props, ...old.props } });
+    const draw = (more: Obj) => seen([pic.question_id], { parts: [pic, part("part-text", 9)], ...more }), was = await draw({});
+    for (const [name, more] of [["funnel", { funnelLooks: { picture: { "size.width": "120px" } } }], ["theme", { theme: { looks: { picture: { "size.width": "120px" } } } }],
+      ["funnel, computer", { funnelLooks: { picture: { "size.width@desktop": "120px" } } }]] as [string, Obj][]) {
+      const now = await draw(more);
+      for (const where of EVERYWHERE) expect.soft(now[where]![0]!.box, `${name} ${where}`).toEqual(was[where]![0]!.box);
+    }
   }, 300_000);
 });
 

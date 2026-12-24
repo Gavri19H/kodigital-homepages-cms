@@ -8,6 +8,7 @@
 import { isTextSizePx } from "../components/typography";
 import { isFrameBrandLogoLayout } from "../designs/frames";
 import { lookEntryOf, PART_LOOK_TYPES } from "../dynamic/r6-m02/looks";
+import { picturePixels, pictureWidths } from "../dynamic/r6-p05/picture-size";
 import { columnReadRow, MAP_ROWS, rowsForRole, type MapRow } from "./map/index";
 import { effectiveLook, exclusivePartners, lookSources, oldFieldOf, replacedBy, rowRoles, type StoredLooks } from "./project";
 import type { LookClear } from "./save";
@@ -44,6 +45,18 @@ function liftOldFields(own: Looks | undefined, level: LookScope, others: readonl
       if (!validateLook({ [role]: { "text.size": size } }, level).length) {
         out = { ...own, [role]: { ...current, "text.size": size } };
       }
+    }
+  }
+  // A picture's own Width keeps its old field too (a step, an exact number or Full). A width that the funnel or its theme sets for
+  // every picture must not cover it, on any screen. A picture set to its column's edge has no width of its own to give.
+  if (isObj(node) && node.type === "ImageBlock" && isObj(node.design_overrides) && isObj(node.design_overrides.size)) {
+    const { width } = node.design_overrides.size, set = isObj(node.props) && isObj(node.props.dyn) ? node.props.dyn.picture : undefined;
+    const column = isObj(set) && (set.edge_to_edge === true || set.column_width === "edge" || set.column_width === "content");
+    const px = picturePixels(width, pictureWidths), value = column || stores(own, "picture", "size.width") ? undefined
+      : px ? `${Math.min(px, 2000)}px` : width === "full" ? "100%" : undefined;
+    for (const key of ["size.width", "size.width@desktop", "size.width@phone"]) {
+      if (value === undefined || !competes("picture", key) || validateLook({ picture: { [key]: value } }, level).length) continue;
+      out = { ...out, picture: { ...(isObj(out?.picture) ? out!.picture : {}), [key]: value } as LookValues };
     }
   }
   for (const role of new Set(rows.flatMap(rowRoles))) {
