@@ -3,6 +3,9 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { savedThemeProviderScript } from "../src/admin/leadgen/inspector/screen-host";
+import { inspectorWidgets } from "../src/admin/leadgen/inspector/adapter";
+import "../src/admin/leadgen/inspector/widgets/r6/p09";
+import { P09_SECTION_WIDGET } from "../src/admin/leadgen/inspector/widgets/r6/p09-ids";
 import { CHANGED_ONLY } from "../src/admin/leadgen/record-etag";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
@@ -209,6 +212,81 @@ describe("saved theme, the settings panel", () => {
     refuse = false;
     expect(await w.save(SIZE)).toBe("");
     expect(stored.controls.button_size).toBe("l");
+  });
+});
+
+// The pop-up's own view in the Studio edits one rule of the funnel's list: its real script on the real server.
+describe("the pop-up rule in the Studio", () => {
+  const CLASH = "Someone else changed this setting. Save again to use yours.";
+  const path = () => `/dyn/l7/settings?quote=${quote}`;
+  const rule = (id: string, n: number, more: Json = {}) => ({ id, popup: sections[n], trigger: { kind: "leave" }, where: [], once: true, ...more });
+  const rules = async () => (await send("GET", path())).json.rules as Json[];
+  let between: (() => Promise<unknown>) | null;
+  beforeEach(() => { between = null; });
+  async function open(n: number) {
+    let provider: Provider | undefined;
+    const script = (inspectorWidgets().find(w => w.id === P09_SECTION_WIDGET)!.source as { script: string }).script;
+    const nothing = () => {};
+    runInNewContext(`(function () { ${script} }())`, {
+      window: { __LG_INSPECTOR__: { studio: { state: () => ({ public_id: sections[n] }) } } }, quote,
+      document: { head: null, addEventListener: nothing }, root: { addEventListener: nothing },
+      records: (_: string, p: Provider) => { provider = p; }, widget: nothing, readonly: nothing, on: nothing,
+      fetch: async (url: string, init: Json) => {
+        if (init.method === "PUT" && between) { const run = between; between = null; await run(); }
+        return admin.request(url, { method: init.method, headers: init.headers, body: init.body }, bindings);
+      },
+    });
+    const record = structuredClone(await provider!.read());
+    return { record, save: () => provider!.write(record, ["rule"]).then(() => "", (error: Error) => error.message) };
+  }
+
+  it.each([true, false])("two windows, first %s: another setting stays, the same setting is told once", async first => {
+    expect((await send("PUT", path(), { rules: [rule("one", 2), rule("two", 3)] })).status).toBe(200);
+    const one = await open(2), two = await open(2), [a, b] = first ? [one, two] : [two, one];
+    a.record.rule.once = false;
+    expect(await a.save()).toBe("");
+    b.record.rule.trigger = { kind: "time_on_screen", seconds: 5 };
+    expect(await b.save()).toBe("");
+    expect(await rules()).toMatchObject([{ id: "one", once: false, trigger: { kind: "time_on_screen", seconds: 5 } }, { id: "two" }]);
+    a.record.rule.trigger = { kind: "time_on_screen", seconds: 9 };
+    expect(await a.save()).toBe(CLASH);
+    expect((await rules())[0]!.trigger.seconds).toBe(5);
+    expect(await a.save()).toBe("");
+    expect(await rules()).toMatchObject([{ id: "one", once: false, trigger: { seconds: 9 } }, { id: "two" }]);
+  });
+  it("the list changes between the read and the write: refused, nothing lost, the next save keeps both", async () => {
+    await send("PUT", path(), { rules: [rule("one", 2)] });
+    const w = await open(2);
+    w.record.rule.once = false;
+    between = () => send("PUT", path(), { rules: [rule("one", 2), rule("two", 3)] });
+    expect(await w.save()).toMatch(/nothing was saved/);
+    expect(await rules()).toMatchObject([{ id: "one", once: true }, { id: "two" }]);
+    expect(await w.save()).toBe("");
+    expect(await rules()).toMatchObject([{ id: "one", once: false }, { id: "two" }]);
+  });
+  it("one person, two quick saves: both count, nobody is blamed", async () => {
+    await send("PUT", path(), { rules: [rule("one", 2)] });
+    const w = await open(2);
+    w.record.rule.once = false;
+    const first = w.save();
+    w.record.rule.trigger = { kind: "time_on_screen", seconds: 5 };
+    const second = w.save();
+    w.record.rule.trigger = { kind: "time_on_screen", seconds: 7 };
+    expect([await first, await second, await w.save()]).toEqual(["", "", ""]);
+    expect(await rules()).toMatchObject([{ id: "one", once: false, trigger: { seconds: 7 } }]);
+  });
+  it("two windows make the pop-up's first rule: one rule, the second is told and can use theirs", async () => {
+    await send("PUT", path(), { rules: [rule("two", 3)] });
+    const a = await open(2), b = await open(2);
+    a.record.rule = rule("aaa", 2);
+    b.record.rule = rule("bbb", 2, { once: false });
+    expect(await a.save()).toBe("");
+    expect(await b.save()).toBe(CLASH);
+    expect(await b.save()).toBe("");
+    expect(await rules()).toMatchObject([{ id: "two" }, { id: "aaa", once: false }]);
+    b.record.rule.once = true;
+    expect(await b.save()).toBe("");
+    expect(await rules()).toMatchObject([{ id: "two" }, { id: "aaa", once: true }]);
   });
 });
 
