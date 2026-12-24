@@ -6,6 +6,7 @@ import * as presets from "../src/public/leadgen/components/presets";
 import * as dto from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { defaultVisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
+import { LG_DYN_ENGINE_FILE } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import * as engine from "../src/public/leadgen/look/engine";
 import * as reader from "../src/public/leadgen/look/reader";
@@ -173,8 +174,10 @@ it("I1: keeps the parsed array and the served bytes for a dynamic page without l
   const { html } = await page(resolved);
   expect(draw).toHaveBeenCalledOnce();
   expect(parse.mock.results.map(r => r.value)).toContain(draw.mock.calls[0]![2]!.storedComponents);
-  // Full response at 2817a8442, before the hydration change.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("57e7ee060fb1126e57a9f2ecc6383893369882c94e1505e6466591d4517aba53");
+  // The full response at 2817a8442, before the hydration change, but for the page script's own file name: that moves with every build
+  // (dyn-r7-live-render pins the names). Measured in this file: the same number on 3d404339, where the whole was still 57e7ee060fb1.
+  expect(html.split(LG_DYN_ENGINE_FILE)).toHaveLength(3);
+  expect(createHash("sha256").update(html.replaceAll(LG_DYN_ENGINE_FILE, "engine.js")).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
 });
 
 it("builds no markup on a classic page, even for a look that would create a dynamic group", async () => {
