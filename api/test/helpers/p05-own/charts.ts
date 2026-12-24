@@ -1,4 +1,5 @@
 // Own saves of the charts, the scale, the cycle, the ring loader, the table and the theme's chart colours.
+import type { Locator } from "playwright";
 import type { MapRow } from "../../../src/public/leadgen/look/map/index";
 import { filled, parse, put, type Obj, type OwnFamily, type OwnKit, type OwnSaveResult, type Stored } from "../dyn-look-p05-asold";
 
@@ -36,7 +37,39 @@ async function themeSave({ w, openControl, rowOn, drawn }: OwnKit, row: MapRow):
   return out;
 }
 
+type Shows = (() => Promise<string | null>) | null;
+/** First and Last are two pairs of a colour list and a colour of one's own in one control. */
+async function barEnd(at: Locator, option: string): Promise<Shows> {
+  const side = /First/.test(option) ? 0 : 1, own = /#[0-9a-f]{6}/.exec(option)?.[0];
+  const field = own ? at.locator("input:not([type=checkbox]):not([type=color])").nth(side) : at.locator("select").nth(side), want = own ?? "accent";
+  if ((await field.inputValue()).toLowerCase() === want) return null;
+  if (own) { await field.fill(own); await field.press("Tab"); } else await field.selectOption(want);
+  return async () => (await field.inputValue()).toLowerCase() === want ? null : `${option.split(":")[0]} shows ${await field.inputValue()}`;
+}
+/** Three buttons; the third opens the list of theme colours. */
+async function lastColumn(at: Locator, option: string): Promise<Shows> {
+  const role = /^(accent|error)$/.test(option) ? option : null, button = at.locator("button").filter({ hasText: new RegExp(`^${role ? "Bold, in a theme colour" : option}$`) }), list = at.locator("select");
+  const now = async () => await button.getAttribute("aria-pressed") === "true" && (!role || await list.inputValue() === role);
+  if (await now()) return null;
+  if (await button.getAttribute("aria-pressed") !== "true") await button.click();
+  if (role) await list.selectOption(role);
+  return async () => await now() ? null : `${option} is not what the control shows`;
+}
+const visual = (part: Obj, add: Obj) => { for (const [k, v] of Object.entries(structuredClone(add))) part.props[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...part.props[k], ...v } : v; };
+const BARS = [25, 50, 100].map((n, i) => ({ label: `Bar ${i + 1}`, value: { num: n }, icon: "\u{1F6B6}" }));
+
 export const charts: OwnFamily = {
   controls: /^(theme-charts|part-(line-chart|bars-chart|scale|cycle|ring-loader|table))\//,
+  prepare: [
+    [/^part-bars-chart\//, part => visual(part, { bars: { items: BARS }, fill: { show: "number" } })],
+    [/^part-ring-loader\/style\/number-size$/, part => visual(part, { fill: { show: "number" }, ring: { size: "large" } })],
+    [/^part-line-chart\/style\/point-tag-colour$/, part => visual(part, { line: { points: 4, labels: "every", point_labels: "bubble" } })],
+    [/^part-line-chart\/style\/smooth-/, part => visual(part, { line: { points: 4 } })],
+  ],
+  values: [
+    [/^part-bars-chart\/style\/gradient-/, { "sample true": [{ path: "props.dyn.chart.bar_gradient", value: true }], "sample false": [{ path: "props.dyn.chart.bar_gradient", value: null }] }],
+    [/^part-line-chart\/style\/smooth-/, { "sample true": [{ path: "props.dyn.chart.smooth_values", value: true }], "sample false": [{ path: "props.dyn.chart.smooth_values", value: null }] }],
+  ],
+  set: [[/^part-bars-chart\/style\/first-last$/, barEnd], [/^part-table\/style\/last-column$/, lastColumn]],
   saves: [[/^theme-charts\/charts\//, themeSave]],
 };

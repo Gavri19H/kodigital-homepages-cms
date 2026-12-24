@@ -39,9 +39,10 @@ import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./leadgen-analytics-harness";
 import { layout } from "./p05-own/layout";
-import { animation } from "./p05-own/animation";
+import { animation, recorded, type Play } from "./p05-own/animation";
 import { charts } from "./p05-own/charts";
 import { answers } from "./p05-own/answers";
+import { views } from "./p05-own/views";
 
 export type Obj = Record<string, any>;
 type Row = Record<string, string | number | null>;
@@ -553,6 +554,8 @@ export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-
 export interface OwnKit {
   w: Awaited<ReturnType<typeof world>>; cam: Awaited<ReturnType<typeof camera>>;
   openControl(row: MapRow, s: Stored, qid: string | null): Promise<Page>;
+  /** Opens a view that is no part (pop-up, exit offer, answer message, create account) from the outline, at the control's tab. */
+  openView(row: MapRow, s: Stored): Promise<Page>;
   rowOn(page: Page, control: string): ReturnType<Page["locator"]>;
   setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null>;
   drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void>;
@@ -565,10 +568,23 @@ export interface OwnFamily {
   content?: [RegExp, Obj][];
   /** Forms of the part without which the setting is not offered or draws nothing. `values`: what this form stores, where it differs from the captured save. */
   forms?: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]>;
+<<<<<<< df023c373
+  /** What the part needs beyond its props: a required answer, questions inside it. */
+  prepare?: [RegExp, (part: Obj) => void][];
+  /** What an option stores, where the captured save or the map says it otherwise. */
+  values?: [RegExp, Record<string, { path: string; value: unknown }[]>][];
+  /** Movements: the page is written down every 50 ms of its own clock, after what the visitor does to start them. */
+  plays?: [RegExp, Play][];
+  /** Controls whose value is set in a way of their own; the result as setValue gives it. */
+  set?: [RegExp, (at: ReturnType<Page["locator"]>, option: string) => Promise<(() => Promise<string | null>) | null>][];
+=======
+  /** What must stand around the part for the setting to show (a neighbour in its row). Changes the screen and says what the part itself gets. */
+  stage?: [RegExp, (screen: Stored, list: Obj[], index: number) => (part: Obj) => Obj][];
+>>>>>>> 0169a94f9
   /** Controls that are not pressed the common way. */
   saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
 }
-const OWN_FAMILIES: OwnFamily[] = [layout, animation, charts, answers];
+const OWN_FAMILIES: OwnFamily[] = [views, layout, animation, charts, answers];
 /** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
 const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
@@ -837,6 +853,16 @@ export async function openAsold() {
     }
     if (qid) await page.locator(`[data-outline-qid="${qid}"]`).first().click();
     else await page.evaluate(`document.querySelector('[data-insp-screen="${row.entry}"]')?.click()`);
+    return shownOn(page, row);
+  }
+  const openView = async (row: MapRow, s: Stored): Promise<Page> => {
+    const page = await editor();
+    await page.goto(`${EDITOR}/admin/leadgen/sections/${s.section.public_id}/edit?quote_id=${w.ids.quote}`);
+    await page.locator(`[data-outline-view="${row.entry}"]`).first().click();
+    return shownOn(page, row);
+  };
+  /** The control on its tab, with every fold open. */
+  async function shownOn(page: Page, row: MapRow): Promise<Page> {
     const control = rowOn(page, row.control), unfold = () => page.evaluate("document.querySelectorAll('[data-insp-root] details, [data-insp-entry] details').forEach(d => d.open = true)");
     await control.waitFor({ state: "attached" });
     await unfold();
@@ -866,7 +892,8 @@ export async function openAsold() {
   }
   /** Sets the value as a person does; returns what the control must show after a reload. Null: it shows this value already. */
   async function setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null> {
-    const at = rowOn(page, row.control), option = at.locator(`[data-insp-option=${JSON.stringify(v.option)}]`);
+    const at = rowOn(page, row.control), option = at.locator(`[data-insp-option=${JSON.stringify(v.option)}]`), way = OWN_FAMILIES.find(f => f.controls.test(row.control))?.set?.find(([control]) => control.test(row.control))?.[1];
+    if (way) return way(at, v.option);
     if (await option.count()) {
       if (await option.first().getAttribute("aria-pressed") === "true") return null;
       await option.first().click();
@@ -977,23 +1004,32 @@ export async function openAsold() {
   /** What was saved, on the visitor's page beside what stood there before, and in the other places. */
   async function drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void> {
     const docs = await w.draw(row.entry, after), bare = await w.draw(row.entry, before), said = stored ? await w.draw(row.entry, stored) : null, roots = [rootOf(qid)], leave = leaves(row.entry);
+    const play = OWN_FAMILIES.find(f => f.controls.test(row.control))?.plays?.find(([control]) => control.test(row.control))?.[1];
     for (const width of WIDTHS) {
-      const open: Page[] = [], shoot = async (html: string, away: boolean) => { const page = await cam.open(html, width, away); open.push(page);
+      const open: Page[] = [], shoot = async (html: string, away: boolean, watch = false) => { const page = await cam.open(watch ? recorded(html, roots[0]!) : html, width, away); open.push(page);
         // The page puts the cursor in its first field, and some settings are for a field at rest.
         await page.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()");
         if (/\/picked-answer-looks$/.test(row.control)) await page.locator(`:is(${rootOf(qid)}) [data-lg-choice]`).first().click({ timeout: 2_000 }).catch(() => {}); // seen on a picked answer alone
         await page.waitForTimeout(400);
-        return cam.read(page, roots); };
+        if (watch) {
+          await play!.act?.(page, roots[0]!);
+          if (play!.wait) await page.clock.runFor(play!.wait);
+          if (play!.act || play!.wait) await cam.run(page, 2_000);
+        }
+        const moments = watch ? await page.evaluate("JSON.stringify(window.__p05moments)") as string : "";
+        return { ...await cam.read(page, roots), moments }; };
       try {
-        const page = await shoot(docs.page, leave), without = await shoot(bare.page, leave), seen = page.seen[0]!;
+        const page = await shoot(docs.page, leave, !!play), without = await shoot(bare.page, leave, !!play), seen = page.seen[0]!;
         if (!seen.rect || !seen.shown) { r.faults.push(`the part is not shown on the page at ${width}: ${await page.page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(rootOf(qid))});
           if (!e) return "it is not in the page"; const up = []; for (let x = e; x && up.length < 6; x = x.parentElement) { const c = getComputedStyle(x); up.push(x.tagName + "." + x.className + " " + c.display + " " + c.visibility + " " + c.opacity + " " + x.offsetWidth + "x" + x.offsetHeight); }
           return up.join(" < ") + " :: " + e.outerHTML.slice(0, 300); })()`)}`); continue; }
-        const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && !await pixelsApart(page, without, 0);
+        const same = JSON.stringify([seen.css, seen.motion]) === JSON.stringify([without.seen[0]!.css, without.seen[0]!.motion]) && page.moments === without.moments && !await pixelsApart(page, without, 0);
+        // A difference counts only when two drawings of one page play alike.
+        if (play && !same) { const again = await shoot(bare.page, leave, true); if (again.moments !== without.moments || JSON.stringify(again.seen[0]!.motion) !== JSON.stringify(without.seen[0]!.motion)) { r.faults.push(`${UNSTEADY}${width}`); continue; } }
         if (said) {
-          const as = await shoot(said.page, leave);
+          const as = await shoot(said.page, leave, !!play);
           // By what is drawn: "left" and the start of the line are two words for one place.
-          if (JSON.stringify(seen.motion) !== JSON.stringify(as.seen[0]!.motion) || JSON.stringify(seen.rect) !== JSON.stringify(as.seen[0]!.rect) || await pixelsApart(page, as, 0))
+          if (page.moments !== as.moments || JSON.stringify(seen.motion) !== JSON.stringify(as.seen[0]!.motion) || JSON.stringify(seen.rect) !== JSON.stringify(as.seen[0]!.rect) || await pixelsApart(page, as, 0))
             r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
         }
         if (!same) r.effect.push(`${label} ${width}`);
@@ -1016,20 +1052,25 @@ export async function openAsold() {
    *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
   async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
     const family = OWN_FAMILIES.find(f => f.controls.test(row.control)), way = family?.saves?.find(([control]) => control.test(row.control))?.[1];
-    if (way) return way({ w, cam, openControl, rowOn, setValue, drawn }, row);
+    if (way) return way({ w, cam, openControl, openView, rowOn, setValue, drawn }, row);
     const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
-    // In the sample's narrow column Large and Full are both the whole column.
-    if (/\/width-in-its-row$/.test(row.control)) (full.frame as Obj).section_slot = { ...(full.frame as Obj).section_slot, max_width_px: 720 };
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
+    const stage = family?.stage?.find(([control]) => control.test(row.control))?.[1](full, at.list, at.index);
     const forms = family?.forms?.[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
       : [plainPart(row.entry, node), node].map((n, i) => {
         const part = structuredClone({ ...formFor(row, n, i > 0), question_id: qid }) as Obj;
         for (const [control, add] of family?.content ?? []) if (control.test(row.control)) part.props = { ...part.props, ...structuredClone(add), ...add.dyn && { dyn: { ...part.props?.dyn, ...structuredClone(add.dyn) } } };
         return part;
       });
+<<<<<<< df023c373
+    for (const part of parts) for (const [control, fix] of family?.prepare ?? []) if (control.test(row.control)) fix(part);
+    const own = family?.values?.find(([control]) => control.test(row.control))?.[1];
+=======
+    if (stage) for (const part of parts) Object.assign(part, stage(part));
+>>>>>>> 0169a94f9
     /** The value as this form of the part stores it. */
-    const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
+    const on = (v: Value, i: number): Value => { const w = forms?.[i]?.values?.[v.option] ?? own?.[v.option]; return w ? { ...v, writes: w.map(x => ({ owner: "part", ...x })) } as Value : v; };
     const withNode = (n: Obj): Stored => { at.list[at.index] = n; return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } }; };
     const partOf = (s: Stored) => JSON.stringify(filled(parse(s.section.content_json).components));
     const look = (s: Stored) => { const n = nodes(parse(s.section.content_json).components).find(x => String(x.question_id) === qid); return Object.keys(n?.look ?? {}).length > 0; };
@@ -1087,7 +1128,7 @@ export async function openAsold() {
     }
     return out;
   }
-  return { prove, editorLeg, ownSave, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
+  return { prove, editorLeg, ownSave, press: { openControl, rowOn, setValue }, world: w, counts: () => ({ writes, loads: cam.loads() }), close: async () => { await cam.close(); await teardown(); } };
 }
 
 // ---- the verdict of a run ------------------------------------------------------------------------------------------------------
