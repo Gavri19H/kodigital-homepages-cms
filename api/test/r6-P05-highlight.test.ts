@@ -467,7 +467,8 @@ describe("number size: after any short sequence the part has the size given last
   ];
   it.each(starts)("%s", (name, start) => {
     const opened = String(start.look ?? start.style?.number_size_px ?? 26);
-    const steps = ["Large", "Huge", opened, "60", "empty", "leave", "reset"];
+    // Extra large is the opened size of look 40: a size lost after a reset only shows on one that is not the default.
+    const steps = ["Large", ...(start.look ? ["Extra large"] : []), "Huge", opened, "60", "empty", "leave", "reset"];
     const wrong: string[] = [];
     for (const a of steps) for (const b of steps) for (const done of [[a, b], [a, "leave", b]]) {
       if (known.some(([, from, way]) => from === name && way === done.join(" > "))) continue;
