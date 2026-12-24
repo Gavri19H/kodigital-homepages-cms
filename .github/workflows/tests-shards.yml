@@ -1,23 +1,38 @@
-name: Proof of the open settings, pressed, saved, loaded again, drawn
+name: Proof of charts, number, table and Animation tabs as own saves
 
-# Trial branch only, never merged: every setting the map still calls open runs through the own-save proof tool.
+# Trial branch looks/ci/c-tool-2 only, never merged: controls that keep their old field, pressed, saved, loaded again, drawn.
 on:
   push:
-    branches: ['looks/ci/s0-proof-*']
+    branches: ['looks/ci/c-tool-2']
 
 permissions:
   contents: read
 
 jobs:
-  proof:
-    name: Proof ${{ matrix.part }}
+  types:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 45
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run test/dyn-look-p05-asold-planted.test.ts test/dyn-look-p05-moved-in.test.ts test/dyn-look-p05-generator.test.ts test/dyn-look-p05-own-places.test.ts --reporter=verbose
+  proof:
+    name: Charts ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 24
       matrix:
-        part: [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20, m21, m22, m23, m24, m25, m26, m27, m28, m29]
+        include:
+          - part: q0
+            own: '^(part-multi-select/style/exact-card-width|part-multi-select/style/minimum-answer-height|part-question-group/animation/when-the-answer-is-wrong|part-create-account/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-create-account/style/more-placement/side-by-side-with-the-next-part|part-headline/style/width|part-story/animation/slide-change|part-in-page-progress/animation/gap-between-steps)$'
+          - part: q1
+            own: '^(part-multi-select/style/exact-card-height|part-multi-select/style/side-picture-width|part-exit-offer/style/more-placement/fine-tune-position-up-to-48-px-each-way|part-create-account/style/more-placement/height|part-sticky/style/more-placement/height|part-text/style/size|part-in-page-progress/animation/steps-down-the-page-appear)$'
     env:
       P05_PROOFS: '1'
       P05_STATE: ${{ github.workspace }}/proof-state
@@ -26,6 +41,8 @@ jobs:
         working-directory: api
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
@@ -34,14 +51,30 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: mkdir -p "$P05_STATE" && cp test/fixtures/dyn-look-p05-oldside.json "$P05_STATE/oldside-fixture.json"
-      - name: As an own save
+      - if: matrix.rows
+        run: npx tsx scripts/dyn-look/map-gen/generate.ts --candidates
+      - name: As a look
+        if: matrix.rows
         env:
-          P05_RUN: open-${{ matrix.part }}
+          P05_RUN: tool2-${{ matrix.part }}
+          P05_ROWS: ${{ matrix.rows }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts --reporter=verbose || true
+      - if: matrix.own
+        name: As an own save
+        env:
+          P05_RUN: tool2-${{ matrix.part }}
+          P05_OWN: ${{ matrix.own }}
+        run: npx vitest run test/dyn-look-p05-asold.test.ts -t "own save" --reporter=verbose || true
+      - name: Planted faults, every one must be red
+        env:
+          P05_OWN: '^(part-headline/style/width|part-multi-select/style/exact-card-width|part-text/style/size)$'
         run: |
-          export P05_OWN="$(node -p "'^('+require('./scripts/ci/proof-parts.json')['${{ matrix.part }}'].join('|')+')$'")"
-          npx vitest run test/dyn-look-p05-asold.test.ts -t "own save" --reporter=verbose || true
+          for fault in still unsaved; do
+            P05_PLANT=$fault P05_RUN=planted-$fault-${{ matrix.part }} npx vitest run test/dyn-look-p05-asold.test.ts -t "own save" --reporter=verbose > "planted-$fault.txt" 2>&1 || true
+            grep -E "own-save|→|Tests " "planted-$fault.txt" | cut -c1-300 | sed "s/^/PLANTED $fault: /"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: proof-open-${{ matrix.part }}
+          name: proof-tool-2-${{ matrix.part }}
           path: proof-state/asold-*
