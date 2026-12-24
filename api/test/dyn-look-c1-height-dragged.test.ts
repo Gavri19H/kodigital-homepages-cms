@@ -17,6 +17,36 @@ function saved(node: Obj, height?: unknown): Obj {
 }
 const step = (entry: string) => MAP_ROWS.find(r => r.entry === entry && r.kind === "look" && r.binding.path === "design_overrides.size.height")!;
 
+/** As `saved`, for the width a person drags. */
+function draggedWidth(node: Obj, px: number): Obj {
+  const stored = { components: [node] }, view = structuredClone(partReadBack(stored)) as { components: Obj[] }, part = view.components[0]!;
+  ((part.design_overrides ??= {}).size ??= {}).width = { custom_px: px };
+  return (writePartEdits(partWithoutEchoes(stored, view), partLookEdits(stored, view, undefined, true)) as { components: Obj[] }).components[0]!;
+}
+const INPUTS: [string, Obj][] = [["part-date", { type: "DateQuestion", internal_field: "day" }], ["part-email", { type: "EmailInputQuestion", internal_field: "email" }],
+  ["part-free-text", { type: "FreeTextQuestion", internal_field: "words" }], ["part-number", { type: "NumberInputQuestion", internal_field: "count" }],
+  ["part-phone", { type: "PhoneInputQuestion", internal_field: "phone" }], ["part-zip", { type: "ZIPInputQuestion", internal_field: "zip" }]];
+
+it.each(INPUTS)("%s: an inner space set by hand stays when the height is dragged", (entry, part) => {
+  const medium = step(entry).options.medium!;
+  for (const own of [{ "box.pad.top": 30, "box.pad.bottom": 30 }, { "box.pad.top": 30 }, { "box.pad.left": 40 }]) {
+    const node: Obj = { ...part, question_id: "q", look: { input: { ...medium, ...own } } }, after = saved(node, { custom_px: 120 });
+    const { "size.min_height": _, ...rest } = node.look.input;
+    // Nothing but the step goes: its own spaces go with it only when both are still the step's.
+    const kept = "box.pad.left" in own ? own : rest;
+    expect(after).toEqual({ ...part, question_id: "q", look: { input: kept }, design_overrides: { size: { height: { custom_px: 120 } } } });
+  }
+});
+
+// The number's Alignment is no look yet: it has nothing here to lose.
+it.each(INPUTS.filter(([entry]) => entry !== "part-number"))("%s: Alignment stays when the width is dragged", (entry, part) => {
+  const align = MAP_ROWS.find(r => r.control === `${entry}/style/more-style/alignment` && r.kind === "look")!;
+  for (const [name, side] of Object.entries(align.options)) {
+    const node: Obj = { ...part, question_id: "q", look: { [align.role]: { ...side }, input: { ...(align.role === "input" ? side : {}), "size.width": "384px" } } };
+    expect(draggedWidth(node, 248), name).toEqual({ ...part, question_id: "q", design_overrides: { size: { width: { custom_px: 248 } } }, look: { [align.role]: { ...side } } });
+  }
+});
+
 it.each(KINDS)("%s: a step, then the dragged edge, then a step, then Auto", (entry, part) => {
   const row = step(entry), role = row.role;
   let node: Obj = { ...part, question_id: "q", look: { [role]: { "text.colour": "primary" } } };
