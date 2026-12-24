@@ -149,12 +149,12 @@ export function answerCardCss(
     const choices = node.type === "TwoButtonYesNo"
       ? [{ value: true, style: props.yesStyle }, { value: false, style: props.noStyle }]
       : Array.isArray(node.choices) ? node.choices : [];
-    // The card's inline choice_text alignment is horizontal for a column of photo
-    // and text. In the right-picture grid that axis is vertical. The shared look
-    // already centres cards with no inline alignment.
-    if (look.look === "picture_right" && (record(props.choice_text).align || choices.some(item => record(record(item).style).align))) {
-      css += `${root}[data-l2-look="picture_right"] > button[data-lg-choice]{align-items:center!important}`;
-    }
+    // The card's inline choice_text alignment is horizontal for a column. In a row that axis is vertical, so "Left" would mean the top
+    // edge. Rows: the lists with their "Other" card, a Buttons answer unless its media stands on top, any answer with media beside its words.
+    const { place } = record(dyn.answer_media), own = "button[data-lg-choice]", withMedia = ":has(> :is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img))", list = look.look === "picture_right" ? '[data-l2-look="picture_right"]' : look.look === "list_circles" || look.look === "list_ticks" ? "" : undefined;
+    const rows = list !== undefined ? [`${list} > ${own}`, `${list} > button[data-lg-other-trigger]`] : record(dyn.multi_style).buttons === true ? [` > ${own}${place === "top" || place === "background" ? `:not(${withMedia})` : ""}`]
+      : (place === "left" || place === "right") && !record(dyn.answer_style).look ? [` > ${own}${withMedia}`] : [];
+    if (record(props.choice_text).align || choices.some(item => record(record(item).style).align)) css += rows.map(row => `${root}${row}{align-items:center!important}`).join("");
     if (record(dyn.answer_style).look === "round_pop") {
       // Focus has its own outline. The transparent border must not shrink the photo.
       css += `${root}[data-r6-answer-look="round_pop"]:not(.lg-error) > button[data-lg-choice][aria-checked="false"]:not(${picked}){border-width:0!important}`;

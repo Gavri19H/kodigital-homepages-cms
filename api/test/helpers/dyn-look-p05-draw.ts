@@ -239,11 +239,11 @@ async function reach(page: Page, roots: string[]) {
   return there;
 }
 /** The parts at `roots`, measured in every document given, at 390 and 1280. A part of the visitor page is measured on its own
- *  screen, a whole page on its first screen and on the screen of the parts. */
-export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>) {
+ *  screen, a whole page on its first screen and on the screen of the parts. `inPage` reads something else than the look properties. */
+export async function measureDocs(roots: string[], docs: Partial<Record<Place, string>>, inPage = measureInPage) {
   await openPages();
   const read = async (where: string, html: string) => {
-    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(measureInPage, { roots, props: PROPS });
+    const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(inPage, { roots, props: PROPS });
     const visitor = where.startsWith("page ");
     shown.html = visitor ? visitorPage(html, roots) : html;
     await page.goto("https://p05.invalid/", { waitUntil: "load" });
@@ -262,7 +262,7 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
   };
   return Object.fromEntries((await Promise.all(PLACES.flatMap(place => docs[place] === undefined ? [] : WIDTHS.map(width => read(`${place} ${width}`, docs[place]!))))).flat());
 }
-export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>) => measureDocs(roots, await drawFourPlaces(fixture, 390));
+export const measure = async (roots: string[], fixture: ReturnType<typeof lookFixture>, inPage = measureInPage) => measureDocs(roots, await drawFourPlaces(fixture, 390), inPage);
 export async function closePages(): Promise<void> { await browser?.close(); browser = undefined; pages.clear(); await teardown(); }
 /** The same value, apart from the browser's rounding: a number may differ by a hundredth. */
 const NUMBER = /-?\d*\.?\d+(?:e-?\d+)?/g;
