@@ -1,6 +1,6 @@
 // Order 220 in a browser: Left and Right move a Pill or Band label under its picture, on the page, in Preview and on the canvas alike.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FUNNEL } from "./helpers/dyn-look-connections";
+import { FUNNEL } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, WIDTHS, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 
 const picture = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#888"/></svg>');

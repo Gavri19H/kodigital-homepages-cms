@@ -1,6 +1,6 @@
 // Order 211 in a browser: a pinned bar's own fill, border colour and shadow while it is held, on the page, in Preview and on the canvas.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FUNNEL } from "./helpers/dyn-look-connections";
+import { FUNNEL } from "./helpers/dyn-look-s6-apply";
 import { holds, next, startBoth, text, WIDTHS, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 
 const LOOK = { "state.stuck.fill": "#123456", "state.stuck.shadow": { x: 0, y: 4, blur: 9, spread: 0, colour: "#abcdef" } };
