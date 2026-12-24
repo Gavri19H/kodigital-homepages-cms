@@ -18,6 +18,7 @@ import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { rowHash } from "../scripts/dyn-look/map-gen/spec";
 import { ON_EVENT, asoldFiles, isMapped, judge, landedFrom, openAsold, WIDTHS, type Baseline, type EditorResult, type OwnSaveResult, type RowResult } from "./helpers/dyn-look-p05-asold";
 import { PLACES } from "./helpers/dyn-look-check7-pages";
+import { knownPlaces, placeFaults } from "./helpers/p05-own/places";
 
 const STATE = process.env.P05_STATE ?? "", FINAL = process.env.P05_FINAL === "1", TIMEOUT = 5_400_000;
 const RUN = process.env.P05_RUN ?? `proof-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
@@ -130,6 +131,10 @@ describe.runIf(OWN)("an own save is stored, shown again and drawn", () => {
     for (const r of results) console.log(`own-save ${r.control} | ${r.option} | changes the page: ${r.effect.join(", ") || "no"} | other places differ in ${r.apart.length}${r.cleared ? " | the default: nothing is stored" : ""}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`);
     expect(results.length, "nothing was pressed").toBeGreaterThan(0);
     expect(results.flatMap(r => r.faults.map(f => `${r.option}: ${f}`))).toEqual([]);
+    // The canvas, the Preview and Play draw what the page draws, but for the named list that may only shrink (helpers/p05-own/places.ts).
+    const unseen = [...new Set(results.flatMap(r => r.unseen ?? []))];
+    for (const u of unseen) console.log(`not drawn ${row.control} | ${u}`);
+    expect(placeFaults(row.control, unseen, knownPlaces())).toEqual([]);
   }, TIMEOUT);
 });
 

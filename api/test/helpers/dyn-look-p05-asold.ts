@@ -40,6 +40,8 @@ import { loadFixture, type Fixture } from "./dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./leadgen-analytics-harness";
 import { layout } from "./p05-own/layout";
 import { animation, recorded, type Play } from "./p05-own/animation";
+import { chosenFaults } from "./p05-own/nothing-chosen";
+import { missingIn, type Pair } from "./p05-own/places";
 import { charts } from "./p05-own/charts";
 import { answers } from "./p05-own/answers";
 import { views } from "./p05-own/views";
@@ -555,7 +557,9 @@ export interface OwnSaveResult { control: string; option: string; faults: string
   /** The form of the part, or the way to the setting, when there is more than one. */
   form?: string;
   /** The value is what the part shows with nothing stored: the editor stores nothing for it, and the page draws what the stored value draws. */
-  cleared?: boolean }
+  cleared?: boolean;
+  /** Places that don't draw what the page draws (p05-own/places.ts), "canvas 390: nothing changes". */
+  unseen?: string[] }
 /** These play on an event the drawing does not cause (after an answer, when a lookup fills the boxes): here only what is stored is proven. */
 export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-line-appears|lookup-fills-the-boxes)$/;
 /** Where a setting that is no part's is seen: the screen that is drawn, what of its page is compared, and what the visitor does first. */
@@ -1103,7 +1107,21 @@ export async function openAsold() {
           if (page.moments !== as.moments || JSON.stringify(seen.motion) !== JSON.stringify(as.seen[0]!.motion) || JSON.stringify(seen.rect) !== JSON.stringify(as.seen[0]!.rect) || await pixelsApart(page, as, 0))
             r.faults.push(`the editor stores nothing for it, but the page draws the stored value differently at ${width}`);
         }
-        if (!same) r.effect.push(`${label} ${width}`);
+        if (!same) {
+          r.effect.push(`${label} ${width}`);
+          // ---- the other places draw it too (p05-own/places.ts)
+          const css = async (a: Shot, b: Shot, at: number[]) => Promise.all(at.map(i => Promise.all([cam.detail(a.page, roots, [0, i]), cam.detail(b.page, roots, [0, i])])));
+          const pairOf = async (a: Shot, b: Shot, at: number[], moving: boolean): Promise<Pair> => { const [x, y] = [a.seen[0]!, b.seen[0]!];
+            return { count: [x.css.length, y.css.length], css: x.css.length === y.css.length && at.every(i => i < x.css.length) ? await css(a, b, at) : [],
+              same: JSON.stringify(x.css) === JSON.stringify(y.css) && (!moving || JSON.stringify(x.motion) === JSON.stringify(y.motion)) && !await pixelsApart(a, b, 0) }; };
+          const at = seen.css.map((d, k) => d === without.seen[0]!.css[k] ? -1 : k).filter(k => k >= 0).slice(0, ELEMENTS);
+          const still = await pairOf(without, page, at, false), waits = !!(play?.act || play?.wait);
+          for (const place of PLACES) if (place !== "page" && !on && (place === "play" || (!waits && !still.same))) {
+            const live = place === "play", a = await shoot(bare[place], false, live && !!play), b = await shoot(docs[place], false, live && !!play), there = await pairOf(a, b, at, live);
+            if (live && play && a.moments !== b.moments) there.same = false;
+            for (const what of missingIn(live ? { ...still, same: false } : still, there)) (r.unseen ??= []).push(`${place} ${width}: ${what}`);
+          }
+        }
         for (const place of PLACES) if (place !== "page" && !on) { // a whole page has no like in the canvas and Preview
           const shot = await shoot(docs[place], false), there = shot.seen[0]!, where = `${option}, ${place} ${width}`;
           if (!there.rect || !there.shown) { r.apart.push({ where, property: "shown", old: "yes", look: "no" }); continue; }
@@ -1204,7 +1222,8 @@ export async function openAsold() {
           ready.set(raw, base);
           const sides = partSides(row, v, base, whole), start = partSides(row, other, base, whole).old;
           // The value the editor shows with nothing stored cannot be pressed there: it is pressed over another one alone.
-          const fresh = await press(base, sides.bare, v, r, "pressed on nothing");
+          const known = r.faults.length, fresh = await press(base, sides.bare, v, r, "pressed on nothing");
+          if (fresh || r.faults.length === known) r.faults.push(...chosenFaults(row.control, !!fresh, !!r.cleared));
           const over = other === v ? null : await press(base, start, v, r, `pressed over ${other.option}`);
           const after = fresh ?? over;
           if (!after) { if (!r.faults.length) r.faults.push("the value could not be pressed"); break; }
