@@ -678,7 +678,9 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
     for (const only of new Set(elements.map(el => el.only))) {
       if (only && !only.some(k => base.has(k) || twins.has(k) || phones.has(k))) continue;
       const els = elements.filter(el => el.only === only);
-      const allows = (k: string) => !frameDrawn(role, k) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
+      // The frame draws only the shared value, and beside a content alignment the text alignment gives way.
+      const allows = (k: string, stored = base) => !(stored === base && frameDrawn(role, k, values)) &&
+        !(k === "text.align" && stored.has("place.content_align") && frameDrawn(role, "place.content_align")) && (only ? only.includes(k) : !backdrop || k !== "box.backdrop_blur");
       const layers = overlays.filter(el => el.only === only).flatMap(el => forms(scope, el, opts.partScope));
       // Keep the registered colour-only drawing where it already paints this host. A tint,
       // custom geometry or responsive change needs the whole image composed below instead.
@@ -695,8 +697,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
-          has: k => allows(k) && stored.has(k),
-          get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
+          has: k => allows(k, stored) && stored.has(k),
+          get: k => allows(k, stored) ? stored.get(k) ?? base.get(k) : undefined,
         };
         write(out, scope, def, registry, opts.partScope, els, c);
         if (levels && c.has("size.height") !== c.has("size.min_height")) {
@@ -826,6 +828,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
+    // The header caps its logo's height (default-funnel styles.ts): a typed height lifts the cap, as for answer pictures.
+    if (el.sel === ".lg-frame-header img.lg-logo-img" && c.has("size.height") && c.get("size.height") !== "auto") decls = [...decls, ["max-height", "none"]];
     // An inner element stands inside another element of its role, which already carries the stored space around it and the move.
     if (el.inner) decls = decls.filter(([p]) => !/^(translate|margin-(top|bottom|left|right))$/.test(p));
     // Keep a fixed width against shrink. A share of a flex row also has to release its
