@@ -131,12 +131,12 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
   function setDrawn(step: string, base: string, end: string, value: unknown, chip?: boolean): void {
     var before = Object.assign({}, own, refusable), names = rivals[step]!, key = base + end;
     var whole = !broken(step, end), follow = false;
-    // Only this level's desktop numbers can lean on the phone. Read their backing before changing it.
-    var desktop = !end && names.some(function (name) { return own[name + DESKTOP] !== undefined; }) ? form(step, DESKTOP).numbers : undefined;
+    // Desktop numbers at either level can lean on the shared line.
+    var desktop = !end ? form(step, DESKTOP).numbers : undefined;
     var phone: Form = desktop ? form(step, "") : {};
     var prior = phone.numbers || {};
-    // Older, incomplete desktop numbers need the original step to supply their missing values.
-    if (phone.step !== undefined && broken(step, DESKTOP)) prior = drawn[step]![phone.step] || {};
+    // An old step supplies only the missing colour. Missing desktop lengths draw as zero.
+    if (phone.step !== undefined && broken(step, DESKTOP)) prior = { "box.shadow.colour": drawn[step]![phone.step]?.["box.shadow.colour"] };
     function clearNumbers(at: string): void { names.forEach(function (name) { delete own[name + at]; }); }
     function takeBack(): void {
       clearNumbers(end);
@@ -151,12 +151,18 @@ export function lookTabs(host: any, o: LookTabsOptions): void {
       var sizes = left.filter(function (name) { return !/\.colour$/.test(name); });
       var none = sizes.length > 0 && sizes.every(function (name) { return own[name + end] === 0; });
       // Resetting the last different desktop size takes the colour with it, even if the colour differs.
-      follow = end === DESKTOP && base !== step && own[key] !== undefined && !/\.colour$/.test(base) && sizes.every(function (name) {
+      var resetSize = end === DESKTOP && base !== step && own[key] !== undefined && !/\.colour$/.test(base);
+      follow = resetSize && sizes.every(function (name) {
         return own[name + end] === (draws?.[name] ?? under.numbers?.[name] ?? form(step, "").numbers?.[name] ?? 0);
       });
       delete own[key];
       if (follow) takeBack();
       else if (base === step) { /* the step alone */ }
+      // Over a shared step only this size follows it. Completing the others would replace their zeros.
+      else if (resetSize && draws && !none && form(step, "").step !== undefined) {
+        if (draws[base] !== 0) own[key] = draws[base];
+        follow = true;
+      }
       // Numbers below: this one comes back on its own (a colour filled in for it goes with it).
       else if (from === undefined && under.numbers && !none) {
         if (!sizes.length && !names.every(function (name) { return under.numbers![name] !== undefined; })) clearNumbers(end);

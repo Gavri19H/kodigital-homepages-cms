@@ -325,3 +325,128 @@ describe.each(["themes", "editor"] as const)("%s: Reset of the computer's own li
     }
   });
 });
+
+it.each([step, "None", y, colour] as const)("F1: editor %s, Save, visit, Reset keeps the theme's desktop shadow", async name => {
+  for (const numbers of [{ [blur + desk]: 35 }, four]) {
+    const f = await setup("editor", { ...five, ...numbers }, {});
+    const start = drawn(f.below, await f.own());
+    const first = await f.openKind();
+    edit(first.card, name);
+    const own = await first.save(), picture = drawn(f.below, own);
+    const next = await f.openKind();
+    edit(next.card, name, true);
+    const reset = await next.save();
+    const label = JSON.stringify(numbers);
+    expect.soft(picture.desktop, label).toEqual(start.desktop);
+    expect.soft(drawn(f.below, reset), label).toEqual(start);
+    expect(picture.phone).toEqual(name === step ? steps.lg : name === "None" ? none : { ...five, [name]: picks[name] });
+    for (const key of deskKeys(own)) {
+      const without = { ...own };
+      delete without[key];
+      expect(drawn(f.below, without).desktop, key).not.toEqual(start.desktop);
+    }
+  }
+});
+
+it.each([{ [blur + desk]: 35 }, four])("F1: Reset a saved editor colour with only theme desktop numbers %j", async numbers => {
+  const f = await setup("editor", { ...five, ...numbers }, { [colour]: picks[colour] });
+  const start = drawn(f.below, await f.own());
+  const p = await f.openKind();
+  edit(p.card, colour, true);
+  const own = await p.save();
+  expect(drawn(f.below, own)).toEqual({ phone: five, desktop: start.desktop });
+  expect(own).toEqual({ [colour + desk]: picks[colour] });
+});
+
+function shadowField(card: FakeNode, key: typeof x | typeof blur | typeof step, value: number | string, desktop = false) {
+  const row = one(card, "data-look-key", key), twin = one(row, "data-look-desktop");
+  if (desktop) twin.fire("click");
+  const input = walk(row).find(n => n.tagName === (key === step ? "SELECT" : "INPUT"))!;
+  input.value = String(value);
+  input.fire("change");
+  if (desktop) twin.fire("click");
+}
+
+const hardEdge = { ...five, [x]: 4, [y]: 0, [blur]: 0 };
+describe.each(["themes", "editor"] as const)("%s: desktop lengths", page => {
+  describe.each(["typed zero", "missing"] as const)("F2: blur is %s", mode => {
+    it.each(["xl", "Reset"])("shared Small, Save, visit, %s keeps the hard edge", async action => {
+      const f = await setup(page, {}, mode === "missing" ? { [x + desk]: 4, [colour + desk]: five[colour] } : {});
+      const first = await f.openKind();
+      if (mode === "typed zero") {
+        shadowField(first.card, x, 4, true);
+        shadowField(first.card, blur, 0, true);
+      }
+      shadowField(first.card, step, "sm");
+      const small = await first.save();
+      const next = await f.openKind();
+      if (action === "Reset") edit(next.card, step, true);
+      else shadowField(next.card, step, action);
+      const after = await next.save();
+      expect(drawn(f.below, small)).toEqual({ phone: steps.sm, desktop: hardEdge });
+      expect(drawn(f.below, after)).toEqual({ phone: action === "Reset" ? undefined : steps.xl, desktop: hardEdge });
+      for (const own of [small, after]) {
+        expect(own[y + desk]).toBeUndefined();
+        expect(own[blur + desk]).toBe(mode === "missing" ? undefined : 0);
+      }
+    });
+  });
+
+  it.each([x, y, blur, spread] as const)("G1: after shared Large, Reset desktop %s keeps the other sizes and colour", async name => {
+    const f = await setup(page, five, {});
+    const first = await f.openKind();
+    const other = name === blur ? x : blur;
+    for (const key of name === blur ? [other, name] as const : [name, other] as const) edit(first.card, key, false, true);
+    const start = { ...five, [other]: picks[other], [name]: picks[name] };
+    expect(drawn(f.below, await first.save())).toEqual({ phone: five, desktop: start });
+    const next = await f.openKind();
+    edit(next.card, step);
+    expect(drawn(f.below, await next.save())).toEqual({ phone: steps.lg, desktop: start });
+    const last = await f.openKind();
+    edit(last.card, name, true, true);
+    const reset = await last.save();
+    expect(drawn(f.below, reset)).toEqual({ phone: steps.lg, desktop: { ...start, [name]: steps.lg![name] } });
+  });
+
+  it("G1: Reset desktop x after shared Large leaves a missing y at zero", async () => {
+    const f = await setup(page, {}, {});
+    const first = await f.openKind();
+    edit(first.card, x, false, true);
+    edit(first.card, blur, false, true);
+    edit(first.card, step);
+    const start = drawn(f.below, await first.save());
+    expect(start.desktop).toEqual({ ...five, [x]: 7, [y]: 0, [blur]: 35 });
+    const next = await f.openKind();
+    edit(next.card, x, true, true);
+    const reset = await next.save();
+    expect(drawn(f.below, reset)).toEqual({ phone: steps.lg, desktop: { ...start.desktop, [x]: 0 } });
+    expect(deskKeys(reset).sort()).toEqual([blur + desk, colour + desk]);
+  });
+
+  it("desktop blur 30, shared Small chip, Reset shared blur keeps 30", async () => {
+    const f = await setup(page, {}, {});
+    const first = await f.openKind();
+    shadowField(first.card, blur, 30, true);
+    const start = drawn(f.below, await first.save()).desktop;
+    expect(start?.[blur]).toBe(30);
+    const next = await f.openKind();
+    one(one(next.card, "data-look-preset", "part-card/style/shadow"), "data-look-chip", "Small").fire("click");
+    expect(drawn(f.below, await next.save())).toEqual({ phone: steps.sm, desktop: start });
+    const last = await f.openKind();
+    edit(last.card, blur, true);
+    expect(drawn(f.below, await last.save()).desktop).toEqual(start);
+  });
+});
+
+it("F3: typing x 4 and blur 0 in either order keeps zero on either line in both panels", async () => {
+  for (const page of ["themes", "editor"] as const) for (const desktop of [false, true]) {
+    for (const order of [[x, blur], [blur, x]] as const) {
+      const f = await setup(page, {}, {});
+      const p = await f.openKind();
+      for (const key of order) shadowField(p.card, key, hardEdge[key], desktop);
+      const own = await p.save(), line = desktop ? "desktop" : "phone";
+      expect(drawn(f.below, own)[line], [page, line, ...order].join(" ")).toEqual(hardEdge);
+      expect(own[blur + (desktop ? desk : "")]).toBe(0);
+    }
+  }
+});
