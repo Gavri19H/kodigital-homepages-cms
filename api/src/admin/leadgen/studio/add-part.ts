@@ -467,7 +467,7 @@ export const module: StudioModule = {
         (function walk(nodes) {
           (nodes || []).forEach(function (node) {
             if (!node) return;
-            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)(?:_c[0-9a-z]{6})?$/i.test(node.internal_field || ''))) has.NameFieldsGroup = true;
+            if (node.type === 'NameFieldsGroup' || (node.type === 'FreeTextQuestion' && /^(?:full_?name|first_?name|name)$/i.test(node.internal_field || ''))) has.NameFieldsGroup = true;
             if (node.type === 'EmailInputQuestion') has.EmailInputQuestion = true;
             var act = node.props && node.props.dyn && node.props.dyn.button_action;
             if (node.type === 'ContinueButton' && (!act || act.do === 'continue')) has.ContinueButton = true;

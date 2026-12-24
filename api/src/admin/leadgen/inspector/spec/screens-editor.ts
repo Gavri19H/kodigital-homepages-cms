@@ -518,10 +518,6 @@ export const screensEditorFieldsScript = `
     collect();
     if (selected && selected.value === 'tap') delete section.continue_timing;
     var next = section.continue_timing;
-    // A refused "After the last answer" keeps a stored gate; without a mode of its own no option is picked, as when it opens.
-    if (selected && selected.value === 'last_answer' && next) Array.prototype.forEach.call(slot.querySelectorAll('[data-l4="move-on"]'), function (radio) {
-      if (radio.value === 'tap') radio.checked = false;
-    });
     if (before && next && before.mode === next.mode) {
       if (next.mode === 'visual') {
         if (before.part !== undefined) next.part = before.part;

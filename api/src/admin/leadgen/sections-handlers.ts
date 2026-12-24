@@ -54,7 +54,6 @@ import { footerLegalPagePicks, parseSavedFrameTemplateDefaults, registeredFrameP
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
-import { copyNames, isCopyId, partsOf, questionNames, renamedColumns, type CopyNames } from "./section-copy-identity";
 import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
@@ -694,8 +693,7 @@ async function parseAnswerMaps(
 // renders byte-identically.
 // F18: a Vehicle database question renders from the live vehicle list, with
 // its usual fallback when the list is unavailable.
-async function renderContentHtml(c: AdminContext, value: Pick<LeadgenSectionInput,
-  "content" | "headline_text" | "subheadline_text" | "continue_mode" | "design_overrides_json">): Promise<string> {
+async function renderContentHtml(c: AdminContext, value: LeadgenSectionInput): Promise<string> {
   const vehicle = await loadVehicleRenderData(c.env, value.content.components);
   const ctx: LeadgenSectionRenderCtx = {
     headline_text: value.headline_text,
@@ -1402,28 +1400,6 @@ function availableOfferAfterEdit(
   };
 }
 
-/** The save name a stored partner row has after this save, when the row as sent names an answer its question doesn't save;
- *  null = leave it as sent. A renamed question takes its rows along, and an editor opened before the rename can't bring the
- *  old name back. A row that did not fit its question before this save either stays as stored, and Checks shows it. */
-function currentAnswerKey(before: LeadgenSectionContent, after: LeadgenSectionContent) {
-  const questions = (content: LeadgenSectionContent) => {
-    const claims = collectAnswerKeyClaims(content.components);
-    return new Map(flattenComponents(content.components).flatMap(node => typeof node.question_id !== "string" ? [] : [[node.question_id, {
-      name: node.internal_field, keys: new Set(answerFieldsOf(node, foreignAnswerKeysIn(claims, node)).map(spec => spec.field)),
-    }] as const]));
-  };
-  const old = questions(before), now = questions(after);
-  return (row: Pick<LeadgenAnswerMapEdge, "question_id" | "internal_field">, sent: LeadgenAnswerMapEdge): string | null => {
-    const was = old.get(row.question_id), is = now.get(row.question_id);
-    if (!is || sent.question_id !== row.question_id || is.keys.has(sent.internal_field)) return null;
-    if (is.keys.has(row.internal_field)) return row.internal_field;
-    if (!was?.name || !is.name || was.name === is.name || !was.keys.has(row.internal_field)) return null;
-    // One question can save several answers under its name: size_min, address_zip, make_snapshot.
-    const next = row.internal_field.startsWith(was.name) ? is.name + row.internal_field.slice(was.name.length) : "";
-    return is.keys.has(next) ? next : null;
-  };
-}
-
 async function patchMappingStatements(
   db: D1Database, { maps, removed }: ReturnType<typeof matchAnswerMaps>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
   offerSchemas: Map<number, OfferSchemaInfo>, section: LeadgenSectionRow, stored: StoredSectionMappings,
@@ -1433,17 +1409,6 @@ async function patchMappingStatements(
   ).bind(section.id, row.id));
   const touchedOffers = new Set(removed.map(row => row.offer_id));
   const finalMaps: OfferMapStatus[] = [];
-  const contentChanged = value.content_json !== section.content_json;
-  const nameNow = maps.length ? currentAnswerKey(parseComponents(section.content_json), value.content) : null;
-  for (const { edge, input, previous } of maps) {
-    const name = nameNow && previous ? nameNow(previous, input) : null;
-    if (name === null || !previous) continue;
-    edge.internal_field = name;
-    input.internal_field = previous.internal_field; // not an edit of its own
-    // Only the name: the row keeps its id, its schema and its status.
-    if (name !== previous.internal_field) statements.push(db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = ? WHERE section_id = ? AND id = ?")
-      .bind(name, section.id, previous.id));
-  }
   const edited = maps.filter(map => !map.previous || !sameJsonValue(map.input, storedAnswerMapAsInput(map.previous)));
   const edits = new Set(edited);
   if (edited.length) {
@@ -1462,6 +1427,7 @@ async function patchMappingStatements(
 
   // Changing a question's saved answer values can change type compatibility.
   // Revalidate that input against the binding's own schema, keeping its pin.
+  const contentChanged = value.content_json !== section.content_json;
   const oldValues = contentChanged ? answerValuesFor(parseComponents(section.content_json)) : null;
   const newValues = contentChanged ? answerValuesFor(value.content) : null;
   const revalidate = [];
@@ -1947,44 +1913,13 @@ export async function retryCloneIdConflict(c: AdminContext, copy: () => Promise<
   }
 }
 
-type OwnQuestions = { row: LeadgenSectionRow; names: CopyNames["names"] };
-
-/** `src` as a copy that asks its own questions (REQUESTS row 2954). `group`: every section copied by the same action. */
-export async function withOwnQuestions(
-  c: AdminContext, src: LeadgenSectionRow, copyId = mintPublicId("section").slice(-6).toLowerCase(), group: readonly LeadgenSectionRow[] = [src],
-): Promise<OwnQuestions | null> {
-  const copy = copyNames(group.map(row => row.content_json), copyId);
-  const renamed = renamedColumns(src, copy);
-  if (!renamed) return null;
-  const content_html = await renderContentHtml(c, {
-    ...src, content: renamed.content, continue_mode: src.continue_mode as LeadgenSectionInput["continue_mode"],
-  });
-  return { row: { ...renamed.row, content_html }, names: copy.names };
-}
-
-/** Does this version of the funnel (its pages, the shared pages and the pop-ups) already ask one of these questions? */
-export async function versionAsks(db: D1Database, variantPublicId: string, sections: readonly LeadgenSectionRow[]): Promise<boolean | null> {
-  const quote = await db.prepare(`SELECT q.id, q.public_id, q.quote_name FROM leadgen_funnel_variants v
-    JOIN leadgen_funnels f ON f.id = v.funnel_id JOIN leadgen_quotes q ON q.id = f.quote_id
-    WHERE v.public_id = ? AND v.status = 'active' AND f.status = 'active'`)
-    .bind(variantPublicId).first<{ id: number; public_id: string; quote_name: string }>();
-  if (!quote) return null;
-  const { loadCheckModel } = await import("./dynamic/check");
-  const { screens } = await loadCheckModel(db, quote);
-  const asked = new Set(screens.filter(s => s.variant === null || s.variant === variantPublicId).flatMap(s => [...questionNames(s.nodes)]));
-  return sections.some(section => [...questionNames(partsOf(section.content_json))].some(name => asked.has(name)));
-}
-
 export async function prepareSectionDuplicate(
   db: D1Database,
-  original: LeadgenSectionRow,
+  src: LeadgenSectionRow,
   toSectionId: number | null,
-  name = `${original.section_name} (copy)`,
+  name = `${src.section_name} (copy)`,
   requireVariantBump = false,
-  own: OwnQuestions | null = null,
 ) {
-  const src = own?.row ?? original;
-  const renamed = (stored: string) => own?.names.get(stored) ?? stored;
   const [availableOfferRows, answerMapRows] = await Promise.all([
     readAvailableOffers(db, src.id),
     readAnswerMaps(db, src.id),
@@ -2053,9 +1988,9 @@ export async function prepareSectionDuplicate(
       ).bind(
         mintPublicId("answer_field_map"),
         publicId,
-        renamed(map.question_id),
-        map.question_key === null ? null : renamed(map.question_key),
-        renamed(map.internal_field),
+        map.question_id,
+        map.question_key,
+        map.internal_field,
         map.answer_type,
         map.offer_id,
         map.payload_schema_id,
@@ -2161,12 +2096,6 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
   const name = trimmedString(body["section_name"] ?? body["name"]) ?? undefined;
   const forVariant = body["for_variant"];
   if (forVariant !== undefined && typeof forVariant !== "string") return c.json({ error: "Funnel version not found." }, 404);
-  // Sections of one page are copied one request at a time: the same copy_id and the whole list let them name each other's questions.
-  const { copy_id: copyId, with: together = [], into_variant: intoVariant } = body;
-  if ((copyId !== undefined && !isCopyId(copyId)) || (intoVariant !== undefined && typeof intoVariant !== "string") ||
-    !Array.isArray(together) || together.length > 200 || !together.every(id => typeof id === "string" || typeof id === "number")) {
-    return c.json({ error: "The copy request isn't valid. Reload the page and try again." }, 400);
-  }
   return retryCloneIdConflict(c, async () => {
     const variant = forVariant === undefined ? null : await c.env.DB.prepare(
       "SELECT id, public_id, content_version FROM leadgen_funnel_variants WHERE public_id = ?",
@@ -2183,18 +2112,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     ensureDynamicRegistered();
     const toSectionId = variant || dynCloneSteps().some(step => step.onSectionDuplicate)
       ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
-    // A copy that takes the section's place in a version keeps its questions. Any other stands beside the original,
-    // unless it goes into a version that doesn't ask them yet.
-    let own: OwnQuestions | null = null;
-    if (!variant) {
-      const others = await Promise.all([...new Set(together.map(String))].map(id => resolveSectionRow(c.env.DB, id)));
-      const group = others.filter(row => row !== null);
-      if (!group.some(row => row.id === src.id)) group.push(src);
-      const asks = typeof intoVariant === "string" ? await versionAsks(c.env.DB, intoVariant, group) : true;
-      if (asks === null) return c.json({ error: "Funnel version not found." }, 404);
-      if (asks) own = await withOwnQuestions(c, src, copyId, group);
-    }
-    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null, own);
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null);
     let swapped;
     if (variant) {
       // Slice 3.1c: the copy takes the section's place on this version.

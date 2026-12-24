@@ -218,7 +218,7 @@ ${v2 ? `    // Hidden inspector entries share one form. A choice in one must not
     var rows = control(root, 'rows');
     rows.textContent = '';
     rows.hidden = nativeMedia;
-${v2 ? "    showLeft(node, root, saved.items);\n" : ""}    if (nativeMedia) { return; }
+    if (nativeMedia) { return; }
     var template = control(root, 'template').content.querySelector('[data-l2="media-row"]');
     (node.choices || []).forEach(function (choice) {
       var value = String(choice.value);
@@ -286,36 +286,6 @@ ${v2 ? String.raw`  // W2-I: the new editor does not repopulate this group when 
     next.forEach(function (row) { rows.appendChild(row); });
   }
 
-  // A picture kept for an answer that is gone blocks saving; Checks' Fix leads here.
-  function leftValues(node, items) {
-    if (!Array.isArray(node.choices)) { return []; }
-    return Object.keys(items || {}).filter(function (value) {
-      return !node.choices.some(function (choice) { return String(choice.value) === value; });
-    });
-  }
-  function showLeft(node, root, items) {
-    var old = root.querySelector('[data-media-left]');
-    if (old) { old.parentNode.removeChild(old); }
-    var left = leftValues(node, items);
-    if (!left.length) { return; }
-    var line = document.createElement('p');
-    line.className = 'form-help';
-    line.setAttribute('data-media-left', '');
-    line.textContent = 'Kept for an answer that is gone: “' + left.join('”, “') + '”. ';
-    var button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'btn btn-sm btn-outline';
-    button.textContent = 'Remove';
-    button.addEventListener('click', function () {
-      line.setAttribute('data-media-left', 'remove');
-      notifyInput(control(root, 'size'));
-      if (line.parentNode) { line.parentNode.removeChild(line); }
-    });
-    line.appendChild(button);
-    var rows = control(root, 'rows');
-    rows.parentNode.insertBefore(line, rows);
-  }
-
 ` : ""}  function collectItems(node, root, media) {
 ${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.create(null);
     var kept = Object.create(null);
@@ -352,11 +322,7 @@ ${v2 ? "    syncRows(node, root);\n" : ""}    var items = media.items || Object.
     var bleed = control(root, 'bleed').checked;
     var media = node.props && node.props.dyn && node.props.dyn.answer_media || {};
     var nativeMedia = usesCardMedia(node);
-${v2 ? `    if (media.items && root.querySelector('[data-media-left="remove"]')) {
-      leftValues(node, media.items).forEach(function (value) { delete media.items[value]; });
-      if (!Object.keys(media.items).length) { delete media.items; }
-    }
-` : ""}    var items = nativeMedia ? null : collectItems(node, root, media);
+    var items = nativeMedia ? null : collectItems(node, root, media);
     if (!nativeMedia && !items) { delete media.items; }
     // With a tile size, place and size may each be absent. Displaying a
     // default while editing an item must not materialize either layout field.

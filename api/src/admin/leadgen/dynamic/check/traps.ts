@@ -22,7 +22,6 @@ export interface CheckScreen {
   variant: string | null;
   position: number;
   pageId: number | null;
-  slotId?: number | null;
   section: string;
   sectionName: string;
   continueMode: string;

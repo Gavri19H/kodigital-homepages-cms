@@ -107,7 +107,6 @@ import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
-import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
 import { differentHereModule, copyLookModule } from "./looks-copy/studio";
@@ -6046,8 +6045,7 @@ const SECTION_STUDIO_SCRIPT = (
     updateHistoryButtons();
   }
   function historyPush() {
-${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
-` : ""}    var now = historyState();
+    var now = historyState();
     if (now === lastSnapshot) { return false; }
     var typing = typingFocus();
     if (typing !== null && typing === lastPushFocus && undoStack.length > 0 && redoStack.length === 0) {
@@ -6223,12 +6221,12 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     return c;
   }
   function removeChoiceFromNode(node, value) {
-${inspector ? PRUNE_DELETED_ANSWER + "\n" : ""}    var idx = choiceIndexOf(node, value);
+    var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
     var removedObj = node.choices[idx];
     node.choices.splice(idx, 1);
-${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
+    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
     else if (String(selectedChoiceValue) === String(value && typeof value === 'object' ? value.value : value)) { selectedChoiceValue = null; }
     afterModelChange();
     return true;
@@ -11571,12 +11569,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var el = document.querySelector('[data-studio-rename-warning]');
     if (!el) { return; }
     if (!oldField || newField === oldField) { el.hidden = true; el.textContent = ''; return; }
-${inspector ? `    // A new name takes the question's own Offer mappings along when the section is saved; rules keep the name they were given.
-    var part = selectedNode(), refs = findConditionalRefs(oldField), msg = '';
-    var mapCount = state.answer_maps.filter(function (map) { return map && part && map.question_id === part.question_id; }).length;
-    if (mapCount > 0) { msg = 'Saving takes ' + (mapCount === 1 ? 'the Offer mapping' : 'the ' + mapCount + ' Offer mappings') + ' of this question along to the new name. '; }
-    msg += 'Rules that use "' + oldField + '" keep the old name.';
-` : `    // §7.4: the destructive control carries its CONSEQUENCE inline, counted
+    // §7.4: the destructive control carries its CONSEQUENCE inline, counted
     // against the live mapping model ("will unlink N Offer mappings").
     var mapCount = 0, mi;
     for (mi = 0; mi < state.answer_maps.length; mi++) {
@@ -11589,7 +11582,7 @@ ${inspector ? `    // A new name takes the question's own Offer mappings along w
     } else {
       msg = 'Renaming this internal field can break Offer mappings that reference "' + oldField + '" (the mapping panel shows exact usage).';
     }
-`}    if (refs.length > 0) {
+    if (refs.length > 0) {
       msg += ' ' + refs.length + ' dependency reference(s) still point at it: ' + refs.join(', ') + ' — update them before saving.';
     }
     el.hidden = false;
@@ -20882,33 +20875,9 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { return true; } }
     return false;
   }
-${inspector ? `  // A question under a new save name takes its Offer mappings along at the edit itself, value lists included. The names seen
-  // are kept per question: a setting being typed is in the content only for its Undo step, and Undo brings the old name back.
-  function carryRenamedKeys() {
-    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = {});
-    walkTree(state.content.components, 1, function (n) {
-      if (!n || !n.question_id || trimStr(n.internal_field) === '') { return; }
-      var name = trimStr(n.internal_field), was = seen[n.question_id] || (seen[n.question_id] = []), keys = null;
-      if (was.indexOf(name) === -1) { was.push(name); }
-      if (was.length === 1) { return; }
-      state.answer_maps.forEach(function (e) {
-        if (!e || e.question_id !== n.question_id) { return; }
-        keys = keys || answerKeysOf(n).map(function (k) { return k.key; });
-        if (keys.indexOf(e.internal_field) !== -1) { return; }
-        was.some(function (old) {
-          var to = name + e.internal_field.slice(old.length);
-          if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
-          e.internal_field = to;
-          return true;
-        });
-      });
-    });
-  }
-  carryRenamedKeys();
-` : ""}  function repairStaleAnswerKeys() {
+  function repairStaleAnswerKeys() {
     var i, e, node, keys, k, known, rep, movedAny = false, rq, list, still, at;
-${inspector ? `    carryRenamedKeys();
-` : ""}    // a listed "not sent" mapping that is gone, or whose key the question
+    // a listed "not sent" mapping that is gone, or whose key the question
     // records again, is no longer stale: its Remove would delete a WORKING
     // mapping (review 3: an Address back to one part left the note, and
     // Remove emptied the ZIP field)
@@ -21066,8 +21035,7 @@ ${inspector ? `    carryRenamedKeys();
       ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';
   }
   function renderInspectorMapping() {
-${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
-` : ""}    var wrap = document.querySelector('[data-studio-inspector-mapping]');
+    var wrap = document.querySelector('[data-studio-inspector-mapping]');
     if (!wrap) { return; }
     clearChildren(wrap);
     var node = selectedNode();

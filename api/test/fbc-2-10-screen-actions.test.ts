@@ -1,6 +1,5 @@
 import { runInNewContext } from "node:vm";
-import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardPage } from "../src/admin/leadgen/quotes-tabs/shared";
 import { module as outline } from "../src/admin/leadgen/studio/outline";
 import admin from "../src/admin/router";
@@ -273,29 +272,6 @@ describe("fn-outline Screen actions, L2-10", () => {
     expectPages(await saved(ui, 3), pages);
     expect(ui.copies).toHaveLength(3);
     expect((await request<Section>("GET", "/sections/" + dup.public_id)).headline_text).toBe("An independent edit");
-  });
-
-  it("the sections of a duplicated screen name each other's new questions (REQUESTS row 2954)", async () => {
-    const f = await fixture();
-    const lanesOff = globalThis.__LG_DYN_LANES_OFF__;
-    globalThis.__LG_DYN_LANES_OFF__ = false; // a text with an answer in it is a newer-engine part
-    onTestFinished(() => { globalThis.__LG_DYN_LANES_OFF__ = lanesOff; });
-    await markNewerEngine(db);
-    await request("PATCH", "/sections/" + f.details.public_id, { content_json: { components: [
-      { type: "FreeTextQuestion", question_id: "asks", internal_field: "goal", props: { label: "Goal" } }] } });
-    await request("PATCH", "/sections/" + f.short.public_id, { content_json: { components: [
-      { type: "HelperText", question_id: "says", props: { text: "{{v:s1}}", dyn: { vars: { spans: { s1: { var: "answer:q_asks" } } } } } }] } });
-    const ui = await mount(f);
-    ui.pick(ui.rows()[2]!);
-    ui.action("duplicate").click();
-    await saved(ui, 1);
-    const content = async (s: Section) => {
-      const copy = ui.copies.find(c => c.duplicated_from.public_id === s.public_id)!;
-      return ((await request<Section>("GET", "/sections/" + copy.public_id)).content_json as { components: Record<string, any>[] }).components;
-    };
-    const asked = (await content(f.details))[0]!;
-    expect(asked.internal_field).toMatch(/^goal_c[0-9a-z]{6}$/);
-    expect((await content(f.short))[0]!.props.dyn.vars.spans.s1.var).toBe("answer:q_" + asked.question_id);
   });
 
   it("queues immediate Ctrl-Z while the sections are being duplicated", async () => {
