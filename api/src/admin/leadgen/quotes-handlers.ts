@@ -56,7 +56,6 @@ import {
   // unexported) uses — imported read-only so the composed variant preview
   // (composedVariantPreviewResponse below) can never diverge from serve on
   // section composition. No query is duplicated here.
-  dedupeSharedFirstPage,
   loadSharedPages,
   sectionsFromPages,
   // R2 P3 (element J) D2 — the SAME pure, synchronous frame-merge
@@ -163,7 +162,6 @@ import { carriedThemeProblems, readThemeForDisplay } from "../../public/leadgen/
 import {
   contrastRatioAA,
   editorThemeJson,
-  followTheme,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -6132,7 +6130,6 @@ export interface ComposedVariantPreview {
   section_count: number;
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
-  pageMargin?: true;
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6395,7 +6392,7 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    // Play sets the header and its progress up from them (studio/play.ts), so a page on the newer engine
+    // Without them Play draws no header, progress row, Back or footer (studio/play.ts, headerPreview), so a page on the newer engine
     // always sends them. The list is the older engine's, whose preview stays as it was.
     const customHeader = frame && (dynamicPage || hasHeaderParts || framePacks.length || playProgress ||
       frame.header.brand_name_mode || frame.header.row_height_px ||
@@ -6415,8 +6412,6 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
-      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
-      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
     };
   }
 
@@ -6743,9 +6738,7 @@ async function composedVariantPreviewResponse(
     sharedPages = [];
   }
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
-  // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
-  // scripts followed the hidden second one, so an answer's message lost its own look.
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages([...sharedPages, ...variantPages]).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6860,7 +6853,6 @@ async function composedVariantPreviewResponse(
     if (screenCss) payload.screen_css = screenCss;
     // Fix round 1 (R-f, §6 rule 4): Play's engine answer is the page's (decideEngine), never its own rule.
     payload.dyn_engine = preview.dynEngine === true;
-    if (preview.pageMargin) payload.page_margin = true;
   }
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
