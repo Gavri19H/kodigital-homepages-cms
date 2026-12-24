@@ -129,11 +129,14 @@ ${v2 ? `      showNote(slidesUnlock(timing));
         showNote('');
         showError(false);
         if (next === 'last_answer') {
-          setContinueMode('auto_advance');
+${v2 ? "          var before = section.continue_timing;\n" : ""}          setContinueMode('auto_advance');
           delete section.continue_timing;
           if (section.continue_mode === 'button') {
-            select('tap');
-            var lock = document.querySelector('[data-continue-lock-note]');
+${v2 ? `            // Refused: the screen keeps what it had, also "Can be tapped" (REQUESTS 2954).
+            if (before) section.continue_timing = before;
+            var kept = storedTiming(before);
+            select(kept ? kept.mode : 'tap');
+` : "            select('tap');\n"}            var lock = document.querySelector('[data-continue-lock-note]');
             var reason = lock && lock.textContent.trim();
             showNote("This screen can't move on by itself after the last answer" + (reason ? ': ' + reason : '.'));
           }

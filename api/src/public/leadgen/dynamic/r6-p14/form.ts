@@ -29,8 +29,9 @@ export function registrationParts(parts: readonly AccountPart[]) {
     (reference === n.question_key || reference === "q_" + n.question_id || reference === n.internal_field)));
   if (!password) return;
   const email = only(nodes.filter(n => n.type === "EmailInputQuestion"));
+  // A copied question has the original's save name with an ending (admin/leadgen/section-copy-identity.ts).
   const fullName = only(nodes.filter(n => n.type === "NameFieldsGroup" ||
-    (n.type === "FreeTextQuestion" && /^(?:full_?name|first_?name|name)$/i.test(n.internal_field ?? ""))));
+    (n.type === "FreeTextQuestion" && /^(?:full_?name|first_?name|name)(?:_c[0-9a-z]{6})?$/i.test(n.internal_field ?? ""))));
   const terms = only(nodes.filter(n => n.type === "TwoButtonYesNo" && dyn(n)?.tick_box));
   const submit = only(nodes.filter(n => n.type === "ContinueButton" &&
     (!dyn(n)?.button_action || dyn(n)?.button_action.do === "continue")));

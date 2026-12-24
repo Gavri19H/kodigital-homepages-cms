@@ -385,7 +385,7 @@ export const module: StudioModule = {
     function pageListed(id) {
       return rows.page.some(function (row) { return row.public_id === id; });
     }
-    function copySectionId(id, key, stored) {
+    function copySectionId(id, key, stored, variantId) {
       // The duplicate and placement are separate requests. Reuse a saved copy
       // after refreshing a stale plan, including when its PUT reply was lost.
       var previous = copiesForRetry[key];
@@ -400,7 +400,8 @@ export const module: StudioModule = {
         throw new Error('The saved copy is no longer available as a page section. Refresh sections.');
       }
       return request('/sections/' + encodeURIComponent(id) + '/duplicate', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ into_variant: variantId })
       }).then(function (copy) {
         if (typeof copy.public_id !== 'string' || !copy.public_id || copy.public_id === id) {
           throw new Error('Could not identify the copied section.');
@@ -435,7 +436,7 @@ export const module: StudioModule = {
       }).then(function (version) {
         if (!loaded) return null;
         tag = version;
-        return copyKey ? copySectionId(id, copyKey, stored) : sharedSectionId(id);
+        return copyKey ? copySectionId(id, copyKey, stored, funnel.active_variant_public_id) : sharedSectionId(id);
       }).then(function (sectionId) {
         if (!loaded || !sectionId) return null;
         // preparePages inherits an omitted name by position. Only the new screen starts unnamed.

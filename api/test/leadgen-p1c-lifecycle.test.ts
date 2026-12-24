@@ -549,7 +549,7 @@ describeDb("sections-handlers.ts answer_maps[] sweep messages (A-8/P-9 sweep)", 
 // ===========================================================================
 
 describeDb("POST /sections/:id/duplicate (A-2, row R4-02)", () => {
-  it("produces a coherent copy: fresh id, name+(copy), identical content_json, status active", async () => {
+  it("produces a coherent copy: fresh id, name+(copy), the same content under new question names, status active", async () => {
     const { env } = newHarness();
     const src = await createSection(env, { section_name: "Original" });
 
@@ -560,7 +560,9 @@ describeDb("POST /sections/:id/duplicate (A-2, row R4-02)", () => {
     expect(dup.public_id).not.toBe(src.public_id);
     expect(dup.id).not.toBe(src.id);
     expect(dup.section_name).toBe("Original (copy)");
-    expect(dup.content_json).toEqual(src.content_json);
+    // REQUESTS 2954 (2): a copy asks its own questions. Without the copy's ending (_c + 6 characters) nothing else differs.
+    expect(dup.content_json).not.toEqual(src.content_json);
+    expect(JSON.parse(JSON.stringify(dup.content_json).replace(/_c[0-9a-z]{6}(?=")/g, ""))).toEqual(src.content_json);
     expect(dup.status).toBe("active");
     expect(dup.duplicated_from).toEqual({ id: src.id, public_id: src.public_id, name: "Original" });
 
