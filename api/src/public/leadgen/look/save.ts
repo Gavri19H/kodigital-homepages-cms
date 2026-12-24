@@ -401,8 +401,8 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
   for (const end of ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix]) {
     const touched = names.filter(name => changes[name + end] !== undefined), typed = touched.some(name => changes[name + end] !== null);
     const mine = line(own, ""), before = line(stored as LookValues, ""), held = names.filter(name => own[name + end] !== undefined);
-    // A number for one width that lay on this level's whole shadow needs its own when that goes, and gives up what it took from it.
-    const alone = end !== "" && whole(before) && !whole(mine);
+    // A number for one width that lay on this level's whole shadow needs its own when that goes, and gives up what a step lent it.
+    const alone = end !== "" && whole(before) && !whole(mine), lent = SHADOWS[String(stored[STEP])];
     if (typed === resets || !held.length || !touched.length && !alone || SHADOWS[String(own[STEP + end])]) continue;
     const there = { ...line(lower, end), ...line(choice, end) };
     // The level's own five numbers reach every width; a step's do not.
@@ -423,7 +423,7 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
     for (const name of names) {
       const value = (was ?? under)[name];
       if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null
-        || resets && alone && own[name + end] === before[name])) changes[name + end] = value;
+        || resets && alone && lent && own[name + end] === before[name])) changes[name + end] = value;
     }
   }
 }
