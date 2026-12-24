@@ -1,0 +1,187 @@
+// P01 (S0 rows 3808 and 3831, 24 Dec): the panel's shadow draws what release 1 draws. The pictures in the fixture were recorded on
+// adc461aa by the same clicks (24 Dec, 11:16Z): one press, and every ordered pair of presses, over each theme; then a new visit with
+// Reset of the last field, then a new visit with every Reset. Release 1 leaves nothing stored after that in any of the 1,196.
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, onTestFinished } from "vitest";
+import admin from "../src/admin/router";
+import { lookPanelScript } from "../src/admin/leadgen/look-panel/panel";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
+import { lookCss, mergeThemeLooks } from "../src/public/leadgen/look/css";
+import recorded from "./fixtures/dyn-look/shadow-release1.json";
+import type { LookValues } from "../src/public/leadgen/look/shape";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { FUNNEL, seed } from "./helpers/dyn-look-s6-apply";
+import { fakeDocument, one, walk, type FakeNode } from "./helpers/dyn-look-s6-dom";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { env } from "./helpers/x06-a2-sqlite";
+
+const script = lookPanelScript();
+const step = "box.shadow.step", desk = "@desktop";
+const [x, y, blur, spread, colour] = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.spread", "box.shadow.colour"] as const;
+const keys = [x, y, blur, spread, colour];
+const hex = (v: string) => /^rgba?\(/.test(v)
+  ? "#" + v.match(/[\d.]+/g)!.map((n, i) => Math.round(i === 3 ? Number(n) * 255 : Number(n)).toString(16).padStart(2, "0")).join("").toUpperCase() : v;
+/** The design's own steps, read here so this file also runs on release 1. */
+const steps: Record<string, LookValues> = Object.fromEntries(Object.entries(defaultFunnelDesign.shadow as Record<string, string>).flatMap(([name, text]) => {
+  const m = /^(\S+) (\S+) (\S+)(?: (\d\S*))? (rgba?\([^)]*\)|#\w+)/.exec(text);
+  return m ? [[name, { [x]: parseFloat(m[1]!), [y]: parseFloat(m[2]!), [blur]: parseFloat(m[3]!), [spread]: parseFloat(m[4] ?? "0"), [colour]: hex(m[5]!) }]] : [];
+}));
+const five = { [x]: 0, [y]: 1, [blur]: 3, [spread]: 0, [colour]: "#1B3A5C0F" };
+const four = { [x + desk]: 11, [y + desk]: 12, [blur + desk]: 13, [spread + desk]: 0 };
+const full = { ...four, [colour + desk]: "#112233" };
+const none = { [x]: 0, [y]: 0, [blur]: 0, [spread]: 0, [colour]: "#00000000" };
+const picks = { [step]: "lg", None: null, [x]: 7, [y]: 9, [blur]: 35, [spread]: 4, [colour]: "#345678" };
+type PickName = keyof typeof picks;
+type Page = "themes" | "editor";
+
+async function setup(page: Page, base: LookValues, desktop: LookValues) {
+  const db = seed(), { kv, store } = makeKvStub();
+  onTestFinished(() => db.close());
+  Object.assign(kv, { list: async () => ({ keys: [], list_complete: true }) });
+  const theme = {
+    id: "sample", name: "Sample",
+    roles: { brand_primary: "#357", accent: "#568", page_bg: "#eee", card: "#fff", text: "#222", success: "#070", error: "#900" },
+    typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
+    controls: { field_height: "medium", button_size: "m", corners: "rounded" },
+    looks: { info_card: page === "themes" ? { ...base, ...desktop } : base },
+  };
+  store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ sample: theme }));
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({
+    theme_id: theme.id, ...(page === "editor" && { looks: { info_card: desktop } }),
+  }), FUNNEL);
+  await markNewerEngine(db, FUNNEL);
+  const looks = async () => (await getThemeRecord(kv, theme.id))!.looks?.info_card ?? {};
+  const storedFunnelTheme = () => JSON.parse((db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?")
+    .get(FUNNEL) as { theme_json: string }).theme_json);
+  const own = async (): Promise<LookValues> => page === "themes" ? looks() : storedFunnelTheme().looks?.info_card ?? {};
+  const below = page === "themes" ? {} : base;
+  const bindings = { ...env(db), CACHE: kv };
+  async function bootPanel() {
+    const document = fakeDocument(), root = document.createElement("section");
+    Object.assign(document, { querySelector: () => root });
+    const inspector = { populate(_entry: string, _record: object) {}, openView() {}, funnelContext: async () => ({ public_id: FUNNEL }) };
+    const window = { __LG_INSPECTOR__: inspector, ...(page === "themes" && { __LG_THEME_FUNNELS__: [FUNNEL] }) };
+    const pending: Promise<Response>[] = [];
+    const fetch = (url: string, init: RequestInit) => {
+      const request = Promise.resolve(admin.request("http://localhost" + url, init, bindings));
+      pending.push(request);
+      return request;
+    };
+    async function settle() {
+      do {
+        await Promise.all(pending.splice(0));
+        await new Promise<void>(resolve => setImmediate(resolve));
+      } while (pending.length);
+    }
+    runInNewContext(script, { window, document, fetch, console });
+    inspector.populate("part-defaults", theme);
+    await settle();
+    return { root, settle };
+  }
+  async function openKind() {
+    const p = await bootPanel();
+    one(p.root, "data-look-kind-toggle", "info_card").fire("click");
+    await p.settle();
+    const card = one(p.root, "data-look-kind", "info_card");
+    async function save() {
+      const button = one(card, "data-look-save");
+      if (!button.disabled) {
+        button.fire("click");
+        await p.settle();
+        expect(one(card, "data-look-status").textContent).toBe("Saved.");
+      }
+      if (page === "editor") expect(await looks()).toEqual(base);
+      return own();
+    }
+    return { card, save };
+  }
+  return { openKind, own, below };
+}
+
+function edit(card: FakeNode, name: PickName, reset = false, desktop = false) {
+  if (name === "None" && !reset) {
+    one(one(card, "data-look-preset", "part-card/style/shadow"), "data-look-chip", "None").fire("click");
+    return;
+  }
+  const row = one(card, "data-look-key", name === "None" ? blur : name);
+  const twin = one(row, "data-look-desktop");
+  if (desktop) twin.fire("click");
+  if (reset) {
+    const button = one(row, "data-look-reset");
+    expect(button.hidden).toBe(false);
+    button.fire("click");
+  } else {
+    const input = walk(row).find(n => n.tagName === (name === step ? "SELECT" : "INPUT"))!;
+    input.value = String(picks[name]);
+    input.fire("change");
+  }
+  if (desktop) twin.fire("click");
+}
+
+function drawn(below: LookValues, own: LookValues) {
+  const merged = mergeThemeLooks({ info_card: below }, { info_card: own });
+  const css = lookCss(".page", merged, { desktopMin: "800px" });
+  function shadow(block: string): LookValues | undefined {
+    const text = /box-shadow:([^!]+)/.exec(block)?.[1];
+    if (!text) return;
+    const token = /^var\(--lg-shadow-(\w+)\)$/.exec(text)?.[1];
+    if (token) return steps[token]!;
+    const parts = text.split(" ");
+    return Object.fromEntries(keys.map((k, i) => [k, k === colour ? parts[i]! : parseFloat(parts[i]!)]));
+  }
+  const [base, override] = css.split("@container");
+  const phone = shadow(base!);
+  return { phone, desktop: shadow(override ?? "") ?? phone };
+}
+
+/** Themes a person can have: made in today's editor, or in release 1's, which stored a step and one computer number. */
+const lower: Record<string, LookValues> = {
+  nothing: {}, "step Small": { [step]: "sm" }, "five numbers": five,
+  "five numbers, computer blur": { ...five, [blur + desk]: 35 },
+  "five numbers, computer up-down": { ...five, [x]: 1, [y]: 2, [y + desk]: 12 },
+  "release 1: step, computer up-down": { [step]: "sm", [y + desk]: 12 },
+  "release 1: step, computer blur": { [step]: "sm", [blur + desk]: 35 },
+};
+const names = [step, ...keys] as PickName[];
+const say = (list: [PickName, boolean][]) => list.map(([n, d]) => (d ? "computer " : "") + String(n).replace("box.shadow.", "")).join(", ");
+
+function resetEverything(card: FakeNode, computerFirst: boolean) {
+  for (const computer of [computerFirst, !computerFirst]) for (const name of names) {
+    const row = one(card, "data-look-key", name), twin = one(row, "data-look-desktop");
+    if (computer) twin.fire("click");
+    const button = one(row, "data-look-reset");
+    if (!button.hidden) button.fire("click");
+    if (computer) twin.fire("click");
+  }
+}
+
+
+type Press = [PickName, boolean];
+const text = (d: LookValues | undefined) => d ? keys.map(k => d[k] ?? "-").join(" ") : "none";
+const picture = (d: { phone?: LookValues; desktop?: LookValues }) => text(d.phone) + " | " + text(d.desktop);
+const press = (word: string): Press => {
+  const desktop = word.startsWith("computer "), name = word.replace("computer ", "");
+  return [(name === "None" ? name : "box.shadow." + name) as PickName, desktop];
+};
+
+for (const [page, themes] of Object.entries(recorded)) for (const [label, { start, presses }] of Object.entries(themes)) {
+  describe(`${page}, theme with ${label}`, () => {
+    it.each(Object.entries(presses).map(([say, [after, back]]) => ({ say, after, back })))("$say", async ({ say, after, back }) => {
+      const f = await setup(page as Page, lower[label]!, {}), list = say.split(", ").map(press);
+      expect(picture(drawn(f.below, await f.own()))).toBe(start);
+      let p = await f.openKind();
+      for (const [name, desktop] of list) edit(p.card, name, false, desktop);
+      expect.soft(picture(drawn(f.below, await p.save())), "while the change holds").toBe(after);
+      p = await f.openKind();
+      const [name, desktop] = list.at(-1)!;
+      edit(p.card, name, true, desktop);
+      expect.soft(picture(drawn(f.below, await p.save())), "the last field Reset").toBe(back);
+      p = await f.openKind();
+      resetEverything(p.card, true);
+      const left = await p.save();
+      expect.soft(picture(drawn(f.below, left)), "every field Reset").toBe(start);
+      expect(left).toEqual({});
+    });
+  });
+}
