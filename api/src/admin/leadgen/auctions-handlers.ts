@@ -1916,6 +1916,8 @@ async function prepareRule(
   if (body["priority"] !== undefined) {
     const raw = body["priority"];
     if (typeof raw !== "number" || !Number.isInteger(raw)) errors["priority"] = "order must be a whole number";
+    // R8-120: 1 is the first, as the editor's own field says. A lower one stored before stays and can be saved again.
+    else if (raw < 1 && raw !== base?.priority) errors["priority"] = "The order must be 1 or higher.";
     else priority = raw;
   }
   let enabled = base?.enabled ?? 1;
