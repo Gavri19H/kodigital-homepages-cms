@@ -1,6 +1,6 @@
 // Prints the test files of one part. Packs by measured seconds so that all parts take about the same time.
 // A long file is packed in pieces, "test/x.test.ts#2/3" (test-pieces.json, run by piece-runner.mjs), each in another part.
-// usage: node scripts/ci/pack.mjs <part 1..n> <n> | alone1 | alone2 | minutes <n> | check <n> (the lists the machines were given, .vitest-reports/blob-*.files, hold every test file once)
+// usage: node scripts/ci/pack.mjs <part 1..n> <n> | alone1 to alone3 | minutes <n> | check <n> (the lists the machines were given, .vitest-reports/blob-*.files, hold every test file once)
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const seconds = read("./test-seconds.json"), alone = read("./test-alone.json"), { split } = read("./test-pieces.json");
@@ -8,7 +8,7 @@ const never = ["test/dyn-look-p05-refile.test.ts", "test/dyn-look-p05-asold.test
 const all = readdirSync("test", { recursive: true }).map(f => `test/${f}`).filter(f => f.endsWith(".test.ts") && !never.includes(f)).sort();
 const missing = [...alone, ...Object.keys(split)].filter(f => !all.includes(f));
 if (missing.length) throw new Error(`alone list or test-pieces.json names files that are gone: ${missing}`);
-const [part, count] = process.argv.slice(2);
+const [part, count] = process.argv.slice(2), ALONE = 3;
 /** [what to run, its file, its seconds] for a whole file or for each of its pieces. */
 const entries = f => (split[f]?.shares ?? [1]).map((share, i, { length }) => [length > 1 ? `${f}#${i + 1}/${length}` : f, f, (seconds[f] ?? 0.5) * share + 0.7]);
 const bins = (files, n) => {
@@ -22,16 +22,16 @@ const bins = (files, n) => {
   }
   return out;
 };
-const parts = bins(all.filter(f => !alone.includes(f)), Number(count)), alones = bins(alone, 2);
+const parts = bins(all.filter(f => !alone.includes(f)), Number(count)), alones = bins(alone, ALONE);
 const packed = [...parts, ...alones].flatMap(b => b.names), wanted = all.flatMap(entries).map(e => e[0]);
 if (packed.length !== wanted.length || new Set([...packed, ...wanted]).size !== wanted.length) throw new Error("a test file is in no part or in two");
 if (part === "minutes") {
-  // A part runs four entries at a time (each a bit slower than alone), an alone part one; none ends before its longest entry.
+  // A part runs two entries at a time, an alone part one; none ends before its longest entry.
   const row = (name, b, lanes) => console.log(`${name}: ${(Math.max(b.load / lanes, b.longest) / 60).toFixed(1)} min, longest entry ${(b.longest / 60).toFixed(1)} min, ${b.names.length} entries`);
-  parts.forEach((b, i) => row(i + 1, b, 3));
+  parts.forEach((b, i) => row(i + 1, b, 2));
   alones.forEach((b, i) => row(`alone${i + 1}`, b, 1));
 } else if (part === "check") {
-  const given = Array.from({ length: Number(count) + 2 }, (_, i) => `.vitest-reports/blob-${i + 1}-${Number(count) + 2}.files`)
+  const given = Array.from({ length: Number(count) + ALONE }, (_, i) => `.vitest-reports/blob-${i + 1}-${Number(count) + ALONE}.files`)
     .flatMap(f => (existsSync(f) ? readFileSync(f, "utf8").split(/\r?\n/).filter(Boolean) : []));
   const bad = [...wanted.filter(w => !given.includes(w)).map(w => `on no machine: ${w}`), ...given.filter((g, i) => !wanted.includes(g) || given.indexOf(g) !== i).map(g => `twice or unknown: ${g}`)];
   if (bad.length) throw new Error(bad.join("\n"));

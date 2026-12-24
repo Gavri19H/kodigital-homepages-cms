@@ -523,7 +523,7 @@ const ANY_CASE = new Set(("accept accept-charset align alink axis bgcolor charse
 
 // Reads a selector as a browser does. What it doesn't know is refused: a part passed over in silence would match too much.
 function readSelector(text: string): Simple[][] {
-  let at = 0;
+  let at = 0, depth = 0;
   const refuse = (): never => { throw new Error(`mini-dom: selector not understood at ${at}: ${text}`); };
   const take = (re: RegExp): RegExpExecArray | null => {
     re.lastIndex = at;
@@ -546,6 +546,13 @@ function readSelector(text: string): Simple[][] {
         const value = m[3] ?? m[4] ?? m[5];
         const attr = unescape(m[1]!), anyCase = ANY_CASE.has(attr.toLowerCase());
         out.attrs.push({ name: attr, op: m[2] ?? "", value: value === undefined ? null : anyCase ? unescape(value).toLowerCase() : unescape(value), anyCase });
+      } else if (c === ":" && text[at + 1] === ":") {
+        // The part before or after an element is no element: the selector is right and finds nothing.
+        at += 2;
+        if (depth || !["after", "before", "marker", "placeholder", "selection", "first-line", "first-letter", "backdrop"].includes(name())) refuse();
+        out.tests.push(() => false);
+        if (!/^\s*(,|$)/.test(text.slice(at))) refuse();
+        break;
       } else if (c === ":") {
         at++;
         const pseudo = name();
@@ -554,6 +561,7 @@ function readSelector(text: string): Simple[][] {
           continue;
         }
         at++;
+        depth++;
         if (pseudo === "nth-child") {
           const nth = Number((take(/\s*\d+\s*/y) ?? refuse())[0]);
           const of = take(/of\s+/y) ? list() : null;
@@ -571,6 +579,7 @@ function readSelector(text: string): Simple[][] {
         }
         if (text[at] !== ")") refuse();
         at++;
+        depth--;
       } else if (at === from && c !== undefined && /[\w\\]|[^\0-\x7f]/.test(c)) out.tag = name().toUpperCase();
       else break;
     }

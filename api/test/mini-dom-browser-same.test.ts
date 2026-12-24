@@ -46,8 +46,8 @@ const STEPS = ["", 'el("r2").checked = true', 'el("r1").checked = true; el("c1")
   'el("p1").innerHTML = "<b id=n CLASS=hot>1</b>"', 'el("1a").setAttribute("data-v", "2 1")', 'el("p1").className = "hot\\tcold"', 'el("o1").selected = true', 'el("s").selectedIndex = 1; el("s2").selectedIndex = 0', 'el("g").innerHTML = "<path id=pb pathLength=1>"; el("c1").checked = true',
   'const c = el("c1").cloneNode(true); c.setAttribute("id", "c2"); el("p1").appendChild(c); el("fs").disabled = true'];
 const ASK = ["[name=r]:checked", ":checked", "option:checked", "select option:not(:checked)", ":disabled", ":enabled", "[disabled]", "main :not(:disabled)", ":focus", ".hot", ".cold", "[type=text]", "[TYPE=Text]", "[type^=te]", "[data-up]", "[DATA-UP=Q]", "[data-up=q]",
-  "svg[viewBox]", "[viewBox] path", "#\\31 a", "[data-v='1']", ".a\\:b", "[data-v~='1']", "form input:enabled", "#b1:enabled, #b3:enabled", "fieldset:disabled button:enabled", "[pathLength]"];
-const REFUSED = ["p:not(> b)", ":constructor", ":toString", "[data-v=1]", "#1a", ".1a", "p >", "> p", "p,", "", "p::nothing(", "p[", ":nth-child(1 of > b)", "p..x", "[a:b]"];
+  "svg[viewBox]", "[viewBox] path", "#\\31 a", "[data-v='1']", ".a\\:b", "[data-v~='1']", "form input:enabled", "#b1:enabled, #b3:enabled", "fieldset:disabled button:enabled", "[pathLength]", "#b1, p::after", "form:has(#b1) ~ p::before , #b3"];
+const REFUSED = ["p:not(> b)", ":constructor", ":toString", "[data-v=1]", "#1a", ".1a", "p >", "> p", "p,", "", "p::nothing(", "p[", ":nth-child(1 of > b)", "p..x", "[a:b]", "p::after b", "p:not(::after)", "p:has(::before)", "p::after.x", "p::nothing"];
 it("follows the state of a page as Chrome does, and takes no selector that Chrome refuses", async () => {
   const run = `const el = id => document.getElementById(id), ids = [];
     for (const step of steps) { new Function("el", step)(el); ids.push(ask.map(s => s + " = " + [...document.querySelectorAll(s)].map(n => n.id || n.getAttribute("id")).join())); }

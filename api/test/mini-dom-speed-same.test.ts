@@ -146,5 +146,5 @@ it("reads every part of a selector, or refuses it", () => {
   deepStrictEqual(["p > i", "p i", "p > b + i", "b ~ i", "main > :not(.x) i", "p:has(> i)", "[data-v~=two]", "[data-v^='one']", "[data-v$=one]",
     "p :nth-child(1 of i)", ":is(b, i):empty", "p:first-child > :last-child"].map(ids), ["c", "cf", "c", "c", "f", "a", "c", "c", "", "cf", "bcf", "c"]);
   strictEqual(doc.getElementById("d")!.querySelectorAll(":scope > i, :scope > b").map(n => n.id).join(""), "e");
-  for (const selector of ["", "p >", "> p", "p,", "p:hover", "p[", "p::before", "p:not(", "a & b"]) throws(() => doc.querySelectorAll(selector), /mini-dom: selector/, selector);
+  for (const selector of ["", "p >", "> p", "p,", "p:hover", "p[", "p::before b", "p:not(", "a & b"]) throws(() => doc.querySelectorAll(selector), /mini-dom: selector/, selector);
 });

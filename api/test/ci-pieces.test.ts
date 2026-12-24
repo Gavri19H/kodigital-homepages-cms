@@ -128,11 +128,11 @@ describe("the merged result", () => {
     writeFileSync(at("test/known-skip.txt"), states(/ = (skip|todo)$/));
     rmSync(at(".vitest-reports"), { recursive: true, force: true });
     mkdirSync(at(".vitest-reports"));
-    for (let i = 0; i < 17; i++) {
+    for (let i = 0; i < 27; i++) {
       const text = readFileSync(at((reports[i] ?? "pass") + ".json"), "utf8"), red = reports[i] && /"state":"fail"|"fail"/.test(text);
-      writeFileSync(at(`.vitest-reports/blob-${i + 1}-17.json`), i === 0 && change ? change(text) : text);
-      writeFileSync(at(`.vitest-reports/blob-${i + 1}-17.exit`), red ? "1" : "0");
-      cpSync(at((reports[i] ?? "pass") + ".txt"), at(`.vitest-reports/blob-${i + 1}-17.files`));
+      writeFileSync(at(`.vitest-reports/blob-${i + 1}-27.json`), i === 0 && change ? change(text) : text);
+      writeFileSync(at(`.vitest-reports/blob-${i + 1}-27.exit`), red ? "1" : "0");
+      cpSync(at((reports[i] ?? "pass") + ".txt"), at(`.vitest-reports/blob-${i + 1}-27.files`));
     }
     const run = spawnSync(process.execPath, [at("scripts/ci/known-red.mjs")], { cwd: root, encoding: "utf8" });
     return { code: run.status, output: run.stdout + run.stderr };
@@ -144,7 +144,7 @@ describe("the merged result", () => {
   it("all pieces → green, no new skip, and a split file counts once", () => {
     const { code, output } = merge(ALL);
     expect(code, output).toBe(0);
-    expect(output).toContain("red new 0, skipped known 19, skipped new 0, files 17");
+    expect(output).toContain("red new 0, skipped known 19, skipped new 0, files 27");
   });
   it("a lost piece → red", () => red(merge(ALL.slice(0, 4)), "pieces of test/kinds5.test.mjs: expected 1 to 5, found 1, 2, 3, 4"));
   it("a lost piece whose cases are on no list → red", () => {
@@ -180,7 +180,7 @@ describe("the packing", () => {
   const pack = (cwd: string, ...args: string[]) => spawnSync(process.execPath, ["scripts/ci/pack.mjs", ...args], { cwd, encoding: "utf8" });
   const lines = (cwd: string, part: string, count: string) => pack(cwd, part, count).stdout.trim().split("\n");
   it("the full run holds every entry once, and no part two pieces of one file", () => {
-    const parts = [...Array.from({ length: 15 }, (_, i) => String(i + 1)), "alone1", "alone2"].map(part => lines(API, part, "15"));
+    const parts = [...Array.from({ length: 24 }, (_, i) => String(i + 1)), "alone1", "alone2", "alone3"].map(part => lines(API, part, "24"));
     const { split } = JSON.parse(readFileSync(join(API, "scripts/ci/test-pieces.json"), "utf8")) as { split: Record<string, { cuts: number[] }> };
     for (const part of parts) expect(new Set(part.map(l => l.split("#")[0])).size).toBe(part.length);
     const all = parts.flat();
@@ -189,7 +189,7 @@ describe("the packing", () => {
       expect(all.filter(l => l.split("#")[0] === name).sort()).toEqual([...cuts, 1].map((_, i) => `${name}#${i + 1}/${cuts.length + 1}`));
     }
     const alone = JSON.parse(readFileSync(join(API, "scripts/ci/test-alone.json"), "utf8")) as string[];
-    expect([...new Set(parts.slice(15).flat().map(l => l.split("#")[0]!))].sort()).toEqual([...alone].sort());
+    expect([...new Set(parts.slice(24).flat().map(l => l.split("#")[0]!))].sort()).toEqual([...alone].sort());
   });
   it("more pieces than parts, or a split file that is gone → an error", () => {
     const dir = at("packing"), json = (name: string, value: unknown) => writeFileSync(join(dir, "scripts/ci", name), JSON.stringify(value));
