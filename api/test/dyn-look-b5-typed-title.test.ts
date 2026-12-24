@@ -143,8 +143,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
       words.push("Pear juice", "Plum juice");
     }
     expect(await labels.count(), "the labels have fields").toBeGreaterThanOrEqual(words.length);
+    const rows = await labels.count();
     for (const [i, word] of words.entries()) {
       await labels.nth(i).click();
+      expect(await labels.count(), "no answer is lost by clicking another one").toBe(rows);
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type(word, { delay: 60 });
       await page.waitForTimeout(1_000);

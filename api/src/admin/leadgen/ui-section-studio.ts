@@ -19627,7 +19627,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   if (choiceAdd) {
     choiceAdd.addEventListener('click', function () {
       var c = choiceContainer();
-      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); }
+      // Collected at once, like "+ Add value" below: a row the part doesn't know is lost when the panel redraws.
+      if (c) { c.appendChild(buildChoiceRow({}, selectedNode())); collectChoices(); }
     });
   }
   // Rework §6.5: the authored "Other" values editor controls — enable toggle
