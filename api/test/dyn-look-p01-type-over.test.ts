@@ -65,7 +65,7 @@ async function tabTo(key: string, how = "Tab") {
 
 async function save(expected: Record<string, string | number>, { desktop = false, straight = false } = {}) {
   for (const [key, value] of Object.entries(expected)) expect(await box(key).inputValue(), key).toBe(String(value));
-  // Leave the field first: a press on Save straight after a number is lost, an older fault with its own cases below.
+  // Leave the field first; pressing Save straight after a number has its own cases below.
   if (!straight) for (const key of Object.keys(expected)) await box(key).blur();
   await panel().locator("[data-look-save]").click();
   await expect.poll(() => panel().locator("[data-look-status]").innerText(), { timeout: straight ? 3000 : 10000 }).toMatch(/^Saved/);
@@ -98,8 +98,8 @@ describe.each([390, 1280])("typing in neighbouring look fields at %i", width => 
     await save({ [first]: 5, [next]: 6 });
   });
 
-  // REQUESTS 3402: the lines that appear at the press move the button away from under the mouse. Turns red when repaired.
-  it.fails.each(width === 390 ? ["fast", "without a step"] : ["fast"])("Save pressed straight after a number, 5 then 6 by %s", async how => {
+  // REQUESTS 3402: the lines a number brings appear after the release, so the button stays under the mouse.
+  it.each(width === 390 ? ["fast", "without a step"] : ["fast"])("Save pressed straight after a number, 5 then 6 by %s", async how => {
     await openPanel(width, how === "fast");
     await box(x).click();
     await type(x, "5");
