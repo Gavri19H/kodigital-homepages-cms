@@ -1,12 +1,12 @@
-import { leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
+import { flattenComponents, leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
-import { dynPartId } from "../../../../public/leadgen/config-dto";
+import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
 import { dynLibraryTiles } from "../slots";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
-import { popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
+import { connectorAnswerNames, popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
 
 export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
@@ -60,13 +60,17 @@ export async function renderConnectorsPanel(
   const popupIds = await popupIdsForSections(db, quoteId, rows);
   // Placements already have names, including older placements of archived sections.
   const popupNames = new Map(rows.filter(row => row.display_mode === "popup").map(row => [row.public_id, row.name]));
+  const answerScreens: Pick<(typeof rows)[number], "nodes">[] = [...rows];
   if (popupIds.length) {
     const { results } = await db.prepare(`
-      SELECT s.public_id AS id, s.section_name AS name
+      SELECT s.public_id AS id, s.section_name AS name, s.content_json
       FROM json_each(?) ref JOIN leadgen_sections s ON s.public_id = ref.value
       WHERE s.display_mode = ? AND s.status = ? ORDER BY ref.key
-    `).bind(JSON.stringify(popupIds), "popup", "active").all<{ id: string; name: string }>();
-    for (const { id, name } of results) popupNames.set(id, name);
+    `).bind(JSON.stringify(popupIds), "popup", "active").all<{ id: string; name: string; content_json: string | null }>();
+    for (const { id, name, content_json } of results) {
+      popupNames.set(id, name);
+      answerScreens.push({ nodes: flattenComponents(parseSectionComponents(content_json ?? "")) });
+    }
   }
   const popups = Array.from(popupNames, ([id, name]) => ({ id, name }));
   return `<section data-l11-connectors data-quote-public-id="${escapeHtml(quote.public_id)}">
@@ -86,6 +90,7 @@ export async function renderConnectorsPanel(
   <script type="application/json" data-l11-area>${jsonForScriptTag(area)}</script>
   <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
   <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
+  <script type="application/json" data-l11-answers>${jsonForScriptTag(connectorAnswerNames(answerScreens))}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;
 }
