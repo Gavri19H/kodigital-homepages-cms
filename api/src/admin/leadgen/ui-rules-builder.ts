@@ -4032,7 +4032,7 @@ const ROUTING_RULE_TYPES: readonly RoutingRuleType[] = [
 
 // Human labels for the table's Type column + the modal's type select (jargon
 // policy: rendered copy never shows the raw rule_type enum token).
-const RELOCATED_RULE_TYPE_LABELS: Record<string, string> = {
+export const RELOCATED_RULE_TYPE_LABELS: Record<string, string> = {
   redirect_direct_offer: "Redirect to offer",
   eligibility: "Eligibility",
   disqualification: "Disqualification",

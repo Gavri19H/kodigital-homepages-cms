@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { publishChecks } from "./helpers/publish-checks";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 
 const t = publishChecks();
 const row = (path: string, ...words: string[]) => ({ path: "activation.check." + path, scope: "section", severity: "warning",
@@ -49,3 +50,25 @@ it("names a field in an eligibility rule that never matches there", async () => 
   expect(await rows()).toEqual([row(`rule_never_matches.${on.public_id}.dyn:l11:already_customer`, "Email is already a customer", "never")]);
   expect(off.public_id).not.toBe(on.public_id);
 });
+
+// R7-184, second look: on the older engine no switch opens the lander, so the editor names none.
+it("gives no advice about the pop-up switch to a funnel on the older engine", async () => {
+  await markOlderEngine(t.sqlite, t.funnel.public_id);
+  await t.save("PUT", "/variants/" + t.variant.public_id, { lander_enabled: true, lander_headline: "Welcome" });
+  const rows = await t.rows("lander_closed");
+  expect(rows).toEqual([row(`lander_closed.${t.variant.public_id}`, "Enable opening lander", "older engine")]);
+  expect(rows[0]!.message).not.toContain("Show lander as a pop-up");
+});
+
+// R7-260, second look: the rule under the name the editor gives it, and never a stored field name.
+it.each([["eligibility", "Eligibility"], ["disqualification", "Disqualification"], ["auction_entry", "Auction entry"]])(
+  "names a rule of the kind %s", async (rule_type, name) => {
+    await t.save("POST", `/variants/${t.variant.public_id}/rules`, {
+      rule_type, conditions_json: { groups: [{ field: "dyn:l11:already_customer", op: "eq", value: "true" }] },
+    }, 201);
+    t.sqlite.prepare("UPDATE leadgen_funnel_rules SET conditions_json = replace(conditions_json, 'already_customer', 'long_gone')").run();
+    const [found, ...more] = await t.rows("rule_never_matches");
+    expect(more).toEqual([]);
+    expect(found!.message).toContain(`${name} rule`);
+    expect(found!.message).not.toContain("dyn:");
+  });
