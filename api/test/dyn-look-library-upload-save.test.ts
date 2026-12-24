@@ -1,0 +1,237 @@
+// A picture uploaded INSIDE the Media library window is the picture of the setting the window was opened from: Save stores it, it is
+// there after a reload, and it stands in the library. A refused upload says why, and nothing looks saved.
+// Pressed in a real browser at 390 and 1280. Red on the base: the window kept the file for the library only, Save wrote nothing.
+import type { Locator } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
+import { png, startMedia, type Media, type Obj } from "./helpers/media-browser";
+import { call, hasSqlite } from "./helpers/x06-a2-sqlite";
+
+const OLD = "old/before.png", QUOTE = "lgq_" + "61".padStart(26, "0"), WIDE = 180_000;
+const answers = [{ label: "One", value: "one" }, { label: "Two", value: "two" }]
+  .map(answer => ({ ...answer, analytics_id: "a_" + answer.value, imageMediaId: OLD, image_alt: answer.label }));
+const PARTS: Obj[] = [
+  { type: "ImageBlock", question_id: "q_pic", props: { source: "media", logoMediaId: OLD, alt: "A picture" } },
+  { type: "ImageCardAnswerGrid", question_id: "q_cards", question_key: "pick", internal_field: "pick", answer_type: "enum", props: { label: "Pick one" }, choices: answers },
+  { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } },
+];
+const press = (at: Locator) => at.first().evaluate((el: any) => el.click()); // for the way there; the window's own controls are clicked
+
+const poll = <T>(read: () => T | Promise<T>, options: { message?: string } = {}) => expect.poll(read, { timeout: 15_000, ...options });
+
+describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
+  let media: Media, n = 0;
+  beforeAll(async () => { media = await startMedia(); }, WIDE);
+  afterAll(async () => { await media?.stop(); });
+
+  const picker = () => media.page.locator("#lg-media-picker");
+  const section = () => JSON.parse((media.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as Obj).content_json).components as Obj[];
+  const frame = () => JSON.parse((media.db.prepare("SELECT frame_config_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as Obj).frame_config_json ?? "{}") as Obj;
+  const flow = async () => ((await call(media.db, "GET", "/api/admin/leadgen/dyn/l12/flow?quote_id=61")).json as Obj);
+  const reset = async () => {
+    const res = await call(media.db, "PATCH", "/api/admin/leadgen/sections/" + SEC.a, { content_json: { components: PARTS } });
+    expect(res.status, JSON.stringify(res.json).slice(0, 500)).toBe(200);
+  };
+  const studio = async (width: number) => {
+    await media.page.setViewportSize({ width, height: 900 });
+    await media.page.goto("about:blank");
+    await media.page.goto(`${media.origin}/admin/leadgen/sections/${SEC.a}/edit?quote_id=61`);
+    await media.page.waitForFunction(() => (globalThis as any).__LG_INSPECTOR__?.studio);
+  };
+  const pick = async (question: string, entry: string) => {
+    const panel = media.page.locator(`[data-insp-entry="${entry}"]:visible`);
+    await poll(async () => { await press(media.page.locator(`[data-outline-qid="${question}"] [data-outline-row]`)); return panel.count(); }).toBeGreaterThan(0);
+  };
+  /** Save in the top bar, with the question it asks when a live funnel uses the section. */
+  const save = async () => {
+    // The editor loads itself again after a save.
+    const page = media.page, all = page.locator("[data-insp-save-all]"), loaded = page.waitForEvent("load");
+    loaded.catch(() => {});
+    const sent = page.waitForResponse(r => ["PATCH", "PUT"].includes(r.request().method()));
+    sent.catch(() => {});
+    await page.locator("#lg-section-save").click();
+    if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+    const res = await sent;
+    expect(res.status()).toBe(200);
+    await loaded;
+  };
+
+  interface Setting { name: string; open(width: number): Promise<void>; library(): Promise<void>; stored(): Promise<unknown> | unknown; before: unknown }
+  const SETTINGS: Setting[] = [
+    { name: "the picture of a Picture part", before: OLD, stored: () => section()[0]!.props.logoMediaId,
+      open: async width => { await studio(width); await pick("q_pic", "part-picture"); },
+      library: () => press(media.page.locator('[data-insp-control="part-picture/content/picture"]').getByRole("button", { name: "Library", exact: true })) },
+    { name: "the picture of one answer", before: OLD, stored: () => section()[1]!.choices[0].imageMediaId,
+      open: async width => {
+        await studio(width);
+        await pick("q_cards", "part-picture-answers");
+        const row = media.page.locator('[data-insp-entry="part-picture-answers"] [data-inspector-choices] [data-choice-row]');
+        const library = media.page.locator('[data-insp-control="part-picture-answers/content/pictures"] [data-picture-library]').first();
+        await poll(async () => { await press(row); return library.isEnabled(); }).toBe(true);
+      },
+      library: () => press(media.page.locator('[data-insp-control="part-picture-answers/content/pictures"] [data-picture-library]')) },
+    { name: "the background picture of a screen", before: undefined,
+      stored: async () => ((await flow()).settings.screens ?? []).find((s: Obj) => s.section === SEC.a)?.background_media,
+      open: async width => {
+        await studio(width);
+        const row = media.page.locator('[data-insp-entry="screen-settings"] [data-insp-control="screen-settings/look/background"]').first();
+        await poll(async () => { await press(media.page.locator('[data-insp-screen="screen-settings"]')); return media.page.locator('[data-insp-entry="screen-settings"]:visible').count(); }).toBeGreaterThan(0);
+        await poll(async () => await row.locator('[data-picture-row-action="Library"]').count() || row.evaluate((el: any) => el.innerText + " | " + el.innerHTML.replace(/<script[^]*?<\/script>/g, "").slice(0, 900))).toBe(1);
+        await press(row.locator('[data-insp-option="An image"]'));
+      },
+      library: () => press(media.page.locator('[data-insp-control="screen-settings/look/background"] [data-picture-row-action="Library"]')) },
+  ];
+  /** Upload in the window itself, with the file box a person gets. */
+  const upload = async (name: string, bytes: Buffer) => {
+    const button = picker().locator("[data-ai-upload]:visible").first();
+    await button.waitFor();
+    const asked = media.page.waitForEvent("filechooser");
+    await button.click();
+    await (await asked).setFiles({ name, mimeType: "image/png", buffer: bytes });
+  };
+  const close = async () => { if (await picker().isVisible()) await picker().locator("#lg-media-picker-close").click(); };
+
+  describe.each([390, 1280])("at %i", width => {
+    it.each(SETTINGS)("$name: uploaded, saved, there after a reload and in the library", async setting => {
+      await reset();
+      for (let i = 0; i < 2; i++) {
+        const name = `new-${++n}.png`;
+        await setting.open(width);
+        await setting.library();
+        await picker().waitFor();
+        await upload(name, png(600 + n, 400, 40 + n));
+        await poll(() => media.rows(name).length).toBe(1);
+        const key = media.rows(name)[0]!.storage_key;
+        await poll(async () => !await picker().isVisible() || (await picker().innerText()).includes(name), { message: "the window has the answer" }).toBe(true);
+        await close();
+        await save();
+        await poll(() => setting.stored(), { message: "the record after Save" }).toBe(key);
+        await setting.open(width);
+        await setting.library();
+        await picker().locator(`[data-media-pick="${key}"]`).waitFor();
+        await close();
+        expect(await media.visitor(), "the visitor's page").toContain(key);
+      }
+    }, WIDE);
+
+    it("a Picture part, ten times: Library, Upload, choose the new picture, Save, reload", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, seen: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        const name = `chosen-${++n}.png`;
+        await setting.open(width);
+        await setting.library();
+        await upload(name, png(500 + n, 300, 20 + n));
+        await poll(() => media.rows(name).length).toBe(1);
+        const key = media.rows(name)[0]!.storage_key;
+        await poll(async () => !await picker().isVisible() || (await picker().innerText()).includes(name)).toBe(true);
+        if (!await picker().isVisible()) await setting.library();
+        await picker().locator(`[data-media-pick="${key}"]`).click();
+        await picker().waitFor({ state: "hidden" });
+        await save();
+        await setting.open(width);
+        const shown = await media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue();
+        seen.push(setting.stored() === key && shown === key ? "stored" : `lost: ${setting.stored()} / ${shown}`);
+      }
+      expect(seen).toEqual(Array(10).fill("stored"));
+    }, 2 * WIDE);
+
+    it("one picture dropped into the window is the setting's picture after Save", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `dropped-${width}.png`;
+      await setting.open(width);
+      await setting.library();
+      const at = picker().locator("[data-library-drop]");
+      await at.waitFor();
+      const data = await media.page.evaluateHandle(([file, text]) => {
+        const w = globalThis as any, data = new w.DataTransfer();
+        data.items.add(new w.File([w.Uint8Array.from(w.atob(text), (c: string) => c.charCodeAt(0))], file, { type: "image/png" }));
+        return data;
+      }, [name, png(320, 200).toString("base64")] as const);
+      await at.dispatchEvent("drop", { dataTransfer: data });
+      await poll(() => media.rows(name).length).toBe(1);
+      await picker().waitFor({ state: "hidden" });
+      await save();
+      await poll(() => setting.stored()).toBe(media.rows(name)[0]!.storage_key);
+    }, WIDE);
+
+    it("a refused file says why, and the setting and the record keep the picture", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, name = `heavy-${width}.png`;
+      await setting.open(width);
+      await setting.library();
+      await upload(name, png(600, 400, 9, 10 * 1024 * 1024 + 1));
+      await poll(() => picker().innerText()).toMatch(/heavy-\d+\.png — .*too large.*10 ?MB/i);
+      expect(await picker().innerText()).not.toContain("Uploaded");
+      await close();
+      expect(await media.page.locator('[data-insp-entry="part-picture"] [data-insp-media-key]').first().inputValue()).toBe(OLD);
+      expect([setting.stored(), media.rows(name)]).toEqual([OLD, []]);
+    }, WIDE);
+
+    it("several files at once stay in the library, and the window asks to choose one", async () => {
+      await reset();
+      const setting = SETTINGS[0]!, names = [`first-${width}.png`, `second-${width}.png`];
+      await setting.open(width);
+      await setting.library();
+      const asked = media.page.waitForEvent("filechooser");
+      await picker().locator("[data-ai-upload]:visible").first().click();
+      await (await asked).setFiles(names.map(name => ({ name, mimeType: "image/png", buffer: png(30, 30) })));
+      await poll(() => names.map(name => media.rows(name).length)).toEqual([1, 1]);
+      await poll(() => picker().innerText()).toContain("Choose one of them below.");
+      const key = media.rows(names[1]!)[0]!.storage_key;
+      await picker().locator(`[data-media-pick="${key}"]`).click();
+      await save();
+      await poll(() => setting.stored()).toBe(key);
+    }, WIDE);
+
+    it.each([
+      ["theme-header", "header.logo_media_id", (f: Obj) => f.header?.logo_media_id],
+      ["theme-frame", "background.image_media_id", (f: Obj) => f.background?.image_media_id],
+    ] as const)("the funnel's %s in the quote editor: uploaded, saved, there after a reload", async (screen, path, stored) => {
+      const page = media.page, name = `frame-${++n}.png`;
+      const open = async () => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("about:blank");
+        await page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit?funnel=${FUNNEL}`);
+        await press(page.locator(`[data-insp-screen="${screen}"]`));
+      };
+      await open();
+      const field = page.locator(`[data-insp-entry="${screen}"] [data-media-field]`).filter({ has: page.locator(`[data-frame-key="${path}"]`) }).first();
+      const choose = field.locator("[data-media-choose]");
+      await choose.waitFor({ state: "attached" });
+      await poll(async () => { await press(choose); return picker().isVisible(); }).toBe(true);
+      await picker().locator("#lg-media-upload-file").setInputFiles({ name, mimeType: "image/png", buffer: png(300, 100) });
+      await picker().locator("#lg-media-upload-btn").click();
+      await picker().waitFor({ state: "hidden" });
+      const key = media.rows(name)[0]!.storage_key, button = page.locator("[data-insp-host-save]:visible").first();
+      await poll(() => button.isEnabled()).toBe(true);
+      await button.click();
+      await poll(() => stored(frame())).toBe(key);
+      await open();
+      await poll(() => field.locator("input").first().inputValue()).toBe(key);
+      expect(await media.visitor()).toContain(key);
+    }, WIDE);
+
+    it("the Media page: uploaded, there after a reload; a refused file says why", async () => {
+      const page = media.page, name = `page-${width}.png`, heavy = `page-heavy-${width}.png`;
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(media.origin + "/admin/media");
+      const send = async (file: string, bytes: Buffer) => {
+        await page.locator('[onclick*="openUploadModal"]:visible').first().click();
+        await page.locator("#fileInput").setInputFiles({ name: file, mimeType: "image/png", buffer: bytes });
+      };
+      await send(heavy, png(20, 20, 9, 10 * 1024 * 1024 + 1));
+      await poll(() => page.locator("#uploadError").innerText()).toMatch(/too large.*10 ?MB/i);
+      expect([await page.locator("#uploadBtn").isDisabled(), media.rows(heavy)]).toEqual([true, []]);
+      await page.reload();
+      await send(name, png(50, 40));
+      const loaded = page.waitForEvent("load");
+      await page.locator("#uploadBtn").click();
+      await loaded;
+      expect(media.rows(name)).toHaveLength(1);
+      await page.reload();
+      expect(await page.locator("body").innerText()).toContain(name);
+      expect(await page.content()).toContain(media.rows(name)[0]!.storage_key);
+    }, WIDE);
+  });
+});
