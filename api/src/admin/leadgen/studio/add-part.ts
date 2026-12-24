@@ -497,7 +497,7 @@ export const module: StudioModule = {
         if (!has.ContinueButton) fields.push(['ContinueButton', null, { label: 'Create my account' }]);
         var selected = studio.selected();
         var where = placementFor(groupType(selected));
-        var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end' };
+        var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end', before_button: where !== 'end' };
         var group = studio.insert('Stack', target, fields.map(function (field) { return field[0]; }), {});
         if (!group || !group.children) { count.textContent = button.getAttribute('data-part-hint'); return; }
         var password = null;
@@ -614,6 +614,7 @@ export const module: StudioModule = {
       }
       var target = { where: spec.where };
       if (spec.ref) target.ref = spec.ref;
+      if (spec.before_button) target.before_button = true;
       var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
       if (node) { studio.select(node.question_id); remember(id); }
       if (node && node.type === 'CardPanel') count.textContent = 'Card added';
@@ -824,6 +825,7 @@ export const module: StudioModule = {
         if (event.type === 'drop') {
           dragged.spec.where = where;
           dragged.spec.ref = ref;
+          dragged.spec.before_button = !el;
           delete dragged.spec.starter;
           commitDrop();
         } else if (el) {

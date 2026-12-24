@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -31,6 +32,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   beforeAll(async () => { browser = await chromium.launch(); });
   afterAll(async () => { await browser?.close(); });
   beforeEach(async () => {
+    ensureDynamicRegistered();
     db = createDb();
     addSite(db, "main", "Main", "finance");
     const { kv, store } = makeKvStub();
@@ -76,11 +78,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   };
   const addPart = async (id: string) => {
     await page.locator('[data-rail-tab="add"]').click();
-    await page.locator("[data-part-search]").fill("");
     const group = page.locator("[data-part-group]", { has: page.locator(`[data-part-id="${id}"]`) }).first();
     await group.evaluate(d => { (d as any).open = true; });
     await group.locator(`[data-part-id="${id}"]`).first().click();
   };
+  /** "New part lands", in the Add part panel, which runs these chips. */
+  const lands = (where: string) => page.locator(`[data-part-where="${where}"]`).evaluate(chip => { (chip as any).click(); });
+  /** The panel's search runs this field: type, and Enter takes the first part found. */
+  const search = (words: string, enter: boolean) => page.locator("[data-part-search]").evaluate((field, [typed, press]) => {
+    const w = globalThis as any;
+    (field as any).value = typed;
+    field.dispatchEvent(new w.Event("input", { bubbles: true }));
+    if (press) field.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  }, [words, enter] as [string, boolean]);
   const known = () => new Set(ids(parts));
   const stored = (): Obj[] => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as { content_json: string }).content_json).components;
   const added = (nodes = stored()): Obj[] => nodes.flatMap(n => known().has(n.question_id) ? added(n.children ?? []) : [n]);
@@ -153,8 +163,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open();
     await nothing();
     await page.locator('[data-rail-tab="add"]').click();
-    await page.locator("[data-part-search]").fill("divider");
-    await page.locator("[data-part-search]").press("Enter");
+    await search("divider", true);
     await save();
     expect(shape(stored(), known())).toBe("a NEW q_next");
   }, 120_000);
@@ -167,17 +176,21 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await save();
     expect(shape(stored(), known())).toBe("a NEW card[b inner] c q_next");
     await row("card").click();
-    await page.locator('[data-rail-tab="add"]').click();
-    await page.locator('[data-part-where="inside"]').click();
+    await lands("inside");
     await addPart("part-text");
     await save();
     expect(shape(stored(), known())).toBe("a NEW card[b NEW inner] c q_next");
     await row("card").click();
-    await page.locator('[data-rail-tab="add"]').click();
-    await page.locator('[data-part-where="after"]').click();
+    await lands("after");
     await addPart("part-text");
     await save();
     expect(shape(stored(), known())).toBe("a NEW card[b NEW inner] NEW c q_next");
+    await row("a").click();
+    await lands("end");
+    await addPart("part-text");
+    await inView((await picked())!);
+    await save();
+    expect(shape(stored(), known()), "asked for by name: the very end").toBe("a NEW card[b NEW inner] NEW c q_next NEW");
   }, 120_000);
 
   it("a part dropped on the free canvas, and Undo and the same press again", async () => {
@@ -185,7 +198,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open();
     await nothing();
     await page.locator('[data-rail-tab="add"]').click();
-    await page.locator("[data-part-search]").fill("divider");
+    await search("divider", false);
     await page.evaluate(() => {
       const w = globalThis as any, d = w.document, data = new w.DataTransfer();
       const tile = d.querySelector('[data-part-results] [data-part-seed]'), to = d.querySelector("[data-studio-canvas]");

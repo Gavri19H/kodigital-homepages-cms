@@ -5724,7 +5724,10 @@ ${ENGINE_WAY_SCRIPT}
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
       }
       if (target.where === 'inside' && target.ref) { return addComponentAt(type, target.ref, null, childTypes, defaultProps); }
-      if (target.where === 'end') { return addComponentAt(type, null, null, childTypes, defaultProps); }
+      // "At the end of the section", asked for with a part picked, is the very end. Without a pick: before the last button.
+      if (target.where === 'end') {
+        return addComponentAt(type, null, selectedNode() && !target.before_button ? state.content.components.length : null, childTypes, defaultProps);
+      }
       return null;
     },
     remove: deleteSelectedWithUndo,
