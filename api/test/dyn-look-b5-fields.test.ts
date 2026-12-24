@@ -89,7 +89,7 @@ describe.skipIf(!hasSqlite)("in the editor and on the visitor page", () => {
   };
   /** Puts a plain part of the entry on its screen; gives back the way to restore the old one. */
   const start = (entry: string) => {
-    const old = editor.part(entry), part = { ...plain(entry, 1), question_id: old.question_id, ...(old.internal_field !== undefined && { internal_field: old.internal_field }) };
+    const old = editor.part(entry), part: Record<string, any> = { ...plain(entry, 1), question_id: old.question_id, ...(old.internal_field !== undefined && { internal_field: old.internal_field }) };
     delete part.props?.label;
     editor.setPart(entry, part);
     return () => editor.setPart(entry, old);
