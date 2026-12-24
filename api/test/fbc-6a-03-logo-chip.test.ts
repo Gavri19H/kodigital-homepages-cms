@@ -46,12 +46,15 @@ describe("A5 header logo fallback", () => {
     expect(html).toContain(">Open Site settings &rarr;</a>");
   });
 
-  it("preserves the complete gate-off frame for a visitor with no theme record", () => {
+  it("leaves the visitor's logo region empty without a theme record too", () => {
     const input = { ...frameInput, effectiveTokens: theme.resolveTokens(design) };
     expect(theme.followTheme(input.effectiveTokens)).toBe(false);
     const html = renderQuoteFrame(input);
-    expect(html).toContain(LOGO_FALLBACK_CHIP_TEXT);
+    expect(html).toContain('data-frame-region="logo"></div>');
+    expect(html).not.toContain(LOGO_FALLBACK_CHIP_TEXT);
+    expect(html).not.toContain("lg-frame-logo-fallback");
     expect(html).not.toContain("Open Site settings");
+    expect(renderQuoteFrame({ ...input, adminPreview: true })).toContain(LOGO_FALLBACK_CHIP_TEXT);
 
     const gate = vi.spyOn(theme, "followTheme").mockReturnValue(false);
     try {

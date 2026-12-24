@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
@@ -141,7 +142,7 @@ describe.each(["empty", "populated"])("%s registry", registry => {
     seedShell(name);
     const read = vi.spyOn(env.CACHE, "get");
     const html = await pristineShell(name);
-    expect(Buffer.from(html).equals(readFileSync(new URL(name + ".html", goldenDir)))).toBe(true);
+    expect(html === withoutLogoChip(readFileSync(new URL(name + ".html", goldenDir), "utf8"))).toBe(true);
     expect(read).not.toHaveBeenCalledWith(LEADGEN_THEMES_KV_KEY);
   });
 });

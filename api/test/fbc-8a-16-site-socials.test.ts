@@ -1,3 +1,4 @@
+import { withoutLogoChip } from "./helpers/no-logo-chip";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,9 +143,9 @@ it("matches a1019481 branding for missing or rejected URLs and complete HTML for
     for (const { name, config, theme } of cases) {
       const html = render(config, branding, theme);
       expect(html, name).toBe(render(config, withoutSocials, theme));
-      expect(html, name).toBe(baseRender({
+      expect(html, name).toBe(withoutLogoChip(baseRender({
         ...page, siteBranding: baseBranding, frame: baseFrame(config).frame, effectiveTokens: baseTokens(baseDesign, theme),
-      }));
+      })));
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
