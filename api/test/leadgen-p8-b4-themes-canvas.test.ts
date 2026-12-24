@@ -868,8 +868,12 @@ describeDb("B3-1 F3 — a new funnel's Templates canvas draws what its visitor s
     const section = await seedSection(env, "F3 Screen");
     await admin.request(`${API}/variants/${variant}`, jsonInit("PUT", { sections: [{ section_id: section.id }] }), env);
     const put = (frame: object) => admin.request(`${API}/funnels/${funnel}/frame`, jsonInit("PUT", { frame_config_json: frame }), env);
-    const draw = async (body: object = {}) => (await json<Preview>(await admin.request(`${API}/variants/${variant}/preview`,
-      jsonInit("POST", { mode: "section", section_public_id: section.public_id, ...body }), env), "templates canvas")).preview;
+    const draw = async (body: object = {}) => {
+      const { preview } = await json<Preview>(await admin.request(`${API}/variants/${variant}/preview`,
+        jsonInit("POST", { mode: "section", section_public_id: section.public_id, ...body }), env), "templates canvas");
+      // The page carries a counter that every save moves; it draws nothing.
+      return { ...preview, html: preview.html.replace(/ data-content-version="\d+"/, "") };
+    };
     const themes = async () => (await json<Preview>(await admin.request(`${API}/sections/preview`, jsonInit("POST", {
       section_public_id: section.public_id, headline_text: "F3 Screen", activity: "quote_funnel", vertical: "auto",
       content_json: JSON.stringify({ components: [{ type: "ContinueButton", question_id: "q_c", props: { label: "Continue" } }] }),

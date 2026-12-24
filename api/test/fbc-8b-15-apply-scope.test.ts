@@ -299,6 +299,7 @@ describe.skipIf(!DatabaseSync)("saved page template scope", () => {
 
   it("names the looks before the press, offers Undo once after the reload, and Undo brings them back", async () => {
     await markNewerEngine(h.db, h.funnel);
+    h.db.exec("UPDATE leadgen_frame_templates SET frame_json = json_set(frame_json, '$.progress.thickness', 's') WHERE name = 'Saved dots'");
     await h.request("PUT", "/funnels/" + h.funnel + "/frame", { frame_config_json: { ...h.frame, progress: { thickness: "l" } } });
     const stored = () => {
       const row = h.rows().funnels.find(f => f.public_id === h.funnel)!;

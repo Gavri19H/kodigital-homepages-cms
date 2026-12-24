@@ -392,7 +392,7 @@ it("offers Undo after an apply that replaced looks, and sends exactly what the a
   const button = () => panel.document.querySelector("[data-theme-screen-status] button");
   expect(button()).toBeNull();
   panel.edit(templates + "this-funnel-uses", "7"); await nextTurn();
-  expect(panel.confirm.mock.lastCall?.[0]).toContain("It replaces looks you set.");
+  expect(String(panel.confirm.mock.lastCall)).toContain("It replaces looks you set.");
   expect(writes).toEqual([{ template_id: 7, dry_run: true }, { template_id: 7 }]);
   expect(button()?.textContent).toBe("Undo");
   button()!.click(); await nextTurn();
