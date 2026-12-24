@@ -70,6 +70,8 @@ export interface LookCssContext {
   textBase?(selector: string): string;
   /** Phone writers can reset a base value even when this pass has no stored twins. */
   phone?: true;
+  /** The part has a maximum width of its own, also on an element that draws only the width. */
+  ownMaxWidth?: boolean;
   /** A row or stack must cancel wrapping set by the base layout. */
   baseWrap?: boolean;
   /** The key is stored in this pass (base keys, or the @desktop / @phone twins without their suffix). */
@@ -235,11 +237,15 @@ export const LOOK_CSS_TABLE: {
         : [["-webkit-font-smoothing", "auto"], ["-moz-osx-font-smoothing", "auto"]],
     },
     {
+      // The own width of a field or an answer list never makes it wider than its place.
+      // A maximum width of its own decides instead, also one stored for every screen beside a width for the phone.
       // A set size beats the lowest size of the unit buttons (r6-p03 appearance.ts: 5rem wide, 36px high).
       keys: ["size.width"],
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
-        return [["width", width], ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];
+        return [["width", width],
+          ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []),
+          ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];
       },
     },
     {
@@ -688,6 +694,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           hasCardBackground: opts.hasCardBackground,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
+          ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k) && stored.has(k),
           get: k => allows(k) ? stored.get(k) ?? base.get(k) : undefined,
         };

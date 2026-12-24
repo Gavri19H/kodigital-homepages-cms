@@ -16,6 +16,7 @@ type ProgressConfig = {
   sections: Screen[];
   // Play can start mid-funnel. Include earlier screens for progress only, without replaying their questions.
   preview_progress_before?: string[];
+  preview_progress_after?: string[];
   dyn?: { quote?: { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } };
 };
 type Draw = (position: number, screenId: string, reduced: boolean) => void;
@@ -267,6 +268,9 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
       const screens = config.sections.filter(section => section.display_mode !== "popup");
       if (config.preview_progress_before) {
         screens.unshift(...config.preview_progress_before.map(section_public_id => ({ section_public_id })));
+      }
+      if (config.preview_progress_after) {
+        screens.push(...config.preview_progress_after.map(section_public_id => ({ section_public_id })));
       }
       const updates: Draw[] = [];
       const rows = config.dyn?.quote?.flow?.screens;

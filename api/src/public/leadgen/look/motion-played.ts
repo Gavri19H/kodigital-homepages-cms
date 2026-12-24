@@ -1,4 +1,4 @@
-import type { RoleId } from "./shape";
+import type { Looks, LookScope, RoleId } from "./shape";
 
 // Which movements the page plays (contract NT-38: a movement that is offered plays). The shape keeps every value, so a stored one stays
 // valid; the panel offers only these. Entrances and loops are played on the element that IS the part (dynamic/l5/client/motion.ts partHost),
@@ -10,12 +10,14 @@ const ITEMS: ReadonlySet<string> = new Set(["answer_list", "group_box", "info_ca
 const PANEL = ["type", "distance", "duration_ms", "delay_ms", "curve"];
 
 /** `mapped`: a setting of this element writes the value (the counting numbers are played from the part's own field: look/reader.ts). */
-export function motionPlayed(role: RoleId, key: string, mapped: boolean): boolean {
+export function motionPlayed(role: RoleId, key: string, mapped: boolean, scope: LookScope = "part"): boolean {
   const [, phase, value] = key.replace(/@.*$/, "").split(".") as [string, string, string];
   if (phase === "count") return mapped;
   if (role === "page") return phase === "in" && (value === "type" || value === "duration_ms"); // theme-dyn.ts withPageMotion
   if (role === "popup") return phase !== "loop" && PANEL.includes(value);
   if (phase === "out") return role === "pinned_bar";
+  // The page names a group or a card to the player only when that one part has a movement (config-dto.ts), not for a theme's or a funnel's look.
+  if (scope !== "part" && (role === "group_box" || role === "info_card")) return false;
   return PART.has(role) && (value !== "stagger_ms" || ITEMS.has(role));
 }
 
@@ -24,3 +26,7 @@ export function motionChoices(role: RoleId, key: string, options: readonly strin
   if (!/^motion\.(in|out)\.type/.test(key)) return options;
   return options.filter(o => role === "popup" ? ["none", "fade", "slide", "scale"].includes(o) : o !== "words");
 }
+
+/** Does an element's look hold an entrance or a loop? The page needs the player (pack l5) then. The pop-up's movements have their own. */
+export const hasPartMotion = (looks: Looks | undefined): boolean => Object.entries(looks ?? {}).some(([role, values]) =>
+  PART.has(role) && Object.keys(values ?? {}).some(key => /^motion\.(in|loop)\./.test(key)));

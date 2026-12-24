@@ -194,7 +194,9 @@ it("fits the picture in both canvases and shrinks the device preview for a short
     const host = mount(preview, document, { state: () => state, on() {} },
       async (url, init) => admin.request(url, init, bindings));
     const editRegion = editDoc.getElementById("lg-studio-canvas-render")!;
-    expect(editRegion.style.maxWidth).toBe("552px");
+    // S0, 24 December (REQUESTS 3344): the page is laid out at its real width and scaled into the pane, no longer squeezed to it.
+    expect(editRegion.style.maxWidth ?? "").toBe("");
+    expect(editFrame.style.transform).toBe("translateX(-50%) scale(0.43125)"); // 552 / 1280
     expect(editFrame.style.width).toBe("1280px");
     await vi.waitFor(() => expect(frame.getAttribute("srcdoc")).toContain('<img class="lg-image-block-img"'));
     const previewDoc = miniDocument(frame.getAttribute("srcdoc")!);

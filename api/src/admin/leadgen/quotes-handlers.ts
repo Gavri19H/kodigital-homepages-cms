@@ -6375,7 +6375,9 @@ export function renderComposedVariantPreview(
     const quote = input.quoteDyn?.quote as { progress?: ProgressSettings; flow?: { screens?: HeaderScreen[] } } | undefined;
     const counter = quote?.progress?.counter;
     const screens = quote?.flow?.screens ?? [];
-    const customHeader = frame && (hasHeaderParts || framePacks.length || playProgress ||
+    // Without them Play draws no header, progress row, Back or footer (studio/play.ts, headerPreview), so a page on the newer engine
+    // always sends them. The list is the older engine's, whose preview stays as it was.
+    const customHeader = frame && (dynamicPage || hasHeaderParts || framePacks.length || playProgress ||
       frame.header.brand_name_mode || frame.header.row_height_px ||
       counter?.place === "header" || (frame.progress.style === "bar" && composition?.effectiveTokens.progressTrack) ||
       frame.back.style === "arrow_only" || (frame.back.style === "icon_text" && frame.back.label === "") ||

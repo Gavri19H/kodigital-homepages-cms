@@ -82,9 +82,9 @@ function stickMotion(el: HTMLElement, phase: "in" | "out", edge: Edge) {
 
   const slide = type === "slide" || (!type && (enter || !!distance));
   let effect = "fade", frame = "opacity:0";
-  if (type === "scale" || type === "pop") {
-    effect = "scale";
-    frame += ";transform:scale(.92)";
+  if (type === "scale" || type === "pop" || type === "grow") {
+    effect = type === "grow" ? "grow" : "scale";
+    frame += type === "grow" ? ";transform:scale(.5)" : ";transform:scale(.92)";
   } else if (slide || type === "fade_up" || type === "fade_down") {
     const top = slide ? edge === "top" : type === (enter ? "fade_down" : "fade_up");
     const offset = `var(${prefix}distance,${slide ? "100%" : "16px"})`;
