@@ -423,8 +423,10 @@ export function packsFor(
   themeDyn?: Record<string, unknown> | null,
   markupParts?: readonly (PublicSectionComponent[] | undefined)[],
   marker?: boolean,
-  // The stored theme and funnel looks, merged. A part's own look comes with the part.
+  // The theme's and the funnel's looks, merged. A part's own look comes with the part.
   themeLooks?: Looks,
+  // The drawn part tree, first screen and whole page: a projection drops a plain layout box, and its look with it.
+  tree: { first?: readonly unknown[]; all?: readonly unknown[] } = {},
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
@@ -461,6 +463,9 @@ export function packsFor(
     }
   }
   for (const pack of lookPacks(themeLooks)) first.add(pack);
+  for (const [nodes, target] of [[tree.first, first], [tree.all, later]] as const) {
+    for (const node of componentsIn((nodes ?? []) as PublicSectionComponent[])) for (const pack of lookPacks(node.look)) target.add(pack);
+  }
   const always = dynAlwaysPacks();
   if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
     for (const { pack } of always) first.add(pack);

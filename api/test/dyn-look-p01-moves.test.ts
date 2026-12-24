@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { packsFor } from "../src/public/leadgen/dynamic/registry";
-import { storedThemeLooks } from "../src/public/leadgen/serve";
 import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
-import type { LookValues, Looks } from "../src/public/leadgen/look/index";
+import { mergeThemeLooks, type LookValues, type Looks } from "../src/public/leadgen/look/index";
 import { partLookRows } from "../src/public/leadgen/look/write-through";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
@@ -110,13 +109,20 @@ describe("112: the scripts a stored movement needs", () => {
 
   it("the funnel's value wins over the saved theme's, and a cleared one loads nothing", () => {
     ensureDynamicRegistered();
-    const list = (saved?: Looks, funnel?: object) =>
+    const list = (saved?: Looks, funnel?: Looks) =>
       packsFor({ sections: [{ components: [] }] } as never, null, undefined, undefined,
-        storedThemeLooks({ saved, funnelTheme: { looks: funnel } }));
+        mergeThemeLooks(saved, funnel));
     const saved = { headline: { "motion.in.type": "fade" } };
     expect(list(saved).first).toContain("l5");
     expect(list(undefined, saved).first).toContain("l5");
-    expect(list(saved, { headline: { "motion.in.type": null } })).toEqual(list());
+    expect(list(saved, { headline: { "motion.in.type": null } } as never)).toEqual(list());
+  });
+
+  it("a layout box of the second screen stores an entrance: its scripts load too", async () => {
+    const box = { type: "Stack", question_id: "box", look: { group_box: entrance }, children: [title("inside")] };
+    content(SEC.b, box);
+    expect(await visitor()).toContain("l5");
+    expect(await play(SEC.b, box)).toContain("l5");
   });
 
   // The names of RQ-P04-33, word for word. A name joins the page when its client/pack-<name>.ts exists.
