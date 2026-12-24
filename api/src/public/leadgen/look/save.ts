@@ -1102,7 +1102,9 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       } catch (error) { throw readFailure(error); }
     }
     // Today's rules may refuse a value stored before them. The undo names what it read, so the server can put exactly that back.
-    const headers = { ...writeHeaders(record), ...(undo && (record.frameRecord || kind === "theme") && await lookUndo(record.frameRecord ?? record.before)) };
+    // A part names the fields it puts back: its old values return as they were stored, not as the equal look values.
+    const putBack = undo && (kind === "part" ? parseObj(q.body) : record.frameRecord ?? (kind === "theme" && record.before));
+    const headers = { ...writeHeaders(record), ...(putBack && await lookUndo(putBack)) };
     q.headers = headers;
     let response: Response | undefined;
     try {

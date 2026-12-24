@@ -39,6 +39,9 @@ async function revisionParts(section: object): Promise<string[]> {
   return Promise.all(SECTION_REVISION_PARTS.map(([, key]) => partHash(record[key])));
 }
 
+// The section routes take the mark of a batch's undo from here, beside the revision they check.
+export { undoesTo } from "./record-etag";
+
 export async function sectionRevision(section: object): Promise<string> {
   return '"s-' + (await revisionParts(section)).join(".") + '"';
 }
