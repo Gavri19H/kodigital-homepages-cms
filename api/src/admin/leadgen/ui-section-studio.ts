@@ -4817,6 +4817,7 @@ function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): st
         if (typeof canvasDraftSection === 'function') {
           var draft = canvasDraftSection();
           previewBody.content_json = JSON.stringify(draft.content);
+          previewBody.look_read_back = true;
           previewBody.design_overrides = draft.design_overrides || null;
           previewBody.headline = draft.headline_text || '';
           previewBody.subheadline = draft.subheadline_text || '';

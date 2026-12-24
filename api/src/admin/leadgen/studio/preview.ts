@@ -470,6 +470,7 @@ export const module = {
         if (themePicker && themePicker.value) body.theme_id = themePicker.value;
         if (designPicker && designPicker.value) body.design_id = designPicker.value;
         if (id) body.section_public_id = id;
+        if (!visiting) body.look_read_back = true;
         // The scripts that draw what the page adds after its start (the country picker, an icon list's words) read the parts here.
         canvas.drawnParts = JSON.parse(body.content_json).components;
         body.headline = section.headline_text;
