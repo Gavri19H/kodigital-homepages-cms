@@ -276,6 +276,8 @@ const scriptFor = (v2: boolean) => `(function () {
     return row;
   }
   function paintPreview(doc, preview) {${v2 ? `
+    // The look of a plan card is written for data-l9-plan; the server's row without a price list has only the preview's mark.
+    Array.prototype.forEach.call(preview.querySelectorAll('[data-l9-preview-plan]:not([data-l9-plan])'), function (row) { row.setAttribute('data-l9-plan', ''); });
     if (preview.hasAttribute('data-l9-priced')) return;` : ""}
     var host = preview.closest('[data-lg-dyn]');
     var node = canvasNode(host && host.getAttribute('data-lg-dyn-id'));
