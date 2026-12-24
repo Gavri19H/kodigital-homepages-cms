@@ -24,7 +24,7 @@ const path = "r6-m02/part-looks";
 type Looks = Record<string, Record<string, unknown>>;
 interface Funnel { quote_id: number; quote_public_id: string; name: string; looks: Looks }
 
-async function quoteRow(db: D1Database, ref: string) {
+export async function quoteRow(db: D1Database, ref: string) {
   const selector = idSelector("quote", ref);
   if (!selector) return null;
   return db.prepare(`SELECT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name AS name,
