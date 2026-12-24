@@ -38,12 +38,14 @@ export const PLAN_SCRIPT = String.raw`(function () {
     if (!section.popup) screens.set(section.public_id, section.name);
   });
   var popups = new Map((sectionData.popups || []).map(function (popup) { return [popup.id, popup.name]; }));
+  var answerNames = new Set(JSON.parse(panel.querySelector('script[data-l11-answers]').textContent));
   var quote = panel.getAttribute('data-quote-public-id');
   var dialog = panel.querySelector('dialog[data-l11-cell]');
   var bodyTemplate = dialog.querySelector('[data-l11-cell-body]').cloneNode(true);
   var fieldTemplate = panel.querySelector('[data-l11-field-template]');
   var fieldNumber = 0;
   var gridStatus = panel.querySelector('[data-l11-grid-status]');
+  var answerWarning = panel.querySelector('[data-l11-answer-warning]');
   var showChoices = panel.querySelectorAll('[data-l11-show]');
   var onlySending = false;
   // A toggled row retains its full cell order in the editor until Save.
@@ -92,6 +94,23 @@ export const PLAN_SCRIPT = String.raw`(function () {
     if (rules.parts && rules.parts.length) badges.push(rules.parts.length === 1 ? '1 part' : rules.parts.length + ' parts');
     if (rules.require && rules.require.length) badges.push('Requires ' + rules.require.join(', '));
     return badges;
+  }
+
+  // R6B-28: a field that reads an answer this funnel does not have goes out without it. A default text replaces it.
+  function answerProblem(cell) {
+    var missing = cell.fields.filter(function (field) {
+      if (!('template' in field.source) || (field.transforms || []).some(function (t) { return t && typeof t['default'] === 'string' && t['default'].trim(); })) return false;
+      var found = false;
+      field.source.template.replace(slotToken, function (token, key) {
+        var span = Object.prototype.hasOwnProperty.call(field.source.spans, key) && field.source.spans[key];
+        if (span && span['var'].indexOf('answer:') === 0 && !answerNames.has(span['var'].slice(7))) found = true;
+        return token;
+      });
+      return found;
+    }).map(function (field) { return field.name; });
+    var needed = missing.filter(function (name) { return (cell.rules.require || []).includes(name); });
+    if (needed.length) return 'Never sent: ' + needed.join(', ') + ' must be filled, and this funnel has no such question.';
+    return missing.length ? 'Sends no value for ' + missing.join(', ') + ': this funnel has no such question.' : '';
   }
 
   function cellCount(count) { return count + (count === 1 ? ' cell' : ' cells'); }
@@ -164,6 +183,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     groupTitle.setAttribute('colspan', String(area.connectors.length + 1));
     append(groupTitle, 'strong', 'Pop-up moments').setAttribute('id', 'l11-popup-moments');
     popupBody.hidden = onlySending;
+    var unanswered = 0;
     moments.forEach(function (moment) {
       if (isPopupMoment(moment)) body = popupBody;
       else if (body === popupBody) body = following;
@@ -197,6 +217,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
           button.setAttribute('type', 'button');
           button.setAttribute('data-l11-cell-key', cell.key);
           badgeLabels(cell.rules, moment).forEach(function (text) { append(line, 'span', text).className = 'badge'; });
+          var problem = answerProblem(cell);
+          if (problem) {
+            unanswered++;
+            append(line, 'p', problem).className = 'form-help';
+          }
         });
         if (!td.firstChild) gridMark(td, '\u2013', 'Not used by this connection');
         var add = append(td, 'button', '+');
@@ -205,6 +230,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
         add.setAttribute('aria-label', 'Add cell for ' + labels[moment] + ' and ' + connector.name);
       });
     });
+    answerWarning.textContent = !unanswered ? '' : unanswered === 1
+      ? '1 event uses answers this funnel does not have. Open the marked cell and choose a question of this funnel.'
+      : unanswered + ' events use answers this funnel does not have. Open the marked cells and choose questions of this funnel.';
   }
 
   showChoices.forEach(function (choice) {

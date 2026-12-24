@@ -155,6 +155,17 @@ function hiddenAnswersForSave(sections: ConnectorSections, secretAnswerKeys: rea
   return [...new Set([...secretAnswerKeys, ...stored.filter(name => !ownNames.has(name))])];
 }
 
+// R6B-28: every name under which an event field can read an answer of these screens.
+export function connectorAnswerNames(sections: Pick<ConnectorSections[number], "nodes">[]): string[] {
+  const names = new Set<string>();
+  for (const node of connectorQuestions(sections)) {
+    for (const name of [...answerRefNames(node), ...storedAnswerNames(node)]) names.add(name);
+    // One name question answers both picks (l1/client/resolve.ts namePicks).
+    if (node.type === "NameFieldsGroup" && !node.internal_field) names.add("first_name").add("last_name");
+  }
+  return [...names];
+}
+
 function staleSettings(c: AdminContext): Response {
   return c.json({ error: "The connector settings changed. Reload and try again." }, 412);
 }

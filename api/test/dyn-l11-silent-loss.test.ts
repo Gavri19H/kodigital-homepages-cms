@@ -114,6 +114,54 @@ async function mount() {
   };
 }
 
+describe("R6B-28 a cell that reads an answer this funnel does not have says so", () => {
+  it("names the fields in the cell and above the plan, on load and after a repair, and stays quiet for the funnel's own answers", async () => {
+    const partner = hook();
+    const lead = cell(partner, "lead", [answer("firstName", "first_name"), answer("goal", "primary_goal"), answer("nick", "your_name")]);
+    const own = cell(partner, "signup", [answer("firstName", "your_name"), answer("byId", "q_part_your_goal"), answer("byField", "stored_goal")]);
+    store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [lead] }, { moment: "purchase", cells: [own] }] });
+    const ui = await mount();
+    expect(ui.square("email_given", partner).textContent).toContain("Sends no value for firstName, goal: this funnel has no such question.");
+    expect(ui.square("purchase", partner).textContent).not.toContain("no such question");
+    expect(ui.summary()).toBe("1 event uses answers this funnel does not have. Open the marked cell and choose a question of this funnel.");
+
+    ui.open("email_given", partner, "lead");
+    const rows = ui.editor.querySelectorAll("[data-l11-cell-field]");
+    pick(rows[0]!, "answer:your_name");
+    pick(rows[1]!, "answer:your_goal");
+    click(ui.editor, "Save cell");
+    expect(ui.square("email_given", partner).textContent).not.toContain("no such question");
+    expect(ui.summary()).toBe("");
+    // The warning never blocks a save, and the repaired plan reloads without it.
+    ui.document.querySelector("[data-l11-save]")!.click();
+    await vi.waitFor(() => expect(ui.document.querySelector("[data-l11-status]")!.textContent).toBe("Saved"));
+    expect((await mount()).summary()).toBe("");
+  });
+
+  it("says the event is never sent when the empty field must be filled, and accepts a default text", async () => {
+    const partner = hook();
+    const skipped = cell(partner, "lead", [answer("firstName", "first_name")], { require: ["firstName"] });
+    const filled = cell(partner, "signup", [answer("firstName", "first_name", { transforms: [{ default: "Friend" }] })], { require: ["firstName"] });
+    store({ v: 1, connectors: [partner], plan: [{ moment: "email_given", cells: [skipped] }, { moment: "purchase", cells: [filled] }] });
+    const ui = await mount();
+    expect(ui.square("email_given", partner).textContent).toContain("Never sent: firstName must be filled, and this funnel has no such question.");
+    expect(ui.square("purchase", partner).textContent).not.toContain("no such question");
+  });
+
+  it("knows both names of a name question and the answers of a pop-up that a rule opens", async () => {
+    section(73, [{ type: "NameFieldsGroup", question_id: "both", question_key: "first_name", props: {} }]);
+    section(74, [question("offer_code", "stored_code")], false, "popup");
+    db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (9, 'popups', ?)").run(JSON.stringify({ rules: [
+      { id: "r1", popup: "lgs_74", trigger: { kind: "leave" }, once: true },
+    ] }));
+    const partner = hook();
+    store({ v: 1, connectors: [partner], plan: [{ moment: "purchase", cells: [
+      cell(partner, "signup", [answer("first", "first_name"), answer("last", "last_name"), answer("code", "offer_code")]),
+    ] }] });
+    expect((await mount()).summary()).toBe("");
+  });
+});
+
 describe("OL-07 a pixel name or address that can never work is refused", () => {
   const custom = (change: { global?: string; script_url?: string; name_var?: string; style?: "fn" | "method" | "push"; init?: string }): Connector => {
     const { script_url = "https://px.example/tag.js?id={id}", ...call } = change;
