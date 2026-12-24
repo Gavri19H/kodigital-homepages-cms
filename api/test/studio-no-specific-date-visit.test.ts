@@ -160,7 +160,11 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
     const { context, when, only } = await funnel([{ ...date(true), required: false }, agree]);
     const page = await context.newPage(), v = visit(page);
     await page.goto(VISITOR);
-    await v.go(when);
+    // The button looks switched off, but a press on it is heard: it says what is missing.
+    const button = v.at(when).locator("[data-lg-continue]");
+    expect(await button.getAttribute("aria-disabled")).toBe("true");
+    await button.click({ force: true });
+    await page.waitForTimeout(300);
     expect(await v.at(when).isVisible(), "held back").toBe(true);
     expect(await reads(page)).toBeNull();
     await v.at(when).locator("[data-l2-tick]").check();
@@ -170,15 +174,17 @@ describe.skipIf(!existsSync(chromium.executablePath())).each([390, 1280])("a scr
   });
 
   it("the visit's start fails after the tick: box and rule still say the same", async () => {
-    let fail = () => {};
-    const { context, when, only } = await funnel(undefined, () => new Promise<number>(done => { fail = () => done(500); }));
+    let fail = () => {}, asked = 0;
+    const refused = new Promise<void>(done => { fail = done; });
+    // Every try to start is refused, the page's own second one too.
+    const { context, when, only } = await funnel(undefined, async () => { asked++; await refused; return 500; });
     const page = await context.newPage(), v = visit(page);
     await page.goto(VISITOR);
     await v.box(when).check();
     expect(await reads(page)).toBe("yes");
-    const answered = page.waitForResponse(r => r.url().includes("/lg/attempt"));
-    fail(); await answered;
-    await page.waitForTimeout(500);
+    fail();
+    await expect.poll(() => asked, { timeout: 15_000 }).toBe(3); // the first try and its two repeats
+    await page.waitForTimeout(1_500);
     expect([await v.box(when).isChecked(), await reads(page)]).toEqual([true, "yes"]);
     await v.go(when); await v.sees(only);
     expect(await reads(page)).toBe("yes");
