@@ -1,5 +1,4 @@
 # Conductor only. Keep test file > full name lines sorted (append x2 for two). Remove a line when its case is green.
-# dyn-look-b3-car-width and dyn-look-b3-field-width: until the first hourly joining after 24 December (S0, REQUESTS line 4141).
 test/dyn-look-b3-car-width.test.ts > the car list > canvas, 1280: as on the page
 test/dyn-look-b3-car-width.test.ts > the car list > canvas, 390: as on the page
 test/dyn-look-b3-car-width.test.ts > the car list > preview, 1280: as on the page
@@ -12,13 +11,6 @@ test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > preview,
 test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > preview, 390: as on the page
 test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > the page draws it as wide as set, 1280
 test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > the page draws it as wide as set, 390
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width l, 480 px > canvas, 320: nothing passes its place but the two parts accepted by name
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width l, 480 px > canvas, 390: nothing passes its place but the two parts accepted by name
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width l, 480 px > preview, 390: nothing passes its place but the two parts accepted by name
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width m, 384 px > canvas, 320: nothing passes its place but the two parts accepted by name
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width m, 384 px > canvas, 390: nothing passes its place but the two parts accepted by name
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width m, 384 px > preview, 390: nothing passes its place but the two parts accepted by name
-test/dyn-look-b3-field-width.test.ts > a part's own width and its place > Width s, 300 px > canvas, 320: nothing passes its place but the two parts accepted by name
 test/dyn-look-check7-actions.test.ts > answer_card canvas 1280 place.variant
 test/dyn-look-check7-actions.test.ts > answer_card canvas 390 place.variant
 test/dyn-look-check7-actions.test.ts > answer_card page 1280 place.variant
