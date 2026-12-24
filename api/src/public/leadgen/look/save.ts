@@ -391,7 +391,7 @@ function designShadow(role: RoleId): LookValues {
  *  levels below only the level's own old choice is known. The page draws a stored shadow as before. */
 function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope: LookScope, stored: Obj, below: LookSaveInput["below"], old: OldFieldSource, rows: readonly MapRow[]) {
   const STEP = SHADOW + "step", names = SHADOW_NUMBERS;
-  if (!Object.keys(changes).some(key => names.includes(parseLookKey(key)?.base ?? ""))) return;
+  if (!Object.keys(changes).some(key => key.startsWith(SHADOW))) return;
   const own = parseObj(mergedLooks({ [role]: stored }, { [role]: changes })?.[role]) as LookValues;
   const lower = effectiveLook(role, { ...below, old: { ...below?.old, [scope]: old }, rows }), choice = effectiveLook(role, { old: { [scope]: old }, rows });
   const line = (from: LookValues, end: string): LookValues => SHADOWS[String(from[STEP + end])]
@@ -401,13 +401,14 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
   for (const end of ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix]) {
     const touched = names.filter(name => changes[name + end] !== undefined), typed = touched.some(name => changes[name + end] !== null);
     const mine = line(own, ""), before = line(stored as LookValues, ""), held = names.filter(name => own[name + end] !== undefined);
-    // A number for one width that lay on this level's whole shadow needs its own when that goes.
+    // A number for one width that lay on this level's whole shadow needs its own when that goes, and gives up what it took from it.
     const alone = end !== "" && whole(before) && !whole(mine);
     if (typed === resets || !held.length || !touched.length && !alone || SHADOWS[String(own[STEP + end])]) continue;
-    const there = { ...line(lower, end), ...line(choice, end) }, covers = end !== "" && whole(mine);
-    if (covers && (scope === "part" || !Object.keys(there).length)) continue;
+    const there = { ...line(lower, end), ...line(choice, end) };
+    // The level's own five numbers reach every width; a step's do not.
+    if (end && whole(mine) && !SHADOWS[String(own[STEP])]) continue;
     const replaced = SHADOWS[String(stored[STEP + end])];
-    let under = typed && replaced ? replaced : { ...(covers ? mine : end ? { ...line(lower, ""), ...line(choice, "") } : {}), ...there };
+    let under = typed && replaced ? replaced : { ...(end && whole(mine) ? mine : end ? { ...line(lower, ""), ...line(choice, "") } : {}), ...there };
     if (below) under = unseen(under) ? designShadow(role) : { ...designShadow(role), ...under };
     if (below && resets && own[STEP + end] !== "own" && held.every(name => own[name + end] === under[name])) {
       for (const name of held) changes[name + end] = null;
@@ -417,10 +418,12 @@ function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope:
     // The old Shadow choice of a card went when the number was typed; its other four numbers still say which one it was.
     const was = !resets ? undefined : Object.values(SHADOWS).find(shadow => held.length === 4
       && names.every(name => held.includes(name) ? own[name + end] === shadow[name] : stored[name + end] !== shadow[name]));
-    const none = !resets && whole(line(stored as LookValues, end)) && unseen(line(stored as LookValues, end));
+    const none = !resets && whole(line(stored as LookValues, end)) && unseen(line(stored as LookValues, end))
+      && touched.some(name => changes[name + end] !== null && changes[name + end] !== under[name]);
     for (const name of names) {
       const value = (was ?? under)[name];
-      if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null)) changes[name + end] = value;
+      if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null
+        || resets && alone && own[name + end] === before[name])) changes[name + end] = value;
     }
   }
 }
