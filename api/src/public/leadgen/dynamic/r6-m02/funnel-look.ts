@@ -73,6 +73,14 @@ function rowDraws(row: MapRow, node: Obj): string[] {
     Object.keys(effectiveLook(role, { old: { part: { node } }, rows: [row] })).map(key => `${role} ${key}`));
 }
 
+/** Where a part sits, nothing else: "role key" of every row that draws only that (Alignment). Never the funnel's look:
+ *  one press on Email would move every other field too. A width keeps the side margins that belong to it. */
+const PART_SPOT = /^\S+ place\.(left|right|above|below|offset_[xy])(@|$)/;
+function spotDraws(rows: readonly MapRow[], node: Obj): Set<string> {
+  return new Set(rows.filter(row => row.kind === "look").map(row => rowDraws(row, node))
+    .filter(drawn => drawn.every(at => PART_SPOT.test(at))).flat());
+}
+
 /** One entry without the values whose every look key is in `replaced`. All its other values stay as stored. */
 function withoutReplaced(entry: Record<string, unknown>, rows: readonly MapRow[], replaced: ReadonlySet<string>): Record<string, unknown> {
   const node: Obj = {};
@@ -127,7 +135,7 @@ export function planFunnelLookPress(input: {
   const carried: Looks = {};
   for (const role of new Set(declareElements(entry).map(el => el.role).filter(r => input.kinds.includes(r)))) {
     const placed = own.filter(r => r.kind === "look" && rowRoles(r).includes(role));
-    const movable = new Set(placed.filter(taken).flatMap(row => rowDraws(row, node)));
+    const movable = new Set(placed.filter(taken).map(row => rowDraws(row, node)).filter(drawn => !drawn.every(at => PART_SPOT.test(at))).flat());
     const values = effectiveLook(role, { ...(isLookObject(node["look"]) && { node: node["look"] as Looks }), old: { part: { node } }, rows: own });
     // A value set in the look panel has no old field: it is carried unless it is the part's place.
     const keep = Object.entries(values).filter(([key]) => movable.has(`${role} ${key}`) || !key.startsWith("place."));
@@ -146,7 +154,7 @@ export function planFunnelLookPress(input: {
   }
   // What this press does not carry is stored as today, beside the values of the same group that stay.
   const rest = withoutReplaced(look, own, here);
-  const left = Object.keys(rest).length > 0;
+  const left = Object.keys(stored ? rest : withoutReplaced(rest, own, spotDraws(own, node))).length > 0;
   if (left && stored) next[entry] = mergeLookGroups(next[entry] ?? {}, rest);
   return { carried, partLooks: next, ...(left && !stored && { lost: true as const }) };
 }
