@@ -108,6 +108,17 @@ export async function renderConnectorsPanel(
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
     [data-l11-grid] thead th { position: sticky; top: 0; z-index: 1; background: var(--c-bg-alt); }
     [data-l11-status] { white-space: pre-line; }
+    /* OL-09: where the log is too narrow for its six columns, each send is a block of named lines. */
+    [data-l11-send-log] { container-type: inline-size; }
+    @container (max-width: 620px) {
+      [data-l11-send-log] .table, [data-l11-send-log] .table tbody, [data-l11-send-log] .table tr, [data-l11-send-log] .table caption { display: block; }
+      [data-l11-send-log] .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      [data-l11-send-log] .table tr { padding: 8px 0; border-bottom: 1px solid var(--c-border); }
+      [data-l11-send-log] .table td { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 8px; padding: 2px 0; border: 0; overflow-wrap: anywhere; }
+      [data-l11-send-log] .table td:not([data-label]) { display: block; }
+      [data-l11-send-log] .table td:empty { display: none; }
+      [data-l11-send-log] .table td[data-label]::before { content: attr(data-label); color: var(--c-muted); }
+    }
     [data-l11-variable] input[readonly][data-dyn-pick-only] { display: none; }
   </style>
   <div class="table-actions">

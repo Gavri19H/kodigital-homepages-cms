@@ -560,10 +560,12 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       if (view !== sendLogView) return;
       var wrap = element(parent, 'div');
       wrap.setAttribute('style', 'overflow-x:auto');
+      wrap.setAttribute('data-l11-send-log', '');
       var table = element(wrap, 'table', 'table');
       element(table, 'caption', '', 'Last 50 sends');
       var head = element(element(table, 'thead'), 'tr');
-      ['Time (UTC)', 'Moment', 'Event', 'Answer', 'Reason', 'Test'].forEach(function (name) {
+      var columns = ['Time (UTC)', 'Moment', 'Event', 'Answer', 'Reason', 'Test'];
+      columns.forEach(function (name) {
         element(head, 'th', '', name).setAttribute('scope', 'col');
       });
       var body = element(table, 'tbody');
@@ -576,7 +578,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         var tr = element(body, 'tr');
         var answer = row.outcome === 'accepted' && connector.preset === 'ga4_server' ? 'Received' : answerLabels[row.outcome] || '';
         [new Date(row.at).toISOString().slice(0, 19).replace('T', ' '), momentLabels[row.moment] || '', row.event,
-          answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text) { element(tr, 'td', '', text); });
+          answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text, i) { element(tr, 'td', '', text).setAttribute('data-label', columns[i]); });
       });
     });
   }
