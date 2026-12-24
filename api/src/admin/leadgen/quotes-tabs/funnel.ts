@@ -5705,12 +5705,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         loading.textContent = current;
         error.textContent = 'Could not load activities. Reopen the picker to try again.';
       }
-      req('GET', API + '/activities').then(function (res) {
+      req('GET', API + '/activities${inspectorHost ? "?without=funnels" : ""}').then(function (res) {
         if (!editor.parentNode) { return; }
         if (!res.ok || !res.body || !Array.isArray(res.body.items)) { loadFailed(); return; }
         select.removeChild(loading);
         var items = res.body.items;
-        if (items.indexOf(current) === -1) { option(current, 'Custom (kept)'); }
+        if (items.indexOf(current) === -1) { option(current, ${inspectorHost ? "current" : "'Custom (kept)'"}); }
         items.forEach(function (activity) { option(activity, activity); });
         option('', '+ New activity');
         select.value = current;
