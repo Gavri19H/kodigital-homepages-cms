@@ -156,13 +156,15 @@ async function halves(w: World) {
   await w.api("POST", `/experiments/${test.public_id}/start`);
 }
 const shares = (w: World) => ({ shares: w.sql("SELECT v.traffic_allocation_bp bp FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.id", w.ids.funnel).map(v => v.bp / 100), test: tests(w).map(t => t.status) });
-const AB = /^leadgen_funnel(_ab_tests|_variants|s)\//;
+const AB = /^leadgen_funnel(_ab_tests|_variant\w*|_page\w*|_rules|s)\//; // a new version comes with its own pages
 
 const lookNumber = (win: Win, key: string) => win.page.locator(`[data-look-kind="answer_card"] [data-look-key="${key}"] input`).first();
 const cardLook = (w: World): Obj => themes(w).find(t => t.id === w.ids.theme)?.looks?.answer_card ?? {};
-const pressArm = async (win: Win) => {
+const TOLD = new WeakSet<World>();
+const pressArm = async (win: Win, w: World) => {
       await win.page.locator("#lg-tpl-ab-btn").click();
       await win.page.locator("#lg-tpl-ab-template-select").selectOption({ label: "Minimal" });
+      if (/visitors/i.test(await win.page.locator("#lg-tpl-ab-dialog").innerText()) && /start/i.test(await win.page.locator("#lg-tpl-ab-dialog").innerText())) TOLD.add(w);
       await win.page.locator("#lg-tpl-ab-confirm-btn").click();
 };
 const addVersion = async (win: Win) => { await inner(win, "Test"); await win.page.locator("button:visible", { hasText: /^Add a version$/ }).click(); };
@@ -226,9 +228,10 @@ export const TABLE: Line[] = [
     before: live, at: w => quote(w, "templates"),
     press: pressArm, sends: /^PUT \/variants\/|^POST \/variants\/[^/]+\/fork/,
     steps: [/^POST \/funnels\/[^/]+\/experiments/, /^POST \/experiments\/[^/]+\/start/, /^POST \/variants\/[^/]+\/fork/, /^PUT \/variants\//],
-    other: { do: async (win, w) => { await pressArm(win); await quiet(win, w); }, read: w => shares(w).shares.length, want: () => 2, alone: true },
-    read: w => ({ versions: w.sql("SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ?", w.ids.funnel).length, "tests that run": tests(w).filter(t => t.status === "running").length }),
-    want: () => ({ versions: 2, "tests that run": 0 }), may: may(/^leadgen_funnel\w*\//) },
+    other: { do: async (win, w) => { await pressArm(win, w); await quiet(win, w); }, read: w => shares(w).shares.length, want: () => 2, alone: true },
+    // Told = the dialog says before the press that the test starts and visitors get the new version.
+    read: w => { const { shares: s, test } = shares(w), runs = test.includes("running"); return { versions: s.length, "a test runs that nobody was told of": runs && !TOLD.has(w), "a test runs without a new version": runs && s.length === 1 }; },
+    want: () => ({ versions: 2, "a test runs that nobody was told of": false, "a test runs without a new version": false }), may: may(/^leadgen_funnel\w*\//) },
   { id: "board-add-version", words: "Add a version", promise: "a second version gets half of the visitors, after a question that says so", source: "the words of its question: start or use the test and split traffic equally with a new version B", code: [],
     before: live, at: w => quote(w, "ab"), press: addVersion, sends: /^POST \/variants\/[^/]+\/fork/, asks: /new version B/,
     steps: [/^POST \/funnels\/[^/]+\/experiments/, /^POST \/experiments\/[^/]+\/start/, /^POST \/variants\/[^/]+\/fork/],
