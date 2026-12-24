@@ -466,6 +466,18 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
     const node = nodePath && siblingsAt(out, nodePath)[nodePath.at(-1)!];
     const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
       { section: { content_json: out }, nodePath, editedRun }, rows.map(r => rowFor(r, node)));
+    // A value no look can say (a height dragged to its own pixels, beside Small / Medium / Large) stays in its old field: the look
+    // of the last choice goes then, or that one would be drawn instead.
+    if (!requests && !selector && node && row.look_kind === "preset" && isObj(value)) {
+      const gone = Object.fromEntries(rowRoles(row).map(role => [role, Object.fromEntries(rowKeys(row, role).map(key => [key, null]))]));
+      const look = mergedLooks(node.look, gone);
+      if (same(look, node.look)) continue;
+      out = structuredClone(out);
+      const own = siblingsAt(out, nodePath!)[nodePath!.at(-1)!]!;
+      if (look) own.look = look;
+      else delete own.look;
+      continue;
+    }
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
