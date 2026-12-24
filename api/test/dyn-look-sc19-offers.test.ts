@@ -40,7 +40,7 @@ describe("v2.4 markup offers", () => {
     expect(LOOK_ROLES.filter(r => lookKeyOffered(r, "state.picked.marker"))).toEqual(["answer_card"]);
     expect(LOOK_SHAPE.version).toBe(2);
     expect(LOOK_ROLES).toHaveLength(57);
-    expect(lookKeyCount()).toBe(178);
+    expect(lookKeyCount()).toBe(179);
     expect(LOOK_SHAPE.count.total).toBe(lookKeyCount());
 
     const { values, states, motion } = LOOK_SHAPE;
@@ -51,8 +51,8 @@ describe("v2.4 markup offers", () => {
     const keys = (preceding: readonly string[]) => [...Object.keys(values).flatMap(key =>
       key.includes("<role>") ? preceding.map(role => key.replace("<role>", role)) : [key]), ...pairs];
     const compact = keys(["headline"]), expanded = keys(LOOK_ROLES);
-    expect(compact).toHaveLength(178);
-    expect(expanded).toHaveLength(234);
+    expect(compact).toHaveLength(179);
+    expect(expanded).toHaveLength(235);
     for (const suffix of widths) {
       const count = (list: string[]) => LOOK_ROLES.reduce((sum, role) =>
         sum + list.filter(key => lookKeyOffered(role, key + suffix)).length, 0);

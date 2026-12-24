@@ -16,6 +16,7 @@ const readings: Record<string, [LookValue, Css, Css]> = {
     "border-bottom-style": "solid", "border-bottom-color": "rgb(39, 101, 145)",
   }, { "border-left-width": "3px" }],
   "box.visible": [false, { display: "none" }, {}], // plant a layout box despite display:none
+  "text.balance": [true, { "text-wrap-style": "balance" }, { "text-wrap-style": "auto" }],
   "text.scale": [1.25, { "font-size": "23px" }, { "font-size": "20px" }],
   "size.box_sizing": ["content", { "box-sizing": "content-box" }, { "box-sizing": "border-box" }],
   "size.basis": [81, { "flex-basis": "81px" }, { "flex-basis": "auto" }],
