@@ -299,7 +299,7 @@ describe.skipIf(!DatabaseSync)("saved page template scope", () => {
 
   it("names the looks before the press, offers Undo once after the reload, and Undo brings them back", async () => {
     await markNewerEngine(h.db, h.funnel);
-    h.db.exec("UPDATE leadgen_frame_templates SET frame_json = json_set(frame_json, '$.progress.thickness', 's') WHERE name = 'Saved dots'");
+    h.db.prepare("UPDATE leadgen_frame_templates SET frame_json = json_set(frame_json, '$.progress.thickness', 's') WHERE name = 'Saved dots'").run();
     await h.request("PUT", "/funnels/" + h.funnel + "/frame", { frame_config_json: { ...h.frame, progress: { thickness: "l" } } });
     const stored = () => {
       const row = h.rows().funnels.find(f => f.public_id === h.funnel)!;
@@ -317,16 +317,14 @@ describe.skipIf(!DatabaseSync)("saved page template scope", () => {
       .toContain("It replaces looks you set: Progress thickness. Undo brings them back.");
     expect(stored()).toEqual(before);
     ui.field("#lg-tpl-apply-confirm-btn").click();
-    await settle();
-    expect(ui.reload).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(ui.reload, ui.root.querySelector("#lg-tpl-apply-error")?.textContent).toHaveBeenCalledOnce());
     expect(stored()[2].looks?.progress_track).toBeUndefined();
 
     ui = await editor(h, storage); // the reloaded page
     expect(ui.field("#lg-tpl-apply-undo-btn").closest('[role="status"]')!.textContent).toBe("Template applied. Undo");
     expect((await editor(h, storage)).root.querySelector("#lg-tpl-apply-undo-btn"), "only once").toBeNull();
     ui.field("#lg-tpl-apply-undo-btn").click();
-    await settle();
-    expect(ui.reload).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(ui.reload, ui.root.querySelector("#lg-tpl-apply-error")?.textContent).toHaveBeenCalledOnce());
     expect(stored()).toEqual(before);
   });
 
