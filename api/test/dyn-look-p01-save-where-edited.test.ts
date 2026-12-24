@@ -371,7 +371,8 @@ it("R7-121 · None at zero phone margin keeps equal gutters in every place", asy
         return { viewport, left: rect.left, right: viewport - rect.right };
       });
       const label = `${place} at ${width}: left ${left}px, right ${right}px`;
-      expect.soft(viewport, label).toBe(width);
+      // S0, 3344 (1): the editor lays the phone page out at 390 whatever the frame measures, and scales it into the pane.
+      expect.soft(viewport, label).toBe(place === "editor canvas" ? 390 : width);
       expect.soft(left, label).toBeGreaterThan(0);
       expect.soft(right, label).toBeGreaterThan(0);
       expect.soft(Math.abs(left - right), label).toBeLessThanOrEqual(1);
