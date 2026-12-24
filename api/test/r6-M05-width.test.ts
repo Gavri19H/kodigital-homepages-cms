@@ -155,7 +155,8 @@ describe("bindings", () => {
   it("offers Picture › Width the same widget with Edge to edge (K6b-13) for the Picture spec (hunk H3)", () => {
     expect(pictureWidthBinding()).toEqual({
       kind: "widget", widget: "r6-m05", covers: ["part-picture/style/width"],
-      owns: ["design_overrides.size.width", "props.dyn.picture.edge_to_edge"],
+      // R7-175: picking Edge to edge clears a stored column width, which is drawn before it; a widget's save keeps only paths it owns.
+      owns: ["design_overrides.size.width", "props.dyn.picture.edge_to_edge", "props.dyn.picture.column_width", "props.dyn.picture.column_inset"],
       config: { use: "width", path: "design_overrides.size.width", edge: "props.dyn.picture.edge_to_edge",
         options: ["Small", "Medium", "Large", "Full", "Edge to edge", "Custom (drag the edge)"] },
     });
