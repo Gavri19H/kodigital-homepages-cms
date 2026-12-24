@@ -91,6 +91,20 @@ describe("a Text part's own simple values", () => {
     expect(read).toEqual(everywhere(THEIRS, read));
   }, 300_000);
 
+  // Asks the page alone: only the theme's looks go in, none of the code that decides where an own value is stored.
+  it("the page draws a part without a kind as a Heading: headline's look reaches it, body_text's does not", async () => {
+    const looks: Looks = { headline: { "text.colour": "#C2185B" }, body_text: { "text.colour": "#1A237E" } };
+    // Each part alone on its page: the gap under a heading depends on what follows it.
+    const alone = async (kind?: string) => { const node = text(1, kind, false); return measure([ROOT(node.question_id)], lookFixture({ parts: [node], theme: { looks } })); };
+    const none = await alone(), heading = await alone("heading"), body = await alone("body");
+    expect(Object.keys(none)).toHaveLength(8);
+    expect(none).toEqual(heading);
+    for (const where of Object.keys(none)) {
+      expect(shown(none[where]![0]!, /^H2 (.*\.)?lg-text-heading/), where).toMatchObject({ color: "rgb(194, 24, 91)" });
+      expect(shown(body[where]![0]!, /^P (.*\.)?lg-text-body/), where).toMatchObject({ color: "rgb(26, 35, 126)" });
+    }
+  }, 300_000);
+
   it.each(KINDS)("$name: Different here shows them as the part's own", ({ kind, role }) => {
     const { values, grey } = hereView({ role, section: section([text(1, kind, true)]), part: { partType: "TextBlock", partIndex: 0 }, savedTheme: THEME });
     expect(values).toEqual({ "text.colour": "#C2185B", "text.line_height": "1.9x", "text.align": "center" });
@@ -120,6 +134,22 @@ describe("a Text part's own simple values", () => {
     after.components[0].props.role = "body";
     const [node] = writePartEdits(partWithoutEchoes(stored, after), partLookEdits(stored, after, undefined, true)).components as Obj[];
     expect(node!.look).toMatchObject({ body_text: { "text.colour": "#C2185B" } });
+  });
+
+  // Before this repair the Style tab stored every kind's colour under body_text, which only a Body draws.
+  it.each(KINDS.filter(k => k.role !== "body_text"))("$name: a look stored earlier under body_text is kept as it is and not taken for the part's own", ({ kind, role }) => {
+    const old = { body_text: { "text.colour": "#C2185B", "text.line_height": "1.9x", "text.align": "center" } };
+    const stored = { components: [{ ...text(1, kind, false), look: old }] }, view = partReadBack(stored) as Obj;
+    expect(view.components[0].design_overrides?.featureColor).toBeUndefined();
+    expect(view.components[0].props.dyn?.text_look).toBeUndefined();
+    const at = { section: section(stored.components), part: { partType: "TextBlock", partIndex: 0 }, savedTheme: THEME };
+    expect(hereView({ ...at, role }).values).toEqual({});
+    expect(hereView({ ...at, role: "body_text" }).values).toEqual(old.body_text);
+    const save = (after: Obj) => (writePartEdits(partWithoutEchoes(stored, after), partLookEdits(stored, after, undefined, true)).components as Obj[])[0]!.look;
+    expect(save(structuredClone(view))).toEqual(old);
+    const edited = structuredClone(view);
+    edited.components[0].design_overrides = { featureColor: "#1A237E" };
+    expect(save(edited)).toEqual({ ...old, [role]: { "text.colour": "#1A237E" } });
   });
 
   it("a row without a part, or on another kind of part, stays as the map says", () => {
