@@ -17,6 +17,7 @@ const PERMANENT_ERROR_PREFIX = "Permanent partner failure: ";
 const MINUTE_MS = 60_000;
 // Reserve two minutes for the send and D1 writes, then let interrupted claims retry.
 const RETRY_CLAIM_MS = 2 * MINUTE_MS;
+const PRUNE_ALERT_KEY = "leadgen-dyn:l11:v1:last-prune-alert-date";
 
 type RetryRow = Awaited<ReturnType<typeof dueRetries>>[number];
 
@@ -88,6 +89,16 @@ async function postDueAlerts(env: Env, nowMs: number, alert: typeof postDynAlert
     }
     await finishAlertPosts(env.DB, rows.map(row => row.id), leaseUntil, posted, nowMs);
   }
+}
+
+// A lasting fault fails every hour, so post once per UTC day. The day is kept in KV because the database
+// may be what fails. Fixed words only: a database error can quote stored values.
+async function alertFailedPrune(env: Env, now: Date, failed: string[]): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  const last = await env.CACHE.get(PRUNE_ALERT_KEY).catch(() => null);
+  if (last !== null && last >= day) return;
+  const posted = await postDynAlert(env, "The hourly connection clean-up failed. It tries again every hour.", { failed, at: now.toISOString() });
+  if (posted) await env.CACHE.put(PRUNE_ALERT_KEY, day);
 }
 
 // F7: a retry row has no event name. Read it from the quote's saved cells (cell key = third segment of
@@ -196,9 +207,11 @@ export async function runDeliveryRetries(
 
   if (now.getUTCMinutes() === 7) {
     try {
-      await pruneDelivery(env.DB, nowMs);
+      const failed: string[] = [];
+      await pruneDelivery(env.DB, nowMs, cleanUp => failed.push(cleanUp));
+      if (failed.length) await alertFailedPrune(env, now, failed);
     } catch {
-      // The next hourly run can prune these rows.
+      // The next hourly run prunes and alerts again.
     }
   }
   return counts;

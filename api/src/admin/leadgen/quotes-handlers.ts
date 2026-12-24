@@ -9169,6 +9169,13 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     );
   }
   const slug = body["slug"] === undefined ? null : trimmedString(body["slug"]);
+  const siteRows = await readSiteQuotesForSite(c.env.DB, siteId);
+  const existingForQuote = siteRows.find((r) => r.quote_id === quote.id) ?? null;
+  // R7-262: /lg/dyn/* is the visitor API (runtime-routes.ts mounts it before /lg/:quote_slug), so a funnel at
+  // /lg/dyn never opens. Refused only when a save adds it: a funnel that already has it stays editable.
+  if (slug?.toLowerCase() === "dyn" && existingForQuote?.slug !== "dyn") {
+    return c.json({ error: "The address \u201cdyn\u201d is reserved. Choose another one." }, 400);
+  }
   // §28 cache-key safety: the slug is a SEGMENT of the lg-shell: cache key
   // (lg-shell:{site}:{slug}:{funnel}:…), so it MUST be URL-safe and colon-free —
   // a ':' (or other metachar) would misalign the funnel-narrowed invalidation
@@ -9188,8 +9195,6 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // §17.1 validation via the Stage-A engine: at most ONE enabled root (NULL
   // slug) per site; UNIQUE(site_id, quote_id) (self = the row being updated);
   // UNIQUE(site_id, slug). A second enabled root while one is enabled errors.
-  const siteRows = await readSiteQuotesForSite(c.env.DB, siteId);
-  const existingForQuote = siteRows.find((r) => r.quote_id === quote.id) ?? null;
   const existingRows: ActivationRowInput[] = siteRows.map((r) => ({
     id: r.id, site_id: r.site_id, quote_id: r.quote_id, enabled: r.enabled, slug: r.slug,
   }));
