@@ -64,6 +64,8 @@ async function readFunnel(c: AdminContext, idParam: string): Promise<{ rowId: nu
   };
 }
 
+export const UNSAVED_PART = "This part is new, or has moved, since the last save. Press Save at the top of the page, then it can look different here.";
+
 export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
@@ -130,6 +132,12 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     id = row.public_id;
     const section = sectionRowToApi(row);
     const at = locatePart(section, partType, partIndex);
+    // The editor counts the parts it shows. One that is not saved yet, or stands elsewhere since the last save, is another
+    // part here, or none: say what to do before its values or its save reach the wrong part.
+    const shown = (part as { questionId?: unknown }).questionId, saved = at?.node.question_id;
+    if (typeof shown === "string" && (!at || (typeof saved === "string" && saved !== shown))) {
+      return c.json({ error: UNSAVED_PART }, 409);
+    }
     if (!at) {
       return c.json({ error: `This section has no "${partType}" part number ${partIndex} (parts of one type are counted from 0, in page order).` }, 404);
     }

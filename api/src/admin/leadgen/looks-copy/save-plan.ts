@@ -60,7 +60,7 @@ export function planProposal(p: ProposalV1, o: { funnelId: string }): LookChange
   return [...partList.map((ch) => ({ ...ch, changes: sortedKeys(ch.changes) })), ...funnelList].filter((ch) => Object.keys(ch.changes).length > 0);
 }
 
-type Node = { type?: unknown; look?: unknown; children?: unknown };
+type Node = { type?: unknown; question_id?: unknown; look?: unknown; children?: unknown };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The `partIndex`-th node of `partType` in the section's components, in document (pre-)order, with its index path. */

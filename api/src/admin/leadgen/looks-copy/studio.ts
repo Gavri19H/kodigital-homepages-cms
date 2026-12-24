@@ -131,7 +131,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     let funnelId: string | undefined;
     async function plan(edits?: Record<string, unknown>) {
       const data = await call(api + "/looks/plan", "POST", {
-        scope: "part", targetId, part: { partType, partIndex }, funnelId, role: picker.value, changes: edits,
+        scope: "part", targetId, part: { partType, partIndex, questionId: selected.question_id }, funnelId, role: picker.value, changes: edits,
       });
       if (data.engine === "classic") throw new Error(older);
       if (data.engine === null) throw new Error(noFunnel);
