@@ -1528,7 +1528,7 @@ d("B3-1 F2 — a new funnel: the template also replaces the settings that are ke
     }
     expect((dry.json.confirmations as string[]).join(" ")).toContain("you had customised");
     expect(dry.json.confirmations, "the looks by name, before the press").toContain(
-      "It replaces looks you set: Progress colour, Progress show the label, Progress position, Progress thickness. Undo brings them back.");
+      "It replaces looks you set: Progress colour, Show the progress label, Progress position, Progress thickness. Undo brings them back.");
     expect(dry.json.undo, "nothing to undo before the press").toBeUndefined();
     expect(readFunnel(h, funnelPublic), "the dialog writes nothing").toEqual(rowBefore);
     expect(theme(h, funnelPublic).looks).toEqual(before);
