@@ -716,6 +716,8 @@ export function studioRecordsScript(): string {
             var saved = next;
             if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
+            // This page shows its own rules only: with others in the stored list, the next save reads the list again.
+            if (popupRules && JSON.stringify(saved) !== JSON.stringify(submitted)) renewTag = true;
             var before = etag;
             etag = reply.etag;
             remember(flow || progress || popupRules ? submitted : saved, saved, paths);
@@ -782,6 +784,7 @@ export function studioRecordsScript(): string {
               next = fresh;
               etag = reply.etag;
               if (JSON.stringify(next) !== freshText) return send(undefined, !!refused);
+              renewTag = JSON.stringify(submitted) !== freshText;
               return remember(submitted);
             }
             paths = paths.filter(function (path) {
@@ -829,7 +832,7 @@ export function studioRecordsScript(): string {
           snapshot = JSON.stringify(before);
           throw new Error('Someone else changed this setting. Save again to use yours.');
         }
-        return flow || popupRules || renewTag ? renew() : send();
+        return flow || renewTag ? renew() : send();
       });
     }
     // Reads again on next use (after another owner changed what this record points at).
