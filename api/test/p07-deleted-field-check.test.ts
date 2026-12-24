@@ -4,6 +4,8 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import type { Problem } from "../src/public/leadgen/designs/theme";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
+import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 // S0, REQUESTS 4054 (1), found by a press test (4047, B133): a question that a routing rule and a "Show when" rule still ask for is deleted.
@@ -131,10 +133,9 @@ it.each(["state", "device", "hour", "utm_source"])("a Show when rule that asks f
 
 const studio = async () => (await json<{ findings: { rule: string; level: string }[] }>("GET", `/dyn/check/section/${asking.public_id}?scope=quotes`))
   .findings.filter(f => f.rule === "deleted_question" || f.rule === "dead_end").map(f => [f.rule, f.level]);
-const pause = async () => {
-  await json("PUT", enable, { ...turnOn, enabled: false });
-  db.prepare("UPDATE leadgen_site_quotes SET updated_at = created_at + 60").run();
-};
+/** The row was made a minute ago: the dates count whole seconds, a test is faster. */
+const aMinuteAgo = () => db.prepare("UPDATE leadgen_site_quotes SET created_at = created_at - 60, updated_at = updated_at - 60").run();
+const pause = async () => { aMinuteAgo(); await json("PUT", enable, { ...turnOn, enabled: false }); };
 it("Studio's Checks says Block for a draft and Warn for a live funnel, as Activation does, also for a newer finding", async () => {
   await later({ match: "all", conditions: [isOwner] });
   await deleteQuestion();
@@ -160,10 +161,63 @@ it("a paused funnel: a leftover rule only warns, a screen with no way on refuses
   expect(refused.problems.filter(p => p.severity === "error").map(p => p.path.split(".")[2])).toEqual(["dead_end"]);
 });
 
-it("a link that was only prepared, never changed, is still a draft", async () => {
+// S0, REQUESTS 4152: only a link that was on once is "paused"; a prepared draft stays a draft, whatever is saved around it.
+const siteId = () => enable.split("/").pop()!;
+it.each<[string, () => Promise<unknown>]>([
+  ["nothing more", async () => {}],
+  ["the site's logo is changed", () => json("PATCH", "/api/admin/settings", { site_id: siteId(), updates: { logo_media_id: "uploads/new.png" } })],
+  ["its address is corrected", () => json("PUT", enable, { ...turnOn, enabled: false, slug: "corrected" })],
+  ["Deactivate is pressed on it", () => json("DELETE", enable)],
+])("a link that was prepared, never on, is a draft: %s", async (_name, change) => {
   await rule("owns_home");
   await place(asking);
   await json("PUT", enable, { ...turnOn, enabled: false });
+  aMinuteAgo();
+  await change();
   await deleteQuestion();
   expect(about(await problems())).toEqual([["error", inRule]]);
+  expect(about((await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409)).problems)).toEqual([["error", inRule]]);
+});
+
+it("on, then off by Deactivate, then a new logo: paused", async () => {
+  await rule("owns_home");
+  await place(asking);
+  await json("PUT", enable, turnOn);
+  aMinuteAgo();
+  await json("DELETE", enable);
+  await json("PATCH", "/api/admin/settings", { site_id: siteId(), updates: { logo_media_id: "uploads/new.png" } });
+  await deleteQuestion();
+  expect(about(await problems())).toEqual([["warning", inRule]]);
+});
+
+it.each(["email_before_checkout", "price_list_coupon"])("a paused funnel whose buyers can't pay is refused: %s", async wanted => {
+  await markNewerEngine(db, quote.funnels[0]!.public_id);
+  await place(asking);
+  await json("PUT", enable, turnOn);
+  await pause();
+  const offer = await json<{ id: string }>("POST", "/dyn/l8/offers", { name: "Club", status: "active", provider: "stripe", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
+    payment_settings: { identity: "app_account" }, price_lists: [], codes: { from_link: false, items: [] }, products: [{ name: "Four weeks", kind: "subscription",
+      addon: false, regular_cents: 900, interval: { unit: "week", count: 4 }, app_plan_id: "four_weeks", provider_ref: "price_four_weeks", labels: [] }] }, 201);
+  if (wanted === "price_list_coupon") {
+    // The offer's own save refuses this; such lists are older.
+    db.prepare("INSERT INTO leadgen_dyn_price_lists (public_id, product_offer_id, key, name, kind) SELECT 'lgpr_old', id, 'sale', 'Sale', 'sale' FROM leadgen_dyn_product_offers").run();
+    db.prepare("INSERT INTO leadgen_dyn_price_list_items (price_list_id, product_id, price_cents) SELECT l.id, p.id, 500 FROM leadgen_dyn_price_lists l, leadgen_dyn_products p").run();
+  }
+  const email = { type: "EmailInputQuestion", question_id: "address", internal_field: "contact_email", question_key: "contact_email", answer_type: "string", props: { label: "Email" } };
+  const pay = await section("Pay", [{ type: "Checkout", question_id: "pay", props: { source: { offer: offer.id } } }]);
+  await place(wanted === "price_list_coupon" ? await section("Your email", [email, next]) : asking, pay);
+  const refused = await json<{ problems: Problem[] }>("PUT", enable, turnOn, 409);
+  const errors = refused.problems.filter(p => p.severity === "error").map(p => p.path.split(".")[2]);
+  // Missing keys always block; this funnel has none.
+  expect(errors.filter(name => name !== "payment_keys")).toEqual([wanted]);
+});
+
+it.each(["state", "device", "utm_source"])("a pop-up rule on %s: the sentence says a pop-up doesn't know it", async field => {
+  await place(asking);
+  const popup = await json("POST", "/sections", { section_name: "Offer", headline_text: "Offer", activity: "quote_funnel", vertical: "life", status: "active",
+    continue_mode: "button", display_mode: "popup", content_json: { components: [text(), next] } }, 201);
+  db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'popups', ?)").run(quote.id, JSON.stringify({ v: 1, rules: [{ id: "r1", popup: popup.public_id,
+    trigger: { kind: "exit" }, where: [], once: true, show_when: { match: "all", conditions: [{ when: field, op: "eq", value: "CA" }] } }] }));
+  expect((await problems()).filter(p => p.message.includes(`“${field}”`)).map(p => [p.severity, p.message])).toEqual([["error",
+    `The “Show when” rule of “Offer” asks for “${field}”, but the visitor’s page doesn’t know this value in a pop-up`]]);
 });

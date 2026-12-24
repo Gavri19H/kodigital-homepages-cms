@@ -306,7 +306,8 @@ export const deletedQuestions: CheckRule = async (model, { db }) => {
     if (asked.has(ref)) return;
     const key = `deleted_question.${where}.${ref}`;
     findings.set(key, { rule: "deleted_question", level: "block", key, ...place,
-      message: `${who} asks for “${ref}”, but no screen of this funnel asks that question` });
+      message: where.startsWith("popup.") && ENTRY_KNOWN_ROUTING_FIELDS.has(ref) ? `${who} asks for “${ref}”, but the visitor’s page doesn’t know this value in a pop-up`
+        : `${who} asks for “${ref}”, but no screen of this funnel asks that question` });
   };
   for (const { ref, site, question } of valueUses(model)) {
     if (!question) continue;
