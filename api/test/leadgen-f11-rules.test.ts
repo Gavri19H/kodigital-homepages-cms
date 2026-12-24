@@ -32,6 +32,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { miniDocument, type MiniDocument, type MiniNode } from "./helpers/mini-dom";
+import { withOpened } from "./helpers/rule-opened";
 
 // --- node:sqlite harness (repo pattern) -------------------------------------------
 
@@ -119,7 +120,7 @@ function newHarness(opts: { before?: number } = {}): { sdb: SqliteDb; env: Env }
 
 const API = "/api/admin/leadgen";
 async function req(env: Env, method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
-  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(await withOpened(env.DB, method, path, body)) };
   const res = await admin.request(`${API}${path}`, init, env);
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };
 }

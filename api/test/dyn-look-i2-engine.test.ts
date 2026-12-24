@@ -13,7 +13,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { studioCanvasDocument } from "../src/admin/leadgen/ui-section-studio";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { LG_DYN_ENGINE_FILE } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";

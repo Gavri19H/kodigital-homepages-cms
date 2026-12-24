@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { PublicPage } from "../src/edge/public-page";
 import { mintPublicId } from "../src/leadgen/ids";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";

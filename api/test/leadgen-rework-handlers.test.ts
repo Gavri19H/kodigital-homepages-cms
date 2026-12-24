@@ -75,6 +75,7 @@ import {
 // S5.3: the REAL resolver composition path — proves an empty page composes as a
 // no-op (runtime safety) + shared-page slots resolve, not just that rows persist.
 import { loadVariantPages, sectionsFromPages, loadSharedPages, resolvePagePlan } from "../src/public/leadgen/resolver";
+import { withOpened } from "./helpers/rule-opened";
 
 // --- node:sqlite harness (repo pattern, mirrors leadgen-quotes-api.test.ts) --
 
@@ -281,7 +282,7 @@ function harness(): Harness {
   return { sdb, env: buildEnv(d1FromSqlite(sdb)), app: buildApp() };
 }
 async function req(h: Harness, method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> {
-  const res = await h.app.request(path, jsonInit(method, body), h.env as unknown as Record<string, unknown>);
+  const res = await h.app.request(path, jsonInit(method, await withOpened((h.env as any).DB, method, path, body)), h.env as unknown as Record<string, unknown>);
   let json: unknown = null;
   try { json = await res.json(); } catch { json = null; }
   return { status: res.status, json };
@@ -291,7 +292,7 @@ async function req(h: Harness, method: string, path: string, body?: unknown): Pr
 // prefix (proves the router.ts registration itself, not the handler in isolation).
 const REAL_API_PREFIX = "/api/admin/leadgen";
 async function reqReal(h: Harness, method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> {
-  const res = await admin.request(`${REAL_API_PREFIX}${path}`, jsonInit(method, body), h.env as unknown as Record<string, unknown>);
+  const res = await admin.request(`${REAL_API_PREFIX}${path}`, jsonInit(method, await withOpened((h.env as any).DB, method, path, body)), h.env as unknown as Record<string, unknown>);
   let json: unknown = null;
   try { json = await res.json(); } catch { json = null; }
   return { status: res.status, json };

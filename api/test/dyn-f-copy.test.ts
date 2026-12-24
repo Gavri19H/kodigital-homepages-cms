@@ -184,16 +184,52 @@ describe("dynamic section storage and copy actions", () => {
   });
 
   it("shares screens by default and copies every quote setting before invoking the quote step", async () => {
-    const { quote, a, b } = await quoteWithPages();
+    const { quote, a, b, shared } = await quoteWithPages();
     const copy = await json<Quote>("POST", `/quotes/${quote.public_id}/duplicate`, {}, 201);
-    expect(copy).toMatchObject({ quote_name: "Original (copy)", copied: { sections: 5 } });
-    expect(await loadSharedPages(bindings.DB, copy.id)).toEqual([]);
+    // R6B-27: the copy keeps the first page every funnel shares, with the same screen on it (6 = the 5 + that one).
+    expect(copy).toMatchObject({ quote_name: "Original (copy)", copied: { sections: 6 } });
+    expect(sectionsFromPages(await loadSharedPages(bindings.DB, copy.id)).map(s => s.section.id)).toEqual([shared.id]);
     const pages = await loadVariantPages(bindings.DB, copy.funnels[0]!.variants[0]!.id);
     expect(sectionsFromPages(pages).map(s => s.section.id)).toEqual([a.id, b.id, b.id, a.id]);
     expect(settings(copy.id)).toEqual(settings(quote.id));
     expect(hooks("section")).toEqual([]);
     expect(hooks("quote")).toEqual([{ src: quote.id, dst: copy.id, section_map: "[]" }]);
     expect((await json("POST", `/quotes/${quote.id}/duplicate`, { copy_sections: "yes" }, 400)).fields).toHaveProperty("copy_sections");
+  });
+
+  // R6B-27: "A copied quote opens without a block".
+  it("copies the shared first page with its splits and rules on a plain copy, and the copy is not blocked for it", async () => {
+    const { quote, a, shared } = await quoteWithPages();
+    await json("PUT", `/quotes/${quote.id}/shared-page`, { slots: [
+      { kind: "ab", allocations: [{ section_id: shared.id, bp: 2500 }, { section_id: a.id, bp: 7500 }] },
+      { kind: "ruled", cases: [{ section_id: a.id, conditions }], default_section_id: shared.id },
+    ] });
+    const original = await loadSharedPages(bindings.DB, quote.id);
+    const siteId = "copy-site";
+    addSite(sqlite, siteId, "Copy site", "finance");
+    const copy = await json<Quote>("POST", `/quotes/${quote.public_id}/duplicate`, {}, 201);
+    alreadyLive(sqlite, siteId, copy.public_id);
+    const activation = await json("PUT", `/quotes/${copy.public_id}/activation/${siteId}`, { enabled: true, slug: "copied" });
+    expect(activation).toMatchObject({ enabled: true, activation_preflight: { ok: true, blocks: [] } });
+    const [page] = await loadSharedPages(bindings.DB, copy.id);
+    expect(page!.public_id).not.toBe(original[0]!.public_id);
+    expect(page!.slots.map(({ ab_allocations, rules }) => ({ ab_allocations, rules })))
+      .toEqual(original[0]!.slots.map(({ ab_allocations, rules }) => ({ ab_allocations, rules })));
+    expect(page!.slots.map(slot => slot.candidates.map(c => c.section.id)))
+      .toEqual(original[0]!.slots.map(slot => slot.candidates.map(c => c.section.id)));
+    // An edit of the copy's page and a copy of the copy leave the first quote's page as it was.
+    const again = await json<Quote>("POST", `/quotes/${copy.public_id}/duplicate`, {}, 201);
+    await json("PUT", `/quotes/${copy.id}/shared-page`, { slots: [{ kind: "fixed", section_id: shared.id }] });
+    expect(sectionsFromPages(await loadSharedPages(bindings.DB, copy.id)).map(s => s.section.id)).toEqual([shared.id]);
+    expect(await loadSharedPages(bindings.DB, quote.id)).toEqual(original);
+    expect((await loadSharedPages(bindings.DB, again.id))[0]!.slots).toHaveLength(2);
+  });
+
+  it("gives a plain copy of a quote without a shared first page none either", async () => {
+    const quote = await json<Quote>("POST", "/quotes", { quote_name: "Bare", activity: "quote_funnel", verticals: ["life"] }, 201);
+    const copy = await json<Quote>("POST", `/quotes/${quote.id}/duplicate`, {}, 201);
+    expect(copy).toMatchObject({ copied: { sections: 0 } });
+    expect(await loadSharedPages(bindings.DB, copy.id)).toEqual([]);
   });
 
   it("adds a rule-only pop-up to the clone step's map only when copying screens", async () => {

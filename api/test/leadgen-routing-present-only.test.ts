@@ -27,6 +27,7 @@ import {
   type QuoteRulesRailData,
   type QuoteRulesRailRule,
 } from "../src/admin/leadgen/ui-rules-builder";
+import { withOpened } from "./helpers/rule-opened";
 
 type SqliteStatement = { run(...p: unknown[]): unknown; get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[] };
 type SqliteDb = { prepare(sql: string): SqliteStatement; close(): void; [m: string]: unknown };
@@ -263,7 +264,7 @@ function seed(): Fixture {
 }
 
 async function adminReq(env: Env, method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
-  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(await withOpened(env.DB, method, path, body)) };
   const res = await admin.request(`${API}${path}`, init, env);
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };
 }

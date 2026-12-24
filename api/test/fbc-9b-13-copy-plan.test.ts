@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UNREADABLE_AREA } from "../src/admin/leadgen/dynamic/l11/routes";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import type { Env } from "../src/env";
 import { vaultGet, vaultList, vaultPut } from "../src/leadgen/dyn-vault";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";

@@ -4,6 +4,8 @@ import type { Page } from "playwright";
 import "../src/admin/leadgen/inspector/binder"; // before the helpers, or the theme editor misses its groups
 import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every theme group the fixture uses
 import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { withOpened } from "./helpers/rule-opened";
+import { env } from "./helpers/x06-a2-sqlite";
 
 const ORIGIN = "https://studio.test/admin/leadgen", SHOTS = process.env.X1_SHOTS, RELOAD = /Reload/;
 let editor: Editor, page: Page, quote: string;
@@ -11,7 +13,7 @@ beforeAll(async () => { editor = await startEditor(); ({ page } = editor); quote
 afterAll(async () => { await editor?.stop(); await closePages(); });
 
 async function api(method: string, path: string, body?: unknown): Promise<Obj> {
-  const res = await editor.call(method, path, body);
+  const res = await editor.call(method, path, await withOpened(env(editor.db).DB, method, path, body));
   expect(res.status, `${method} ${path}: ${res.text}`).toBeLessThan(300);
   return JSON.parse(res.text);
 }
@@ -90,7 +92,7 @@ it("routing rule: an older window saves its name and keeps the newer order and m
 }, 60_000);
 
 it("routing rule and funnel rule, the same setting in two windows, both ways round: told once, then the save counts", async () => {
-  const CLASH = "Someone else changed this setting. Save again to use yours.";
+  const clash = (value: string) => `Someone else changed “Rule name” to “${value}”. Save again to use yours.`; // X86: by name and new value (before: "this setting")
   const other = await page.context().newPage();
   const press = (w: Page, selector: string) => w.locator(selector).first().evaluate(el => (el as unknown as { click(): void }).click());
   async function both(name: string, load: (w: Page) => Promise<void>, edit: string, modal: string, field: string, save: string, stored: () => Promise<string>) {
@@ -99,7 +101,7 @@ it("routing rule and funnel rule, the same setting in two windows, both ways rou
     await put(page, name + " A");
     await expect.poll(stored).toBe(name + " A");
     await put(other, name + " B");
-    await expect.poll(() => other.locator(modal).innerText()).toContain(CLASH);
+    await expect.poll(() => other.locator(modal).innerText()).toContain(clash(name + " A"));
     if (SHOTS) await other.screenshot({ path: `${SHOTS}/older-${name.replace(" ", "-")}.png` });
     expect(await stored()).toBe(name + " A");
     expect(await other.locator(field).inputValue()).toBe(name + " B");
@@ -109,7 +111,7 @@ it("routing rule and funnel rule, the same setting in two windows, both ways rou
     await press(other, save);
     await expect.poll(stored).toBe(name + " B");
     await put(page, name + " C");
-    await expect.poll(() => page.locator(modal).innerText()).toContain(CLASH);
+    await expect.poll(() => page.locator(modal).innerText()).toContain(clash(name + " B"));
     expect(await stored()).toBe(name + " B");
     await press(page, save);
     await expect.poll(stored).toBe(name + " C");

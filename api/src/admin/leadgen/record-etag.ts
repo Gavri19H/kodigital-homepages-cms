@@ -1,4 +1,5 @@
 import { sha256Hex } from "../../leadgen/meta-hash";
+import { embedFn } from "./embed-fn";
 import type { AdminContext } from "./offers-handlers";
 
 const header = "X-Look-Version";
@@ -6,6 +7,25 @@ export const LOOK_VERSION = { [header]: "1" } as const;
 
 export function wantsLookVersion(c: AdminContext): boolean {
   return c.req.header(header) === LOOK_VERSION[header];
+}
+
+const undoHeader = "X-Look-Undo";
+export const lookUndo = async (read: object) => ({ [undoHeader]: await snapshotVersion(read) });
+
+/** Is this write a batch taking its own save back, and is `result` what the batch read before it? */
+export async function undoesTo(c: AdminContext, result: object): Promise<boolean> {
+  const mark = c.req.header(undoHeader);
+  return mark !== undefined && mark === await snapshotVersion(result);
+}
+
+export function snapshotJson(body: object): string {
+  return JSON.stringify(body, (_, v: unknown) => v !== null && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v);
+}
+
+/** The revision of a record as it was read, whatever the order of its keys. */
+export async function snapshotVersion(body: object): Promise<string> {
+  return `"look-${await sha256Hex(snapshotJson(body))}"`;
 }
 
 type StoredRecord = string | null | object;
@@ -67,6 +87,37 @@ export function staleOpened(c: AdminContext, opened: unknown, now: unknown): Res
   return opened === undefined || JSON.stringify(opened) === JSON.stringify(now ?? null) ? null : staleRecord(c);
 }
 
+/** A rule's setting as the server stores it: a text trimmed, an empty one as nothing, "all" (stored as nothing) by its word. */
+export function ruleValue(key: string, value: unknown): unknown {
+  if (typeof value === "string") value = value.trim();
+  if (value === undefined || value === "") value = null;
+  return key === "match_mode" && value === null ? "all" : value;
+}
+
+// Contract X86: a rule save names in `opened` what its page had read for each setting it sends. A save without it (a tab opened
+// before that) is refused; one whose setting is another by now is refused too, unless both want the same.
+export function ruleSaveRefused(c: AdminContext, body: Record<string, unknown>, stored: Record<string, unknown>): Response | null {
+  const { opened, ...sent } = body;
+  const read = opened !== null && typeof opened === "object" ? opened as Record<string, unknown> : {};
+  if (Object.keys(sent).some(key => read[key] === undefined)) return c.json({ error: "Reload this page, then save again." }, 428);
+  const same = (key: string, other: unknown) => snapshotJson({ v: ruleValue(key, stored[key]) }) === snapshotJson({ v: ruleValue(key, other) });
+  return Object.keys(sent).every(key => same(key, read[key]) || same(key, sent[key])) ? null : staleRecord(c);
+}
+
+/** The settings of `row` a save writes, as a condition of the write itself: another save in between leaves it without effect. */
+export function rowAsRead(row: object, written: readonly string[]): { sql: string; values: (string | number | null)[] } {
+  const stored = row as Record<string, string | number | null>, keys = written.filter(key => key in stored);
+  return { sql: keys.map(key => ` AND ${key} IS ?`).join(""), values: keys.map(key => stored[key]!) };
+}
+
+// The pages' half: the settings a save sends, each with what the page had read.
+export const RULE_OPENED = `function lgWithOpened(body, rule) {
+    var opened = {}, key;
+    for (key in body) { opened[key] = rule[key] == null ? null : rule[key]; }
+    body.opened = opened;
+    return body;
+  }`;
+
 export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
     var out = {};
     Object.keys(now).forEach(function (key) {
@@ -75,20 +126,97 @@ export const CHANGED_ONLY = `function lgChangedOnly(now, opened) {
     return out;
   }`;
 
-// A window whose list already carries every stored field (rules): before the save it reads the list again. A setting
-// changed here that is another now than when the window opened is said once; the next Save counts.
-export const RULE_CLASH = `function lgRuleClash(listUrl, opened, body) {
-    return fetch(listUrl, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
+// The later of two windows is told each setting the other one changed, by its name in the form. The new value stands beside it
+// when it is short and plain (a switch, a choice, a number, a short text), never an address, conditions or a longer text.
+// `find` gives the setting's list of choices, or null.
+export const RULE_TOLD = `var lgRuleValue = ${embedFn(ruleValue)};
+  function lgRuleSame(key, a, b) { return JSON.stringify(lgRuleValue(key, a)) === JSON.stringify(lgRuleValue(key, b)); }
+  var LG_RULE_NAMES = { rule_name: 'Rule name', rule_type: 'Rule type', priority: 'Priority', status: 'Status', match_mode: 'Match', conditions_json: 'Conditions',
+    target_funnel_id: 'Target funnel', feed_name: 'Traffic tag', value_multiplier: 'FB multiplier', redirect_pct: 'Redirect %', target_offer_id: 'Redirect to offer',
+    redirect_url: 'Redirect URL', redirect_url_allowlisted: 'Redirect URL is on the approved list', redirect_show_seconds: 'Show the offer for (seconds)',
+    redirect_display: 'What the visitor sees', force_offer_id: 'Present only this offer' };
+  function lgRuleTold(keys, now, find) {
+    var said = keys.map(function (key) {
+      var value = lgRuleValue(key, now[key]), list = find(key), i;
+      if (key === 'match_mode') { value = String(value).toUpperCase(); }
+      else if (key === 'redirect_display' && value) { value = value === 'animation' ? 'Only the animation' : 'The redirect banner'; }
+      else if (typeof value === 'boolean') { value = value ? 'on' : 'off'; }
+      if (list && list.options) { for (i = 0; i < list.options.length; i++) { if (value !== null && list.options[i].value === String(value)) { value = list.options[i].textContent; break; } } }
+      var plain = key !== 'conditions_json' && key !== 'redirect_url' && String(value).length <= 40;
+      return '\u201c' + (LG_RULE_NAMES[key] || key) + '\u201d' + (value === null ? ' to empty' : plain ? ' to \u201c' + value + '\u201d' : '');
+    });
+    var last = said.pop();
+    return 'Someone else changed ' + (said.length ? said.join(', ') + ' and ' : '') + last + '.';
+  }`;
+
+// A window whose list already carries every stored field (rules). Before the save it reads the list again: a setting changed
+// here that is another now than when the window opened is said once, by its name and new value, and the next Save counts, also for a field put back to
+// its opening value. What is typed while the save runs stays open, unsaved. After a lost answer the next Save first looks
+// whether the rule was stored, so a new rule is never made twice.
+// `d` is the dialog: list and one(id) are its addresses, read() its fields, view(item) a stored rule in the words of read(),
+// together(body, all) adds the settings that only make sense as a group, open() the opening still on the screen or null.
+export const RULE_SAVE = `function lgRuleOpened(rule, body) {
+    return { rule: rule ? JSON.parse(JSON.stringify(rule)) : null, body: body, saving: false, lost: null, known: null };
+  }
+  ${RULE_OPENED}
+  ${RULE_TOLD}
+  function lgRuleItems(url) {
+    return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
       if (!r.ok) { throw new Error('list'); }
       return r.json();
-    }).then(function (list) {
-      var now = ((list && list.items) || []).filter(function (item) { return item.public_id === opened.public_id; })[0];
-      if (!now) { return false; } // deleted since: the save itself says so
-      var clash = Object.keys(body).some(function (key) {
-        var stored = JSON.stringify(now[key]);
-        return stored !== JSON.stringify(opened[key]) && stored !== JSON.stringify(body[key]);
+    }).then(function (list) { return (list && list.items) || []; });
+  }
+  function lgSame(a, b) { return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b); }
+  function lgRuleSave(mine, d, again) {
+    if (mine.saving && !again) { return; }
+    mine.saving = true;
+    var sent = d.read(), told = {}, body;
+    function here() { return d.open() === mine; }
+    function say(text) { if (here()) { d.say(text); } else { d.outside(text); } }
+    // The first answer was lost: is the new rule there after all?
+    var ready = mine.lost && !mine.rule ? lgRuleItems(d.list).then(function (items) {
+      var made = items.filter(function (item) {
+        var stored = d.view(item);
+        return mine.known.indexOf(item.public_id) < 0 && Object.keys(mine.lost).every(function (key) { return lgRuleSame(key, stored[key], mine.lost[key]); });
+      })[0];
+      if (made) { mine.rule = made; mine.body = mine.lost; if (here()) { d.editing(made.public_id); } }
+    }) : Promise.resolve();
+    return ready.then(function () {
+      body = d.together(lgChangedOnly(sent, mine.body), sent);
+      if (!mine.rule) { mine.known = mine.known || d.known(); return []; }
+      return lgRuleItems(d.list).then(function (items) {
+        var item = items.filter(function (one) { return one.public_id === mine.rule.public_id; })[0];
+        if (!item) { return []; } // deleted since: the save itself says so
+        var now = d.view(item), was = d.view(mine.rule);
+        mine.rule = item;
+        return Object.keys(body).filter(function (key) {
+          return !lgRuleSame(key, now[key], was[key]) && !lgRuleSame(key, now[key], body[key]) && !(mine.lost && lgRuleSame(key, now[key], mine.lost[key]));
+        }).map(function (key) { delete mine.body[key]; told[key] = now[key]; return key; });
       });
-      Object.keys(now).forEach(function (key) { opened[key] = now[key]; });
-      return clash;
-    });
+    }).then(function (clash) {
+      if (clash.length) {
+        var text = lgRuleTold(clash, told, d.select);
+        say(here() ? text + ' Save again to use yours.' : 'The rule was not saved. ' + text);
+        return;
+      }
+      var pub = mine.rule && mine.rule.public_id;
+      mine.lost = sent;
+      return fetch(pub ? d.one(pub) : d.list, { method: pub ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pub ? lgWithOpened(body, mine.rule) : body) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+        .then(function (res) {
+          if (res.status < 500) { mine.lost = null; } // a 500 can come after the rule was stored: like a lost answer
+          if (res.status === 412 && !again) { return lgRuleSave(mine, d, true); } // changed since the list was read: read again, then say it
+          if (!res.ok) { say(d.reason(res, !!pub)); return; }
+          if (here()) {
+            if (lgSame(d.read(), sent)) { d.close(); }
+            else {
+              mine.rule = res.body;
+              mine.body = sent;
+              d.editing(res.body.public_id);
+              d.say('Rule saved. What you typed since then is not saved yet.');
+            }
+          }
+          d.stored();
+        });
+    }).then(null, function () { say('The server did not answer. Reload to see what is stored.'); }).then(function () { mine.saving = false; });
   }`;

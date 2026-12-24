@@ -871,8 +871,8 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     if (applyEditor && !applyEditor()) return;
     save.disabled = true;
     showStatus('Saving\u2026');
-    Promise.resolve().then(saveArea).catch(function () {
-      showStatus('Could not save the connectors. Try again.');
+    Promise.resolve().then(saveArea).catch(function (error) {
+      showStatus(error.unanswered ? error.message : 'Could not save the connectors. Try again.');
     }).finally(function () {
       save.disabled = false;
     });

@@ -16,6 +16,7 @@
 // the Templates, Themes and Activation panels, and the list, new and not-found
 // pages. Each refreshed fixture keeps its original IDs and clock.
 
+import { createHash } from "node:crypto";
 import { describe, expect, it, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,7 @@ import { dirname, join } from "node:path";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
+import { beforeRuleLines } from "./helpers/old-rule-lines";
 
 // --- node:sqlite harness (repo pattern; see test/leadgen-quotes-ui.test.ts) --
 
@@ -354,6 +356,8 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
     it("full page is byte-identical to the pre-split capture", () => {
       // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
       // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
+      // contract X86: a rule save names what its page had read. Without these lines the record is the one before (its sha256).
+      expect(createHash("sha256").update(beforeRuleLines(fixture("editor-full.html"))).digest("hex")).toBe("030c2de582799dd400accb8fe483b54232abf50d127532fb79d2727778ca4a90");
       expectByteIdenticalModuloIds(html, fixture("editor-full.html"));
     });
 

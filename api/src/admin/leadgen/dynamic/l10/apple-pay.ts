@@ -1,7 +1,7 @@
 import { APPLE_PAY_FILE_PATH, FILE_CONTENT_TYPE } from "../../../../public/leadgen/dynamic/l10/server/site-file";
 import { escapeHtml } from "../../../templates/layout";
 import type { AdminContext } from "../../offers-handlers";
-import { guardRecord, recordTag, tagStored } from "../../record-etag";
+import { guardRecord, recordTag, staleRecord, tagStored } from "../../record-etag";
 import { branding, leadgenPageShell, useInspectorV2, type UiContext } from "../../ui";
 
 const maxFileLength = 20_000;
@@ -16,11 +16,12 @@ async function readSiteFiles(db: D1Database) {
     `).bind().all<{ siteId: string; name: string; host: string }>(),
     // Read the selection and its newest body together, even during a concurrent save.
     db.prepare(`
-      SELECT body, (SELECT json_group_array(site_id) FROM leadgen_dyn_site_files WHERE path = ?) AS siteIds
+      SELECT body, (SELECT json_group_array(json_array(site_id, body, updated_at)) FROM leadgen_dyn_site_files WHERE path = ?) AS stored
       FROM leadgen_dyn_site_files WHERE path = ? ORDER BY updated_at DESC, site_id LIMIT 1
-    `).bind(APPLE_PAY_FILE_PATH, APPLE_PAY_FILE_PATH).first<{ body: string; siteIds: string }>(),
+    `).bind(APPLE_PAY_FILE_PATH, APPLE_PAY_FILE_PATH).first<{ body: string; stored: string }>(),
   ]);
-  const enabled = new Set<string>(file ? JSON.parse(file.siteIds) : []);
+  const stored: [siteId: string, body: string, updatedAt: string][] = file ? JSON.parse(file.stored) : [];
+  const enabled = new Set(stored.map(([siteId]) => siteId));
   const sites = new Map<string, Site>();
   for (const { siteId, name, host } of directory.results) {
     let site = sites.get(siteId);
@@ -30,7 +31,7 @@ async function readSiteFiles(db: D1Database) {
     }
     site.hosts.push(host);
   }
-  return { path: APPLE_PAY_FILE_PATH, body: file?.body ?? "", sites: Array.from(sites.values()) };
+  return { path: APPLE_PAY_FILE_PATH, body: file?.body ?? "", sites: Array.from(sites.values()), stored };
 }
 
 const fileTag = (files: Awaited<ReturnType<typeof readSiteFiles>>) =>
@@ -39,7 +40,8 @@ const fileTag = (files: Awaited<ReturnType<typeof readSiteFiles>>) =>
 export async function getSiteFiles(c: AdminContext): Promise<Response> {
   const files = await readSiteFiles(c.env.DB);
   await tagStored(c, fileTag(files));
-  return c.json(files);
+  const { stored: _, ...shown } = files;
+  return c.json(shown);
 }
 
 export async function saveSiteFiles(c: AdminContext): Promise<Response> {
@@ -52,26 +54,44 @@ export async function saveSiteFiles(c: AdminContext): Promise<Response> {
   }
   const selection = JSON.stringify(input.site_ids);
   const db = c.env.DB;
-  const guarded = await guardRecord(c, fileTag(await readSiteFiles(db)));
-  if (guarded instanceof Response) return guarded;
+  const files = await readSiteFiles(db);
+  const guarded = await guardRecord(c, fileTag(files));
+  if (guarded instanceof Response) {
+    // The same save again, after its answer was lost: it is stored already.
+    const picked = new Set<string>(input.site_ids);
+    const same = files.stored.length === picked.size && files.stored.every(([siteId, body]) => picked.has(siteId) && body === input.body);
+    if (!same) return guarded;
+    await tagStored(c, fileTag(files));
+    return c.json({ saved: true });
+  }
+  // The file as it was read is a condition of both writes: someone else's save in between leaves them without effect. The
+  // deletion runs first and sees every row; after it the upsert sees only the picked ones.
+  const read = guarded ? JSON.stringify(files.stored) : null;
+  const asRead = (picked: string) => `(?1 IS NULL OR (
+        (SELECT COUNT(*) FROM leadgen_dyn_site_files WHERE path = ?2) = (SELECT COUNT(*) FROM json_each(?1) AS r ${picked})
+        AND NOT EXISTS (SELECT 1 FROM leadgen_dyn_site_files AS f WHERE f.path = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?1) AS r
+          WHERE json_extract(r.value, '$[0]') = f.site_id AND json_extract(r.value, '$[1]') = f.body AND json_extract(r.value, '$[2]') = f.updated_at))))`;
   // Check the site directory in the same transaction as both writes. If any
   // selection has disappeared, neither the upsert nor the deletion may run.
   const selectedSites = `
-    WITH picked(site_id) AS (SELECT DISTINCT value FROM json_each(?)),
+    WITH picked(site_id) AS (SELECT DISTINCT value FROM json_each(?3)),
          missing AS (SELECT 1 FROM picked WHERE NOT EXISTS (SELECT 1 FROM sites WHERE id = picked.site_id))`;
-  const [upsert] = await db.batch([
+  const [removed, upsert] = await db.batch([
+    db.prepare(`${selectedSites}
+      DELETE FROM leadgen_dyn_site_files WHERE path = ?2 AND site_id NOT IN (SELECT site_id FROM picked)
+        AND NOT EXISTS (SELECT 1 FROM missing) AND ${asRead("")}
+    `).bind(read, APPLE_PAY_FILE_PATH, selection),
     db.prepare(`${selectedSites}
       INSERT INTO leadgen_dyn_site_files (site_id, path, body, content_type)
-      SELECT site_id, ?, ?, ? FROM picked WHERE NOT EXISTS (SELECT 1 FROM missing)
+      SELECT site_id, ?2, ?4, ?5 FROM picked WHERE NOT EXISTS (SELECT 1 FROM missing)
+        AND ${asRead("WHERE json_extract(r.value, '$[0]') IN (SELECT site_id FROM picked)")}
       ON CONFLICT(site_id, path) DO UPDATE SET
         body = excluded.body, content_type = excluded.content_type, updated_at = excluded.updated_at
-    `).bind(selection, APPLE_PAY_FILE_PATH, input.body, FILE_CONTENT_TYPE),
-    db.prepare(`${selectedSites}
-      DELETE FROM leadgen_dyn_site_files WHERE path = ? AND site_id NOT IN (SELECT site_id FROM picked)
-        AND NOT EXISTS (SELECT 1 FROM missing)
-    `).bind(selection, APPLE_PAY_FILE_PATH),
+    `).bind(read, APPLE_PAY_FILE_PATH, selection, input.body, FILE_CONTENT_TYPE),
   ]);
-  if (input.site_ids.length > 0 && upsert!.meta.changes === 0) {
+  if (input.site_ids.length > 0 ? upsert!.meta.changes === 0 : removed!.meta.changes !== files.stored.length && guarded) {
+    const known = await db.prepare("SELECT COUNT(*) AS n FROM sites WHERE id IN (SELECT value FROM json_each(?))").bind(selection).first<{ n: number }>();
+    if (guarded && known?.n === new Set(input.site_ids).size) return staleRecord(c);
     return c.json({ error: "A selected site no longer exists. Refresh the page and try again." }, 400);
   }
   await tagStored(c, fileTag(await readSiteFiles(db)));

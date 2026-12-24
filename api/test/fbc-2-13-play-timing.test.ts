@@ -1,6 +1,6 @@
 import { createContext, runInContext, runInNewContext, Script } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { module as play } from "../src/admin/leadgen/studio/play";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
