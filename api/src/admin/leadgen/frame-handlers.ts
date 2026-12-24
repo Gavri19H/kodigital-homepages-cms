@@ -636,6 +636,33 @@ export async function prepareFunnelTheme(c: AdminContext, funnel: LeadgenFunnelR
   return { ...prepared, serialized: next.theme_json };
 }
 
+/** For a preview only: the sentence with which the save would refuse this unsaved theme, or this unsaved layout (409), null for every
+ *  other answer. The caller says with `save_check` that it saves this draft: a theme or layout only tried on is not asked about.
+ *  It asks the save's own steps (prepareFunnelTheme; frameLooksThrough and checkFunnelChange), which write nothing, so there is no
+ *  second rule. A fault in here never stops the drawing: the save still has the last word. */
+export async function saveRefusal(
+  c: AdminContext, funnel: LeadgenFunnelRow | string, sent: { theme: unknown } | { frame: unknown },
+): Promise<string | null> {
+  try {
+    // An own copy, taken before the first wait: the drawing changes the frame it was sent.
+    const draft = structuredClone(sent);
+    const row = typeof funnel === "string" ? await resolveFunnelRow(c.env.DB, funnel) : funnel;
+    if (!row) return null;
+    if ("theme" in draft) {
+      if (!isRecord(draft.theme)) return null;
+      const prepared = await prepareFunnelTheme(c, row, { theme_json: draft.theme });
+      return prepared instanceof Response && prepared.status === 409 ? (await prepared.json<{ error: string }>()).error : null;
+    }
+    if (!isRecord(draft.frame)) return null;
+    const themeJson = await frameLooksThrough(c, row, draft.frame), serialized = JSON.stringify(draft.frame);
+    if (serialized === row.frame_config_json && themeJson === undefined) return null;
+    return (await checkFunnelChange(c, rowAfterSave(row, { frame_config_json: serialized, theme_json: themeJson })))?.error ?? null;
+  } catch (error) {
+    console.error("leadgen preview: the save's answer could not be read", error);
+    return null;
+  }
+}
+
 async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body: Record<string, unknown>) {
   // C-34: {dyn} alone sets only the funnel's own saved-theme style settings, group by group (null clears a group).
   // Looks (draw-api v1 §2, D9/B3): {looks} (alone or with dyn) merges the funnel's own look values per key.

@@ -3,6 +3,7 @@ import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
 import { MESSAGE_CHIPS_SCRIPT } from "./after-answer-message";
+import { POPUP_NAME_SCRIPT } from "../../popup-name";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const modes: Record<"" | "at_once" | NonNullable<AfterAnswer["then"]>, string> = {
@@ -107,7 +108,7 @@ ${MESSAGE_CHIPS_SCRIPT}
     control(root, 'custom-field').hidden = select.value !== 'custom';
   }
 
-  function popupOptions(select, popups, selected) {
+${v2 ? POPUP_NAME_SCRIPT : ""}  function popupOptions(select, popups, selected) {
     select.textContent = '';
     addOption(select, '', 'Choose a pop-up');
     popups.forEach(function (screen) {
@@ -115,7 +116,9 @@ ${MESSAGE_CHIPS_SCRIPT}
     });
     select.value = selected;
     if (selected && select.value !== selected) {
-      addOption(select, selected, 'Saved pop-up').disabled = true;
+      ${v2 ? "var kept = " : ""}addOption(select, selected, 'Saved pop-up')${v2 ? `;
+      kept.disabled = true;
+      lgPopupName(selected, function (name) { kept.textContent = name; });` : ".disabled = true;"}
       select.value = selected;
     }
   }

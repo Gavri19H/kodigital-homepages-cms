@@ -1782,7 +1782,13 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   // to the section-only endpoint (a bare, frameless sample card that
   // reflected NO frame edit) — it asks this same endpoint for the sample
   // section INSIDE the real frame with sample_section:true.
-  function renderCanvasPreview() {
+${inspectorV2 ? `  var saveSaid = { draft: '', text: '' };
+  // A saved theme or layout can change the answer: ask again.
+  ['lg:target-funnel-theme', 'lg:target-funnel-frame', 'lg:theme-autosaved'].forEach(function (name) {
+    document.addEventListener(name, function () { saveSaid = { draft: '', text: '' }; });
+  });
+  document.addEventListener('lg:engine-moved', function () { saveSaid = { draft: '', text: '' }; scheduleCanvasPreview(); });
+` : ""}  function renderCanvasPreview() {
     // P8-1 S1.6 (B3/R6-1): target the carried variant when a Template chip
     // click set one, the editor-default otherwise.
     var targetVariant = targetVariantPublicId();
@@ -1814,7 +1820,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // appear (#11A "I chose a site - why I don't see its logo????"). The
     // funnel builder's canvas already sends it (funnel.ts previewBody).
     if (mySiteId) { body.site_id = mySiteId; }
-    fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariant) + '/preview', {
+${inspectorV2 ? `    var saveDraft = body.draft_frame_config ? targetVariant + JSON.stringify(body.draft_frame_config) : '';
+    if (saveDraft && saveDraft !== saveSaid.draft) { body.save_check = true; }
+` : ""}    fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariant) + '/preview', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(body)
@@ -1843,7 +1851,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       if (rdPreview !== '') { rdStartTicker(); } else { rdStopTicker(); }
       // Appendix A-9's no-sections copy, VERBATIM (unchanged from the retired
       // client fixture) + what is new: it renders inside the REAL frame.
-      canvasStatus(res.body.sample_section === true ? 'Sample section (add sections to preview your own). Your frame, theme and every element edit render around it.' : '');
+${inspectorV2 ? `      // A layout the save would refuse is said under the drawing, before Save is pressed. The same layout is not asked about twice.
+      if (body.save_check) { saveSaid = { draft: saveDraft, text: res.body.save_refusal || '' }; }
+      var refusal = saveDraft ? saveSaid.text : '';
+      canvasStatus(refusal + (res.body.sample_section === true ? (refusal ? ' ' : '') + 'Sample section (add sections to preview your own). Your frame, theme and every element edit render around it.' : ''));` : `      canvasStatus(res.body.sample_section === true ? 'Sample section (add sections to preview your own). Your frame, theme and every element edit render around it.' : '');`}
     }).catch(function () {
       if (seq !== previewSeq) { return; }
       canvasStatus('Preview failed: network error.');

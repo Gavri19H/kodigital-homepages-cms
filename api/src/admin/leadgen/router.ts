@@ -21,6 +21,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminRoutes, type DynAdminRoute } from "../../public/leadgen/dynamic/registry";
 import { invalidateOnQuoteActivation } from "../../public/leadgen/invalidate";
 import { adminExecutionCtx } from "../workflow-api";
+import { popupNameHandler } from "./popup-name";
 import {
   BRAND_LOGO_UPLOAD_LIMIT_BYTES,
   PERSONA_BODY_LIMIT_BYTES,
@@ -333,6 +334,7 @@ routes.delete("/sections/:id", deleteSectionHandler);
 routes.post("/sections/:id/check-save", patchSectionHandler.checkSave);
 routes.post("/sections/:id/duplicate", duplicateSectionHandler); // Round-4 A-2 (row R4-02)
 routes.get("/sections/:id/usage", sectionUsageHandler);
+routes.get("/sections/:id/popup-name", popupNameHandler);
 routes.get("/sections/:id/offers", sectionOffersHandler);
 routes.get("/sections/:id/analytics", sectionAnalyticsHandler);
 routes.post("/sections/:id/validate-payload", validateSectionPayloadHandler);

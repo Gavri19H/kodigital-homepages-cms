@@ -115,7 +115,7 @@ it("GET usage names each quote with an exact reference to the unplaced pop-up", 
       variants: [{
         quote_id: quote.id, quote_public_id: quote.public_id, quote_name: "using", quote_status: "draft",
         funnel_public_id: null, funnel_name: null, variant_public_id: null, variant_label: null,
-        variant_status: null, position: null,
+        variant_status: null, position: null, named_in: "popup", // R7-294: the server says what the row is
       }],
       rules: [],
     },
@@ -204,7 +204,7 @@ it("a placement-blocked DELETE also names the detached quote and preserves exist
         {
           quote_id: placed.quote.id, quote_public_id: placed.quote.public_id, quote_name: "placed", quote_status: "draft",
           funnel_public_id: null, funnel_name: null, variant_public_id: null, variant_label: null,
-          variant_status: null, position: null,
+          variant_status: null, position: null, named_in: "popup", // R7-294
         },
         ...before.usage.variants,
       ],

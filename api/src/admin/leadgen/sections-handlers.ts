@@ -118,7 +118,7 @@ import { renderHeaderSlots } from "../../public/leadgen/dynamic/header-area/rend
 import { applyPartLooksToNodes, applyQuotePartLooks, sectionLookKind } from "../../public/leadgen/dynamic/r6-m02/looks";
 import { dynCloneSteps, dynComponents, dynContinueTimingValidators, dynSectionFields, packsFor, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { decideEngine, readEngineMarker, type Engine } from "../../public/leadgen/look/engine";
-import { frameChange, frameVersion } from "./frame-handlers";
+import { frameChange, frameVersion, saveRefusal } from "./frame-handlers";
 import { affectedFunnels, engineSwitchRefusal, funnelEngines, funnelsDrawingLooks, rowAfterSave } from "../../public/leadgen/look/engine-guard";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
@@ -3087,6 +3087,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // and composes inside renderQuoteFrame. Absent → frame stays null and the
   // unit-only path runs byte-identically (regression-pinned).
   let frame: SectionPreviewFrame | null = null;
+  let refusal: ReturnType<typeof saveRefusal> | null = null;
   let header: ResolvedFunnelSection[] | undefined;
   let editingHeader = false;
   if (body["frame_context"] !== undefined && body["frame_context"] !== null) {
@@ -3101,6 +3102,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     if (resolvedFrame.kind === "not_found") return c.json({ error: "Not Found" }, 404);
     frame = resolvedFrame.frame;
+    // Beside the drawing, when the caller asks: what the theme save would say to the draft it sends (frame-handlers.ts saveRefusal).
+    if (body["save_check"] === true && isRecord(body["frame_context"])) {
+      refusal = saveRefusal(c, frame.funnelPublicId, { theme: body["frame_context"]["draft_theme"] });
+    }
     // A saved theme shown without a funnel: a page made with it starts on the newer engine (POST /quotes), which draws the theme's looks.
     if (pickedThemeRecord && frame.liveConfig === undefined) frame.engineMarker = true;
     if (frame.headerSource) {
@@ -3472,6 +3477,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     };
     if (viewport !== undefined) preview["html"] = drawn;
     const responseBody: Record<string, unknown> = { preview };
+    const refused = await refusal;
+    if (refused) responseBody["save_refusal"] = refused;
     if (dependencies !== null) {
       responseBody["dependencies"] = {
         components: dependencies.components,
@@ -3691,6 +3698,8 @@ interface SectionUsageRow {
   variant_label: string | null;
   variant_status: string | null;
   position: number | null; // Detached pop-ups have no page position (D5).
+  // Only on a row that is no placement: the quote's settings name this section, as a pop-up rule's pop-up or anywhere else.
+  named_in?: "popup" | "settings";
 }
 
 // GET /usage and the DELETE conflict share these rows. Keep quote-wide triggers
@@ -3717,18 +3726,24 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
        WHERE fvs.section_id = ?1`;
   const usageSql = "dyn_json" in section
     ? "WITH placements AS (" + placements + `)
-       SELECT * FROM placements
+       SELECT *, NULL AS named_in FROM placements
        UNION ALL
        SELECT q.id, q.public_id, q.quote_name, q.status,
               NULL AS funnel_public_id, NULL AS funnel_name,
-              NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position
+              NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position,
+              CASE WHEN EXISTS (SELECT 1 FROM leadgen_dyn_quote_settings s,
+                json_each(CASE WHEN json_valid(s.json) THEN s.json ELSE '{}' END, '$.rules') rule
+                WHERE s.quote_id = q.id AND s.area = 'popups' AND
+                  CASE rule.type WHEN 'object' THEN json_extract(rule.value, '$.popup') END = (SELECT public_id FROM leadgen_sections WHERE id = ?1))
+                THEN 'popup' ELSE 'settings' END AS named_in
        FROM leadgen_quotes q
         WHERE q.id IN (${sectionSettingsQuoteIdsSql("?1")} EXCEPT SELECT quote_id FROM placements WHERE variant_public_id IS NULL)`
     : placements;
   const usage = await db.prepare(usageSql + " ORDER BY quote_name ASC, variant_label ASC, position ASC")
     .bind(section.id)
-    .all<SectionUsageRow>();
-  return usage.results ?? [];
+    .all<Omit<SectionUsageRow, "named_in"> & { named_in?: SectionUsageRow["named_in"] | null }>();
+  // A placement's row stays as it was, without the new field.
+  return (usage.results ?? []).map(({ named_in, ...row }) => named_in ? { ...row, named_in } : row);
 }
 
 // Round-4 P1c fix-round-3 (guard-expansion ruling): a funnel RULE (e.g.
