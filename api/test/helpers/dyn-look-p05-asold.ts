@@ -38,8 +38,12 @@ import { drawPlace } from "./dyn-look-check7-pages";
 import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type Fixture } from "./dyn-look-p05-fixture-load";
 import { ctxCapture, settle } from "./leadgen-analytics-harness";
+import { layout } from "./p05-own/layout";
+import { animation } from "./p05-own/animation";
+import { charts } from "./p05-own/charts";
+import { answers } from "./p05-own/answers";
 
-type Obj = Record<string, any>;
+export type Obj = Record<string, any>;
 type Row = Record<string, string | number | null>;
 /** One stored field: `value` null = the save removes it. The form of P05_STATE/oldside-<run>.json (W01b). */
 export interface Write { owner: string; path: string; value: unknown }
@@ -83,7 +87,7 @@ export function readCaptures(dir = process.env.P05_STATE): Captures {
   return Object.assign({}, ...readdirSync(dir).filter(f => /^oldside-.*\.json$/.test(f)).sort().map(f => JSON.parse(readFileSync(join(dir, f), "utf8"))));
 }
 
-interface Value { option: string; writes: Write[]; value?: unknown }
+export interface Value { option: string; writes: Write[]; value?: unknown }
 let offered: Record<string, { forTypes?: string[]; number?: { min?: number; max?: number } }> | undefined;
 /** What the editor itself says of a control: the part types that have it, and its number limits. */
 const binding = (control: string) => (offered ??= JSON.parse(inspectorBootstrapJson()).bindings as NonNullable<typeof offered>)[control] ?? {};
@@ -103,8 +107,8 @@ export function valuesOf(row: MapRow, captures: Captures): Value[] | string {
 
 // ---- the stored records --------------------------------------------------------------------------------------------------
 
-const parse = (v: unknown): Obj => typeof v === "string" && v ? JSON.parse(v) : {};
-function put(record: Obj, path: string, value: unknown) {
+export const parse = (v: unknown): Obj => typeof v === "string" && v ? JSON.parse(v) : {};
+export function put(record: Obj, path: string, value: unknown) {
   const keys = path.split("."), leaf = keys.pop()!;
   let at: Obj = record;
   for (const k of keys) {
@@ -114,7 +118,7 @@ function put(record: Obj, path: string, value: unknown) {
   if (value === null || value === undefined) delete at[leaf]; else at[leaf] = structuredClone(value);
 }
 /** Everything a screen is drawn from. */
-interface Stored { section: Row; theme: Obj; funnelTheme: Obj; frame: Obj; areas: Record<string, Obj> }
+export interface Stored { section: Row; theme: Obj; funnelTheme: Obj; frame: Obj; areas: Record<string, Obj> }
 const COLUMNS: Record<string, string> = { dyn: "dyn_json", continue_timing: "continue_timing_json", design_overrides_json: "design_overrides_json", image_json: "image_json" };
 
 /** The same records with the funnel's and the saved theme's own settings left out: its colours, fonts and frame stay.
@@ -133,7 +137,7 @@ const CONTENT: Record<string, string[]> = { "part-picture": ["logoMediaId"], "pa
   "part-highlight": ["label", "tiles_under_number"], "part-legal": ["html"],
   "part-checkout": ["source"], "part-plan-cards": ["source"], "part-addon-offer": ["source"] };
 /** The part as Studio adds it, prepared as check 7 does. An empty part is not shown: it gets the content of the fixture's part. */
-function plainPart(entry: string, own: Obj): Obj {
+export function plainPart(entry: string, own: Obj): Obj {
   if (!Object.hasOwn(ADD_PART_TYPES, entry)) return own;
   const part = makePart(entry, 1) as Obj;
   prepare[entry]?.(part as never);
@@ -157,9 +161,9 @@ function formFor(row: MapRow, part: Obj, full = false): Obj {
   return { ...part, type: form.type, props: structuredClone({ ...form.props, ...full && form.full }) };
 }
 
-type Found = { list: Obj[]; index: number; path: number[] };
+export type Found = { list: Obj[]; index: number; path: number[] };
 /** The part of `entry` in a section's parts, the first one in reading order. */
-function find(list: Obj[], entry: string, path: number[] = []): Found | null {
+export function find(list: Obj[], entry: string, path: number[] = []): Found | null {
   for (const [index, node] of list.entries()) {
     if (entryForNode(node as never) === entry) return { list, index, path: [...path, index] };
     const inside = Array.isArray(node.children) && find(node.children, entry, [...path, index]);
@@ -178,7 +182,7 @@ class Refused extends Error {}
 function asked<T>(save: () => T): T { try { return save(); } catch (e) { throw new Refused((e as Error).message); } }
 
 /** The fixture funnel saved through the product's own routes into check 7's in-test database. */
-async function world() {
+export async function world() {
   const h = await setup();
   // The car questions read their makes from here; without a list they draw a text box only.
   const snapshot = "2026-01-01", files: Record<string, unknown> = { [VEHICLE_LIVE_KEY]: { snapshot },
@@ -332,7 +336,7 @@ function partSides(row: MapRow, v: Value, base: Obj): Sides<Obj> {
 // ---- the camera --------------------------------------------------------------------------------------------------------------
 
 /** A question carries its id in data-question-id, a part of the dynamic registry (Table, Timer, a chart) in data-lg-dyn-id. */
-const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`;
+export const rootOf = (id: string) => `[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`;
 interface Seen { shown: boolean; rect: number[] | null; css: string[]; around: string[]; motion: string[] }
 /** In the page: per root the strip of the page it stands in, a digest of every computed longhand of each of its elements
  *  and of the boxes around it, and its animations. */
@@ -542,37 +546,35 @@ export interface EditorResult { control: string; faults: string[]; drawn: "" | "
 export interface OwnSaveResult { control: string; option: string; faults: string[]; effect: string[]; apart: Change[];
   /** The value is what the part shows with nothing stored: the editor stores nothing for it, and the page draws what the stored value draws. */
   cleared?: boolean }
-/** Content an input needs before the setting can be seen: a label, an icon, units, a readout. It is added to the part as Studio adds it. */
-const OWN_CONTENT: [RegExp, Obj][] = [
-  [/^part-(number|date|email|phone|zip|address|free-text|amount)\/style\/look$/, { label: "Your answer" }],
-  [/^part-(number|date|email|phone|zip|address|free-text)\/style\/more-style\/icon-colour$/, { icon: "user" }],
-  [/^part-name\/style\/more-style\/icon-colour$/, { firstIcon: "user", lastIcon: "user" }],
-  [/^part-number\/style\/(unit-|switch-|selected-unit)/, { dyn: { units: { pair: "custom", start: "a", custom: { a: "m", b: "cm", factor: 100 }, switch_label_b: "cm" } } }],
-  [/^part-number\/style\/(live-value-|space-(above|below)-live-value)/, { dyn: { live_value: true } }],
-  [/^part-(number|date)\/.*live-line/, { dyn: { live_line: { live_line_under: { title: "Your result", line: "It is noted" } } } }],
-];
 /** These play on an event the drawing does not cause (after an answer, when a lookup fills the boxes): here only what is stored is proven. */
 export const ON_EVENT = /^part-(number|date|address)\/animation\/when-the-(live-line-appears|lookup-fills-the-boxes)$/;
-/** Content or a form of the part without which a setting that keeps its own save is not offered or draws nothing. The settings themselves never
- *  stand here. `values`: what this form stores, where it differs from the captured save. */
-const VEHICLE = { choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [1, 2] };
+/** What a family of own saves (helpers/p05-own/<family>.ts) gets to press, save and draw with. */
+export interface OwnKit {
+  w: Awaited<ReturnType<typeof world>>; cam: Awaited<ReturnType<typeof camera>>;
+  openControl(row: MapRow, s: Stored, qid: string | null): Promise<Page>;
+  rowOn(page: Page, control: string): ReturnType<Page["locator"]>;
+  setValue(page: Page, row: MapRow, v: Value): Promise<(() => Promise<string | null>) | null>;
+  drawn(row: MapRow, qid: string, after: Stored, before: Stored, stored: Stored | null, r: OwnSaveResult, option: string, label: string): Promise<void>;
+}
+/** The controls of one family that keep their own save (P05_OWN picks them), each in a file of its own so that two people can work side by side.
+ *  The first family whose `controls` fits takes the control. The settings themselves never stand in `content` or `forms`. */
+export interface OwnFamily {
+  controls: RegExp;
+  /** Content the part needs before the setting can be seen: a label, an icon, units, a readout. It is added as Studio adds it. */
+  content?: [RegExp, Obj][];
+  /** Forms of the part without which the setting is not offered or draws nothing. `values`: what this form stores, where it differs from the captured save. */
+  forms?: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]>;
+  /** Controls that are not pressed the common way. */
+  saves?: [RegExp, (kit: OwnKit, row: MapRow) => Promise<OwnSaveResult[]>][];
+}
+const OWN_FAMILIES: OwnFamily[] = [layout, animation, charts, answers];
 /** "On phones" of the car question holds three settings: the field of each value, and what it holds. */
 const PHONE_SETTINGS: Record<string, [string, string | boolean]> = { "Same as above": ["look-phone-cols", ""], "1 per row": ["look-phone-cols", "1"], "2 per row": ["look-phone-cols", "2"],
   "Show above the answers": ["look-label", ""], "Hide on the page (screen readers still read it)": ["look-label", "hidden"],
   "Show each answer's subtitle under its label: on": ["look-subtitles", true], "Show each answer's subtitle under its label: off": ["look-subtitles", false] };
-const OWN_FORMS: Record<string, { type?: string; props: Obj; values?: Record<string, { path: string; value: LookValue | null }[]> }[]> = {
-  "part-car/style/look": [{ type: "ButtonAnswerGroup", props: VEHICLE }],
-  "part-car/style/on-phones": [{ type: "ButtonAnswerGroup", props: { ...VEHICLE, label: "Your car" } }],
-  "part-car/style/more-style/icon-colour": [{ type: "IconCardAnswerGrid", props: VEHICLE }],
-  "part-car/style/more-style/answer-text-colour": [{ type: "ButtonAnswerGroup", props: VEHICLE }, { type: "DropdownQuestion", props: { choice_source: "vehicle", vehicle_asks: "make" } }],
-  "part-car/style/picked-answer-looks": [{ type: "ButtonAnswerGroup", props: VEHICLE }], // offered on answer cards only (part-car.ts forTypes)
-  "part-rating/style/look": [{ props: { stars: 5, colour: "success", avatar: { letter: "A" }, score: "4.8", store_badges: [{ store: "app_store", score: "4.8" }] } }],
-  "part-tick-box/style/linked-words-colour": [{ props: { yesLabel: "I accept the terms", noLabel: "No", dyn: { tick_box: { must_tick: true },
-    linked_words: { links: [{ words: "terms", url: "https://example.com/terms" }] } } } }],
-};
-const nodes = (list: Obj[]): Obj[] => list.flatMap(n => [n, ...nodes(Array.isArray(n.children) ? n.children : [])]);
+export const nodes = (list: Obj[]): Obj[] => list.flatMap(n => [n, ...nodes(Array.isArray(n.children) ? n.children : [])]);
 /** A record without its empty groups, keys in one order: an emptied group stores no choice. */
-const filled = (v: unknown): unknown => Array.isArray(v) ? v.map(filled) : v && typeof v === "object"
+export const filled = (v: unknown): unknown => Array.isArray(v) ? v.map(filled) : v && typeof v === "object"
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, filled(x)] as const).filter(([, x]) => !(x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)).sort(([p], [q]) => p < q ? -1 : 1)) : v;
 const EDITOR = "http://localhost", HIDDEN = "the control is not on its panel";
 
@@ -1008,107 +1010,21 @@ export async function openAsold() {
       } finally { await Promise.all(open.map(p => p.context().close())); }
     }
   }
-  /** The three placement buttons (inspector/widgets/r6/m03.ts): pressed on the part, saved, loaded again. They store `layout` on the part and,
-   *  for a row, on its neighbour; nothing else on the screen may change. */
-  async function placementSave(row: MapRow): Promise<OwnSaveResult[]> {
-    const full = w.read(row.entry), content = parse(full.section.content_json), at = find(content.components, row.entry);
-    if (!at) return [{ control: row.control, option: "", faults: [`not driven: its screen holds no ${row.entry}`], effect: [], apart: [] }];
-    const list = at.list as Obj[], me = list[at.index]!, qid = String(me.question_id);
-    if (!list[at.index + 1]) list.splice(at.index + 1, 0, { type: "TextBlock", question_id: "q_proof_next", props: { text: "The part below" } });
-    const next = list[at.index + 1]!, ROW = "row_proof";
-    type Two = [Obj | undefined, Obj | undefined];
-    const screen = ([a, b]: Two): Stored => {
-      for (const [n, layout] of [[me, a], [next, b]] as const) { delete n.layout; if (layout) n.layout = { ...layout }; }
-      return { ...full, section: { ...full.section, content_json: JSON.stringify(content) } };
-    };
-    const both = (o: Obj): Two => [o, o], none: Two = [undefined, undefined];
-    const cases: [string, Two, Two][] = /side-by-side/.test(row.control) ? [["Yes (up to 3 in a row)", none, both({ row: ROW })], ["Keep side by side on phones", none, both({ row: ROW, mobile: "keep" })], ["No", both({ row: ROW }), none]]
-      : /when-it-sits/.test(row.control) ? [["", both({ row: ROW }), none]]
-      : [["← 4 px", none, [{ nudge_x: -4 }, undefined]], ["→ 4 px", none, [{ nudge_x: 4 }, undefined]], ["↑ 4 px", none, [{ nudge_y: -4 }, undefined]], ["↓ 4 px", none, [{ nudge_y: 4 }, undefined]], ["Reset", [{ nudge_x: 8, nudge_y: 8 }, undefined], none]];
-    const out: OwnSaveResult[] = [];
-    for (const [caption, from, want] of cases) {
-      const r: OwnSaveResult = { control: row.control, option: caption || "Take out of the row", faults: [], effect: [], apart: [] };
-      out.push(r);
-      try {
-        await stored(row.entry, structuredClone(screen(from)), async () => {
-          const before = structuredClone(w.read(row.entry)), page = await openControl(row, before, qid), buttons = rowOn(page, row.control).locator("[data-insp-action]");
-          const button = caption ? buttons.filter({ hasText: caption }).first() : buttons.first();
-          if (await button.isDisabled()) { r.faults.push(`the button is off: ${await button.getAttribute("title")}`); return; }
-          await button.click();
-          const save = page.locator("#lg-section-save").first();
-          if (await save.isDisabled()) { r.faults.push("the editor sees nothing to save"); return; }
-          const loaded = page.waitForEvent("load");
-          loaded.catch(() => {});
-          const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
-          if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return; }
-          await Promise.any([loaded, page.locator("[data-studio-save-problems]:visible > *").first().waitFor()]);
-          const after = w.read(row.entry), got = nodes(parse(after.section.content_json).components), kept = nodes(parse(before.section.content_json).components);
-          const layouts = [qid, String(next.question_id)].map(id => got.find(n => String(n.question_id) === id)?.layout as Obj | undefined);
-          const rowId = layouts[0]?.row, named = layouts.map(l => l && Object.keys(l).length ? { ...l, ...l.row !== undefined && l.row === rowId && { row: ROW } } : undefined);
-          if (!isDeepStrictEqual(named, want.map(l => l && { ...l }))) r.faults.push(`stored ${JSON.stringify(layouts)}, not ${JSON.stringify(want)}`);
-          const rest = (all: Obj[]) => JSON.stringify(filled(all.map(n => { const { layout: _, ...x } = n; return x; }) as never));
-          if (rest(got) !== rest(kept)) r.faults.push("something else on the screen was changed too");
-          const again = await openControl(row, after, qid), shown = rowOn(again, row.control).locator("[data-insp-action]"), one = caption ? shown.filter({ hasText: caption }).first() : shown.first();
-          if (/side-by-side/.test(row.control)) { if (await one.getAttribute("aria-pressed") !== "true") r.faults.push(`after a reload ${caption} is not the picked option`); }
-          else if (!caption || caption === "Reset") { if (!await one.isDisabled()) r.faults.push("after a reload there is still something to take back"); }
-          else {
-            const says = `Moved ${want[0]!.nudge_x ?? 0} px across, ${want[0]!.nudge_y ?? 0} px down`, note = await rowOn(again, row.control).textContent();
-            if (!note?.includes(says)) r.faults.push(`after a reload it does not say "${says}"`);
-          }
-          await drawn(row, qid, after, before, null, r, r.option, "added part");
-        });
-      } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
-    }
-    return out;
-  }
-  /** A colour of the saved theme that charts draw with: chosen on the Themes page, saved, loaded again, and seen on a scale that has a zone
-   *  in each of the four colours. */
-  async function themeSave(row: MapRow): Promise<OwnSaveResult[]> {
-    const full = structuredClone(w.read(row.entry)), content = parse(full.section.content_json), path = row.binding.path, out: OwnSaveResult[] = [];
-    const scale = (content.components as Obj[]).find(n => n.props?.kind === "scale")!, qid = String(scale.question_id);
-    scale.props.scale.zones = ["good", "mid", "bad", "highlight"].map((tone, i) => ({ upto: 25 * (i + 1), label: `Zone ${i + 1}`, tone }));
-    scale.props.grid_lines_behind = "dashed";
-    const withColour = (value: string | null): Stored => { const theme = structuredClone(full.theme); put(theme, path, value);
-      return { ...full, theme, section: { ...full.section, content_json: JSON.stringify(content) } }; };
-    const leaf = (theme: Obj) => path.split(".").reduce<any>((o, k) => o?.[k], theme);
-    for (const [value, other] of [["primary", "error"], ["error", "primary"], ["", "primary"]] as const) {
-      const r: OwnSaveResult = { control: row.control, option: value || "Theme default", faults: [], effect: [], apart: [] };
-      out.push(r);
-      try {
-        await stored(row.entry, withColour(value ? null : other), async () => {
-          const before = structuredClone(w.read(row.entry)), page = await openControl(row, before, null), list = rowOn(page, row.control).locator("select").first();
-          await list.selectOption(value, { force: true });
-          const save = page.locator("[data-insp-host-save]").first();
-          if (await save.isDisabled()) { r.faults.push("the editor sees nothing to save"); return; }
-          const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
-          if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return; }
-          await page.waitForTimeout(300);
-          const after = w.read(row.entry), rest = (s: Stored) => { const theme = structuredClone(s.theme); put(theme, path, null); return JSON.stringify(filled(theme as never)); };
-          if ((leaf(after.theme) ?? "") !== value) r.faults.push(`stored ${JSON.stringify(leaf(after.theme))}, not ${JSON.stringify(value)}`);
-          if (rest(after) !== rest(before)) r.faults.push("something else in the theme was changed too");
-          const again = rowOn(await openControl(row, after, null), row.control).locator("select").first();
-          if (await again.inputValue() !== value) r.faults.push(`after a reload the list shows ${await again.inputValue()}`);
-          await drawn(row, qid, after, before, null, r, r.option, "scale");
-        });
-      } catch (e) { r.faults.push(`not driven: ${(e as Error).message.split("\n")[0]!.slice(0, 200)}`); }
-    }
-    return out;
-  }
   /** An own save (S0-0025, S0-0051): the control keeps its old field. Each value is pressed in the real editor on a part that
    *  stores nothing for it, saved and loaded again; the record holds that value and nothing else is touched; pressing another
    *  value leaves nothing of the first; and what was saved is drawn on the visitor's page and compared with the other places. */
   async function ownSave(row: MapRow, captures: Captures = readCaptures()): Promise<OwnSaveResult[]> {
-    if (/^theme-charts\/charts\//.test(row.control)) return themeSave(row);
-    if (row.binding.kind === "action" && /\/(side-by-side-with-the-next-part|when-it-sits-in-a-row-with-other-parts|fine-tune-position-up-to-48-px-each-way)$/.test(row.control)) return placementSave(row);
+    const family = OWN_FAMILIES.find(f => f.controls.test(row.control)), way = family?.saves?.find(([control]) => control.test(row.control))?.[1];
+    if (way) return way({ w, cam, openControl, rowOn, setValue, drawn }, row);
     const full = structuredClone(w.read(row.entry)), values = valuesOf(row, captures), content = parse(full.section.content_json), at = find(content.components, row.entry);
     // In the sample's narrow column Large and Full are both the whole column.
     if (/\/width-in-its-row$/.test(row.control)) (full.frame as Obj).section_slot = { ...(full.frame as Obj).section_slot, max_width_px: 720 };
     if (typeof values === "string" || !at) return [{ control: row.control, option: "", faults: [`not driven: ${at ? values : `its screen holds no ${row.entry}`}`], effect: [], apart: [] }];
     const node = at.list[at.index]!, qid = String(node.question_id), out: OwnSaveResult[] = [];
-    const forms = OWN_FORMS[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
+    const forms = family?.forms?.[row.control], parts = forms ? forms.map(f => ({ ...plainPart(row.entry, node), ...f.type && { type: f.type }, props: structuredClone(f.props), question_id: qid }) as Obj)
       : [plainPart(row.entry, node), node].map((n, i) => {
         const part = structuredClone({ ...formFor(row, n, i > 0), question_id: qid }) as Obj;
-        for (const [control, add] of OWN_CONTENT) if (control.test(row.control)) part.props = { ...part.props, ...structuredClone(add), ...add.dyn && { dyn: { ...part.props?.dyn, ...structuredClone(add.dyn) } } };
+        for (const [control, add] of family?.content ?? []) if (control.test(row.control)) part.props = { ...part.props, ...structuredClone(add), ...add.dyn && { dyn: { ...part.props?.dyn, ...structuredClone(add.dyn) } } };
         return part;
       });
     /** The value as this form of the part stores it. */
