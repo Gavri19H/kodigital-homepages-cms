@@ -197,7 +197,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     yes = true;
     await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
     await expect.poll(deletes).toHaveLength(1);
-    expect(await key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
+    await expect.poll(() => key.locator("[data-l8-key-status]").textContent()).toBe("Not set"); // "Removing key..." until the server answered
   });
 
   it("the Funnels list has one way to put a funnel away: Archive, with its name", async () => {

@@ -388,13 +388,13 @@ test.describe("Round-4 acceptance — Section Studio & Lists (register R4-01..R4
 
   // =========================================================================
   // Item 2 — actions parity: sections/quotes/auction rows expose Duplicate/
-  // Archive-Reactivate/Usage/Delete, matching offers. Deeper gate:
+  // Archive-Reactivate/Usage/Delete, matching offers (quotes: no Delete). Deeper gate:
   // __p1d-lists.spec.ts (kebab wiring) + __p1c server lifecycle handlers.
   // Journey: seed one row of each entity → open its kebab → assert every
   // action present → drive a REAL Archive → Reactivate round trip (the B-4.5
   // "archive dead-end" bonus defect, inverted) on the Quotes list.
   // =========================================================================
-  test("Item 2 — sections/quotes/auction kebabs carry Duplicate/Usage/Archive-Reactivate/Delete (parity with offers), and Archive->Reactivate genuinely round-trips", async ({
+  test("Item 2 — sections/quotes/auction kebabs carry Duplicate/Usage/Archive-Reactivate/Delete (parity with offers; quotes without Delete), and Archive->Reactivate genuinely round-trips", async ({
     page,
     request,
   }) => {
@@ -436,7 +436,7 @@ test.describe("Round-4 acceptance — Section Studio & Lists (register R4-01..R4
     await expect(page.locator(`[data-quote-usage="${quote.public_id}"]`), "quotes kebab carries Usage").toBeVisible();
     const quoteArchive = page.locator(`[data-quote-archive="${quote.public_id}"]`);
     await expect(quoteArchive, "quotes kebab carries Archive").toBeVisible();
-    await expect(page.locator(`[data-quote-delete="${quote.public_id}"]`), "quotes kebab carries Delete").toBeVisible();
+    await expect(page.locator(`[data-quote-delete="${quote.public_id}"]`), "quotes kebab has no Delete: Archive is the one way").toHaveCount(0);
 
     // Archive: window.confirm() -> PATCH status=archived -> the handler's own
     // window.location.reload() (ui-quotes.ts) — accept the dialog, click, then

@@ -16,8 +16,8 @@
 //         rendering the referencing leg and a guarded Delete's 409 — the
 //         auction kebab lifecycle previously had API-level coverage only,
 //         no UI click-through proof.
-//   AC-3  a guarded Delete (a quote carrying a live site activation) surfaces
-//         the server's plain-language 409 message verbatim, not a raw error.
+//   AC-3  the server refuses to delete a quote carrying a live site activation
+//         with a plain-language 409 message (the list itself has no Delete).
 //   AC-4  renderHeaderCta with {enabled, tel, no label} defaults the label to
 //         "Call now" and derives href="tel:..." (P-10d, row R4-36) — a direct
 //         unit assertion (frame.ts's own pure-function contract), not a
@@ -247,7 +247,7 @@ test.describe("P1d AC-2 — sections kebab + Duplicate; quotes kebab + Archive/R
     ).toBeVisible({ timeout: 10_000 });
   });
 
-  test("quotes list row: Edit + kebab(Duplicate/Usage/Archive/Delete); Archive -> Reactivate round-trips status", async ({
+  test("quotes list row: Edit + kebab(Duplicate/Usage/Archive, no Delete); Archive -> Reactivate round-trips status", async ({
     page,
   }) => {
     const quote = await createQuote(page.request, `P1d quote ${uniq}`);
@@ -266,7 +266,7 @@ test.describe("P1d AC-2 — sections kebab + Duplicate; quotes kebab + Archive/R
     await expect(page.locator(`[data-quote-duplicate="${quote.public_id}"]`)).toBeVisible();
     await expect(page.locator(`[data-quote-usage="${quote.public_id}"]`)).toBeVisible();
     await expect(archiveBtn).toBeVisible();
-    await expect(page.locator(`[data-quote-delete="${quote.public_id}"]`)).toBeVisible();
+    await expect(page.locator(`[data-quote-delete="${quote.public_id}"]`), "Archive is the one way to put a quote away").toHaveCount(0);
 
     // The quotes list renders NO status badge cell (QUOTE_LIST_COLUMNS has no
     // "Status" column — "A/B status" is a different field, ab_status). The
@@ -460,11 +460,11 @@ test.describe("P1d fix-round — sections Usage panel shows the rules leg (usage
 });
 
 // ---------------------------------------------------------------------------
-// AC-3 — a guarded Delete surfaces the server's plain-language 409 verbatim
+// AC-3 — the server refuses a guarded quote Delete with a plain-language 409
 // ---------------------------------------------------------------------------
 
-test.describe("P1d AC-3 — guarded quote Delete surfaces the plain-language 409", () => {
-  test("deleting a quote with a live site activation shows the server's message verbatim, not a raw error", async ({
+test.describe("P1d AC-3 — guarded quote Delete answers with the plain-language 409", () => {
+  test("deleting a quote with a live site activation is refused by the server in plain words", async ({
     page,
   }) => {
     const quote = await createQuoteWithVariant(page.request, `P1d guarded ${uniq}`);
@@ -489,27 +489,11 @@ test.describe("P1d AC-3 — guarded quote Delete surfaces the plain-language 409
     });
     expect(activation.ok(), `activation seed HTTP ${activation.status()}`).toBeTruthy();
 
-    await page.goto(`/admin/leadgen/quotes?search=${uniq}`, { waitUntil: "domcontentloaded" });
-    const row = page.locator(`tr[data-entity-id="${quote.public_id}"]`);
-
-    let alertMessage = "";
-    // A persistent handler (not .once twice) — the confirm() fires first,
-    // then the window.alert() carrying the server's verbatim 409 message;
-    // both must be accepted, but only the alert's text is the assertion.
-    page.on("dialog", (d) => {
-      if (d.type() === "alert") alertMessage = d.message();
-      void d.accept();
-    });
-    await row.getByRole("button", { name: /More actions/i }).click();
-    // Opening the kebab reparents its menu to <body> (a portal — see
-    // layout.ts kebabMenuScript's doc comment) — locate the item via
-    // page.locator(the exact public-id value), not row-scoped.
-    await page.locator(`[data-quote-delete="${quote.public_id}"]`).click();
-
+    // The list has no Delete for a quote (it only ever archived); the server's guard stays.
+    const refused = await page.request.delete(`${LG_API}/quotes/${quote.public_id}`);
+    expect(refused.status()).toBe(409);
     // contract C28, L10-02
-    await expect
-      .poll(() => alertMessage, { timeout: 10_000, message: "the 409 alert must have fired" })
-      .toBe("This funnel has live history — archive it instead");
+    expect(((await refused.json()) as { error: string }).error).toBe("This funnel has live history — archive it instead");
   });
 });
 
