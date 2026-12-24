@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
 import { browserArgs } from "./helpers/browser-args";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -25,9 +25,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 300)}`);
     return JSON.parse(text) as Obj;
   };
-  beforeAll(async () => { browser = await chromium.launch({ args: browserArgs }); });
-  afterAll(async () => { await browser?.close(); });
   beforeEach(async () => {
+    browser = await chromium.launch({ args: browserArgs }); // one each: on this Mac it ends with its last page
     db = createDb();
     addSite(db, "main", "Main", "finance");
     const { kv, store } = makeKvStub();
@@ -64,8 +63,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${screen}/edit?quote_id=${quote.public_id}`);
     await page.locator("[data-outline-path]").first().waitFor();
     await page.waitForTimeout(1_500); // the panels read their records first
-  });
-  afterEach(async () => { await context?.close(); db?.close(); });
+  }, 60_000);
+  afterEach(async () => { await browser?.close(); db?.close(); });
 
   const pick = (qid: string) => page.locator(`[data-outline-qid="${qid}"] [data-outline-row="part"]`).first().click();
   const typeTitle = async (...lines: string[]) => {
