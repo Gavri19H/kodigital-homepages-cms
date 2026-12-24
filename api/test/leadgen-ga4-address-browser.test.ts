@@ -10,19 +10,19 @@ const id = "G-QUOTE123", site = "https://quotes.example/lg/home";
 /** Google's script as documented (an event's value, then config's, then the page's own; ga-disable stops a send). Where the
  *  documentation is silent it does the worst: after a history change it reports the address bar and the address before, raw. */
 function fakeGoogle(measurementId: string) {
-  const w = window as any, config: Record<string, unknown> = {};
+  const w = window as any, config: Record<string, unknown> = {}, page: Record<string, unknown> = {};
   let before = location.href;
   function send(event: string, values: Record<string, unknown>) {
     if (w["ga-disable-" + measurementId] === true) return;
-    const all: Record<string, unknown> = { page_location: location.href.split("#")[0], page_referrer: document.referrer, ...config, ...values };
+    const all: Record<string, unknown> = { page_location: location.href.split("#")[0], page_referrer: document.referrer, ...page, ...config, ...values };
     void fetch("https://www.google-analytics.com/g/collect?" + new URLSearchParams({ en: event, dl: String(all.page_location), dr: String(all.page_referrer) }));
   }
   function run([command, name, values = {}]: any[]) {
     if (command === "event") send(name, values);
+    if (command === "set") Object.assign(page, name);
     if (command !== "config" || name !== measurementId) return;
-    const { update, ...rest } = values;
-    Object.assign(config, rest);
-    if (!update) send("page_view", {});
+    Object.assign(config, values);
+    send("page_view", {});
   }
   function moved() {
     send("page_view", { page_location: location.href, page_referrer: before });
@@ -112,9 +112,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))("S0-0189 what Google rec
     await visit("?utm_source=News%20Letter#top", "https://search.example/?q=a");
     await go("?a=2");
     await go("?a=3");
-    expect(await received(3)).toEqual([`page_view | ${site}?utm_source=News%20Letter | https://search.example/`,
+    expect(await received(3)).toEqual([`page_view | ${site}?utm_source=News%20Letter | https://search.example/?q=a`,
       `page_view | ${site}?a=2 | ${site}?utm_source=News%20Letter#top`, `page_view | ${site}?a=3 | ${site}?a=2`]);
     expect(await off()).toBeUndefined();
+  });
+  it("a second push of the landing address with ?email= reports nothing more", async () => {
+    await visit("?email=pat%40example.com");
+    await page.evaluate(() => { history.pushState({}, ""); (window as any).gtag("event", "quote_start", {}); });
+    expect(await received(1)).toEqual([`page_view | ${site} | `]);
   });
   it("a visitor's own switch stays as it was set", async () => {
     early = `<script>window["ga-disable-${id}"]=true</script>`;
