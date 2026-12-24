@@ -1,6 +1,6 @@
 {
   "base": "8f862743c730cde13b28df452b3e5bca1950b656",
-  "count": 1717,
+  "count": 1720,
   "controls": [
     "part-button/style/look",
     "part-button/style/corners",
@@ -1014,7 +1014,10 @@
     "part-sticky/animation/keeps-drawing-attention",
     "part-loading-steps/style/look",
     "part-loading-steps/style/bar-thickness",
+    "part-loading-steps/style/exact-bar-height",
     "part-loading-steps/style/while-filling-when-done",
+    "part-loading-steps/style/words-and-percent",
+    "part-loading-steps/style/percent",
     "part-loading-steps/style/bar-colour",
     "part-loading-steps/style/bar-end-colour",
     "part-loading-steps/style/more-style/steps-not-started-yet",

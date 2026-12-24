@@ -62,8 +62,8 @@ it("SC14 keeps every unresolved catalogue id in G2 and catches a visual control 
   const own = census.unclassified.filter(c => keepsOwnSave(c.row as unknown as Parameters<typeof keepsOwnSave>[0]));
   const unresolved = census.unclassified.filter(c => !own.includes(c)).map(c => "not mapped (G2): " + c.control);
   console.log(`SC14 census listed=${parity.listed} mapped=${parity.mapped} G2_unresolved=${unresolved.length}`);
-  // 1,717: Width on desktop (S0 row 3153) and the icon list's gap (3147) are controls of their own.
-  expect(parity.listed).toBe(1717);
+  // 1,720: Width on desktop (S0 row 3153), the icon list's gap (3147) and three of Loading steps are controls of their own.
+  expect(parity.listed).toBe(1720);
   expect(parity.mapped + own.length + unresolved.length).toBe(parity.listed);
   expect(parity.problems.slice().sort()).toEqual(unresolved.sort());
   const list = find("theme-frame/footer/selected-block-list/list-style").row!;

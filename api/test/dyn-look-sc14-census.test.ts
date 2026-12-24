@@ -20,7 +20,7 @@ const BASE = {
   "part-get-app": [13, 8, 6], "part-grid": [20, 9, 5], "part-group": [24, 12, 7],
   "part-headline": [22, 12, 5], "part-highlight": [30, 17, 8], "part-iconlist": [21, 9, 5],
   "part-in-page-progress": [22, 8, 6], "part-legal": [18, 8, 5], "part-line-chart": [38, 8, 5],
-  "part-loading-steps": [26, 10, 5], "part-multi-select": [48, 18, 14], "part-name": [24, 10, 7],
+  "part-loading-steps": [29, 10, 5], "part-multi-select": [48, 18, 14], "part-name": [24, 10, 7],
   "part-number": [44, 11, 7], "part-phone": [23, 11, 7], "part-picture": [26, 12, 6],
   "part-picture-answers": [55, 18, 9], "part-plan-cards": [29, 8, 7], "part-plan-stages": [18, 14, 5],
   "part-popup": [16, 6, 0], "part-question-group": [16, 8, 6], "part-rating": [20, 10, 5],
@@ -72,11 +72,11 @@ const ids = (controls: readonly CensusControl[]) => controls.map(c => c.control)
 const pathless = all.filter(c => !c.declared.path);
 const ownerless = all.filter(c => !c.declared.owner);
 
-it("joins all 1,717 unique catalogue controls to one row each and pins the three counts per file", () => {
+it("joins all 1,720 unique catalogue controls to one row each and pins the three counts per file", () => {
   expect(report.problems).toEqual([]);
-  // 1,717: Width on desktop (S0 row 3153) and the icon list's gap (3147) are controls of their own.
-  expect(report.controls.size).toBe(1717);
-  expect(new Set(ids(all)).size).toBe(1717);
+  // 1,720: Width on desktop (S0 row 3153), the icon list's gap (3147) and three of Loading steps are controls of their own.
+  expect(report.controls.size).toBe(1720);
+  expect(new Set(ids(all)).size).toBe(1720);
   expect(ids(all)).toEqual(fixture.controls);
   expect(MAP_ROWS.map(r => report.controls.get(censusKey(r))?.row)).toEqual(MAP_ROWS);
   expect(new Set(all.map(c => c.entry))).toEqual(new Set(Object.keys(BASE)));
