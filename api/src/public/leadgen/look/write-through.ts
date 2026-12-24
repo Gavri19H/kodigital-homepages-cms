@@ -187,7 +187,9 @@ function unexplained(row: MapRow, record: Obj, looks: unknown): unknown {
  *  width of its own are written, as the panel shows them, so nothing of a former choice is left. Border None ends the last two. */
 function cardEdits(edits: LookEdit[], rows: readonly MapRow[], was: Obj, now: Obj, nodePath: number[]): LookEdit[] {
   const role = "info_card", stored = roleLooks(was.look, role), family = CARD_BORDER.flatMap(control => rows.find(row => row.control === control) ?? []);
-  if (!same(stored, roleLooks(now.look, role)) || !edits.some(edit => family.includes(edit.row))) return edits;
+  // Changed beside these settings (the default picked over a fill or a line none of the choices means takes that value out, inspector/engine.ts).
+  const edge = (look?: Obj) => [look?.["box.border.width"], look?.["box.border.colour"]];
+  if (!same(edge(stored), edge(roleLooks(now.look, role))) || !edits.some(edit => family.includes(edit.row))) return edits;
   const values = family.map(row => {
     const edit = edits.find(e => e.row === row), shown = shownField(row, was, was.look);
     return { row, pressed: !!edit, keys: Object.keys(shown?.look ?? {}), value: edit ? edit.value : (shown ?? oldFieldOf(row, now))?.stored };
@@ -351,9 +353,8 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
       unmatched.add(row.control);
       continue;
     }
-    // A Card without a fill of its own has the default Background, and a width or a colour of its own is shown where it is set (CARD_BORDER).
+    // A Card without a fill of its own has the default Background, whatever its border is.
     if (row.control === CARD_BORDER[0] && roleLooks(looks, row.role)?.["box.fill.colour"] == null) continue;
-    if (row.control === CARD_BORDER[1] && (roleLooks(looks, row.role)?.["box.border.style"] ?? "solid") === "solid") continue;
     const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
     if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
     // A partial match cannot select a chip, but one option may still explain every stored key.
@@ -534,10 +535,12 @@ export function partLookEdits(before: unknown, after: unknown, rows: readonly Ma
     const { was, copied } = openedOf(node);
     const local = partLookRows(node, rows);
     if (was?.look) out.push(...removals(local, copied ? undefined : was, node, was.look, nodePath));
-    const own: LookEdit[] = [];
+    const own: LookEdit[] = [], line = node.type === "CardPanel" && roleLooks(was?.look, "info_card")?.["box.border.style"], left = roleLooks(node.look, "info_card");
+    // A Card's line style alone, taken out with the default Border, is no change of the settings that share the border.
+    const nowLooks = line && left && left["box.border.style"] === undefined ? { ...(node.look as Obj), info_card: { ...left, "box.border.style": line } } : node.look;
     for (const { row, source } of controls(local, node)) {
       if (isRowMembership(row.binding) || staysInField(row)) continue;
-      const edit = editOf(row, was, node, was?.look, node.look, resets, source);
+      const edit = editOf(row, was, node, was?.look, nowLooks, resets, source);
       if (edit) own.push({ row, nodePath, ...edit });
     }
     out.push(...(resets && was && node.type === "CardPanel" ? cardEdits(own, local, was, node, nodePath) : own));

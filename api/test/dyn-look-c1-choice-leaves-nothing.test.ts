@@ -71,6 +71,7 @@ function panel(stored: Obj, draft?: Obj) {
 /** What the two settings mean together, in words of the panel, written here by hand: a border of its own over the one Outline brings. */
 const CLEAR = { "box.fill.colour": "#00000000" }, NEUTRAL = { "box.border.width": 1, "box.border.style": "solid", "box.border.colour": "border" };
 const FILL: Obj = { Card: {}, "Outline only": { ...CLEAR, ...NEUTRAL }, None: CLEAR }, EDGE: Obj = { "Card colour": undefined, None: { "box.border.width": 0, "box.border.style": "none" }, Neutral: NEUTRAL };
+/** No Border chip is marked beside a colour or a width that none of them means (S0 1962): then the own fields say what the border is. */
 const meant = (fill: string, edge: string, own: Obj = {}): Obj => {
   const look: Obj = EDGE[edge] ? { ...(fill === "Card" ? {} : CLEAR), ...EDGE[edge] } : { ...FILL[fill] };
   if (edge === "None") return look;
