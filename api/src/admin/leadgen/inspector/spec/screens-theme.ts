@@ -198,7 +198,7 @@ for (const [tab, prefix, fields] of [
     "border-thickness": "border_width_px", "corner-radius": "radius_px" }],
 ] as const) {
   for (const [label, key] of Object.entries(fields)) {
-    exactSizes[tab + "exact-sizes/" + label] = inlineField(prefix + "." + key, { number: THEME_PX_RANGES[key] });
+    exactSizes[tab + "exact-sizes/" + label] = inlineField(prefix + "." + key, { absentOption: "", pruneEmpty: true, number: THEME_PX_RANGES[key] });
   }
 }
 
@@ -245,10 +245,10 @@ const themeDetailBindings: Record<string, Binding> = {
     absentOption: "Funnel default", valueMap: choices({ Square: "none", Small: "small", Medium: "medium", Large: "large" }),
   }),
   [popupTab + "shadow"]: savedField("dyn.popups.shadow", { valueMap: choices({ None: "none", Soft: "soft", Strong: "strong" }) }),
-  [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { number: { min: 0, max: 90, step: 1 } }),
+  [popupTab + "backdrop-darkness"]: savedField("dyn.popups.backdrop", { absentOption: "", pruneEmpty: true, number: { min: 0, max: 90, step: 1 } }),
   [popupTab + "close-button"]: savedKey("K7b-27", { valueMap: choices({ None: "none", "× top right": "top_right" }) }),
   ...switchBindings,
-  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { number: { min: 280, max: 720, step: 1 } }),
+  [popupTab + "width-on-desktop"]: savedKey("K7b-29", { absentOption: "", pruneEmpty: true, number: { min: 280, max: 720, step: 1 } }),
   [popupTab + "sheet-font"]: savedField("dyn.popups.font", {
     absentOption: "Theme", pruneEmpty: true, valueMap: choices({ Lexend: "lexend", Roboto: "roboto", Poppins: "poppins" }),
   }),
@@ -287,7 +287,7 @@ const themeDetailBindings: Record<string, Binding> = {
   [messages + "position"]: savedField("dyn.toast.place", {
     valueMap: choices({ "Under the answers": "inline", "Top of the screen": "top", "Bottom of the screen": "bottom" }),
   }),
-  [messages + "stays-for"]: savedKey("KR6-P15-07", { number: { min: 2, max: 10, step: 1 } }),
+  [messages + "stays-for"]: savedKey("KR6-P15-07", { absentOption: "", pruneEmpty: true, number: { min: 2, max: 10, step: 1 } }),
   [messages + "btns-5"]: act("preview-answer-message"),
   [checkout + "plans-shown-as"]: savedField("dyn.checkout.plans", { valueMap: choices({ Cards: "cards", List: "list", Tabs: "tabs" }) }),
   [checkout + "picked-plan"]: savedField("dyn.checkout.selected", { valueMap: choices({ Outline: "outline", Filled: "filled", Tick: "tick" }) }),
@@ -436,7 +436,7 @@ const pageFrameBindings: Record<string, Binding> = {
   [background + "style"]: frameField("background.style", { valueMap: choices({ Flat: "flat", Brand: "brand", "Brand gradient": "brand_gradient" }) }),
   [bgImage]: frameWidget(bgImage, ["background.image_media_id"]),
   [contentArea + "width-on-desktop"]: keyedField("K8a-10", "frame", { absentOption: "", number: { min: 1, step: 1 }, pruneEmpty: true }),
-  [contentArea + "side-margin-on-phones"]: keyedField("K8a-11", "frame", { number: { min: 0, step: 1 } }),
+  [contentArea + "side-margin-on-phones"]: keyedField("K8a-11", "frame", { absentOption: "", pruneEmpty: true, number: { min: 0, step: 1 } }),
   [contentArea + "alignment"]: { kind: "readonly", owner: "frame", source: "computed", path: "section_slot.align", describe: "Page frame content alignment" },
   [cardControl]: frameField("section_slot.card", { valueMap: choices({ None: "bare", Card: "card" }) }),
   [contentArea + "padding"]: keyedField("K8a-12", "frame", { valueMap: [...choices({ None: "none" }), ...sizes] }),
@@ -2871,7 +2871,8 @@ const bindings: Record<string, Binding> = {
   // themes-handlers.ts:308 accepts fractional base sizes between 10 and 24 px.
   "theme-fonts/sizes/body-text-size-exact": {
     kind: "scalar", owner: "theme", key: "existing:typography.base_px", path: "typography.base_px",
-    number: { min: 10, max: 24 },
+    // A saved theme needs this number: emptied, it is sent and refused with the server's own sentence.
+    absentOption: "", number: { min: 10, max: 24 },
   },
   "theme-fonts/sizes/heading-size-exact": {
     kind: "scalar", owner: "theme", key: "existing:typography.headline_px", path: "typography.headline_px",
@@ -2893,7 +2894,7 @@ const bindings: Record<string, Binding> = {
   },
   "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px": {
     kind: "scalar", owner: "theme", key: "K8a-20", path: "dyn.shape.radius_px",
-    number: { min: 0, max: 48 },
+    absentOption: "", pruneEmpty: true, number: { min: 0, max: 48 },
   },
   "part-defaults/shapes/borders": {
     kind: "scalar", owner: "theme", key: "K8a-20", path: "dyn.shape.border",
