@@ -115,6 +115,13 @@ export const L1_IF_EDITOR_SCRIPT = `
       // Mount can name and reorder legacy OR clusters. Keep the stored JSON
       // until a condition edit, including when only a result changes.
       outEl.value = rawJson;
+      var nothing = append(condEl, 'p');
+      nothing.className = 'form-help';
+      function sayNothing() {
+        nothing.textContent = fields.some(function (field) { return !field.hidden; }) ? '' : 'Nothing to compare yet: add a question to this funnel first.';
+        nothing.hidden = !nothing.textContent;
+      }
+      sayNothing();
       var conditionChanged = changedValue(outEl);
       onEdit(outEl, conditionChanged);
       onEdit(condEl, conditionChanged);
@@ -130,6 +137,7 @@ export const L1_IF_EDITOR_SCRIPT = `
         if (JSON.stringify(updated) === JSON.stringify(fields)) return;
         fields.length = 0;
         Array.prototype.push.apply(fields, updated);
+        sayNothing();
         if (mounted.setMatch && condEl.querySelector('.lg-rb-field')) {
           var current = outEl.value;
           mounted.setMatch('all');
