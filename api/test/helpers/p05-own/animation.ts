@@ -47,7 +47,7 @@ const typed = (...values: string[]): Play => ({ act: async page => { for (const 
 
 const QUESTION = /Question$|FieldsGroup$|Grid$|Group$|^TwoButton/;
 const mustAnswer = (part: Obj): void => {
-  for (const n of [part, ...(part.children ?? []) as Obj[]]) if (n === part || QUESTION.test(n.type)) { if (QUESTION.test(n.type)) n.required = true; if (n.props) delete n.props.defaultValue; }
+  for (const n of [part, ...(part.children ?? []) as Obj[]]) if (n === part || QUESTION.test(n.type)) { if (QUESTION.test(n.type) && n.type !== "QuestionGrid") n.required = true; if (n.props) delete n.props.defaultValue; }
 };
 const chart = (part: Obj, props: Obj) => { for (const [k, v] of Object.entries(props)) part.props[k] = v && typeof v === "object" && !Array.isArray(v) && part.props[k] ? { ...part.props[k], ...v } : v; };
 const dyn = (part: Obj, add: Obj) => { part.props = { ...part.props, dyn: { ...part.props?.dyn, ...structuredClone(add) } }; };
@@ -103,7 +103,7 @@ export const animation: OwnFamily = {
   plays: [
     [/\/when-the-answer-is-wrong$/, unanswered],
     [/^part-number\/.*live-line/, typed("50")],
-    [/^part-date\/.*live-line/, typed("12", "24", "1990")],
+    [/^part-date\/.*live-line/, typed("1990-12-24")],
     [/^part-question-group\/animation\/when-a-hidden-question-appears$/, press('[data-lg-choice="true"]')],
     [/^part-car\/animation\/when-an-answer-is-picked$/, press("[data-lg-choice]")],
     [/^part-tick-box\/animation\/when-ticked$/, press("[data-l2-tick],[data-lg-choice],label,input")],
