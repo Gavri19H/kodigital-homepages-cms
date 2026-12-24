@@ -2,6 +2,9 @@
 import type { MapBinding, MapRow } from "./map/index";
 import { LOOK_SHAPE, indexedLookOffered, validateLook, type LookKey, type LookScope, type LookValue, type RoleId } from "./shape";
 
+/** One path lies strictly inside the other: size.width and size.width.custom_px, never size.width and size.widths. */
+export const nestedPaths = (a: string, b: string): boolean => a.startsWith(b + ".") || b.startsWith(a + ".");
+
 /** The stored key of a primary value, option or companion. */
 export function rowLookKey(row: MapRow, key: LookKey): LookKey {
   return row.desktop && !key.endsWith("@desktop") ? key + "@desktop" : key;
@@ -113,5 +116,17 @@ export function rowDestinations(row: MapRow): { role: RoleId; key: LookKey }[] {
   const primary = row.binding?.fields ? bindingFields(row).flatMap(s => s.fields)
     : [...row.look, ...Object.values(row.options).flatMap(o => Object.keys(o))]
       .map(key => ({ role: row.role, key: rowLookKey(row, key) }));
-  return [...primary, ...companionTargets(row)];
+  return [...primary, ...withDestinations(row), ...companionTargets(row)];
+}
+
+/** A `with` value's name ("<role>:<key>", or a key of the row's own role) as its stored destination. */
+export function withDestination(row: MapRow, name: string): { role: RoleId; key: LookKey } {
+  const colon = name.indexOf(":");
+  return { role: colon < 0 ? row.role as RoleId : name.slice(0, colon), key: rowLookKey(row, name.slice(colon + 1)) };
+}
+
+/** Every destination a second stored setting can supply (MapRow.with), whatever is stored there now. */
+export function withDestinations(row: MapRow): { role: RoleId; key: LookKey }[] {
+  return (row.with ?? []).flatMap(w => [...Object.values(w.values ?? {}), w.absent ?? {}, w.any ?? {}])
+    .flatMap(values => Object.keys(values)).map(name => withDestination(row, name));
 }
