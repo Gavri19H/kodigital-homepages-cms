@@ -104,7 +104,9 @@ describe.skipIf(!hasSqlite)("a picture's width", () => {
       expect(was[where]?.[1], `${where}: the logo is drawn`).toBeTruthy();
       expect.soft(funnel[where]![1], `${where}: the funnel's width`).toEqual(was[where]![1]);
       expect.soft(theme[where]![1], `${where}: the theme's width`).toEqual(was[where]![1]);
-      expect.soft(funnel[where]![0], `${where}: the screen's picture does take it`).not.toEqual(was[where]![0]);
+      // The sample's picture has no width of its own and fills its line already: 100% is the same box, 300px a narrower one.
+      const line = (seen: Drawing | null) => Number(seen!.box![0]![2]);
+      expect.soft(line(funnel[where]![0]!), `${where}: the screen's picture does take it`).toBe(width === "300px" ? 300 : line(was[where]![0]!));
     }
   }, 300_000);
   it.each(["start", "end"])("a part sent to the %s keeps its side with a width", async align => {
