@@ -36,7 +36,11 @@ const SCRIPT = `window.__LG_INSPECTOR__.module('copy-look', { mount: function (r
       if (typeof inspector.funnelContext !== 'function') return Promise.resolve(null);
       return inspector.funnelContext().then(function (row) { return (row && row.public_id) || null; });
     },
-    fetch: function (url, init) { return window.fetch(url, init); },
+    fetch: function (url, init) {
+      var saves = window.__LG_LOOK_SAVES__;
+      return saves && url.slice(-8) !== '/preview' ? saves.fetch(url, init) : window.fetch(url, init);
+    },
+    turn: function (save) { var saves = window.__LG_LOOK_SAVES__; return saves ? saves.enqueue(save) : save(); },
     section: function () {
       var open = studio.state() || {};
       var draft = studio.draftSection() || {};

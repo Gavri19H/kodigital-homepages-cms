@@ -10,6 +10,8 @@ import type { LookChange } from "./save-plan";
 
 export function copyLookPanel(root: any, o: {
   fetch(url: string, init: unknown): Promise<any>;
+  /** One turn in the page's queue of saves; without one the Save runs at once. */
+  turn?(save: () => Promise<void>): Promise<void>;
   /** The funnel this section is edited in (the plan route's targetId), or null. Not proposal.funnel: the runner
    *  labels the proposal with its --out folder name. */
   funnelId(): Promise<string | null>;
@@ -237,7 +239,7 @@ export function copyLookPanel(root: any, o: {
     save.disabled = file.disabled = true;
     status.textContent = "Saving…";
     var wrote = false;
-    try {
+    async function send() {
       for (var change of pending) {
         var plan = await call("POST", api + "/looks/plan", change);
         if (!plan?.requests?.length) throw new Error("No save requests were returned.");
@@ -247,6 +249,9 @@ export function copyLookPanel(root: any, o: {
           wrote = true;
         }
       }
+    }
+    try {
+      await (o.turn ? o.turn(send) : send());
       status.textContent = "Saved — re-measure with the copy tool";
     } catch (error) {
       status.textContent = "Save stopped. " + (error as Error).message + (wrote ? " Earlier saves still apply." : "");
