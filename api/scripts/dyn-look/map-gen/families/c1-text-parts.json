@@ -1,0 +1,154 @@
+{
+ "plan": "C1",
+ "family": "text-parts",
+ "version": 1,
+ "rules": [
+  {
+   "items": [
+    "B237"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/number-size$"
+   },
+   "role": "big_number",
+   "look_kind": "preset",
+   "look": [
+    "text.size"
+   ],
+   "options": {
+    "large": {
+     "text.size": 32
+    },
+    "extra_large": {
+     "text.size": 40
+    },
+    "huge": {
+     "text.size": 48
+    }
+   },
+   "old_writes": {
+    "Large": {
+     "props.dyn.highlight_style.number_size": "large"
+    },
+    "Extra large": {
+     "props.dyn.highlight_style.number_size": "extra_large"
+    },
+    "Huge": {
+     "props.dyn.highlight_style.number_size": "huge"
+    }
+   }
+  },
+  {
+   "items": [
+    "U224"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/exact-number-size$"
+   },
+   "role": "big_number",
+   "look_kind": "value",
+   "look": [
+    "text.size"
+   ]
+  },
+  {
+   "items": [
+    "B238"
+   ],
+   "match": {
+    "control": "^part-highlight\\/style\\/number-weight$"
+   },
+   "role": "big_number",
+   "look_kind": "preset",
+   "look": [
+    "text.weight"
+   ],
+   "options": {
+    "light": {
+     "text.weight": 300
+    },
+    "regular": {
+     "text.weight": 400
+    },
+    "semi_bold": {
+     "text.weight": 600
+    },
+    "bold": {
+     "text.weight": 700
+    },
+    "extra_bold": {
+     "text.weight": 800
+    },
+    "black": {
+     "text.weight": 900
+    }
+   },
+   "old_writes": {
+    "Regular": {
+     "props.dyn.highlight_style.number_weight": "regular"
+    },
+    "Semi-bold": {
+     "props.dyn.highlight_style.number_weight": "semi_bold"
+    },
+    "Bold": {
+     "props.dyn.highlight_style.number_weight": "bold"
+    },
+    "Extra bold": {
+     "props.dyn.highlight_style.number_weight": "extra_bold"
+    },
+    "Black": {
+     "props.dyn.highlight_style.number_weight": "black"
+    }
+   }
+  },
+  {
+   "items": [
+    "B282"
+   ],
+   "match": {
+    "control": "^part-legal\\/style\\/links$"
+   },
+   "role": "link",
+   "look_kind": "preset",
+   "look": [
+    "text.colour"
+   ],
+   "options": {
+    "brand_primary": {
+     "text.colour": "brand_primary"
+    }
+   }
+  },
+  {
+   "items": [
+    "B283"
+   ],
+   "match": {
+    "control": "^part-legal\\/style\\/link-colour$"
+   },
+   "role": "link",
+   "look_kind": "value",
+   "look": [
+    "text.colour"
+   ]
+  },
+  {
+   "items": [
+    "B284"
+   ],
+   "match": {
+    "control": "^part-legal\\/style\\/link-decoration$"
+   },
+   "role": "link",
+   "look_kind": "preset",
+   "look": [
+    "text.decoration"
+   ],
+   "options": {
+    "none": {
+     "text.decoration": "none"
+    }
+   }
+  }
+ ]
+}
