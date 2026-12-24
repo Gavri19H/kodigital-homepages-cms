@@ -51,8 +51,11 @@ export const role: RoleDef = {
         "place.offset_x", "place.offset_y"] },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-zone]", list: "div[data-lg-dyn-scale-labels]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-pill]", only: BUBBLE },
+    // A pin or a line has no bubble: its words stand on the page like the others.
+    { part: "part-scale", selector: "div[data-lg-dyn-scale-pill][data-lg-dyn-scale-plain]", only: ["text.colour"] },
     // renderCardPanel (components/presets.ts) can hold a scale whose marker label is drawn by drawMarker (l6/client/scale.ts).
     { part: "part-card", selector: "div[data-lg-dyn-scale-pill]", within: "info_card", only: BUBBLE },
+    { part: "part-card", selector: "div[data-lg-dyn-scale-pill][data-lg-dyn-scale-plain]", within: "info_card", only: ["text.colour"] },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-title]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-reference-mark]" },
     { part: "part-scale", selector: "div[data-lg-dyn-scale-zone-message]" },

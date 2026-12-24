@@ -85,7 +85,7 @@ function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, label:
       backgroundColor: `var(--lg-dyn-ink-scale-fill,${ctx.color("fill")})`, color: "var(--lg-dyn-ink-on-scale-fill,inherit)",
       borderRadius: "var(--lg-radius-full)", padding: "var(--lg-space-xs) var(--lg-space-sm)",
     });
-  }
+  } else pill.setAttribute("data-lg-dyn-scale-plain", ""); // no bubble: its words take the label colour (look/roles/chart_label.ts)
   pill.style.marginBottom = look === "pin" ? "calc(var(--lg-space-xs) + 8px)" : "var(--lg-space-xs)";
   const pointer = bar.appendChild(part("marker"));
   pointer.style.position = "absolute";
