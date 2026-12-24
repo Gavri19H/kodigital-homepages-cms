@@ -249,23 +249,31 @@ export const LOOK_CSS_TABLE: {
       },
     },
     {
-      // A max-height beats any height: the design caps the answer picture (default-funnel `.lg-card-img`
-      // max-height:32px), so a saved px height lifts the cap there ("auto" keeps the design's cap).
-      keys: ["size.height"],
+      keys: ["size.height", "size.min_height"],
       write: c => {
-        const height = String(c.get("size.height"));
-        return [["height", height], ...(c.role === "answer_picture" && height !== "auto" ? [["max-height", "none"] as const] : []),
-          ...(c.role === "unit_switch" ? [["min-height", height === "auto" ? "auto" : "0"] as const] : [])];
-      },
-    },
-    {
-      keys: ["size.min_height"],
-      write: c => {
-        const height = c.get("size.min_height");
-        if (typeof height === "number") return [["min-height", px(height)]];
-        const minimum = isObj(height) ? px(snapHeightPx(height.custom_px as number))
-          : PART_HEIGHT[height as keyof typeof PART_HEIGHT];
-        const out: Decl[] = [["min-height", minimum]];
+        const height = c.get("size.height");
+        const min = c.get("size.min_height");
+        const minimum = typeof min === "number" ? px(min) : isObj(min) ? px(snapHeightPx(min.custom_px as number))
+          : PART_HEIGHT[min as keyof typeof PART_HEIGHT];
+        const out: Decl[] = [];
+        // A card and its text must grow together when the words wrap. A group
+        // height alone is also a minimum. Keep both floors across responsive overrides.
+        const grow = c.role === "group_box" || (minimum &&
+          (c.role === "info_card" || c.role === "info_card_text" || c.role === "chart_label"));
+        if (typeof height === "string" && grow) {
+          const floor = !minimum || height === minimum ? height : height === "auto" ? minimum : `max(${height},${minimum})`;
+          out.push(["height", "auto"], ["min-height", floor]);
+        } else {
+          if (c.has("size.height")) {
+            out.push(["height", String(height)]);
+            // Lift the design's answer picture cap only for a saved height.
+            if (c.role === "answer_picture" && height !== "auto") out.push(["max-height", "none"]);
+            // A set size beats the lowest size of the unit buttons (see size.width).
+            if (c.role === "unit_switch") out.push(["min-height", height === "auto" ? "auto" : "0"]);
+          }
+          if (c.has("size.min_height")) out.push(["min-height", minimum]);
+        }
+        if (!c.has("size.min_height") || typeof min === "number") return out;
         // Classic fields and choice items already size their own boxes (presets.ts sizeStyleEntries).
         if (c.role !== "input" && c.role !== "answer_card" && c.get("size.box_sizing") === undefined) {
           out.push(["box-sizing", "border-box"]);
@@ -503,7 +511,7 @@ function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: 
  *  there). null when <before> has no element. Checked in Chromium 147 (@scope: every engine since Firefox 146). A
  *  browser without @scope (Safari < 17.4, Chrome < 118) skips every block, lookSideCss's X32 zeroes too: the element
  *  keeps the spacing it has without the value (L1 "X32 fallback"). */
-function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false): { at: string; prev: string; r: string } | null {
+function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, includeEmptyTitle = false, target?: RoleDef): { at: string; prev: string; r: string } | null {
   const def = registry.get(before);
   if (!def) return null;
   const sels = [...new Set(drawnElements(def, registry, undefined)
@@ -518,6 +526,13 @@ function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, incl
   // Only the spacing reset can reach a skipped title. The stored gap still applies to the first shown path alone.
   const allowed = includeEmptyTitle ? `${FIRST},${EMPTY_TITLE}` : FIRST;
   const limits = [`:scope *:not(${allowed})`, `:scope ${"> * ".repeat(CLIMB)}> *`, ...box ? [`:scope ${box} *`, `:scope${box} *`] : []];
+  // Follow transparent wrappers to the first group. Inside that group or
+  // a card the preceding part is no longer the neighbour of a nested group.
+  if (target?.id === "group_box") {
+    const containers = [...target.elements, ...(registry.get("info_card")?.elements ?? [])];
+    const boundary = `:is(${[...new Set(containers.map(el => el.selector))].join(",")})`;
+    limits.push(`:scope ${boundary} *`, `:scope${boundary} *`);
+  }
   return { at: `@scope (${SKIPS.map(([skip, then]) => `${prev} + ${skip}*${then}`).join(",")}) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
 }
 /** How afterScope finds the element drawn right above (check 7 finds it the same way in the page). */
@@ -895,9 +910,22 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
   }
   if (lowest.length) out.push(rule(els.flatMap(el => forms(scope, { ...el, sel: el.sel + ':is([data-p03-look="underline"] *)' }, partScope)), lowest));
+  // A nested panel can take a full line. Let a card row break between
+  // children when their combined widths exceed its inner width.
+  if (def.id === "info_card" && c.has("place.layout") && c.get("place.layout") === "row") {
+    const rows = els.flatMap(el => forms(scope, el, partScope, s => `${s}:where(:has(> ${el.sel}))`));
+    out.push(rule(rows, [["flex-wrap", "wrap"]]));
+    out.push(rule(rows.map(s => `${s} > *`), [["min-width", "0"]]));
+  }
+  // A saved label width is the preferred width in a shared row. The
+  // drawer's inline flex:none would otherwise reserve it for every label.
+  if (def.id === "chart_label" && c.has("size.width")) {
+    const labels = els.flatMap(el => el.list ? forms(scope, el, partScope) : []);
+    if (labels.length) out.push(rule(labels, [["flex-shrink", "1"], ["min-width", "0"], ["overflow-wrap", "anywhere"]]));
+  }
   for (const before of LOOK_ROLES) {
     const key = AFTER + before;
-    const s = c.has(key) ? afterScope(before, registry) : null;
+    const s = c.has(key) ? afterScope(before, registry, false, def) : null;
     if (!s) continue;
     const decls = AFTER_ENTRY.write({ ...c, get: () => c.get(key) });
     const targets = afterTargets(els, before, def.id).flatMap(el => inScope(scope, el, partScope));
