@@ -86,7 +86,7 @@ export const bindings: Record<string, Binding> = {
   [style + "picked-plan"]: p13Field("KR6-P13-01", { absentOption: "Outline", valueMap: [
     { option: "Outline", stored: "outline" }, { option: "Filled", stored: "filled" }, { option: "Tick", stored: "tick" },
     { option: "Circle on the left", stored: "circle_left" }] }),
-  [style + "old-price"]: p13Field("KR6-P13-02", { absentOption: "Struck and muted", valueMap: [
+  [style + "old-price"]: p13Field("KR6-P13-02", { absentOption: "Theme", valueMap: [
     { option: "Struck through", stored: "strike" }, { option: "Struck and muted", stored: "strike_muted" },
     { option: "Struck in a colour", stored: "strike_colour" }] }),
   [style + "old-price-colour"]: p13Field("KR6-P13-03", { colour: "theme-role", absentOption: "Theme: Error" }),

@@ -114,3 +114,28 @@ describe.each(ROWS)("%s: %s", (id, option, stored, part, code) => {
     expect(open(saved.record, id.split("/")[0]!).picked(id)).toEqual([option]);
   });
 });
+
+// S0-0182 (b): the theme draws the old price until the part has its own (l9/client/style.ts, keys/r6-p13.ts), so the row says
+// Theme, as Border and Label weight do.
+describe("Plan cards: Old price", () => {
+  const id = "part-plan-cards/style/old-price", entry = "part-plan-cards";
+  it("nothing stored: Theme stands picked and the untouched part is not changed", () => {
+    const panel = open(plans, entry);
+    expect(panel.picked(id)).toEqual(["Theme"]);
+    expect(panel.inspector.collect(plans)).toMatchObject({ changed: false, record: plans });
+  });
+  it.each([["Struck through", "strike"], ["Struck and muted", "strike_muted"], ["Struck in a colour", "strike_colour"]])("%s is stored, stands picked again, and Theme takes it away", (option, stored) => {
+    const panel = open(plans, entry);
+    panel.pick(id, option);
+    expect(panel.picked(id)).toEqual([option]);
+    const { record } = JSON.parse(JSON.stringify(panel.inspector.collect(plans))) as { record: Node };
+    expect(record).toEqual(written(plans, "props.plan_cards_look.crossed", stored));
+    expect(page(record).data).not.toBe(page(plans).data);
+    const again = open(record, entry);
+    expect(again.picked(id)).toEqual([option]);
+    again.pick(id, "Theme");
+    const back = JSON.parse(JSON.stringify(again.inspector.collect(record))).record as Node;
+    expect(at(back, "props.plan_cards_look.crossed")).toBeUndefined();
+    expect(page(back)).toEqual(page(plans));
+  });
+});
