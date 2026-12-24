@@ -151,7 +151,7 @@ import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } fr
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
   validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
-  registeredFrameProgressStyle, hasQuestionCardChoice,
+  registeredFrameProgressStyle,
   type EffectiveFrameConfig, type StoredFrameConfig,
 } from "../../public/leadgen/designs/frames";
 import { dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -6303,8 +6303,8 @@ export function renderComposedVariantPreview(
     headerNodes = parseSectionComponents(header[0].section.content_json);
     headerSlots = renderPreviewHeader(header[0].section, config.header.slots, composition.effectiveTokens, input.siteBranding, headerNodes);
   }
-  // Play draws the visitor's frame slot for every frame composition. Only the dynamic frame CSS depends on frameLayout.
-  const frameLayout = dynamicPage && composition && hasQuestionCardChoice(composition.frame);
+  // A newer page always carries the frame's own styles (serve.ts, dynamicRuntimeTags): its preview does too.
+  const frameLayout = dynamicPage && composition;
   const hasHeaderParts = headerSlots && Object.keys(headerSlots).length > 0;
   const markup = hasHeaderParts
     ? resolved.sections.map(({ section }) => ({ nodes: parseSectionComponents(section.content_json) })) : undefined;
