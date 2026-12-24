@@ -197,6 +197,7 @@ import {
 // the re-chromed shell may use; sourced here so the Gate-1b token audit can
 // verify every computed style traces to this single module (contract §13).
 import { ENGINE_WAY_SCRIPT } from "./looks-move/engine-way";
+import { SECTION_CHANGED_MESSAGE, SECTION_CONTENT_TAG } from "./section-revision";
 import { STUDIO_COLOR, STUDIO_GEOMETRY, STUDIO_RADIUS, STUDIO_TYPE } from "./studio-tokens";
 // F18 Vehicle database: which component types may take their choices from the
 // vehicle list (the island gets the same sets as one JSON literal).
@@ -17897,7 +17898,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (name === '') { return; }
     var payload = buildPresetPayload(node);
     payload.name = name;
-    fetch('/api/admin/leadgen/component-presets', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
+${inspector ? `    fetch('/api/admin/leadgen/component-presets', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) {
       if (!r.ok) { throw new Error('list'); }
       return r.json();
     }).then(function (list) {
@@ -17906,7 +17907,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     }).catch(function () { showRefusal('Preset save failed: network error'); });
   }
   function writePreset(node, name, payload) {
-    fetch('/api/admin/leadgen/component-presets', {
+` : ""}    fetch('/api/admin/leadgen/component-presets', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -18089,7 +18090,23 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   // Finish: remove the node and persist the removal on the SAME action — a
   // content-only PATCH (merge-then-revalidate keeps every other stored field;
   // §5.4 "delete-from-Section only after confirm").
-  function finishMoveToFrame(qid, funnel, wasDirty) {
+  ${inspector ? `${SECTION_CONTENT_TAG}
+  function finishMoveToFrame(qid, funnel, wasDirty, undoFrame) {
+    var moved = findRef(qid);
+    var kids = moved && isContainerType(moved.node.type) && moved.node.children ? moved.node.children.slice() : [];
+    // The section was not saved: the element comes back, and the layout goes back to what it was.
+    function refused(why) {
+      if (moved) {
+        var at = kids.length ? moved.list.indexOf(kids[0]) : Math.min(moved.index, moved.list.length);
+        if (at < 0) { at = moved.list.length; } else if (kids.length) { moved.list.splice(at, kids.length); moved.node.children = kids; }
+        moved.list.splice(at, 0, moved.node);
+        afterModelChange();
+        if (!wasDirty) { dirty = false; }
+      }
+      return Promise.resolve(undoFrame ? undoFrame() : false).catch(function () { return false; }).then(function (undone) {
+        showRefusal(why + (undone ? ' The element stays in this Section.' : ' The element now stands in both places. Remove one of them.'));
+      });
+    }` : `function finishMoveToFrame(qid, funnel, wasDirty) {`}
     removeMovedFrameNode(qid);
     if (selectedQuestionId === qid) { selectComponent(null); }
     if (!state.public_id) {
@@ -18108,14 +18125,16 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // tree contains a retired LogoStrip anywhere.
       body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
     }).then(function (r) {
-${inspector ? `      // The next Save starts from the section as it is stored now.
-      if (r.ok && r.headers && r.headers.get('ETag')) { state.revision = r.headers.get('ETag'); }
+${inspector ? `      // Only the content was compared and saved, so only its part of the version moves on.
+      if (r.ok && r.headers && r.headers.get('ETag')) { state.revision = lgContentTag(state.revision, r.headers.get('ETag')); }
 ` : ""}      return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
-      if (!res.ok) {
+      if (!res.ok) {${inspector ? `
+        return refused((res.body && res.body.error) || 'The section could not be saved.');
+      }` : `
         showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');
         return;
-      }
+      }`}
       // R4a deliverable 20 scope note: NOT wired to renderDirtyIndicator()
       // here (unlike the Save/Archive buttons) — this vm-probed function is
       // sliced standalone by test/leadgen-section-studio-ui.test.ts's own
@@ -18146,10 +18165,21 @@ ${inspector ? `      // The next Save starts from the section as it is stored no
       return;
     }
     var wasDirty = dirty;
-    fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+    ${inspector ? `// The section first: when somebody else changed its content, nothing is written.
+    (state.public_id && state.revision ? fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (r) {
+      var tag = r.ok && r.headers && r.headers.get('ETag');
+      if (tag && lgContentTag(state.revision, tag) !== state.revision) { throw new Error('section'); }
+    }) : Promise.resolve()).then(function () {
+      return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'X-Look-Version': '1' }
+      });
+    })` : `fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json' }
-    }).then(function (r) {
+    })`}.then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok) {
@@ -18170,9 +18200,19 @@ ${inspector ? `      // The next Save starts from the section as it is stored no
           showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
         }
-        finishMoveToFrame(qid, funnel, wasDirty);
+        finishMoveToFrame(qid, funnel, wasDirty${inspector ? `, function () {
+          return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
+            method: 'PUT', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1', 'If-Match': putRes.body.frame_version },
+            body: JSON.stringify({ restore: res.body.frame_record })
+          }).then(function (r3) { return r3.ok; });
+        }` : ""});
       });
-    }).catch(function () {
+    }).catch(function (${inspector ? "error" : ""}) {${inspector ? `
+      if (error && error.message === 'section') {
+        showRefusal(${JSON.stringify(SECTION_CHANGED_MESSAGE)} + ' Nothing was moved.');
+        return;
+      }` : ""}
       showRefusal('Funnel-layout save failed — the element stays in this Section.');
     });
   }

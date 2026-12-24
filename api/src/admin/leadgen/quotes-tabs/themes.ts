@@ -703,7 +703,7 @@ export const THEME_LIBRARY_ACTIONS = `
   }
 `;
 
-const THEMES_TAB_SCRIPT = `
+const themesTabScript = (v2: boolean) => `
 (function () {
   'use strict';
   // R2 P2 FIX-FIRST (MINOR-1) / P2 tail (item 2 extraction): PRESET_ROLE_
@@ -712,8 +712,8 @@ const THEMES_TAB_SCRIPT = `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet()}
-  ${themeSeenSnippet()}
-  ${THEME_LIBRARY_ACTIONS}
+${v2 ? `  ${themeSeenSnippet()}
+` : ""}  ${THEME_LIBRARY_ACTIONS}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
@@ -1566,14 +1566,13 @@ const THEMES_TAB_SCRIPT = `
     pendingFunnel = '';
     if (targetFunnel === '') { return; }
     var ownsThemeCopy = false;
-    var unwritten = function () {};
-    function releaseThemeCopy() {
+${v2 ? "    var saved;\n" : ""}    function releaseThemeCopy() {
       if (ownsThemeCopy) { ownsThemeCopy = false; themeCopyBusy = false; }
     }
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
-    fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    ${v2 ? "themeTurn(function () { return " : ""}fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
@@ -1581,10 +1580,10 @@ const THEMES_TAB_SCRIPT = `
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
         if (!themeReadIsReadable(getRes)) { throw themeWriteAbortError(getRes.body, targetFunnel); }
         var current = getRes.body.theme || {};
-        return themeClash(targetFunnel, current, edits).then(function () { return current; });
+${v2 ? `        return themeClash(targetFunnel, current, edits).then(function () { return current; });
       })
       .then(function (current) {
-        if (typeof current.theme_id === 'string' && current.theme_id !== '') {
+` : ""}        if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
           return presetRecordOrAbort(current.theme_id).then(function (rec) {
@@ -1622,8 +1621,7 @@ const THEMES_TAB_SCRIPT = `
           railDraftTheme = merged;
           refreshCanvas();
         }
-        unwritten = themeWritten(targetFunnel, merged, edits);
-        return fetch(base, {
+${v2 ? "        saved = merged;\n" : ""}        return fetch(base, {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ theme_json: merged })
@@ -1632,7 +1630,6 @@ const THEMES_TAB_SCRIPT = `
       .then(function (res) {
         releaseThemeCopy();
         if (!res.ok) {
-          unwritten();
           // A rejected save must not leave the canvas showing a value the
           // funnel does not have — roll the draft back and re-render (same
           // still-on-that-funnel condition as the draft render above).
@@ -1643,7 +1640,7 @@ const THEMES_TAB_SCRIPT = `
           setNotice(saveRejectionText(res.body));
           return;
         }
-        setStatus('');
+${v2 ? "        themeWritten(targetFunnel, saved, edits);\n" : ""}        setStatus('');
         // P8-1 F6 — ONE operator edit, ONE write. quotes-tabs/funnel.ts also
         // records every [data-theme-key]/palette edit (its own delegated
         // listeners cover this rail) and its one-Save chain re-sent them: a
@@ -1662,7 +1659,6 @@ const THEMES_TAB_SCRIPT = `
       })
       .catch(function (err) {
         releaseThemeCopy();
-        unwritten();
         // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
         if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
@@ -1676,7 +1672,7 @@ const THEMES_TAB_SCRIPT = `
         // the refusal also goes to the page's own banner (the SAME element
         // showPageError already owns — no new surface).
         showPageError(msg);
-      });
+      })${v2 ? "; })" : ""};
   }
 
   function queueThemeEdit(path, value) {
@@ -1921,6 +1917,7 @@ const THEMES_TAB_SCRIPT = `
 }());
 `;
 
+const THEMES_TAB_SCRIPT = themesTabScript(false), THEMES_TAB_SCRIPT_V2 = themesTabScript(true);
 
 export function renderThemesTabPanel(
   isControl: boolean,
@@ -1930,6 +1927,8 @@ export function renderThemesTabPanel(
   // to none so the panel still renders (CMS fallback branding only) for a
   // caller with no activation data.
   sites: PreviewSiteOption[] = [],
+  // The full editor also tells two windows apart; ?inspector=1 keeps its bytes.
+  v2 = false,
 ): string {
   // Round-4 P5b deliverable 1: a CLEAN mount point — the tab button + this
   // wrapper div stay byte-stable; R2 P2 S2b replaces ONLY the inner three
@@ -1953,6 +1952,6 @@ export function renderThemesTabPanel(
     ${renderThemeCanvasPane(sites)}
     ${renderThemeRailPane(isControl)}
   </div>
-  <script>${THEMES_TAB_SCRIPT}</script>
+  <script>${v2 ? THEMES_TAB_SCRIPT_V2 : THEMES_TAB_SCRIPT}</script>
 </div>`;
 }

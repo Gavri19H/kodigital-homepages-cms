@@ -718,6 +718,7 @@ export function studioRecordsScript(): string {
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             etag = reply.etag;
             remember(flow || progress ? submitted : saved, saved, paths);
+            told = {};
             // The Themes tab of this window compares with what the window itself saved (theme-preset-resolve.ts themeSeen).
             var seen = themeOwner && window.__lgThemeSeen && window.__lgThemeSeen[funnel.public_id];
             if (seen) paths.forEach(function (path) { copyPath(seen, saved, path.split('.'), 0); });

@@ -449,45 +449,6 @@
   }
 
   
-  function themeSeen() { return window.__lgThemeSeen || (window.__lgThemeSeen = {}); }
-  function themeAt(theme, path) {
-    return path.split('.').reduce(function (node, key) { return node && typeof node === 'object' ? node[key] : undefined; }, theme);
-  }
-  // values: what this window saves, by path; null clears a setting.
-  function themeClash(funnel, current, values) {
-    var seen = themeSeen()[funnel];
-    if (!seen) { return Promise.resolve(); }
-    // Another window made the funnel's own copy of the saved theme: compare with what that theme says.
-    var shown = seen.theme_id && !current.theme_id
-      ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(seen.theme_id), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-        .then(function (r) { return r.ok ? r.json().then(function (body) { return inlineThemeFromPreset(body.item); }) : current; })
-      : Promise.resolve(seen);
-    return shown.then(function (before) {
-      var clash = Object.keys(values).some(function (path) {
-        var now = JSON.stringify(themeAt(current, path));
-        return now !== JSON.stringify(themeAt(before, path)) && now !== JSON.stringify(values[path] === null ? undefined : values[path]);
-      });
-      if (!clash) { return; }
-      themeSeen()[funnel] = JSON.parse(JSON.stringify(current));
-      var error = new Error('Someone else changed this setting. Save again to use yours.');
-      error.lgOperatorMessage = error.message;
-      throw error;
-    });
-  }
-  // Only the settings saved here: the others were not shown again. Answers with a way back for a refused save.
-  function themeWritten(funnel, saved, values) {
-    var before = themeSeen()[funnel];
-    if (!before) { return function () {}; }
-    var next = JSON.parse(JSON.stringify(before.theme_id ? saved : before));
-    Object.keys(values).forEach(function (path) {
-      var keys = path.split('.'), last = keys.pop();
-      var node = keys.reduce(function (at, key) { return at[key] && typeof at[key] === 'object' ? at[key] : (at[key] = {}); }, next);
-      if (values[path] === null) { delete node[last]; } else { node[last] = values[path]; }
-    });
-    themeSeen()[funnel] = next;
-    return function () { themeSeen()[funnel] = before; };
-  }
-  
   function libraryRequest(path, init) {
     return fetch(path, init).then(function (response) {
       return response.json().then(function (data) {
@@ -1478,7 +1439,6 @@
     pendingFunnel = '';
     if (targetFunnel === '') { return; }
     var ownsThemeCopy = false;
-    var unwritten = function () {};
     function releaseThemeCopy() {
       if (ownsThemeCopy) { ownsThemeCopy = false; themeCopyBusy = false; }
     }
@@ -1493,9 +1453,6 @@
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
         if (!themeReadIsReadable(getRes)) { throw themeWriteAbortError(getRes.body, targetFunnel); }
         var current = getRes.body.theme || {};
-        return themeClash(targetFunnel, current, edits).then(function () { return current; });
-      })
-      .then(function (current) {
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
@@ -1534,7 +1491,6 @@
           railDraftTheme = merged;
           refreshCanvas();
         }
-        unwritten = themeWritten(targetFunnel, merged, edits);
         return fetch(base, {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
@@ -1544,7 +1500,6 @@
       .then(function (res) {
         releaseThemeCopy();
         if (!res.ok) {
-          unwritten();
           // A rejected save must not leave the canvas showing a value the
           // funnel does not have — roll the draft back and re-render (same
           // still-on-that-funnel condition as the draft render above).
@@ -1574,7 +1529,6 @@
       })
       .catch(function (err) {
         releaseThemeCopy();
-        unwritten();
         // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
         if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read

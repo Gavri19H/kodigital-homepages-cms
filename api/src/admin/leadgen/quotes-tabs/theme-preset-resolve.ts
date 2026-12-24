@@ -173,10 +173,17 @@ export function themeSeenSnippet(): string {
       throw error;
     });
   }
-  // Only the settings saved here: the others were not shown again. Answers with a way back for a refused save.
+  // One theme save of this window at a time, so it never takes its own save for somebody else's.
+  function themeTurn(run) {
+    var turn = window.__lgThemeTurn ? window.__lgThemeTurn.then(run) : run();
+    var over = turn.then(function () {}, function () {}).then(function () { if (window.__lgThemeTurn === over) { window.__lgThemeTurn = null; } });
+    window.__lgThemeTurn = over;
+    return turn;
+  }
+  // After a good answer, and only the settings saved here: the others were not shown again.
   function themeWritten(funnel, saved, values) {
     var before = themeSeen()[funnel];
-    if (!before) { return function () {}; }
+    if (!before) { return; }
     var next = JSON.parse(JSON.stringify(before.theme_id ? saved : before));
     Object.keys(values).forEach(function (path) {
       var keys = path.split('.'), last = keys.pop();
@@ -184,7 +191,6 @@ export function themeSeenSnippet(): string {
       if (values[path] === null) { delete node[last]; } else { node[last] = values[path]; }
     });
     themeSeen()[funnel] = next;
-    return function () { themeSeen()[funnel] = before; };
   }`;
 }
 

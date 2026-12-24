@@ -118,7 +118,7 @@ it("shared first page: an older board is told, and never removes a section added
   const slots = (list: string[]) => ({ slots: list.map(id => ({ kind: "fixed", section_id: id })) });
   const path = `/quotes/${quote}/shared-page`, stored = async () => (await api("GET", path)).shared_page.sections.map((s: Obj) => s.section_public_id);
   if (!(await api("GET", path)).shared_page) await api("POST", path, {});
-  await api("PUT", path, slots([ids[0], ids[1]]));
+  await api("PUT", path, slots(ids.slice(0, 2)));
   const remove = async () => {
     await click(`[data-chip-scope="shared"][data-section-public-id="${ids[0]}"] [data-chip-kebab]`);
     await click('[data-board-menu]:not(.lg-hidden) [data-menu-action="remove"]');
