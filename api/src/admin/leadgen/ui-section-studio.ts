@@ -5990,7 +5990,7 @@ const SECTION_STUDIO_SCRIPT = (
     var el = document.querySelector('[data-studio-dirty-indicator]');
     if (el) { el.setAttribute('data-dirty', dirty ? 'true' : 'false'); }
   }
-  function markDirty() { dirty = true; renderDirtyIndicator();${inspector ? " emitStudioEvent('change');" : ""} }
+  function markDirty() { ${inspector ? "if (typeof inspectorApi !== 'undefined' && inspectorApi.readAgain && inspectorApi.readAgain()) { return; } " : ""}dirty = true; renderDirtyIndicator();${inspector ? " emitStudioEvent('change');" : ""} }
   // §4.2 "On answer" segmented — ES5 mirror of the golden's seg() helper
   // (golden :741-745); the SSR-side segStyle() in the TS module sources the
   // identical literals from studio-tokens.ts (Gate-1b traceability at the
@@ -8968,7 +8968,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function modelUnchangedSinceLastStep() {
     return typeof historyState !== 'undefined' && typeof lastSnapshot !== 'undefined' && lastSnapshot !== null && historyState() === lastSnapshot;
   }
-  function afterModelChange() {
+  function afterModelChange() {${inspector ? "\n    // The panel only read the part again (inspector/adapter.ts): the note, the undo offer and the drawing stay.\n    if (typeof inspectorApi !== 'undefined' && inspectorApi.readAgain && inspectorApi.readAgain()) { return; }" : ""}
     // m3 (adversarial re-review) extra robustness: ANY other model mutation
     // proactively tears down a still-registered width-drag (the "moved then
     // the mouseup got lost off-window" case, where the drag's OWN moved flag
