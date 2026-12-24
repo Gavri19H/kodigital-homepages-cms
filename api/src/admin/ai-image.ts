@@ -29,6 +29,7 @@ import {
 } from "./ai-presets";
 import { containsPlaceholder } from "../ai/site-audience";
 import { sha256Hex } from "../leadgen/meta-hash";
+import { MAX_UPLOAD_BYTES } from "./media-crud-handlers";
 import { extractPngDimensions } from "../media/dimensions";
 import { parseImageSize } from "../media/image-size";
 import {
@@ -387,7 +388,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
   } else {
     await startGenerationLog(c.env, receipt);
   }
-  let cutoutError = "The cut-out could not be saved to the media library.";
+  let cutoutError = "The cut-out could not be saved to the media library.", failure = "AI image request failed";
   try {
     if (picture && !(await startSetReceipt(c.env, receipt, picture.conflictParams))) {
       return c.json({ error: picture.conflictMessage }, 409);
@@ -407,6 +408,10 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       return c.json({ error: "OPENAI_API_KEY is not configured" }, 501);
     }
 
+    if (result.bytes.byteLength > MAX_UPLOAD_BYTES) {
+      failure = cutoutError = `The picture is too large. Maximum size is ${MAX_UPLOAD_BYTES / (1024 * 1024)}MB. Try again.`;
+      throw new Error(failure);
+    }
     if (removeBackground && !extractPngDimensions(result.bytes)) {
       cutoutError = "The image service did not return the cut-out as a PNG.";
       throw new Error(cutoutError);
@@ -482,7 +487,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       idempotency_key,
       error_message: message,
     });
-    return c.json({ error: removeBackground ? cutoutError : "AI image request failed", ai_generation_id }, 502);
+    return c.json({ error: removeBackground ? cutoutError : failure, ai_generation_id }, 502);
   } finally {
     if (reservation) await refundPersonaQuotaSlot(c.env, reservation.siteId, reservation.period);
   }

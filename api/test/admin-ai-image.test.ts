@@ -322,6 +322,20 @@ describe("POST /api/admin/ai/image (T19)", () => {
     expect(rows[0]?.status).toBe("failed");
   });
 
+  // R3-08: an uploaded picture over 10 MB is refused; one from the AI was stored at any size.
+  it.each([[0, 200], [1, 502]])("takes a picture of 10 MB and refuses one %i byte larger", async (over, status) => {
+    const { db, calls, aiRows } = makeFakeDb();
+    const { media, puts } = makeFakeMedia();
+    stubOpenAIFetch({ data: [{ b64_json: Buffer.alloc(10 * 1024 * 1024 + over).toString("base64") }] });
+    const res = await admin.request("/api/admin/ai/image", postImage({ prompt: "a very large lighthouse" }),
+      buildEnv(db, media, { OPENAI_API_KEY: "sk-test" }));
+    expect(res.status).toBe(status);
+    expect(puts).toHaveLength(over ? 0 : 1);
+    expect(calls.filter(c => c.sql.startsWith("INSERT INTO media"))).toHaveLength(over ? 0 : 1);
+    expect([...aiRows.values()].map(row => row.status)).toEqual([over ? "failed" : "success"]);
+    if (over) expect(((await res.json()) as { error: string }).error).toBe("The picture is too large. Maximum size is 10MB. Try again.");
+  });
+
   it("writes failed receipt row and returns 502 when OpenAI errors", async () => {
     const { db, aiRows } = makeFakeDb();
     const { media, puts } = makeFakeMedia();

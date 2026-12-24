@@ -63,7 +63,7 @@ const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "video/webm",
   ...FONT_UPLOAD_FORMATS.keys(),
 ]);
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 // Static column list shared by INSERT...RETURNING and the :id re-reads.
