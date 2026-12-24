@@ -26,13 +26,14 @@ import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/preced
 import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
+import { partReadBack } from "../../../public/leadgen/look/write-through";
 import type { LeadgenFunnelRow } from "../db-types";
 import { frameVersion, prepareFunnelTheme } from "../frame-handlers";
 import { frameThemeTag, LOOK_VERSION } from "../record-etag";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../offers-handlers";
 import { resolveFunnelRow } from "../quotes-handlers";
 import { sectionRevision } from "../section-revision";
-import { funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
+import { draftAsStored, funnelRunsDynEngine, resolveSectionRow, sectionOnNewerEngine, sectionRowToApi } from "../sections-handlers";
 import { lookPanelRole } from "./model";
 
 type Obj = Record<string, unknown>;
@@ -79,7 +80,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   const bad = (field: string, message: string) => c.json({ error: message, fields: { [field]: message } }, 400);
-  const { scope, targetId, role, changes, part, funnelId, customStyling } = body;
+  const { scope, targetId, role, changes, part, funnelId, customStyling, draft } = body;
   if (scope !== "theme" && scope !== "funnel" && scope !== "part") {
     return bad("scope", 'scope must be "theme" (a saved theme), "funnel" (a funnel\'s own looks) or "part" (one part of a section).');
   }
@@ -97,6 +98,10 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (funnelId !== undefined && (typeof funnelId !== "string" || funnelId.trim() === "")) {
       return bad("funnelId", "funnelId must name the funnel the section is edited in.");
     }
+  }
+  // "Different here" in the open editor: the section as it stands there, not as it was last saved (S0 row 3995).
+  if (draft !== undefined && (scope !== "part" || !isObj(draft) || !Array.isArray(draft["components"]))) {
+    return bad("draft", "draft must be the open section's content, with its list of components.");
   }
   if (role !== undefined && (typeof role !== "string" || !LOOK_ROLES.includes(role))) {
     return bad("role", `"${String(role)}" is not a page element that has a look.`);
@@ -152,6 +157,10 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     if (row === null) return c.json({ error: "There is no section with this id (targetId)." }, 404);
     id = row.public_id;
     const section = sectionRowToApi(row);
+    if (draft !== undefined) {
+      try { section["content_json"] = await draftAsStored(c, row, draft as Obj); }
+      catch (error) { return bad("draft", (error as Error).message); }
+    }
     const at = locatePart(section, partType, partIndex);
     // The editor counts the parts it shows. One that is not saved yet, or stands elsewhere since the last save, is another
     // part here, or none: say what to do before its values or its save reach the wrong part.
@@ -227,6 +236,9 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       }
       reply["requests"] = requests;
       if (refused.length) reply["refused"] = refused;
+      // The part with the changes in it, as the editor is shown a part. The editor puts it into its draft and saves it itself.
+      const changed = draft === undefined ? undefined : (requests[0]?.body as Obj | undefined)?.["content_json"];
+      if (changed) reply["node"] = locatePart({ content_json: partReadBack(changed) }, partType, partIndex)?.node;
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }

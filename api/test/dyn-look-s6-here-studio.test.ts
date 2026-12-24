@@ -4,7 +4,7 @@ import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { OLDER_ENGINE_REFUSAL } from "../src/admin/leadgen/look-panel/plan-route";
 import { differentHereModule } from "../src/admin/leadgen/looks-copy/studio";
 import { herePlan, hereView } from "../src/admin/leadgen/looks-copy/here";
-import { SECTION_CHANGED_MESSAGE } from "../src/admin/leadgen/section-revision";
+import { locatePart } from "../src/admin/leadgen/looks-copy/save-plan";
 import { fakeDocument, having, one, walk } from "./helpers/dyn-look-s6-dom";
 
 const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -12,7 +12,8 @@ const key = "box.corners.all";
 const part = { partType: "ButtonAnswerGroup", partIndex: 2, questionId: "chosen" };
 const targetId = "sec-example";
 const plan = "/api/admin/leadgen/looks/plan";
-async function select(mode = "dyn", own = false, partType = part.partType) {
+type During = (node: any) => void;
+async function select(mode = "dyn", own = false, partType = part.partType, during?: During) {
   const node = { type: partType, question_id: "chosen", ...(own && { look: { answer_card: { [key]: 8 } } }) };
   const content = { components: [{ type: partType, question_id: "first", hidden: true },
     { type: "Stack", children: [{ ...node, question_id: "second" }, { type: "Columns", children: [node] }] }] };
@@ -24,18 +25,32 @@ async function select(mode = "dyn", own = false, partType = part.partType) {
     const reply = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (url === plan) {
       if (mode === "mixed" && body.changes) return reply({ error: OLDER_ENGINE_REFUSAL }, 409);
-      const target = { section, part: body.part, role: body.role, savedTheme: { answer_card: { [key]: 4 } } };
+      if (mode === "refused" && body.changes) return reply({ error: "Too large.", refused: [{ key, reason: "Too large." }] }, 400);
+      const target = { section: { ...section, content_json: body.draft }, part: body.part, role: body.role, savedTheme: { answer_card: { [key]: 4 } } };
+      const requests: any = body.changes && herePlan(target, body.changes);
+      if (body.changes && during) { const once = during; during = undefined; once(inDraft()); }
       return reply({ engine: mode === "classic" ? mode : "dyn", model: lookPanelRole(body.role), ...hereView(target),
-        ...(body.changes && { requests: herePlan(target, body.changes) }) });
+        ...(requests && { requests, node: locatePart(requests[0].body, body.part.partType, body.part.partIndex)!.node }) });
     }
-    if (mode === "stale") return reply({ error: SECTION_CHANGED_MESSAGE }, 412);
-    section.content_json = body.content_json;
-    return reply({});
+    throw new Error("The panel stores nothing itself: " + url);
   };
+  // The open section, as the editor holds it. The panel is only given copies of it.
+  const inDraft = () => locatePart(section, partType, 2)!.node as any;
+  const unsettled: boolean[] = [];
   const root = fakeDocument().createElement("div");
   const events: Record<string, Function> = {};
   let selected: typeof node | null = null;
-  const studio = { selected: () => selected, state: () => ({ public_id: targetId, content }),
+  const studio = { selected: () => selected && inDraft(), state: () => ({ public_id: targetId, content }),
+    draftSection: () => ({ content: structuredClone(section.content_json) }),
+    typing: (active: boolean) => { unsettled.push(active); },
+    replacePart(qid: string, next: any) {
+      const node = inDraft();
+      expect(node.question_id).toBe(qid);
+      for (const name of Object.keys(node)) delete node[name];
+      Object.assign(node, next);
+      events.change!();
+      return true;
+    },
     on: (name: string, fn: Function) => { events[name] = fn; } };
   expect(differentHereModule).toMatchObject({ key: "different-here", region: "inspector" });
   runInNewContext(differentHereModule.script, { window: { fetch, __LG_INSPECTOR__: {
@@ -46,11 +61,11 @@ async function select(mode = "dyn", own = false, partType = part.partType) {
   selected = structuredClone(node);
   events.select!();
   await tick();
-  return { root, calls };
+  return { root, calls, inDraft, events, unsettled };
 }
 /** The answer part with its answer card chosen, whichever element the panel opens on. */
-async function mount(mode = "dyn", own = false) {
-  const { root, calls } = await select(mode, own);
+async function mount(mode = "dyn", own = false, during?: During) {
+  const { root, calls, inDraft, events, unsettled } = await select(mode, own, part.partType, during);
   const picker = one(root, "data-here-role");
   expect(picker.children.filter(c => c.value === "answer_card")).toHaveLength(1);
   if (mode !== "classic" && picker.value !== "answer_card") {
@@ -60,14 +75,22 @@ async function mount(mode = "dyn", own = false) {
   }
   const row = () => one(root, "data-look-key", key);
   const field = () => walk(row()).find(c => c.tagName === "INPUT")!;
-  const save = async () => { one(root, "data-look-save").fire("click"); await tick(); };
-  return { root, calls, field, row, save, edit() { const input = field(); input.value = "12"; input.fire("change"); } };
+  /** The section's Save, as the editor presses it: what stopped it, or undefined when it may go on. */
+  const save = async () => {
+    let stopped: string | undefined, waited: Promise<unknown> | undefined;
+    const press = () => events["before-save"]!({ cancel(message: string) { stopped = message; }, wait(work: Promise<unknown>) { waited = work; } });
+    press();
+    if (waited) { await waited; press(); }
+    return stopped;
+  };
+  return { root, calls, field, row, save, inDraft, unsettled, edit() { const input = field(); input.value = "12"; input.fire("change"); } };
 }
 
 it("reads a nested selection in stored order and shows the theme in grey without a dot", async () => {
   const { calls, field, root } = await mount();
   expect(calls.at(-1)).toMatchObject({ method: "POST", url: plan });
-  expect(calls.at(-1).body).toEqual({ scope: "part", targetId, part, funnelId: "fun-example", role: "answer_card" });
+  expect(calls.at(-1).body).toMatchObject({ scope: "part", targetId, part, funnelId: "fun-example", role: "answer_card", draft: { components: [{ question_id: "first" }, {}] } });
+  expect(having(root, "data-look-save")).toHaveLength(0);
   expect(calls.every(c => c.url === plan && !c.body.changes)).toBe(true);
   expect(field().getAttribute("placeholder")).toBe("4 px");
   expect(having(root, "data-here-dot")).toHaveLength(0);
@@ -95,21 +118,38 @@ it("draws no line that lists the set values: not with nothing set, not after an 
   expect(drawn()).toEqual([6, 0, "12"]);
 });
 
-it("sends one edited key and the planned section revision", async () => {
-  const { edit, save, calls, row, field, root } = await mount();
+it("puts one edited key into the open section, stores nothing itself and lets Save go on once it is there", async () => {
+  const { edit, save, calls, row, field, root, inDraft, unsettled } = await mount();
   edit();
   expect(having(row(), "data-here-dot")).toHaveLength(1);
-  await save();
-  expect(calls.find(c => c.body.changes).body.changes).toEqual({ [key]: 12 });
-  expect(calls.filter(c => c.url !== plan)).toMatchObject([{ method: "PATCH",
-    url: "/api/admin/leadgen/sections/" + targetId, headers: { "If-Match": "rev-example" } }]);
-  expect(calls.at(-1).body.changes).toBeUndefined();
+  expect(unsettled.at(-1)).toBe(true);
+  expect(await save()).toBeUndefined();
+  expect(unsettled.at(-1)).toBe(false);
+  expect(calls.filter(c => c.body.changes).map(c => c.body.changes)).toEqual([{ [key]: 12 }]);
+  expect(inDraft().look).toEqual({ answer_card: { [key]: 12 } });
+  expect(calls.every(c => c.url === plan)).toBe(true);
   expect(field().value).toBe("12");
-  expect(one(root, "data-look-status").textContent).toMatch(/^Saved/);
+  expect(one(root, "data-look-status").textContent).toBe("");
   one(row(), "data-look-desktop").fire("click");
   expect(having(row(), "data-here-dot")).toHaveLength(0);
   one(row(), "data-look-desktop").fire("click");
   expect(having(row(), "data-here-dot")).toHaveLength(1);
+});
+
+it("keeps what was edited elsewhere in the part while the server worked it out", async () => {
+  const { edit, save, inDraft, calls } = await mount("dyn", false, node => { node.label = "New words"; });
+  edit();
+  expect(await save()).toBeUndefined();
+  expect(inDraft()).toMatchObject({ label: "New words", look: { answer_card: { [key]: 12 } } });
+  expect(calls.filter(c => c.body.changes)).toHaveLength(2);
+});
+
+it("names a refused value, keeps it on screen and stops every Save until it is put right", async () => {
+  const { edit, save, root, field, inDraft, unsettled } = await mount("refused");
+  edit();
+  for (const _ of [1, 2]) expect(await save()).toMatch(/^Different here: .*Too large\./);
+  expect(one(root, "data-look-status").textContent).toContain("Too large.");
+  expect([field().value, inDraft().look, unsettled.at(-1)]).toEqual(["12", undefined, true]);
 });
 
 it("resets with null, removes the dot and reads back grey", async () => {
@@ -130,7 +170,7 @@ it("saves a preset as the equivalent typed keys in one plan", async () => {
   expect(calls.flatMap(c => c.body.changes || [])).toEqual([{ "box.border.colour": "border", "box.border.style": "solid" }]);
 });
 
-it("refuses older engines and reports a stale revision without claiming success", async () => {
+it("refuses older engines without claiming success", async () => {
   const old = await mount("classic");
   expect(one(old.root, "data-look-status").textContent).toBe(OLDER_ENGINE_REFUSAL);
   expect(old.calls).toHaveLength(1);
@@ -140,9 +180,4 @@ it("refuses older engines and reports a stale revision without claiming success"
   await mixed.save();
   expect(mixed.calls.every(c => c.url === plan)).toBe(true);
   expect(one(mixed.root, "data-look-status").textContent).toBe(OLDER_ENGINE_REFUSAL);
-  const { edit, save, root, calls } = await mount("stale");
-  edit();
-  await save();
-  expect(calls.at(-1).method).toBe("PATCH");
-  expect(one(root, "data-look-status").textContent).toBe(SECTION_CHANGED_MESSAGE);
 });

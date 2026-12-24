@@ -4880,6 +4880,11 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
         if (error) { error.textContent = message; error.hidden = false; }
+      }, wait: function (work) {
+        // Something is still on its way into the section: this Save goes on by itself when it is there.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        work.then(function () { studioSaveButton.click(); });
       } });
     }, true);
   }
@@ -5052,7 +5057,7 @@ ${ENGINE_WAY_SCRIPT}
       status.hidden = !message;
     }
     function paint(changes) {
-      var off = changes.length === 0;
+      var off = changes.length === 0 && !typingHere;
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
         dirty = !off;
@@ -5560,6 +5565,7 @@ ${ENGINE_WAY_SCRIPT}
     });
     return out;
   }
+  var typingHere = false;
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -5593,6 +5599,23 @@ ${ENGINE_WAY_SCRIPT}
     },
     selected: selectedNode,
     select: selectComponent,
+    // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
+    typing: function (active) {
+      if (typingHere === active) { return; }
+      typingHere = active;
+      if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(); }
+      emitStudioEvent('change');
+    },
+    // A part as a panel worked it out from draftSection (its pending edits included), as one Undo step.
+    replacePart: function (qid, part) {
+      var ref = findRef(qid);
+      if (!ref) { return false; }
+      Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
+      Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
+      if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+      afterModelChange();
+      return true;
+    },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
     duplicate: function (qid) {
@@ -22483,7 +22506,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight) { return; }
-    saveBtn.disabled = !(dirty || (inspectorApi.canSave && inspectorApi.canSave()) ||
+    saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');

@@ -1627,6 +1627,13 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if (next !== after) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
 }
 
+/** The content the editor holds open (its read-back view with what was edited since), as a save would store it now. Writes nothing. */
+export async function draftAsStored(c: AdminContext, section: LeadgenSectionRow, content: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const merged: Record<string, unknown> = { content_json: content };
+  await writeLooksThrough(c, section, merged, true);
+  return merged["content_json"] as Record<string, unknown>;
+}
+
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
  *  reading: the served version, decideEngine). The look plan route (part scope) refuses changes by the same rule. */
 export async function sectionOnNewerEngine(c: AdminContext, section: LeadgenSectionRow): Promise<boolean> {

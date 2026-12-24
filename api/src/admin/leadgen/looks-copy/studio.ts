@@ -1,4 +1,4 @@
-// S6 Studio modules (CR-S6-12). Copy previews only. Different here saves the selected part via CR-S6-11.
+// S6 Studio modules (CR-S6-12). Copy previews only. Different here edits the open section; the section's own Save stores it.
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { declareElements, roleById } from "../../../public/leadgen/look/roles";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -67,6 +67,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0;
+  let typing = false, own = false, busy = 0, problem = "", problemAt = 0, reload = () => {};
+  let working: Promise<unknown> = Promise.resolve();
   function add(parent: any, tag: string, text = "") {
     const node = root.ownerDocument.createElement(tag);
     node.textContent = text;
@@ -81,8 +83,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (!res.ok) throw new Error(data?.error || "Request failed (HTTP " + res.status + ").");
     return data;
   }
+  // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
+  function unsettled() { studio.typing(typing || busy > 0 || !!problem); }
   function select() {
+    if (own) return; // the change came from here: the panel already shows it
     const turn = ++generation;
+    if (!busy) { problem = ""; unsettled(); }
+    reload = () => {};
     while (root.firstChild) root.removeChild(root.firstChild);
     root.hidden = true;
     const selected = studio.selected();
@@ -107,8 +114,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }
       return visit(content.components) ? index : -1;
     }
-    const partIndex = position(open.content || studio.draftSection().content);
-    if (partIndex < 0) return;
+    if (position(studio.draftSection().content) < 0) return;
     root.hidden = false;
     const label = add(root, "label", "Different here ");
     const picker = add(label, "select");
@@ -126,84 +132,104 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     picker.value = text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
     const tabs = add(root, "fieldset");
-    const save = add(root, "button", "Save");
-    save.setAttribute("type", "button");
-    save.setAttribute("data-look-save", "");
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
-    let changes: Record<string, unknown> = {};
-    let showReminder = false;
+    let changes: Record<string, unknown> = {}, held: Record<string, unknown> = {};
     let model: LookPanelRole;
     let funnelId: string | undefined;
-    async function plan(edits?: Record<string, unknown>) {
+    const qid = selected.question_id;
+    const lookNow = () => JSON.stringify((studio.selected() || {}).look || null);
+    const partNow = () => {
+      let found = "";
+      (function visit(nodes: any[]) {
+        nodes.forEach(node => { if (node.question_id === qid) found = JSON.stringify(node); visit(node.children || []); });
+      })(studio.draftSection().content.components);
+      return found;
+    };
+    let shown = "";
+    async function plan(edits?: Record<string, unknown>, role = picker.value) {
+      const draft = studio.draftSection().content;
       const data = await call(api + "/looks/plan", "POST", {
-        scope: "part", targetId, part: { partType, partIndex, questionId: selected.question_id }, funnelId, role: picker.value, changes: edits,
+        scope: "part", targetId, part: { partType, partIndex: position(draft), questionId: qid }, funnelId, role, changes: edits, draft,
       });
       if (data.engine === "classic") throw new Error(older);
       if (data.engine === null) throw new Error(noFunnel);
       return data;
     }
     async function load() {
-      save.disabled = picker.disabled = tabs.hidden = true;
+      picker.disabled = tabs.hidden = true;
       status.textContent = "Loading…";
+      shown = lookNow();
       const data = await plan();
       if (turn !== generation) return;
-      changes = {};
+      held = {};
+      problem = "";
+      unsettled();
       model = data.model;
+      const role = picker.value;
       draw(tabs, {
-        role: picker.value, model, kinds,
+        role, model, kinds,
         view: { values: data.values, grey: data.grey, dots: Object.keys(data.values) },
-        onTyping(active) { save.disabled = tabs.disabled || (!active && !Object.keys(changes).length); },
+        onTyping(active) { typing = active; unsettled(); },
         onChange(key, value) {
+          typing = false;
+          // A chip gives several values in one go: they are one change, and one Undo step.
+          if (!Object.keys(changes).length) {
+            busy++;
+            working = working.then(() => put(role)).then(() => { busy--; unsettled(); });
+          }
+          unsettled();
           changes[key] = value;
-          save.disabled = false;
-          showReminder = true;
-        },
-        onRedraw() {
-          if (showReminder) status.textContent = "Save before switching parts or elements.";
-          showReminder = false;
         },
       }, shell);
       picker.disabled = tabs.hidden = false;
       status.textContent = "";
     }
-    function fail(error: Error) { status.textContent = error.message; }
-    picker.addEventListener("change", () => load().catch(fail));
-    save.addEventListener("click", async () => {
-      if (turn !== generation || save.disabled || !Object.keys(changes).length) return;
-      showReminder = false;
-      save.disabled = picker.disabled = tabs.disabled = true;
-      status.textContent = "Saving…";
+    /** The changes go into the open section. Its own Save, Undo, canvas and question when leaving do the rest. */
+    async function put(role: string) {
+      // A value refused before goes along again, so it is named until it is put right.
+      const edits = { ...held, ...changes };
+      changes = {};
       try {
-        const reply = await plan(changes);
-        const refused = refusals(model, reply, changes);
-        const { requests } = reply;
-        if (!requests?.length) throw new Error("No part save was returned.");
-        for (const req of requests) {
-          if (req.method !== "PATCH" || req.url !== api + "/sections/" + encodeURIComponent(targetId) || !req.headers?.["If-Match"])
-            throw new Error("A revision-checked section save is required.");
-          if (selected.question_id && req.body.content_json && position(req.body.content_json) !== partIndex)
-            throw new Error("The part order has changed. Reload the section before editing its look.");
-          await call(req.url, req.method, req.body, req.headers);
-        }
-        if (turn !== generation) return;
-        if (refused) {
-          changes = refused.pending;
-          save.disabled = picker.disabled = false;
-        } else await load();
-        status.textContent = (refused ? refused.message : "Saved.") + " Reload the section to refresh the canvas.";
+        let reply: any, seen: string;
+        // The part was edited elsewhere while the server worked it out: ask again, or that edit would be lost.
+        do { seen = partNow(); reply = await plan(edits, role); } while (partNow() !== seen);
+        const refused = refusals(model, reply, edits);
+        if (!reply.node) throw new Error("No part came back.");
+        own = true;
+        try { if (!studio.replacePart(qid, reply.node)) throw new Error("This part is no longer in the section."); } finally { own = false; }
+        held = refused ? refused.pending : {};
+        problem = refused ? refused.message.replace("Your other changes are saved.", "Your other changes are in the section.") : "";
+        if (turn === generation) { shown = lookNow(); status.textContent = problem; }
       } catch (error) {
-        fail(error as Error);
-        if (!tabs.hidden) save.disabled = picker.disabled = false;
-      } finally { tabs.disabled = false; }
-    });
-    save.disabled = picker.disabled = tabs.hidden = true;
+        held = edits;
+        problem = (error as Error).message;
+        if (turn === generation) status.textContent = problem;
+      }
+      problemAt = turn;
+    }
+    function fail(error: Error) { status.textContent = error.message; }
+    reload = () => { if (turn === generation && !tabs.hidden && !own && lookNow() !== shown) load().catch(fail); };
+    picker.addEventListener("change", () => { working = working.then(load).catch(fail); });
+    picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
       if (turn !== generation) return;
       funnelId = row?.public_id || undefined;
       return load();
     }).catch(fail);
   }
+  // Save waits for what was typed here last. A value the part refuses is said, never dropped in silence.
+  studio.on("before-save", (event: any) => {
+    if (typing) root.ownerDocument.activeElement?.blur();
+    if (busy) event.wait(working);
+    else if (problem) {
+      event.cancel("Different here: " + problem);
+      // Its panel is gone, so it can't be put right there: said once, then Save goes on.
+      if (problemAt !== generation) { problem = ""; unsettled(); }
+    }
+  });
+  // Undo and Redo change the part under the panel.
+  studio.on("change", () => reload());
   studio.on("select", select);
   studio.on("saved", select);
   select();
