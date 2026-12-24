@@ -215,6 +215,61 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     expect.soft((await rows()).look, "the row").toBe("Soft");
   }, TIMEOUT);
 
+  // Order 98 (S0, REQUESTS row 2476): Soft, Rounded and Under the answers are stored choices, so the way back to the theme is a
+  // button of its own, there only where this funnel has message settings of its own.
+  it("Follow the theme gives the three toast rows back to the saved theme, for this funnel only", async () => {
+    const A = editor.ids.funnel, back = editor.page.locator('[data-insp-toast-theme] button:visible');
+    const values = async () => own(A).dyn, SAID = "This funnel has its own message look.";
+    // Another group of the funnel's own stands beside the toast's: it stays.
+    await reload();
+    expect.soft(await back.count(), "nothing of its own: no button").toBe(0);
+    await send("PUT", `/funnels/${A}/theme`, { theme_json: { theme_id: editor.ids.theme, dyn: { toast: { style: "soft", corner: "rounded", place: "inline" }, card_look: { label: "pill" } } } });
+    const T = JSON.stringify(await theme()), other = JSON.stringify(own(second)), B = await toastOf(second), before = await toastOf(A);
+    expect(before, "SETUP: funnel A draws its own").not.toEqual(B);
+    await reload();
+    expect.soft(await rows()).toEqual({ look: "Soft", corners: "Rounded", place: "Under the answers" });
+    await show((await editor.page.locator(rowOf("message-look")).first().getAttribute("data-insp-control"))!);
+    await editor.tab("Action");
+    expect(await back.count(), "one button").toBe(1);
+    const note = editor.page.locator('[data-insp-toast-theme]:visible [role="status"]');
+    expect.soft(await note.textContent()).toBe(SAID);
+    // "No" stores nothing.
+    answer = false;
+    let sent = editor.writes.length;
+    await back.click();
+    await editor.page.waitForTimeout(500);
+    expect.soft(wrote(sent), "after No").toEqual([]);
+    expect.soft(asked.at(-1)).toContain("in this funnel");
+    // A refused save says so and leaves everything as it was.
+    answer = true;
+    await editor.page.route("**/funnels/*/theme", route => route.request().method() === "PUT"
+      ? route.fulfill({ status: 412, contentType: "application/json", body: JSON.stringify({ error: "Changed elsewhere." }) }) : route.fallback(), { times: 2 });
+    await back.click();
+    await expect.poll(() => note.textContent(), { timeout: 5_000 }).toContain("Changed elsewhere.");
+    expect.soft(await values()).toMatchObject({ toast: { style: "soft" } });
+    await editor.page.unroute("**/funnels/*/theme");
+    // An unsaved pick in the same rows goes with them.
+    await pick("corners", "Square");
+    sent = editor.writes.length;
+    await back.click();
+    await expect.poll(() => back.count(), { message: "the button goes", timeout: 5_000 }).toBe(0);
+    await editor.page.waitForTimeout(1_000);
+    expect.soft(wrote(sent).length, "one write").toBe(1);
+    const want = { look: "Solid", corners: "Pill", place: "Top of the screen" };
+    expect.soft(await rows(), "the rows show the theme's, at once").toEqual(want);
+    expect.soft(await values(), "only the message settings left").toEqual({ card_look: { label: "pill" } });
+    expect.soft(await save(true), "no change is left waiting").toBe("nothing to save");
+    expect.soft(await toastOf(A), "the page draws the theme's").toEqual(B);
+    expect.soft(JSON.stringify(await theme()), "the saved theme's whole record").toBe(T);
+    expect.soft(JSON.stringify(own(second)), "funnel B's own record").toBe(other);
+    // It follows: a later change of the theme reaches this funnel.
+    await send("PATCH", `/themes/${editor.ids.theme}`, { dyn: { toast: { ...SOLID, corner: "square" } } });
+    expect.soft(await toastOf(A)).toEqual(await toastOf(second));
+    await reload();
+    expect.soft(await rows()).toEqual({ ...want, corners: "Square" });
+    expect.soft(await back.count()).toBe(0);
+  }, TIMEOUT);
+
   // No row of the section Studio reaches a group such as button_style on the saved theme, so this goes through the page's own
   // save function for the saved theme (the record the rows are bound to).
   it("a change on the saved theme carries nothing of the funnel's own that stands in the same group", async () => {
