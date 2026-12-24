@@ -21,7 +21,7 @@ export const ENGINE_WAY_SCRIPT = `
     }
     way.className = 'btn btn-sm btn-outline';
     way.setAttribute('data-engine-way', '');
-    way.setAttribute('style', 'margin-left:8px');
+    way.setAttribute('style', 'margin-left:8px;border:1px solid currentColor'); // a button also on the red box, which takes the outline away
     return way;
   }
 `;
