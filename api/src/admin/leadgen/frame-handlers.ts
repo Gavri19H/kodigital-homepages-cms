@@ -242,15 +242,12 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
     if ((frame !== null && typeof frame !== "string") || (theme !== null && typeof theme !== "string")) {
       return c.json({ error: "Validation failed" }, 400);
     }
-    if (theme !== null) {
-      const saved = parsedJsonRecord(theme);
-      const validation = validateThemeForSave(saved);
-      if (!validation.theme) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
-      const fields: Record<string, string> = {};
-      mergeLooks(saved?.looks, undefined, "funnel", fields);
-      if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields }, 400);
+    // A text that stays as stored is not judged again: refusing it would leave the other half of the undo undone.
+    if (theme !== null && theme !== funnel.theme_json) {
+      const refused = await restoredThemeRefusal(c, parsedJsonRecord(theme), parsedJsonRecord(funnel.theme_json));
+      if (refused) return refused;
     }
-    if (frame !== null) {
+    if (frame !== null && frame !== funnel.frame_config_json) {
       const stored = parsedJsonRecord(frame);
       const validation = validateFrameConfig(stored && frameForValidation(stored, theme));
       if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
@@ -492,7 +489,8 @@ async function undoTemplateApply(c: AdminContext, funnel: LeadgenFunnelRow, undo
   }
   if (frameJson !== null && typeof frameJson !== "string") return invalid();
   const errors: Record<string, string> = {};
-  const looks = undo["looks"] === null ? null : mergeLooks(undo["looks"], undefined, "funnel", errors);
+  const looks = undo["looks"] === null ? null
+    : mergeLooks(undo["looks"], undefined, "funnel", errors, parsedJsonRecord(funnel.theme_json)?.["looks"]);
   if (looks === undefined) return invalid();
   const themeJson = looks ? JSON.stringify({ ...parsedJsonRecord(funnel.theme_json), looks }) : funnel.theme_json ?? null;
   const frame = parsedJsonRecord(frameJson);
@@ -685,18 +683,11 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
   // without them keeps the stored ones (C-34: an editor that does not show them never clears them), on a saved-theme
   // switch too. The engine marker is never set or cleared here: a body may only repeat the stored one, and a body
   // without it keeps it. Nothing stored → the body is saved as it is (byte-identical to before).
-  if (rawBody["engine"] !== undefined && rawBody["engine"] !== storedTheme?.["engine"]) {
-    return c.json(
-      {
-        error: "Validation failed",
-        fields: { engine: "The page engine can't be changed with the theme. Leave it out." },
-      },
-      400,
-    );
-  }
+  const engine = engineRefusal(c, rawBody, storedTheme);
+  if (engine) return engine;
   if (rawBody["looks"] !== undefined) {
     const errors: Record<string, string> = {};
-    const looks = mergeLooks(rawBody["looks"], undefined, "funnel", errors);
+    const looks = mergeLooks(rawBody["looks"], undefined, "funnel", errors, storedTheme?.["looks"]);
     if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
     raw = { ...raw };
     if (looks === undefined) delete raw["looks"];
@@ -706,40 +697,76 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
     if (rawBody[key] === undefined && storedTheme?.[key] !== undefined) raw = { ...raw, [key]: storedTheme[key] };
   }
 
-  // v3.1 §10.1 assignment write-path: theme_json may be a {theme_id}
-  // reference (validateTheme only checked its STRUCTURE, pure/no-KV) — the
-  // referenced id must exist in the KV `lg-funnel-themes` store, checked
-  // here where CACHE is available. Mirrors the 14 §14.3 "invalid never
-  // persisted" rule: an unknown id is a real 400, nothing is written.
   if (isThemeIdRef(validation.theme)) {
-    const exists = await themeRecordExists(c.env.CACHE, validation.theme.theme_id);
-    if (!exists) {
-      return c.json(
-        {
-          error: "Validation failed",
-          problems: [
-            {
-              path: "theme_json.theme_id",
-              scope: "theme",
-              severity: "error",
-              message: `Theme '${validation.theme.theme_id}' does not exist.`,
-            },
-          ],
-        },
-        400,
-      );
-    }
-    // D9/B3: the funnel's own values pass the saved theme's own gate, as a PATCH of that saved theme carrying them
-    // would (validateThemeBody over the stored record); nothing shared is written.
-    const own = funnelOwnThemeValues(raw);
-    const record = own === null ? null : await getThemeRecord(c.env.CACHE, validation.theme.theme_id);
-    if (own !== null && record !== null) {
-      const { errors } = validateThemeBody(own, record);
-      if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
-    }
+    const refused = await savedThemeRefusal(c, validation.theme.theme_id, raw);
+    if (refused) return refused;
   }
 
   return { serialized: JSON.stringify(raw), raw, own: false };
+}
+
+/** The engine marker is never set or changed by a theme that is sent: it may only repeat the stored one. */
+function engineRefusal(c: AdminContext, sent: Record<string, unknown> | null, stored: Record<string, unknown> | null) {
+  if (sent?.["engine"] === undefined || sent["engine"] === stored?.["engine"]) return;
+  return c.json(
+    {
+      error: "Validation failed",
+      fields: { engine: "The page engine can't be changed with the theme. Leave it out." },
+    },
+    400,
+  );
+}
+
+// v3.1 §10.1 assignment write-path: theme_json may be a {theme_id}
+// reference (validateTheme only checked its STRUCTURE, pure/no-KV) — the
+// referenced id must exist in the KV `lg-funnel-themes` store, checked
+// here where CACHE is available. Mirrors the 14 §14.3 "invalid never
+// persisted" rule: an unknown id is a real 400, nothing is written.
+async function savedThemeRefusal(c: AdminContext, themeId: string, raw: Record<string, unknown>) {
+  const record = await getThemeRecord(c.env.CACHE, themeId);
+  if (record === null) {
+    return c.json(
+      {
+        error: "Validation failed",
+        problems: [
+          {
+            path: "theme_json.theme_id",
+            scope: "theme",
+            severity: "error",
+            message: `Theme '${themeId}' does not exist.`,
+          },
+        ],
+      },
+      400,
+    );
+  }
+  // D9/B3: the funnel's own values pass the saved theme's own gate, as a PATCH of that saved theme carrying them
+  // would (validateThemeBody over the stored record); nothing shared is written.
+  const own = funnelOwnThemeValues(raw);
+  if (own === null) return;
+  const { errors } = validateThemeBody(own, record);
+  if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
+}
+
+/** What the theme save refuses, a restore of a whole theme text refuses too (P01-REG-RESTORE-CHECKS). A setting the
+ *  funnel still stores the same way is not judged: it was there before the save that is taken back. */
+async function restoredThemeRefusal(c: AdminContext, sent: Record<string, unknown> | null, stored: Record<string, unknown> | null) {
+  const validation = validateThemeForSave(sent);
+  if (sent === null || !validation.theme) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+  const engine = engineRefusal(c, sent, stored);
+  if (engine) return engine;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const fields: Record<string, string> = {};
+  mergeLooks(sent["looks"], undefined, "funnel", fields, stored?.["looks"]);
+  if (!isThemeIdRef(validation.theme)) {
+    const held = isRecord(stored?.["dyn"]) ? stored["dyn"] : {};
+    mergeThemeDyn(isRecord(sent["dyn"]) ? Object.fromEntries(Object.entries(sent["dyn"]).filter(([key, group]) => !same(group, held[key])))
+      : sent["dyn"], undefined, fields);
+  }
+  if (Object.keys(fields).length) return c.json({ error: "Validation failed", fields }, 400);
+  if (isThemeIdRef(validation.theme) && !(sent["theme_id"] === stored?.["theme_id"] && same(funnelOwnThemeValues(sent), funnelOwnThemeValues(stored)))) {
+    return savedThemeRefusal(c, validation.theme.theme_id, sent);
+  }
 }
 
 // C-34: PUT /funnels/:id/theme {dyn} — the funnel's own saved-theme style settings (message look, picture tiles…) for
