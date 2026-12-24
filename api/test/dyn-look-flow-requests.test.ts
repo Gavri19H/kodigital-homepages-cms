@@ -7,7 +7,9 @@ interface Case { id: string; bench: string; names: RegExp; method: string; path(
 const frameOf = (w: World) => w.sql("SELECT frame_config_json f, theme_json t FROM leadgen_funnels WHERE public_id = ?", w.ids.funnel)[0]!;
 /** Restore: both texts as they are stored, with one change in the theme text. */
 const restore = (w: World, change: (theme: Obj) => void) => { const { f, t } = frameOf(w), theme = JSON.parse(t); change(theme); return { restore: { frame_config_json: f, theme_json: JSON.stringify(theme) } }; };
-const rule = (w: World, priority: number) => ({ rule_type: "show_section", target_section_id: w.sql("SELECT id FROM leadgen_sections WHERE public_id = ?", w.ids.sections["part-text"]!)[0]!.id, rule_name: "Flow", conditions: { groups: [] }, priority });
+const rule = (priority: number) => ({ rule_type: "eligibility", target_offer_id: 1, rule_name: "Flow", conditions: { groups: [{ field: "state", op: "eq", value: "CA" }] }, priority });
+/** A rule for an offer in the only share of the auction. */
+const offerRule = (w: World, priority: number) => ({ rule_level: "offer", action: "exclude", target_offer_id: 1, conditions: { groups: [] }, priority, share_id: w.sql("SELECT public_id FROM leadgen_auction_bucket_shares")[0]?.public_id });
 const CASES: Case[] = [
   { id: "a place that only one part can have, saved for a whole theme", bench: "B150", names: /row/i, method: "PATCH", path: w => `/themes/${w.ids.theme}`,
     good: () => ({ looks: { headline: { "text.size": 33 } } }), bad: () => ({ looks: { slot: { "place.row": "with_next" } } }) },
@@ -18,9 +20,9 @@ const CASES: Case[] = [
     ["a text size that is not a size", /size/i, t => { t.typography = { ...t.typography, size: "gigantic" }; }], ["another page engine", /engine/i, t => { t.engine = "steam"; }],
   ] as [string, RegExp, (t: Obj) => void][]).map(([what, names, change]): Case => ({ id: `an older version put back with ${what}`, bench: "B168", names, method: "PUT", path: w => `/funnels/${w.ids.funnel}/frame`, headers: true,
     good: w => restore(w, t => { t.looks = { headline: { "text.size": 33 } }; }), bad: w => restore(w, change) })),
-  { id: "a priority below one on a funnel rule", bench: "B199", names: /priority|order/i, method: "POST", path: w => `/variants/${w.ids.variant}/rules`, good: w => rule(w, 5), bad: w => rule(w, -1) },
+  { id: "a priority below one on a funnel rule", bench: "B199", names: /priority|order/i, method: "POST", path: w => `/variants/${w.ids.variant}/rules`, good: () => rule(5), bad: () => rule(-1) },
   { id: "an order below one on a rule of an offer", bench: "B199", names: /priority|order/i, method: "POST", path: w => `/auctions/${w.sql("SELECT public_id FROM leadgen_auctions")[0]!.public_id}/rules`,
-    good: () => ({ rule_level: "offer", action: "exclude", offer_id: 1, conditions: { groups: [] }, priority: 5 }), bad: () => ({ rule_level: "offer", action: "exclude", offer_id: 1, conditions: { groups: [] }, priority: -1 }) },
+    good: w => offerRule(w, 5), bad: w => offerRule(w, -1) },
 ];
 
 describe("refused by the server, by name", () => {

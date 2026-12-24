@@ -7,7 +7,7 @@ it.each(TABLE.filter(l => !l.id.startsWith("add-")))("$id: the start stands", as
   const w = await startWorld();
   try {
     await line.before?.(w);
-    if (line.sends && !line.says) expect(line.read(w)).not.toEqual(line.want(w));
+    if (line.sends && !line.says && !line.afterType) expect(line.read(w)).not.toEqual(line.want(w));
     else expect(line.read(w)).toEqual(line.want(w));
   } finally { await w.stop(); }
 }, 60_000);

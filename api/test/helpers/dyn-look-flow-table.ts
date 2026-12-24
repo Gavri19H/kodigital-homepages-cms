@@ -114,6 +114,7 @@ async function own(w: World, entry: string, edit: (content: Obj) => void) {
   w.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(content), w.ids.sections[entry]!);
   SHARED.set(w, entry);
 }
+const THEME_BEFORE = new WeakMap<World, Obj>();
 const SHARED = new WeakMap<World, string>(), EMPTY_BEFORE = new WeakMap<World, string[]>();
 /** A partner offer with two fields. */
 function partner(w: World) {
@@ -135,6 +136,19 @@ const EMPTY: Record<string, [string, string[]]> = {
   "in-page-progress": ["In-page progress", ["B142"]], "bars-chart": ["Bar chart", []], rating: ["Stars", []], table: ["Table", []], trust: ["Trust badges", []], cycle: ["Cycle diagram", []],
   "plan-stages": ["Plan stages", []], story: ["Story slides", []], legal: ["Fine print", []], text: ["Text", []], beforeafter: ["Before / after", []], "loading-steps": ["Loading steps", []],
 };
+
+/** Two versions that share the visitors half and half, and a test that runs. */
+async function halves(w: World) {
+  await live(w);
+  const test = await w.api("POST", `/quotes/${w.ids.quote}/experiments`, {});
+  await w.api("POST", `/experiments/${test.public_id}/start`);
+  const other = await w.api("POST", `/variants/${w.ids.variant}/fork`);
+  await w.api("POST", `/experiments/${test.public_id}/stop`);
+  for (const id of [w.ids.variant, other.public_id as string]) await w.api("PUT", `/variants/${id}`, { traffic_allocation_bp: 5000 });
+  await w.api("POST", `/experiments/${test.public_id}/start`);
+}
+const shares = (w: World) => ({ shares: w.sql("SELECT v.traffic_allocation_bp bp FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? ORDER BY v.id", w.ids.funnel).map(v => v.bp / 100), test: tests(w).map(t => t.status) });
+const AB = /^leadgen_funnel(_ab_tests|_variants|s)\//;
 
 export const TABLE: Line[] = [
   // Work that can be lost ---------------------------------------------------------------------------------------------------
@@ -201,6 +215,30 @@ export const TABLE: Line[] = [
     before: async w => { await w.api("POST", `/quotes/${w.ids.quote}/experiments`, {}); }, at: w => quote(w, "ab"),
     press: async win => { await inner(win, "Test"); await win.page.locator("[data-start-experiment]").click(); }, sends: /^POST \/experiments\/[^/]+\/start/,
     read: w => tests(w).map(t => t.status), want: () => ["running"], may: may(/^leadgen_funnel(_ab_tests|_variants|s)\//), other: "same" },
+  { id: "save-shares", words: "Save allocations", promise: "both new shares are stored and the test runs on", source: `the words; ${LOST}`, code: ["quotes-tabs/funnel.ts PUT /variants/:", "quotes-tabs/ab.ts «Save allocations»"],
+    before: halves, at: w => quote(w, "ab"), type: async win => { const boxes = win.page.locator("[data-alloc-input]"); await boxes.nth(0).fill("70"); await boxes.nth(1).fill("30"); },
+    press: async win => { await win.page.locator("#lg-save-allocations").click(); }, sends: /^PUT \/variants\//,
+    read: shares, want: () => ({ shares: [70, 30], test: ["running"] }), may: may(AB),
+    typed: win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => (e as unknown as { value: string }).value)),
+    shows: win => win.page.locator("[data-alloc-input]").evaluateAll(all => all.map(e => (e as unknown as { value: string }).value)), shown: () => ["70", "30"] },
+  { id: "make-draft", words: "Draft", promise: "the funnel is off on every site, after a question that names them", source: "the words", code: [],
+    before: live, at: w => quote(w, "activation"), press: async win => { await inner(win, "Status"); await win.page.locator('[data-publish-status="draft"]').click(); }, sends: /^PUT \/quotes\/[^/]+\/activation\//, asks: /Sample site/,
+    read: w => w.sql("SELECT enabled FROM leadgen_site_quotes WHERE enabled = 1").length, want: () => 0, may: may(/^leadgen_site_quotes\//, /^leadgen_quotes\//) },
+  { id: "undo-theme", words: "Undo (after “Apply to this funnel”)", promise: "the funnel has the theme it had before, with its own looks", source: `the words; ${COPY.replace("“Save as a new theme”", "Apply")}`, code: ["quotes-tabs/theme-preset-resolve.ts PUT :", "quotes-tabs/theme-preset-resolve.ts «Undo»"],
+    before: async w => {
+      await w.api("PUT", `/funnels/${w.ids.funnel}/theme`, { looks: { headline: { "text.size": 47 } } });
+      const { id: _, ...theme } = (await w.api("GET", `/themes/${w.ids.theme}`)).item;
+      await w.api("POST", "/themes", { ...theme, name: "Second theme" });
+      THEME_BEFORE.set(w, json(funnel(w, w.ids.funnel)!.theme_json));
+    }, at: w => quote(w, "themes"), type: async (win, w) => {
+      await win.page.locator("#lg-theme-preset-select").selectOption({ label: "Second theme" });
+      await win.page.locator("#lg-theme-preset-apply").click();
+      const box = win.page.locator("dialog[open] button").first();
+      if (await box.waitFor({ timeout: 2_000 }).then(() => true, () => false)) await box.click();
+      await win.page.locator("[data-lg-theme-undo]").waitFor();
+      if (json(funnel(w, w.ids.funnel)!.theme_json).theme_id === w.ids.theme) throw new Error("SETUP (not a red): the other theme was not applied");
+    }, press: async win => { await win.page.locator("[data-lg-theme-undo]").click(); }, sends: /^PUT \/funnels\/[^/]+\/theme/, afterType: true,
+    read: w => json(funnel(w, w.ids.funnel)!.theme_json), want: w => THEME_BEFORE.get(w), may: may(/^leadgen_funnel(s|_variants)\//) },
   { id: "stop-test", words: "Stop A/B test", promise: "the test no longer runs", source: "the words", code: ["quotes-tabs/funnel.ts POST /experiments/:/stop", "quotes-tabs/ab.ts «Stop A/B test»"],
     before: async w => { const t = await w.api("POST", `/quotes/${w.ids.quote}/experiments`, {}); await w.api("POST", `/experiments/${t.public_id}/start`); }, at: w => quote(w, "ab"),
     press: async win => { await inner(win, "Test"); await win.page.locator("[data-stop-experiment]").click(); }, sends: /^POST \/experiments\/[^/]+\/stop/,

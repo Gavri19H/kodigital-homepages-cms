@@ -29,6 +29,8 @@ export interface Line {
   want(w: World): unknown;
   /** Nothing is stored because the words say it can't be done: `read` stays, and the screen says this. */
   says?: RegExp;
+  /** The promised value stands before what the person does first (Undo). */
+  afterType?: true;
   /** Only these states (a line that shares its request with another line that has them all). */
   only?: State[];
   /** The page itself says so and sends nothing. */
@@ -82,7 +84,7 @@ export async function run(line: Line, state: State, product?: Product): Promise<
   try {
     await line.before?.(w);
     const start = line.read(w), want = line.want(w);
-    if (line.sends && !line.says && same(start, want)) throw new Error(`SETUP (not a red): ${line.id} already stands in the database: ${short(want)}`);
+    if (line.sends && !line.says && !line.afterType && same(start, want)) throw new Error(`SETUP (not a red): ${line.id} already stands in the database: ${short(want)}`);
     const win = await w.open(line.at(w));
     await quiet(win, w);
     const second = state === "second window" ? await w.open(line.at(w)) : null;
