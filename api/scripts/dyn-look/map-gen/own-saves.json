@@ -259,6 +259,11 @@
   "run": "github-51579251149",
   "why": "the cards and the dropdowns store it in two fields"
  },
+ "part-card/animation/gap-between-them": {
+  "hash": "718f3f5b793cab9c4c86ef78707e0b7c3b0b18bf953f5292f27688b0da4565eb",
+  "run": "github-51600406972",
+  "why": "it says in which order the parts inside come, which no single element holds"
+ },
  "part-card/animation/parts-inside-appear": {
   "hash": "74c91b304a0c50b20a9303f0616f26e6492aac069a73df5e2b731c0d64544130",
   "run": "github-51598663730",
@@ -1404,6 +1409,11 @@
   "run": "github-51598663730",
   "why": "it plays on a plan or its ribbon, and no element of a look has that state"
  },
+ "part-plan-cards/animation/when-a-plan-is-picked": {
+  "hash": "7e35b621b44be4331f8169ce01030b87449fccac54057b77fcf25a9bc50af5f2",
+  "run": "github-51600406972",
+  "why": "it plays on a plan or its ribbon, and no element of a look has that state"
+ },
  "part-plan-cards/style/more-placement/fine-tune-position-up-to-48-px-each-way": {
   "hash": "ec0cdb20fb0cc136fa8a3e95c62ccafa8932ce6576b33451f217ce55e255543d",
   "run": "github-51586039091",
@@ -1473,6 +1483,11 @@
   "hash": "693fb9a5ef7bcb3af1178676655f11d6f9b0c846ba6f379137292d1f73898e57",
   "run": "github-51579539181",
   "why": "alone it caps the part, in a row it is its share of the row, so one value of an element cannot say it"
+ },
+ "part-question-group/animation/when-a-hidden-question-appears": {
+  "hash": "7ab4b1ad6da547c95b87ea4f10d7b2f36575fb751df95040f06b375102ce75e9",
+  "run": "github-51600406972",
+  "why": "it plays at one event of the part, and no element has such a state"
  },
  "part-question-group/style/line-between-questions": {
   "hash": "6359896eafb7dc12b0230e908505a02e27eea595413e903915318b89e747ad82",
