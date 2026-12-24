@@ -58,15 +58,15 @@ interface Inspector {
 }
 
 // Run the served Studio island through its event wiring. First paint would start the preview.
-function openStudio(copy = copiedGrid()) {
+function openStudio(copy = copiedGrid(), aiPictures = true) {
   const { row, content, node } = copy;
-  const view: StudioSectionView = { ...row, content, address_validation_enabled: !!row.address_validation_enabled };
+  const view: StudioSectionView = { ...row, status: "active", content, address_validation_enabled: !!row.address_validation_enabled };
   const render = engine.renderInspectorV2;
   const panel = vi.spyOn(engine, "renderInspectorV2").mockImplementation(ctx => render(ctx, { entries: [entry.id] }));
   let html: string;
   try {
     html = renderSectionStudio(view, { status: "ok", publishable: true, required_fields_total: 1,
-      required_mapped_total: 1, required_missing_total: 0 }, "", false, 0, true, [],
+      required_mapped_total: 1, required_missing_total: 0 }, "", false, 0, aiPictures, [],
     { sectionPublicId: row.public_id, live: true, quoteId: null });
   } finally { panel.mockRestore(); }
   const json = JSON.stringify(view).replace(/</g, "\\u003c");
@@ -209,9 +209,9 @@ it("saves every tile size on a native grid and preserves existing media settings
   }
 });
 
-it("mounts bulk upload and matching in their catalogue rows and opens the shared AI set editor for the selected answers", () => {
+it.each([[true, "on"], [false, "off"]])("mounts bulk upload and matching in their catalogue rows; with an answer picked and AI pictures available: %s, Create with AI is %s", (aiPictures) => {
   const copy = copiedGrid();
-  const { document, studio, inspector, field } = openStudio(copy);
+  const { studio, inspector, field } = openStudio(copy, aiPictures);
   const widget = inspectorWidgets().find(def => def.id === "ai-pictures")!;
   for (const label of ["Pictures", "Upload several", "Match pictures to answers"]) {
     // L6b-31 (e23e97f6) added the Picture part's crop paths to the widget; crop is edited only on an ImageBlock,
@@ -223,12 +223,11 @@ it("mounts bulk upload and matching in their catalogue rows and opens the shared
   expect(field("Upload several").querySelector("input[multiple]")).toBeTruthy();
   expect(field("Match pictures to answers").querySelector("tbody")).toBeTruthy();
   const { node } = copy;
-  studio.selectChoice(node.question_id, node.choices![1]!.value, 1, true);
-  // The row actions are enabled by the Answers table editor, which is still pending (NEEDS: L3-42 / L1-G3-2),
-  // so Create with AI stays disabled and the shared set editor is not opened from here.
+  // The panel follows the picked answer (WI-10a), so its picture can be made; without AI pictures on the site the button stays off.
   const create = field("Pictures").querySelector("[data-ai-create]")!;
-  expect(create).toBeTruthy();
   expect(create.disabled).toBe(true);
+  studio.selectChoice(node.question_id, node.choices![1]!.value, 1, true);
+  expect(create.disabled).toBe(!aiPictures);
   expect(inspector.collect(studio.selected())).toEqual({ changed: false, record: node });
   expect(studio.collect().content_json).toBe(copy.row.content_json);
 });

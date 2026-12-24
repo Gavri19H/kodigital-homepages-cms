@@ -37,6 +37,8 @@ export const checkPanelScript = `
       var list = panel.querySelector('[data-check-rows]');
       var status = panel.querySelector('[data-check-status]');
       var remote = [], request = 0;
+      // The outline holds what blocks saving and writes the top bar's chip; both count the same rows (studio/outline.ts).
+      var checks = window.__studio && window.__studio.checks;
 
       function draw(row, level) {
         var line = document.createElement('li');
@@ -48,7 +50,7 @@ export const checkPanelScript = `
         icon.textContent = level === 'ok' ? '✓ ' : '! ';
         line.appendChild(icon);
         var message = document.createElement('span');
-        message.textContent = row.message;
+        message.textContent = (row.choice ? row.choice + ' — ' : '') + row.message;
         line.appendChild(message);
         if (row.quote_name) {
           var quote = document.createElement('small');
@@ -67,9 +69,10 @@ export const checkPanelScript = `
             ev.preventDefault();
             studio.select(row.qid || null);
             if (row.tab || row.qid) {
-              // computeIssues has no tab field. Its visibility, validation and tracking settings live in Action.
-              var action = /is hidden from visitors .+ pick its action|show-if condition references|“require when” points at|duplicate analytics label:|needs an internal field$|^Duplicate internal field:/.test(row.message);
-              studio.openTab(row.tab || (action ? 'action' : 'content'));
+              // computeIssues has no tab field. Rules are in Show when; names in reports and answer keys are in Content › After; a button's action is in Content.
+              var rule = /show-if condition references|“require when” points at/.test(row.message);
+              var after = /duplicate analytics label:|needs an internal field$|^Duplicate internal field:/.test(row.message);
+              studio.openTab(row.tab || (rule ? 'show when' : after ? 'action' : 'content'));
             }
             var target = document.querySelector('[data-insp-root]');
             if (target) {
@@ -85,7 +88,7 @@ export const checkPanelScript = `
       function render() {
         var groups = { block: [], warning: [], ok: [] };
         // The existing Studio issues are authoring advisories. A publish rule supplies its own level.
-        studio.issues().concat(remote).forEach(function (row) {
+        (checks ? checks.all() : studio.issues().concat(remote)).forEach(function (row) {
           groups[row.level === 'block' || row.level === 'ok' ? row.level : 'warning'].push(row);
         });
         list.textContent = '';
@@ -96,18 +99,14 @@ export const checkPanelScript = `
         panel.querySelector('[data-check-count="block"]').textContent = 'Blocked · ' + groups.block.length;
         var n = groups.warning.length;
         panel.querySelector('[data-check-count="warning"]').textContent = n + (n === 1 ? ' warning' : ' warnings');
-        var chip = document.querySelector('[data-studio-validation-chip]');
-        if (chip) {
-          var total = n + groups.block.length;
-          chip.setAttribute('data-issue-count', String(total));
-          chip.textContent = total === 0 ? 'No issues' : total + (total === 1 ? ' issue' : ' issues');
-        }
+        if (checks) { checks.show(); }
       }
       function refresh() {
         var current = ++request;
         render();
         if (!section) { return; }
         status.textContent = 'Checking…';
+        if (checks) { checks.wait = status.textContent; checks.show(); }
         fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section) + '?scope=quotes', { credentials: 'same-origin' })
           .then(function (response) {
             if (!response.ok) { throw new Error(); }
@@ -117,9 +116,12 @@ export const checkPanelScript = `
             if (!Array.isArray(result.findings)) { throw new Error(); }
             remote = result.findings;
             status.textContent = '';
+            if (checks) { checks.found = remote; checks.wait = ''; }
             render();
           }).catch(function () {
-            if (current === request) { status.textContent = 'Could not refresh publish findings. Choose Check again to retry.'; }
+            if (current !== request) { return; }
+            status.textContent = 'Could not refresh publish findings. Choose Check again to retry.';
+            if (checks) { checks.wait = status.textContent; checks.show(); }
           });
       }
       panel.querySelector('[data-check-again]').addEventListener('click', refresh);
@@ -128,6 +130,7 @@ export const checkPanelScript = `
         if (event && event.body && event.body.public_id) { section = event.body.public_id; }
         refresh();
       });
+      if (checks) { checks.draw = render; }
       refresh();
     }
     // computeIssues needs the Studio model and metadata initialized later in the same island.

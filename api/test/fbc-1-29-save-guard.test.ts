@@ -57,6 +57,7 @@ beforeEach(() => {
     const row = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id=?").get(ctx.sectionPublicId) as { content_json: string };
     const content: LeadgenSectionContent = JSON.parse(row.content_json);
     const entries = [...allParts(content.components)].map(node => engine.entryForNode(node)).filter(id => id !== null);
+    entries.push("section-settings"); // WI-10a: the section's own fields stand in this panel's Content tab
     return render(ctx, { entries: [...new Set(entries)] });
   });
 });
@@ -97,13 +98,17 @@ async function open(id: string, transport = read) {
   // Use the actual form, V2 inspector, data, and boot-time Save listeners.
   // Preview iframes, the library and the check panel have independent requests.
   const document = miniDocument("<body>" + region(html, '<div class="studio-topbar"', '<div class="builder-grid">') +
-    region(html, '<details class="builder-fields"', '<p class="studio-maps-banner"') +
     region(html, "<div data-insp-legacy hidden>", '<div class="lg-insp" data-insp-root') +
     region(html, '<div class="lg-insp" data-insp-root', '<script type="application/json" id="lg-inspector-bootstrap">') +
     ["lg-inspector-bootstrap", "lg-section-data", "lg-studio-meta"].map(key => {
       const tag = '<script type="application/json" id="' + key + '">';
       return region(html, tag, "</script>") + "</script>";
     }).join("") + '<p id="lg-section-error" hidden></p></body>');
+  // Design: approved prototype #v-studio, inspector of the picked "Section" (tools/p10/checklists/D-06-section-timing.json): the section's
+  // own fields stand in Section › Content, inside the inspector; the always open "Section details" form is gone (PLAN-P07 WI-10a).
+  for (const key of ["activity", "vertical", "headline", "subheadline"]) {
+    expect(document.getElementById("lg-section-" + key)?.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"), key + " stands in Section › Content").toBe("Content");
+  }
   const save = document.getElementById("lg-section-save")!;
   // mini-dom bubbles only. A native target implements the Save capture listener's cancellation.
   const clicks = new EventTarget();

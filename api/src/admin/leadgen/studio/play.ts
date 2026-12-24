@@ -381,10 +381,8 @@ window.addEventListener('message', function (event) {
 window.parent.postMessage({ type: 'lg-play-ready' }, '*');
 </script></body></html>`;
 
-export const module: StudioModule = {
-  key: "play",
-  region: "canvas",
-  html: () => `<button type="button" data-play-screen title="Play this screen">▶ Play</button>
+// WI-03: developer tools. Only the developer page draws them (developer/page.ts).
+const playTools = `<button type="button" data-play-screen title="Play this screen">▶ Play</button>
   <button type="button" data-play-pause disabled>Pause</button>
   <details class="builder-menu">
   <summary aria-label="Play options and test tools" title="Play options and test tools">Test tools ▴</summary>
@@ -419,15 +417,28 @@ export const module: StudioModule = {
       <div data-dependency-status role="status"></div>
     </details>
   </section>
-  <details data-screen-timeline><summary>Screen timeline · <span data-timing-speed>Normal</span></summary><div data-timing-rows></div></details>
+  <button type="button" data-studio-overlay-toggle aria-pressed="false" title="Offer mapping overlay">Mapping on canvas</button>
   <details data-studio-events-panel><summary>Events</summary>
     <button type="button" data-studio-events-clear>Clear</button>
     <iframe id="lg-events-probe-frame" title="Test events" sandbox="allow-scripts" tabindex="-1" hidden></iframe>
     <ol class="studio-events-list" data-studio-events-list aria-live="polite"></ol>
   </details>
   </div></details>
-  <span data-play-status role="status"></span>`,
-  css: `[data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+  <span data-play-status role="status"></span>`;
+
+export const module: StudioModule = {
+  key: "play",
+  region: "canvas",
+  html: () => playTools,
+  // These rows show on the developer page only: a switch for its mapping overlay, "Part id" and "Raw part data", and the rows of "Preview settings" that press the tools above.
+  css: `html:not([data-developer]) :is([data-insp-control^="scr-answer-offer-map/preview/show-mapping-on-the-page"],
+    [data-insp-control$="/advanced/part-id"],[data-insp-control$="/advanced/raw-part-data"],
+    [data-insp-control^="fn-preview/play/"]:not([data-insp-control$="/jump-to-screen"]),[data-insp-control^="fn-preview/test-tools/"],
+    [data-insp-entry="fn-preview"] [data-insp-tab-btn="Test tools"]){display:none!important}
+    [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-developer-link])>[data-insp-developer],
+    [data-insp-root]:has([data-insp-entry]:not([hidden]) [data-insp-tab]:not([hidden],[data-insp-tab="Content"]))>[data-insp-developer]{display:none}
+    [data-developer-link]{display:inline-block;margin:8px 0;font-size:12px}
+    [data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
     [data-play-answers]{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
     [data-play-mode][aria-pressed="true"],[data-play-state][aria-pressed="true"]{font-weight:700;background:var(--c-primary,#1b3a5c);color:#fff}
     [data-play-controls][hidden],#lg-test-tools[hidden]{display:none}
@@ -445,6 +456,9 @@ export const module: StudioModule = {
     .studio-play-surface{position:absolute;inset:0;z-index:2;overflow:hidden;background:var(--c-surface,#fff)}
     .studio-root .studio-play-surface iframe{position:absolute;left:50%;top:0;max-width:none;border:0;transform-origin:top center}`,
   script: `window.__LG_INSPECTOR__.module('play', { mount: function (root, studio) {
+    // The Studio draws no tools, yet ▶ Preview builds its page here: they stand in memory, with the sample answers on.
+    var inMemory = !root.querySelector('[data-play-screen]');
+    if (inMemory) { root = document.createElement('div'); root.innerHTML = ${jsonForScriptTag(playTools)}; }
     var buildBody = ${embedFn(previewRequestBody)};
     var continueRule = ${embedFn(parseSectionContinueVisibleWhen)};
     var host = document.querySelector('.studio-cell-canvas');
@@ -459,7 +473,8 @@ export const module: StudioModule = {
 
     var modeKey = 'lg-studio-play-answers';
     var mode = 'sample';
-    try { if (window.localStorage.getItem(modeKey) === 'ask') mode = 'ask'; } catch (_) {}
+    // The choice belongs to the tools: a Studio without them could not switch it back.
+    try { if (!inMemory && window.localStorage.getItem(modeKey) === 'ask') mode = 'ask'; } catch (_) {}
     var modes = root.querySelectorAll('[data-play-mode]');
     function showMode() {
       Array.prototype.forEach.call(modes, function (button) {
@@ -562,14 +577,17 @@ export const module: StudioModule = {
         });
       });
     }
-    function sectionBody(id, model, device, inFrame) {
+    // theme: undefined follows the Studio's own theme choice. The overlay names an id, null (the default look) or
+    // '' (the picked quote's own theme, whatever the Studio's hidden list holds).
+    function sectionBody(id, model, device, inFrame, chosenTheme) {
       var version = preview && preview.querySelector('[data-preview-version]');
       var site = preview && preview.querySelector('[data-preview-site]');
       var body = buildBody({ content: model.content, designOverrides: model.design_overrides, viewport: device, funnelPublicId: inFrame && picker ? picker.value : null,
         variantPublicId: inFrame && version ? version.value : null, siteId: inFrame && site ? site.value : null });
       var theme = preview && preview.querySelector('[data-studio-preview-theme]');
       var design = document.getElementById('lg-preview-design');
-      if (theme && theme.value) body.theme_id = theme.value;
+      if (chosenTheme !== undefined) { if (chosenTheme) body.theme_id = chosenTheme; }
+      else if (theme && theme.value) body.theme_id = theme.value;
       if (design && design.value) body.design_id = design.value;
       if (id) body.section_public_id = id;
       body.headline = model.headline_text;
@@ -582,13 +600,13 @@ export const module: StudioModule = {
       body.display_mode = model.display_mode;
       return body;
     }
-    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen) {
+    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen, chosenTheme) {
       // frame_context returns composed markup before the handler's runtime branch.
-      var body = sectionBody(id, model, device, false);
+      var body = sectionBody(id, model, device, false, chosenTheme);
       body.runtime = true;
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
       // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
-      if (themeFrom) body.theme_from = themeFrom;
+      if (themeFrom && !chosenTheme && chosenTheme !== null) body.theme_from = themeFrom;
       if (/"(Checkout|Visual|Rating|button_look|button_action|stick|conditional|units)"/.test(body.content_json)) {
         body.studio_play = true;
         if (sampleScreen) body.studio_answers = answers || {};
@@ -805,6 +823,9 @@ export const module: StudioModule = {
         }
         doc.head.appendChild(css);
         shell.className += ' ' + frame.className;
+        // With a theme picked by id the preview route leaves this mark out, and the theme's own styles need it.
+        var template = frame.getAttribute('data-frame-template');
+        if (template && !shell.hasAttribute('data-frame-template')) shell.setAttribute('data-frame-template', template);
         shell.removeAttribute('style');
         shell.removeChild(mount);
         // The slot can contain Back and progress just before its placeholder.
@@ -840,6 +861,14 @@ export const module: StudioModule = {
         Array.prototype.forEach.call(doc.querySelectorAll('script[data-lg-runtime-version],script[data-lg-dyn-engine],script[data-lg-dyn-pack]'),
           function (tag) { tag.parentNode.removeChild(tag); });
         doc.body.appendChild(dynamicEngine);
+        if (answers) {
+          // Before the packs, so the answers stand when a part starts, as they do for a visitor. An answer that
+          // comes after a filling chart has started jumps it to its end.
+          var samples = doc.createElement('script');
+          samples.textContent = '(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
+            JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
+          doc.body.appendChild(samples);
+        }
         packs.forEach(function (tag) { doc.body.appendChild(tag); });
       }
       if (first.frameLayout) {
@@ -874,10 +903,6 @@ export const module: StudioModule = {
       if (openPopup) {
         bridge.textContent += '\\ndocument.addEventListener("DOMContentLoaded", function () { window.__LG_DYN__.actions.' +
           ${JSON.stringify(ACTION_OPEN_POPUP)} + '({section:' + JSON.stringify(openPopup).replace(/</g, '\\\\u003c') + ',via:"preview"}); });';
-      }
-      if (answers && dynamicEngine) {
-        bridge.textContent += '\\n(' + ${jsonForScriptTag(embedFn(seedPlayAnswers))} + ')(' +
-          JSON.stringify(answers).replace(/</g, '\\\\u003c') + ',' + JSON.stringify(others || []).replace(/</g, '\\\\u003c') + ');';
       }
       doc.body.appendChild(bridge);
       return '<!doctype html>' + doc.documentElement.outerHTML;
@@ -974,23 +999,36 @@ export const module: StudioModule = {
       stop();
       if (!host) return;
       var funnel = picker && picker.value;
-      if (fromStart && !funnel) { status.textContent = 'Choose a funnel in Preview in to play from the start.'; return; }
+      if (fromStart && !funnel) { status.textContent = 'Choose a funnel under ⋯ to play from the start.'; return; }
       var controller = request = new AbortController();
-      var signal = controller.signal;
+      status.textContent = 'Loading Play…';
+      buildPage({ fromStart: fromStart, funnel: funnel, device: viewport(), signal: controller.signal }).then(function (html) {
+        if (request !== controller) return;
+        pendingHtml = html;
+        showFrame('Play this screen', 'allow-scripts', ${jsonForScriptTag(playShell)});
+      }).catch(function (error) {
+        if (request !== controller) return;
+        stop();
+        status.textContent = error.message || 'Could not load the screen for Play.';
+      });
+    }
+    // The whole visitor page as one document: the edited screen, and in Play the screens after it. It owns no frame, so
+    // Play and the Preview overlay each show their own. The overlay names the version and theme, and asks for one screen.
+    function buildPage(options) {
+      var fromStart = options.fromStart, funnel = options.funnel, device = options.device, signal = options.signal;
+      var theme = options.theme;
       var editedId = studio.state().public_id;
       var draft = studio.draftSection();
       var answers = answersForPlay();
-      var device = viewport();
       var themeFrom = null;
-      status.textContent = 'Loading Play…';
       var popupLook = {};
       function unit(id) {
         if (id === editedId) return screenDocument(id, withPopupLook(draft, popupLook), device, signal, answers, themeFrom,
-          !fromStart && mode === 'sample');
+          !fromStart && mode === 'sample', theme);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom);
+          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom, false, theme);
         });
       }
       var result;
@@ -1006,15 +1044,19 @@ export const module: StudioModule = {
             return assemble([current], quote, draft.display_mode === 'popup' && current.section.section_public_id, answers);
           });
       } else {
-        result = selectedVariant(funnel, editedId, signal).then(function (variant) {
+        result = (options.variant ? Promise.resolve(options.variant) : selectedVariant(funnel, editedId, signal)).then(function (variant) {
           themeFrom = { funnel_public_id: funnel, variant_public_id: variant };
           // The composed variant preview resolves the shared first page before
           // the chosen variant's screens (quotes-handlers.ts, sectionsFromPages).
           var site = preview && preview.querySelector('[data-preview-site]');
           var toggle = preview && preview.querySelector('[data-preview-frame]');
-          var options = { mode: 'frame', play_header: !toggle || toggle.checked };
-          if (site && site.value) options.site_id = site.value;
-          return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, options);
+          var body = { mode: 'frame', play_header: !toggle || toggle.checked };
+          if (site && site.value && picker && funnel === picker.value) body.site_id = site.value;
+          if (theme || theme === null) {
+            body.draft_theme = theme ? { theme_id: theme } : null;
+            if (options.overrides) body.draft_frame_overrides = Object.assign({}, options.overrides, { theme: undefined, theme_id: undefined });
+          }
+          return read('/variants/' + encodeURIComponent(variant) + '/preview', signal, body);
         }).then(function (reply) {
           var sections = reply.config.sections;
           var ids = sections.filter(function (s) {
@@ -1024,7 +1066,7 @@ export const module: StudioModule = {
           if (!fromStart) {
             var at = ids.indexOf(editedId);
             if (at > 0) before = ids.slice(0, at);
-            ids = at < 0 ? [editedId] : ids.slice(at);
+            ids = at < 0 || options.alone ? [editedId] : ids.slice(at);
           }
           if (!ids.length) throw new Error('This funnel has no screens to play.');
           var quoteId = encodeURIComponent(reply.config.quote_id);
@@ -1048,6 +1090,7 @@ export const module: StudioModule = {
             if (Object.keys(vars).length) quote.variables = vars;
             var previewed = !fromStart && draft.display_mode === 'popup' ? editedId : null;
             var rules = settings[0].rules.filter(function (rule) {
+              if (options.alone) return false;
               if (previewed && rule.popup === previewed) return false;
               return !rule.where.length || rule.where.some(function (id) { return ids.indexOf(id) !== -1; });
             });
@@ -1109,16 +1152,9 @@ export const module: StudioModule = {
           });
         });
       }
-      result.then(function (html) {
-        if (request !== controller) return;
-        pendingHtml = html;
-        showFrame('Play this screen', 'allow-scripts', ${jsonForScriptTag(playShell)});
-      }).catch(function (error) {
-        if (request !== controller) return;
-        stop();
-        status.textContent = error.message || 'Could not load the screen for Play.';
-      });
+      return result;
     }
+    window.__LG_INSPECTOR__.visitorPage = buildPage;
     window.addEventListener('message', function (event) {
       var data = event.data;
       if (!frame || event.source !== frame.contentWindow || !data) return;
@@ -1147,16 +1183,22 @@ export const module: StudioModule = {
         });
       }
     });
-    root.querySelector('[data-play-screen]').addEventListener('click', function () { start(false); });
-    root.querySelector('[data-play-start]').addEventListener('click', function () { start(true); });
+    var statusHome = status.parentNode;
+    function startIn(place, fromStart) { place.appendChild(status); start(fromStart); }
+    root.querySelector('[data-play-screen]').addEventListener('click', function () { startIn(statusHome, false); });
+    root.querySelector('[data-play-start]').addEventListener('click', function () { startIn(statusHome, true); });
+    // The full Timing view plays without these buttons and gives its own place for the words (studio/section-view.ts).
+    window.__LG_INSPECTOR__.playScreen = function (place) { startIn(place, false); };
     pause.addEventListener('click', function () {
       if (!frame || pause.disabled) return;
       pause.disabled = true;
       frame.contentWindow.postMessage('lg-play-pause', '*');
     });
     if (preview) {
-      var edit = preview.querySelector('.studio-preview-edit');
-      if (edit) edit.addEventListener('click', stop);
+      var refresh = preview.querySelector('[data-preview-refresh]');
+      if (refresh) refresh.addEventListener('click', stop);
+      var jump = document.querySelector('[data-preview-screen]');
+      if (jump) jump.addEventListener('change', stop);
       function contextChanged() {
         extraVariant = null;
         otherQuestions = [];
@@ -1167,6 +1209,8 @@ export const module: StudioModule = {
       Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-in],[data-preview-version],[data-preview-site],[data-preview-frame],[data-studio-preview-theme]'),
         function (control) { control.addEventListener('change', contextChanged); });
       Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-device]'), function (device) { device.addEventListener('click', contextChanged); });
+      var design = document.getElementById('lg-preview-design');
+      if (design) design.addEventListener('change', contextChanged);
     }
     function draftChanged() {
       if (toolsPanel.hidden) stop();

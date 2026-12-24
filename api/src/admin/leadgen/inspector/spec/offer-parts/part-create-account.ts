@@ -1,5 +1,6 @@
 import type { Binding, ControlId } from "../../types";
 import { allControlsOf } from "../../engine";
+import { FUNNEL_LOOK_HEADING } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { ACCOUNT_MESSAGES_OWNER, ACCOUNT_MESSAGES_OWNS, ACCOUNT_MESSAGES_WIDGET_ID } from "../../widgets/checkout-ids";
 import { account, accountExisting, accountExistingPath } from "./shared";
 import { mechanismRows } from "../pending/mechanisms";
@@ -62,7 +63,7 @@ sectionSetting(placement + "pull-up-over-the-part-above", "pull_up", "Pull up ov
   [["None", null], ["Small", "sm"], ["Medium", "md"], ["Large", "lg"]]);
 // Saved looks and the funnel default carry the form's look (Style + Animation keys of dyn.create_account).
 sectionSetting("content/advanced/saved-looks", "saved_looks", "Saved looks");
-sectionSetting("style/look-for-the-whole-funnel", "funnel_look", "Look for the whole funnel");
+sectionSetting("style/look-for-the-whole-funnel", "funnel_look", FUNNEL_LOOK_HEADING);
 sectionSetting(placement + "fine-tune-position-up-to-48-px-each-way", "nudge", "Fine-tune position (up to 48 px each way)");
 sectionSetting(placement + "space-above-and-below-overrides-the-section-gap", "space_above_below",
   "Space above and below (overrides the section gap)", null, [["Section gap", null], ["None", "none"],

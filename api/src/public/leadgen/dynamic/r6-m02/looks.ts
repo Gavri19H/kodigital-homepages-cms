@@ -244,7 +244,6 @@ export const M02_LOOK_UNITS: Readonly<Record<string, readonly (readonly string[]
   "part-beforeafter": [pictureColumn],
   "part-group": [["props.gap", "props.gap_px"]],
   "part-headline": [["props.dyn.text_look.look", "props.dyn.title_appearance.line"]],
-  "part-legal": [["props.dyn.stick", "props.dyn.stick.to"]],
   "part-loading-steps": [["props.fill.show", "props.bars.tick"]],
   "part-picture": [["design_overrides.size.width", "props.dyn.picture.edge_to_edge"], pictureColumn],
   "part-reviews": [["props.layout", "props.dyn.show_as"]],
@@ -278,16 +277,26 @@ export function applyPartLooksToNode(
     ? looks["part-scratch"] : undefined;
   const look = reveal ? { ...reveal, ...base } : base;
   if (!look) return out;
+  const dropdown = node.type === "DropdownQuestion" || node.type === "SearchableDropdownQuestion";
   let copied = false;
-  for (const [path, value] of Object.entries(look)) {
+  for (const [path, stored] of Object.entries(look)) {
+    let value = stored;
     if (entry === "part-trust") {
       if (node.type !== "TextBlock" && path.startsWith("props.dyn.text_look.")) continue;
       if (node.type !== "TrustBar" && (path === "props.dyn.trust_look.badges_look" || path === "props.layout")) continue;
       if (node.type !== "LogoStrip" && path === "props.dyn.trust_look.logos_motion") continue;
     }
     if (entry === "part-bars-chart" && path === "props.bars.items") continue;
-    if (entry === "part-car" && (node.type === "DropdownQuestion" || node.type === "SearchableDropdownQuestion") &&
-        (path === "design_overrides.columns" || path.startsWith("props.choice_text."))) continue;
+    if (entry === "part-car" && dropdown && (path === "design_overrides.columns" || path.startsWith("props.choice_text."))) continue;
+    // Only a dropdown has a text colour. The other Car questions would drop their whole group because of it.
+    if (entry === "part-car" && !dropdown) {
+      if (path === "props.dyn.field_appearance.text_colour") continue;
+      if (path === "props.dyn.field_appearance" && isRecord(value) && "text_colour" in value) {
+        const { text_colour: _colour, ...rest } = value;
+        if (!Object.keys(rest).length) continue;
+        value = rest;
+      }
+    }
     if (path === "props.dyn.units.switch_look" && !holdsValue(node, "props.dyn.units.pair")) continue;
     if (unitOf(entry!, path).some(unit => holdsValue(node, unit))) continue;
     if (!copied) {

@@ -14,6 +14,7 @@ import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { RESET_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
 import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
@@ -22,7 +23,7 @@ import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { dynInspectorGroups } from "../dynamic/slots";
 import { isLazyWidget, LAZY_WIDGETS_GLOBAL, inspectorWidgets as registeredWidgets, provideChunkBootstrap, widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { bindingsForDesign, collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
-import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
+import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip, shownTabs } from "./render";
 import { VALUE_ANCHOR_SUFFIX, valueAnchorBindings, valueOwner, valueTextRow } from "./value-fields";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
@@ -36,11 +37,17 @@ import type {
 } from "./types";
 import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { rowRoles } from "../../../public/leadgen/look/project";
+import { rowKeys } from "../../../public/leadgen/look/save";
+import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
 import { PICTURE_LOOK_NEW_PART } from "./widgets/r6/p01-ids";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
+
+const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
 
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
@@ -291,12 +298,18 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
   const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
   const panels = entries.map((entry, index) => {
-    const tabs = entry.tabs.map((tab, index) => {
-      const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
-      return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
+    const section = entry.id === "section-settings";
+    const tabs = shownTabs(entry).map(({ label, controls }, index) => {
+      let fields = controls.map(renderControl).join("");
+      // The Studio page fills these with the section's own fields and the timeline (studio/section-view.ts fillSectionView).
+      if (section && label === "Content") fields = SECTION_SLOTS.titles + fields.replace('<details class="lg-insp-group"', tag => SECTION_SLOTS.place + tag);
+      if (section && label === "Timing") fields += SECTION_SLOTS.timing;
+      if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
+      if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
+      return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     const body = entry.kind === "part" ? markValueBoxes(entry.id, tabs.join(""), specBindings, anchors) : tabs.join("");
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden><div class="builder-group">${section ? "<span aria-hidden=\"true\">▣</span>Section" : escapeHtml(entry.name)}</div>${renderTabStrip(entry, index === 0)}${body}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.
@@ -351,7 +364,7 @@ export function inspectorClientScriptServed(lazyWidgetsUrl: string): string {
       changes: function () { return []; }, collect: function () { return { changed: false }; },
       collectOwners: function () { return []; }, saveOwners: function () { return Promise.resolve({ saved: [], failed: [] }); } };
     ['widget', 'select', 'populate', 'openView', 'back', 'onInput', 'clearPaths', 'records', 'openPopupRule', 'seedNewPart',
-      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf'
+      'on', 'refreshChanges', 'acceptSavedParts', 'action', 'readonly', 'textFields', 'showSources', 'sourceOf', 'overtake'
     ].forEach(function (name) { api[name] = none; });
   }());
 }`;
@@ -496,9 +509,27 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     try { window.localStorage.setItem(sourceKey, sourcesOn ? '1' : '0'); } catch (_) {}
     Object.keys(sources).forEach(paintSource);
   }
+  // The way to the developer page: in the part's own Advanced, and with no such part in a fold of its own at the end.
+  var developerLink;
+  function mountDeveloperLink() {
+    var editor = document.querySelector('#lg-section-editor[data-section-public-id]');
+    if (!editor) return; // the quote editor, or a section never saved
+    var section = editor.getAttribute('data-section-public-id');
+    developerLink = document.createElement('a');
+    developerLink.setAttribute('data-developer-link', '');
+    developerLink.setAttribute('href', '/admin/leadgen/developer?section=' + encodeURIComponent(section));
+    developerLink.textContent = 'Developer tools ›';
+    var fold = document.createElement('details');
+    fold.setAttribute('data-insp-developer', '');
+    fold.appendChild(document.createElement('summary')).textContent = 'Advanced';
+    fold.appendChild(developerLink);
+    root.appendChild(fold);
+  }
   // Screen hosts without a Usage & locks tab put the preference in the
   // active card. Keep the same switch and storage listener across tab changes.
   function placeSourceSwitch() {
+    var advanced = developerLink && panel && !panel.querySelector('[data-developer-link]') && panel.querySelector('[data-insp-control*="/advanced/"]');
+    if (advanced) advanced.parentNode.appendChild(developerLink.cloneNode(true));
     var section = root.querySelector('[data-insp-sources]');
     if (!section || !panel) return;
     var destination = panel.querySelector('[data-insp-tab="Funnel settings"]:not([hidden])')
@@ -507,6 +538,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function mountSourceSwitch() {
     var row = root.querySelector('[data-insp-control="${sourceSwitchId}"]');
+    // A developer tool (WI-03): only the developer page has the switch.
+    if (!document.documentElement.hasAttribute('data-developer')) {
+      if (row) row.parentNode.removeChild(row);
+      mountDeveloperLink();
+      return;
+    }
     // The section Studio requests part panels only. Put the same catalogue
     // control beside its shared save summary when its own tab is absent.
     if (!row && changeList && labels['${sourceSwitchId}']) {
@@ -697,10 +734,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       return !option.hasAttribute('data-insp-record-option') && option.value === value;
     });
   }
+  // W28: the part holds a look value that none of this control's options means (the read-back lists the control in
+  // unmatched_presets). Then no option is marked, and picking the default takes the stored value out of the look.
+  function unmatchedPreset(record, id) {
+    return !!record && Array.isArray(record.unmatched_presets) && record.unmatched_presets.indexOf(id) !== -1;
+  }
+  function dropUnmatchedLook(record, id) {
+    if (!unmatchedPreset(record, id)) return;
+    var roles = data.presetLooks[id] || {};
+    Object.keys(roles).forEach(function (role) {
+      if (!own(record, 'look') || !own(record.look, role)) return;
+      roles[role].forEach(function (key) { delete record.look[role][key]; });
+      if (!Object.keys(record.look[role]).length) delete record.look[role];
+      if (!Object.keys(record.look).length) delete record.look;
+    });
+    record.unmatched_presets = record.unmatched_presets.filter(function (other) { return other !== id; });
+    if (!record.unmatched_presets.length) delete record.unmatched_presets;
+  }
   function scalarSource(id, binding, reading, input) {
     var owner = binding.owner || 'part';
     if (owner === 'offer' || owner === 'site') return null;
     var stored = reading.stored;
+    if (reading.unmatched) return owner;
     // Fixed selects can acquire their "Custom (kept)" option later, when the
     // Studio display script decorates the selected part.
     if (reading.custom || (stored != null && input && input.hasAttribute('data-insp-fixed-options') &&
@@ -741,6 +796,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
+    if (stored === undefined && unmatchedPreset(record, id)) {
+      value = undefined;
+      reading.unmatched = true;
+    }
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -895,7 +954,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       option.parentNode.removeChild(option);
     } else if (badge && !option.parentNode) field.querySelector('.lg-insp-chips').appendChild(option);
     if (binding.absentOption !== absent) session.bindings[id] = Object.assign({}, binding, { absentOption: absent });
-    if (!field.querySelector('[data-insp-custom-kept]')) {
+    if (!field.querySelector('[data-insp-custom-kept]') && !(picked === undefined && unmatchedPreset(session.owner.record, id))) {
       press(field, picked === undefined || picked === binding.absentOption ? absent : picked);
     }
   }
@@ -1546,7 +1605,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     }, function (control, path, before, after) {
       if (control === swatchPath) control = 'Theme colours';
-      if (session.clears && session.clears[control]) control = 'Back to the funnel default';
+      if (session.clears && session.clears[control]) control = '${RESET_CAPTION}';
       var bound = session.rowPaths[path];
       var initial = pathForRecord(owner.snapshot, path, bound);
       if (initial === undefined) initial = path;
@@ -1563,6 +1622,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
     removeEmptyAnswerLook(result.record, result.paths);
+    session.state.touched.forEach(function (id) {
+      var binding = bindings[id];
+      if (!binding || binding.kind !== 'scalar' || !unmatchedPreset(result.record, id) || readControl(id) !== binding.absentOption) return;
+      dropUnmatchedLook(result.record, id);
+      result.dropped = (result.dropped || []).concat(id);
+      result.changed = true;
+      writes.set('look', { control: id, path: 'look' });
+    });
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -1589,6 +1656,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     });
     removeEmptyAnswerLook(record, result.paths);
+    (result.dropped || []).forEach(function (id) { dropUnmatchedLook(record, id); });
   }
   function projectEdits(session, record, result) {
     // The canvas may have edited siblings or children since this selection.
@@ -1695,6 +1763,25 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     });
     return changed;
+  }
+  // A field of this owner was changed outside the panels (the page's own input). That is the later edit: the one still
+  // waiting here goes, and the panels show the new value from now on.
+  function overtake(name, path, value) {
+    var owner = providers[name], session = sessions[name];
+    if (!owner || !owner.record) return;
+    [owner, owner.saving].forEach(function (held) {
+      if (held) { held.paths.delete(path); writePath(held.snapshot, path, value); }
+    });
+    writePath(owner.record, path, value);
+    if (!session || session.owner !== owner) return;
+    session.selectionWrites.delete(path);
+    session.draft = null;
+    writePath(session.state.snapshot, path, value);
+    Object.keys(session.bindings).forEach(function (id) {
+      if (session.bindings[id].path !== path) return;
+      session.state.touched.delete(id);
+      showField(id, session, owner.record);
+    });
   }
   function saveRank(name) {
     if (name === 'section') return 0;
@@ -1931,6 +2018,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function select(node) {
     populate(resolveEntry(data.typeMap, node), node, undefined, true);
+    // The page has one look-groups block (its own Save, looks-copy/studio.ts). It lives on the picked part's Style tab.
+    var style = panel && panel.querySelector('[data-insp-tab="Style"]');
+    var looks = document.querySelector('[data-studio-module="different-here"]');
+    if (style && looks) style.appendChild(looks);
   }
   function seedNewPart(type) {
     var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
@@ -2045,7 +2136,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners,
+    collectOwners: collectOwners, saveOwners: saveOwners, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
@@ -2155,6 +2246,16 @@ export function inspectorBootstrapJson(): string {
   return bootstrapJsonFor(getFunnelDesign(null));
 }
 
+/** W28: the look keys each of a part's preset controls draws, per role (dropUnmatchedLook in the client). */
+function presetLooks(): Record<string, Record<string, string[]>> {
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const row of MAP_ROWS) {
+    if (row.kind !== "look" || row.look_kind !== "preset" || row.binding?.kind !== "scalar" || row.binding.owner !== "part") continue;
+    for (const role of rowRoles(row)) (out[row.control] ??= {})[role] = rowKeys(row, role);
+  }
+  return out;
+}
+
 // CR-S8-4: resolved for one design, so the JSON (which drops functions) carries each byDesign label as a string.
 function bootstrapJsonFor(design: EffectiveDesign): string {
   const specBindings = bindingsForDesign(mergedBindings(), design);
@@ -2171,7 +2272,8 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "legacy-dom" && { selector: source.selector }),
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
-  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets });
+  return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
+    presetLooks: presetLooks() });
 }
 
 export function entryForNode(

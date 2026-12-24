@@ -125,7 +125,7 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
   });
   inspector.action('studio:outline:history', function (ctx) {
     var act = ctx.caption.indexOf('Undo') !== -1 ? 'undo' : 'redo';
-    run(ctx, one('[data-outline-act="' + act + '"]'), act === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.');
+    run(ctx, one('[data-studio-topbar] [data-studio-act="' + act + '"]'), act === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.');
   });
   // "Next part goes" is the "+ Add part" placement (studio/add-part.ts data-part-where), stored for this editor.
   var nextGoes = { 'After this part': 'after', 'Before this part': 'before', 'Inside this group': 'inside' };

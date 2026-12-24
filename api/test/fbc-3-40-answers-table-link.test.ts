@@ -10,7 +10,6 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 const table = "part-answers-table";
 const viewLink = `a[data-insp-view="${table}"]`;
-const switchId = table + "/style/show-saved-values-on-the-preview-editor-only";
 const questions = CATALOGUE.filter(entry => entry.group === "Parts · Questions");
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -45,7 +44,7 @@ it.each([
   const parts = types.map(type => content.components.find(node => node.type === type)!);
   const entries = parts.map(part => engine.entryForNode(part)!);
 
-  // A read-only field exposes the destination's actual record. The links and saved-values switch use their shipped bindings.
+  // A read-only field exposes the destination's actual record. The links use their shipped bindings.
   const title = table + "/content/answer-details-open-a-row/title";
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...specs.SPEC_FILES, {
     lane: "3", entries: [], pending: [],
@@ -93,11 +92,11 @@ it.each([
     expect(host.hidden).toBe(true);
     expect(panel.hidden).toBe(false);
     expect(panel.querySelector(`[data-insp-control="${title}"]`)!.querySelector("input")!.value).toBe(part.question_id);
-    panel.querySelector('[data-insp-tab-btn="Style"]')!.click();
-    const toggle = panel.querySelector(`[data-insp-control="${switchId}"]`)!.querySelector('input[role="switch"]')!;
-    const hidden = toggle.closest("[hidden]");
+    // Design: checklist D-10, S0 ruling on rows 1524 and 1537. The saved-values switch is a developer tool; the table's own tools stay usable here.
+    expect(panel.querySelectorAll("input").filter(input => /saved values on the preview/.test(input.getAttribute("aria-label") ?? ""))).toEqual([]);
+    const tool = panel.querySelector(`[data-insp-control="${table}/content/row-tools"]`)!.querySelector("button")!;
+    const hidden = tool.closest("[hidden]");
     expect(hidden && Object.fromEntries(hidden.attrs)).toBeNull();
-    expect(toggle.disabled).toBe(false);
     expectUntouched();
     panel.querySelector("[data-insp-back]")!.click();
     expect(panel.hidden).toBe(true);

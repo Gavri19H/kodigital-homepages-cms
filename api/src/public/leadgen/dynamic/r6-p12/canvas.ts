@@ -37,7 +37,9 @@ export const canvasScript = `
       var shell = document.querySelector('.studio-play-surface iframe[title="Play this screen"]');
       if (!shell || event.source !== shell.contentWindow || !shell.contentWindow.frames.length) return;
       var inner = shell.contentWindow.frames[0];
-      previewOwner(document.querySelector('[data-insp-root]').getAttribute('data-insp-quote-id')).then(function (q) {
+      var pageRoot = document.querySelector('[data-insp-root]');
+      if (!pageRoot) return;
+      previewOwner(pageRoot.getAttribute('data-insp-quote-id')).then(function (q) {
         return q && progress(q);
       }).then(function (reply) {
         var segments = reply && reply.settings && reply.settings.sections && reply.settings.sections.segments;
@@ -74,7 +76,9 @@ export const canvasScript = `
       if (timer || !top || !/^[A-Za-z0-9_-]+$/.test(top)) top = null;
       if (!top && (!bars || play)) return;
       var pick = document.querySelector('[data-frame-pick-quote]');
-      var opened = document.querySelector('[data-insp-root]').getAttribute('data-insp-quote-id');
+      var pageRoot = document.querySelector('[data-insp-root]');
+      if (!pageRoot) return;
+      var opened = pageRoot.getAttribute('data-insp-quote-id');
       var quote = pick && pick.value || opened;
       if (!listeningForSave && api.studio && api.studio.on) {
         listeningForSave = true;
@@ -134,7 +138,9 @@ export const canvasScript = `
       if (!root) return;
       var nodes = Array.from(root.querySelectorAll(selector));
       var framePick = document.querySelector('[data-frame-pick-quote]');
-      var quote = framePick && framePick.value || document.querySelector('[data-insp-root]').getAttribute('data-insp-quote-id') || '';
+      var pageRoot = document.querySelector('[data-insp-root]');
+      if (!pageRoot) return;
+      var quote = framePick && framePick.value || pageRoot.getAttribute('data-insp-quote-id') || '';
       var funnel = document.querySelector('[data-preview-in]');
       var key = quote + '/' + (funnel && funnel.value || '');
       if (key === ownerKey && previous.length === nodes.length && nodes.every(function (n, i) { return n === previous[i]; })) return;

@@ -67,6 +67,7 @@ describe("M-1: the canvas re-render in the V2 inspector", () => {
       canvasThemeId: () => "thm_walk",
       // FULL-FI (P05 branding): the canvas request also names the section and asks for the picture editor's branding.
       state: { public_id: "lgs_walk_multi" },
+      document: { getElementById: () => null }, // WI-14a: the request also asks Preview's theme picker; no theme is picked here.
       globalThis: { fetch: (url: string, init: { body: string }) => calls.push({ url, body: JSON.parse(init.body) }) },
       JSON, Object,
     }) as (url: string, init: { body: string }) => void;

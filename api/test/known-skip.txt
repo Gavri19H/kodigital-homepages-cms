@@ -1,0 +1,740 @@
+# Conductor only. Keep test file > full name lines sorted (append x2 for two). Remove a line when its case is green.
+test/conversions-actor-envelope.test.ts > Conversions bootstrap actor context > byte-matches and passes the frozen EV-037 runtime verifier without a production runtime import
+test/conversions-admin-journey-fixes.test.ts > Flow draft description round trip > a draft read with no description saves back through Core's request check
+test/conversions-clickhouse-projections.test.ts > KODigital ClickHouse source settings offer only the approved data sets > matches Core's approved list exactly, and Core accepts the default settings
+test/conversions-connection-catalog-contract.test.ts > Connections UI/Core closed-contract parity > accepts the "Token in the link" webhook draft in Core schema and semantics
+test/conversions-connection-catalog-contract.test.ts > Connections UI/Core closed-contract parity > keeps all 14 UI adapters, defaults, and editable paths inside the exact Core schema
+test/conversions-connection-catalog-contract.test.ts > Connections UI/Core closed-contract parity > keeps every write-only credential choice inside Core's adapter allowlist
+test/conversions-connection-catalog-contract.test.ts > Connections UI/Core closed-contract parity > turns every documented UI draft into a body accepted by Core schema and semantics
+test/conversions-connection-test-result.test.ts > Connection test result in plain English > has a sentence for every company Google account code the engine's connection test returns
+test/conversions-flow-rule-editor.test.ts > bodies built by these helpers, through Core's real request parser and rule evaluator > Core accepts every filled condition type, all 16 steps, every value rule and the fallback
+test/conversions-flow-rule-editor.test.ts > bodies built by these helpers, through Core's real request parser and rule evaluator > anything these helpers call fine, Core accepts (never the other way round)
+test/conversions-flow-rule-editor.test.ts > bodies built by these helpers, through Core's real request parser and rule evaluator > matches the engine's meaning behind the help texts
+test/conversions-flow-rule-editor.test.ts > drafts built by these helpers, through Core's real draft save > Core saves every draft these helpers call fine
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's full draft routes > accepts the consent entry the consent box adds, and refuses the lookup without it
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's full draft routes > refuses a time zone that is not a real one with the reason the screen explains
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's full draft routes > stores a partner time field and the one-click recommended setting
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's full draft routes > stores the new-draft time object exactly as sent, on create and on save
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's request schema and checks > accepts a partner time field, the recommended setting and the visitor consent entry
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's request schema and checks > accepts the default new-draft time object exactly as sent, on create, save and new version
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's request schema and checks > needs only the record id from the partner, as the partner link says, and reads the listed formats
+test/conversions-flow-time.test.ts > Drafts built by this screen, through Core's request schema and checks > refuses a time zone that is not a real one
+test/conversions-flow-value.test.ts > Value choices built by this screen, through Core's draft save and record check > reads the amounts the note lists, and refuses a missing or unreadable one for a Facebook Purchase
+test/conversions-flow-value.test.ts > Value choices built by this screen, through Core's draft save and record check > refuses a value field not read as an amount, with the reason the screen explains
+test/conversions-flow-value.test.ts > Value choices built by this screen, through Core's draft save and record check > saves the report value and a field picked as the value or the actual payout
+test/conversions-gmail-inbox.test.ts > Gmail inbox connection > uses the engine's own defaults for everything left out
+test/conversions-gmail-inbox.test.ts > Gmail inbox latest file panel > gives the fix-or-remove advice only for the codes the engine sends as permanent
+test/conversions-gmail-inbox.test.ts > Gmail inbox latest file panel > has a plain sentence for every code the engine's Gmail pull returns
+test/conversions-gmail-inbox.test.ts > Gmail inbox latest file panel > knows every notice the engine sets
+test/conversions-gmail-inbox.test.ts > Gmail inbox save and publish refusals > has a plain sentence for every reason the engine refuses Gmail settings with
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > byte-bounds private request streams, cancels excess and rejects malformed UTF-8
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > issues a v2 execution capability only for the exact active immutable release
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > rejects bad HMAC, media, expiry and extra request members before D1 authority
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > resolves pointer-bound execute state and signs authenticated configuration denials
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > round-trips the real Core prepare and execute client against the real CMS authority
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > runs the real CMS D1 authority through a restarted Core delivery and one-winner provider outcome
+test/conversions-provider-configuration-authority.test.ts > private provider configuration authority > verifies the full permanent actor/scope and returns a signed prepare capability
+test/conversions-provider-configuration-entrypoint.test.ts > CMS provider configuration Worker entrypoint > matches both Core production and staging service-binding declarations
+test/conversions-service-proxy.test.ts > Conversions private service proxy > accepts a recipient email address and fills in the signed-in user's own address for the legacy body
+test/conversions-service-proxy.test.ts > Conversions private service proxy > accepts canonical UUIDv5 Activity identities and the complete signed replay token
+test/conversions-service-proxy.test.ts > Conversions private service proxy > allows the recipient read route while keeping recipient creation permanent-only
+test/conversions-service-proxy.test.ts > Conversions private service proxy > captures the original service binding across the asynchronous signing boundary
+test/conversions-service-proxy.test.ts > Conversions private service proxy > derives a signed side-effect-free Connection-test scope and refuses client-selected external modes
+test/conversions-service-proxy.test.ts > Conversions private service proxy > derives exact schedule and recipient scopes while Core retains release-state enforcement
+test/conversions-service-proxy.test.ts > Conversions private service proxy > fails closed for disabled flags, bypass/service-token identity, missing binding, config and allowlist
+test/conversions-service-proxy.test.ts > Conversions private service proxy > forwards a Flow draft up to 256 KiB (Core's own bound) and refuses a larger body
+test/conversions-service-proxy.test.ts > Conversions private service proxy > forwards the complete canonical 256-account authority scope without truncation
+test/conversions-service-proxy.test.ts > Conversions private service proxy > forwards the five released local route bodies byte-exact under permanent actor v2
+test/conversions-service-proxy.test.ts > Conversions private service proxy > ignores forged actor identity/scope inputs and preserves mutation body bytes
+test/conversions-service-proxy.test.ts > Conversions private service proxy > keeps the proxy independent of the UI flag and forwards path/query only through the binding
+test/conversions-service-proxy.test.ts > Conversions private service proxy > lets only owners and administrators start the live key check, signed with Core's own wire values
+test/conversions-service-proxy.test.ts > Conversions private service proxy > lets only people with connections.manage read the audit log; a reporter is refused before Core
+test/conversions-service-proxy.test.ts > Conversions private service proxy > locks the canonical target, complete 80-route seam and 66-operation authority policy to Core
+test/conversions-service-proxy.test.ts > Conversions private service proxy > never follows redirects and strips response cookies, location, auth and internal headers
+test/conversions-service-proxy.test.ts > Conversions private service proxy > passes the actual Core binding boundary with the shared raw key, exact Connection body and schedule precondition
+test/conversions-service-proxy.test.ts > Conversions private service proxy > rejects retained target ambiguity and applies permanent authority after dot-dot normalization
+test/conversions-service-proxy.test.ts > Conversions private service proxy > requires idempotency, strict JSON, bounded bodies, supported methods/routes and unambiguous paths
+test/conversions-service-proxy.test.ts > Conversions private service proxy > routes the audit log read with the audit.read operation and passes its query through
+test/conversions-service-proxy.test.ts > Conversions private service proxy > streams an authorized export download byte-exact with only safe attachment headers
+test/conversions-service-proxy.test.ts > Conversions private service proxy > treats literal-dot, encoded-dot and dot-dot aliases as one canonical signed binding target
+test/conversions-service-proxy.test.ts > Conversions private service proxy > uses permanent CMS authority for every reachable operation and refuses the retired production_external body mode
+test/conversions-upload-waiting.test.ts > Confirm again against Core's real upload replies > treats Core's 202 re-confirm reply as success although it still says waiting, and a 503 queue_unavailable first send as saved and waiting
+test/dyn-l10-co02a.test.ts > CO-02-a Stripe TEST vs payment worker > 1-week trial
+test/dyn-l10-co02a.test.ts > CO-02-a Stripe TEST vs payment worker > 12-week
+test/dyn-l10-co02a.test.ts > CO-02-a Stripe TEST vs payment worker > 4-week first-time intro
+test/dyn-l10-co02a.test.ts > CO-02-a Stripe TEST vs payment worker > 4-week plain
+test/dyn-l10-co02a.test.ts > CO-02-a Stripe TEST vs payment worker > 4-week with coupon
+test/dyn-l10-co02a.test.ts > CO-02-a field comparison > compares an unconfigured offer against the source the live checkout sends by default
+test/dyn-l10-finalize.test.ts > renewal schedules > sends exactly the live renewal phases for the same subscription (saved method false)
+test/dyn-l10-finalize.test.ts > renewal schedules > sends exactly the live renewal phases for the same subscription (saved method true)
+test/dyn-l10-ltv.test.ts > live LTV parity > matches paypro evaluation and invoice arithmetic across plans, days, amounts and currencies
+test/dyn-l10-ltv.test.ts > live LTV parity > matches stripe evaluation and invoice arithmetic across plans, days, amounts and currencies
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro above regular', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'intro below regular', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week with coupon', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'one week', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'plain', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'recurring with coupon', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks with coupon', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time false, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time false, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time false, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time false, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time true, 'LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time true, 'UTM and LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time true, 'UTM' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > 'twelve weeks', first time true, 'without UTM or LTV' checkout labels
+test/dyn-l10-parity.test.ts > live payment worker parity > matches checkout source aliases, category fallback and the live client's default
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated active histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated canceled histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated incomplete histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated incomplete_expired histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated past_due histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated paused histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated trialing histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches intro eligibility and acquisition for generated unpaid histories
+test/dyn-l10-parity.test.ts > live payment worker parity > matches the Stripe checkout key lists and UTM normalization
+test/dyn-l10-parity.test.ts > live payment worker parity > matches the metadata passed to customer creation and PaymentIntent stamping
+test/dyn-l10-parity.test.ts > live payment worker parity > matches the one-time intro coupon token and parameters
+test/dyn-l10-paypro.test.ts > PayPro account handlers > reference parity > makes the reference's active, inactive and indeterminate primary decisions through mint
+test/dyn-l10-paypro.test.ts > PayPro account handlers > reference parity > matches every checkout URL parameter in reference order using independently computed WebCrypto signatures
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches every server leg of account_created
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches every server leg of begin_checkout
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches every server leg of page_view
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches every server leg of purchase
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches every server leg of results_viewed
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches the complete I1 identify request
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches the complete I3 identify request
+test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches the complete I5 identify request
+test/dyn-l11-presets.test.ts > event-map coverage skipped because Error: ENOENT: no such file or directory, open '/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/notes/event-map.md'
+test/dyn-look-i1-identity.test.ts > I1 corpus missing — SKIPPED: no MANIFEST.json in LOOKS_CORPUS (unset) or <mission>/local/prodsnap
+test/dyn-look-l1-shape.test.ts > shape file and constants > shape.v1.json is a byte copy of interface/look-shape.v1.json
+test/dyn-look-l1-shape.test.ts > shape file and constants > shape.v2.json is a byte copy of interface/look-shape.v2.json
+test/dyn-look-p05-chips.test.ts > a chip does what the old option did > HELD line 1831 · ST-174 · part-button/style/letters has the chip "CAPITALS, spaced", and it draws the old option
+test/dyn-look-p05-chips.test.ts > a chip does what the old option did > HELD line 1831 · ST-174 · part-picture-answers/style/picture-shape has the chip "Round, rising above", and it draws the old option
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > "same" inside with: the control's own stored value, on the destination the entry names
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > $with: a second value the look check refuses never reaches the page
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > $with: the second field's own value
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > a list: both entries apply
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > a list: none applies
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > a list: only the first applies
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > a list: only the second applies
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > absent does not apply when the second field is stored
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > absent: a second field that stores nothing
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > any does not apply when the second field stores nothing
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > any: a second field that is stored with a value the rule does not list
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > for_options: the other options keep their own value
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > sum: a nudge and a pull up give the old total, whichever row comes first; one alone gives its own value
+test/dyn-look-p05-generator.test.ts > HELD line 1584 · each accepted form of with draws what the old fields drew > sum: a total outside the key's range gives no look value, and is never cut to fit
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B001 HELD 1408: part-addon-offer/style/price-lines-look boxed<>plain
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B002 HELD 1408: part-addon-offer/style/skip-as text_link<>button
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B016 HELD 1408: part-address/style/look above<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B030 HELD 1408: part-amount/style/look big>above
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B068 HELD 1408: part-car/style/look logo_tiles<>list_circles
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B111 HELD 1408: part-contact/style/look -own
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B124 HELD 1408: part-create-account/style/field-look @part-email/style/look
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B125 HELD 1408: part-create-account/style/labels @input
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B137 HELD 1408: part-cycle/style/lines solid<>dashed
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B155 HELD 1408: part-cycle/animation/lines @chart_label
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B173 HELD 1408: part-defaults/fields/field-look -with
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B174 HELD 1408: part-defaults/fields/label -next
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B183 HELD 1408: part-defaults/checkout-plans/plans-shown-as list>cards
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B185 HELD 1408: part-defaults/checkout-plans/crossed-price strike>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B191 HELD 1408: part-email/style/look label_above<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B206 HELD 1408: part-free-text/style/look label_above<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B221 HELD 1408: part-get-app/style/badge-look store_badge<>button_look
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B236 HELD 1408: part-highlight/style/look card<>solid_panel
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B263 HELD 1408: part-iconlist/style/look tick_list<>cards
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B282 HELD 1408: part-legal/style/links brand_primary>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B328 HELD 1408: part-loading-steps/style/look checklist<>ring
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B347 HELD 1408: part-name/style/look above<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B362 HELD 1408: part-number/style/look big<>stepper
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B376 HELD 1408: part-number/style/live-line-look @input
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B390 HELD 1408: part-phone/style/look label_above<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B407 HELD 1408: part-plan-cards/style/price-look plain<>price_tag
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B410 HELD 1408: part-plan-cards/style/badge-look pill<>text_only
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B411 HELD 1408: part-plan-cards/style/ribbon-look band_above_card<>corner_tag
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B427 HELD 1408: part-plan-stages/style/tabs-look pills<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B443 HELD 1408: part-question-group/style/look label_left_right<>label_above
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B456 HELD 1408: part-rating/style/look laurel>stars
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B476 HELD 1408: part-reviews/style/more-style/star-style, two options swapped
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B491 HELD 1408: part-ring-loader/style/look ring<>half
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B510 HELD 1408: part-scale/style/marker pin>line
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B523 HELD 1408: part-scale/animation/marker slides>at_value
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B533 HELD 1408: part-subheadline/style/look small_caps>plain
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B538 HELD 1408: part-table/style/look lines>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B566 HELD 1408: part-timer/style/digits-look plain<>boxes
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B587 HELD 1408: part-trust/style/badges-look pills<>stacked
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B588 HELD 1408: part-trust/style/logos greyed_out>original
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B601 HELD 1408: part-trust/animation/logos later
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > B604 HELD 1408: part-zip/style/look above<>underline
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > OL-46 HELD 1408: part-picture-answers/style/look @part-choice/style/look
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > R7-095 HELD 1408: part-choice/style/look tall_cards>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > ST-085 HELD 1408: part-button/style/look outline>soft
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > ST-087 HELD 1408: part-foldout/style/look cards>lines
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > ST-088 HELD 1408: part-slides/style/move-between-slides-with dashes<>arrows
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > ST-091 HELD 1505: part-checkout/style/card-fields filled>funnel_default
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > ST-111 HELD 1408: part-choice/style/look list_circles>tall_cards
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > ST-133 HELD 1408: part-in-page-progress/style/look segments>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > TR-149 HELD 1408: part-choice/style/answers-per-row 1<>2
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U003 HELD 1408: part-answer-toast/style/look soft<>solid
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U018 HELD 1408: part-beforeafter/style/look slider<>side_by_side
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U041 HELD 1408: part-beforeafter/animation/handle-hint wiggles_until_first_touch>slides_once_show_moves
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U043 HELD 1408: part-button/style/look text_link>fill
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U061 HELD 1408: part-checkout/style/summary-look lines<>boxed
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U064 HELD 1505: part-checkout/style/card-fields boxed<>filled
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U115 HELD 1408: part-divider/style/line dashed>thin
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U127 HELD 1408: part-dropdown/style/look closed>arrow
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U152 HELD 1408: part-exit-offer/style/decline-as text_link>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U162 HELD 1408: part-exit-offer/animation/new-price, two options swapped
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U164 HELD 1408: part-foldout/style/look lines<>plain
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U225 HELD 1408: part-in-page-progress/style/look numbered<>dots
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U226 HELD 1408: part-in-page-progress/style/labels hidden>under
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U227 HELD 1408: part-in-page-progress/style/done-steps tick>number
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U229 HELD 1408: part-in-page-progress/style/current-step state.picked.fill=>box.fill.colour
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U242 HELD 1408: part-in-page-progress/animation/current-step @progress_track
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U246 HELD 1408: part-multi-select/style/look list_ticks<>pills
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U279 HELD 1408: part-picture-answers/style/look photo_band<>label_under
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U297 HELD 1408: part-picture-answers/style/label-style @answer_card
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U336 HELD 1408: part-popup/style/button-look @popup
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U339 HELD 1408: part-popup/style/close-button none>
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U352 HELD 1408: part-scratch/style/cover-pattern stripes>sparkles
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U368 HELD 1408: part-slider/style/look ruler<>stepper
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U369 HELD 1408: part-slider/style/value-shown hidden>big_above
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U384 HELD 1408: part-slider/animation/while-dragging state.pressed.=>state.hover.
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U386 HELD 1408: part-slides/style/move-between-slides-with tabs>dots
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U417 HELD 1408: part-story/style/look big_text<>card
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U418 HELD 1408: part-story/style/shows-progress-with, two options swapped
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U453 HELD 1408: part-yes-no/style/look side_by_side<>stacked
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U455 HELD 1408: part-yes-no/style/yes-button/look @part-yes-no/style/no-button/look
+test/dyn-look-p05-item-breaks.test.ts > W02, W11 to W16: an option drawn as another, on another element or not at all → flagged > U460 HELD 1408: part-yes-no/style/no-button/look @part-yes-no/style/yes-button/look
+test/dyn-look-p05-item-breaks.test.ts > W02: a row that came back stores another old value → flagged > ST-218 HELD 2542 part-headline/style/more-placement/space-above-and-below-overrides-the-section-gap: xs<>xl
+test/dyn-look-p05-item-breaks.test.ts > W03 HELD 1408: a row back on the X57 list → red at G2 > CT-X57 part-headline/style/width
+test/dyn-look-p05-item-breaks.test.ts > W03 HELD 1408: a row back on the X57 list → red at G2 > HO-084 part-choice/style/answer-height
+test/dyn-look-p05-item-breaks.test.ts > W03 HELD 1408: a row back on the X57 list → red at G2 > HO-089 part-choice/style/pictures-and-icons-on-the-answers/size
+test/dyn-look-p05-item-breaks.test.ts > W03 HELD 1408: a row back on the X57 list → red at G2 > ST-024 part-choice/style/answer-text
+test/dyn-look-p05-item-breaks.test.ts > W03 HELD 1408: a row back on the X57 list → red at G2 > TR-038 part-headline/animation/how-it-appears
+test/dyn-look-p05-item-breaks.test.ts > W03 HELD 1408: a row back on the X57 list → red at G2 > TR-070 theme-progress/look/width
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > CP-P03 part-button/style/look
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > CP-V05 part-choice/style/look
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > CP-V24 theme-fonts/sizes/body-text-size
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > HO-066 part-slides/style/next-slide-peeks-in
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > HO-110 part-text/style/alignment
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > NT-21 part-headline/style/look
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > SS-S2-05 part-email/style/look
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > SS-S3-04 part-trust/style/size
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > SS-S4-03 part-columns/style/align-parts
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > SS-S5-04 theme-header/header/show-the-header
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > ST-223 part-grid/style/columns-on-phones
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: a row put back to not mapped → the G2 check names it > TR-115 part-card/style/text-colour-on-the-card
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: rows filed or captured wrongly > OM-01: a row that changes a look left as behaviour → flagged
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: rows filed or captured wrongly > TR-061: a widget row whose captured save is gone → not measured, and red
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-01 part-addon-offer
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-02 part-address
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-03 part-amount
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-04 part-answer-toast
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-06 part-bars-chart
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-07 part-beforeafter
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-09 part-car
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-10 part-card
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-11 part-checkout
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-12 part-choice
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-13 part-columns
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-14 part-contact
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-15 part-create-account
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-16 part-cycle
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-17 part-date
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-18 part-defaults
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-19 part-divider
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-20 part-dropdown
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-21 part-email
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-22 part-exit-offer
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-23 part-foldout
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-24 part-free-text
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-25 part-get-app
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-26 part-grid
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-27 part-group
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-29 part-highlight
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-30 part-iconlist
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-31 part-in-page-progress
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-32 part-legal
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-33 part-line-chart
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-34 part-loading-steps
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-35 part-multi-select
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-36 part-name
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-37 part-number
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-38 part-phone
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-39 part-picture-answers
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-40 part-picture
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-41 part-plan-cards
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-42 part-plan-stages
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-43 part-popup
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-44 part-question-group
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-45 part-rating
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-46 part-reviews
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-47 part-ring-loader
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-48 part-scale
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-49 part-scratch
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-50 part-slider
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-51 part-slides
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-52 part-sticky
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-53 part-story
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-54 part-subheadline
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-55 part-table
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-56 part-text
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-57 part-tick-box
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-58 part-timer
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-59 part-trust
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-60 part-yes-no
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-61 part-zip
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-62 screen-settings
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-63 theme-charts
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-64 theme-fonts
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-65 theme-frame
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-66 theme-header
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-67 theme-popups
+test/dyn-look-p05-item-breaks.test.ts > W06, W07 HELD 1408: two options of one row of the file swapped → that row is flagged > CAT-68 theme-progress
+test/dyn-look-p05-item-breaks.test.ts > W07, W19, W25 HELD 1408: counts, cells and inheritance > CP-A02: every look row is proven, none listed, none waiting; planted: one proof gone → the counts differ
+test/dyn-look-p05-item-breaks.test.ts > W07, W19, W25 HELD 1408: counts, cells and inheritance > CP-A03: one look of the per-part list taken out → check 7 has fewer cells
+test/dyn-look-p05-item-breaks.test.ts > W07, W19, W25 HELD 1408: counts, cells and inheritance > CT-R2: no control is hidden by a stored look; planted: one row hidden → counted
+test/dyn-look-p05-item-breaks.test.ts > W11, W12 HELD 1408: a row put back to not mapped → the G2 check names it > CP-A04 part-car/style/look
+test/dyn-look-p05-item-breaks.test.ts > W11, W12 HELD 1408: a row put back to not mapped → the G2 check names it > R8-186 part-name/style/look
+test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > ST-089: group_box at 390
+test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > ST-090: input at 390
+test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > ST-210: brand_strip at 390
+test/dyn-look-p05-item-breaks.test.ts > W11, W12, W14 HELD 1408: one element kind's variant no longer read → its cell is red > TR-102: answer_card at 1280
+test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > R6A-17 HELD 1505: planted: a returning visitor sees the first-visit look → red
+test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > R7-223 HELD 1505: planted: a theme used only by a look rule does not count as in use → red
+test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > ST-158 HELD 1408: each element kind's list has every value its part draws; planted: one value gone → the part no longer offers it
+test/dyn-look-p05-item-breaks.test.ts > W11, W14, W16: content settings and the lists per element kind > U019 HELD 1505: where the handle starts is content; planted: written as a look key → red
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U015 part-answer-toast → popup
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U039 part-beforeafter → picture
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U109 part-columns → group_box
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U122 part-divider → divider
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U160 part-exit-offer → popup
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U176 part-foldout → group_box
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U195 part-grid → group_box
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U214 part-group → group_box
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U237 part-in-page-progress → progress_track
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U331 part-picture → picture
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U346 part-popup → popup
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U360 part-scratch → group_box
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U398 part-slides → group_box
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U413 part-sticky → pinned_bar
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > HELD 1408: each element kind once its rows have landed (today's press → red) > U427 part-story → picture
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > OM-15 HELD 2542: on a funnel with a saved theme, the Button press leaves the theme alone (today's press writes it → red)
+test/dyn-look-p05-item-breaks.test.ts > W20: the press saves the open funnel's own look, in no other store > R8-171 HELD 2542: whether a screen counts in the progress is stored on that screen, not in the funnel's settings (today it is → red)
+test/dyn-look-p05-item-breaks.test.ts > W21: the theme's shared corners, borders and steps draw on every element kind they reach > B176 HELD 2542: one element kind missing from the corners' companions → flagged
+test/dyn-look-p05-item-breaks.test.ts > W21: the theme's shared corners, borders and steps draw on every element kind they reach > B177 HELD 2542: the exact corner size draws other corners than the chip of the same size → flagged
+test/dyn-look-p05-item-breaks.test.ts > W21: the theme's shared corners, borders and steps draw on every element kind they reach > B178 HELD 2542: the border on one element kind only → flagged
+test/dyn-look-p05-item-breaks.test.ts > W21: the theme's shared corners, borders and steps draw on every element kind they reach > B179 HELD 1408: one step of the shadows scale drawn as the next one → flagged
+test/dyn-look-p05-item-breaks.test.ts > W21: the theme's shared corners, borders and steps draw on every element kind they reach > B180 HELD 1408: one step of the spacing scale drawn as the next one → flagged
+test/dyn-look-p05-item-breaks.test.ts > W23, W24 HELD 1408: an element kind back on a not-offered list → red > CP-E80: above after, header_row
+test/dyn-look-p05-item-breaks.test.ts > W23, W24 HELD 1408: an element kind back on a not-offered list → red > CT-X21-27: above after, frame_background
+test/dyn-look-p05-item-breaks.test.ts > W23, W24 HELD 1408: an element kind back on a not-offered list → red > CT-X21-27: the list is page and progress fill, and a header row taken off it without a drawing → its cell is red
+test/dyn-look-p05-item-breaks.test.ts > W23, W24 HELD 1408: an element kind back on a not-offered list → red > HO-062: above after, picture
+test/dyn-look-p05-item-breaks.test.ts > W23, W24 HELD 1408: an element kind back on a not-offered list → red > TR-040: tick, answer_text
+test/dyn-look-p05-item-breaks.test.ts > W23, W24 HELD 1408: an element kind back on a not-offered list → red > TR-040: tick, progress_label
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > CP-E55 HELD 1408: footer_row 390 box.pad.top
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > CRB-016 HELD 1408: brand_strip 390 size.width
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > CT-B7 HELD 1408: page 1280 size.width
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > CT-X58 HELD 1408: page 1280 size.max_width
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > HO-011 HELD 1408: info_card 390 box.shadow.step
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > NT-01 HELD 1408: column 390 box.pad.top
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > NT-28 HELD 1408: picture 390 size.width
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > NT-34 HELD 1408: body_text 390 box.visible
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > NT-38 HELD 1408: picture 390 motion.loop.duration_ms
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > NT-51 HELD 1408: button 390 motion.loop.effect
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > OM-09 HELD 1408: answer_tick 390 box.visible
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > OM2-05 HELD 1408: chip 390 state.picked.tick
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > R7-084 HELD 1408: header_row 390 box.visible
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > ST-105 HELD 1408: answer_text 390 text.weight
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > ST-109 HELD 1408: answer_card 390 place.above_after.<role>
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > ST-225 HELD 1408: slide_control 390 place.bleed
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-020 HELD 1408: answer_picture 390 place.above_after.<role>
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-039 HELD 1408: column 1280 size.width
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-045 HELD 1408: popup 390 motion.out.type
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-056 HELD 1408: headline 390 text.colour
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-060 HELD 1408: pinned_bar 390 place.layout
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-083 HELD 1408: sub_line 390 text.scale
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-106 HELD 1408: slot 390 size.width
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-145 HELD 1408: review_card 390 box.fill.colour
+test/dyn-look-p05-item-breaks.test.ts > W23, W24, W25 HELD 1408: one cell's drawing taken away → that cell is red > TR-162 HELD 1408: back_button 390 motion.in.type
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-choice/style/exact-answer-text-size and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-choice/style/exact-card-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-choice/style/minimum-answer-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-email/style/exact-box-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-highlight/style/exact-number-size and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-multi-select/style/exact-answer-text-size and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-multi-select/style/exact-card-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-multi-select/style/minimum-answer-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-picture-answers/style/exact-answer-text-size and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-picture-answers/style/exact-card-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-picture-answers/style/minimum-answer-height and the chips it replaces
+test/dyn-look-p05-one-value.test.ts > U26: one value, one control > part-text/style/exact-size and the chips it replaces
+test/dyn-look-p05-reference.test.ts > NOT RUN without P05_REF_DIR, line 2547 · the fixture funnel draws exactly as the base code draws it, in four places at 390 and 1280
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1473 · old data reads as the theme's look, a part's own value as different here
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1476 · a funnel on a saved theme, part-button: the theme and the other funnel stay, this funnel gets the look
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a funnel on a saved theme, part-email: the theme and the other funnel stay, this funnel gets the look
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a group with several values, 'part-amount': only the carried ones leave it
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a group with several values, 'part-car': only the carried ones leave it
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a listed kind, a press and then Save: the save is taken and the look stays on the funnel
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a screen shared by two funnels, the other one holds another value: the part keeps it
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a screen shared by two funnels, the other one holds no value: the part keeps it
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · a screen shared by two funnels, the other one holds the same value: the part gives it up
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · kind: a press on Email also restyles Phone, except a Phone part with its own value
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · per value: the carried value leaves the old store, the others stay and draw as before
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · the old store refuses to give up its value: the press writes nothing at all
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 1803 · two funnels on one quote: the old value goes only after both have pressed, and a press never touches the other funnel
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 1280, a press with unsaved edits: nothing is written and the box says to save first
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 1280, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 390, a press with unsaved edits: nothing is written and the box says to save first
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-button as a listed kind at 390, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 1280, a press with unsaved edits: nothing is written and the box says to save first
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 1280, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 390, a press with unsaved edits: nothing is written and the box says to save first
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · part-email as a listed kind at 390, while the save is not built: the box says so and nothing is written
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 1280 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 1280 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 390 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-button as a listed kind at 390 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 1280 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 1280 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 390 from an address with q, tab and #funnel: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2045 · with a STAND-IN for P01's save, part-email as a listed kind at 390 from the usual address: the press, then Save, is not refused, and the look is on the funnel and off the part
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2101 · Card: a press without a corner leaves this funnel's corner in px
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2101 · Card: only the saved theme holds a corner in px, the step draws
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 2101 · Card: this funnel holds a corner in px, the step draws
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 857 · a per-screen setting is stored on its screen only: count-this-screen-in-the-progress-same-as-this-screen-being-
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 857 · a per-screen setting is stored on its screen only: keep-on-top-while-scrolling-this-screen-overrides-the-funnel
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 882 · a funnel on a saved theme, part-answer-toast: the theme and the other funnel stay, this funnel gets the look
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD line 882 · a funnel on a saved theme, part-popup: the theme and the other funnel stay, this funnel gets the look
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD lines 1476 and 2101 · a funnel on a saved theme, part-card: the theme and the other funnel stay, this funnel gets the look
+test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > a per-screen value draws on its screen only: waits for P06 A-4's reader of the screen's own frame settings
+test/dyn-r7-live-render.test.ts > reproduces the hashes from live git and compares browser styles when installed
+test/fbc-1-15-live-warnings.test.ts > Custom (kept) in the inspector > round-trips every W0 section with the current corner choices
+test/fbc-1-15-live-warnings.test.ts > Custom (kept) in the inspector > round-trips every W0 section with the retired corner choices
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > keeps Save off on every section and part before any touch, including nested and archived content
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > keeps a missing field absent when its empty control is touched
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > lists an explicit widget removal and filters unchanged owned paths and unowned scratch writes
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > lists the concrete path of a moved answer and drops it when that answer's text is restored
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > publishes Undo and Redo from Studio history even when the edited parts are closed
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > publishes each touch across panels and returns to an empty list when both edits are undone
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > reports the stored value and catalogue label, drops a revert and preserves the last property's parent
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > restores a cleared width to its original JSON position after switching parts
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > retains the first snapshot across an installed collect and prunes a layout introduced during editing
+test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > tracks covered widget controls without collecting their untouched siblings
+test/fbc-1-17-setting-source.test.ts > existing-funnels#N1 on the W0 live copy > shows the stored width, an absent width with a surviving parent, and the catalogue's kept 2rem gap
+test/fbc-1-27-preflight-rows.test.ts > replays every enabled W0 link with only checker warnings added to the original reply
+test/fbc-1-29-save-guard.test.ts > sends the mapping widget's removed edge and released offer without rewriting section content
+test/fbc-1-29-save-guard.test.ts > sends zero requests for Save on every section in the W0 copy
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > applies a pending edit to its original choice after a canvas move
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > applies a pending edit to its original choice after a canvas rebuild
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > applies a pending edit to its original choice after a canvas remove
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > collects only the second choice's touched image and reports its concrete path
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > copies only the picked image and the Studio's blank alt text
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > copies only the picked image and the Studio's stored alt text
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > ignores a missing list or an unselected, fractional or out-of-range row
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > keeps an emptied live layout on selection change and preserves concurrent siblings
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > keeps an unmapped image and scopes a live unlock to the selected row
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > populates the Studio's selected choice and flushes its pending edit before binding the third choice
+test/fbc-1-31-row-binding.test.ts > row-relative inspector bindings on the live section copy > preserves a previously empty layout after setting and clearing its only child
+test/fbc-1-34-covered-rows.test.ts > legacy-dom covered rows on live-copy car sections > collects a covered edit once with the original Studio element and preserves prior edits on repaint
+test/fbc-1-34-covered-rows.test.ts > legacy-dom covered rows on live-copy car sections > drives the real Make/Year/Model buttons, linked selects and Other label from their own rows
+test/fbc-1-34-covered-rows.test.ts > legacy-dom covered rows on live-copy car sections > mirrors the real featured list and its reorder, remove and add handlers
+test/fbc-1-34-covered-rows.test.ts > legacy-dom covered rows on live-copy car sections > only resolves configured selectors inside this use's two roots
+test/fbc-1-34-covered-rows.test.ts > legacy-dom covered rows on live-copy car sections > opens S56 at 12, sends one change to Studio, and saves only the validated year-card count
+test/fbc-1-34-covered-rows.test.ts > legacy-dom covered rows on live-copy car sections > uses the second root for Try it and keeps both preview selections out of the section
+test/fbc-1-35-conformance-seeds.test.ts > accepts the car report name on the local section copy
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > keeps a concurrent vertical change and includes a headline edited in the same Studio save
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > keeps a refused name "   " pending and saves its correction
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > keeps a refused name "" pending and saves its correction
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > matches the Studio's dyn prefix to the relative section key and runs its registered validator
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > opens section 13 without a write and persists its Outline and layout edits
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > opens section 15 without a write and persists its Outline and layout edits
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > opens section 26 without a write and persists its Outline and layout edits
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > opens section 38 without a write and persists its Outline and layout edits
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > opens section 55 without a write and persists its Outline and layout edits
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > persists only the selected Outline field fn-outline/section/activity through the real PATCH
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > persists only the selected Outline field fn-outline/section/section-name through the real PATCH
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > persists only the selected Outline field fn-outline/section/vertical through the real PATCH
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > preserves another Studio edit to a sibling when saving one design override
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > runs rule 4 on the five proposed bindings against section 13
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > runs rule 4 on the five proposed bindings against section 15
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > runs rule 4 on the five proposed bindings against section 26
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > runs rule 4 on the five proposed bindings against section 38
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > runs rule 4 on the five proposed bindings against section 55
+test/fbc-1-section-fields-provider.test.ts > Studio section fields on the five L2-19 W0 rows > uses the save validator's reasons for invalid metadata and overrides and rejects unknown fields
+test/fbc-1-theme-dyn-packs.test.ts > keeps both W0 pack lists empty for every variant
+test/fbc-1-w0f-3b-look.test.ts > catalogue inspector on W0 live-copy records > inherits the section's mapped button colour again after clearing an explicit part colour
+test/fbc-1-w0f-3b-look.test.ts > catalogue inspector on W0 live-copy records > renders catalogue drawings, open groups and styles for the selected picture, chip and tab
+test/fbc-1-w0f-3b-look.test.ts > catalogue inspector on W0 live-copy records > shows the Funding part's stored width, its real defaults, and empty pending controls
+test/fbc-1-w0f-3b-look.test.ts > catalogue inspector on W0 live-copy records > shows the price list button's real default-on switch and preserves an explicit off value
+test/fbc-1-w0f-3b-look.test.ts > catalogue inspector on W0 live-copy records > shows the saved dropdown value and names the saved visibility rule using the section's own question and answer
+test/fbc-1-w0f-3b-look.test.ts > catalogue inspector on W0 live-copy records > updates Show when on raw Apply and retains the new sentence when the same question is selected again
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > also identifies the failing control when a script widget blocks Save
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > gives disabled action buttons the muted fill and text, including the primary in each pending row
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > keeps Age's Choice report key editable despite its non-serving quote placements
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > keeps a new section editable and refuses to open saved keys when usage is unavailable
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > leaves the flag-off Studio bytes independent of the live site link and skips the usage read
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > locks Funding's Choice report key until Unlock shows the section's actual offer maps and usage
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > reads subsequent edits afresh after the Studio migration confirmation cancels a Save
+test/fbc-1-w0f-6-live-lock.test.ts > W0 live-copy Choice report-key lock > shows the control and reason for a blocked Save and collects its draft once on retry
+test/fbc-10-05b-live-sweep.test.ts > contract C22, L10-05b — Studio saves on the W0 live copy > preserves the older pin when the untouched section is opened with inspector=2
+test/fbc-10-05b-live-sweep.test.ts > contract C22, L10-05b — Studio saves on the W0 live copy > saves a changed answer map with the a1019481 version bumps and preserves untouched maps
+test/fbc-10-05b-live-sweep.test.ts > contract C22, L10-05b — Studio saves on the W0 live copy > saves a changed headline with the a1019481 version bumps and preserves untouched maps
+test/fbc-10-05b-live-sweep.test.ts > contract C22, L10-05b — Studio saves on the W0 live copy > saves a changed offer with the a1019481 version bumps and preserves untouched maps
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > bumps the section content version once for an edited button label
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > keeps every surviving row when one competing map is removed and an unmapped offer is added
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > matches id-less Studio maps by their authored inputs across a change in list order
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > rebinds only the edited fallback_value map on offer 15 and keeps its priority
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > rebinds only the edited send_as map on offer 15 and keeps its priority
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > saves just the headline and renders it without writing any map or available offer
+test/fbc-10-05c-keep-schema.test.ts > contract C22, L10-05c — edit live-copy section 17 > writes only the reviewed send_as edit on offer 10
+test/fbc-10-25-bind.test.ts > quote-area bindings through the admin routes > validates the shipped specs against route-saved quote areas and the copied live sections
+test/fbc-10-26-check-save.test.ts > section check-save > accepts the outline's content-only PATCH for every untouched W0 section
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > accepts an edit to an existing id-less binding and refuses a second copy of the binding
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > excludes the mapped paused offer from delivery until it is active again
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > refuses a new destination for a paused mapping even if the submitted row keeps its id
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > refuses a paused mapping and selection copied onto a new section
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves a Studio headline edit and preserves the paused mapping
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 10 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 3 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 4 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 6 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 7 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 8 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > saves untouched section 9 with a visible mapping warning and zero writes
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > warns on a retained unmapped selection, allows its removal and refuses to select it again
+test/fbc-10-35-paused-offer-warn.test.ts > contract R-N4, L10-35 — paused offers > warns once per retained mapping at its submitted index among active mappings
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > changes exactly one stored name, retaining row identities, and refuses an older board's save
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > keeps a concurrent rename made after a placement edit was validated
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > keeps an omitted label and distinguishes an explicit clear, including legacy whitespace
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > keeps stored conditions and names when saving the funnel slot dialog
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > keeps stored conditions and names when saving the shared slot dialog
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > preserves the stored A/B allocation order and weights through both board saves
+test/fbc-10-36-page-names.test.ts > L10-36 — board saves on live-copy variant 39 > sends all 12 stored names and performs zero writes on an untouched save
+test/fbc-10-37-picker-v2-fields.test.ts > part value picker in inspector 2 > binds text revealed by an opened group and by a tab change without another part selection
+test/fbc-10-37-picker-v2-fields.test.ts > part value picker in inspector 2 > inserts 'Age' at the caret and reopens its saved chip
+test/fbc-10-37-picker-v2-fields.test.ts > part value picker in inspector 2 > inserts 'Estimate' at the caret and reopens its saved chip
+test/fbc-10-37-picker-v2-fields.test.ts > part value picker in inspector 2 > inserts 'Offer timer' at the caret and reopens its saved chip
+test/fbc-10-37-picker-v2-fields.test.ts > part value picker in inspector 2 > offers {+} beside the live-copy headline without dirtying the part
+test/fbc-10-37-picker-v2-fields.test.ts > part value picker in inspector 2 > rebinds on populate, preserves an existing id and skips the new part’s icon field
+test/fbc-2-01-save-issues.test.ts > contract C2, L2-01 — save issues in the Outline > checks the stored content of every untouched W0 section against its saved mappings
+test/fbc-2-12-rename-answers-mode.test.ts > keeps every W0 section's public projection and markup byte-identical after naming every part
+test/fbc-2-14-theme-picker.test.ts > L2-14 saved-funnel previews > header counter parity — L8a-14b
+test/fbc-2-19-bind-editor-screens.test.ts > round trips on W0 sections and their quotes > Show as changes only display_mode and picking A screen clears the override
+test/fbc-2-19-bind-editor-screens.test.ts > round trips on W0 sections and their quotes > edits Move on after in the timing editor and persists only the new duration
+test/fbc-2-19-bind-editor-screens.test.ts > round trips on W0 sections and their quotes > edits only Header on the open screen and keeps the other screen and quote settings on save
+test/fbc-2-19-bind-editor-screens.test.ts > round trips on W0 sections and their quotes > hides a copied part without rewriting its label or the section
+test/fbc-2-19-bind-editor-screens.test.ts > round trips on W0 sections and their quotes > hides only the open screen's counter in its quote's progress area
+test/fbc-2-19-bind-editor-screens.test.ts > round trips on W0 sections and their quotes > opens all six entries on five copied sections without changing JSON, sending a write or creating an area
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists no Answer toast in W0 section 17 (no question there has a message after an answer)
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists no Answer toast in W0 section 43 (no question there has a message after an answer)
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists no Answer toast under a question without a message after an answer in Walk section 100
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists no Answer toast under a question without a message after an answer in Walk section 71
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists no Answer toast under a question without a message after an answer in Walk section 74
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists one Answer toast under each question with a message after an answer in Walk section 81
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists one Answer toast under each question with a message after an answer in Walk section 84
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > lists one Answer toast under each question with a message after an answer in Walk section 85
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > omits Pop-up when the stored mode is null
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > omits Pop-up when the stored mode is screen
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > opens Pop-up from the first row of the current section with its section record
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > opens the clicked question once and Back restores its own panel
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > sends no changed path on an untouched Answer toast Save and allows an actual edit
+test/fbc-2-20-outline-views.test.ts > L2-20 outline settings views > sends no changed path on an untouched Pop-up Save and allows an actual edit
+test/fbc-3-06-car-source.test.ts > W0 car insurance sections > edits S56's year-card count from its catalogue row through the vehicle widget
+test/fbc-3-06-car-source.test.ts > W0 car insurance sections > finds six vehicle-source parts in the copied sections
+test/fbc-3-12-address.test.ts > round-trips every copied Address and ZIP in its original section
+test/fbc-3-21-choice-bindings.test.ts > answers-table rows locked on live sections — L3-42
+test/fbc-3-39-offer-map.test.ts > W0 Credit Score with two mapped offers > displays the existing missing internal field message without adding or removing any mapping
+test/fbc-3-39-offer-map.test.ts > W0 Credit Score with two mapped offers > moves the original rows and button, shows the classic fields and values, and saves an untouched map byte for byte
+test/fbc-3-39-offer-map.test.ts > W0 Credit Score with two mapped offers > opens the Mapping drawer without admitting a section edit or dropping answer_maps from the PATCH
+test/fbc-3-39-offer-map.test.ts > W0 Credit Score with two mapped offers > remove one Fundera destination through its picker and PATCH exactly that edge
+test/fbc-3-39-offer-map.test.ts > W0 Credit Score with two mapped offers > replace one Fundera destination through its picker and PATCH exactly that edge
+test/fbc-3-39-offer-map.test.ts > W0 Credit Score with two mapped offers > saves a field replacement followed by a sibling removal without another click in the widget
+test/fbc-3-split-questions.test.ts > captures the original question spec once
+test/fbc-3-split-questions.test.ts > matches the question spec, ordered type map, tiles and conformance before the split
+test/fbc-4-17-card-group-bindings.test.ts > opens section 43's copied Stack without changing its nested questions
+test/fbc-4-split-motion.test.ts > captures the original motion spec and conformance results once
+test/fbc-4-split-motion.test.ts > matches the original motion spec and conformance results
+test/fbc-5a-05-goto.test.ts > Studio after-answer collector > preserves all 64 live-copy sections byte for byte and finds no reserved answer values
+test/fbc-5b-33-letters-server.test.ts > preserves the complete serialized W0 AmONE business-loans payload
+test/fbc-6a-37-timer-stick.test.ts > Timer stuck to the top or bottom: save gate and projection > validates and projects every live-copy section exactly as before the widening
+test/fbc-8b-17-bind-theme-a.test.ts > shows every copied palette, both fonts and the stored body size, with byte-identical untouched collects
+test/fbc-8b-19-bind-theme-b.test.ts > round-trips every saved KV record in the source snapshot and edits only its field look
+test/fbc-9a-01-keys.test.ts > matches each stored ID, record and path in keys.tsv byte for byte
+test/fbc-9a-20-messages-pay-button.test.ts > copies the catalogue's message groups and labels exactly
+test/fbc-9a-38-bind-addon-account-getapp.test.ts > round-trips every stored one-tap Checkout from the W0 copy
+test/fbc-9a-39-checkout-widgets.test.ts > round-trips the W0 Checkout rows byte for byte before editing one path
+test/fbc-9a-paypro-moments.test.ts > keeps every W0 live-copy section on the classic runtime
+test/fbc-9b-split-offer-screens.test.ts > captures the original offer screen spec and conformance problems once
+test/fbc-9b-split-offer-screens.test.ts > matches the spec and conformance problems captured before the split
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > collects a covered widget once and copies only its owned additions, changes and deletions
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > isolates nested input, snapshot and output and compares their JSON text including key order
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > keeps an unmatched stored width byte for byte until an exact mapped label replaces it
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > maps a width selection and keeps a loaded layout emptied by Auto
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > matches lock fields by full path or last segment and permits a draft edit
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > prunes empty parents introduced earlier in the same collect and stops at an original parent
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > prunes the layout a widget removes and a scalar recreates then empties in the same collect
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > reports net changed paths once and preserves key order when a later binding restores a width
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > requires the confirmed question_key unlock on each live load
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > round-trips every node and the stored content_json text without reading controls or applying seeds
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > runs the four exported function sources in a fresh VM with the same results on a section row
+test/inspector-engine-binder.test.ts > inspector binder on the live section copy > scales numbers, preserves typed text and explicit false, and ignores missing input
+test/inspector-engine-catalogue.test.ts > approved catalogue sources > checks equal bytes and reports the first stale entry after one copied label changes
+test/inspector-engine-catalogue.test.ts > approved catalogue sources > exits 1 and names an id that still collides after numbering
+test/inspector-engine-catalogue.test.ts > approved catalogue sources > reproduces the shipped bytes and hashes all nine chapters in load order
+test/inspector-engine-conformance.test.ts > inspector conformance on the live section copy > 4 — keeps sibling questions in scope when validating a conditional dropdown
+test/inspector-engine-conformance.test.ts > inspector conformance on the live section copy > 7 — identifies the nested control when collect corrupts the failed removal result despite plausible change metadata
+test/inspector-engine-conformance.test.ts > inspector conformance on the live section copy > 7 — identifies the nested control when collect corrupts the untouched result despite plausible change metadata
+test/inspector-engine-conformance.test.ts > inspector conformance on the live section copy > 7 — identifies the nested control when collect corrupts the wrong sibling result despite plausible change metadata
+test/inspector-engine-conformance.test.ts > inspector conformance on the live section copy > 7 — round-trips an unmatched stored mask, changes exactly its path, and removes it on the absent option
+test/inspector-engine-conformance.test.ts > inspector conformance on the live section copy > returns zero problems for checks 1–7 on the real inputs and every copied section
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > accepts every shipped spec with the copied sections and funnels
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > attributes an extra reported path to the edited option and live node
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > checks 'part-free-text/content/allowed' on section 21 components[3]
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > checks 'part-text/animation/count-up-when-sho…' on section 11 components[2]
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > checks 'part-text/style/alignment' on section 11 components[2]
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > checks 'part-yes-no/style/picked-answer-looks' on section 4 components[2]
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > preserves the section column's sibling settings when validating a timing edit
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > reports only net edits when a mapped option shares its loaded parent with another option
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > validates an alternate path on the selected answer and probes only that answer's stored paths
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > validates every frame option on the stored document from funnel 12
+test/inspector-engine-ext-conformance-owners.test.ts > conformance on the copied records > validates every funnel-theme option on the stored document from funnel 12
+test/inspector-engine-ext-conformance-theme.test.ts > keeps the shipped specs green on the copied sections and funnels
+test/inspector-engine-ext-conformance.test.ts > checks all shipped inputs and preserves the loaded props of section 4 components[2] on clear
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > dispatches a registered action once with the active record and leaves unavailable actions inert
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > displays stored row values, JSON objects and array counts from the right owners
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > draws all three std timeline siblings enabled and attributes Pulse to the timeline
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > keeps an unbound catalogue row byte-identical beside live covered rows
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > lists editable text and textarea inputs only while visible, and emits once per populate
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > routes covered input, change and button clicks from nested groups to the available owner
+test/inspector-engine-ext-controls.test.ts > C4 and C5 on the live section copy > shows provider text and rows, replacing old rows and keeping cell values as text
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > assigns distinct form owners to same-name radios in two configured group slots
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > attributes the vehicle editor's direct click and input to its owned live value
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > dispatches answer rows and Other to their own island functions on the same question
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > exposes the latest event target and its populate reset in a script widget's public context
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > keeps a typed choice byte-identical when the Studio source button creates an empty props object
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > keeps the loaded parent when a direct editor clears its last setting (initially empty)
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > keeps the loaded parent when a direct editor clears its last setting (stored label)
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > moves every matching root once in document order and resolves the last target for each call
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > opens the real variable picker on the configured Copy field when its static ID also exists in classic Studio
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > renders each configured Studio group in its slot and preserves its scratch across collections
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > resolves each after_answer variable picker to its own message in two configured slots
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > retains a scalar edit inside the configured group's owned object when another group field changes
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > retains successive changes when an island collector only reads the last checkbox
+test/inspector-engine-ext-legacy.test.ts > per-use Studio editors on live-copy questions > retains the first-match, fill(record), save() convention when a binding omits use
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > collects a section primary through collect(record) and excludes it from provider writes
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > collects no paths or writes across every part of five live-copy sections, including nested children
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > disables missing and null owners, including direct input notifications
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > keeps a funnel-theme scalar off the selected part
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > keeps an edit made while a provider write is in flight, including a revert to the opened value
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > keeps an owner's custom selection and absent toggle when the Studio decorates the selected part
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > keeps one edited answer-map row across part and panel switches and writes the section once
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > repopulates only the resolving owner and retains the selected part's pending input
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > resolves row paths against the section's list and keeps its other map rows intact
+test/inspector-engine-ext-records.test.ts > C1 record providers in the shipped inspector > saves owners in order, skips exceptions and retains a rejected write for retry
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > keeps a stored count-up object checked and deletes only its path when switched off
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > keeps the siblings in a loaded binding path when the selected option writes a child
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > maps Timer Show chips in catalogue order, repopulates all three and clears the empty selection
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > matches the first answer type and format and dispatches one Studio swap per select pick
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > moves Slider Look between its two paths in both directions, preserving existing parents
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > passes the Studio-installed collected node to the next swap
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > preserves a swap chip's record when Studio is absent and calls the hook when available
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > recognizes stored false as present and keeps it when checked
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > recognizes stored null as present and keeps it when checked
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > recognizes the catalogue's literal plus sign in both single and joined multi-chip labels
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > requires the question_key unlock when that alternate path would be cleared
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > shows unmatched alternate values as Custom (kept) and clears each competing leaf on a pick
+test/inspector-engine-ext-scalars.test.ts > C6 scalar forms on live-copy parts > writes the configured presence value only when the path is absent
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > cancels before the adapter collects or sends and allows a later Save
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > duplicates the range question with a new id and field and selects the copy
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > keeps a pending shared label through a swap and clears the outgoing date limit
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > opens the linked part and tab, and uses the visible panel for subsequent tab links
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > projects only the pending nested edit and keeps the loaded parent, legacy spelling and section columns
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > reads the complete draft without changing a byte of the stored content or Studio state
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > swaps through the Accept rule once, keeps shared fields and reopens the new panel
+test/inspector-engine-ext-studio-api.test.ts > V2 Studio API on the live section copy > undoes and redoes a real toolbar move in the Studio history
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > PATCHes the assigned saved theme and PUTs only the stored frame configuration
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > PUTs precisely one edited inline theme field, then clears it without pruning its loaded parent
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > carries the progress GET's ETag on each edited save and keeps the inactive counter
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > filters the supplied record to the reported paths, including when a widget returns unrelated changes
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > keeps a funnel from a different quote out of every control
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > keeps conflicting edits to the same progress style pending without overwriting the other edit
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > loads the only funnel's stored theme into the part control and saves nothing on an untouched page
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > offers a Which funnel? pick for quote 13's three funnels and edits the first until another is picked
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > opens a standalone section without fetching or writing any remote record
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > retains a stale progress edit after the real 412 and preserves the other editor's counter change on retry
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > still refuses a funnel-own setting while the funnel's saved theme exists (FULL-V2)
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > treats a saved theme deleted after it was assigned as no saved theme: nothing disabled, own look edits (FULL-V2, C-34)
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > uses the public id selected from a multi-funnel quote and keeps its siblings intact
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > writes a saved-theme style edit of a funnel with no saved theme into the funnel's own dyn group only (C-34)
+test/inspector-engine-ext-studio-records.test.ts > Studio remote records > writes only the changed pop-up rule field through the quote route
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > accepts every stored section without a client migration in the real save validator
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > keeps a newer section edit on screen when the submitted section and theme both succeed
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > keeps a section edit pending through a move-to-frame content-only PATCH
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > keeps both edits on a refused PATCH and honors a section revert before the theme retry
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > keeps the base flag-on PATCH body byte for byte, including the four answer maps, without a provider write or seed
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > loads section-owned controls without a classic section group and PATCHes only the edited optional column
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > saves the other part and preserves the correct legacy representation (V2 false)
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > saves the other part and preserves the correct legacy representation (V2 true)
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > seeds a new Contact and its children through the library and relative insert, never through duplicate or save
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > unlocks the section controls after the detail arrives and sends just the edited column with the section
+test/inspector-engine-ext-studio-save.test.ts > Studio save on the live copy > waits for the section PATCH, keeps a failed theme PUT pending, and retries before navigating
+test/inspector-engine-ext-views.test.ts > C2 and C3 on the live copy > drives a standalone theme-colours screen without Studio and collects only a touched theme path
+test/inspector-engine-ext-views.test.ts > C2 and C3 on the live copy > opens the answers table on row zero and restores the host's row and pending edit with Back
+test/inspector-engine-ext-views.test.ts > C2 and C3 on the live copy > routes vehicle sources and the marked TwoButtonYesNo and preserves every other live-copy route
+test/z4-editor-load-failures.test.ts > Z4-2: the engine check fails > a dyn answer keeps every row; a classic answer hides the dyn-only rows without a log
+test/z4-editor-load-failures.test.ts > Z4-2: the engine check fails > on a network error edits as classic: hides the dyn-only rows with the note and logs
+test/z4-editor-load-failures.test.ts > Z4-2: the engine check fails > on a refused check (500) edits as classic: hides the dyn-only rows with the note and logs
+test/z4-editor-load-failures.test.ts > Z4-2: the engine check fails > on an answer without yes/no edits as classic: hides the dyn-only rows with the note and logs

@@ -86,6 +86,7 @@ function island(id: number, qid: string, tab?: string) {
     between(script, "  function walkTree(", "  function internalFieldsOf("),
     between(script, "  function moveWithin(", "  // dynfunnel T8 (e):"),
     between(script, "  function regenerateIds(", "  function wrapSelection("),
+    between(script, "  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
     between(script, "  function nodeRowId(", "  // A row-id worn by exactly ONE"),
     between(script, "  function afterModelChange(", "  // --- R4a E3-NEW-7"),
     between(script, "  function reopenQuery(", "  // §6.2/§6.4 per-choice selection:"),
@@ -217,13 +218,20 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("V2 
     const activeTab = () => panel.querySelector('[data-insp-tab-btn][aria-selected="true"]')!.getAttribute("data-insp-tab-btn");
     expect(ui.studio.selected().question_id).toBe(email);
     expect([panel.hidden, activeTab(), panel.querySelector('[data-insp-tab="Style"]')!.hidden]).toEqual([false, "Style", false]);
-    for (const name of ["Content", "animation", "ACTION"]) {
+    for (const name of ["Content", "animation", "SHOW WHEN"]) {
       ui.studio.openTab(name);
       expect(activeTab()!.toLowerCase()).toBe(name.toLowerCase());
     }
+    // Links and findings still say "action": its settings are the closed group "After" in Content.
+    const after = panel.querySelector('[data-insp-group="part-email/content/after"]')!;
+    expect(after.open).toBeFalsy();
+    const find = panel.querySelector.bind(panel); // the mini DOM knows no "$="
+    panel.querySelector = (query: string) => find(query.replace('[data-insp-group$="/content/after"]', '[data-insp-group="part-email/content/after"]'));
+    ui.studio.openTab("ACTION");
+    expect([activeTab(), after.open]).toEqual(["Content", true]);
     ui.studio.openTab('style"]');
-    expect(activeTab()).toBe("Action");
-    expect(new URLSearchParams(ui.reopenQuery()).get("tab")).toBe("action");
+    expect(activeTab()).toBe("Content");
+    expect(new URLSearchParams(ui.reopenQuery()).get("tab")).toBe("content");
     expect(JSON.stringify(ui.state)).toBe(before);
     expect(ui.api.changes()).toEqual([]);
   });

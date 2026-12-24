@@ -40,6 +40,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages, dynOfferKinds } from "./dynamic/slots";
 import leadgenApi, { dispatchDynAdmin, type Paging } from "./router";
 import * as data from "../data";
+import { leadgenDeveloperPage } from "./developer/page";
 import {
   adminLayout,
   adminStandalonePage,
@@ -51,6 +52,8 @@ import {
 // helpers also serve the CONVERSIONS product, and a shell-level include is
 // exactly what added 5,477 bytes to every conversions admin page in F10.
 import { LG_CLIP_REVEAL_SCRIPT } from "./clip-reveal";
+// The cursor rule for every window, on the same terms; before the clip reveal, because tests cut the page script there.
+import { LG_WINDOW_FOCUS_SCRIPT } from "./window-focus";
 import {
   leadgenOffersListPage,
   leadgenOffersNewPage,
@@ -257,7 +260,7 @@ export function leadgenPageShell(options: {
     conversionsUiEnabled: options.conversionsUiEnabled,
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
-    scripts: LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
+    scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }
 
@@ -283,7 +286,7 @@ export function leadgenStandalonePageShell(options: {
     title: "LeadGen",
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : ""),
-    scripts: LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
+    scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
   });
 }
 
@@ -364,6 +367,7 @@ leadgenUi.get("/admin/leadgen/offers/:id/edit", leadgenOfferEditorPage);
 leadgenUi.get("/admin/leadgen/sections", leadgenSectionsListPage);
 leadgenUi.get("/admin/leadgen/sections/new", leadgenSectionsNewPage);
 leadgenUi.get("/admin/leadgen/sections/:id/edit", leadgenSectionEditorPage);
+leadgenUi.get("/admin/leadgen/developer", leadgenDeveloperPage);
 
 // Themes manager — LIVE (Phase D, contract v3.1 §10). Standalone page, not a
 // tab: reached from the Section Builder, never from the top-level nav.

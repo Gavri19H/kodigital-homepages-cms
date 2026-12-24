@@ -12,9 +12,9 @@ const key = "box.corners.all";
 const part = { partType: "ButtonAnswerGroup", partIndex: 2 };
 const targetId = "sec-example";
 const plan = "/api/admin/leadgen/looks/plan";
-async function mount(mode = "dyn", own = false) {
-  const node = { type: part.partType, question_id: "chosen", ...(own && { look: { answer_card: { [key]: 8 } } }) };
-  const content = { components: [{ type: part.partType, question_id: "first", hidden: true },
+async function select(mode = "dyn", own = false, partType = part.partType) {
+  const node = { type: partType, question_id: "chosen", ...(own && { look: { answer_card: { [key]: 8 } } }) };
+  const content = { components: [{ type: partType, question_id: "first", hidden: true },
     { type: "Stack", children: [{ ...node, question_id: "second" }, { type: "Columns", children: [node] }] }] };
   const section = { public_id: targetId, content_json: content, revision: "rev-example" };
   const calls: any[] = [];
@@ -46,6 +46,11 @@ async function mount(mode = "dyn", own = false) {
   selected = structuredClone(node);
   events.select!();
   await tick();
+  return { root, calls };
+}
+/** The answer part with its answer card chosen, whichever element the panel opens on. */
+async function mount(mode = "dyn", own = false) {
+  const { root, calls } = await select(mode, own);
   const picker = one(root, "data-here-role");
   expect(picker.children.filter(c => c.value === "answer_card")).toHaveLength(1);
   if (mode !== "classic" && picker.value !== "answer_card") {
@@ -66,6 +71,28 @@ it("reads a nested selection in stored order and shows the theme in grey without
   expect(calls.every(c => c.url === plan && !c.body.changes)).toBe(true);
   expect(field().getAttribute("placeholder")).toBe("4 px");
   expect(having(root, "data-here-dot")).toHaveLength(0);
+});
+
+it.each([ // the paywall's button and the Subtitle; "Pinned bar" is still in the button's list, only not first to open
+  ["ContinueButton", "button", "Button", ["Pinned bar", "Button", "Button text", "Part slot"]],
+  ["Subheadline", "sub_line", "Sub-line", ["Sub-line", "Highlight", "Part slot"]],
+])("%s opens on its own look, not on an element drawn beside it", async (partType, role, label, offered) => {
+  const { root, calls } = await select("dyn", false, partType);
+  const picker = one(root, "data-here-role");
+  expect(picker.children.map(c => c.textContent)).toEqual(offered);
+  expect(picker.children.find(c => c.value === picker.value)!.textContent).toBe(label);
+  expect(calls.map(c => c.body)).toMatchObject([{ role, part: { partType, partIndex: 2 } }]); // the first look asked for, and the only one
+  expect(having(root, "data-look-key").length).toBeGreaterThan(0);
+});
+
+it("draws no line that lists the set values: not with nothing set, not after an edit, not after Save", async () => {
+  const { root, edit, save, field } = await mount();
+  const drawn = () => [having(root, "data-look-tab-toggle").length, having(root, "data-look-summary").length, field().value];
+  expect(drawn()).toEqual([6, 0, ""]);
+  edit();
+  expect(drawn()).toEqual([6, 0, "12"]);
+  await save();
+  expect(drawn()).toEqual([6, 0, "12"]);
 });
 
 it("sends one edited key and the planned section revision", async () => {

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VEHICLE_LIVE_KEY, vehicleMakeKey, vehicleMakesKey, vehicleMakeUrl } from "../src/leadgen/vehicles/format";
 import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
@@ -46,7 +47,7 @@ beforeAll(async () => {
   if (!existsSync(chromium.executablePath())) return;
   db = await openCatalogue();
   db.store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
-  browser = await chromium.launch({ args: ["--single-process"] });
+  browser = await chromium.launch({ args: browserArgs });
   const context = await browser.newContext();
   editor = await context.newPage();
   page = await context.newPage();
@@ -224,7 +225,8 @@ it.skipIf(!existsSync(chromium.executablePath())).each(["first", "last"])(
     await ui.panel.locator('[data-insp-group$="/' + mediaGroup + '"] > summary').click();
     const place = ui.field(mediaGroup + "/place");
     expect(await place.locator('[data-l2="media-place"][value="background"]').isChecked()).toBe(true);
-    const right = place.locator('[data-l2="media-place"][value="right"]');
+    // A chip since WI-37: a person presses the word, the round input itself is not drawn.
+    const right = place.locator("label", { has: ui.panel.page().locator('[data-l2="media-place"][value="right"]') });
     if (order === "first") await right.check();
     await ui.choose(mediaGroup + "/size", "Extra large");
     await ui.field(mediaGroup + "/picture-reaches-the-card-edge").locator('input[type="checkbox"]').check();

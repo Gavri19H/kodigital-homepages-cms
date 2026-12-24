@@ -159,14 +159,14 @@ it("lists the funnel's screens for Decline does and stores go_to only when one i
 it("copies this exit offer's pop-up look to the funnel's other exit offers, and Back to the funnel default clears it", async () => {
   const { document, inspector, popups } = await view();
   const field = control(document, "style/look-for-the-whole-funnel");
-  field.querySelectorAll("button").find(b => b.textContent === "Use this look for every part of this kind")!.click();
+  field.querySelectorAll("button").find(b => b.textContent === "Use for whole funnel")!.click();
   const [change] = inspector.collectOwners().filter((item: { owner: string }) => item.owner === "quote-area:popups");
   const rules = change.record.rules as Record<string, unknown>[];
   // Row 0 (leave_pointer, sheet) is the source; row 2 (back_press, card) is an exit offer; row 1 (a condition) is not.
   expect(rules.map(rule => rule.shape)).toEqual(["sheet", "sheet", "sheet"].map((shape, i) => i === 1 ? popups.rules[1].shape : shape));
   expect(change.paths.map(String)).toContain("rules");
   const reset = await view();
-  control(reset.document, "style/look-for-the-whole-funnel").querySelectorAll("button").find(b => b.textContent === "Back to the funnel default")!.click();
+  control(reset.document, "style/look-for-the-whole-funnel").querySelectorAll("button").find(b => b.textContent === "Reset to theme")!.click();
   const [cleared] = reset.inspector.collectOwners().filter((item: { owner: string }) => item.owner === "quote-area:popups");
   const after = cleared.record.rules as Record<string, unknown>[];
   expect(after[0]!.shape).toBeUndefined();

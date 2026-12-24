@@ -46,14 +46,13 @@ function page(extra: Record<string, Binding> = {}, entries = [choice], browser =
   new Script(inspectorClientScript()).runInNewContext({ document, window, fetch });
   const client = window.__LG_INSPECTOR__;
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
-  const input = field(preference.id).querySelector('input[role="switch"]')!;
   function expectSource(id: string, source: ReturnType<Inspector["sourceOf"]>, label = "") {
     expect(client.sourceOf(id), id).toBe(source);
     // A widget may draw the rows it covers inside its own row (P01's units block); each row keeps its own one span.
     const slots = field(id).querySelectorAll("[data-lg-source]").filter(slot => slot.closest("[data-insp-control]") === field(id));
     expect(slots.map(slot => [slot.textContent, slot.hidden]), id).toEqual([[label, !label]]);
   }
-  return { html, document, field, input, client, expectSource, window, fetch };
+  return { html, document, field, client, expectSource, window, fetch };
 }
 
 function storage() {
@@ -162,15 +161,13 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     const notify = vi.fn();
     ui.client.on("changes", notify);
     ui.client.populate(choice, stored);
-    expect(ui.input.checked).toBe(preference.drawn);
+    expect(preference.drawn).toBe(false);
     ui.expectSource(width, "part");
     ui.expectSource(gap, "kept");
     expect(ui.field(gap).querySelector("[data-insp-custom-kept]")?.textContent).toBe("Custom (kept)");
     expect(localStorage.setItem).not.toHaveBeenCalled();
 
-    ui.input.checked = true;
-    ui.input.fire("input");
-    ui.input.fire("change");
+    ui.client.showSources(true);
     expect(localStorage.setItem.mock.calls).toEqual([[storageKey, "1"]]);
     ui.expectSource(width, "part", "This part");
     ui.expectSource(gap, "kept", "Kept (old value)");
@@ -180,7 +177,6 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     expect(ui.field(gap).querySelector("[data-insp-custom-kept]")).toBeNull();
     ui.client.showSources(false);
     ui.expectSource(width, "theme");
-    expect(ui.input.checked).toBe(false);
     expect(localStorage.setItem.mock.calls).toEqual([[storageKey, "1"], [storageKey, "0"]]);
 
     for (const [i, part] of [stored, inherited].entries()) {
@@ -199,18 +195,18 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
   });
 });
 
-it("keeps the preference in its catalogue tab, restores it after reload and preserves pending edits", () => {
+// Design: checklist D-10. "Show setting sources" is a developer tool: no panel an operator opens draws it.
+// Its new home, the developer page, is asserted in dyn-r7-catalogue-editor.test.ts (label, off at first, on, kept after a reload).
+it("draws the switch in no operator panel, restores the preference after reload and preserves pending edits", () => {
   const localStorage = storage();
   const ui = page({}, [existing, choice], { localStorage });
-  const entry = ui.input.closest("[data-insp-entry]")!;
-  expect(entry.getAttribute("data-insp-entry")).toBe(existing);
-  expect(ui.input.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("When it opens");
-  expect(ui.input.disabled).toBe(false);
-  expect(ui.field(preference.id).textContent).toBe("Show setting sources");
+  for (const shown of [ui, page({}, [choice], { localStorage: storage() })]) {
+    expect(shown.document.querySelectorAll("[data-insp-control]").map(row => row.textContent)
+      .filter(words => /^Show (setting sources|where each setting comes from)/.test(words.trim()))).toEqual([]);
+  }
   const part = { type: "ButtonAnswerGroup", layout: { width: "s" } };
   ui.client.populate(existing, part);
-  ui.input.checked = true;
-  ui.input.fire("change");
+  ui.client.showSources(true);
   expect(ui.client.sourceOf(preference.id)).toBeNull();
   expect(ui.client.collect(part)).toEqual({ record: part, changed: false });
   ui.client.populate(choice, part);
@@ -229,7 +225,6 @@ it("keeps the preference in its catalogue tab, restores it after reload and pres
   ui.expectSource(width, null);
   const writes = localStorage.setItem.mock.calls.length;
   const reopened = page({}, [choice], { localStorage });
-  expect(reopened.input.checked).toBe(true);
   reopened.client.populate(choice, { type: part.type, layout: { width: "m" } });
   reopened.expectSource(width, "part", "This part");
   expect(localStorage.setItem.mock.calls).toHaveLength(writes);
@@ -239,12 +234,10 @@ it("works in memory when the browser blocks access to localStorage", () => {
   const ui = page({}, [choice], { get localStorage(): never { throw new Error("Storage is blocked"); } });
   const part = { type: "ButtonAnswerGroup", layout: { width: "s" } };
   ui.client.populate(choice, part);
-  expect(ui.input.checked).toBe(false);
+  ui.expectSource(width, "part");
   ui.client.showSources(true);
-  expect(ui.input.checked).toBe(true);
   ui.expectSource(width, "part", "This part");
-  ui.input.checked = false;
-  ui.input.fire("change");
+  ui.client.showSources(false);
   ui.expectSource(width, "part");
   expect(ui.client.changes()).toEqual([]);
   expect(ui.client.collect(part)).toEqual({ record: part, changed: false });

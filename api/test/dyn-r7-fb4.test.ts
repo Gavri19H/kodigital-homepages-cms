@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { chromium, type Browser, type Page } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
 import { loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { todayRenderer } from "./helpers/dyn-look-base";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -38,7 +40,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       keys: [...store.keys()].filter(name => name.startsWith(prefix ?? "")).map(name => ({ name })),
       list_complete: true, cacheStatus: null,
     });
-    browser = await chromium.launch({ args: ["--single-process"] });
+    browser = await chromium.launch({ args: browserArgs });
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
@@ -73,6 +75,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     return page.locator(`[data-outline-path="${path}"]:visible`).first();
   };
   const tile = (part: string) => page.locator('[data-part-group] [data-part-id="part-' + part + '"]');
+  // Design: approved prototype #v-studio, Layers (tools/p10/checklists/D-02-layers.json): the rail's tabs are Layers | Add; the Add tab holds
+  // the part picker that stood behind "+ Add part". Undo stands in the top bar's ⋯ (D-01-topbar.json; PLAN-P07 WI-05, WI-01).
+  const rail = (name: "Layers" | "Add") => page.locator(".studio-cell-library").getByText(name, { exact: true }).first().click({ timeout: 3000 });
+  const undo = async () => {
+    await page.locator("[data-studio-topbar]").getByText("⋯", { exact: true }).click({ timeout: 3000 });
+    await page.locator("[data-studio-topbar]").getByRole("button", { name: "Undo", exact: true }).click({ timeout: 3000 });
+  };
   const control = (key: string) => page.locator('[data-insp-control="' + key + '"]');
   const tab = (name: string) => page.locator('[data-insp-tab-btn="' + name + '"]:visible').first().click();
   async function open(n: number) {
@@ -170,7 +179,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const before = await page.locator("[data-outline-qid]").count();
     const add = async () => {
       if (source === "palette") {
-        await page.locator("[data-part-toggle]").click();
+        await rail("Add");
         await tile("card").click();
       } else {
         await page.locator('[aria-label="Part actions"]').click();
@@ -189,9 +198,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
     await add();
     await page.locator("[data-part-card-accept]").click();
+    await rail("Layers");
     expect(await page.locator("[data-outline-qid]").count()).toBe(before + 1);
     const index = source === "palette" ? 8 : 7;
-    expect(await row(index).locator("[data-outline-row]").first().textContent()).toBe("Card");
+    // D-02 draws a row as its name and, in grey, its first words: a new Card is bare, a Card around a part shows that part's words.
+    const name = await row(index).locator("[data-outline-row]").first().textContent();
+    if (source === "palette") expect(name).toBe("Card"); else expect(name).toMatch(/^Card \S/);
     await save();
     expect(stored(103)[index]?.type).toBe("CardPanel");
   }, 15000);
@@ -228,7 +240,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       await page.mouse.up();
     }
     expect(await row(0).locator("[data-outline-row]").first().textContent()).toBe(name);
-    await page.locator('[data-outline-act="undo"]').click();
+    await undo();
     expect(await picture.textContent()).toBe(name);
     if (kind === "keyboard") {
       await picture.press("Alt+ArrowUp");
@@ -240,7 +252,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   it("offers alignment on a new Text", async () => {
     await open(86);
     await row(0).locator("[data-outline-row]").first().click();
-    await page.locator("[data-part-toggle]").click();
+    await rail("Add");
     await tile("text").click();
     await tab("Style");
     const field = control("part-text/style/alignment");
@@ -249,12 +261,68 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await field.locator('[data-insp-option="Centre"]').click();
     expect(await field.locator('[aria-pressed="true"]').textContent()).toContain("Centre");
     await save();
-    expect(stored(86)[1]).toMatchObject({ type: "TextBlock", props: { dyn: { text_look: { align: "center" } } } });
-  }, 12000);
+    // "Each value is stored once" (CONTRACT section 6 rule 2; look/write-through.ts): Save moves the choice to the
+    // part's look and empties the old field.
+    const text = stored(86)[1]!;
+    expect(text).toMatchObject({ type: "TextBlock", look: { body_text: { "text.align": "center" } } });
+    expect(text.props?.dyn ?? {}).toEqual({});
+    // Reopened after the reload, the panel still shows the choice and nothing waits to be saved.
+    await row(1).locator("[data-outline-row]").first().click();
+    await tab("Style");
+    expect(await field.locator('[aria-pressed="true"]').allTextContents()).toEqual(["Centre"]);
+    expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
+    // The visitor page of quote 16's funnel, from the saved rows. Its scripts are left out: only the drawing counts.
+    const one = (sql: string, ...args: number[]) => db.prepare(sql).get(...args) as Record<string, unknown>;
+    const funnel = one("SELECT * FROM leadgen_funnels WHERE quote_id=?", 16);
+    const today = await todayRenderer();
+    const resolved = await today.resolve(bindings.DB, one("SELECT * FROM leadgen_site_quotes WHERE quote_id=? ORDER BY enabled DESC", 16),
+      funnel, one("SELECT * FROM leadgen_funnel_variants WHERE funnel_id=? ORDER BY status='active' DESC, id", Number(funnel.id)));
+    const theme = JSON.parse(store.get("lg-funnel-themes")!)[JSON.parse(String(funnel.theme_json)).theme_id];
+    await page.setContent(today.page(resolved, theme).replace(/<script\b[\s\S]*?<\/script>/g, ""), { waitUntil: "domcontentloaded" });
+    const drawn = page.locator(`[data-question-id="${text.question_id}"]`);
+    expect(await drawn.count()).toBe(1);
+    expect(await drawn.evaluate(node => (globalThis as any).getComputedStyle(node).textAlign)).toBe("center");
+  }, 60000);
+
+  // The Outline settings panel (⋯, Funnel screens, Screen settings, Part): its own Undo and Redo, now that the rail's two buttons are gone.
+  it("takes a change back and brings it again from the History row", async () => {
+    await open(86);
+    const parts = () => page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.state().content.components.map((node: any) => node.question_id) as string[]);
+    const press = async (word: "Undo" | "Redo") => {
+      const history = control("fn-outline/part/history");
+      if (!await history.isVisible()) {
+        await rail("Layers");
+        const settings = page.locator("[data-outline-settings]");
+        if (!await settings.isVisible()) {
+          await page.locator("[data-studio-topbar]").getByText("⋯", { exact: true }).click({ timeout: 3000 });
+          await page.locator("[data-studio-topbar]").getByRole("button", { name: "Funnel screens", exact: true }).click({ timeout: 3000 });
+        }
+        await settings.click();
+        await tab("Part");
+      }
+      await history.getByRole("button", { name: word }).click();
+      return { said: (await history.locator("[data-fl-note]").allTextContents()).join(" "), parts: await parts() };
+    };
+    const before = await parts();
+    expect(await press("Undo")).toEqual({ said: "Nothing to undo.", parts: before });
+    expect(await press("Redo")).toEqual({ said: "Nothing to redo.", parts: before });
+    await rail("Add");
+    await tile("text").click();
+    const after = await parts();
+    expect(after).toHaveLength(before.length + 1);
+    expect(await press("Undo")).toEqual({ said: "", parts: before });
+    expect(await press("Redo")).toEqual({ said: "", parts: after });
+    expect(await press("Redo")).toEqual({ said: "Nothing to redo.", parts: after });
+    expect(await press("Undo")).toEqual({ said: "", parts: before });
+    expect(await press("Undo")).toEqual({ said: "Nothing to undo.", parts: before });
+  }, 60000);
 
   it("lists multi-choice answers for the saved Walk 24 tap order", async () => {
     await open(114);
     await row(4, 1).locator("[data-outline-row]").first().click();
+    // It stands in the closed group "After" (WI-37; S0, REQUESTS line 2099).
+    const after = page.locator('[data-insp-group="part-card/content/after"]');
+    if (await after.getAttribute("open") === null) await after.locator("summary").first().click();
     const group = page.locator('[data-insp-group="part-card/content/settings-for-the-chosen-way"]');
     if (await group.getAttribute("open") === null) await group.locator("summary").first().click();
     const pick = control("part-card/content/settings-for-the-chosen-way/ranked-list-multi-choice-answer")
@@ -275,7 +343,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
 
   it("exposes an own star colour directly on Walk 38", async () => {
     await open(82);
-    await page.locator('[data-outline-qid="q_mxehg1qn_6904"] [data-outline-row]').first().click();
+    // The Stars stand in Card > Columns, and D-02 draws Columns closed: open the arrows above the row first.
+    const pressStars = async () => {
+      const item = page.locator('[data-outline-qid="q_mxehg1qn_6904"]');
+      const closed = page.locator("li", { has: item }).locator("> * > [data-outline-toggle], > [data-outline-toggle]").filter({ hasText: "▸" });
+      await item.waitFor({ state: "attached" });
+      while (await closed.count()) await closed.first().click();
+      await item.locator("[data-outline-row]").first().click();
+    };
+    await pressStars();
     await tab("Style");
     const field = control("part-rating/style/star-colour");
     expect(await field.locator("[data-insp-own] summary").isVisible()).toBe(true);
@@ -283,14 +359,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await field.locator("[data-insp-hex]").fill("#FFCC00");
     expect(await field.locator("select").inputValue()).toBe("own_ffcc00");
     await save();
-    await page.locator('[data-outline-qid="q_mxehg1qn_6904"] [data-outline-row]').first().click();
+    await pressStars();
     await tab("Style");
     expect(await field.locator("[data-insp-hex]").inputValue()).toBe("#FFCC00");
   }, 12000);
 
   it("offers both exercise icons on a new icon list", async () => {
     await open(103);
-    await page.locator("[data-part-toggle]").click();
+    await rail("Add");
     await tile("iconlist").click();
     const items = control("part-iconlist/content/items");
     for (const [i, name] of ["armchair", "dumbbell"].entries()) {

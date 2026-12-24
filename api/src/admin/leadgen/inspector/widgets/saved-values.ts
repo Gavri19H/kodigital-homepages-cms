@@ -8,13 +8,14 @@ registerInspectorWidget({
   owns: [],
   source: {
     kind: "script",
-    html: () => '<label class="lg-insp-toggle"><input type="checkbox" role="switch" aria-label="Show saved values on the preview (editor only)" checked></label>',
+    html: () => '<label class="lg-insp-toggle"><input type="checkbox" role="switch" aria-label="Show saved values on the preview (editor only)" checked> Show saved values on the preview</label>',
     script: `
   var key = 'lg-inspector-show-saved-values';
   var enabled = true;
   try { enabled = window.localStorage.getItem(key) !== '0'; } catch (_) {}
   var frame = document.getElementById('lg-studio-canvas-frame');
   var toggle = document.querySelector('[data-insp-widget-slot="saved-values"] input');
+  if (!toggle) enabled = false; // The switch is on the developer page (WI-03); without it the canvas carries no marks.
   var region, observer;
 
   function choiceLabel(choice) {

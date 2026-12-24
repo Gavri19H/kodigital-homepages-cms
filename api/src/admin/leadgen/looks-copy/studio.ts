@@ -3,12 +3,14 @@ import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { declareElements, roleById } from "../../../public/leadgen/look/roles";
 import { PART_ENTRIES } from "../../../public/leadgen/look/save";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../look-panel/plan-route";
+import { kindsSource } from "../look-panel/kinds/index";
 import { lookTabs } from "../look-panel/shell";
 import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
 import type { StudioModule } from "../inspector/types";
-import { LOOK_PANEL_OLDER_ENGINE_TEXT } from "../look-panel/panel";
+import { LOOK_PANEL_OLDER_ENGINE_TEXT, lookRefusals } from "../look-panel/panel";
+import type { LookPanelRole } from "../look-panel/model";
 import { LOOK_SHAPE } from "../../../public/leadgen/look/shape";
 import { copyLookPanel } from "./copy-panel";
 
@@ -51,13 +53,14 @@ const SCRIPT = `window.__LG_INSPECTOR__.module('copy-look', { mount: function (r
 
 export const copyLookModule: CopyLookStudioModule = { key: "copy-look", region: "left", html: () => "", css: CSS, script: SCRIPT };
 
-// Use the same catalogue entry and declared roles as planLookSave. Several selectors can draw one role.
+// Use the same catalogue entry and declared roles as saveLooks. Several selectors can draw one role.
 const partRoles = Object.fromEntries([...new Set(Object.values(PART_ENTRIES))].map(entry => [
   entry, [...new Set(declareElements(entry).map(e => e.role))].map(role => ({ role, label: roleById(role)!.label })),
 ]));
 
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
-  roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, older: string, noFunnel: string) {
+  roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
+  older: string, noFunnel: string, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0;
@@ -71,6 +74,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       headers: { "Content-Type": "application/json", ...headers } });
     if (res.ok && method === "PATCH") return;
     const data = await res.json().catch(() => null);
+    if (method === "POST" && res.status === 400 && data?.refused?.length) return { refused: data.refused };
     if (!res.ok) throw new Error(data?.error || "Request failed (HTTP " + res.status + ").");
     return data;
   }
@@ -107,7 +111,15 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const picker = add(label, "select");
     picker.setAttribute("data-here-role", "");
     for (const choice of choices) add(picker, "option", choice.label).value = choice.role;
-    picker.value = choices[0]!.role;
+    // Opens on the part's own look, not on a role that is drawn beside it.
+    const beside = ["field_label", "error_text", "pinned_bar", "answer_list", "chart_label", "slot"];
+    // Nor on one this form does not draw. A car question as a dropdown, and every car model question, is a field without
+    // answer cards; of the sliders only from_to draws fields (the dial keeps its opening until its own roles exist).
+    const props = selected.props || {};
+    if (props.choice_source === "vehicle" && (props.vehicle_asks === "model" || /Dropdown/.test(partType)))
+      beside.push("answer_card", "answer_text", "answer_tick");
+    if (partType === "NumberRangeQuestion" && !["from_to", "radial"].includes(props.slider_type)) beside.push("input");
+    picker.value = (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
     const tabs = add(root, "fieldset");
     const save = add(root, "button", "Save");
     save.setAttribute("type", "button");
@@ -115,6 +127,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
     let changes: Record<string, unknown> = {};
+    let model: LookPanelRole;
     let funnelId: string | undefined;
     async function plan(edits?: Record<string, unknown>) {
       const data = await call(api + "/looks/plan", "POST", {
@@ -130,8 +143,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const data = await plan();
       if (turn !== generation) return;
       changes = {};
+      model = data.model;
       draw(tabs, {
-        role: picker.value, model: data.model,
+        role: picker.value, model, kinds,
         view: { values: data.values, grey: data.grey, dots: Object.keys(data.values) },
         onChange(key, value) {
           changes[key] = value;
@@ -149,7 +163,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       save.disabled = picker.disabled = tabs.disabled = true;
       status.textContent = "Saving…";
       try {
-        const { requests } = await plan(changes);
+        const reply = await plan(changes);
+        const refused = refusals(model, reply, changes);
+        const { requests } = reply;
         if (!requests?.length) throw new Error("No part save was returned.");
         for (const req of requests) {
           if (req.method !== "PATCH" || req.url !== api + "/sections/" + encodeURIComponent(targetId) || !req.headers?.["If-Match"])
@@ -159,8 +175,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           await call(req.url, req.method, req.body, req.headers);
         }
         if (turn !== generation) return;
-        await load();
-        status.textContent = "Saved. Reload the section to refresh the canvas.";
+        if (refused) {
+          changes = refused.pending;
+          save.disabled = picker.disabled = false;
+        } else await load();
+        status.textContent = (refused ? refused.message : "Saved.") + " Reload the section to refresh the canvas.";
       } catch (error) {
         fail(error as Error);
         if (!tabs.hidden) save.disabled = picker.disabled = false;
@@ -182,7 +201,6 @@ export const differentHereModule = {
   key: "different-here", region: "inspector", html: () => "",
   css: `[data-studio-module="different-here"] fieldset{border:0;padding:0;margin:6px 0;min-width:0}
 [data-studio-module="different-here"] [data-look-tab-toggle]{width:100%;text-align:left;padding:6px}
-[data-studio-module="different-here"] [data-look-summary]{margin-left:6px;white-space:normal}
 [data-studio-module="different-here"] [data-look-key]{margin:6px 0}
 [data-studio-module="different-here"] :is(input,select){max-width:100%;box-sizing:border-box}
 [data-studio-module="different-here"] [data-look-key]:not(:has([data-here-dot])) select,
@@ -190,7 +208,7 @@ export const differentHereModule = {
 [data-here-dot]{margin-right:4px;color:var(--c-primary)}`,
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
-      ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)},
-      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)});
+      ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
+      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${kindsSource()});
   } });`,
 } as const;

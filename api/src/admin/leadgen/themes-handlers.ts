@@ -14,6 +14,7 @@
 // (§10 defines no such gate), so plain field errors are the right shape here.
 
 import { readJsonBody, type AdminContext } from "./offers-handlers";
+import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
 import {
   THEME_BUTTON_LAYOUTS,
   THEME_BUTTON_SELECTED_STYLES,
@@ -475,7 +476,10 @@ export function validateThemeBody(
       }
       const built: ThemeRecordButtonStyle = {};
       const fill = buttonStyleRaw["fill"];
-      if (fill !== undefined) {
+      // Keep an untouched legacy fill. Any submitted fill still goes through the current choices.
+      if (current?.button_style?.fill !== undefined && (!isRecord(body.button_style) || !Object.hasOwn(body.button_style, "fill"))) {
+        built.fill = current.button_style.fill;
+      } else if (fill !== undefined) {
         if (typeof fill !== "string" || !(THEME_BUTTON_STYLES as readonly string[]).includes(fill)) {
           errors["button_style.fill"] = mustBeOneOf("Fill", THEME_BUTTON_STYLES, "Button style", BUTTON_FILL_WORDS);
         } else {
@@ -591,7 +595,11 @@ function mergeThemeBody(current: ThemeRecord, patch: Record<string, unknown>): R
     const patchGroup = patch[group];
     if (patchGroup === undefined) continue;
     if (isRecord(patchGroup)) {
-      merged[group] = { ...(merged[group] as Record<string, unknown> | undefined), ...patchGroup };
+      const fields = { ...(merged[group] as Record<string, unknown> | undefined), ...patchGroup };
+      for (const [key, value] of Object.entries(patchGroup)) {
+        if (value === null) delete fields[key];
+      }
+      merged[group] = fields;
     } else {
       merged[group] = patchGroup; // not a record — let validateThemeBody reject it
     }
@@ -722,7 +730,7 @@ export async function getThemeHandler(c: AdminContext): Promise<Response> {
   if (id === "") return c.json({ error: "Not Found" }, 404);
   const record = await getThemeRecord(c.env.CACHE, id);
   if (record === null) return c.json({ error: "Not Found" }, 404);
-  return c.json({ item: record });
+  return recordJson(c, record, { item: record });
 }
 
 export async function createThemeHandler(c: AdminContext): Promise<Response> {
@@ -772,6 +780,8 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
 
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const guarded = wantsLookVersion(c) && await guardRecord(c, current);
+  if (guarded instanceof Response) return guarded;
 
   const { value, errors } = validateThemeBody(body, current);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
@@ -780,18 +790,21 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
     ? { ...current, name: value.name }
     : { id, ...value };
   if (JSON.stringify(current) === JSON.stringify(record)) {
-    return c.json({ item: current, items: Object.values(existing) });
+    return recordJson(c, current, { item: current, items: Object.values(existing) });
   }
   // Slice 3.1c: a save that would switch a funnel's engine is refused.
   const refused = await engineSwitchRefusal(c.env, { themes: [{ id, record }] });
   if (refused) return c.json(refused, 409);
 
-  const next = { ...existing, [id]: record };
+  // KV stores the library as one value. Recheck this theme and keep other edits made during validation.
+  const latest = guarded ? await readThemeRecords(c.env.CACHE) : existing;
+  if (guarded && JSON.stringify(latest[id]) !== JSON.stringify(current)) return staleRecord(c);
+  const next = { ...latest, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
   const warning = await refreshThemeConsumers(c, id, "leadgen.theme.update");
   const payload: Record<string, unknown> = { item: record, items: Object.values(next) };
   if (warning !== null) payload["cache_refresh_warning"] = warning;
-  return c.json(payload);
+  return recordJson(c, record, payload);
 }
 
 // ---------------------------------------------------------------------------

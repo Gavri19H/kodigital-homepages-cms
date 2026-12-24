@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { chromium, type Page } from "playwright";
+import { browserArgs } from "./helpers/browser-args";
 import { expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import type { ResolvedActivatedFunnel as Funnel } from "../src/public/leadgen/resolver";
@@ -162,7 +163,7 @@ it.skipIf(probe.status !== 0)("reproduces the hashes from live git and compares 
   checkHashes(baseline);
   if (!hasBrowser) return;
   const current = await renderCases(false);
-  const browser = await chromium.launch({ args: ["--single-process"] });
+  const browser = await chromium.launch({ args: browserArgs });
   try {
     const context = await browser.newContext({ javaScriptEnabled: false, reducedMotion: "reduce" });
     await context.route("**/*", route => route.abort());

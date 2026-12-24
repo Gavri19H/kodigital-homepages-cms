@@ -1,6 +1,7 @@
 import { RENEWAL_LINE_TOKENS } from "../../../../public/leadgen/dynamic/l9/model";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { CONDITION_EDITOR_SCRIPT } from "../../dynamic/l7/condition-editor";
+import { TIMED_SENTENCE_SCRIPT } from "../../dynamic/l9/inspector-plans";
 import { checkoutMessageGroups } from "../../dynamic/l9/inspector";
 import { VISITOR_RULE_FIELDS } from "../../rule-fields-visitor";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
@@ -384,8 +385,9 @@ export function offerFieldsScript(): string {
       showKeptSource();
     }
     // INT-M19 ruling: a payment-only Checkout (the walk-fit payment sheet) stores its own timed exit price list
-    // (props.timed_list, l9/client/pay.ts) and nothing else edits it, so its Offer-from slot keeps that one list,
-    // in plain words. Every other Checkout shows only the catalogue's Offer-from select.
+    // (props.timed_list, l9/client/pay.ts) and nothing else edits it, so its Offer-from slot keeps that one list.
+    // Every other Checkout shows only the catalogue's Offer-from select.
+    ${TIMED_SENTENCE_SCRIPT}
     function showTimedList(slot) {
       var form = slot.querySelector('[data-l9-plans-settings]');
       var timed = form && form.querySelector('[data-l9-timed]');
@@ -395,28 +397,67 @@ export function offerFieldsScript(): string {
       var paymentOnly = !!(plans && payment && !plans.checked && payment.checked && (!mode || mode.value === 'buy'));
       form.hidden = !paymentOnly;
       Array.prototype.forEach.call(form.children, function (child) { if (child !== timed) child.hidden = true; });
-      timed.querySelector('legend').textContent = 'Price list during the timer';
+      function head() { timed.querySelector('legend').textContent = timedSentence(timed); }
+      if (!slot.timedSentence) {
+        slot.timedSentence = true;
+        // The timers arrive later, and taking the price list out empties them.
+        Array.prototype.forEach.call(timed.querySelectorAll('select'), function (select) { select.addEventListener('change', head); });
+        if (typeof MutationObserver === 'function') new MutationObserver(head).observe(timed.querySelector('#l9-timed-timer'), { childList: true });
+      }
+      head();
+    }
+    // "Show" (WI-37): one switch per thing the Checkout can show, in all three of its panels. With Payment off the same part
+    // opens the Plan cards panel, so the way back on has to stand there too. The switches drive the group's own inputs.
+    var showParts = [['plans', 'Plans'], ['summary', 'Order summary'], ['payment', 'Payment'], ['guarantee', 'Guarantee']];
+    function standAfter(el, added) {
+      if (el.after) el.after(added); else el.parentNode.appendChild(added);
+    }
+    function showSwitches(slot, ctx) {
+      var rows = slot.checkoutShow;
+      if (!rows) {
+        var own = slot.closest('[data-insp-control]');
+        var field = ctx.covered[${jsonForScriptTag(checkoutContent + "show")}];
+        if (field) {
+          var chips = field.querySelector('.lg-insp-chips');
+          chips.parentNode.removeChild(chips);
+        } else {
+          field = document.createElement('div');
+          field.className = own.className;
+          var caption = field.appendChild(document.createElement('span'));
+          caption.className = 'form-label';
+          caption.textContent = 'Show';
+          standAfter(own, field);
+        }
+        field.setAttribute('data-checkout-show', '');
+        rows = slot.checkoutShow = showParts.map(function (part) {
+          var label = field.appendChild(document.createElement('label'));
+          label.className = 'lg-insp-toggle';
+          var toggle = label.appendChild(document.createElement('input'));
+          toggle.type = 'checkbox';
+          toggle.setAttribute('role', 'switch');
+          toggle.setAttribute('aria-label', part[1]);
+          var words = label.appendChild(document.createElement('span'));
+          words.className = 'form-label';
+          words.textContent = part[1];
+          toggle.addEventListener('input', function (event) { event.stopPropagation(); });
+          toggle.addEventListener('change', function (event) {
+            event.stopPropagation();
+            var input = slot.querySelector('#l9-show-' + part[0]);
+            input.checked = toggle.checked;
+            slot.checkoutInputs.add(input);
+            if (slot.checkoutShowChanged) slot.checkoutShowChanged();
+            api.onInput(ctx.controlId);
+          });
+          return toggle;
+        });
+      }
+      rows.forEach(function (toggle, i) { toggle.checked = slot.querySelector('#l9-show-' + showParts[i][0]).checked; });
     }
     function showCheckoutParts(slot, ctx) {
-      var field = ctx.covered[${jsonForScriptTag(checkoutContent + "show")}];
-      if (!field) return;
+      if (!ctx.covered[${jsonForScriptTag(checkoutContent + "show")}]) return;
       sourceOnly(slot);
       showTimedList(slot);
-      var keys = ['plans', 'summary', 'payment', 'guarantee'];
-      Array.prototype.forEach.call(field.querySelectorAll('[data-insp-option]'), function (chip, i) {
-        var input = slot.querySelector('#l9-show-' + keys[i]);
-        chip.setAttribute('aria-pressed', String(input.checked));
-        if (chip.checkoutShowInput) return;
-        chip.checkoutShowInput = input;
-        chip.addEventListener('click', function (event) {
-          event.stopPropagation();
-          input.checked = !input.checked;
-          chip.setAttribute('aria-pressed', String(input.checked));
-          slot.checkoutInputs.add(input);
-          showTimedList(slot);
-          api.onInput(checkoutSlot);
-        });
-      });
+      slot.checkoutShowChanged = function () { showTimedList(slot); };
     }
     function showAddonSource(slot, record) {
       sourceOnly(slot);
@@ -499,6 +540,36 @@ export function offerFieldsScript(): string {
           if (!choices || !choices.has(key)) option(select, key, 'Custom (kept)', true).selected = multiple;
         });
         if (!multiple) select.value = selected.length === 1 ? selected[0] : '';
+        // Several add-ons: one switch each. The list box stays as the group's own input, out of sight.
+        var list = field.querySelector('[data-addon-switches]');
+        if (!list) {
+          list = document.createElement('div');
+          standAfter(select, list);
+          list.setAttribute('data-addon-switches', '');
+        }
+        list.textContent = '';
+        list.hidden = !multiple || !choices || !choices.size;
+        select.hidden = !list.hidden;
+        if (list.hidden) select.multiple = false; // while the add-ons load, or when they can't, it only says so
+        if (!list.hidden) Array.prototype.forEach.call(select.querySelectorAll('option'), function (item) {
+          if (!item.value) return;
+          var label = list.appendChild(document.createElement('label'));
+          label.className = 'lg-insp-toggle';
+          var toggle = label.appendChild(document.createElement('input'));
+          toggle.type = 'checkbox';
+          toggle.setAttribute('role', 'switch');
+          toggle.checked = item.selected;
+          toggle.disabled = item.disabled;
+          var words = label.appendChild(document.createElement('span'));
+          words.className = 'form-label';
+          words.textContent = item.textContent;
+          toggle.addEventListener('input', function (event) { event.stopPropagation(); });
+          toggle.addEventListener('change', function (event) {
+            event.stopPropagation();
+            item.selected = toggle.checked;
+            view.changeProducts();
+          });
+        });
         view.changeMode = function (several) {
           if (!choices || multiple === several) return;
           view.multiple = several;
@@ -537,6 +608,7 @@ export function offerFieldsScript(): string {
       if (ctx.controlId === checkoutSlot || ctx.controlId === addonSlot) showMessages(slot, ctx);
       if (ctx.controlId === checkoutSlot) showCheckoutParts(slot, ctx);
       if (ctx.controlId === addonSlot) { showAddonSource(slot, record); showAddons(slot, record, ctx); }
+      if (slot.querySelector('#l9-show-payment')) showSwitches(slot, ctx);
     };
     adapter.collect = function (record, slot, ctx) {
       var editedFollow = ctx.controlId === addonSlot && slot.followsPayment && slot.checkoutInputs.delete(slot.addonSource);

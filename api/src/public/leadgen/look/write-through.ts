@@ -2,13 +2,13 @@
 // Owner: "the sections are, in the CMS logic, a designless card, and the theme define the design language". CONTRACT
 // §6 rule 2: "Each value is stored once." ... "for `look` rows, writing through the mapping"; draw-api §3: part >
 // funnel's own > saved theme. The editor still writes the control's old field (binder collect); the save path hands
-// each old field the save changed to the one save plan (planLookSave → lookSaveRequests, look/save.ts): the new key at
+// each old field the save changed to saveLooks (look/save.ts): the new key at
 // the control's scope, the old fields mapped to it cleared (leaf only; dyn containers stay). No second converter: the
 // old value is read through the row by the projector (project.ts oldFieldOf). The callers decide the engine: an
 // older-engine subject never comes here (today's path, byte for byte).
 // S2-B4 (read-back): on a newer-engine subject the record the editor opens shows each mapped control's value from the
 // new key at its scope, through its row (shownField: the stored value whose forward reading, oldFieldOf, gives exactly
-// the stored new keys; none → the control shows its default), wherever the record lacks that source.
+// the stored new keys; an unmatched part preset leaves every chip unpicked), wherever the record lacks that source.
 // The view is never stored: a save drops each shown field it sends back as shown (an echo, with the containers the
 // stored record lacks) before anything is written.
 // "Changed" = the saved old field means other look values than the opened record showed (its own old field, else the
@@ -19,10 +19,10 @@
 // control. Pure: no I/O.
 import { lookEntryOf } from "../dynamic/r6-m02/looks";
 import { isFunnelColour } from "../designs/colour";
-import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, siblingsAt } from "./binding-fields";
+import { bindingFields, companionTargets, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles } from "./project";
-import { lookSaveRequests, mergedLooks, PART_ENTRIES, planLookSave, rowKeys, withCompanions, type LookSaveRequest } from "./save";
+import { mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
 import { validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
@@ -195,12 +195,36 @@ export function inverseField(row: MapRow, record: Obj, looks: unknown, selector:
   return undefined;
 }
 
-/** `record` as the editor is shown it: every shown field of `rows` set (a copy; the same object when none). */
+/** The editor view distinguishes a custom part value from a missing preset (the default). */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown): Obj {
-  const shown = controls(rows, record).flatMap(({ row, source }) => shownField(row, record, looks, source) ?? []);
-  if (!shown.length) return record;
+  const matched = new Set<string>();
+  const candidates: MapRow[] = [];
+  const shown = controls(rows, record).flatMap(({ row, source }) => {
+    const field = shownField(row, record, looks, source);
+    if (row.binding.owner === "part" && row.binding.kind !== "widget" && row.look_kind === "preset") {
+      if (field) {
+        for (const key of Object.keys(field.look)) matched.add(row.role + ":" + key);
+      } else if (!oldFieldOf(row, record)) candidates.push(row);
+    }
+    return field ?? [];
+  });
+  // Presets can overlap. A matching border chip alone does not imply a custom background.
+  const unmatched = new Set<string>();
+  for (const row of candidates) {
+    const stored = rowDestinations(row).filter(({ role, key }) => roleLooks(looks, role)?.[key] != null);
+    if (!stored.some(({ role, key }) => !matched.has(role + ":" + key))) continue;
+    // A partial match cannot select a chip, but one option may still explain every stored key.
+    const compatible = Object.values(row.options).some(option => {
+      const primary = Object.fromEntries(Object.entries(option).map(([key, value]) => [rowLookKey(row, key), value]));
+      const expected = withCompanions(row, primary, "part");
+      return stored.every(({ role, key }) => same(expected[role]?.[key], roleLooks(looks, role)?.[key]));
+    });
+    if (!compatible) unmatched.add(row.control);
+  }
+  if (!shown.length && !unmatched.size) return record;
   const out = structuredClone(record);
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
+  if (unmatched.size) out.unmatched_presets = [...unmatched];
   return out;
 }
 
@@ -351,10 +375,13 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    if (!was) continue;
-    let kept = isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows), was.look) : node;
+    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows), was.look) : node;
+    if (Object.hasOwn(kept, "unmatched_presets")) {
+      kept = { ...kept };
+      delete kept.unmatched_presets;
+    }
     const run = old.get(node.question_id);
-    if (run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
+    if (was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
       const layout = { ...kept.layout };
       for (const k of ["row", "mobile"]) {
         if (isObj(was.layout) && Object.hasOwn(was.layout, k)) layout[k] = was.layout[k];
@@ -384,8 +411,8 @@ export function writePartEdits(content: Obj, edits: readonly LookEdit[], rows: r
       continue;
     }
     const control = { id: row.control, value, ...selector };
-    const requests = planned(() => planLookSave({ scope: "part", targetId: "write-through", rows,
-      current: { section: { content_json: out }, nodePath, editedRun }, control }));
+    const requests = planned({ scope: "part", targetId: "write-through", role: row.role, changes: {}, control },
+      { section: { content_json: out }, nodePath, editedRun }, rows);
     if (!requests && selector?.row !== undefined) throw new Error("Choose an existing bar and a valid colour in per-bar mode.");
     const body = requests?.length === 1 ? requests[0]!.body as Obj : undefined;
     // Only the part's own fields: a plan that clears a section column keeps today's path (no such row today).
@@ -435,7 +462,7 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
       continue;
     }
     const control = { id: row.control, value, ...selector };
-    const requests = planned(() => planLookSave({ scope: "funnel", targetId: funnelId, rows, current, control }));
+    const requests = planned({ scope: "funnel", targetId: funnelId, role: row.role, changes: {}, control }, current, rows);
     if (!requests && selector?.row !== undefined) throw new Error("Choose a valid setting for an existing frame item.");
     const body = requests?.[0]?.body as Obj | undefined;
     if (!body) continue;
@@ -455,9 +482,9 @@ export function writeFrameEdits(funnelId: string, theme: Obj, frame: Obj, edits:
 }
 
 /** The requests of a plan, or undefined when the planner refuses it (today's path for that control). */
-function planned(plan: () => Parameters<typeof lookSaveRequests>[0]): LookSaveRequest[] | undefined {
+function planned(change: LookChange, current: unknown, rows: readonly MapRow[]): LookSaveRequest[] | undefined {
   try {
-    return lookSaveRequests(plan());
+    return saveLooks([change], { scope: change.scope, current, rows, dryRun: true }).requests;
   } catch {
     return undefined;
   }

@@ -59,7 +59,8 @@ function bundle({ part, progress, funnel, saved, mode = "dynamic" }: Input = {})
   // Give both equivalence pages the same dynamic base styles. The isolation test also uses a marker alone.
   if (mode === "dynamic") resolved.funnel.show_prior_answers = 1;
   resolved.funnel.theme_json = JSON.stringify({ engine: mode === "marked" ? "dyn" : undefined, looks: funnel });
-  resolved.funnel.frame_config_json = JSON.stringify({ template: "centered", section_slot: { card: "bare" }, progress });
+  // The smallest positive phone margin keeps the bare slot's automatic inset out of both pages.
+  resolved.funnel.frame_config_json = JSON.stringify({ template: "centered", section_slot: { card: "bare" }, mobile: { side_margin_px: 1 }, progress });
   const section = resolved.sections[0]!.section;
   section.headline_text = "Question";
   section.content_json = JSON.stringify({ components: pair(part) });

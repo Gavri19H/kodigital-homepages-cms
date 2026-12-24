@@ -211,7 +211,8 @@ it("returns the Variables save conflict if another editor changes the row during
 
 it.each([
   ["popups", ["invalid_popup", "invalid_screen"]],
-  ["flow", ["unknown_prefill_question", "unknown_screen_section"]],
+  // R6A-12 (PLAN-P01 B2b, S0 Q3 ruling): an unchanged orphan screen row is kept on any save.
+  ["flow", ["unknown_prefill_question"]],
 ] as const)("revalidates the stored %s references when their targets disappear", async (area, codes) => {
   const body = settings[area](7);
   await saveChange(area, body);

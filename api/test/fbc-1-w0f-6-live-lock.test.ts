@@ -87,6 +87,8 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     between(script, "  function typeMeta(", "  function isQuestionGroupType("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function cleanupEmpty(", "  function showRenameWarning("),
+    between(script, "  function walkTree(", "  function internalFieldsOf("),
+    between(script, "  function findBoundNode(", "  // The FIRST (top-most) unbound node"),
     between(script, "  function collectSection()", "  // §8.2 save-time warning"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "var part = state.content.components.find(function (node) { return node.type === 'ButtonAnswerGroup'; });",
@@ -109,8 +111,8 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
   };
   const panel = document.querySelector(`[data-insp-entry="${choice}"]`)!;
   expect(panel.hidden).toBe(false);
-  panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
-  const field = panel.querySelector(`[data-insp-tab="Action"] [data-insp-control="${reportName}"]`)!;
+  panel.querySelector('[data-insp-tab-btn="Content"]')!.click();
+  const field = panel.querySelector(`[data-insp-tab="Content"] [data-insp-control="${reportName}"]`)!;
   const input = field.querySelector("[data-insp-input]")!;
   expect(input.getAttribute("aria-label")).toBe("Name in reports");
   function clickSave() {

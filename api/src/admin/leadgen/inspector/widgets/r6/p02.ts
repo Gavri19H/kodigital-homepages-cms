@@ -1241,7 +1241,10 @@ ${sectionContextReaders}
   }
 
   var setup = { style: styleControls, media: mediaControls, date: dateControls, exclusive: exclusiveControl,
-    offers: offerControls, tools: rowTools, destination: destinationControl, overlay: overlayControl, routing: routingControl };
+    offers: offerControls, tools: rowTools, destination: destinationControl, routing: routingControl };
+  // On the developer page only (WI-03). It presses that page's "Mapping on canvas", so it waits until the Studio has wired it.
+  var overlaySlot = document.querySelector('[data-developer-switch="offers"]');
+  if (overlaySlot) window.addEventListener('load', function () { overlayControl(overlaySlot); overlaySlot.fill(); });
   inspector.widget('r6-p02-2', {
     mount: function (slot, ctx) {
       slot.p02id = ctx.controlId;
@@ -1251,7 +1254,7 @@ ${sectionContextReaders}
       var node = ctx.config.use === 'offers' ? selectedPart() : record;
       slot.p02row = ctx.row;
       var choice = attachedChoice(slot, node);
-      if (ctx.config.use !== 'routing' && ctx.config.use !== 'overlay' && ctx.config.use !== 'tools') {
+      if (ctx.config.use !== 'routing' && ctx.config.use !== 'tools') {
         selectedFields(slot, ctx, !!choice);
       }
       slot.fill(record, choice);
