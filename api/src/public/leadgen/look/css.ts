@@ -1092,6 +1092,8 @@ const HIDDEN = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,
 // and out of flow) is not drawn either; X32 skips it right before the block that hides it (a :has cannot go in HIDDEN,
 // which is used inside :has).
 const LABEL = ".lg-label";
+/** A field's box right after its label (a dropdown): the card's gap stands between the two, whichever role spaces the question. */
+const LABELLED_BOX = `${LABEL} + ${BOXED},${LABEL} + style + ${BOXED}`;
 const HIDES_LABEL = "[data-l2-label=hidden]";
 /** What X32 skips between the element drawn above and the next block: [the skipped elements, what that block then is]. */
 const SKIPS: readonly (readonly [string, string])[] =
@@ -1302,8 +1304,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     if (!on) continue;
     answerEdge(near);
     zero(levels.map(k => `*:has(${path(k, edge, block)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
-    // A field's box right after its label (a dropdown) keeps the gap to that label: the space stands above the label.
-    const labelled = question && near === "top" ? `:not(${LABEL} + ${BOXED},${LABEL} + style + ${BOXED})` : "";
+    const labelled = question && near === "top" ? `:not(${LABELLED_BOX})` : "";
     zero(levels.map(k => `*${open}${labelled}:has(${path(k, edge, block)})`), [`margin-${near}`]);
     zero(levels.flatMap(k => near === "top" ? previous(`*${open} ${path(k, edge, block)}`)
       : next(`*${open}:has(${path(k, edge, block)})`)), [`margin-${far}`]);
@@ -1438,6 +1439,13 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
   return page[own] === undefined && page[own + suffix] === undefined;
 }
 
+/** A slot's own space puts a dropdown's label and box in one wrapper, out of reach of the card's gap (styles.ts "> * + *"). */
+function labelledBoxGap(scope: string, partScope: string, look: Looks, design: EffectiveFunnelDesign): string {
+  if (!Object.keys(look.slot ?? {}).some(key => /^place\.(?:above|below)(?:@|$)/.test(key))) return "";
+  const gap = (size: string) => rule([scoped(scope, `${partScope} > :where(${LABELLED_BOX})`)], [["margin-top", size]]);
+  return `${gap(design.spacing.stack)}@media (max-width: ${design.breakpoints.mobileMax}){${gap(design.spacing.stackMobile)}}`;
+}
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
@@ -1445,6 +1453,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   // A leaf and a layout can share a slot look. Keep first-use order, but restrict the
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
+  const dropdowns = new Set<string>();
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
     const node = stack.pop();
@@ -1452,6 +1461,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined) {
       const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
+      if (node.type === "DropdownQuestion") dropdowns.add(id);
       if (layoutPart || !parts.has(id)) parts.set(id, { node, layoutPart });
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
@@ -1462,6 +1472,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
+    if (dropdowns.has(id)) css += labelledBoxGap(scope, part.partScope, node.look as Looks, part.design);
   }
   return withLocalProperties(css);
 }

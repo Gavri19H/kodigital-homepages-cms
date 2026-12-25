@@ -135,6 +135,20 @@ describe.each(WIDTHS)("space above and below stands around the label, the box an
   }
 });
 
+// The dropdown's own control stores its slot, "Different here > Input field" its input.
+describe.each([[390, 12], [1280, 18]] as const)("a dropdown keeps the gap between its label and its box, at %i", (width, gap) => {
+  it.each([["slot", true], ["input", true], ["slot", false]] as const)("space from its %s, label %s", async (role, label) => {
+    const parts = ["part-text", "part-dropdown", "part-text"].map(entry => part(entry, serial++)), n = parts[1]!;
+    delete n.props?.label; if (label) put(n, "props.label", "Words of label");
+    n.look = { [role]: { "place.above": "xl", "place.below": "xl" } };
+    expect(await onPage([ROOT(n.question_id)], lookFixture({ parts }), width, page => page.evaluate(ids => {
+      const d = (globalThis as any).document, [above, el, below] = ids.map(id => d.querySelector(id).getBoundingClientRect());
+      const words = [...d.querySelectorAll(".lg-label")].find((e: any) => e.textContent === "Words of label")?.getBoundingClientRect();
+      return [(words ?? el).top - above.bottom, ...words ? [el.top - words.bottom] : [], below.top - el.bottom].map(Math.round).join(" / ");
+    }, parts.map(p => ROOT(p.question_id))))).toBe(label ? `32 / ${gap} / 32` : "32 / 32");
+  }, TIMEOUT);
+});
+
 // A funnel's look for the same setting is the wider one: a part's own space wins, from its look and from its older place.
 describe.each(WIDTHS)("a yes/no question's own space wins over the funnel's look, at %i", width => {
   const FUNNEL = { "place.above": 60, "place.below": 60 };
