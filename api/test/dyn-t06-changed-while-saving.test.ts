@@ -212,7 +212,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
   it("the funnel page's Save, a version's own layout changed while it is saved", async () => {
     const place = PLACES["the funnel page's own Save"]!;
     const version = "lgn_" + "62".padStart(26, "0"); // beside the version visitors get
-    media.db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp, status) VALUES (62, ?, 61, 'B', 0, 'draft')").run(version);
+    media.db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp, status) VALUES (62, ?, 61, 'B', 0, 'active')").run(version);
     const own = () => String(row("leadgen_funnel_variants", version).frame_overrides_json);
     await media.page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit?variant=${version}`);
     await at('[data-override-group="header"][value="override"]').evaluate((el: any) => { el.checked = true; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
