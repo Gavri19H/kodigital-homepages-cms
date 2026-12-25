@@ -14,11 +14,12 @@ type Obj = Record<string, any>;
 type Width = (typeof WIDTHS)[number];
 const TIMEOUT = 120_000;
 const CARS = [{ label: "Toyota", value: "448", analytics_id: "448" }, { label: "Honda", value: "474", analytics_id: "474" }];
+let carList = true; // false: the list can't be loaded
 /** A visitor page without the list of cars draws the car question as a box to type in, so the page is given one. */
 beforeAll(async () => {
   const { today } = await setup() as any, page = today.page, vehicles = { snapshot: "2026-10-05", logos: {}, default_featured: [448, 474], sample: null,
     makes: [...CARS, { label: "Ford", value: "460" }].map(c => ({ make_id: Number(c.value), name: c.label, slug: c.label.toLowerCase() })) };
-  today.page = (a: any, b: any, c: any) => page(a, b, c, vehicles);
+  today.page = (a: any, b: any, c: any) => page(a, b, c, carList ? vehicles : null);
 }, 200_000);
 afterAll(closePages);
 let serial = 8000;
@@ -302,5 +303,24 @@ describe.each(WIDTHS)("a car question as buttons stands from its look as from it
     const older = await drawn("older");
     if (!words.length) expect(older).toEqual([32, 32]);
     expect(await drawn("look")).toEqual(older);
+  }, TIMEOUT);
+});
+
+describe.each([[390, 12], [1280, 18]] as const)("a car question to type in (no list of cars): its own space goes around its label and its box, at %i", (width, gap) => {
+  const spaces = (...roles: string[]) => (n: Obj) => { n.look = Object.fromEntries(roles.map(role => [role, { "place.above": "xl", "place.below": "xl" }])); };
+  const older = (n: Obj) => put(n, "props.dyn.spacing.space_above_below", "xl");
+  it.each<[string, (n: Obj) => void, boolean?]>([["older place", older], ["input", spaces("input")], ["answer list", spaces("answer_list")], ["both", spaces("input", "answer_list")], ["slot", spaces("slot")],
+    ["buttons, older place", older, true], ["buttons, answer list", spaces("answer_list"), true]])("%s", async (_name, set, buttons) => {
+    const parts = ["part-text", "part-car", "part-text"].map(entry => part(entry, serial++)), n = parts[1]!;
+    if (buttons) carButtons(n);
+    put(n, "props.label", "Words of label"); set(n);
+    carList = false;
+    try {
+      expect(await onPage([ROOT(n.question_id)], lookFixture({ parts }), width, page => page.evaluate(ids => {
+        const d = (globalThis as any).document, [above, el, below] = ids.map(id => d.querySelector(id)), box = (e: any) => e.getBoundingClientRect();
+        const field = box(el.querySelector("[data-lg-vtext]") ?? el), words = box([...d.querySelectorAll(".lg-label")].find((e: any) => e.textContent === "Words of label"));
+        return [d.querySelectorAll("select").length, ...[words.top - box(above).bottom, field.top - words.bottom, box(below).top - field.bottom].map(Math.round)].join(" / ");
+      }, parts.map(p => ROOT(p.question_id))))).toBe(`0 / 32 / ${gap} / 32`);
+    } finally { carList = true; }
   }, TIMEOUT);
 });
