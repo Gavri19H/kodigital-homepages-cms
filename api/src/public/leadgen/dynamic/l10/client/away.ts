@@ -45,6 +45,7 @@ export function captureStripeReturn(): URL {
   if (keys.some(key => original.searchParams.has(key))) {
     const clean = new URL(original.href);
     for (const key of [...keys, "redirect_status"]) clean.searchParams.delete(key);
+    window.history.replaceState(window.history.state, "", clean.href);
   }
   return original;
 }
