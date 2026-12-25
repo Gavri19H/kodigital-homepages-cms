@@ -29,9 +29,19 @@ const UA: Record<Width, string> = {
 const local = (u: string) => /^(127\.0\.0\.1|localhost|[a-z0-9.-]+\.localhost)$/.test(new URL(u).hostname);
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** The helper's database gives no rows back for reads inside one batch; the real one does. */
+function batchReads(DB: Obj): Obj {
+  const reads = new WeakSet<object>();
+  return {
+    ...DB,
+    prepare(sql: string) { const s = DB.prepare(sql); if (/^\s*(SELECT|WITH)\b|\bRETURNING\b/i.test(sql)) reads.add(s); return s; },
+    batch: async (all: Obj[]) => all.some((s) => reads.has(s)) && all.every((s) => reads.has(s)) ? Promise.all(all.map((s) => s.all())) : DB.batch(all)
+  };
+}
+
 /** A made-up partner: a real server that answers as it is told, and counts who asked. */
 async function partner(name: string, bid: number) {
-  const word = name.split(" ")[0].toLowerCase(), open = new Set<ServerResponse>();
+  const word = name.split(" ")[0]!.toLowerCase(), open = new Set<ServerResponse>();
   let way: Way | "well" = "well", asked = 0, pressed: string[] = [], port = 0;
   const offer = () => ({ id: word, name, bid, currency: "USD", url: `http://127.0.0.1:${port}/click/${word}`, logo: `http://127.0.0.1:${port}/logo.svg`, headline: `${name} headline` });
   const server: Server = createServer((req, res) => {
@@ -89,7 +99,7 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
     };
     db = createDb(); addSite(db, "visitor", "Example", "finance");
     db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.localhost', 'active')").run();
-    const bindings: Obj = { ...env(db), CACHE, LEADGEN_CONFIG_SIGNING_KEY: "test-only" };
+    const base: Obj = env(db), bindings: Obj = { ...base, DB: batchReads(base.DB), CACHE, LEADGEN_CONFIG_SIGNING_KEY: "test-only" };
     const context = () => {
       const { ctx, promises } = ctxCapture();
       Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
