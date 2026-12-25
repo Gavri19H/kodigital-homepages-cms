@@ -268,7 +268,7 @@ export async function openShop(sold: Name, trialDays = 0): Promise<Shop> {
   });
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP *.t20.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t20.test"] });
-  const context = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "en-US" });
+  const context = await browser.newContext({ viewport: { width: Number(process.env.T20_WIDTH ?? 390), height: 900 }, locale: "en-US" });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   // The page's clock runs as always, until `later` puts it forward: a laptop that was closed for a while.
