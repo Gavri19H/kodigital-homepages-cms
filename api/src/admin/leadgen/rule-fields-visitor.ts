@@ -21,6 +21,8 @@ export interface RuleBuilderField {
   // The field's value is a number (a calculation): the Studio saves a typed
   // comparison value as a number, the same way it does for a number answer.
   value_type?: "number";
+  // Named on a stored line that uses it, never offered for a new one.
+  stored_only?: true;
 }
 
 const listed = (pairs: ReadonlyArray<readonly [string, string]>) => ({

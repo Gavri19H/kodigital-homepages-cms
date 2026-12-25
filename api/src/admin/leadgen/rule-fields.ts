@@ -88,7 +88,7 @@ export function questionRuleFields(
     return (LEADGEN_COMPONENT_OPERATOR_NAMES as Readonly<Record<string, string>>)[t] ?? t;
   };
   const byBase = new Map<string, Array<(typeof raw)[number]>>();
-  for (const r of raw) byBase.set(baseOf(r), [...(byBase.get(baseOf(r)) ?? []), r]);
+  for (const r of raw) if (!r.entry.stored_only) byBase.set(baseOf(r), [...(byBase.get(baseOf(r)) ?? []), r]);
   const used = new Map<string, number>();
   const fields = raw.map((r) => {
     const base = baseOf(r);
@@ -113,6 +113,7 @@ export function questionRuleFields(
       group: "question" as const,
       ...(choices.length > 0 ? { choices } : {}),
       ...(stored.length > 0 ? { stored_choices: stored } : {}),
+      ...(r.entry.stored_only && { stored_only: true as const }),
     };
   });
   return ctx ? appendProviderFields(fields, ctx) : fields;

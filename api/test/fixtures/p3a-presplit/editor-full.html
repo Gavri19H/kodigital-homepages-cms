@@ -14403,6 +14403,7 @@ if (!document.getElementById('toast-animations')) {
     var groupEls = {};
     var groupLabels = { question: 'Funnel questions', visitor: 'Visitor info' };
     for (i = 0; i < state.fields.length; i++) {
+      if (state.fields[i].stored_only && state.fields[i].internal_field !== row.field) { continue; }
       // a share of traffic another row already uses is not offered twice
       if (shareInputOf(state.fields[i]) && fieldTakenByOther(state, state.fields[i].internal_field, row)) { continue; }
       var opt = el('option');
@@ -15313,7 +15314,7 @@ if (!document.getElementById('toast-animations')) {
     // ADJ-N8 — the choice map rides along so the mounted §21.4 builder's own
     // "Matches when ..." line resolves the value side too (the modal shows
     // BOTH sentences; fixing only one leaves the jargon on screen).
-    for (i = 0; i < answerFields.length; i++) { out.push({ internal_field: answerFields[i].internal_field, label: 'Answer: ' + answerFields[i].label, choices: isArr(answerFields[i].choices) ? answerFields[i].choices : null }); }
+    for (i = 0; i < answerFields.length; i++) { out.push({ internal_field: answerFields[i].internal_field, label: 'Answer: ' + answerFields[i].label, choices: isArr(answerFields[i].choices) ? answerFields[i].choices : null, stored_only: answerFields[i].stored_only }); }
     // A "share" entry field keeps its input kind, so the builder shows its
     // single "% of traffic" box (no operator).
     for (i = 0; i < entryFields.length; i++) {

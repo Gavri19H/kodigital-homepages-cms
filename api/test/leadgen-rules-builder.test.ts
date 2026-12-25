@@ -1403,3 +1403,28 @@ describe("rules builder — yes/no questions read their own labels", () => {
     expect(valueText({ op: "eq", value: "es" }, "ready:language")).toBe("Spanish");
   });
 });
+
+describe("the vehicle list's number beside a Make answer", () => {
+  const content = { components: [{ type: "DropdownQuestion", question_id: "q_make", internal_field: "car_make",
+    props: { label: "Your car", choice_source: "vehicle", vehicle_asks: "make" } }] };
+  const optionsOf = async (field: string) => {
+    const { questionRuleFields } = await import("../src/admin/leadgen/rule-fields");
+    const fields = questionRuleFields([{ id: 1, section_name: "Car", content_json: JSON.stringify(content) }]);
+    const html = renderRulesBuilderPanel({ offers: [], fields,
+      rules: [{ rule_type: "eligibility", priority: 100, enabled: true, conditions_json: { groups: [{ field, op: "eq", value: "x" }] } }] });
+    return [...html.matchAll(/<option value="(car_make[^"]*)"( selected)?>([^<]*)</g)].map(([, value, selected, label]) => [value, !!selected, label]);
+  };
+  it("is not offered: the car question stands once, under its name", async () => {
+    expect(await optionsOf("car_make")).toEqual([["car_make", true, "Your car"]]);
+  });
+  it("keeps its named line in a stored rule", async () => {
+    const options = await optionsOf("car_make_snapshot");
+    expect(options.map(([value, selected]) => [value, selected])).toEqual([["car_make", false], ["car_make_snapshot", true]]);
+    expect(options[1]![2]).toMatch(/^Your car/);
+  });
+  it("carries the same mark to the funnel's own rules", async () => {
+    const { quoteRailAnswerFields } = await import("../src/admin/leadgen/ui-quotes");
+    const fields = quoteRailAnswerFields([{ section_name: "Car", content_json: content }] as never);
+    expect(fields.map(field => [field.internal_field, field.stored_only])).toEqual([["car_make", undefined], ["car_make_snapshot", true]]);
+  });
+});

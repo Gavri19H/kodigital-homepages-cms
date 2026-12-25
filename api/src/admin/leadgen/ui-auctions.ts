@@ -1970,7 +1970,7 @@ const SIM_ANSWER_PICKER_SCRIPT = `
     question.textContent = '';
     var prompt = option(question, '', 'Choose a question');
     list.forEach(function (field) {
-      if (field.group !== 'question') { return; }
+      if (field.group !== 'question' || field.stored_only) { return; }
       fields[field.internal_field] = field;
       option(question, field.internal_field, field.label);
     });

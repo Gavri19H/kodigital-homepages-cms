@@ -137,6 +137,7 @@ import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./insp
 import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
+import { readVehicleSource } from "../../leadgen/vehicles/props";
 export {
   PREFLIGHT_BLOCK_CODE_LABELS,
   PROBLEM_SCOPE_ORDER,
@@ -1445,6 +1446,8 @@ interface SectionFieldEntry {
   internal_field: string;
   label: string | null;
   choices: RulesBuilderFieldChoice[];
+  // The vehicle list's number beside a Make answer: no question of its own, so no menu offers it.
+  stored_only?: true;
   // OWNER 2026-10-01 (rules: "Answer from the funnel question"): each choice
   // with the value a rule must STORE to match it — the choice value run
   // through the same answer normalizer the auction uses (75000 stays a number,
@@ -1791,6 +1794,7 @@ function sectionAnswerFieldEntries(components: readonly unknown[]): SectionField
               // choices (the ADJ-N8 value side has nothing to resolve).
               label: derivedSubFieldLabel(leaf, own, spec.field, foreign),
               choices: [],
+              ...(readVehicleSource(leaf.type, leaf.props)?.asks === "make" && { stored_only: true as const }),
             },
       );
     }
@@ -1857,6 +1861,7 @@ export function quoteRailAnswerFields(available: readonly AvailableSection[]): Q
           : {
               internal_field: entry.internal_field,
               label: `${section.section_name} · ${entry.label ?? entry.internal_field}`,
+              ...(entry.stored_only && { stored_only: true as const }),
             },
       );
     }

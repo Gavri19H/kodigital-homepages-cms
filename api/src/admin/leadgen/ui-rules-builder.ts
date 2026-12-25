@@ -199,6 +199,8 @@ export interface RulesBuilderField {
   choices?: RulesBuilderFieldChoice[];
   // OPTIONAL and additive: a date / time-of-day field (rule-fields.ts).
   input?: RulesBuilderClockInput;
+  // Named on a stored line that uses it, never offered for a new one.
+  stored_only?: true;
 }
 
 export interface RulesBuilderOffer {
@@ -786,6 +788,7 @@ function renderFieldSelect(
 ): string {
   const options: string[] = [];
   for (const f of fields) {
+    if (f.stored_only && f.internal_field !== row.field) continue;
     const selected = f.internal_field === row.field ? " selected" : "";
     options.push(
       `<option value="${escapeHtml(f.internal_field)}"${selected}>${escapeHtml(f.label)}</option>`,
@@ -1084,6 +1087,7 @@ function sanitizeFields(fields: readonly RulesBuilderField[] | undefined): Rules
     // A date / time field keeps its picker kind (rides into the island blob).
     const input = clockInputOf(f as { input?: unknown });
     if (input !== undefined) sanitized.input = input;
+    if (f["stored_only"] === true) sanitized.stored_only = true;
     out.push(sanitized);
   }
   return out;
@@ -1123,7 +1127,7 @@ function sanitizeOffers(offers: readonly RulesBuilderOffer[] | undefined): Rules
 // caller type-checks and renders unchanged (the date / time `input` likewise).
 export function renderRulesBuilderPanel(data: {
   rules: unknown[];
-  fields: { internal_field: string; label: string; choices?: RulesBuilderFieldChoice[]; input?: RulesBuilderClockInput }[];
+  fields: { internal_field: string; label: string; choices?: RulesBuilderFieldChoice[]; input?: RulesBuilderClockInput; stored_only?: true }[];
   offers: { public_id: string; name: string }[];
   target_input_id?: string;
 }): string {
@@ -2064,6 +2068,7 @@ export const RULES_BUILDER_SCRIPT = `(function () {
     var groupEls = {};
     var groupLabels = { question: 'Funnel questions', visitor: 'Visitor info' };
     for (i = 0; i < state.fields.length; i++) {
+      if (state.fields[i].stored_only && state.fields[i].internal_field !== row.field) { continue; }
       // a share of traffic another row already uses is not offered twice
       if (shareInputOf(state.fields[i]) && fieldTakenByOther(state, state.fields[i].internal_field, row)) { continue; }
       var opt = el('option');
@@ -2678,6 +2683,7 @@ export interface QuoteRulesRailAnswerField {
   // 2026-10-18 — "share": the field is one percentage of traffic (the mounted
   // condition builder shows a single "% of traffic" box, no operator).
   input?: "share";
+  stored_only?: true;
 }
 
 // A rule row in the API shape (quoteRoutingRuleRowToApi): conditions_json is a
@@ -3719,7 +3725,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     // ADJ-N8 — the choice map rides along so the mounted §21.4 builder's own
     // "Matches when ..." line resolves the value side too (the modal shows
     // BOTH sentences; fixing only one leaves the jargon on screen).
-    for (i = 0; i < answerFields.length; i++) { out.push({ internal_field: answerFields[i].internal_field, label: 'Answer: ' + answerFields[i].label, choices: isArr(answerFields[i].choices) ? answerFields[i].choices : null }); }
+    for (i = 0; i < answerFields.length; i++) { out.push({ internal_field: answerFields[i].internal_field, label: 'Answer: ' + answerFields[i].label, choices: isArr(answerFields[i].choices) ? answerFields[i].choices : null, stored_only: answerFields[i].stored_only }); }
     // A "share" entry field keeps its input kind, so the builder shows its
     // single "% of traffic" box (no operator).
     for (i = 0; i < entryFields.length; i++) {
