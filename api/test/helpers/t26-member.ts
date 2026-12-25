@@ -36,6 +36,8 @@ export interface Shop extends T07Shop {
   become(buyer: Buyer): Promise<void>;
   /** Another browser: the same page with cookies and both storages emptied. */
   empty(): Promise<void>;
+  /** A new tab of the same browser: cookies and the lasting storage stay, what belongs to one tab is gone. */
+  newTab(): Promise<void>;
 }
 
 /** The app and the card company know more than one buyer; lists only hold the customer that was asked for (as in t17). */
@@ -169,6 +171,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
   return { ...shop, painted, partner, cards: cards || shop.address,
     pageErrors: () => shop.side.calls.filter(one => /error|crashed/.test(one)),
     become: async buyer => { await shop.page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email }); },
+    async newTab() {
+      await shop.page.goto(new URL("/t26-empty", shop.address).href);
+      await shop.page.evaluate(() => { (globalThis as unknown as Fields).sessionStorage.clear(); });
+    },
     async empty() {
       await shop.page.goto(new URL("/t26-empty", shop.address).href);
       await shop.page.evaluate(() => { const win = globalThis as unknown as Fields; win.localStorage.clear(); win.sessionStorage.clear(); });
