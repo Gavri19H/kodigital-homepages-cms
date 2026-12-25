@@ -431,10 +431,13 @@ const FLOW_SCRIPT = `(function () {
   }
 
   function onAction(selector, action) {
-    find(selector).addEventListener('click', function () {
+    var pressed = find(selector);
+    pressed.addEventListener('click', function () {
+      pressed.setAttribute('aria-busy', 'true'); // the page's Save reads it
       controls.setAttribute('disabled', '');
       status.textContent = '';
       Promise.resolve().then(action).catch(showError).then(function () {
+        pressed.removeAttribute('aria-busy');
         controls.removeAttribute('disabled');
       });
     });
@@ -534,6 +537,14 @@ const FLOW_SCRIPT = `(function () {
     });
     clean = signature();
     syncSave();
+    // True until the save's good answer.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', function (event) {
+        if (signature() === clean) return;
+        event.preventDefault();
+        event.returnValue = '';
+      });
+    }
     controls.removeAttribute('disabled');
   }
 

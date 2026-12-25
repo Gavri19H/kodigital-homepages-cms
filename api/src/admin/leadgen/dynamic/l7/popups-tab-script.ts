@@ -95,6 +95,14 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     save.disabled = JSON.stringify(data.rules) === cleanRules;
   }
   ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
+  // Adding or removing a rule is a click: the page itself doesn't see it. True until the save's good answer.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', function (event) {
+      if (cleanRules === undefined || JSON.stringify(data.rules) === cleanRules) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+  }
 
   function setBusy(busy) {
     isBusy = busy;
@@ -523,6 +531,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     if (save.disabled) return;
     readCondition();
     setBusy(true);
+    save.setAttribute('aria-busy', 'true'); // the page's Save reads it
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
@@ -540,7 +549,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       } else return response.json().then(showIssues);
     }).catch(function () {
       status.textContent = 'Could not save the pop-up rules. Try again.';
-    }).then(function () { setBusy(false); });
+    }).then(function () { save.removeAttribute('aria-busy'); setBusy(false); });
   });
 
   // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.

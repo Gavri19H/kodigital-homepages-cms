@@ -5332,16 +5332,26 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     function unread() {
       return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
     }
+    // The tables with a Save of their own: this Save doesn't store them.
+    function tables(state) {
+      return [['[data-l7-save]', 'Pop-up rules'], ['[data-l12-save]', 'Flow settings']].filter(function (table) {
+        return root.querySelector(table[0] + state);
+      }).map(function (table) { return table[1]; });
+    }
     function notice(id, text) {
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
       }
       var fields = frameDirty || themeDirty || variantDirty || overridesDirty, half = unread();
+      var changed = tables(':enabled'), running = tables('[aria-busy]');
       // Changed while this save ran: its answer doesn't cover that.
       if (id === 'lg-quote-ok' && (fields || typedIn || half.length || pending().length)) {
         id = 'lg-quote-error';
         text = half.length ? half.map(function (item) { return item.message; }).join(' ') : 'Press Save to keep them.';
+      } else if (id === 'lg-quote-ok' && changed.length) {
+        id = 'lg-quote-error';
+        text = '';
       }
       if (id === 'lg-quote-error') {
         var names = [];
@@ -5355,7 +5365,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (typedIn && !fields) names.push('the field you are typing in');
         if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
-      showMsg(id, text);
+      if (changed.length) text += ' Unsaved changes in ' + changed.join(', ') + '. They have a Save of their own.';
+      if (running.length) text += ' What you changed in ' + running.join(' and ') + ' is being saved.';
+      showMsg(id, text.trim());
     }
     function checkTarget() {
       if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
