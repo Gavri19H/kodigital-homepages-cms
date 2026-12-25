@@ -17,10 +17,10 @@ const UNIT_LIST = "[data-l2-units]";
 export const role: RoleDef = {
   id: "unit_switch", label: "Unit switch", owner: "S4",
   elements: [
-    { part: "part-number", selector: UNIT, list: UNIT_LIST },
-    { part: "part-choice", selector: UNIT, list: UNIT_LIST },
-    { part: "part-picture-answers", selector: UNIT, list: UNIT_LIST },
-    { part: "part-multi-select", selector: UNIT, list: UNIT_LIST },
+    { part: "part-number", selector: UNIT, tick: "", list: UNIT_LIST },
+    { part: "part-choice", selector: UNIT, tick: "", list: UNIT_LIST },
+    { part: "part-picture-answers", selector: UNIT, tick: "", list: UNIT_LIST },
+    { part: "part-multi-select", selector: UNIT, tick: "", list: UNIT_LIST },
   ],
   states: {
     picked: '&[aria-pressed="true"]',

@@ -66,3 +66,11 @@ describe("S9 B2 pinned-button fade", () => {
     expect(lookCss(LOOK_SCOPE, { pinned_bar: overlay }, bp).match(/data-lg-pin-fade/g)).toHaveLength(1);
   });
 });
+
+// S0-0375: the picked side of the unit switch shows the tick that is stored for it.
+it("a tick stored for the picked unit is drawn on the pressed button", async () => {
+  const { lookCss, LOOK_SCOPE } = await import("../src/public/leadgen/look/css");
+  const { getFunnelDesign } = await import("../src/public/leadgen/designs/registry");
+  const css = lookCss(LOOK_SCOPE, { unit_switch: { "state.picked.tick": "show" } }, getFunnelDesign().breakpoints);
+  expect(css).toMatch(/\[data-l2-units\] > button[^{}]*\[aria-pressed="true"\][^{}]*::after[^{}]*\{[^}]*content: ?" \\2713"/);
+});
