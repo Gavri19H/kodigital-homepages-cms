@@ -102,7 +102,7 @@ it.each([true, false])("Templates keeps the first edit and retries only the draf
   expect(await other.save()).toBe("Saved.");
   expect((await read()).body.frame_config).toMatchObject({ ...heading, section_slot: bare.section_slot });
   const count = other.puts.length;
-  expect(await other.save()).toBe("Saved.");
+  expect(await other.save()).toMatch(first ? /^Nothing has been changed/ : /^Saved\.$/); // the new editor: nothing is sent, so nothing says Saved (S0-0360)
   expect(other.puts).toHaveLength(count);
 });
 
