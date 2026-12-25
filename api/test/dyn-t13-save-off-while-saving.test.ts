@@ -46,7 +46,7 @@ async function tab(): Promise<Tab> {
     const [h] = held.splice(i, 1);
     // The answer is held, not the request: the server has stored it, only the page doesn't know yet.
     const res = h!.status === 200 ? await kit.ask(u.pathname + u.search, { method: r.method(), headers: r.headers(), body: r.postData() })
-      : new Response("Internal Server Error", { status: h!.status, headers: { "content-type": "text/plain" } });
+      : Response.json({ error: "Internal Server Error" }, { status: h!.status }); // as the worker answers when it breaks
     const body = Buffer.from(await res.arrayBuffer());
     h!.arrive();
     await h!.gate;
@@ -119,14 +119,15 @@ async function screenSettings(p: Page) {
 let made = 0;
 async function funnelPage(): Promise<Place & { id: string }> {
   const name = `Funnel page ${++made}`;
+  const field = (p: Page) => p.locator('input[aria-label="Name"]:visible');
   const quote = await kit.send("POST", "/quotes", { quote_name: name, activity: "quote_funnel", verticals: ["life", "auto"], status: "active" }), id = String(quote.public_id);
   return {
     id, name: "funnel page", first: " and more", more: " typed on",
     async open(t, reload) {
       await visit(t, `/admin/leadgen/quotes/${id}/edit`, reload);
-      for (let i = 0; i < 20 && !await this.field(t.page).count(); i++) { await t.page.locator('[data-insp-tab-btn="Name and activity"]:visible').first().click(); await t.page.waitForTimeout(150); }
+      for (let i = 0; i < 20 && !await field(t.page).count(); i++) { await t.page.locator('[data-insp-tab-btn="Name and activity"]:visible').first().click(); await t.page.waitForTimeout(150); }
     },
-    field: p => p.locator('input[aria-label="Name"]:visible'),
+    field,
     save: p => p.locator("#lg-variant-save"),
     request: (m, path) => m === "PATCH" && path.endsWith(`/quotes/${id}/header`),
     async yes() { /* this page asks nothing */ },
