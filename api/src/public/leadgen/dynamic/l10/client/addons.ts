@@ -24,7 +24,8 @@ type AppResult = {
 };
 type Attempt = {
   id: string; key: string; terms: string; attribution: Record<string, string>;
-  direct?: Selection & { previous_attempt_id: string };
+  /** `shown` is the total this attempt was pressed under. */
+  direct?: Selection & { previous_attempt_id: string; shown?: { amountCents: number; currency: string } };
   busy?: boolean; unconfirmed?: boolean; challenge?: AppResult["data"];
 };
 // L9 can mount a fresh control for the same purchase. Keep its request and bank challenge in this document only.
@@ -258,7 +259,8 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
     } else {
       const saved = loadAttempt(ctx.selection.quote_id);
       if (saved?.succeeded !== true || saved.paymentMethod === "paypro") throw new Error();
-      direct = { ...ctx.selection, previous_attempt_id: saved.attemptId };
+      direct = { ...ctx.selection, previous_attempt_id: saved.attemptId,
+        ...(req.amountCents !== undefined && { shown: { amountCents: prepared.amountCents, currency: prepared.currency.toLowerCase() } }) };
       scope.push("cms", saved.attemptId, ctx.selection.email?.trim().toLowerCase() ?? "");
     }
     const key = JSON.stringify(scope);
@@ -290,8 +292,7 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
   async function chargeSavedCard(attempt: Attempt): Promise<Money | undefined> {
     // After a price change, only an already-completed original charge can supply a receipt.
     const verifyOnly = attempt.terms !== terms;
-    const body = { ...attempt.direct, attempt_id: attempt.id, labels: attempt.attribution, ...(verifyOnly && { verify_only: true }),
-      ...(req.amountCents !== undefined && { shown: { amountCents: prepared.amountCents, currency: prepared.currency.toLowerCase() } }) };
+    const body = { ...attempt.direct, attempt_id: attempt.id, labels: attempt.attribution, ...(verifyOnly && { verify_only: true }) };
     const send = () => postJson<DirectResult>("stripe/one-tap", body, { auth: prepared.identity === "app_account" });
     ctx.beginSubmission();
     let result = await send();

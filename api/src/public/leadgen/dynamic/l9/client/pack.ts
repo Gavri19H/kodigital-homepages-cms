@@ -14,7 +14,7 @@ import {
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { countsPriceChange, createPlanPriceCounter, pickedProduct, renderPlans, shownPlans, type CheckoutProps } from "./plans";
-import { chargedPrice, formatMoney, productPrice, type OfferAnswer, type OfferProduct } from "./price";
+import { chargedCurrency, chargedPrice, formatMoney, productPrice, type Charge, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook, role } from "./style";
 import type { SummarySettings } from "./summary";
 
@@ -42,8 +42,8 @@ const unavailableControl = "[hidden],[inert]";
 
 type CheckoutTotal = {
   product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
-  /** The charge named by the payment step, in the offer's cents. */
-  charged?: number; amount?: string; requested?: () => string; draw?: (amount?: string) => void;
+  /** The charge named by the payment step. */
+  charged?: Charge; amount?: string; requested?: () => string; draw?: (amount?: string) => void;
 };
 const totals = new WeakMap<HTMLElement, CheckoutTotal>();
 
@@ -65,7 +65,7 @@ function refreshSeparateSummaries(state: OfferState): void {
 }
 
 // The payment step can charge another price than the offer. Every part that shows this plan follows it.
-function chargeOf(state: OfferState, product: OfferProduct): number | undefined {
+function chargeOf(state: OfferState, product: OfferProduct): Charge | undefined {
   for (const host of state.views.keys()) {
     const view = totals.get(host);
     if (view?.charged !== undefined && view.product === product && view.current()) return view.charged;
@@ -489,7 +489,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     if (!addon) {
       if (show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
-        renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product && chargeOf(state!, product), activate: tapOpensCheckout ? openCheckout : undefined });
+        renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product ? chargeOf(state!, product) : undefined, activate: tapOpensCheckout ? openCheckout : undefined });
       }
       let total = retainedSlot ? totals.get(host) : undefined;
       if (!total && product && price && (show.summary || show.payment)) {
@@ -499,26 +499,27 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (total && product && price && show.summary) {
         const summary = checkoutPart(host, "summary");
         let last: string | undefined;
-        let drawnCents: number | undefined;
+        let drawnFor: Charge | undefined;
         total.draw = payable => {
           const charged = chargeOf(state!, product);
-          const today = charged === undefined ? price : chargedPrice(answer, price, charged);
+          const today = chargedPrice(answer, price, charged);
+          const currency = chargedCurrency(answer.currency, charged);
           // The lines start from the plan's price. Without a saving that is the charge itself.
           const summed = today === price ? product : { ...product, regular_cents: today.crossed ?? today.cents };
-          if (summary.firstChild && last === payable && drawnCents === today.cents) return;
+          if (summary.firstChild && last === payable && drawnFor === charged) return;
           last = payable;
-          drawnCents = today.cents;
+          drawnFor = charged;
           summary.textContent = "";
-          for (const [part, line] of payment.summary(answer, summed, today, props, payable)) {
+          for (const [part, line] of payment.summary({ ...answer, currency }, summed, today, props, payable)) {
             const text = formatLine(line);
             if (text !== undefined) checkoutPart(summary, part, text);
             else if (typeof part !== "string" && part.kind === "total") {
               // A timer can appear in the authored Total text. Keep the amount visible.
-              const amount = part.amount || payable || formatMoney(today.cents, answer.currency);
+              const amount = part.amount || payable || formatMoney(today.cents, currency);
               checkoutPart(summary, { ...part, amount }, "Total today:");
             }
           }
-          if (!submitted) countTotal(summary, today.cents, answer.currency);
+          if (!submitted) countTotal(summary, today.cents, currency);
         };
       }
       if (retainedSlot) {
@@ -536,10 +537,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         // For a timed price, Pay displays the charge currency even when the plan cards use a converted currency.
         total.requested = () => formattedAmount(req.amountCents, req.currency, answer.offer.provider);
         const quoted = props.timed_list?.timer ? total.requested() : undefined;
-        const showTotal = (payable = quoted, cents?: number) => {
+        const showTotal = (payable = quoted, charge?: Charge) => {
           total.amount = payable;
-          if (total.charged !== cents) {
-            total.charged = cents;
+          if (total.charged?.cents !== charge?.cents || total.charged?.currency !== charge?.currency) {
+            total.charged = charge;
             if (show.plans) {
               repriced = true;
               render();
