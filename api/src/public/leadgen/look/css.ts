@@ -1464,10 +1464,13 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
   return page[own] === undefined && page[own + suffix] === undefined;
 }
 
+/** The box of a car question's field: the drop-down, or the box to type in when the list of cars can't be loaded. */
+const CAR_BOX = ":is(.lg-vehicle-dropdown,.lg-vehicle)";
+
 /** A slot's own space puts a dropdown's label and box in one wrapper, out of reach of the card's gap (styles.ts "> * + *"). */
 function labelledBoxGap(scope: string, partScope: string, look: Looks, design: EffectiveFunnelDesign): string {
   if (!Object.keys(look.slot ?? {}).some(key => /^place\.(?:above|below)(?:@|$)/.test(key))) return "";
-  const boxes = `${LABELLED_BOX},${LABELLED_BOX.replaceAll(BOXED, ".lg-vehicle-dropdown")}`;
+  const boxes = `${LABELLED_BOX},${LABELLED_BOX.replaceAll(BOXED, CAR_BOX)}`;
   const gap = (size: string) => rule([scoped(scope, `${partScope} > :where(${boxes})`)], [["margin-top", size]]);
   return `${gap(design.spacing.stack)}@media (max-width: ${design.breakpoints.mobileMax}){${gap(design.spacing.stackMobile)}}`;
 }
@@ -1480,14 +1483,14 @@ function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoin
   const slot = space("slot").map(([key]) => key.split("@")[0]);
   const own = [...space("input"), ...space("answer_list")].filter(([key]) => !slot.includes(key.split("@")[0]));
   const box = { input: Object.fromEntries(own) } as Looks;
-  const field = [`.lg-vehicle-dropdown${partScope} > ${FIELD}${FIELD}`, `${partScope} .lg-vehicle-dropdown > ${FIELD}${FIELD}`];
+  const field = [`${CAR_BOX}${partScope} > ${FIELD}${FIELD}`, `${partScope} ${CAR_BOX} > ${FIELD}${FIELD}`];
   // The field's own rules take the card's gap away between the label and the box: it stands there again.
   const { stack, stackMobile } = part.design.spacing;
-  const gap = (size: string) => rule([scoped(scope, `${LABEL} + .lg-vehicle-dropdown${partScope}`)], [["margin-top", size]]);
+  const gap = (size: string) => rule([scoped(scope, `${LABEL} + ${CAR_BOX}${partScope}`)], [["margin-top", size]]);
   return (space("input").length ? rule(field.map(sel => scoped(scope, sel)), [["margin-top", "0"], ["margin-bottom", "0"]]) +
     `${gap(stack)}@media (max-width: ${part.design.breakpoints.mobileMax}){${gap(stackMobile)}}` : "") +
     (own.length ? drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part) : "")
-      .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");
+      .replaceAll(FIELD_BOXES, CAR_BOX);
 }
 
 /** A car question drawn as buttons or cards: the space of its list goes around its label, its list and its help line, as
@@ -1500,7 +1503,7 @@ function carListCss(scope: string, partScope: string, look: Looks, breakpoints: 
   return {
     look: { ...look, answer_list: Object.fromEntries(list.filter(([key]) => !isSpace(key))) } as Looks,
     css: (drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part))
-      .replaceAll(FIELD_BOXES, ":is(.lg-answer-group,.lg-card-grid)"),
+      .replaceAll(FIELD_BOXES, ":is(.lg-answer-group,.lg-card-grid,.lg-vehicle)"),
   };
 }
 
