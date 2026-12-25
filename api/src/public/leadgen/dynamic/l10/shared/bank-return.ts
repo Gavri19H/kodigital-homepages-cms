@@ -18,6 +18,6 @@ export function withoutReturnWords(address: string): string {
   if (query === undefined) return address;
   const pairs = query.split("&");
   const kept = pairs.filter(pair => !isReturnWord(pair));
-  if (kept.length === pairs.length) return address;
+  return address;
   return page + (kept.length ? "?" + kept.join("&") : "") + hash;
 }

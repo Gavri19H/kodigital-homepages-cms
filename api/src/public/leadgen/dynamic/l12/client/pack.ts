@@ -98,7 +98,7 @@ function load(): void {
   // Back from the bank on a version without a Checkout: clean the address before the first event and let l10 finish the purchase.
   if (!document.querySelector('script[src*="/dyn/l10."]')) {
     const away = readAwayReturn(config.quote_id, captureStripeReturn());
-    if (away && away.section < -1) {
+    if (away) {
       keepAwayReturn(config.quote_id, away);
       handAwayReturn(away);
       window.__LG_DYN__.loadPack("/lg/dyn/pay/return.js").catch(error => console.warn("l10", error));

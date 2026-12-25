@@ -93,6 +93,7 @@ function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
       // The Checkout's own "retry" belongs to its plans. The payment's stands beside it (l9/client/pay.ts).
       const found = { section: index, checkoutSource: source.auction ?? source.offer, texts: texts && { ...texts, retry: texts.payment_retry } };
       if (source.auction || !offerId || source.offer === offerId) return found;
+      other ??= found;
     }
   }
   return other;
