@@ -34,9 +34,15 @@ describe("S0-0189 the Google tag in the head", () => {
     page.go("?a=2");
     expect(page.last()).toEqual(["set", { page_location: `${site}?a=2`, page_referrer }]);
   });
-  it("stays off while a push repeats the address with personal data, and until old and new address are clean", () => {
-    const page = visit("?email=pat%40example.com");
-    for (const [url, off] of [[undefined, true], [undefined, true], ["?a=2", true], ["?a=3", undefined]] as const) { page.go(url); expect(page.off()).toBe(off); }
+  it("is never silenced (X96 (23)): a push that repeats the address with personal data, and each later one, gives the clean address", () => {
+    const page = visit("?email=pat%40example.com"), page_referrer = "https://search.example/?q=a";
+    for (const [url, rest] of [[undefined, ""], [undefined, ""], ["?a=2", "?a=2"], ["?a=3", "?a=3"]] as const) {
+      const before = page.window.dataLayer.length;
+      page.go(url);
+      expect(page.off()).toBeUndefined();
+      expect(page.window.dataLayer.length).toBe(before + 1);
+      expect(page.last()).toEqual(["set", { page_location: site + rest, page_referrer }]);
+    }
   });
   it("a visitor who opts out while the tag is off stays opted out", () => {
     const page = visit("?email=pat%40example.com");
@@ -56,10 +62,12 @@ describe("S0-0189 the Google tag in the head", () => {
     expect(Object.hasOwn(window, "ga-disable-" + id)).toBe(false);
   });
   it.each([
-    ["can't be read", { get href(): string { throw new Error("no"); } }], ["is no address", { href: "?email=pat@example.com" }], ["is missing", {}],
-  ])("sends nothing at all when the visitor's address %s", (_why, location) => {
+    ["can't be read", { get href(): string { throw new Error("no"); } }, []], ["is no address", { href: "?email=pat@example.com" }, [["set", { page_location: "", page_referrer: "" }]]], ["is missing", {}, []],
+  ])("is never silenced (X96 (23)), also when the visitor's address %s", (_why, location, given) => {
     const { window, queued, loaded } = head(ga4HeadSnippet(id), location);
-    expect([queued, loaded, window["ga-disable-" + id]]).toEqual([[], [], true]);
+    expect(queued).toEqual([["js", expect.anything()], ...given, ["config", id]]);
+    expect(loaded).toEqual(["https://www.googletagmanager.com/gtag/js?id=" + id]);
+    expect(Object.hasOwn(window, "ga-disable-" + id)).toBe(false);
     // The page's other scripts can still call it.
     expect(typeof window.gtag).toBe("function");
   });

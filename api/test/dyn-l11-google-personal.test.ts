@@ -142,9 +142,12 @@ describe("S0-0177 a page address on its way to Google Analytics", () => {
   }
   const six = (address: string) => Array(6).fill(address);
 
-  it.each(["email", "e-mail", "mail", "name", "first_name", "firstname", "fname", "last_name", "lastname", "lname", "phone", "tel", "dob", "birthday", "birth_year",
+  it.each(["email", "e-mail", "mail", "name", "first_name", "firstname", "fname", "last_name", "lastname", "lname", "phone", "dob", "birthday", "birth_year",
     "address", "street", "EMAIL", "FirstName", "user_email", "user[phone]", "%65mail", "first%5Fname"])("leaves out ?%s=", async name => {
     expect(await sent(`${site}?utm_source=News%20Letter&${name}=Pat&step=2#top`)).toEqual(six(`${site}?utm_source=News%20Letter&step=2#top`));
+  });
+  it.each([["5551234", false], ["pat%40example.com", false], ["Pat", true], ["555123", true]])("leaves out ?tel= only with a mail address or 7 digits or more (X96 (23)): %s", async (value, stays) => {
+    expect(await sent(`${site}?utm_source=x&tel=${value}&step=2#top`)).toEqual(six(`${site}?utm_source=x${stays ? "&tel=" + value : ""}&step=2#top`));
   });
   it.each([
     ["as the only parameter", "?email=pat%40example.com", ""],
@@ -155,7 +158,8 @@ describe("S0-0177 a page address on its way to Google Analytics", () => {
     ["as a mail address without a name", "?pat@example.com", ""],
     ["as a mail address in a campaign parameter", "?utm_term=pat%40example.com&utm_source=x", "?utm_source=x"],
     ["in the path", "/for/pat%2540example.com?a=1", "/for?a=1"],
-    ["in a link inside the link", "?next=https%3A%2F%2Fsite.example%2F%3Ffirst_name%3DPat&b=2", "?b=2"],
+    // X96 (23): only the personal parameter is taken out, so the link itself stays.
+    ["in a link inside the link", "?next=https%3A%2F%2Fsite.example%2F%3Ffirst_name%3DPat&b=2", "?next=https%3A%2F%2Fsite.example%2F&b=2"],
     ["beside a broken escape", "?a=100%&email=Pat&utm_source=x", "?a=100%&utm_source=x"],
   ])("leaves out personal data %s", async (_where, from, to) => {
     // dl and dr are written by URL, which leaves these addresses as they are.

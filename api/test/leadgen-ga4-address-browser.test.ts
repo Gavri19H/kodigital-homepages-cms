@@ -85,28 +85,29 @@ describe.skipIf(!existsSync(chromium.executablePath()))("S0-0189 what Google rec
     await visit("?Who=pat&a=1");
     expect(await received(1)).toEqual([`page_view | ${site}?a=1 | `]);
   });
-  it("history.pushState with ?email= reports nothing, nor does the next address, which would name it as referrer", async () => {
+  it("history.pushState with ?email= is never silenced (X96 (23)): it and the next address, which names it as referrer, report clean", async () => {
     await visit("?a=1");
     await go("?email=pat%40example.com");
-    expect(await off()).toBe(true);
+    expect(await off()).toBeUndefined();
     await go("?a=2");
-    expect(await off()).toBe(true);
+    expect(await off()).toBeUndefined();
     await go("?a=3");
-    expect(await off()).toBe(false);
+    expect(await off()).toBeUndefined();
     await page.evaluate(() => { (window as any).gtag("event", "quote_start", {}); });
-    expect(await received(3)).toEqual([`page_view | ${site}?a=1 | `, `page_view | ${site}?a=3 | ${site}?a=2`, `quote_start | ${site}?a=3 | `]);
+    expect(await received(5)).toEqual([`page_view | ${site}?a=1 | `, `page_view | ${site} | ${site}?a=1`, `page_view | ${site}?a=2 | ${site}`, `page_view | ${site}?a=3 | ${site}?a=2`, `quote_start | ${site}?a=3 | `]);
   });
-  it("Back to the address with ?email= and a # part with one report nothing", async () => {
+  it("Back to the address with ?email= and a # part with one are never silenced (X96 (23)) and report no personal data", async () => {
     await visit("?email=pat%40example.com");
     await go("?a=2");
     await go("?a=3");
     await page.goBack();
     await page.goBack();
-    expect(await off()).toBe(true);
+    expect(await off()).toBeUndefined();
+    expect(await received(5)).toHaveLength(5);
     await visit("?a=1");
     await page.evaluate(() => { location.hash = "email=pat@example.com"; });
-    await expect.poll(off).toBe(true);
-    await received(4);
+    await received(6);
+    expect(await off()).toBeUndefined();
     expect(sent.join("\n")).not.toMatch(/email|pat/);
   });
   it("a visit without personal data loses no page view and never meets the switch", async () => {
@@ -117,10 +118,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))("S0-0189 what Google rec
       `page_view | ${site}?a=2 | ${site}?utm_source=News%20Letter#top`, `page_view | ${site}?a=3 | ${site}?a=2`]);
     expect(await off()).toBeUndefined();
   });
-  it("a second push of the landing address with ?email= reports nothing more", async () => {
+  it("a second push of the landing address with ?email= is never silenced (X96 (23)): its page view and the event report clean", async () => {
     await visit("?email=pat%40example.com");
     await page.evaluate(() => { history.pushState({}, ""); (window as any).gtag("event", "quote_start", {}); });
-    expect(await received(1)).toEqual([`page_view | ${site} | `]);
+    expect(await received(3)).toEqual([`page_view | ${site} | `, `page_view | ${site} | ${site}`, `quote_start | ${site} | `]);
   });
   it("a visitor's own switch stays as it was set", async () => {
     early = `<script>window["ga-disable-${id}"]=true</script>`;
