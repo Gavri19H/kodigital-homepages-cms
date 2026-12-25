@@ -892,7 +892,71 @@ const TAB_AREAS_SCRIPT = `
     var opened = new MutationObserver(function () { showArea(); });
     tabs.forEach(function (tab) { opened.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
   }
+  // ?tab= names a tab too; a #tab= beside it is newer and goes first.
+  var asked = new URLSearchParams(window.location.search).get('tab');
+  if (asked && !/[#&]tab=/.test(window.location.hash)) { tabs.forEach(function (tab) { if (keyOf(tab) === asked) { tab.click(); } }); }
   showArea();
+}());
+`;
+
+// The bar over the tabs (design F23/F24, proto-1280-quote.png, proto-375-quote.png).
+const QUOTE_BAR_STYLE = `<style>
+    [data-builder] #lg-quote-editor .lg-qbar{flex-wrap:nowrap}
+    [data-builder] .lg-qbar>*{flex:none}
+    [data-builder] .lg-qbar>a:first-child{border-radius:6px;white-space:nowrap;text-decoration:none}
+    [data-builder] #lg-quote-editor .lg-qbar #lg-quote-title{flex:0 1 auto;max-width:none;font:700 13px/1.45 var(--a-font);white-space:normal;overflow-wrap:anywhere}
+    [data-builder] .lg-qbar .lg-editor-spacer{flex:1}
+    [data-builder] .lg-qbar-state{border-radius:999px;padding:2px 8px;background:var(--a-tint);color:var(--a-muted);font:600 10.5px/14px var(--a-font)}
+    [data-builder] .lg-qbar-state[data-state=active]{background:#e3f4ec;color:#1f8a5b}
+    [data-builder] .lg-qbar>button,[data-builder] .lg-qbar>.builder-context>summary{box-sizing:border-box;height:25px;min-height:0;padding:0 12px;border:1px solid #e4e8ef;border-radius:7px;
+      background:#fff;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
+    [data-builder] .lg-qbar>.builder-context>summary{display:flex;align-items:center;padding:0 8px}
+    [data-builder] .lg-qbar>#lg-variant-save{height:23px;border-color:var(--a-navy);background:var(--a-navy);color:#fff}
+    [data-builder] .lg-qbar>.builder-context{position:static}
+    [data-builder] .lg-qbar>.builder-context>.builder-pop{left:auto;right:12px;top:calc(100% + 3px);max-width:calc(100vw - 24px);box-sizing:border-box}
+    .lg-quote-preview{position:fixed;inset:0;z-index:1000;width:100%;height:100%;border:0;background:transparent}
+    .lg-quote-preview:not([data-open]){visibility:hidden}
+    @media (max-width:700px){[data-builder] #lg-quote-editor .lg-qbar{flex-wrap:wrap}[data-builder] .lg-qbar .lg-editor-spacer{flex:0 0 100%;height:0;margin-top:-8px}}
+  </style>`;
+
+// ▶ Preview: the Studio itself, opened on this quote's first screen in a frame of which only its own Preview overlay
+// (studio/preview-overlay.ts) is seen. The frame goes when the overlay is closed.
+const QUOTE_PREVIEW_SCRIPT = `
+(function () {
+  var button = document.getElementById('lg-quote-preview'), frame;
+  if (!button) { return; }
+  function end(problem) {
+    if (frame) { frame.parentNode.removeChild(frame); }
+    frame = null;
+    button.removeAttribute('aria-busy');
+    var slot = document.getElementById('lg-quote-error');
+    if (problem) { slot.textContent = problem; slot.hidden = false; }
+    button.focus();
+  }
+  button.addEventListener('click', function () {
+    if (frame) { return; }
+    var url = button.getAttribute('data-studio');
+    if (!url) { end('Add a screen first, then open Preview.'); return; }
+    button.setAttribute('aria-busy', 'true');
+    frame = document.createElement('iframe');
+    frame.className = 'lg-quote-preview';
+    frame.setAttribute('title', 'Preview');
+    frame.addEventListener('load', function () {
+      var doc = frame && frame.contentDocument;
+      var overlay = doc && doc.querySelector('[data-preview-overlay]'), show = doc && doc.querySelector('[data-preview-show]');
+      if (!overlay || !show) { end('Could not open the preview. Try again.'); return; }
+      doc.head.appendChild(doc.createElement('style')).textContent =
+        'html,body{background:transparent!important;overflow:hidden}body{visibility:hidden}[data-preview-overlay]{visibility:visible}';
+      new MutationObserver(function () { if (overlay.hidden) { end(); } }).observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
+      frame.setAttribute('data-open', '');
+      button.removeAttribute('aria-busy');
+      frame.contentWindow.focus();
+      show.click();
+      overlay.querySelector('[data-overlay-name]').textContent = document.getElementById('lg-quote-title').textContent;
+    });
+    frame.setAttribute('src', url);
+    document.body.appendChild(frame);
+  });
 }());
 `;
 
@@ -1016,24 +1080,27 @@ function quoteEditorHtml(
     </span>`;
   // Keep the site's preview, checklist and variant Save in reach. Publish
   // still opens Activation, which owns preflight and per-site confirmation.
-  const head = inspectorV2 ? `<div class="lg-editor-head">
+  const firstScreen = [...(structure.shared_page?.sections ?? []), ...selected.sections][0]?.section_public_id;
+  const head = inspectorV2 ? `${QUOTE_BAR_STYLE}<div class="lg-editor-head lg-qbar">
+    <a href="/admin/leadgen/quotes">‹ Quotes</a>
     ${title}
+    <span class="lg-qbar-state" data-state="${escapeHtml(q.status)}">${escapeHtml(q.status)}</span>
+    <span class="lg-editor-spacer"></span>
+    ${checklist.html}
     <details class="builder-menu builder-context">
-      <summary title="Funnel actions">Funnel · ${statusBadge(q.status)} ⋯</summary>
+      <summary aria-label="More" title="More">⋯</summary>
       <div class="builder-pop">
-        <a href="/admin/leadgen/quotes">‹ Funnels</a>
-        ${builderNavigation(brand)}
+        <span id="lg-site-chip">Preview in: ${renderSiteSelect("lg-site-select", sites)}</span>
         <button type="button" id="lg-quote-rename" aria-label="Rename this funnel">Rename funnel</button>
         ${rename}
         <div><span class="lg-chip" data-quote-activity><strong>${escapeHtml(q.activity)}</strong></span>${verticalChips}</div>
-        <button type="button" id="lg-publish-goto" data-goto-tab="activation">Publish&#8230;</button>
         ${renderPublishBadge(activation?.activation_preflight ?? null, true)}
+        ${builderNavigation(brand)}
         <span class="lg-editor-pubid">Reference id: ${escapeHtml(q.public_id)}</span>
       </div>
     </details>
-    <span class="lg-editor-spacer"></span>
-    <span id="lg-site-chip">Preview in: ${renderSiteSelect("lg-site-select", sites)}</span>
-    ${checklist.html}
+    <button type="button" id="lg-quote-preview" data-studio="${firstScreen ? escapeHtml(`/admin/leadgen/sections/${encodeURIComponent(firstScreen)}/edit?quote_id=${encodeURIComponent(q.public_id)}`) : ""}">▶ Preview</button>
+    <button type="button" id="lg-publish-goto" data-goto-tab="activation">Publish</button>
     <button type="button" id="lg-variant-save" class="btn btn-primary">Save</button>
   </div>` : `<div class="lg-editor-head">
     <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
@@ -1120,7 +1187,7 @@ function quoteEditorHtml(
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false)
-        + "\n;\n" + TAB_AREAS_SCRIPT : ""),
+        + "\n;\n" + TAB_AREAS_SCRIPT + QUOTE_PREVIEW_SCRIPT : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }
