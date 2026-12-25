@@ -383,8 +383,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(toPublicComponent(list)).toMatchObject({ dyn: { icon_list: { items: [
       { title: "armchair", icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
       { title: "dumbbell", icon: { kind: "icon", svg: expect.stringContaining("<svg") } },
-      { title: "Sleep tips", icon: { kind: "emoji" } }, { title: "Rewards", icon: { kind: "emoji" } },
-    ] } } });
+    ] } } }); // X109 PARTS START EMPTY: only the own items, no example beside them.
   }, 30000);
 
   it("saves the theme's sheet defaults and reopens without pending changes", async () => {
