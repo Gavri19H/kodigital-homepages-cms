@@ -880,11 +880,12 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     });
   }
 
+  save.lgUnsaved = function () { return revision !== savedRevision || !!applyEditor || keyWrites.size > 0 || discards.size > 0; };
   save.addEventListener('click', function () {
     if (applyEditor && !applyEditor()) return;
     save.disabled = true;
     showStatus('Saving\u2026');
-    Promise.resolve().then(saveArea).catch(function (error) {
+    save.lgRun = Promise.resolve().then(saveArea).catch(function (error) {
       showStatus(error.unanswered ? error.message : 'Could not save the connectors. Try again.');
     }).finally(function () {
       save.disabled = false;

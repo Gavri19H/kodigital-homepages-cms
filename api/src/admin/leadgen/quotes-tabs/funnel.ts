@@ -1920,7 +1920,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      var page = pageSave(funnelBase);
+      var page = pageSave(funnelBase), wrote = false;
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
         return frameDirty
@@ -1939,7 +1939,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear(); }
+        if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear();${inspectorHost ? " wrote = true;" : ""} }
         if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
           var target = saveTargetFunnelPublicId();
           acceptPageFrame(target, res1.body);
@@ -1951,7 +1951,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
+        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true;${inspectorHost ? " wrote = true;" : ""} }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
 ${inspectorHost ? `        sent = deepClone(collectPayload());
 ` : ""}        return (variantDirty || overridesDirty)
@@ -1960,12 +1960,19 @@ ${inspectorHost ? `        sent = deepClone(collectPayload());
       }).then(function (res3) {
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
-        if (res3.body !== null) { variantDirty = false; overridesDirty = false;${inspectorHost ? `
+${inspectorHost ? `        wrote = wrote || res3.body !== null;
+` : ""}        if (res3.body !== null) { variantDirty = false; overridesDirty = false;${inspectorHost ? `
           if (sent.frame_overrides_json !== undefined) { openedOverrides = sent.frame_overrides_json; }
           delete sent.frame_overrides_json; delete sent.opened_frame_overrides;
           openedPayload = sent;` : ""} }
         dirty = false;
-        showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
+        ${inspectorHost ? `saveBtn.disabled = true;
+        page.tabs().then(function (done) {
+          saveBtn.disabled = false;
+          if (done.left.length) { showMsg('lg-quote-error', done.why); return; }
+          if (!wrote && !page.wrote() && !done.sent) { showMsg('lg-quote-ok', 'Nothing has been changed, so nothing was written.'); return; }
+          ` : ""}showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');${inspectorHost ? `
+        });` : ""}
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
         // preflight verdict — refresh the panel + the head publish chip. A
         // SKIPPED variant PUT deliberately leaves both untouched: nothing
@@ -5286,11 +5293,42 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  ${inspectorHost ? `function pageSave(funnelBase) {
+  ${inspectorHost ? `// The tabs with a Save of their own: the top Save presses it where something is changed. lgRun is that Save under way.
+  var tabSaves = { Variables: '[data-l1-save]', 'Pop-ups': '[data-l7-save]', Flow: '[data-l12-save]', Connectors: '[data-l11-save]' };
+  function changedTabs() {
+    return Object.keys(tabSaves).filter(function (name) {
+      var button = document.querySelector(tabSaves[name]);
+      return button && (button.lgUnsaved ? button.lgUnsaved() : !button.matches(':disabled'));
+    });
+  }
+  function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
-      'quote-area:check_preferences': 'Check before publishing' };
+      'quote-area:check_preferences': 'Check before publishing', 'quote-area:connectors': 'Connectors settings',
+      'quote-area:popups': 'Pop-up settings', 'quote-area:progress': 'Progress settings', 'quote-area:flow': 'Flow settings' };
+    var wrote = false;
+    // What is still open after the tabs' saves, the settings panels this Save leaves to their own button included.
+    function tabs() {
+      var sent = [], why = '';
+      return Object.keys(tabSaves).reduce(function (before, name) {
+        var button = document.querySelector(tabSaves[name]);
+        return before.then(function () { return button && button.lgRun; }).then(function () {
+          if (changedTabs().indexOf(name) === -1) return;
+          button.lgRun = null;
+          button.click();
+          if (button.lgRun) sent.push(name);
+          return button.lgRun;
+        }).then(function () {
+          var said = button && changedTabs().indexOf(name) !== -1 && document.querySelector(tabSaves[name].replace('save', 'status'));
+          if (said && said.textContent) why += ' ' + name + ': ' + said.textContent;
+        });
+      }, Promise.resolve()).then(function () {
+        var left = changedTabs().concat(inspector && inspector.collectOwners ? inspector.collectOwners() : []);
+        sent = sent.filter(function (name) { return left.indexOf(name) === -1; });
+        return { sent: sent.length, left: left, why: why.trim() + (sent.length ? ' Saved: ' + sent.join(', ') + '.' : '') };
+      });
+    }
     var failed = [];
     var themeConflict = '';
     var deferFrame = false;
@@ -5306,13 +5344,14 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
       }
       if (id === 'lg-quote-error') {
         var names = [];
-        failed.concat(pending()).forEach(function (change) {
+        failed.concat(inspector && inspector.collectOwners ? inspector.collectOwners() : []).forEach(function (change) {
           var name = labels[change.owner] || 'Settings';
           if (names.indexOf(name) === -1) names.push(name);
         });
         if (frameDirty) names.push('Templates layout');
         if (themeDirty) names.push('Templates theme');
         if (variantDirty || overridesDirty) names.push('Variant');
+        names = names.concat(changedTabs());
         if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       showMsg(id, text);
@@ -5326,6 +5365,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
       if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
       return inspector.saveOwners({ except: skip }).then(function (report) {
         failed = failed.concat(report.failed);
+        if ((report.saved || []).length) wrote = true;
         // An external assignment blocks both theme writers, but the layout
         // and variant can still save. Other errors keep the usual retry order.
         var errors = report.failed.filter(function (failure) {
@@ -5445,7 +5485,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
         });
       }); });
     }
-    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice };
+    return { settings: settings, tabs: tabs, wrote: function () { return wrote; }, frame: frame, theme: theme, put: put, notice: notice };
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
@@ -5467,7 +5507,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target); });
   window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${inspectorHost ? " || changedTabs().length || (saveBtn && saveBtn.disabled)" : ""}${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.

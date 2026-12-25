@@ -321,6 +321,7 @@ export const VALUES_WIDGET_SCRIPT = `
       submittedFrom = vars.data.settings;
       waiting = true;
       nativeSave.click();
+      save.lgRun = nativeSave.lgRun; // the top Save waits for it
     });
     save.textContent = 'Save values';
     save.disabled = true;

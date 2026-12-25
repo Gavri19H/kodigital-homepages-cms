@@ -431,10 +431,11 @@ const FLOW_SCRIPT = `(function () {
   }
 
   function onAction(selector, action) {
-    find(selector).addEventListener('click', function () {
+    var button = find(selector);
+    button.addEventListener('click', function () {
       controls.setAttribute('disabled', '');
       status.textContent = '';
-      Promise.resolve().then(action).catch(showError).then(function () {
+      button.lgRun = Promise.resolve().then(action).catch(showError).then(function () {
         controls.removeAttribute('disabled');
       });
     });

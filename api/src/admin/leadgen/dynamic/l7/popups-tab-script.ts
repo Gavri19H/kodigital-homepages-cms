@@ -526,7 +526,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
-    fetch(url, {
+    save.lgRun = fetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
       body: JSON.stringify({ rules: data.rules })
     }).then(function (response) {

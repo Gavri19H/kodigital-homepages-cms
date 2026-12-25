@@ -621,7 +621,7 @@ ${ENGINE_WAY_SCRIPT}
     saving = true;
     save.disabled = true;
     var way = null;
-    request('PUT', '', submitted).then(function (response) {
+    save.lgRun = request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
         removedRows.forEach(function (removedAt, ref) {

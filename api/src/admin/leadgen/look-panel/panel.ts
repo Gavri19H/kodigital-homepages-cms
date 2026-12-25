@@ -196,7 +196,7 @@ export function lookPanelScript(): string {
       pending = {};
       // What was taken back to the stored value is nothing to write, unless the last save failed in part or its answer got lost: then what is stored was not read again.
       if (server && !unsure) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== server[e[0]]; }));
-      if (!Object.keys(changes).length) { status.textContent = 'Saved.'; ready(); return; }
+      if (!Object.keys(changes).length) { status.textContent = 'Nothing has been changed, so nothing was written.'; ready(); return; }
       var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;
       status.textContent = 'Saving…';
