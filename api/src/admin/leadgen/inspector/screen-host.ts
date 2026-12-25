@@ -260,7 +260,7 @@ export function savedThemeProviderScript(themeId: string): string {
       .sort(function (a, b) { return b.length - a.length; });
     var changed = paths.filter(function (path) { return parents.indexOf(path) === -1; });
     function dropEmpty(target) {
-      parents.forEach(function (path) { if (false) put(target, path, {}); });
+      parents.forEach(function (path) { put(target, path, {}); });
     }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
