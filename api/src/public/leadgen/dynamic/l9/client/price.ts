@@ -82,8 +82,8 @@ export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtra
   return price;
 }
 
-/** What the payment step charges now, in cents as the offer counts them. */
-export type Charge = { cents: number; currency: string };
+/** What the payment step charges now, and later where the page names it, in cents as the offer counts them. */
+export type Charge = { cents: number; currency: string; regular?: number; renewal?: number };
 
 /** A charge in another currency than the offer's is written in its own. */
 export function chargedCurrency(own: OfferCurrency, charge: Charge | undefined): OfferCurrency {
@@ -98,12 +98,13 @@ export function chargedPrice(answer: OfferAnswer, typed: TodayPrice, charge: Cha
   if (!charge) return typed;
   const { cents } = charge;
   if (charge.currency !== answer.currency.code) return { cents, savingPct: 0 };
-  if (cents === typed.cents) return typed;
+  const crossed = typed.crossed && (charge.regular ?? typed.crossed);
+  if (cents === typed.cents && crossed === typed.crossed) return typed;
   const price: TodayPrice = { cents, savingPct: 0, ...(typed.list && { list: typed.list }) };
-  const saved = Math.max(0, (typed.crossed ?? cents) - cents);
+  const saved = Math.max(0, (crossed ?? cents) - cents);
   if (saved) {
-    price.crossed = typed.crossed;
-    price.savingPct = Math.floor(saved * 100 / typed.crossed!);
+    price.crossed = crossed;
+    price.savingPct = Math.floor(saved * 100 / crossed!);
     if (typed.list?.label) {
       price.badge = fillPattern(typed.list.label, { list: typed.list.name, pct: price.savingPct, amount: formatMoney(saved, answer.currency) });
     }

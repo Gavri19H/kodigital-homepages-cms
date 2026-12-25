@@ -15,7 +15,7 @@ const STORAGE = "lg_dyn_l9_";
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
-  emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount;
+  emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount; names?: () => ("regular" | "renewal")[];
 };
 type PaymentSuccessExtra = {
   planName?: string;
@@ -227,16 +227,23 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
     const value = message.slice(start, start + length);
     if (value && format("revised_total", { total: value }) === message) return value;
   }
-  let previous: string | undefined;
+  let previous = "[null,null]";
   const observer = new MutationObserver(() => {
     if (!child.isConnected) { observer.disconnect(); return; }
     const charged = amountIn(totalPrompt(child));
     // L10 states the charge beside the message in whole currency units. The offer counts every price times 100.
     const submit = child.querySelector(".lg-dyn-pay-submit");
-    const amount = charged && submit?.getAttribute("data-lg-pay-charge"), currency = submit?.getAttribute("data-lg-pay-currency");
-    const charge = amount && currency ? { cents: Math.round(Number(amount) * 100), currency } : undefined;
+    const stated = (name: string) => {
+      const amount = submit?.getAttribute("data-lg-pay-" + name);
+      return amount ? Math.round(Number(amount) * 100) : undefined;
+    };
+    const cents = stated("charge"), currency = submit?.getAttribute("data-lg-pay-currency");
+    const later = { regular: stated("regular"), renewal: stated("renewal") };
+    // A renewal price of its own changes the page without a message about today's total.
+    const charge = cents !== undefined && currency && (charged || later.regular !== undefined || later.renewal !== undefined)
+      ? { cents, currency, ...later } : undefined;
     // The message names the real charge. The card, the total and Pay stay in the visitor's currency.
-    const total = charge && shownAmount?.(charge.cents, charge.currency) || charged;
+    const total = charged && charge && shownAmount?.(charge.cents, charge.currency) || charged;
     // The author may use a plain confirmation label. Keep the charge on that button at repricing too.
     if (total && plainPay !== undefined && !plainPay.includes("{amount}")) {
       const pay = child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
@@ -244,8 +251,9 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
         pay.textContent = plainPay + " " + total;
       }
     }
-    if (total !== previous) {
-      previous = total;
+    const next = JSON.stringify([total, charge]);
+    if (next !== previous) {
+      previous = next;
       draw(total, charge);
     }
   });

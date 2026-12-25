@@ -9,7 +9,7 @@ type Product = DynPaymentOffer["products"][number];
 
 const PRICE_READ_TIMEOUT_MS = 5000;
 
-/** One preparation or press reads all its prices before this moment, one after another. */
+/** One preparation or press reads all its prices before this moment. */
 export function priceDeadline(): number {
   return Date.now() + PRICE_READ_TIMEOUT_MS;
 }

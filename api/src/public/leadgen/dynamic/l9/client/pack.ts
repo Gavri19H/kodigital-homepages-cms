@@ -42,6 +42,10 @@ const unavailableControl = "[hidden],[inert]";
 
 type CheckoutTotal = {
   product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
+  /** The payment step was asked for the price of the plan this one renews into. */
+  renewal?: boolean;
+  /** Prepared again because a line with that price appeared. */
+  redrawn?: boolean;
   /** The charge named by the payment step. */
   charged?: Charge; amount?: string; requested?: () => string; draw?: (amount?: string) => void;
 };
@@ -307,6 +311,17 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     timerUsers.set(ref, users);
   }
   const redrawOnReady = () => { if (active()) render(); };
+  /** A line on this page, in any of its sections, says what the plan costs once it renews into another one. */
+  const namesRenewal = (product: OfferProduct) => !!product.renews_into && product.renews_into !== product.key &&
+    Array.from(entered).some(at => engine.config.sections[at]!.components.some(part => {
+      if (part.type !== "Checkout") return false;
+      const { mode, show, products, plan_cards_look: look } = part.props as Partial<CheckoutProps>;
+      if (mode === "one_tap" || !show?.plans || products && !products.includes(product.key) ||
+          !/(^|[^{])\{renews_at\}(?!\})/.test(look?.line_under_button ?? "")) return false;
+      const el = engine.sectionEl(at);
+      const line = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
+      return !!line && state!.views.has(line as HTMLElement) && payment.visible(line, el);
+    }));
   (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
@@ -490,6 +505,17 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
         renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product ? chargeOf(state!, product) : undefined, activate: tapOpensCheckout ? openCheckout : undefined });
+        // The line can appear after the form was opened without its price.
+        const named = !!product && namesRenewal(product);
+        for (const [view, draw] of state!.views) {
+          const form = totals.get(view);
+          if (form && !named) form.redrawn = false;
+          if (!named || view === host || !form?.pays || form.renewal !== false || form.redrawn || form.product !== product || !form.current()) continue;
+          draw();
+          // Once until the line goes away: a second preparation would ask for the same prices again.
+          const next = totals.get(view);
+          if (next && next !== form) next.redrawn = true;
+        }
       }
       let total = retainedSlot ? totals.get(host) : undefined;
       if (!total && product && price && (show.summary || show.payment)) {
@@ -539,9 +565,17 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         if (currency.display !== currency.code) req.shownAmount = (cents, code) => code === currency.code ? formatMoney(cents, currency) : undefined;
         total.requested = () => req.shownAmount?.(price.cents, currency.code) ?? formattedAmount(req.amountCents, req.currency, answer.offer.provider);
         const quoted = props.timed_list?.timer ? total.requested() : undefined;
+        const form = total;
+        // A part that a rule hides is only hidden after this draw, so the preparation asks.
+        if (answer.offer.provider === "stripe") req.names = () => (form.renewal = namesRenewal(product)) ? ["regular", "renewal"] : ["regular"];
+        const next = answer.products.find(row => row.key === product.renews_into);
         const showTotal = (payable = quoted, charge?: Charge) => {
           total.amount = payable;
-          if (total.charged?.cents !== charge?.cents || total.charged?.currency !== charge?.currency) {
+          // Nothing to redraw when the prices are those the page was drawn with.
+          if (charge?.currency === currency.code && charge.cents === price.cents &&
+              (charge.regular ?? product.regular_cents) === product.regular_cents &&
+              (charge.renewal ?? next?.regular_cents) === next?.regular_cents) charge = undefined;
+          if (JSON.stringify(total.charged) !== JSON.stringify(charge)) {
             total.charged = charge;
             if (show.plans) {
               repriced = true;

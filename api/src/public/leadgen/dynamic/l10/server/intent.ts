@@ -231,7 +231,12 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     return { amountCents: listItem?.price_cents ?? productPrice, currency, planType: offerPlanType };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
-  const plans = await requestedPlans(env, offer, product, { deadline, charged: !oneTap });
+  // The page says which prices it draws besides today's. A price it doesn't name is not read and stops no sale.
+  const names = Array.isArray(selection.body.names) ? selection.body.names : [];
+  const charged = !oneTap;
+  const plans = await requestedPlans(env, offer, product, { deadline, charged, renewalNamed: names.includes("renewal") });
+  // The price after a trial is not read from the card company here.
+  const regularRead = charged && (!product.trial_days || offer.payment_settings?.plan_source === "app_account");
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: oneTap ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
@@ -243,6 +248,8 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
     amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan.price, plans.plan.currency, deadline),
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
+    ...(names.includes("regular") && regularRead && { regularCents: plans.plan.price }),
+    ...(names.includes("renewal") && plans.renewalPlan && { renewalCents: plans.renewalPlan.price }),
   };
 }
 
@@ -426,15 +433,21 @@ async function accountCustomer(
   return createCustomer(api, params, userId, legacy);
 }
 
-/** `charged` puts the price that will be charged on a plan of the offer itself. The app's plans carry theirs. */
+/** `charged` puts the price that will be charged on a plan of the offer itself. The app's plans carry theirs.
+ *  `renewalNamed` does the same for the plan it renews into. */
 async function requestedPlans(
-  env: Env, offer: DynPaymentOffer, product: Product, { deadline, fresh = false, charged = false }: { deadline: number; fresh?: boolean; charged?: boolean },
+  env: Env, offer: DynPaymentOffer, product: Product, { deadline, fresh = false, charged = false, renewalNamed = false }: { deadline: number; fresh?: boolean; charged?: boolean; renewalNamed?: boolean },
 ) {
   let plan = await resolveOfferPlan(env, offer, product, { deadline, fresh });
-  if (charged && !product.trial_days && offer.payment_settings?.plan_source !== "app_account") plan = await stripePlan(env, offer, plan, deadline);
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
-  const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, { deadline });
+  let renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, { deadline });
+  if (offer.payment_settings?.plan_source !== "app_account") [plan, renewalPlan] = await Promise.all([
+    charged && !product.trial_days ? stripePlan(env, offer, plan, deadline) : plan,
+    // A renewal is charged at the plan's normal price, never at its first one.
+    renewalPlan && renewalNamed ? stripePlan(env, offer, { ...renewalPlan, firstChargePrice: undefined }, deadline) : renewalPlan,
+  ]);
+  if (renewalPlan && renewalNamed && renewalPlan.currency.toLowerCase() !== plan.currency.toLowerCase()) throw new OfferError("PLANS_UPSTREAM", 502);
   const planType = planTypeOf(product, { unit: plan.interval, count: plan.intervalCount });
   return { plan, renewalPlan, planType, trialDays: product.trial_days };
 }

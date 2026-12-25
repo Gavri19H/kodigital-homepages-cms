@@ -52,6 +52,11 @@ export class PriceSide {
   offline = false;
   /** How often the PayPro shop was opened. */
   payproOpened = 0;
+  /** T21: one price of the card company alone fails or stays silent; and when each price was first asked for. */
+  readonly single = new Map<string, Mood>();
+  readonly asked = new Map<string, number>();
+  /** T21: the phases a subscription was told to go through, by subscription: the price of each. */
+  readonly phases = new Map<string, string[]>();
   /** What nobody here could answer: an address this fixture doesn't know. */
   readonly unknown: string[] = [];
   /** How long the app thinks before it answers, in milliseconds. */
@@ -88,7 +93,7 @@ export class PriceSide {
       intervalCount: plan.weeks, currency: "usd", status: "active", price: this.prices === "blank" ? null : plan.price.regular, stripePriceId: plan.ref,
       ...(plan.price.first !== undefined && this.prices !== "blank" && { firstChargePrice: plan.price.first, introStripePriceId: plan.introRef }),
       ...(plan.weeks !== 4 && { transitionsTo: this.plans[0]!.appId }),
-      metadata: { plan_type: plan.weeks + "_week", funnel: "join" } };
+      metadata: { ...(plan.weeks !== 1 && { plan_type: plan.weeks + "_week" }), funnel: "join" } };
   }
 
   async answer(request: Request): Promise<Response> {
@@ -96,7 +101,10 @@ export class PriceSide {
     const path = url.pathname;
     this.calls.push(request.method + " " + url.host.split(".")[0] + path);
     const readsPrice = path.includes("/stripe/plans") || (request.method === "GET" && /^\/v1\/(prices|plans|products|coupons)/.test(path)) || /^\/v1\/invoices\/create_preview/.test(path);
-    const mood = readsPrice && this.prices !== "ok" ? this.prices : url.origin === this.home ? this.account : "ok";
+    const alone = [...this.single].find(([ref]) => request.method === "GET" && url.origin === CARDS && path === "/v1/prices/" + ref)?.[1];
+    const mood = alone ?? (readsPrice && this.prices !== "ok" ? this.prices : url.origin === this.home ? this.account : "ok");
+    const one = request.method === "GET" && url.origin === CARDS ? /^\/v1\/prices\/([^/]+)$/.exec(path)?.[1] : undefined;
+    if (one && !this.asked.has(one)) this.asked.set(one, Date.now());
     if (mood === "silent") {
       return new Promise((resolve, reject) => {
         this.sleepers.push(() => resolve(this.answer(request)));
@@ -240,6 +248,11 @@ export class PriceSide {
       }
       case "subscription_schedules": {
         if (!post) return [200, list([])];
+        if (id) {
+          const owner = [...this.subs.values()].find(sub => sub.schedule === id);
+          const told = Object.keys(body).filter(key => /^phases\[\d+\]\[items\]\[0\]\[price\]$/.test(key)).sort((a, b) => parseInt(a.slice(7)) - parseInt(b.slice(7)));
+          if (owner && told.length) this.phases.set(String(owner.id), told.map(key => String(body[key])));
+        }
         if (id) return [200, { id, object: "subscription_schedule", phases: [{ start_date: 0 }], metadata: {} }];
         const sub = this.subs.get(String(body.from_subscription));
         const schedule = { id: this.id("sched"), object: "subscription_schedule", subscription: sub?.id, phases: [{ start_date: sub?.created }] };
@@ -272,6 +285,14 @@ export class PriceSide {
       case "payment_methods": return [200, paymentMethod];
       default: return missing;
     }
+  }
+
+  /** T21: what the paid subscription stands on at the card company once its last phase has begun. */
+  later() {
+    const paid = [...this.subs.values()].filter(sub => sub.intent.status === "succeeded" && !sub.canceled);
+    if (paid.length !== 1) return { subscriptions: paid.length };
+    const price = this.priceObject(this.phases.get(String(paid[0]!.id))?.at(-1) ?? paid[0]!.price)!;
+    return { cents: price.unit_amount, currency: price.currency, weeks: price.recurring.interval_count };
   }
 
   /** The browser's half of the card company. */
@@ -399,6 +420,17 @@ export interface Setup {
   /** The payment side's state while the page opens. */
   prices?: Mood;
   width?: number;
+  /** T21, each optional: the line under the plans; a one-week plan at this price, in place of the twelve weeks, that renews
+   *  into the four weeks and has no plan type label; the price typed for it, where it isn't that one; it is picked first; it is the only plan on the page; plans in one
+   *  Checkout and Pay in another, in the same section, in another section of the page or on the next screen; the state of the four weeks' regular price alone; a hand on the page before it opens. */
+  line?: string;
+  week?: number;
+  weekTyped?: number;
+  weekFirst?: boolean;
+  weekAlone?: boolean;
+  apart?: boolean | "section" | "screen";
+  renewal?: Mood;
+  before?: (page: Page) => Promise<void>;
 }
 
 export interface Shop {
@@ -419,6 +451,7 @@ async function ok(sqlite: SqliteDb, method: string, path: string, body?: unknown
 export const PLAN = "Four weeks";
 export const OTHER = "Twelve weeks";
 export const EXTRA = "Coaching";
+export const WEEK = "One week";
 export const OTHER_TYPED = 7777;
 /** The screen after a payment that went through. */
 export const THANKS = "Your plan is on its way.";
@@ -429,13 +462,14 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const host = "shop.t07.test";
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv() } as unknown as Env;
   const plan: Plan = { appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: PLAN, weeks: 4, price: { ...setup.charged } };
-  const other: Plan = { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
+  const other: Plan = setup.week ? { appId: "100000000000000000000004", ref: "price_fixture1", introRef: "price_fixture1first", name: WEEK, weeks: 1, price: { regular: setup.week } } : { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
   if (setup.atCard) plan.atCard = setup.atCard;
   const extra: Plan = { appId: "100000000000000000000003", ref: "price_fixtureextra", introRef: "price_fixtureextrafirst", name: EXTRA, weeks: 4, price: { regular: setup.addon?.charged ?? 0 } };
   const side = new PriceSide(setup.addon ? [plan, other, extra] : [plan, other]);
   if (setup.sale) side.coupon(SALE, setup.sale.off);
   side.slow = setup.slow ?? 0;
   side.prices = setup.prices ?? "ok";
+  if (setup.renewal && setup.renewal !== "ok") side.single.set(plan.ref, setup.renewal);
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
 
   addSite(sqlite, "t07", "Shop", "health");
@@ -447,10 +481,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const product = (row: Plan, price: Price, key: string) => ({ key, name: row.name, kind: "subscription", addon: false, regular_cents: price.regular,
       ...(price.first !== undefined && { first_cents: price.first, ...(provider === "stripe" && { intro_provider_ref: row.introRef }) }),
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
-      provider_ref: provider === "stripe" ? row.ref : "9900000" + row.weeks, plan_type_label: row.weeks + "_week", labels: [], ...(row === other && { renews_into: "new_1" }) });
+      provider_ref: provider === "stripe" ? row.ref : "9900000" + row.weeks, ...(row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: provider + " shop", provider, mode: "test", status: "active",
-      products: [product(plan, typed, "new_1"), product(other, { regular: OTHER_TYPED }, "new_2"),
+      products: [product(plan, typed, "new_1"), product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2"),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
@@ -472,15 +506,25 @@ export async function openShop(setup: Setup): Promise<Shop> {
     vertical: "life", headline_text: name, status: "active", continue_mode: "button", content_json: { components } })).id as number;
   const words = (id: string, text: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
   const welcome = await screen("Welcome", [words("shop_welcome", "Four or twelve weeks."), { type: "ContinueButton", question_id: "shop_go", props: { label: "See the plans" } }]);
-  const checkout = await screen("Choose your plan", [{ type: "Checkout", question_id: "shop_checkout",
-    props: { source: { offer: shown }, mode: "buy", show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total",
-      picked_first: (await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === PLAN)?.key } }]);
+  const keyOf = async (name: string) => (await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === name)?.key;
+  const buy = { type: "Checkout", question_id: "shop_checkout",
+    props: { source: { offer: shown }, mode: "buy", show: { plans: true, summary: true, payment: !setup.apart, guarantee: false }, plans_look: "theme", price_shown: "total",
+      picked_first: await keyOf(setup.weekFirst ? WEEK : PLAN),
+      ...(setup.line && { plan_cards_look: { line_under_button: setup.line } }), ...(setup.weekAlone && { products: [await keyOf(WEEK)] }) } };
+  const pay = { type: "Checkout", question_id: "shop_pay",
+    props: { source: { offer: shown }, mode: "buy", show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total",
+      ...(setup.apart !== true && { picked_first: buy.props.picked_first }) } };
+  const checkout = await screen("Choose your plan", [buy, ...(setup.apart === true ? [pay] : []),
+    ...(setup.apart === "screen" ? [{ type: "ContinueButton", question_id: "shop_on", props: { label: "On to the payment" } }] : [])]);
+  const payPart = typeof setup.apart === "string" && await screen("Pay for your plan", [pay]);
   const upsell = setup.addon && await screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: shown }, mode: "one_tap",
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
   const thanks = await screen("Thank you", [words("shop_thanks", THANKS)]);
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
-  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [checkout, ...(upsell ? [upsell] : []), thanks].map((section_id, position) => ({ section_id, position })) });
+  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, payPart ? {
+    pages: (setup.apart === "section" ? [[checkout, payPart], [thanks]] : [[checkout], [payPart], [thanks]]).map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
+  } : { sections: [checkout, ...(upsell ? [upsell] : []), thanks].map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
   // Put on the site directly: the checks before publishing aren't part of this batch.
   const row = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
@@ -537,6 +581,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
   await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
+  await setup.before?.(page);
   const visit = await mintTestToken((await testVisitSecret(env))!, row.id, { test: true }, Math.floor(Date.now() / 1000));
   const address = `http://${host}:${port}/lg/plans?lg_test=${encodeURIComponent(visit)}`;
   await page.goto(address);
