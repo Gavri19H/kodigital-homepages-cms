@@ -22211,10 +22211,10 @@ ${inspector ? "" : `
           var choiceName = (choice.label !== undefined && String(choice.label) !== '') ? String(choice.label) : 'Choice ' + choiceNo + (choice.value !== undefined && String(choice.value) !== '' ? ' (saved value \\u201C' + String(choice.value) + '\\u201D)' : '');
           return choiceName + ': ';
         }
-      }
+      }${inspector ? `
       var bars = node.props && node.props.bars && Array.isArray(node.props.bars.items) ? node.props.bars.items : [];
-      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean).join(', ');
-      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (barLabels || node.internal_field || node.type);
+      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean).join(', ');` : ""}
+      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (${inspector ? "barLabels || " : ""}node.internal_field || node.type);
       return name + ': ';
     }
     var list = document.createElement('ul');
@@ -22301,10 +22301,10 @@ ${inspector ? "" : `
           var choiceName = (choice.label !== undefined && String(choice.label) !== '') ? String(choice.label) : 'Choice ' + choiceNo + (choice.value !== undefined && String(choice.value) !== '' ? ' (saved value \\u201C' + String(choice.value) + '\\u201D)' : '');
           return choiceName + ': ';
         }
-      }
+      }${inspector ? `
       var bars = node.props && node.props.bars && Array.isArray(node.props.bars.items) ? node.props.bars.items : [];
-      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean).join(', ');
-      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (barLabels || node.internal_field || node.type);
+      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean).join(', ');` : ""}
+      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (${inspector ? "barLabels || " : ""}node.internal_field || node.type);
       return name + ': ';
     }
     var list = document.createElement('ul');
