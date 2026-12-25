@@ -999,6 +999,7 @@ async function prepareSave(
 ): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
+  for (const part of value?.content.components ?? []) delete (part as { layout?: unknown }).layout;
   const dyn = parseDynamicSectionFields(body, errors, value?.content);
   if (value === null || Object.keys(errors).length > 0) {
     return { errors };
