@@ -264,16 +264,16 @@ export function savedThemeProviderScript(themeId: string): string {
     }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
-      if (changed.some(function (path) {
+      if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
         return refused[path] >= turn; // a press from before the refusal is no second one
-      })) throw clash;
+      }).length) throw clash;
       var next = JSON.parse(JSON.stringify(stored.item));
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
       return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
-        changed.forEach(function (path) { put(loaded, path, saved.item || next); });
+        loaded = saved.item || next;
         dropEmpty(loaded);
       }, function (error) {
         // Stored by someone else since the reading: read and compare again, up to 5 times.
