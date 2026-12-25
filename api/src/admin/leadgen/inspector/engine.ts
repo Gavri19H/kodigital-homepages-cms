@@ -1979,11 +1979,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var sent = cloneRecord(owner.snapshot), paths = [], writes = new Map(owner.paths);
     note.writes.forEach(function (item, initial) {
       var path = item.path;
-      if (name === popupOwner) initial = path = rulePath(path, note.record, owner.snapshot);
+      var rule = name === popupOwner && path.split('.').length > 1; // not the whole list
+      if (rule) initial = path = rulePath(path, note.record, owner.snapshot);
       if (path === undefined || sameAt(owner.snapshot, initial, note.record, item.path)) return;
       writePath(sent, path, readPath(note.record, item.path), owner.snapshot, initial);
       paths.push(path);
-      if (!writes.has(initial)) writes.set(initial, name === popupOwner ? { control: item.write.control, path: path } : item.write);
+      if (!writes.has(initial)) writes.set(initial, rule ? { control: item.write.control, path: path } : item.write);
     });
     if (!paths.length) return;
     paths.sort();
