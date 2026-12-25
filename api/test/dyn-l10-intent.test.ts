@@ -896,6 +896,21 @@ describe("Stripe intent", () => {
     expect(sub!.form.get("metadata[ab_variant]")).toBe("unset");
   });
 
+  it("charges the lower first payment of a plan that renews into another plan", async () => {
+    const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal" };
+    offer.products = [{ ...item, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];
+    reply("GET", account + "/stripe/plans", { success: true, data: [
+      { ...appPlan, intervalCount: 1, price: 5999, firstChargePrice: 4999 }, { ...appPlan, _id: renewal.app_plan_id },
+    ] });
+    const response = await intent();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ amountCents: 4999, currency: "usd" });
+    expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("1000");
+    const form = stripeCalls("POST", "/v1/subscriptions")[0]!.form;
+    expect(form.get("discounts[0][coupon]")).toBe("coupon_intro");
+    expect(form.get("metadata[transitions_to]")).toBe(renewal.app_plan_id);
+  });
+
   it("resolves the renewal by product ID, applies the authorized coupon, and uses the zero invoice's setup secret", async () => {
     const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal" };
     offer.products = [{ ...item, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];

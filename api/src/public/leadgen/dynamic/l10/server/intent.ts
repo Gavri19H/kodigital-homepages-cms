@@ -12,7 +12,7 @@ import {
   firstAcquisitionFromSubscriptions, isFirstTimeFromList, listCustomerSubscriptions, matchesFailedCreate, selectFailedCreateMatch,
   type StripeSubscriptionLike,
 } from "./first-time";
-import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
+import { BRANCH_B_COUPON_ID_TOKEN, ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import {
@@ -706,7 +706,7 @@ async function createSubscription(
   audit.branch = built.branch;
   const idempotencyKey = `pw-sub-${idempotencyId}-${plan.planId}-${attemptId}`;
   const params = built.createParams;
-  if (built.branch === "B") {
+  if (params.discounts?.[0]?.coupon === BRANCH_B_COUPON_ID_TOKEN) {
     const coupon = await stripeCall<{ id: string }>(api, {
       method: "POST", path: "/v1/coupons", params: buildOneTimeIntroCoupon(plan), idempotencyKey: idempotencyKey + "-coupon",
     }, "COUPON_CREATE_FAILED");

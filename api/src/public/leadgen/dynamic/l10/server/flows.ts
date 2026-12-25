@@ -43,7 +43,7 @@ export function buildOneTimeIntroCoupon(plan: ResolvedPlan) {
     amount_off: plan.price - (plan.firstChargePrice ?? Number.NaN),
     currency: plan.currency,
     duration: "once" as const,
-    name: "4-week first-time discount",
+    name: plan.interval === "week" && plan.intervalCount !== 4 ? "First payment discount" : "4-week first-time discount",
   };
 }
 
@@ -71,6 +71,13 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
     branch = plan.interval === "week" && plan.intervalCount === 12 ? "12wk" : "1wk";
     fallbackName = branch === "12wk" ? "12-week" : "1-week trial";
     metadata.transitions_to = renewalPlan.planId;
+    // The page shows the lower first payment for a plan that renews into another one too.
+    if (!couponId && isFirstTime && firstPrice && firstPrice < plan.price) {
+      amount = firstPrice;
+      metadata.first_charge = String(firstPrice);
+      metadata.regular_price = String(plan.price);
+      discount = BRANCH_B_COUPON_ID_TOKEN;
+    }
   } else if (couponId) {
     branch = "A";
     metadata.is_first_time = String(isFirstTime);
