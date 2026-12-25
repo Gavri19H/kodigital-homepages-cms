@@ -278,11 +278,12 @@ export function mergeLooks(
 
 /** Looks for a new theme made from stored ones. A row placement stored on a theme or funnel before OL-47 is left out: no
  *  page draws it from there (dyn-look-slot-row-check7), and a new theme may not store it. */
-export function looksForCopy(looks: unknown): Looks | undefined {
+export function looksForCopy(looks: unknown, source: unknown = looks): Looks | undefined {
   if (!isRecord(looks)) return;
   const copy: Record<string, unknown> = {};
   for (const [role, values] of Object.entries(looks)) {
-    const kept = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([key]) => !isPartOnly(role, key))) : values;
+    const kept = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([key, value]) =>
+      !(isPartOnly(role, key) && isRecord(source) && isRecord(source[role]) && source[role][key] === value))) : values;
     if (!isRecord(kept) || Object.keys(kept).length || !Object.keys(values as object).length) copy[role] = kept;
   }
   return Object.keys(copy).length ? (copy as Looks) : undefined;
@@ -776,7 +777,8 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
   if (typeof body.id === "string" && isRecord(body.looks)) {
-    body.looks = looksForCopy(body.looks);
+    // Only what the copied theme itself still holds is left out in silence; a new one is refused below.
+    body.looks = looksForCopy(body.looks, (await getThemeRecord(c.env.CACHE, body.id))?.looks);
     if (body.looks === undefined) delete body.looks;
   }
   const { value, errors } = validateThemeBody(body);
