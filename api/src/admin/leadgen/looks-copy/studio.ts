@@ -67,7 +67,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
-  let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {};
+  let typing = false, own = false, running = false, tried = false, showing = "", reload = () => {}, keep = () => {};
   /** What was typed here and is not in the section yet, per part and element. The list lives in the page's own history
    *  (studio.hold: a step the moment it is typed; studio.settle: the server's answer completes that step). So Undo, Redo
    *  and a part that is deleted and brought back need no rule of their own. */
@@ -196,7 +196,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (own) return; // the change came from here: the panel already shows it
     const turn = ++generation;
     if (typing) { typing = false; unsettled(); } // the field being typed in goes with the panel
-    reload = () => {};
+    reload = keep = () => {};
     show = () => {};
     while (root.firstChild) root.removeChild(root.firstChild);
     root.hidden = true;
@@ -270,6 +270,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     }
     function fail(error: Error) { status.textContent = error.message === SLOW ? SLOW.replace("press Save again", "pick this part again") : error.message; }
     reload = () => { if (turn === generation && !tabs.hidden && !own && lookNow() !== shown) load().catch(fail); };
+    keep = () => { shown = lookNow(); };
     picker.addEventListener("change", () => { load().catch(fail); });
     picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
@@ -307,7 +308,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   });
   studio.on("select", select);
   // What is being typed while the section is saved belongs to the next Save.
-  studio.on("saved", () => { leave(); select(); });
+  studio.on("saved", () => {
+    const active = root.ownerDocument.activeElement;
+    // The cursor stands in a field here: nothing is redrawn under it. What it shows counts as shown, so no later change redraws it either.
+    if (active?.tagName === "INPUT" && root.contains(active)) { keep(); return; }
+    leave();
+    select();
+  });
   select();
 }
 
