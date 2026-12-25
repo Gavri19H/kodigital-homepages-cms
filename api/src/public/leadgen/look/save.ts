@@ -679,7 +679,8 @@ export function lookSavePlanner(deps: {
       }
       if (!carried) break;
     }
-    shadows(withoutCleared(scope, records, clear), true);
+    // In a theme a number taken back is the older Shadow's own, also when this save clears that Shadow: the panel shows it so.
+    shadows(scope === "theme" ? records : withoutCleared(scope, records, clear), true);
     for (const [dest, changes] of Object.entries(looks)) {
       const next = parseObj(mergedLooks(stored, { [dest]: changes })?.[dest]), rest = withoutCleared(scope, records, clear);
       besideTyped(dest, changes, next, { ...input.below, old: { ...input.below?.old, [scope]: oldSource(rest) }, rows }, rest.node);
