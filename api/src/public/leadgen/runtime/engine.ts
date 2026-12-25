@@ -999,6 +999,7 @@ export class LgEngine {
       if (this.handleInputEvent(input, true)) continue;
       /*LG_DYN*/ if (__LG_DYN__) {
         // The packs hear of it as of a later entry. A ZIP lookup leaves the noted fields alone.
+        for (const type of ["input", "change"]) input.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: early }));
       } /*END_LG_DYN*/
     }
     this.enterPage(null, false, true, savedPage);
@@ -2061,7 +2062,6 @@ export class LgEngine {
       }
     }
 
-    if (early && "" + this.store.answerValues()[internalField] === "" + value) return true;
     const meta = this.answerMeta(questionId, section);
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
