@@ -1,7 +1,6 @@
 import type { Env } from "../../../../env";
 import type { DynPaymentOffer } from "../registry";
 import type { PriceList, Product } from "../shared/product-offer";
-import { chargeUnits } from "../l10/client/money";
 import { productPaymentFields } from "./model";
 import { loadProductOffer } from "./store";
 
@@ -17,15 +16,14 @@ export async function readPaymentOffer(db: D1Database, _env: Env, offerId: strin
   const productIds = new Map(offer.products.map(product => [product.key, product.id]));
   const { currency, wallets, ltv } = offer.settings;
   const payment = offer.payment_settings;
-  const charge = (cents: number) => chargeUnits(cents, currency.code, offer.provider);
   const abVariant = offer.label_settings?.ab_variant_var;
   return {
     id: offerId, name: offer.name, provider: offer.provider, mode: offer.mode,
     currency_display: currency.code, wallets,
     products: offer.products.map((product): Product => ({
       id: catalogId(product.id), name: product.name, kind: product.addon ? "addon" : product.kind,
-      regular_cents: charge(product.regular_cents), provider_ref: product.provider_ref,
-      ...(product.first_cents !== undefined && { first_cents: charge(product.first_cents) }),
+      regular_cents: product.regular_cents, provider_ref: product.provider_ref,
+      ...(product.first_cents !== undefined && { first_cents: product.first_cents }),
       ...(product.trial_days !== undefined && { trial_days: product.trial_days }),
       ...(product.renews_into !== undefined && { renews_into: catalogId(productIds.get(product.renews_into)) }),
       ...(product.interval.unit !== "once" && { period: { unit: product.interval.unit, count: product.interval.count } }),
@@ -37,7 +35,7 @@ export async function readPaymentOffer(db: D1Database, _env: Env, offerId: strin
       ...(list.label !== undefined && { sale_label_pattern: list.label }),
       ...(list.ends_at !== undefined && { ends_at: list.ends_at }),
       items: list.items.map(item => ({
-        product_id: catalogId(productIds.get(item.product)), provider_ref: item.provider_ref, price_cents: charge(item.price_cents),
+        product_id: catalogId(productIds.get(item.product)), provider_ref: item.provider_ref, price_cents: item.price_cents,
       })),
     })),
     payment_settings: {
