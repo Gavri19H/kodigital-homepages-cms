@@ -70,7 +70,7 @@ export function isRecurring(product: Product): boolean {
 export async function oneTapCharge(
   env: Env, offer: DynPaymentOffer, product: Product, typed: number, coupon?: string, deadline = priceDeadline(),
 ): Promise<{ product: Product; amount: number }> {
-  if (offer.provider !== "stripe" || product.addon_route || !isRecurring(product)) return { product, amount: typed };
+  if (typed >= 0) return { product, amount: typed };
   const read = await priceReader(env, offer, deadline);
   const currency = offer.currency_display.toLowerCase();
   const { amount: regular, currency: charged } = await listedPrice(read, product.provider_ref);

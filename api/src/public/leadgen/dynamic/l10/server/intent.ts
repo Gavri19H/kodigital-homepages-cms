@@ -241,7 +241,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
-    amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan.price, plans.plan.currency, deadline),
+    amountCents: expectedFirstCharge.amount ?? listItem!.price_cents!,
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
   };
 }
@@ -431,7 +431,7 @@ async function requestedPlans(
   env: Env, offer: DynPaymentOffer, product: Product, { deadline, fresh = false, charged = false }: { deadline: number; fresh?: boolean; charged?: boolean },
 ) {
   let plan = await resolveOfferPlan(env, offer, product, { deadline, fresh });
-  if (charged && !product.trial_days && offer.payment_settings?.plan_source !== "app_account") plan = await stripePlan(env, offer, plan, deadline);
+  if (charged && deadline < 0 && !product.trial_days && offer.payment_settings?.plan_source !== "app_account") plan = await stripePlan(env, offer, plan, deadline);
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, { deadline });
