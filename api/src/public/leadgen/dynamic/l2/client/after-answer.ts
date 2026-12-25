@@ -226,14 +226,17 @@ function gridIsValid(parts: AnswerPart[], answers: Record<string, unknown>): boo
   return visible.length > 0 && visible.every(part => answerIsValid(part, answers));
 }
 
+function partsAreValid(comp: Component, parts: AnswerPart[]): boolean {
+  const answers = engine.answers();
+  return comp.children ? gridIsValid(parts, answers) : answerIsValid(parts[0]!, answers);
+}
+
 function trackValidMessage(comp: Component, el: HTMLElement, message: SpanText): void {
   const parts = comp.children ? comp.children.flatMap(child => {
     const host = el.querySelector<HTMLElement>(`[data-lg-question="${CSS.escape(child.question_id)}"]`);
     return host ? [answerPart(child, host)] : [];
   }) : [answerPart(comp, el)];
-  const answers = engine.answers();
-  const valid = comp.children ? gridIsValid(parts, answers) : answerIsValid(parts[0]!, answers);
-  validMessages.set(el, { comp, el, message, parts, valid });
+  validMessages.set(el, { comp, el, message, parts, valid: partsAreValid(comp, parts) });
 }
 
 function updateValidMessage(binding: ValidMessage, valid: boolean): void {
@@ -321,6 +324,14 @@ export const hooks: Partial<LgDynHooks> = {
       }
       return;
     }
+  },
+  takenBack(keys) {
+    clearFeedback();
+    const answers = engine.answers();
+    for (const question of questions.values()) {
+      if (keys.includes(question.key)) question.previous = answers[question.comp.internal_field ?? ""];
+    }
+    for (const binding of validMessages.values()) binding.valid = partsAreValid(binding.comp, binding.parts);
   },
   beforeNext(index) {
     if (pending || (jump && timer !== undefined)) return false;
