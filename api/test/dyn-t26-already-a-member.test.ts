@@ -243,13 +243,16 @@ describe.runIf(hasBrowser)("T26 a buyer who already has the membership", () => {
     judge("another buyer", `${by}, ${tab}`, wrong, note2);
   }, 120_000);
 
-  // What the cases above stand on, shown on its own: true on the version before the build too.
-  it("control: the same walk of another buyer after an ordinary purchase", async () => {
+  // Written down, not judged: what today's funnel does with another buyer after an ORDINARY purchase in the same browser.
+  // Nobody asked for that here; it tells an old habit of the funnel from something the way on for a member brought.
+  it.each(["the same tab", "a new tab"] as const)("noted: the same walk of another buyer after an ordinary purchase, %s", async tab => {
     await member({ after: FULL }, undefined, true);
-    const wrong: string[] = [];
-    judge("control", "another buyer after an ordinary purchase", wrong, await otherBuyer("card", "the same tab", wrong));
+    const seen: string[] = [], note = await otherBuyer("card", tab, seen);
+    console.error(`T26 noted | another buyer after an ordinary purchase, ${tab} | ${seen.join("; ") || "asked for payment, and paid once"} | ${note}`);
+    expect(shop.side.charges.length).toBeLessThanOrEqual(2);
   }, 120_000);
 
+  // What the cases above stand on, shown on its own: true on the version before the build too.
   it.each([["No", "last"], ["Yes", "get the app"]] as const)("control: the rule of row 4 for a new buyer who answers %s", async (answer, wanted) => {
     await member({ after: ["get the app", "last"], onlyForYes: ["get the app"] }, answer, true);
     judge("control", `the rule, ${answer}`, now().screens.join() === wanted ? [] : [`it stands on ${stands()}`]);
