@@ -1727,7 +1727,7 @@ export function evaluateQuoteEntryRouting(
 ): QuoteRoutingMatch | null {
   const flat = entryFlatCtx(ctx);
   const shareOwner = routingShareOwner(rules, visitor);
-  for (const r of [...rules].sort((a, b) => b.priority - a.priority)) {
+  for (const r of [...rules].sort((a, b) => a.priority - b.priority)) {
     if (!r.entry_only) continue;
     if (quoteRuleMatches(r, flat, shareOwner)) return quoteMatch(r);
   }
@@ -1782,7 +1782,7 @@ export function evaluateQuoteCheckpointRouting(
 ): QuoteRoutingMatch | null {
   const flat = { ...entryFlatCtx(ctx), ...answers };
   const shareOwner = routingShareOwner(rules, visitor);
-  for (const r of [...rules].sort((a, b) => b.priority - a.priority)) {
+  for (const r of [...rules].sort((a, b) => a.priority - b.priority)) {
     if (r.entry_only || r.target_funnel_id === null) continue;
     if (quoteRuleMatches(r, flat, shareOwner)) return quoteMatch(r);
   }
