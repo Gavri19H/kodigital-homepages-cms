@@ -571,7 +571,7 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     expect.soft(c.stored, "stored answers").toEqual({ car: "sedan user_selected" });
   }, false), CASE_MS);
 
-  // Row 10 with both boxes typed: recording From writes the To box anew, so what was typed there has to be put back first.
+  // Row 10 with both ends entered.
   it(`row 10, ${engine}, From 12000 and To 42000: before the script as when typed later`, async () => {
     const both = (hold: boolean) => visiting(engine, "from to", async (v) => {
       const box = (end: string) => v.page.locator(`[data-lg-field="amt_${end}"] input[type="number"]`);
@@ -586,5 +586,24 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     const typedLater = await both(false), before = await both(true);
     expect(typedLater.stored, "set-up: typed later, both are stored").toEqual({ amt_min: "12000 user_selected", amt_max: "42000 user_selected" });
     expect(before).toEqual(typedLater);
+  }, CASE_MS);
+
+  // Both handles moved: recording the first writes the second anew from its box, so its noted place has to be put back.
+  it(`row 10, ${engine}, both handles moved, to 10000 and 30000: before the script as when moved later`, async () => {
+    const both = (hold: boolean) => visiting(engine, "from to", async (v) => {
+      const rail = (end: string) => v.page.locator(`[data-lg-field="amt_${end}"] input[type="range"]`);
+      await rail("min").focus(); await v.page.keyboard.press("ArrowRight");
+      await rail("max").focus(); for (let i = 0; i < 2; i++) await v.page.keyboard.press("ArrowLeft");
+      expect([await rail("min").inputValue(), await rail("max").inputValue()], "set-up: moved").toEqual(["10000", "30000"]);
+      if (hold) await v.arrives();
+      const shown = [await rail("min").inputValue(), await rail("max").inputValue()];
+      await v.continues();
+      const c = await v.came(2, []);
+      tell(`10, handles (${hold ? "before the script" : "later"})`, engine, c, "handles " + shown);
+      return { shown, screen: c.screen, sentences: c.sentences, stored: c.stored };
+    }, hold);
+    const later = await both(false), before = await both(true);
+    expect(later.stored, "set-up: moved later, both are stored").toEqual({ amt_min: "10000 user_selected", amt_max: "30000 user_selected" });
+    expect(before).toEqual(later);
   }, CASE_MS);
 });
