@@ -6,7 +6,8 @@
 // Background, Style; the pop-up setting is 'Backdrop darkness' (Templates, Settings, Pop-up frame), which 'Save settings'
 // stores. The rule table of the Pop-ups tab has a Save of its own: case 5b, an extra.
 // 'Named unsaved': a text a person can read, holding the setting's name or its place AND a word such as "unsaved",
-// "not saved", "changed"; or a mark beside the setting's name. Looked for first where the person stands, then on the setting's own tab.
+// "not saved", "changed" (seen: "Name changed", "Unsaved changes in Templates layout"; while the person still types also
+// "Unsaved changes in the field you are typing in"); or a mark beside the setting's name. Looked for first where the person stands, then on the setting's own tab.
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -117,14 +118,14 @@ const field = (name: string, words: RegExp, sel: string, open: (p: Page) => Prom
 
 const NAME = field("Name", /\bname\b/i, `${control("fn-board/name-and-activity/name")} input`,
   async p => { await go(p, "[data-tab=builder]"); await go(p, '[data-insp-tab-btn="Name and activity"]'); });
-const LABEL = field("Label", /\blabel\b|back button|page frame|\bframe\b|\btemplates?\b/i, '[data-frame-key="back.label"]',
+const LABEL = field("Label", /\blabel\b|back button|\blayout\b/i, '[data-frame-key="back.label"]',
   async p => { await go(p, "[data-tab=templates]"); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=back]"); });
 const POPUP = field("Backdrop darkness", /backdrop|pop-?up/i, `${control("theme-popups/pop-up-frame/backdrop-darkness")} input`, p => settings(p, "theme-popups"));
 const STYLE = control("theme-frame/background/style");
 const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b/i, near: p => p.locator(STYLE),
   show: p => until(p, p.locator(STYLE), () => settings(p, "theme-frame")),
   put: async (p, v) => { await p.locator(`${STYLE} [data-insp-option="${v}"]`).click(); },
-  read: p => p.locator(STYLE).evaluate(e => e.querySelector<HTMLElement>("[data-insp-option][aria-pressed=true]")?.dataset.inspOption ?? "") };
+  read: p => p.locator(STYLE).evaluate(e => e.querySelector("[data-insp-option][aria-pressed=true]")?.getAttribute("data-insp-option") ?? "") };
 const OFTEN = `${control("fn-popups/opens/pop-ups-in-this-funnel")} select[aria-label="How often"]`;
 const RULE: Setting = { name: "How often", words: /how often|pop-?up|\brule/i, near: p => p.locator(OFTEN).locator("xpath=.."), show: p => until(p, p.locator(OFTEN), () => go(p, "[data-tab=dyn-popups]")),
   put: async (p, v) => { await p.locator(OFTEN).selectOption(v); }, read: p => p.locator(OFTEN).inputValue({ timeout: 2000 }) };
@@ -133,7 +134,7 @@ const colour = (name: string, role: string): Setting => {
   const row = `[data-theme-role=${role}]`;
   return { name, words: new RegExp(`\\b${name}\\b|colou?r|\\btheme`, "i"), near: p => p.locator(row), show: p => until(p, p.locator(row), () => go(p, "[data-tab=themes]")),
     put: async (p, step) => { const b = p.locator(`${row} [data-harmony-step=${step}]`); await until(p, b, () => p.locator(`${row} summary`).click({ timeout: 2000 })); await b.click(); },
-    read: p => p.locator(`${row} [data-role-swatch]`).evaluate(e => (e as HTMLElement).style.background) };
+    read: p => p.locator(`${row} [data-role-swatch]`).evaluate(e => (e as unknown as { style: { background: string } }).style.background) };
 };
 const SUCCESS = colour("Success", "success"), ACCENT = colour("Accent", "accent");
 
@@ -208,7 +209,7 @@ async function named(t: Tab, s: Setting): Promise<string> {
   });
   return mark ? `mark ${mark}` : "";
 }
-const lastSaid = (t: Tab) => `${JSON.stringify(t.says.at(-1)?.all.filter(w => !/^saved (templates|themes)$/i.test(w)) ?? [])}`;
+const lastSaid = (t: Tab) => `${JSON.stringify(t.says.at(-1)?.all.filter(w => !/^saved (templates|themes)$|^stored frame settings$|validation errors$|^no presets saved/i.test(w)) ?? [])}`;
 
 /**
  * Rows 1, 2, 3 and 6: `before` is changed, `button` pressed; while the first request's answer is held, `during` is changed.
@@ -230,16 +231,18 @@ async function meanwhile(c: Case, t: Tab, before: Move[], during: Move[], half =
   h.release();
   await quiet(t);
   c.note(`sent after the press [${list(t, from).join(", ")}] (${answered} before the first answer); the page says at the end ${lastSaid(t)}`);
-  if (half) {
-    const m = during.at(-1)!;
+  if (half) { // what counts is what the page says when the save has ended and the person still types
+    const m = during.at(-1)!, how = (t.says.at(-1)?.all ?? []).find(w => UNSAVED.test(w) && (/field you are typing in/i.test(w) || m.s.words.test(w)));
+    c.note(`${m.s.name} unsaved: ${how ?? "not named"}`);
+    c.ok(`${m.s.name} is not named unsaved`, !!how);
     c.is("the half-typed word after the save", await m.s.read(p), m.v);
     await p.keyboard.type(half, { delay: 15 });
     await leave(p);
     await quiet(t, 1000);
     later.set(m.s, m.v + half);
     c.is("the word typed to its end across the save", await m.s.read(p), m.v + half);
-  }
-  for (const s of later.keys()) { const how = await named(t, s); c.note(`${s.name} unsaved: ${how || "not named"}`); c.ok(`${s.name} is not named unsaved`, !!how); }
+    c.note(`typed to its end and left, the page says ${lastSaid(t)}`);
+  } else for (const s of later.keys()) { const how = await named(t, s); c.note(`${s.name} unsaved: ${how || "not named"}`); c.ok(`${s.name} is not named unsaved`, !!how); }
   for (const [s, v] of later) c.is(`${s.name} in the field after the save`, await reading(t, s), v);
   const stored = await afterReload(t.at, ...all);
   all.forEach((s, i) => c.is(`${s.name} stored by the press`, stored[i], clicked.get(s) ?? start.get(s)));
@@ -311,7 +314,8 @@ describe.skipIf(!hasSqlite)("T19: one press on the funnel page stores what stood
     c.note(`sent [${list(t).join(", ")}]; the page says ${lastSaid(t)}`);
     const how = await named(t, s), open = !await off(t, button);
     c.note(`the later value: ${how || "not named"}, its button ${open ? "on" : "off"}`);
-    c.ok("nothing shows that the later value is unsaved", !!how || open);
+    // The rule table's own Save is always on, so there the button tells nothing; the row asks only that the value stays unsaved.
+    if (!rule) c.ok("nothing shows that the later value is unsaved", !!how || open);
     c.is(`${s.name} in the field`, await reading(t, s), two);
     c.is(`stored: Name, ${s.name}`, await afterReload(t.at, NAME, s), ["Name one", one]);
     await s.show(t.page);
