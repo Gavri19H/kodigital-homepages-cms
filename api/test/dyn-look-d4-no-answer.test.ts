@@ -85,7 +85,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
   };
   // These callers show no failure of their own; their page is read again for each answer.
   const silentButtons = {
-    "Save allocations": { ready: experiment, press: "#lg-save-allocations", request: ["PUT", /\/variants\/[^/]+$/] },
+    "Save allocations": { ready: experiment, press: "#lg-save-allocations", request: ["PUT", /\/traffic$/] },
     "Delete version": { ready: twoVersions, press: "[data-delete-variant]", request: ["DELETE", /\/variants\/[^/]+$/] },
   } as const;
   it.each(Object.keys(silentButtons) as (keyof typeof silentButtons)[])("%s says so in the page's error line", async name => {
@@ -114,7 +114,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
     await open(tab);
     const button = page.locator(press).first(), message = page.locator(said).first();
     if (name === "Save flow") await page.locator('[data-l12-flow] [name="codes"]').evaluate((box: any) => { box.checked = true; box.dispatchEvent(new (globalThis as any).Event("input", { bubbles: true })); });
-    const push = async () => { await button.evaluate((el: any) => el.click()); await page.waitForTimeout(150); };
+    const push = async () => {
+      await button.evaluate((el: any) => el.click());
+      if (name === "Deactivate") await page.locator(".studio-confirm .is-main").click(); // release 3 asks first
+      await page.waitForTimeout(150);
+    };
     for (const [kind, answer] of Object.entries(answers)) {
       if (kind === "a cut JSON answer" && name !== "Save flow") continue;
       fail = { method, path, answer };
