@@ -784,6 +784,12 @@ export class LgEngine {
   // one has fired, so an emptied `ckpts` is both the resume-navigation input
   // AND the switched signal.
   private ckpts: string[] = [];
+  /*LG_DYN*/ // After a switch: the first variant, its checkpoints, the pages passed and the answers they gave.
+  private route: { from: string; ckpts: string[]; passed: string[]; answers: string } | undefined;
+  private answersOf(sections: string[]): string {
+    return JSON.stringify(Object.entries(this.store.state.answers)
+      .filter(([, entry]) => sections.includes(entry.section_public_id)).map(([field, entry]) => [field, String(entry.value)]).sort());
+  } /*END_LG_DYN*/
 
   constructor(root: HTMLElement, config: LgPublicConfig, preview: boolean) {
     this.root = root;
@@ -1798,7 +1804,12 @@ export class LgEngine {
     // failure throws (caught). Any failure (gate/network/parse/non-switch) =>
     // out stays null => the ONE fallback below fires the unchanged
     // synchronous advance (fail-open).
-    if (sec !== null && this.ckpts.includes(sec.section_public_id)) {
+    /*LG_DYN*/ const route = this.route;
+    const same = route !== undefined && route.answers === this.answersOf(route.passed); /*END_LG_DYN*/
+    if (
+      /*LG_DYN*/ !same && /*END_LG_DYN*/
+      sec !== null && this.ckpts.includes(sec.section_public_id)
+    ) {
       /*LG_DYN*/ if (paid) paid.checking = true; /*END_LG_DYN*/
       try {
         const res = await fetch("/lg/ck", {
@@ -1842,6 +1853,7 @@ export class LgEngine {
     // copies it through to the actual wire payload unchanged (TS types never
     // affect what a plain object spread actually carries at runtime).
     this.beacons.setEnvelope({ funnel_variant_id: out.v, assignment_reason: out.ar, routed_from_variant: ov } as Partial<LgEnvelopeBase>);
+    /*LG_DYN*/ if (route) this.beacons.setEnvelope({ routed_from_variant: route.from === out.v ? undefined : route.from } as Partial<LgEnvelopeBase>); /*END_LG_DYN*/
     // Overwrite config's binding fields IN PLACE with the target's so the
     // auction (buildAuctionRequest) re-validates against the TARGET; the
     // re-issued token rides the store (a plain field write — memory-only, sent
@@ -1851,9 +1863,25 @@ export class LgEngine {
     cfg.section_order_hash = out.so;
     cfg.content_version = out.cv;
     st.signed_config_token = out.k;
+    /*LG_DYN*/ if (__LG_DYN__) {
+      const from = route?.from ?? ov, ckpts = route?.ckpts ?? this.ckpts;
+      const shown = new Set([...st.back_stack, this.si].flatMap(i => this.pageIndicesFor(cfg.sections[i]!.section_public_id)));
+      const passed = [...shown].map(i => cfg.sections[i]!.section_public_id);
+      const { pp } = out;
+      // Pages passed in the funnel left behind stay in the plan, so Back finds them.
+      const kept = [...(this.planMeta ?? [])].filter(([id]) => passed.includes(id) && !pp.some(w => w.section_public_id === id))
+        .map(([id, [page, slot, reason]]) => ({ section_public_id: id, page_id: this.pageIds[page]!, slot_id: slot, assignment_reason: reason }) as unknown as LgPlanWinner);
+      this.applyPlan([...kept, ...out.pp]);
+      this.applyDrafts(false);
+      const home = out.v === from;
+      this.route = home ? undefined : { from, ckpts, passed, answers: this.answersOf(passed) };
+      this.ckpts = home ? ckpts : ckpts.filter(id => passed.includes(id));
+      if (home) { this.advance(); return; }
+    } else { /*END_LG_DYN*/
     this.applyPlan(out.pp);
     this.applyDrafts(false);
     this.ckpts = []; // ≤1-hop: no further checkpoint is ever evaluated after a switch
+    /*LG_DYN*/ } /*END_LG_DYN*/
     if (out.r === "") {
       void this.finalize();
       return;

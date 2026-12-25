@@ -1645,13 +1645,13 @@ function readFunnelVisitor(c: PublicContext) {
 }
 
 export async function loadFunnelShellInputs(env: Env, resolved: ResolvedActivatedFunnel) {
-  const { sections: routeSections } = await routeCandidateSections(env, resolved);
+  const { sections: routeSections, version: routeVersion } = await routeCandidateSections(env, resolved);
   const [answerMapVersions, themeRecord, clickEvents] = await Promise.all([
     loadAnswerMapVersions(env.DB, [...resolved.sections, ...routeSections]),
     resolveThemeRecordFor(env, frameSourceOf(resolved)),
     funnelOfferClickEventOn(env.DB, resolved.variant.auction_id),
   ]);
-  return { answerMapVersions, themeRecord, clickEvents, ...(routeSections.length > 0 && { routeSections }) };
+  return { answerMapVersions, themeRecord, clickEvents, ...(routeSections.length > 0 && { routeSections, routeVersion }) };
 }
 
 // GET /lg (root activation) + GET /lg/:quote_slug — the cacheable funnel shell.
@@ -1697,7 +1697,7 @@ export async function serveFunnelShell(
   // unconditionally) so a running 2-variant test serves two DISTINCT cached
   // shells — one per assigned variant.
   // The page also holds the funnels an answer rule can lead to: their versions count too.
-  const routeVersion = prepared ? "" : (await routeCandidateSections(c.env, resolved)).version;
+  const routeVersion = prepared ? prepared.shell.routeVersion ?? "" : (await routeCandidateSections(c.env, resolved)).version;
   const key = leadgenShellKey(siteContext.siteId, slug, funnelId, variantId, contentVersion, abRev, activationVersion) +
     (routeVersion && `:${sha256Hex(routeVersion)}`);
   const etag = await leadgenShellEtag(siteContext.siteId, slug, funnelId, variantId, contentVersion, abRev, activationVersion, routeVersion);

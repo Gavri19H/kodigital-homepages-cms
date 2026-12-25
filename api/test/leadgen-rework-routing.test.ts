@@ -567,6 +567,29 @@ describeDb("R-05/R-06 (§4.3-5/6) — one outcome per attempt (PK guard) + stick
     expect(n).toBe(1);
   });
 
+  it("a changed answer decides anew, the same one never does, and nothing moves after the lead", async () => {
+    const { sdb, env } = newHarness();
+    const { q, f1, f2 } = seedCheckpointQuote(sdb);
+    const f3 = seedFunnelWithSections(sdb, q.id, "F3", 3, [{ field: "a3" }]);
+    insertQuoteRule(sdb, q.id, { conditions: { groups: [{ field: "q_shared", op: "eq", value: "maybe" }] }, targetFunnelId: f3.funnel.id, priority: 2 });
+    let { token, faid } = await attemptFor(env, f1.variant.public_id, "sess-anew");
+    let at = f1.variant.public_id;
+    const answer = async (value: string) => {
+      const ck = (await (await httpPostJson(env, "/lg/ck", { k: token, f: faid, v: at, s: "sess-anew", a: { q_shared: value } })).json()) as { sw: boolean; k: string; v: string };
+      if (ck.sw) { token = ck.k; at = ck.v; }
+      return ck.sw;
+    };
+    const record = () => sdb.prepare("SELECT routed_from_variant AS a, routed_to_variant AS b FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ?").all(faid);
+    for (const [value, moves, arm] of [["yes", true, f2], ["yes", false, f2], ["maybe", true, f3], ["no", true, f1], ["no", false, f1], ["yes", true, f2]] as const) {
+      expect(await answer(value)).toBe(moves);
+      expect(at).toBe(arm.variant.public_id);
+      expect(record()).toEqual(arm === f1 ? [] : [{ a: f1.variant.public_id, b: at }]);
+    }
+    sdb.prepare("INSERT INTO leadgen_auction_result_log (auction_instance_id, auction_result_id, auction_config_id, session_id, funnel_attempt_id) VALUES ('sent', 'r', 'c', 'sess-anew', ?)").run(faid);
+    expect(await answer("maybe")).toBe(false);
+    expect(record()).toEqual([{ a: f1.variant.public_id, b: f2.variant.public_id }]);
+  });
+
   it("R-06: an ENTRY outcome makes the attempt sticky — a later /lg/ck does NOT re-route (back-nav answer change never re-routes)", async () => {
     const { sdb, env } = newHarness();
     const q = insertQuote(sdb, "StickyEntry");

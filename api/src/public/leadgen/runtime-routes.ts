@@ -527,16 +527,31 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // Dedicated try/catch (D1 safety): an unreadable outcomes table degrades to
   // "no prior" (fail-safe — it can only ever suppress a positive match, never
   // fabricate a switch). A refreshed CTA verdict still rides the sticky response.
-  let prior: { plane: string } | null;
+  // One exception (X93): an ANSWER's outcome is decided anew when the visitor
+  // goes back and answers differently, but only for the variant they are in now.
+  let prior: { plane: string; routed_from_variant: string | null; routed_to_variant: string | null; created_at: number } | null;
   try {
     prior = await db
-      .prepare("SELECT plane FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ? LIMIT 1")
+      .prepare("SELECT plane, routed_from_variant, routed_to_variant, created_at FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ? LIMIT 1")
       .bind(faid)
-      .first<{ plane: string }>();
+      .first<NonNullable<typeof prior>>();
   } catch {
     prior = null;
   }
-  if (prior !== null) return noSwitch();
+  if (prior !== null) {
+    if (prior.plane !== "checkpoint" || prior.routed_from_variant === null ||
+        prior.routed_to_variant !== current.variant.public_id) return noSwitch();
+    // After the lead is sent nothing moves.
+    try {
+      const sent = await db
+        .prepare("SELECT 1 AS n FROM leadgen_auction_result_log WHERE created_at >= ? AND session_id = ? AND funnel_attempt_id = ? LIMIT 1")
+        .bind(prior.created_at, sessionId, faid)
+        .first<{ n: number }>();
+      if (sent !== null) return noSwitch();
+    } catch {
+      return noSwitch();
+    }
+  }
 
   // (3b) evaluate the QUOTE's CHECKPOINT-plane routing rules (shared-page or
   // in-funnel, §4.3-3b/c) over entry ctx UNION the re-normalized answers.
@@ -556,14 +571,19 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // identical latent gap but is OUT OF SCOPE for this fix round — see the
   // S6.2 follow-up report's open concern (no defined "matched, no switch, but
   // still record" outcome shape for /lg/ck today).
-  if (match === null || match.target_funnel_id === null) return noSwitch();
+  const targetFunnelId = match?.target_funnel_id ?? null;
+  if (targetFunnelId === null && prior === null) return noSwitch();
 
   // §4.3-8: resolve the target FUNNEL's entry variant (A/B applies at funnel
   // entry), then its full bundle (shared page + variant pages). Same-quote
-  // guard: a quote rule may only route within its own quote's funnels.
-  const targetVariant = await resolveFunnelEntryVariant(db, match.target_funnel_id, sessionId);
-  if (targetVariant === null) return noSwitch();
-  const target = await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, targetVariant.public_id);
+  // guard: a quote rule may only route within its own quote's funnels. A changed
+  // answer that no rule names brings the visitor's first variant back.
+  if (prior !== null && targetFunnelId === current.funnel.id) return noSwitch();
+  const targetVariantId = targetFunnelId === null
+    ? prior!.routed_from_variant
+    : (await resolveFunnelEntryVariant(db, targetFunnelId, sessionId))?.public_id ?? null;
+  if (targetVariantId === null) return noSwitch();
+  const target = await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, targetVariantId);
   if (target === null || target.quote.id !== current.quote.id) return noSwitch();
 
   // (4) re-issue the binding for the target under the SAME attempt id.
@@ -588,10 +608,13 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // assigned variant (§4.3-10); routed_to_funnel = the target funnel public id
   // (F-D); feed_name rides the matched rule (M10/D3).
   try {
-    await recordRoutingOutcome(db, {
+    // Back in the first funnel without a rule = an unrouted visit: no outcome.
+    if (match === null || targetFunnelId === null) {
+      await db.prepare("DELETE FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ?").bind(faid).run();
+    } else await recordRoutingOutcome(db, {
       funnel_attempt_id: faid,
       session_id: sessionId,
-      from: current.variant.public_id,
+      from: prior?.routed_from_variant ?? current.variant.public_id,
       to: target.variant.public_id,
       to_funnel: target.funnel.public_id,
       hash: match.hash,
@@ -624,7 +647,7 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
       v: target.variant.public_id,
       so: computeSectionOrderHash(target),
       cv: target.variant.content_version,
-      ar: `routing_rule:${match.hash}`,
+      ar: match === null || targetFunnelId === null ? target.assignment.assignment_reason : `routing_rule:${match.hash}`,
       pp: reissued.page_plan ?? [],
       r: resume,
       ...(ccTarget.length > 0 ? { cc: ccTarget } : {}),
