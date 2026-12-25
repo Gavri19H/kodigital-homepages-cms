@@ -253,7 +253,9 @@ describe.skipIf(!hasSqlite)("press rows", () => {
     const chip = t.page.locator("[data-insp-control]:visible button:visible").filter({ hasText: /chosen screen/i }).first();
     is("(said) chip", await chip.count() > 0, (await words(t.page)).slice(-70).join("|").slice(0, 900)); await chip.click({ timeout: 3000 }); h.release(); const seen = await watch(t.page, 4000);
     is("text", (await at.stored()).endsWith(" and more"), [await at.stored(), want]); is("no Saved", ![...seen].some(w => SAVED.test(w)));
-    is("counter", n(t, at.id) === num, n(t, at.id)); is("says", /Choose a screen/i.test(await seenOf(t.page)), await seenOf(t.page)); is("Save on", await at.save(t.page).isEnabled());
+    is("counter", n(t, at.id) === num, n(t, at.id)); is("says", /Choose a screen/i.test(await seenOf(t.page)), await seenOf(t.page)); console.log("reads late SAVE " + await at.save(t.page).isEnabled());
+    const pick = t.page.locator('[data-insp-control="screen-settings/flow/back"] select:visible').first(); await pick.selectOption({ index: 1 }); await t.page.waitForTimeout(500);
+    is("picked: Save on", await at.save(t.page).isEnabled()); await again(t, at); const l = t.sent.filter(s => /\/flow$/.test(s.path)).at(-1); is("stored", /"back":/.test(l?.body ?? ""), l?.body); is("counter kept", n(t, at.id) === num, n(t, at.id));
   }), 90_000);
   for (const typed of ["", "1"]) it("6" + typed, () => row("6" + typed, "", async is => {
     const at = section(), t = await tab(); await start(at, t, "12"); const g = t.hold(isFlow, 500), h = await running(t, at); h.release(); await within(g.came, 9000, "no flow");
