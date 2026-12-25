@@ -866,7 +866,7 @@ export class LgEngine {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
-      if (drawn && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
+      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value)) {
         early.push([input, value]);
       }
     });
