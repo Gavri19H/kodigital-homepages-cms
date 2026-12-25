@@ -189,4 +189,63 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     await poll(() => [stored(0), stored(n)]).toEqual([n ? first : later, later]);
     await poll(asks).toBe(false);
   }, WIDE);
+
+  it("the funnel page's Save, a colour of the theme changed while the first one is saved", async () => {
+    const place = PLACES["the funnel page's own Save"]!;
+    const pick = (role: string, value: string) => click(at(`[data-role-pick="${value}"][data-role-pick-for="palette.${role}"]`));
+    const palette = () => JSON.parse(row("leadgen_funnels", FUNNEL).theme_json ?? "{}").palette ?? {};
+    await place.open();
+    await pick("accent", "error");
+    hold = url => url.endsWith("/theme");
+    await click(place.save());
+    await poll(() => held.length).toBe(1);
+    await pick("page_background", "error");
+    answer();
+    await poll(place.says).toMatch(/Unsaved changes in Templates theme/);
+    expect([palette().accent, palette().page_background === palette().accent, await asks()]).toEqual([expect.anything(), false, true]);
+    await click(place.save());
+    await poll(place.says).toMatch(/^Saved\./);
+    expect(palette().page_background).toEqual(palette().accent);
+    expect(await asks()).toBe(false);
+  }, WIDE);
+
+  it("the funnel page's Save, a version's own layout changed while it is saved", async () => {
+    const place = PLACES["the funnel page's own Save"]!;
+    const made = await media.request(`${API}/funnels/${FUNNEL}/variants`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ variant_label: "B" }) });
+    const text = await made.text(), version = (media.db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE funnel_id = 61 AND variant_label = 'B'").get() as Obj | undefined)?.public_id;
+    expect(version, `${made.status} ${text.slice(0, 300)}`).toBeTruthy();
+    const own = () => String(row("leadgen_funnel_variants", version).frame_overrides_json);
+    await media.page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit?variant=${version}`);
+    await at('[data-override-group="header"][value="override"]').evaluate((el: any) => { el.checked = true; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
+    await put(place.one(), "Version one");
+    hold = url => url.includes("/variants/");
+    await click(place.save());
+    await poll(() => held.length).toBe(1);
+    await put(place.one(), "Version two");
+    answer();
+    await poll(place.says).toMatch(/Unsaved changes in Variant/);
+    expect(own()).toContain("Version one");
+    expect(await asks()).toBe(true);
+    await click(place.save());
+    await poll(place.says).toMatch(/^Saved\./);
+    expect(own()).toContain("Version two");
+    expect(await asks()).toBe(false);
+  }, WIDE);
+
+  it("the Themes page: its Save pressed while the custom styling is saved waits for it, and both are stored", async () => {
+    const box = PLACES["the custom styling box"]!, page = PLACES["the theme editor"]!;
+    await box.open();
+    await put(box.one(), ".c{order:9}");
+    hold = url => box.url.test(url);
+    await click(box.save());
+    await poll(() => held.length).toBe(1);
+    await media.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.screens.open("theme-popups"));
+    await put(page.one(), "477");
+    await click(page.save());
+    await new Promise(done => setTimeout(done, 500));
+    expect(held.length, "one save at a time").toBe(1);
+    answer();
+    await poll(async () => [await css(), (await themeRow()).dyn?.popups?.width_desktop]).toEqual([".c{order:9}", 477]);
+    await poll(asks).toBe(false);
+  }, WIDE);
 });
