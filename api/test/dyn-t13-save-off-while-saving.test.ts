@@ -418,7 +418,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     await rule.click();
     await p.keyboard.type("[A-Z");
     await look("half typed");
-    await pickText(p);
+    await p.locator("[data-outline-row=part]").filter({ hasText: /^\W*Text/ }).first().click(); // the half rule keeps its panel open
     await look("another part picked");
     await code.click();
     await look("back on it");
