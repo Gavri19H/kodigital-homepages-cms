@@ -286,10 +286,18 @@ describe("B1 · frame restore", () => {
     { fault: "invalid theme look", body: { restore: { ...pair, theme_json: JSON.stringify({
       looks: { headline: { "text.size": "invalid" } },
     }) } } },
-  ])("refuses $fault", async ({ body }) => {
+    { fault: "unknown saved theme", body: { restore: { ...pair, theme_json: JSON.stringify({ theme_id: "thm_nothere" }) } }, names: "Theme 'thm_nothere' does not exist." },
+  ] as { fault: string; body: object; names?: string }[])("refuses $fault", async ({ body, names }) => {
     start(bare);
     const error = await expectRefusal(body, 400, (await openFrame()).tag);
     expect(error).toMatchObject({ error: "Validation failed" });
+    if (names) expect(JSON.stringify(error)).toContain(names);
+  });
+
+  it("names a stored progress thickness that is none of the options", async () => {
+    start(bare, { engine: "dyn", looks: { progress_track: { "size.height": "5px", "size.min_height": 5 } } });
+    const reply = await (await send(ADMIN + framePath, { headers: LOOK_VERSION })).json() as Record<string, any>;
+    expect(reply.unmatched_notes?.["theme-progress/look/thickness"]).toBe("Own size: 5px.");
   });
 
   it.each([
