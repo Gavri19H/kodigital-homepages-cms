@@ -2060,7 +2060,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         });
       });
       return next.then(function () {
-        [].forEach(function (item) {
+        unread().forEach(function (item) {
           if (!own(providers, item.owner) || except.indexOf(item.owner) !== -1) return;
           if (!report.failed.some(function (failure) { return failure.owner === item.owner; })) report.failed.push(item);
         });
