@@ -18,6 +18,8 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // groups.mts on 18a31ccb: every classic dyn group's script and panel, the palette tiles, the island's dyn script.
 // CR-S8-5 (F9 format row) and CR-S8-8 (B4 side_by_side rule) re-pinned these, approved by S0 2026-12-17.
+// Contract X123 (2) re-pinned the checkout group's html and the panels for ONE sentence, +25 bytes: the sample text of 'Plan did not
+// load' follows the sentence a buyer reads since X105 (12), that nothing was charged. No visitor's page changes by it.
 const CLASSIC = [
   "group vars script 5f72b7ca7b7d53b6 61157 html 3cbb4aeee8574a7d 25",
   "group vars_section script cec1f6a2a2f7238f 65726 html a9c8ae9e1639bc39 114",
@@ -50,7 +52,7 @@ const CLASSIC = [
   "group l6_visual_style script 96129e133d8ba8c9 1817 html cb75914807e4af97 1314",
   "group l6_rating script 8da4d88c3f9c0f42 8256 html 26fc721786f8da42 2029",
   "group l7_show_as script f6db384165d69e66 939 html 19415eb39391dc28 690",
-  "group checkout script 0904608c4b253e8d 70965 html 9b57570f1ed4e60b 53248",
+  "group checkout script 0904608c4b253e8d 70965 html 9d7b1f4bead1fc95 53273",
   "tile visual_chart_ring_sc {\"kind\":\"line\",\"fill\":{\"mode\":\"value\",\"seconds\":1,\"show\":\"none\"},\"start\":{\"num\":0},\"end\":{\"num\":100},\"line\":{\"shape\":\"ease_out\",\"points\":4,\"labels\":\"ends\",\"area\":false,\"gradient\":false}}",
   "tile rating_stars_review_ {\"stars\":5,\"colour\":\"success\",\"show\":\"stars\"}",
   "tile checkout {\"mode\":\"buy\",\"show\":{\"plans\":true,\"summary\":false,\"payment\":true,\"guarantee\":false},\"plans_look\":\"theme\",\"price_shown\":\"per_day\"}",
@@ -64,7 +66,7 @@ const CLASSIC = [
   "tile in-page_progress_ste {}",
   "tile get-app {\"badge_look\":\"rating\"}",
   "client efa9bfbcf363c8ad 590213",
-  "panels 15dc8bed3456a7b9 196192 d92d33b1afa9c4e6 3114 0fd78e06c9431bc8 5107",
+  "panels 35677e2a7c884a41 196217 d92d33b1afa9c4e6 3114 0fd78e06c9431bc8 5107",
 ];
 
 // pins.mts on 18a31ccb: [section, html sha, html length, island script sha, island script length].
@@ -77,6 +79,17 @@ const PAGES: [string, string, number, string, number][] = [
   ["lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", "5136b2c1be229a2e913d2d8a95b8c27549d188de4ff4b003dedfa0a5768dafc8", 525108, "88aff20716a7f3f08cf3ff119ff53a4719ec055535650d23f0d0a975e5c76987", 1479136],
   ["lgs_x5synthetic", "71d2007169ad69eb3d44dbc5d99f20e2f6b231d6d6ba6a89704ad2d5e4137307", 524263, "88aff20716a7f3f08cf3ff119ff53a4719ec055535650d23f0d0a975e5c76987", 1479136],
 ];
+
+// Contract X123 (2), the same ONE sentence (see CLASSIC): [html sha, html length] of the PAGES above as they are served now, +25 bytes
+// each. The scripts didn't change. With the old sentence put back, the html is byte for byte the one pinned in PAGES.
+const PAGES_NOW: [string, number][] = [
+  ["74313a6e82c99c9c92059e30abb21b8518001c406b66390d89a145e98700a0e8", 538817],
+  ["617a1ca34cc7ecf6a8df2897cd818e8ce57d980410d33069be4a61953a27bb0c", 518479],
+  ["d23c00085b005c7abd84b7c82c70ebaa81932d30194b7e58a653f2f42d717fab", 525133],
+  ["a9dc5115e838da842770f02031742a4f93e7cb217165bbffc447e852060b0535", 524288],
+];
+const SENTENCE_NOW = "We couldn&#39;t load this plan&#39;s price, so nothing was charged. Please try again.";
+const SENTENCE_BEFORE = "We couldn&#39;t load this membership plan. Please try again.";
 
 // bundle.mjs on 18a31ccb: the functions classic pages embed with embedFn (quote editor: pixelFieldIssue; dyn
 // auction: priceListWarning, shareSegments), as the Worker bundle prints them. A new top-level name elsewhere
@@ -114,11 +127,12 @@ describe("X5 flag-off editor bytes (M5 red line)", () => {
       ] } as unknown as StudioSectionView["content"],
     };
     const summary = { publishable: true, status: "ok" as const, required_missing_total: 0, required_mapped_total: 0, required_fields_total: 0 };
-    const rendered = [...views, synthetic].map(view => {
-      const html = renderSectionStudio(view, summary, "<span>Active</span>", false, 0, false, []);
-      return [view.public_id, sha(html), html.length, sha(SECTION_STUDIO_SCRIPT), SECTION_STUDIO_SCRIPT.length];
-    });
-    expect(rendered).toEqual(PAGES);
+    const pages = [...views, synthetic].map(view => ({ id: view.public_id, html: renderSectionStudio(view, summary, "<span>Active</span>", false, 0, false, []) }));
+    const pins = (read: (html: string) => string) => pages.map(({ id, html }) =>
+      [id, sha(read(html)), read(html).length, sha(SECTION_STUDIO_SCRIPT), SECTION_STUDIO_SCRIPT.length]);
+    expect(pins(html => html)).toEqual(PAGES.map(([id, , , script, size], i) => [id, ...PAGES_NOW[i]!, script, size]));
+    expect(pages.map(({ html }) => html.split(SENTENCE_NOW).length - 1)).toEqual([1, 1, 1, 1]);
+    expect(pins(html => html.replace(SENTENCE_NOW, SENTENCE_BEFORE))).toEqual(PAGES);
   });
 
   it("serves the pinned Studio script at the explicit ?inspector=1 fallback", async () => {
