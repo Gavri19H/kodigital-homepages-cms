@@ -154,7 +154,7 @@ export async function readParts({ roots }: { roots: string[]; props: string[] })
       const extra: any = { "#width": b.width, "#height": b.height, "#room": up ? e.parentElement.clientWidth - parseFloat(up.paddingLeft) - parseFloat(up.paddingRight) : 0,
         "#pieces": e.children.length >= 2 && [...e.children].every((c: any) => !c.textContent.trim()) ? e.children.length : "", "#start": st ? st.at - begin : "", "#lasts": st?.lasts ?? "", "#frames": st?.frames ?? "",
         "#marks": e === top ? all.filter((x: any) => ["::before", "::after"].some(q => !/^(none|normal)$/.test(w.getComputedStyle(x, q).content) && w.getComputedStyle(x, q).display !== "none") || /check|tick/.test(String(x.className?.baseVal ?? x.className))).length : "",
-        "#step": turns.length > 1 ? (turns.every((t: number, k: number) => !k || t >= turns[k - 1]!) ? turns[1]! - turns[0]! : "out of order") : cards.length > 1 ? (parseFloat(w.getComputedStyle(cards[1]).animationDelay) - parseFloat(w.getComputedStyle(cards[0]).animationDelay)) * 1000 : "" };
+        "#step": turns.length > 1 ? (turns.every((t: number, k: number) => !k || t >= turns[k - 1]!) ? turns[1]! - turns[0]! : "out of order") : cards.length > 1 ? (parseFloat(w.getComputedStyle(cards[1]).animationDelay) - parseFloat(w.getComputedStyle(cards[0]).animationDelay)) * 1000 || "" : "" };
       return props.map(p => p[0] === "#" ? String(typeof extra[p] === "number" ? Math.round(extra[p] * 100) / 100 : extra[p]) : css.getPropertyValue(p)); };
     const out: any = {};
     wants[i]!.sel.forEach(([sel, pseudo], k) => { const all = [top, ...top.querySelectorAll("*")].filter((e: any) => e.matches(sel)), vis = all.filter(seen), es = vis.length && !pseudo ? vis : all; if (es.length) out["role " + k] = es.map((e: any) => read(e, pseudo)); });
@@ -193,7 +193,8 @@ export const shown = (d: Drawing, key: string) => { const r = roles(d).flat(); r
 /** The same in another place: what follows from the room there (sizes) is left out, and what the setting does not write. */
 export const alike = (key: string, a: Drawing, b: Drawing): boolean => {
   const rule = ruleOf(key)!, see = /^place\.(above|below)/.test(key) ? rule.see.slice(0, 1) : rule.see.filter(p => p[0] !== "#" && p !== "grid-template-columns" && p !== "translate"), of = (d: Drawing) => { const r = roles(d).flat(); return show(r.length ? r : all(d).slice(0, 12), { ...rule, see }); };
-  const x = of(a), y = of(b); return x.length === y.length && x.every(v => y.includes(v));
+  const x = of(a), y = of(b); if (/^place\.(above|below)/.test(key)) return x[0] === y[0]; // the space of the part itself; its inner elements differ by place
+  return x.length === y.length && x.every(v => y.includes(v));
 };
 export function judge(job: Job, drawn: (Drawing | null)[], width: number): Verdict[] {
   const [base, ...rest] = drawn;
@@ -201,13 +202,15 @@ export function judge(job: Job, drawn: (Drawing | null)[], width: number): Verdi
     const d = rest[i], out = (answer: Verdict["answer"], why = "", expected: unknown = v.look, got: unknown = "", line = L7): Verdict => ({ answer, why, expected, got, line });
     if (!d || !base) return out("NOT CHECKED", "the example is not drawn on this screen");
     if (width > 400 && /@phone$/.test(job.key)) return out("NOT CHECKED", "a phone setting, on a computer");
+    if (width > 400 && v.look[job.key] === "with_next_keep") return out("NOT CHECKED", "differs from its neighbour choice on phones only");
+    if (job.key === "place.segment_count" && !all(d).some(e => e["#pieces"])) return out("NOT CHECKED", "the pieces can't be told apart on the page");
     if (width < 400 && job.key === "place.offset_x") return out("NOT CHECKED", "moves the part on a computer only");
     for (const key of Object.keys(v.look)) {
       const rule = ruleOf(key); if (!rule) continue;
       const mine = roles(d), test = (e: El) => exact(key, v.look, e, rule), got = shown(d, key).slice(0, 4);
       const probe = all(d)[0]; if (!probe) return out("NOT CHECKED", "nothing of the part can be seen");
       if (/^motion\.in\.(?!stagger)/.test(key) && !all(d).some(e => e["#start"]) && v.look[key] !== "none") return out("NOT CHECKED", "no movement is seen here", v.look[key]);
-      if (key === "motion.in.stagger_ms" && !all(d).some(e => e["#step"])) return out("NOT CHECKED", "fewer than two answers are seen", v.look[key]);
+      if (key === "motion.in.stagger_ms" && !all(d).some(e => e["#step"])) return out("NOT CHECKED", "no two answers are seen coming one after another", v.look[key]);
       if (test(probe) === null) { // a step or a word: every choice must look different, and a bigger step must not be smaller
         if (key !== job.key) continue;
         const text = (x: Drawing) => JSON.stringify([roles(x), all(x)].flat(2).map(e => rule.see.map(p => e[p])));

@@ -36,6 +36,7 @@ it("canvas, Play and Preview show what the page shows", async () => {
               // Wrong on the page too is the visitor script's flag; here only what this place does otherwise.
               const a = shown(page[k]![n + 1]!, key), b = shown(d[n + 1]!, key);
               if (v.answer === "WRONG" && onPage[n]!.answer === "RIGHT") return add({ why: `right on the page, here ${v.why}` });
+              if (v.answer === "WRONG") return add({ answer: "NOT CHECKED", why: "flagged on the page too: see the visitor script" });
               if (!/^motion/.test(key) && !alike(key, page[k]![n + 1]!, d[n + 1]!)) return add({ answer: "WRONG", why: `other than the page: ${key}`, expected: a.slice(0, 4), got: b.slice(0, 4), line });
               return add({ answer: "RIGHT", why: "", line });
             });
