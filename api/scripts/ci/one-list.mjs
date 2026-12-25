@@ -52,7 +52,7 @@ for (const l of [...pack.out, ...reds.out]) {
   else if ((m = /^shard \d+: never ran: (.*)$/.exec(l))) add("NOT CHECKED", "old tests", "given to a machine, never ran", m[1]);
   else if ((m = /^(listed \w+ not found) \(.*?\): (.*)$/.exec(l))) { if (!lostFiles.has(m[2].split(" > ")[0])) add("NOT CHECKED", "old tests", m[1], m[2]); }
   else if ((m = /^((?:new|listed) [a-z ]+): (.*)$/.exec(l))) add("WRONG", "old tests", m[1], m[2]);
-  else if (/^pieces of /.test(l)) add("NOT CHECKED", "old tests", "pieces of a long file don't fit together", l.slice(10));
+  else if ((m = /^pieces of (.*?): /.exec(l))) { if (!lostFiles.has(m[1])) add("NOT CHECKED", "old tests", "pieces of a long file don't fit together", l.slice(10)); }
   else add("WRONG", "old tests", "the count of the reports", l);
 }
 
