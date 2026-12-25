@@ -2713,6 +2713,10 @@ function renderVehicleDropdown(
   );
 }
 
+const CAR_LOOK_TYPES: Record<string, LeadgenComponentNode["type"] | undefined> = {
+  logo_tiles: "IconCardAnswerGrid", buttons: "ButtonAnswerGroup", dropdown: "DropdownQuestion",
+};
+
 // The vehicle render of a Buttons / Cards / Dropdown node, or null when the
 // node uses typed choices (the caller then renders exactly as before F18).
 function renderVehicleQuestion(
@@ -2723,6 +2727,9 @@ function renderVehicleQuestion(
 ): string | null {
   const cfg = readVehicleSource(node.type, node.props);
   if (cfg === null) return null;
+  // The picked car look is drawn as the part that has that drawing. A Model is always one list.
+  const look = cfg.asks !== "model" && exactButtonSize(design, ctx) ? CAR_LOOK_TYPES[String(dynOption(node, "choice_look")?.car_look)] : undefined;
+  if (look) node = { ...node, type: look };
   const data = ctx?.vehicle ?? null;
   const root =
     attr("data-lg-vehicle", cfg.asks) + attr("data-lg-vmake", cfg.make_field) + attr("data-lg-vyear", cfg.year_field);
