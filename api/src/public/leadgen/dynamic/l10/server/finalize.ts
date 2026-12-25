@@ -401,7 +401,7 @@ async function checkPaymentSecret(env: Env, offer: DynPaymentOffer, paymentId: s
   const payment = await api.call<{ id: string; client_secret: string; status: string }>({
     method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(paymentId),
   }).catch(() => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); });
-  if (payment?.id !== paymentId || !payment.client_secret) throw denied();
+  if (payment?.id !== paymentId || !payment.client_secret || payment.client_secret !== secret) throw denied();
   if (payment.status === "requires_payment_method" || payment.status === "canceled") throw new OfferError("BANK_DECLINED", 409);
 }
 
@@ -432,7 +432,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
     const paymentId = secret !== undefined && attempt?.provider === "stripe" && attempt.kind === "plan" && attempt.providerRef
       ? attemptPayment(attempt).paymentId : undefined;
     const token = body.finalize_token === undefined ? getCookie(c, finalizeCookieName(body.attempt_id)) : body.finalize_token;
-    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !paymentId || body.payment_intent !== paymentId :
+    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !paymentId :
         attempt.providerRef !== body.subscription_id || !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey))) throw denied();
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
     if (quote?.public_id !== body.quote_id) throw denied();
