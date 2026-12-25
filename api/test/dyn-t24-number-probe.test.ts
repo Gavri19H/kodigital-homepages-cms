@@ -45,6 +45,7 @@ it("a page of today (24) on the new Worker", async () => {
   await api("GET", `/quotes/${quote}/shared-page`);
   const D = rig.bindings.DB as D1Database;
   for (const { name } of (await D.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'leadgen_dyn%'").all<{ name: string }>()).results) await D.prepare(`DELETE FROM ${name}`).run();
+  for (const { name } of (await rig.bindings.CACHE.list()).keys) await rig.bindings.CACHE.delete(name);
   const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.localhost 127.0.0.1"] });
   const walk = async (number: 24 | 25) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1" });
