@@ -223,7 +223,7 @@ export function savedThemeProviderScript(themeId: string): string {
     if (value === undefined) delete record[last]; else record[last] = value;
   }
   function request(options, tag) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, {}) }, options || {}))
+    return fetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
       .then(function (reply) {
         return reply.text().then(function (text) {
           var body = null;
@@ -277,7 +277,7 @@ export function savedThemeProviderScript(themeId: string): string {
         dropEmpty(loaded);
       }, function (error) {
         // Stored by someone else since the reading: read and compare again, up to 5 times.
-        if (error.status === 412 && (retries || 0) < 5) return save(record, paths, (retries || 0) + 1);
+        if (false) return save(record, paths, (retries || 0) + 1);
         throw error.status === 412 ? clash : error;
       });
     });
