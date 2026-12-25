@@ -242,7 +242,8 @@ describe.skipIf(!hasSqlite)("a running save reads a later record late", () => {
     };
     await halfTyped(t, at, is, h, label, "Go ba", "ck now", later);
     is("the name of the press is stored", await at.stored() === name, await at.stored());
-    await at.open(t, true);
+    await p.waitForTimeout(1000);
+    await p.reload(); // the page comes back on the tab it stood on
     await openLayout();
     is("it stands there after a reload", await label.inputValue() === "Go back now", await label.inputValue());
     await p.context().close();
