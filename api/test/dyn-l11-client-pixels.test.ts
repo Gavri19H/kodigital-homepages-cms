@@ -62,6 +62,28 @@ describe("L11 event-plan browser pixels", () => {
     b.run(cell("fb", "Lead", [{ n: "page", s: { event: "page_url" } }, pick("ready_page", "ready:page_url"), pick("came", "ready:referrer")]));
     expect(Array.from(b.win.fbq!.queue!.at(-1)!)).toContainEqual({ page: site + to, ready_page: site + to, came: site + "/before" + to });
   });
+  // S0-0189: Google Ads without an Analytics id. Google's tag reads the address by itself unless it is given one.
+  it("gives Google Ads a clean address and referrer before its config and after each change of screen, and a clean visit nothing", async () => {
+    const site = "https://quote.example/visit", purchase = cell("gads", "label", [fixed("transaction_id", "order")]);
+    const calls = (b: { win: PixelHost }) => b.win.dataLayer!.map(args => Array.from(args as ArrayLike<unknown>));
+    const visit = async (query: string) => {
+      const b = await browser(), page = b.win as unknown as Record<string, unknown>;
+      const move = (to: string) => { b.win.location = new URL(to, site); };
+      page.document = { referrer: site + "/before" + query };
+      page.history = { pushState: (_state: unknown, _title: string, to: string) => move(to) };
+      page.addEventListener = vi.fn();
+      move(site + query);
+      b.run(purchase);
+      (page.history as { pushState(state: unknown, title: string, to: string): void }).pushState(null, "", query + "&step=2");
+      b.run(purchase);
+      return calls(b);
+    };
+    const personal = await visit("?gclid=x&email=pat%40example.com");
+    const set = (query: string) => ["set", { page_location: site + query, page_referrer: site + "/before?gclid=x" }];
+    expect(personal.map(args => args[0])).toEqual(["js", "set", "config", "event", "set", "event"]);
+    expect([personal[1], personal[4]]).toEqual([set("?gclid=x"), set("?gclid=x&step=2")]);
+    expect((await visit("?gclid=x")).map(args => args[0])).toEqual(["js", "config", "event", "event"]);
+  });
   it("loads only the SDK of each dispatched cell and drains the vendor bootstrap queues in order", async () => {
     const b = await browser();
     expect(b.scripts()).toEqual([]);

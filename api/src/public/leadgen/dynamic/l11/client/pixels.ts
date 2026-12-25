@@ -3,7 +3,8 @@ import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
 import { splitName } from "../shared/picks";
 import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
 import type { Runners } from "./core";
-import { partnerAddress, partnerValues } from "./page-address";
+import { googleWithoutPersonalData } from "../../../google-address";
+import { partnerAddress, partnerRule, partnerValues } from "./page-address";
 import { pickBrowserTemplate } from "./picks";
 
 type Context = Parameters<Runners["pixel"]>[1];
@@ -190,6 +191,7 @@ function googleAds(win: PixelWindow, tag: string, label: string, fields: Fields,
   if (!googleTags.has(tag)) {
     loadScript(googleScript(tag));
     win.gtag("js", new Date());
+    googleWithoutPersonalData(win, partnerRule(), win.gtag);
     win.gtag("config", tag, { send_page_view: false });
     googleTags.add(tag);
   }

@@ -129,6 +129,7 @@ import type { LeadgenComponentNode } from "./components/content-schema";
 import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
 import { embedFn } from "../../admin/leadgen/embed-fn";
 import { personalRule } from "./personal-address";
+import { googleWithoutPersonalData } from "./google-address";
 import { personalLinkParameters } from "./personal-answers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
@@ -409,36 +410,6 @@ function jsStringLiteral(value: string): string {
 //       KNOWN LIMIT: Google also sends a page view by itself after a history change, as each later screen makes one. Its pages
 //       do not say whether that one takes the address set here or reads the address bar; then the raw address goes out:
 //       https://developers.google.com/analytics/devguides/collection/ga4/views
-/** Runs in the page's head, before Google's script. */
-function ga4WithoutPersonalData(w: any, id: string, rule: (address: string) => string, gtag: (...args: unknown[]) => void): void {
-  var given = false;
-  // An address that cannot be read keeps its host only.
-  function clean(address: string): string {
-    try { return rule(address); } catch (error) { return (/^[a-z]+:\/\/[^/?#@]+(?=[/?#]|$)/i.exec(address) || [""])[0] + "/"; }
-  }
-  function give(): void {
-    try { var address = String(w.location.href), referrer = String(w.document.referrer || ""); } catch (error) { return; }
-    var page = clean(address), from = referrer && clean(referrer);
-    if (page === address && from === referrer && !given) return;
-    given = true;
-    // Google leaves the # part out of the address by itself.
-    gtag("set", { page_location: page.split("#")[0], page_referrer: from });
-  }
-  gtag("js", new Date());
-  give();
-  gtag("config", id);
-  ["pushState", "replaceState"].forEach(function (name) {
-    var original = w.history && w.history[name];
-    if (typeof original !== "function") return;
-    w.history[name] = function () {
-      var result = original.apply(this, arguments);
-      give();
-      return result;
-    };
-  });
-  w.addEventListener("popstate", give, true);
-  w.addEventListener("hashchange", give, true);
-}
 export function ga4HeadSnippet(measurementId: string | null, filled: readonly string[] = []): string {
   if (measurementId === null) return "";
   const id = measurementId.trim();
@@ -448,7 +419,8 @@ export function ga4HeadSnippet(measurementId: string | null, filled: readonly st
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
     "(function(w,d){var script;" +
-    `(${embedFn(ga4WithoutPersonalData)})(w,${jsStringLiteral(id)},${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,gtag);` +
+    `gtag("js",new Date());(${embedFn(googleWithoutPersonalData)})(w,${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,gtag);` +
+    `gtag("config",${jsStringLiteral(id)});` +
     "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +
     `script.src=${jsStringLiteral(src)};d.head.appendChild(script);}` +
