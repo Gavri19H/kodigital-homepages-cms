@@ -151,9 +151,6 @@ export function lookPanelScript(): string {
     item.appendChild(head);
     item.appendChild(body);
     function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
-    if (window.addEventListener) window.addEventListener('beforeunload', function (event) {
-      if (saving || typing || Object.keys(pending).length) { event.preventDefault(); event.returnValue = ''; }
-    });
     function load() {
       return plan({ role: k.role }).then(function (reply) {
         model = reply.model;
@@ -201,18 +198,17 @@ export function lookPanelScript(): string {
       var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;
       status.textContent = 'Saving…';
-      function first() { return plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
+      plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
           // The reset took a Cards setting away: its open row reads the funnel again.
           if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
-          if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? 'Unsaved changes.' : 'Saved.'; });
+          if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
           pending = Object.assign(refused.pending, pending);
           unsure = true;
           status.textContent = refused.message;
         });
-      }); }
-      (inspector.enqueue ? inspector.enqueue(first) : first()).catch(function (error) {
+      }).catch(function (error) {
         pending = Object.assign(changes, pending);
         unsure = true;
         status.textContent = whyRefused(error);
