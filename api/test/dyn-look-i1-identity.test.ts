@@ -6,7 +6,10 @@
 // One test per corpus item, titled with its id_sha256: the mission gate (tools/gate.sh step 8) requires the failing tests
 // to be exactly the items listed in i1-expected, and no test may be skipped.
 // Env: LOOKS_CORPUS (S1's export; default <mission>/local/prodsnap), LOOKS_I1_EXPECTED (intended changes, default
-// <mission>/interface/i1-expected), LOOKS_I1_DIGEST=1 (adds the per-merge computed-style digest at 390 and 1280; X58: per item, listed items reported).
+// <mission>/interface/i1-expected), LOOKS_I1_DIGEST=1 (adds the per-merge computed-style digest at 390 and 1280; X58: per item, listed items reported) and
+// all screens: every screen of every funnel page, pop-ups too, run by its own page scripts, BASE beside today at both widths.
+// LOOKS_I1_FRESH=1 opens today's page anew for every screen (slower; proves that walking shows the same as opening).
+// LOOKS_I1_FIXTURE: the hashes of another corpus (corpus-hashes.ts --out), to prove this check on made-up funnels.
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +19,7 @@ import { corpusItems, corpusRefusal, draw, maskCode, openCorpus, PLACES, sha256,
   type Side } from "../scripts/dyn-look/corpus-hashes";
 import { buildTimes, renderers } from "./helpers/dyn-look-base";
 import { adminBuildTimes, adminRenderers } from "./helpers/dyn-look-preview";
+import { byCause, compareScreens, screensOf, sideScripts, type Funnel, type Placed } from "./helpers/dyn-look-screens";
 
 // The mission folder is two levels above the worktree (as dyn-look-base.ts finds base.txt).
 const MISSION = join(import.meta.dirname, "..", "..", "..", "..");
@@ -24,7 +28,8 @@ const CORPUS = [process.env.LOOKS_CORPUS, join(MISSION, "local", "prodsnap")]
 const EXPECTED = process.env.LOOKS_I1_EXPECTED ?? join(MISSION, "interface", "i1-expected");
 const DIGEST = process.env.LOOKS_I1_DIGEST === "1";
 const WIDTHS = [390, 1280] as const;
-const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "dyn-look-corpus.hashes.json"), "utf8")) as Fixture;
+const fixture = JSON.parse(readFileSync(process.env.LOOKS_I1_FIXTURE
+  ?? join(import.meta.dirname, "fixtures", "dyn-look-corpus.hashes.json"), "utf8")) as Fixture;
 const want = new Map(fixture.items.map(item => [item.id_sha256, item]));
 // Every element's box and full computed style, animations held at their start (page text: no DOM types in tsconfig).
 const STYLE_DUMP = `(() => {
@@ -260,6 +265,65 @@ if (!CORPUS) {
       const listedRun = await withPage(dumpOf => compare(dumpOf, [{ item, was, now }], new Set([item.id_sha256])));
       expect(listedRun.failures).toEqual([]);
       expect(listedRun.reported).toHaveLength(WIDTHS.length);
+    }, 600_000);
+
+    // Funnel numbers count the corpus's funnel versions in id order; a version BASE could not draw is counted, not compared.
+    const funnelsOf = async (): Promise<{ funnels: Funnel[]; undrawable: number }> => {
+      const base: Side = { look: (await renderers()).base, admin: (await adminRenderers()).base };
+      const all = corpusItems(corpus!).filter(item => item.place === "page");
+      const funnels: Funnel[] = [];
+      for (const [i, item] of all.entries()) {
+        if (!items.has(item.id_sha256)) continue;
+        const was = await draw(corpus!, base, item);
+        const placed = corpus!.db.prepare(`SELECT x.public_id AS section, l.page_id, l.slot_id FROM leadgen_funnel_variant_sections l
+          JOIN leadgen_sections x ON x.id = l.section_id JOIN leadgen_funnel_variants v ON v.id = ?
+          JOIN leadgen_funnels f ON f.id = v.funnel_id
+          LEFT JOIN leadgen_funnel_pages p ON p.id = l.page_id LEFT JOIN leadgen_funnel_page_slots s ON s.id = l.slot_id
+          WHERE l.variant_id = v.id OR (l.variant_id IS NULL AND l.quote_id = f.quote_id
+            AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections o WHERE o.variant_id = v.id))
+          ORDER BY p.position, p.id, s.position, s.id, l.position, l.id`).all(item.id) as Placed[];
+        funnels.push({ no: i + 1, key: item.id_sha256, was, now: await draw(corpus!, today, item), screens: screensOf(was, placed) });
+      }
+      return { funnels, undrawable: all.length - funnels.length };
+    };
+
+    it("all screens of all funnels, pop-ups too, look as at BASE at 390 and 1280 (Chromium)", async () => {
+      const begun = performance.now();
+      const { funnels, undrawable } = await funnelsOf();
+      const listed = new Set(readExpected(EXPECTED).ids.keys());
+      const browser = await chromium.launch();
+      try {
+        const { drawn: shown, total, differs: found, undrawn } = await compareScreens(browser, await sideScripts(), funnels, WIDTHS,
+          { fresh: process.env.LOOKS_I1_FRESH === "1" });
+        const failures = byCause(found.filter(row => !listed.has(row.key)));
+        for (const line of byCause(found.filter(row => listed.has(row.key)))) console.info(`I1 screens listed (reported, not compared): ${line}`);
+        for (const line of failures) console.info(`I1 screens DIFFER: ${line}`);
+        for (const line of byCause(undrawn.map(({ at, why }) => ({ at, cause: why })))) console.info(`I1 screens NOT DRAWN: ${line}`);
+        const popups = funnels.reduce((n, f) => n + f.screens.filter(s => s.popup !== null).length, 0);
+        console.info(`I1 screens drawn ${shown} of ${total} (${popups} pop-ups) of ${funnels.length} funnels at ${WIDTHS.join(" and ")}; `
+          + `${undrawable} more funnels have no page at BASE; ${found.length} differences; ${Math.round((performance.now() - begun) / 1000)} s`);
+        expect(shown, "screens drawn").toBeGreaterThan(0);
+        expect(failures).toEqual([]);
+      } finally { await browser.close(); }
+    }, 1_800_000);
+
+    it("planted: a difference on the third screen of one funnel only is seen there and nowhere else", async () => {
+      const { funnels } = await funnelsOf();
+      const at = funnels.findIndex(f => f.screens.length > 3 && f.screens[2]!.popup === null);
+      expect(at, "a funnel with more than three screens").toBeGreaterThanOrEqual(0);
+      const { no, screens, now } = funnels[at]!;
+      const style = `<style>[data-lg-section][data-lg-index="${screens[2]!.indices[0]}"]{opacity:0.99}</style>`;
+      const pair = funnels.slice(Math.max(0, at - 1), at + 1);
+      const browser = await chromium.launch();
+      try {
+        const run = async (planted: string) => (await compareScreens(browser, await sideScripts(),
+          pair.map(f => f.no === no ? { ...f, now: planted } : f), WIDTHS)).differs;
+        const [clean, dirty] = [await run(now), await run(now.replace("</head>", `${style}</head>`))];
+        const mine = (rows: typeof dirty) => rows.filter(row => row.cause.includes("opacity:1 -> opacity:0.99")).map(row => row.at).sort();
+        expect(mine(clean)).toEqual([]);
+        expect(mine(dirty)).toEqual([...WIDTHS].sort().map(width => `funnel ${no} screen 3 at ${width}`).sort());
+        expect(dirty.length).toBe(clean.length + WIDTHS.length);
+      } finally { await browser.close(); }
     }, 600_000);
   }
 
