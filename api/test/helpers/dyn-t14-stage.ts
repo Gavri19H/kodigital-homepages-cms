@@ -18,24 +18,31 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Page, type Route } from "playwright";
 import { vi } from "vitest";
 import { startRig } from "./dyn-t11-rig";
+import { markNewerEngine, markOlderEngine } from "./dyn-look-engine-marker";
 
 type Obj = Record<string, any>;
 export type Partner = "A" | "B" | "C";
 type Fate = "answered" | "answer lost" | "cut" | "never arrived" | "running";
-type Plan = "lose the answer" | "cut after 200 ms" | "never arrives";
+type Plan = "lose the answer" | "cut after 200 ms" | "never arrives" | "by hand";
+type Plans = Plan[] | "lose every answer" | "never arrive";
+interface Setup {
+  partners: Partner[]; answerAfterMs: number; engine?: "older" | "newer";
+  choices?: { email: string; other: string; preselected: boolean };
+}
 interface Running { waits: Set<Promise<unknown>>; frozen: boolean }
 interface Lead { partner: Partner; email: string; answered: boolean; number: number }
-export interface Try { fate: Fate; body: Obj; headers: Record<string, string>; url: string; serverStatus?: number; answer?: string; atCut?: { asked: Partner[]; answered: Partner[] }; partnersAnsweredAtArrival: Partner[] }
+export interface Try { fate: Fate; body: Obj; headers: Record<string, string>; url: string; sid?: string; serverStatus?: number; answer?: string; atCut?: { asked: Partner[]; answered: Partner[] }; partnersAnsweredAtArrival: Partner[] }
 export interface Seen { fromTryOfA: number[]; hasCardOfB: boolean; clickLinks: string[] }
-export interface Line { plan(p: Plan[] | "lose every answer"): void; tries: Try[]; fates(): Fate[]; sameAnswersAs(o: Line): boolean; answerShape(i: number): Obj }
+export interface Line { plan(p: Plans): void; tries: Try[]; fates(): Fate[]; sameAnswersAs(o: Line): boolean; answerShape(i: number): Obj }
 export interface Visitor {
-  line: Line; answerAndContinue(o?: { twice?: boolean }): Promise<void>; pressContinue(): Promise<void>;
+  line: Line; answerAndContinue(o?: { twice?: boolean; email?: string }): Promise<void>; pressContinue(): Promise<void>;
+  reload(cutAfterMs?: number): Promise<void>; deleteSid(): Promise<void>; close(): Promise<void>;
   seesOffers(): Promise<Seen>; seesThankYou(): Promise<string>; seesErrorSentence(): Promise<string>;
   presses(): number; msBetweenPresses(): number; picture(name: string): Promise<void>;
 }
-export interface Funnel { slug: string; thankYouOfC: string; leadsAt(email: string): Partial<Record<Partner, number>>; auctionsInLog(): Promise<number>; leadsBooked(): Promise<Array<{ partner: string; usd: number }>> }
+export interface Funnel { slug: string; thankYouOfC: string; leadsAt(email: string): Partial<Record<Partner, number>>; partnerAnswers(): Partial<Record<Partner, string[]>>; auctionsInLog(): Promise<number>; leadsBooked(): Promise<Array<{ partner: string; usd: number }>> }
 export interface Stage {
-  funnel(o: { partners: Partner[]; answerAfterMs: number }): Promise<Funnel>; visitor(f: Funnel, email: string, width?: 390 | 1280): Promise<Visitor>;
+  funnel(o: Setup): Promise<Funnel>; visitor(f: Funnel, email: string, width?: 390 | 1280): Promise<Visitor>;
   /** The time between a release and its migration: `work` runs while the table isn't there; afterwards it is there again. */
   withoutTable<T>(name: string, work: () => Promise<T>): Promise<T>;
   meet(v: Visitor[]): void; quiet(): Promise<void>; changedTokens(token: string): string[]; offersIn(text: string): string[];
@@ -76,13 +83,16 @@ export async function openStage(): Promise<Stage> {
 
   // ---- partners
   const leads: Lead[] = [], needs = new Map<string, { ms: number; hold?: () => boolean }>();
+  // Number A's answers across both choices, so the old cards cannot pass for the new ones.
+  const group = new Map<string, string>();
+  const key = (email: string) => group.get(email) ?? email;
   const emailIn = (v: unknown): string => /[\w.+-]+@example\.com/.exec(decodeURIComponent(String(v)))?.[0] ?? "";
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => gate(async () => {
     const ask = new Request(input, init), who = /^https:\/\/partner-([abc])\.example\//.exec(ask.url)?.[1]?.toUpperCase() as Partner | undefined;
     const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
     if (!who) return json({ status: "ok" });
     const email = emailIn(ask.url + " " + (await ask.text()));
-    const lead: Lead = { partner: who, email, answered: false, number: leads.filter((l) => l.partner === who && l.email === email).length + 1 };
+    const lead: Lead = { partner: who, email, answered: false, number: leads.filter((l) => l.partner === who && key(l.email) === key(email)).length + 1 };
     leads.push(lead);
     const need = needs.get(email);
     if (need) {
@@ -150,7 +160,10 @@ export async function openStage(): Promise<Stage> {
   async function rest(me: Running) { while (me.waits.size) await Promise.all(me.waits); }
   /** The visitor is gone: what waitUntil holds may go on for 30 seconds, then the request stands still for good. */
   async function cut(me: Running) {
-    await Promise.race([rest(me), wait(30_000)]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>(resolve => { timer = setTimeout(resolve, 30_000); });
+    await Promise.race([rest(me), limit]);
+    clearTimeout(timer);
     me.frozen = true;
     running.delete(me);
   }
@@ -209,18 +222,24 @@ export async function openStage(): Promise<Stage> {
   const offers = { A: await makeOffer("A"), B: await makeOffer("B"), C: await makeOffer("C") };
   const letter = (publicId: string) => (Object.entries(offers).find(([, o]) => o.publicId === publicId)?.[0] ?? publicId);
 
-  type Known = Funnel & { partners: Partner[]; ms: number; attempts: Set<string>; auction: Obj };
+  type Known = Funnel & { partners: Partner[]; ms: number; attempts: Set<string>; auction: Obj; choices?: Setup["choices"] };
   let count = 0, greeting: Obj | undefined;
-  async function funnel(o: { partners: Partner[]; answerAfterMs: number }): Promise<Funnel> {
+  async function funnel(o: Setup): Promise<Funnel> {
     const slug = "t14-" + ++count;
+    const { choices } = o, answer_type = choices ? "enum" : "string";
+    if (choices) group.set(choices.other, choices.email);
+    const question = { question_id: "q_email", question_key: "email", internal_field: "email", answer_type, required: true };
     const section = await api("POST", "/sections", {
       section_name: "Screen " + slug, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Where can we reach you?", continue_mode: "button",
       content_json: { components: [
-        { type: "EmailInputQuestion", question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your e-mail" } },
+        choices ? {
+          ...question, type: "ButtonAnswerGroup", props: { label: "Your e-mail", auto_advance: false, ...(choices.preselected && { defaultValue: choices.email }) },
+          choices: [choices.email, choices.other].map((value, i) => ({ value, label: value, analytics_id: "mail_" + i }))
+        } : { ...question, type: "EmailInputQuestion", props: { label: "Your e-mail" } },
         { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }
       ] },
       selected_offers: o.partners.map((p) => offers[p].id),
-      answer_maps: o.partners.map((p) => ({ question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", offer_id: offers[p].id, offer_payload_field_path: "lead.email", provider_expected_type: "string", required_for_offer: false }))
+      answer_maps: o.partners.map((p) => ({ question_id: "q_email", question_key: "email", internal_field: "email", answer_type, offer_id: offers[p].id, offer_payload_field_path: "lead.email", provider_expected_type: "string", required_for_offer: false }))
     });
     const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
     const auction = await api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: q.id, status: "active" });
@@ -239,10 +258,15 @@ export async function openStage(): Promise<Stage> {
     await api("PUT", "/variants/" + v, { sections: [{ section_id: section.id, position: 0 }] });
     await api("PATCH", "/variants/" + v, { auction_id: auction.id }).catch(() => api("PUT", "/variants/" + v, { auction_id: auction.id }));
     await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
+    if (o.engine === "older") await markOlderEngine(plain, f.public_id);
+    if (o.engine === "newer") await markNewerEngine(plain, f.public_id);
     await api("PUT", `/quotes/${q.public_id}/activation/visitor`, { enabled: true, slug });
+    // T32 runs one funnel at a time. Include malformed and missing answers in the count.
+    const began = leads.length;
     const attempts = new Set<string>(), rows = async (sql: string) => (await plain.prepare(sql).all()).results as Obj[];
     const made: Known = {
-      slug, thankYouOfC: THANKS, partners: o.partners, ms: o.answerAfterMs, attempts, auction,
+      slug, thankYouOfC: THANKS, partners: o.partners, ms: o.answerAfterMs, attempts, auction, choices,
+      partnerAnswers: () => Object.fromEntries(o.partners.map(p => [p, leads.slice(began).filter(l => l.partner === p).map(l => l.email)])),
       leadsAt: (email) => Object.fromEntries(o.partners.map((p) => [p, leads.filter((l) => l.partner === p && l.email === email).length])),
       auctionsInLog: async () => (await rows("SELECT * FROM leadgen_auction_result_log")).filter((r) => attempts.has(r.funnel_attempt_id)).length,
       leadsBooked: async () => (await rows("SELECT * FROM leadgen_revenue_raw")).filter((r) => attempts.has(r.click_id)).map((r) => ({ partner: letter(r.offer_public_id), usd: r.currency === "USD" ? r.revenue : NaN }))
@@ -252,25 +276,34 @@ export async function openStage(): Promise<Stage> {
 
   // ---- a visitor
   const doors = new WeakMap<Visitor, { hold?: Promise<void>; here: () => void }>();
+  const manual = new WeakMap<Try, Route>();
   async function visitor(at: Funnel, email: string, width: 390 | 1280 = 390): Promise<Visitor> {
     const f = at as Known, tries: Try[] = [];
-    let next: Plan[] | "lose every answer" = [], cutHere = false;
+    let next: Plans = [], cutHere = false;
+    let pending: { me: Running; t: Try; started: number; detach(): void } | undefined;
     needs.set(email, { ms: f.ms, hold: () => cutHere && tries.length < 2 });
-    const context = await browser.newContext(width === 390 ? { viewport: { width, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true } : { viewport: { width, height: 800 }, userAgent: UA_DESK });
+    const context = await browser.newContext({
+      serviceWorkers: "block",
+      ...(width === 390 ? { viewport: { width, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true } : { viewport: { width, height: 800 }, userAgent: UA_DESK })
+    });
     const page: Page = await context.newPage();
     page.setDefaultTimeout(60_000);
-    await context.route((u) => u.hostname !== HOST, (r) => r.abort());
+    await context.route((u) => u.origin !== origin, (r) => r.abort());
     const door: { hold?: Promise<void>; here: () => void } = { here: () => {} };
 
-    await context.route((u) => u.hostname === HOST && u.pathname === "/lg/auction", async (route: Route) => {
-      const r = route.request(), what = next === "lose every answer" ? "lose the answer" : next.shift();
+    await context.route((u) => u.origin === origin && u.pathname === "/lg/auction", async (route: Route) => {
+      const r = route.request(), what = next === "lose every answer" ? "lose the answer" : next === "never arrive" ? "never arrives" : next.shift();
       const t: Try = { fate: "running", body: r.postDataJSON() as Obj, headers: await r.allHeaders(), url: r.url(), partnersAnsweredAtArrival: partnersOf(email, true) };
+      t.sid = (await context.cookies(origin)).find(c => c.name === "ko_sid")?.value;
       if (what === "cut after 200 ms") cutHere = true;
       const machine = tries.push(t) % 2 === 1 ? 0 : 1;
       f.attempts.add(String(t.body.funnel_attempt_id));
+      // Hold this exact browser request until the unmodified hand submission answers it.
+      if (what === "by hand") { manual.set(t, route); return; }
       door.here();
       await door.hold;
       if (what === "never arrives") { t.fate = "never arrived"; return route.abort("connectionrefused"); }
+      const started = Date.now();
       const { me, answer } = serve(machine, { method: "POST", url: t.url, headers: t.headers, body: r.postData() ?? "" });
       const whole = answer.then(async (res) => { t.serverStatus = res.status; t.answer = await res.clone().text(); return res; });
       if (what === "cut after 200 ms") {
@@ -282,17 +315,31 @@ export async function openStage(): Promise<Stage> {
         void cut(me);
         return route.abort("connectionreset");
       }
-      const res = await whole;
+      // Reload cancels the browser fetch itself. Detach even if a frozen worker never settles.
+      const detached = new Promise<void>(detach => { pending = { me, t, started, detach }; });
+      const res = await Promise.race([whole, detached]);
+      if (!res) return;
+      pending = undefined;
       if (what === "lose the answer") { t.fate = "answer lost"; return route.abort("connectionreset"); }
       t.fate = "answered";
       await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: t.answer });
     });
 
+    const start = page.locator("button:visible, a:visible").filter({ hasText: /^\s*Start\s*$/ }).first();
+    const box = page.locator("input:visible").first();
+    const choice = (value: string) => page.locator(`[data-lg-choice="${value}"]:visible`).first();
+    async function openQuestion() {
+      // The shared greeting returns after completion. A restored session can already be on the question.
+      const field = f.choices ? choice(email) : box;
+      await start.or(field).first().waitFor();
+      if (await start.isVisible()) await start.click();
+      await field.waitFor();
+      if (f.choices?.preselected) await page.locator(`[data-lg-choice="${email}"][aria-checked=true]:visible`).first().waitFor();
+      await page.evaluate(() => { const g = globalThis as any; g.t14 = []; g.addEventListener("pointerdown", () => g.t14.push(g.performance.now()), true); });
+    }
     const opened = await page.goto(`${origin}/lg/${f.slug}`);
     if (opened?.status() !== 200) throw new Error("visitor page: " + opened?.status());
-    await page.locator("button:visible, a:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click();
-    await page.locator("input:visible").first().waitFor();
-    await page.evaluate(() => { const g = globalThis as any; g.t14 = []; g.addEventListener("pointerdown", () => g.t14.push(g.performance.now()), true); });
+    await openQuestion();
     let pressed: number[] = [];
     const readPresses = async () => { pressed = await page.evaluate(() => (globalThis as any).t14 as number[]); };
     const go = page.locator("button:visible, a:visible").filter({ hasText: /^\s*Continue\s*$/ }).first();
@@ -312,7 +359,7 @@ export async function openStage(): Promise<Stage> {
     });
     const me: Visitor = {
       line: {
-        plan: (p) => { next = p === "lose every answer" ? p : [...p]; }, tries, fates: () => tries.map((t) => t.fate),
+        plan: (p) => { next = Array.isArray(p) ? [...p] : p; }, tries, fates: () => tries.map((t) => t.fate),
         sameAnswersAs: (o) => JSON.stringify(tries[0]!.body.answers) === JSON.stringify(o.tries[0]!.body.answers),
         answerShape(i) {
           const fields = new Set<string>();
@@ -327,10 +374,39 @@ export async function openStage(): Promise<Stage> {
           return shape;
         }
       },
+      close: () => context.close(),
+      deleteSid: () => context.clearCookies({ name: "ko_sid" }),
+      async reload(cutAfterMs) {
+        if (cutAfterMs !== undefined) {
+          const active = pending;
+          if (!active) throw new Error("no request to cut on reload");
+          await wait(Math.max(0, active.started + cutAfterMs - Date.now()));
+          if (pending !== active) throw new Error("request ended before reload");
+          active.t.atCut = { asked: partnersOf(email, false), answered: partnersOf(email, true) };
+          active.t.fate = "cut";
+          active.detach();
+          pending = undefined;
+          void cut(active.me);
+        }
+        next = [];
+        const [attempt, opened] = await Promise.all([
+          page.waitForResponse(r => new URL(r.url()).pathname === "/lg/attempt" && r.ok()),
+          page.reload({ waitUntil: "domcontentloaded" })
+        ]);
+        if (!opened?.ok()) throw new Error("reload: " + opened?.status());
+        const failure = await attempt.finished();
+        if (failure) throw failure;
+        await openQuestion();
+      },
       async answerAndContinue(o) {
-        const box = page.locator("input:visible").first();
-        await box.focus();
-        await box.pressSequentially(email);
+        const value = o?.email ?? email;
+        if (f.choices) await choice(value).tap();
+        else if (tries.length) {
+          if (await box.inputValue() !== value) await box.fill(value);
+        } else {
+          await box.focus();
+          await box.pressSequentially(value);
+        }
         await press(o?.twice);
       },
       pressContinue: () => press(),
@@ -381,7 +457,15 @@ export async function openStage(): Promise<Stage> {
     },
     async sendByHand(first, body) {
       const res = await serve(1, { method: "POST", url: first.url, headers: first.headers, body: JSON.stringify(body) }).answer;
-      return { status: res.status, text: await res.text() };
+      const text = await res.text(), route = manual.get(first);
+      if (route && body === first.body) {
+        manual.delete(first);
+        first.fate = "answered";
+        first.answer = text;
+        first.serverStatus = res.status;
+        await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: text });
+      }
+      return { status: res.status, text };
     },
     async close() { await browser.close(); server.closeAllConnections(); server.close(); await rig.stop(); }
   };
