@@ -200,7 +200,7 @@ export function lookPanelScript(): string {
       var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;
       status.textContent = 'Saving…';
-      plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
+      function first() { return plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
         // The same setting saved elsewhere since this panel showed it: said once, and a second Save knowingly keeps this one.
         var now = reply.values || seen; // a refused plan reads nothing
         var clash = Object.keys(changes).some(function (key) {
@@ -226,7 +226,8 @@ export function lookPanelScript(): string {
           status.textContent = refused.message;
           });
         });
-      }).catch(function (error) {
+      }); }
+      (inspector && inspector.enqueue ? inspector.enqueue(first) : first()).catch(function (error) {
         pending = Object.assign(changes, pending);
         unsure = true;
         status.textContent = whyRefused(error);
