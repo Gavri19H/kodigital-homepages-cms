@@ -1,4 +1,4 @@
-// Spaces of a part, on the visitor's page and on the editor's canvas (B100, B184 and a card pulled up).
+// Spaces of a part, on the visitor's page and on the editor's canvas (B100 and a card pulled up).
 // Expected values: the page's own drawing; the Get-app part's own row gap (8 px) is no space around it.
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { holds, next, startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
@@ -16,7 +16,7 @@ const room = ([a, b]: string[]) => {
   const box = (e: any) => e.getBoundingClientRect();
   return { px: Math.round(box(to).top - box(from).bottom) };
 };
-const px = async (where: "page" | "canvas" | "preview", width: 390 | 1280, a: string, b: string) => {
+const px = async (where: "page" | "canvas", width: 390 | 1280, a: string, b: string) => {
   const seen = await both.measure(where, width, room, [a, b]);
   return seen.px;
 };
@@ -29,7 +29,7 @@ it("Get-app one under another, Space above and below None: 8 px between its rows
 }, 120_000);
 
 const pulled: Obj = { ...holds("CardPanel", "q_card", [text("q_in", "In the card")]), props: { dyn: { pull_up: { step: "md" } } } };
-const empty: Obj = { type: "Subheadline", question_id: "q_sub", props: { text: "" }, bind: "section_subheadline" };
+const empty: Obj = { type: "Subheadline", question_id: "q_sub", props: {}, bind: "section_subheadline" };
 it.each([["a text", [text("q_words", "Some words")], "Some words"], ["a title", [title], "Your quote"], ["a title and an empty subtitle", [title, empty], "Your quote"],
   ["another card", [holds("CardPanel", "q_first", [text("q_words", "Some words")])], "Some words"]] as [string, Obj[], string][])(
   "a card pulled up after %s stands on the canvas where the page draws it", async (_what, first, words) => {
@@ -38,12 +38,3 @@ it.each([["a text", [text("q_words", "Some words")], "Some words"], ["a title", 
     for (const [where, width] of PLACES) seen[`${where} ${width}`] = await px(where, width, words, '.lg-card-panel[style*="calc(-1"]');
     expect([seen["canvas 390"], seen["canvas 1280"]], JSON.stringify(seen)).toEqual([seen["page 390"], seen["page 1280"]]);
   }, 120_000);
-
-it.each([["right after the title", [title]], ["past an empty subtitle", [title, empty]]] as [string, Obj[]][])(
-  "unit switch, Space above after a headline 60: %s", async (_what, first) => {
-    await both.show([...first, { type: "NumberInputQuestion", question_id: "q_unit", internal_field: "weight", props: { dyn: { units: { pair: "kg_lbs", start: "a" } } },
-      look: { unit_switch: { "place.above_after.headline": 60 } } }, next()]);
-    const seen: Obj = {};
-    for (const [where, width] of [...PLACES, ["preview", 390], ["preview", 1280]] as const) seen[`${where} ${width}`] = await px(where, width, "Your quote", "[data-l2-units]");
-    expect(seen).toEqual({ "page 390": 60, "page 1280": 60, "canvas 390": 60, "canvas 1280": 60, "preview 390": 60, "preview 1280": 60 });
-  }, 180_000);

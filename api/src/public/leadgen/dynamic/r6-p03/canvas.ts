@@ -108,8 +108,6 @@ export const questionCanvasScript = `
       var names = units.pair === 'kg_lbs' ? ['kg','lbs'] : units.pair === 'cm_ftin' ? ['cm','ft + in'] :
         units.custom ? [units.custom.a,units.custom.b] : [];
       var buttons = element('span','Unit'); buttons.setAttribute('role','group'); buttons.setAttribute('data-l2-units',units.switch_look || 'segmented');
-      // On the page the switch is a box of its own; without that no space above it is drawn.
-      if (part.look && part.look.unit_switch && units.switch_look !== 'text_links') buttons.style.display = 'inline-flex';
       names.forEach(function (name,index) {
         var button=element('button');button.textContent=name;button.setAttribute('aria-pressed',String(index===(units.start==='b'?1:0)));
         if (units.switch_look === 'text_links') { button.style.cssText='border:0;background:none;text-decoration:underline'; }
