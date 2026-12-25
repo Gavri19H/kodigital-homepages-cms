@@ -8,7 +8,6 @@ import { vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
-import { __resetDynamicRegistryForTests } from "../../src/public/leadgen/dynamic/registry";
 import { mintTestToken, testVisitSecret } from "../../src/public/leadgen/dynamic/shared/test-visit-server";
 import { addSite, call, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sqlite";
 
@@ -18,6 +17,7 @@ export const hasBrowser = existsSync(chromium.executablePath());
 let shops = 0;
 // The worker's own address for the card company. Every fetch is answered in this file, so nothing reaches it.
 const CARDS = "https://api.stripe.com";
+const SALE = "FIXTURE_SALE";
 const TOKEN = "fixture-buyer";
 const BUYER = { id: "000000000000000000000001", email: "buyer@example.com" };
 
@@ -58,6 +58,10 @@ export class PriceSide {
   private serial = 0;
   readonly home = `https://account${++shops}.example.com`;
   constructor(readonly plans: Plan[]) {}
+
+  coupon(id: string, off: number) {
+    this.coupons.set(id, { id, object: "coupon", valid: true, duration: "once", currency: "usd", amount_off: off, percent_off: null });
+  }
 
   private id(prefix: string) { return prefix + "_fixture" + ++this.serial; }
 
@@ -106,6 +110,7 @@ export class PriceSide {
     }
     return Response.json({ error: "Not part of this fixture" }, { status: 404 });
   }
+
 
   private app(request: Request, url: URL): Response {
     if (url.pathname.startsWith("/stripe/plans")) {
@@ -367,6 +372,8 @@ export interface Setup {
   /** Where the offer takes its plans from. */
   source?: "app_account" | "offer";
   wallet?: boolean;
+  /** A running sale: the price typed in its list, and what its coupon takes off at the card company. In cents. */
+  sale?: { typed: number; off: number };
   /** What the payment side holds for the twelve weeks; the editor always says OTHER_TYPED. */
   otherCharged?: Price;
   /** The payment side's state while the page opens. */
@@ -374,7 +381,11 @@ export interface Setup {
   width?: number;
 }
 
-export interface Shop { page: Page; side: PriceSide; plan: Plan; close(): Promise<void> }
+export interface Shop {
+  page: Page; side: PriceSide; plan: Plan; close(): Promise<void>;
+  /** For use by hand: the visitor's address, and the port and names that lead to the editor. */
+  address: string; port: number; offer: string; quote: string;
+}
 
 let browser: Browser | undefined;
 export async function closeBrowser() { await browser?.close(); browser = undefined; }
@@ -392,15 +403,14 @@ export const OTHER_TYPED = 7777;
 export const THANKS = "Your plan is on its way.";
 
 export async function openShop(setup: Setup): Promise<Shop> {
-  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
-  __resetDynamicRegistryForTests();
   const sqlite = createDb();
   const host = "shop.t07.test";
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv() } as unknown as Env;
   const plan: Plan = { appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: PLAN, weeks: 4, price: { ...setup.charged } };
   const other: Plan = { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
   const side = new PriceSide([plan, other]);
+  if (setup.sale) side.coupon(SALE, setup.sale.off);
   side.prices = setup.prices ?? "ok";
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
 
@@ -417,7 +427,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: provider + " shop", provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), product(other, { regular: OTHER_TYPED }, "new_2")],
-      price_lists: [], codes: { from_link: false, items: [] },
+      price_lists: setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } },
       payment_settings: { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
@@ -492,9 +502,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
   page.on("pageerror", error => side.calls.push("page error " + error.message));
   await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
   const visit = await mintTestToken((await testVisitSecret(env))!, row.id, { test: true }, Math.floor(Date.now() / 1000));
-  await page.goto(`http://${host}:${port}/lg/plans?lg_test=${encodeURIComponent(visit)}`);
+  const address = `http://${host}:${port}/lg/plans?lg_test=${encodeURIComponent(visit)}`;
+  await page.goto(address);
   await page.getByText("See the plans").click();
-  return { page, side, plan, async close() {
+  return { page, side, plan, address, port, offer: card, quote: quote.public_id as string, async close() {
     await context.close();
     server.closeAllConnections();
     await new Promise(done => server.close(done));
