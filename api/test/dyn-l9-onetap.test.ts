@@ -224,6 +224,15 @@ describe("one-tap Checkout", () => {
     expect(v.mount).not.toHaveBeenCalled();
   });
 
+  // S0-0362 (5)
+  it.each([[undefined, "Renews at $19.99 every 1 week."], ["Then {renews_at} per {period}.", "Then $19.99 per 1 week."]])("says that a weekly add-on renews (own sentence %s)", async (line, said) => {
+    const weekly = { ...addon("coaching", "Coaching", 1999), kind: "subscription" as const, first_cents: 999, interval: { unit: "week" as const, count: 1 } };
+    const own = { ...settings, picked_first: weekly.key, ...(line && { plan_cards_look: { line_under_button: line } }) };
+    const v = await visit(own, true, undefined, { ...walk, products: [plan, weekly] });
+    expect(v.host.querySelectorAll("[data-l9-renewal]").map(el => el.textContent)).toEqual([said]);
+    expect((await visit()).host.querySelectorAll("[data-l9-renewal]")).toEqual([]);
+  });
+
   it("lets No thanks cancel a pending Add before the payment host arrives", async () => {
     vi.useFakeTimers();
     const v = await visit();

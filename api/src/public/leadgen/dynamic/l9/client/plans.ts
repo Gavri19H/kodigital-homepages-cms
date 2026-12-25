@@ -353,7 +353,8 @@ export function renderPlans(
     });
   });
 
-  const template = cardLook?.line_under_button;
+  // An add-on that renews always says so; a plan's sentence is the operator's own.
+  const template = cardLook?.line_under_button ?? (addon && picked?.kind === "subscription" ? "Renews at {renews_at} every {period}." : undefined);
   if (!template || !picked) return;
   // The visitor offer carries a product key, even when that product has no card in this Checkout.
   const renewal = answer.products.find(product => product.key === picked.renews_into) ?? picked;
