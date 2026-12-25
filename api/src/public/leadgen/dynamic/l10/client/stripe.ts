@@ -441,10 +441,6 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
             clearAttempt(quote, lost); clearBankToken(quote, lost);
             draft = undefined; proof = undefined;
             ctx.remount();
-            const open = setInterval(() => {
-              const next = document.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
-              if (next && !next.hidden && !next.disabled) { clearInterval(open); next.click(); }
-            }, 50);
           });
         });
         return;
