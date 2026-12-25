@@ -1,4 +1,4 @@
-import { formattedAmount, majorAmount } from "./money";
+import { majorAmount, payAmounts } from "./money";
 import { stylePaymentButton } from "./ui";
 import {
   cleanPayProReturnUrl, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
@@ -220,6 +220,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     ui.pay.setAttribute("data-lg-pay-confirm", String(confirmsPayment));
     ui.busy(!onClick);
     if (label) ui.pay.textContent = label;
+    if ("showCharge" in ui) ui.showCharge(confirmsPayment ? payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).beside : "");
   }
 
   function stopPolling() {
@@ -559,7 +560,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
 
   function showRevisedTotal(replaces?: string) {
     present(() => {
-      const total = formattedAmount(prepared.amountCents, prepared.currency, provider);
+      const { charged: total, pay } = payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider);
       if (addon) {
         button();
         addon.revised(ui, total, ctx);
@@ -568,7 +569,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       ui.showTotal(text("revised_total", { total }));
       ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(prepared.amountCents, prepared.currency, provider)));
       ui.pay.setAttribute("data-lg-pay-currency", prepared.currency.toUpperCase());
-      button(text("pay_amount", { amount: total }), () => { void mint(replaces); }, true);
+      button(text("pay_amount", { amount: pay }), () => { void mint(replaces); }, true);
     });
   }
 
@@ -577,5 +578,5 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   else if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
-  else present(() => button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: formattedAmount(prepared.amountCents, prepared.currency, provider) }), () => { void mint(); }, true));
+  else present(() => button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).pay }), () => { void mint(); }, true));
 };
