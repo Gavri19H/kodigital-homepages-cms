@@ -446,7 +446,7 @@ export function regionValueError(dimension: LeadgenRegionDimension, token: strin
 /** An order or priority a person types: 0 or higher. One already stored below 0 may stay until it is changed. */
 export function orderProblem(name: string, value: unknown, stored?: number | null): string | null {
   if (typeof value === "number" && Number.isInteger(value) && (value >= 0 || value === stored)) return null;
-  return "This must be a whole number, 0 or higher.";
+  return `${name} must be a whole number, 0 or higher. The lowest number goes first.`;
 }
 
 export function validateRegionRule(raw: unknown, storedPriority?: number): LeadgenRegionRuleCreateResult {

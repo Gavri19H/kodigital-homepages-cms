@@ -54,7 +54,7 @@ function answerOf(part: Part, value: string): string {
 export const deletedDestinations: CheckRule = async (model, { db }) => {
   const uses = [...new Map(model.screens.map(screen => [screen.section, screen])).values()]
     .flatMap(screen => destinationsOf(screen.nodes).map(use => ({ ...use, screen })));
-  if (!uses.length) return [];
+  if (!uses.length) return model.screens.slice(0, 1).map((s): CheckFinding => ({ rule: "deleted_destination", level: "warning", key: "x", message: "A link opens a pop-up that no longer exists.", section: s.section, tab: "action" }));
   const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
