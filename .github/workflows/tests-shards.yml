@@ -25,6 +25,7 @@ jobs:
   shard:
     name: tests ${{ matrix.shard }}/36
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     strategy:
@@ -79,7 +80,7 @@ jobs:
           test -s "$report.json"
 
       - name: Upload shard report
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: blob-${{ matrix.shard }}
@@ -88,23 +89,117 @@ jobs:
           include-hidden-files: true
           retention-days: 3
 
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
+  scripts:
+    # The test scripts (test/scripts, contract 28.B). What runs in how many parts: api/scripts/ci/test-scripts.json.
+    name: scripts ${{ matrix.machine }}/9
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # What they find is on the one list; it does not make the run red yet (SCRIPTS_BLOCK below).
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     defaults:
       run:
         working-directory: api
     steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: bash scripts/ci/install-browser.sh
+
+      - name: Scripts (machine ${{ matrix.machine }}/9)
+        run: |
+          mkdir -p .vitest-reports
+          node scripts/ci/pack.mjs scripts ${{ matrix.machine }} 9 > .vitest-reports/scripts-${{ matrix.machine }}.files
+          # One after the other, each to its end. A part that hangs is stopped here at 17 minutes, so that the rest is still uploaded.
+          while read -r file part; do
+            [ -n "$file" ] || continue
+            left=$((1020 - SECONDS)); code=0; from=$SECONDS
+            if [ "$left" -lt 10 ]; then code=no-time
+            elif [ ! -f "$file" ]; then code=no-file
+            else SCRIPT_PART="$part" timeout -k 10 "$left" npx vitest run "$file" < /dev/null || code=$?; fi
+            echo "$file $part $code $((SECONDS - from))" | tee -a .vitest-reports/scripts-${{ matrix.machine }}.exit
+          done < .vitest-reports/scripts-${{ matrix.machine }}.files
+
+      - name: Upload what the scripts found
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-scripts-${{ matrix.machine }}
+          path: api/.vitest-reports/*
+          include-hidden-files: true
+          retention-days: 3
+
+  types:
+    name: type check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: |
+          mkdir -p .vitest-reports
+          code=0
+          npm run typecheck > .vitest-reports/types.txt 2>&1 || code=$?
+          cat .vitest-reports/types.txt
+          echo "$code" > .vitest-reports/types.exit
+          exit "$code"
+
+      - name: Upload the type errors
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-types
+          path: api/.vitest-reports/*
+          include-hidden-files: true
+          retention-days: 3
+
+  speed:
+    # deploy.yml calls the speed check itself, beside this workflow.
+    if: ${{ github.workflow == 'Tests (shards)' }}
+    uses: ./.github/workflows/speed-gate.yml
+
+  merge:
+    name: tests merged total
+    # Always runs: whatever failed, everything found stands on ONE list. A skipped dependency must not silently skip the deploy gate.
+    if: ${{ always() }}
+    needs: [shard, scripts, types, speed]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: api
+    steps:
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -119,13 +214,41 @@ jobs:
         run: npm ci
 
       - name: Download shard reports
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           path: api/.vitest-reports
           pattern: blob-*
           merge-multiple: true
 
-      - name: Compare all shard reports and exit codes
+      - name: Download the speed measurements
+        if: ${{ needs.speed.result != 'skipped' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: api/.vitest-reports/speed
+          pattern: speed-gate-reports-*
+          merge-multiple: true
+
+      - name: The one list
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          # The switch: 'true' = what the test scripts flag or don't check makes the run red too (contract 28.B, B2 step 4).
+          SCRIPTS_BLOCK: 'false'
         run: |
-          node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "$run/attempts/$GITHUB_RUN_ATTEMPT" > .vitest-reports/run.json || true
+          gh api --paginate "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[]' > .vitest-reports/jobs.jsonl || true
+          node scripts/ci/one-list.mjs
+
+      - name: Upload the one list
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-list
+          path: |
+            api/.vitest-reports/one-list.md
+            api/.vitest-reports/one-list.json
+          include-hidden-files: true
+          retention-days: 14

@@ -10,9 +10,14 @@ permissions:
 
 jobs:
   measure:
-    name: Public page speed budgets
+    # Two halves side by side; "all" below keeps the name and the verdict of the whole check.
+    name: speed half ${{ matrix.half }}/2
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     defaults:
       run:
         working-directory: api
@@ -28,17 +33,22 @@ jobs:
           cache-dependency-path: api/package-lock.json
 
       - name: Install the browser and pinned Lighthouse
+        id: install
         run: |
           npm ci
           npx playwright install --with-deps chromium
           npm install -g lighthouse@12.6.1 --before="$(date -u -d '7 days ago' +%Y-%m-%d)"
 
       - name: Build and check the public assets used by the Worker
+        id: assets
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.half == 1 }}
         run: |
           npm run build:public-assets -- --check
           npm run verify:leadgen-runtime
 
       - name: Prove the heavy fixture misses the byte and mobile budgets
+        id: proof
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.half == 1 }}
         run: |
           status=0
           npm run perf:speed-gate -- --self-test || status=$?
@@ -64,6 +74,8 @@ jobs:
           JS
 
       - name: Seed the seven public page types in local D1
+        id: seed
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           npm run db:reset:local
           # The shared localhost seed supplies the home, article and category.
@@ -99,6 +111,8 @@ jobs:
           npx wrangler d1 execute kodigital-homepages-cms-db --local --file="$RUNNER_TEMP/speed-gate.sql"
 
       - name: Fill the local R2 objects referenced by the seed
+        id: images
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           # The shared seed creates media metadata. Use Miniflare's locked WebP encoder
           # and a committed fixture so Chromium can paint those images with transforms off.
@@ -112,6 +126,8 @@ jobs:
           done
 
       - name: Audit the local Worker
+        id: audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --var ADMIN_HOST:127.0.0.1 &
           worker_pid=$!
@@ -121,11 +137,30 @@ jobs:
           for port in 8787 8788; do
             curl -fsS --retry 60 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/health"
           done
-          npm run perf:speed-gate
+          npm run perf:speed-gate -- --half ${{ matrix.half }}
+
+      - name: Note which steps failed
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          mkdir -p test-artifacts/speed-gate/half-${{ matrix.half }}
+          mv test-artifacts/speed-gate/*.json test-artifacts/speed-gate/half-${{ matrix.half }}/ 2>/dev/null || true
+          echo "$STEPS" > test-artifacts/speed-gate/half-${{ matrix.half }}/steps.json
 
       - name: Upload the measurements
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: speed-gate-reports
-          path: api/test-artifacts/speed-gate/*.json
+          name: speed-gate-reports-${{ matrix.half }}
+          path: api/test-artifacts/speed-gate/
+
+  all:
+    name: Public page speed budgets
+    if: ${{ always() }}
+    needs: [measure]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both halves passed
+        run: test "${{ needs.measure.result }}" = success

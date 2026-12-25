@@ -294,7 +294,7 @@ async function startFixture() {
   return server;
 }
 
-async function audit(report, selfTest) {
+async function audit(report, selfTest, half) {
   let pages = validateConfig(JSON.parse(await readFile(configUrl, "utf8")));
   const { chromium, devices } = await import("@playwright/test");
   let origin = "http://localhost:" + (process.env.PW_PORT || "8787");
@@ -309,9 +309,11 @@ async function audit(report, selfTest) {
       pages = ["heavy", "light"].map(type => ({ ...page, type, path: "/" + type, selector: ".page-content p", totalBytes }));
     }
     browser = await chromium.launch();
-    for (const budget of pages) {
+    for (const [i, budget] of pages.entries()) {
       const url = new URL(budget.path, origin).href;
-      for (const profile of profiles) {
+      for (const [j, profile] of profiles.entries()) {
+        // Each half takes every page once, by turns on the phone and on the computer.
+        if (half && (i + j) % 2 !== half - 1) continue;
         const row = { type: budget.type, url, profile, budget, samples: [], failures: [] };
         report.results.push(row);
         let stage = "Playwright";
@@ -341,10 +343,10 @@ async function audit(report, selfTest) {
 
 async function main() {
   const { values } = parseArgs({ options: {
-    help: { type: "boolean", short: "h" }, "self-test": { type: "boolean" }, report: { type: "string" },
+    help: { type: "boolean", short: "h" }, "self-test": { type: "boolean" }, report: { type: "string" }, half: { type: "string" },
   } });
   if (values.help) {
-    console.log("Usage: npm run perf:speed-gate -- [--self-test] [--report PATH]\n" +
+    console.log("Usage: npm run perf:speed-gate -- [--self-test] [--half 1|2] [--report PATH]\n" +
       "Audit the seeded local Worker at http://localhost:8787 (PW_PORT overrides the port).\n" +
       "Uses Chromium and Lighthouse 12.6.1. Each page gets three runs per profile, with median targets of 95 mobile and 100 desktop.\n" +
       "Page fixtures and startup commands are in .github/workflows/speed-gate.yml. Budgets are in speed-gate.config.json.\n" +
@@ -354,9 +356,10 @@ async function main() {
     return;
   }
   const selfTest = Boolean(values["self-test"]);
+  if (values.half && !["1", "2"].includes(values.half)) throw new Error("--half is 1 or 2");
   const path = values.report ?? ("test-artifacts/speed-gate/" + (selfTest ? "self-test.json" : "report.json"));
   const report = { mode: selfTest ? "self-test" : "worker", results: [] };
-  try { await audit(report, selfTest); }
+  try { await audit(report, selfTest, Number(values.half ?? 0)); }
   catch (error) { report.error = error.message; console.error(report.error); }
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(report, null, 2) + "\n");
