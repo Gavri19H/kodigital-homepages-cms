@@ -48,7 +48,7 @@ export interface OfferSettings {
   currency: {
     code: string;
     show: "offer" | "visitor";
-    rates: Array<{ country: string; currency: string; rate: number; decimals: number }>;
+    rates: Array<{ country: string; currency: string; rate: number; decimals?: number }>;
   };
   labels: OfferLabel[];
   ltv: { enabled: boolean; url?: string; cache_seconds: number; timeout_ms: number };
@@ -349,7 +349,7 @@ function rateReader(offerCurrency: unknown): Reader<OfferSettings["currency"]["r
       country: text("Enter a two-letter country code in capitals.", s => /^[A-Z]{2}$/.test(s)),
       currency: currencyCode,
       rate: sameCurrency ? ownCurrencyRate : positiveRate,
-      decimals: integer("Choose between 0 and 4 decimal places.", 0, 4),
+      decimals: optional(integer("Choose between 0 and 4 decimal places.", 0, 4)),
     })(row, path, issues);
   };
 }

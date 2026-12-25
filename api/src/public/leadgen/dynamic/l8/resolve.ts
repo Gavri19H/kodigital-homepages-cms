@@ -223,7 +223,9 @@ function publicOffer(
     currency: {
       code: currency.code, display,
       rate: rate?.currency === currency.code ? 1 : rate?.rate ?? 1,
-      decimals: new Intl.NumberFormat("en", { style: "currency", currency: display }).resolvedOptions().maximumFractionDigits!,
+      // A rate's own decimals only write the converted price. The charge is always counted in the offer's currency.
+      decimals: (rate && display !== currency.code ? rate.decimals : undefined) ??
+        new Intl.NumberFormat("en", { style: "currency", currency: display }).resolvedOptions().maximumFractionDigits!,
     },
     products: doc.products.map(p => ({
       id: p.id!, key: p.key!, name: p.name, kind: p.kind, plan_type: planTypeOf(p), addon: p.addon,
