@@ -9,7 +9,7 @@ import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { next, text } from "./helpers/dyn-look-editor-page";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
-import { call, env, hasSqlite } from "./helpers/x06-a2-sqlite";
+import { addSite, call, env, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const HOST = "https://editor.invalid", QUOTE = "lgq_" + "61".padStart(26, "0"), SLOW = 5_000, REST = 1_500;
 const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
@@ -228,8 +228,89 @@ const DEMANDS = {
   "a second press on Save while the first runs": pressedTwice,
   "leaving asks first": leaving,
 };
+// ---- what a second press means: what the page held at that press. The same still there when the first answer comes: it is saved
+// by itself, the yes already given. Something else typed, or another funnel picked, by then: nothing is sent by itself.
+const yes = (p: Page) => p.getByRole("button", { name: /^Save for all$/ }).locator("visible=true").first();
+/** Does a live funnel use the section? Then its Save asks first. */
+const live = (on: boolean) => {
+  if (!db.prepare("SELECT 1 FROM leadgen_site_quotes WHERE quote_id = 61").get()) {
+    addSite(db, "visitor", "Example", "finance");
+    db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('visitor', 61, 1)").run();
+  }
+  db.prepare("UPDATE leadgen_site_quotes SET enabled = ? WHERE quote_id = 61").run(on ? 1 : 0);
+};
+/** First text, Save (and the yes), its answer held; second text, Save again. */
+async function twoPresses(place: Place, asks: boolean) {
+  const p = await open(place), first = place.a.value(++count), second = place.a.value(++count);
+  await type(p, place.a, first);
+  const go = holdAll();
+  await press(p, place.save(p));
+  if (asks) { await yes(p).waitFor(); await press(p, yes(p)); }
+  const went = await asked(1);
+  await type(p, place.a, second);
+  await press(p, place.save(p));
+  return { p, first, second, go, ran: () => went && saves.length === 1 && !saves[0]!.answered };
+}
+async function heldTheSame(name: string, demand: string) {
+  const place = PLACES[name]!, { p, first, second, go, ran } = await twoPresses(place, true), during = ran();
+  go();
+  await quiet();
+  const question = await yes(p).count() > 0, sent = saves.length;
+  await reload(p, place);
+  const stored = await read(p, place.a);
+  tell(name, demand, { during, first, second, question, stored });
+  expect({ during, sent, question, stored }).toEqual({ during: true, sent: 2, question: false, stored: second });
+}
+async function typedAfter(name: string, demand: string, asks: boolean) {
+  const place = PLACES[name]!, { p, first, second, go, ran } = await twoPresses(place, asks), third = place.a.value(++count);
+  await type(p, place.a, third);
+  const during = ran();
+  go();
+  await quiet();
+  const focus = await place.a.at(p).evaluate((el: any) => el.ownerDocument.activeElement === el), stays = await place.a.at(p).inputValue();
+  const said = await says(p), on = await place.save(p).isEnabled(), question = await yes(p).count() > 0, sent = saves.length;
+  await reload(p, place);
+  const stored = await read(p, place.a);
+  tell(name, demand, { during, first, second, third, stays, focus, on, question, said, sent, stored });
+  // The styling box may send the text of the second press by itself; never the third one.
+  const mine = place.twice ? [first, second] : [first];
+  expect({ during, stays: plain(stays), focus, "Save is on": on, question, "says unsaved": said.unsaved, "'Saved' covers it": said.saved, "sent by itself": sent <= mine.length, "stored is what was pressed": mine.map(plain).includes(plain(stored)) })
+    .toEqual({ during: true, stays: plain(third), focus: true, "Save is on": true, question: false, "says unsaved": true, "'Saved' covers it": false, "sent by itself": true, "stored is what was pressed": true });
+}
+async function otherFunnel(name: string, demand: string) {
+  const OTHER = "lgf_" + "62".padStart(26, "0"), label = (id: string) => /"label":"([^"]*)"/.exec((db.prepare("SELECT frame_config_json AS f FROM leadgen_funnels WHERE public_id = ?").get(id) as any).f ?? "")?.[1] ?? "";
+  db.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status) VALUES (62, ?, 61, 'Second', 'active')").run(OTHER);
+  db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp) VALUES (62, ?, 62, 'A', 10000)").run("lgn_" + "62".padStart(26, "0"));
+  await markNewerEngine(db, OTHER);
+  const place = PLACES[name]!, { p, first, second, go, ran } = await twoPresses(place, false);
+  p.on("dialog", d => { d.accept().catch(() => {}); });
+  const pick = p.locator("#lg-tpl-target-select");
+  await pick.selectOption(OTHER);
+  const during = ran(), picked = await pick.inputValue() === OTHER;
+  go();
+  await quiet();
+  const sent = saves.length, said = await says(p);
+  await reload(p, place);
+  await backLabel.show(p);
+  await pick.selectOption(FUNNEL);
+  const stored = await read(p, place.a), other = label(OTHER);
+  tell(name, demand, { during, picked, first, second, sent, said, stored, other });
+  expect({ during, picked, sent, stored, "the other funnel has it": [first, second].includes(other) }).toEqual({ during: true, picked: true, sent: 1, stored: first, "the other funnel has it": false });
+}
+const SAME = "a second press, the same still there at the answer", ON = "typed on after the second press", PICKED = "another funnel picked after the second press";
+const PRESSES: [string, string, boolean, (n: string, d: string, asks: boolean) => Promise<void>][] = [
+  ["section editor", SAME, true, heldTheSame], ["section editor", ON, true, typedAfter],
+  ...["section editor", "theme editor", "funnel page, name", "funnel page, layout", "custom styling box"].map(n => [n, ON, false, typedAfter] as [string, string, boolean, typeof typedAfter]),
+  ["funnel page, layout", PICKED, false, otherFunnel],
+];
+
 describe.skipIf(!hasSqlite)("T06.1 a change typed while a save runs isn't lost", () => {
   it.each(Object.keys(PLACES).flatMap(place => Object.keys(DEMANDS).map(demand => [place, demand] as const)))("%s: %s", async (place, demand) => {
     await DEMANDS[demand as keyof typeof DEMANDS](place, demand);
+  }, 150_000);
+  it.each(PRESSES)("%s: %s (used by a live funnel: %s)", async (place, demand, asks, run) => {
+    if (asks) live(true);
+    try { await run(place, demand + (asks ? ", live" : ""), asks); } finally { if (asks) live(false); }
   }, 150_000);
 });
