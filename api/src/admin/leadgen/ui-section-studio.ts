@@ -10060,7 +10060,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       }
       clearDropClasses();
       dropHint = null;
-      var over = doc.elementFromPoint(fx, fy);
+      var over = doc.elementFromPoint(fx, fy);${inspector ? `
+      // The selection's own marks (its handles, the height handle of m04.ts) lie over the parts: what is under them decides.
+      var marks = '[data-selection-chrome],[data-m04-height-handle]';
+      if (over && over.closest && over.closest(marks)) {
+        over = Array.prototype.filter.call(doc.elementsFromPoint(fx, fy), function (el) { return !el.closest(marks); })[0] || null;
+      }` : ""}
       var host = over && over.closest ? over.closest('[data-question-id]') : null;
       if (!host || host.getAttribute('data-question-id') === qid) {
         // R7 U11a fix-cycle parity restore (conductor-ruled, post-SHIP MINOR
