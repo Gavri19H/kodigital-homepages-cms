@@ -194,7 +194,8 @@ export const RULE_SAVE = `${RULE_LIST}
   function lgRuleSave(mine, d, again) {
     if (mine.saving && !again) { return; }
     mine.saving = true;
-    var sent = d.read(), told = {}, body = {}, touched = Object.keys(mine.touched);
+    // Asked again after its dialog was closed: the fields on the screen are another rule's by now, so it keeps what it sent.
+    var sent = again && d.open() !== mine ? again : d.read(), told = {}, body = {}, touched = Object.keys(mine.touched);
     mine.touched = {}; // from here on: what is touched while the save runs
     function unsaved() { lgRuleTouched(mine, touched.concat(Object.keys(body))); }
     function here() { return d.open() === mine; }
@@ -238,7 +239,7 @@ export const RULE_SAVE = `${RULE_LIST}
         .then(function (res) {
           if (res.status < 500) { mine.lost = null; } else { d.stored(null); } // a 500 can come after the rule was stored: like a lost answer
           if (!res.ok) { unsaved(); }
-          if (res.status === 412 && !again) { return lgRuleSave(mine, d, true); } // changed since the list was read: read again, then say it
+          if (res.status === 412 && !again) { return lgRuleSave(mine, d, sent); } // changed since the list was read: read again, then say it
           if (!res.ok) { say(d.reason(res, !!pub)); return; }
           if (here()) {
             if (lgSame(d.read(), sent)) { d.close(); }

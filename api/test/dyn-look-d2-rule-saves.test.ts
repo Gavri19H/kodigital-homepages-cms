@@ -159,6 +159,25 @@ describe.each(Object.keys(kinds) as (keyof typeof kinds)[])("%s", name => {
     await expect.poll(async () => (await stored(kind, id)).rule_name).toBe("Twice");
   }, 60_000);
 
+  it("a refused save asked again after its dialog was closed never takes the values of the rule opened since", async () => {
+    const [first, second] = [await make(kind, { rule_name: "One" }), await make(kind, { rule_name: "Two", priority: 70 })];
+    await openRule(kind, first);
+    const way = await hold(kind);
+    await fill(kind.priority, "60");
+    await press(kind.save);
+    await way.arrived;
+    await api("PATCH", kind.one(first), { priority: 70, opened: { priority: 50 } }); // someone else, in between: as the second rule has it
+    await press(kind.edit(second));
+    way.let();
+    await expect.poll(() => page.locator("body").innerText()).toContain("The rule was not saved. Someone else changed");
+    expect(await stored(kind, first)).toMatchObject({ rule_name: "One", priority: 70 });
+    expect(await page.locator(kind.name).inputValue()).toBe("Two");
+    await fill(kind.name, "Two typed");
+    await press(kind.save);
+    await expect.poll(async () => (await stored(kind, second)).rule_name).toBe("Two typed");
+    expect(await stored(kind, second)).toMatchObject({ rule_name: "Two typed", priority: 70 });
+    expect(await stored(kind, first)).toMatchObject({ rule_name: "One", priority: 70 });
+  }, 60_000);
   it("a rule opened while another one's save runs stays open", async () => {
     const [first, second] = [await make(kind, { rule_name: "One" }), await make(kind, { rule_name: "Two" })];
     await openRule(kind, first);
