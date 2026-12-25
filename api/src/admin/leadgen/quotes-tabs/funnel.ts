@@ -2996,6 +2996,21 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       else if (el.type === 'radio') { el.checked = unmatched.indexOf(el.getAttribute('data-frame-key')) === -1 && String(val) === el.value; }
       else { el.value = val === null || val === undefined ? '' : String(val); }
     }
+    // The stored thickness that is none of the options, named under them until one is picked.
+    var thick = root.querySelector('[data-frame-key="progress.thickness"][data-frame-radio]');
+    var thickBox = thick && thick.parentNode.parentNode;
+    if (thickBox) {
+      var ownSize = thickBox.parentNode.querySelector('[data-own-size]');
+      if (!ownSize) {
+        ownSize = document.createElement('p');
+        ownSize.className = 'form-help';
+        ownSize.setAttribute('data-own-size', '');
+        thickBox.parentNode.appendChild(ownSize);
+        thickBox.addEventListener('change', function () { ownSize.hidden = true; });
+      }
+      ownSize.textContent = unmatched.indexOf('progress.thickness') === -1 ? '' : (frameState.unmatched_notes || {})['theme-progress/look/thickness'] || '';
+      ownSize.hidden = !ownSize.textContent;
+    }
     var manual = root.querySelector('[data-manual-logo]');
     if (manual) { manual.checked = eff.header && eff.header.logo_source === 'manual'; }
     var hideFooter = root.querySelector('[data-footer-hide-mobile]');

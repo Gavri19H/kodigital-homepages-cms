@@ -426,6 +426,10 @@ async function showFrameLooks(
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
   const notes = otherFrameRows.flatMap(row => {
     const note = unmatched.size ? inForce(row, stored ?? {}, looks) : undefined;
+    // A thickness that is none of the options: the editor names the size the page draws.
+    const size = unmatched.has(row.control) && row.control === "theme-progress/look/thickness"
+      ? (looks as Looks | undefined)?.progress_track?.["size.height"] : undefined;
+    if (size !== undefined) return [[row.control, `Own size: ${typeof size === "number" ? `${size}px` : String(size)}.`]];
     return note ? [[row.control, note]] : themeWidth.has(row.control) ? [[row.control, "The theme's width applies."]] : [];
   });
   if (notes.length) projection["unmatched_notes"] = Object.fromEntries(notes);
