@@ -195,8 +195,9 @@ describe("T20.1 trial, first plan, next plan", () => {
     const early = await thanked();
     side.failing = undefined;
     if (!early) await again().click();
-    await finish();
-    const list = charges(`${row} (${who}; ${side.failed.length} failed${early ? "; thanked while everything failed" : ""})`);
+    // Only told: a finish that never succeeds is a result too.
+    const given = await finish().then(() => "", error => { if (!row.startsWith("told")) throw error; return "; never finished"; });
+    const list = charges(`${row} (${who}; ${side.failed.length} failed${early ? "; thanked while everything failed" : ""}${given})`);
     return { early, list };
   }
 
