@@ -58,7 +58,8 @@ function skipQuestion(): void {
   const page = pageSections();
   const from = engine.current();
   const after = page[page.length - 1]?.index ?? from;
-  const candidates = engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
+  const order = engine.order?.(); // Set once an answer led to another funnel.
+  const candidates = order ? order.slice(order.indexOf(after) + 1) : engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
   const answers = engine.answers();
   const cleared = new Map<HTMLInputElement, { draft: string; recorded?: string }>();
   for (const { el, index } of page) el.querySelectorAll<HTMLInputElement>("[data-lg-input]").forEach(input => {
