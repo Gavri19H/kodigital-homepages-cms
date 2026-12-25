@@ -5249,7 +5249,7 @@ ${ENGINE_WAY_SCRIPT}
     saveAll.addEventListener('click', function () {
       if (saveAll.hidden || copying) { return; }
       approved = true;
-      try { studioSaveButton.click(); } finally { approved = false; }
+      try { studioSaveButton.click(); } finally { }
     });
     copy.addEventListener('click', function () {
       if (saveBusy() || copying) { return; }
@@ -22495,7 +22495,7 @@ ${inspector ? `        saveRunning = false;
       }).catch(function () {
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
-      })${inspector ? `.then(function () { });
+      })${inspector ? `.then(function () { saveRunning = false; });
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
