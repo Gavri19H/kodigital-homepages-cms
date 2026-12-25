@@ -248,8 +248,8 @@ export function mergeLooks(
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   // Read from the part itself only, so never drawn from here. One stored before this rule may be sent back unchanged.
-  const row = isRecord(set.slot) ? set.slot["place.row"] : undefined;
-  if (row !== undefined && !(isRecord(stored?.slot) && stored.slot["place.row"] === row)) {
+  const row = isRecord(set.slot) && set.slot["place.row"] || isRecord(stored?.slot) && stored.slot["place.row"] || undefined;
+  if (row !== undefined) {
     errors["looks.slot.place.row"] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
   }
   const merged: Record<string, unknown> = { ...stored };

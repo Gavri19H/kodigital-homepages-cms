@@ -254,7 +254,7 @@ export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "p
   if (typeof spec === "object" && spec.reader === "markup") {
     const base = parseLookKey(key)!.base;
     if (indexedField(role, base)) return false;
-    return rowsForKey(role, base).some(row => row.kind === "look" && (scope === "part" || !isRowMembership(row.binding)));
+    return rowsForKey(role, base).some(row => row.kind === "look" && (scope !== undefined));
   }
   return true;
 }

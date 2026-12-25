@@ -1671,7 +1671,6 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   const errors: FieldErrors = {};
   const updates = collectScalarUpdates(body, errors, existing.static_order);
-  if ((existing.static_order ?? 0) < 0) errors["static_order"] = "Order must be a whole number, 0 or higher.";
   const headerInputs = body["headers"] !== undefined ? collectHeaderInputs(body["headers"], errors) : null;
   const ruleInputs = body["region_rules"] !== undefined
     ? collectRegionRuleInputs(body["region_rules"], errors, new Map((await c.env.DB.prepare(
