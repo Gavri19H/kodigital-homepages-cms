@@ -5,7 +5,7 @@ const RED = "#aa0000", BLUE = "#0000aa", ACC = "#00aa00", START = "#123456";
 const NO = "Could not save: Someone else changed this setting. Save again to use yours.";
 const F: Record<string, string> = {
   brand: '[data-colour-role="brand_primary"] [data-colour-code]', accent: '[data-colour-role="accent"] [data-colour-code]',
-  size: '[data-insp-control="theme-fonts/sizes/body-text-size-exact"] input', font: '[data-font-field="body"]',
+  size: '[data-insp-control="theme-fonts/sizes/body-text-size-exact"] input', font: '[data-insp-control="theme-fonts/fonts/body-font"] select, [data-insp-control="theme-fonts/fonts/body-font"] input',
   weight: '[data-insp-control="theme-fonts/fonts/heading-weight"]',
   width: '[data-insp-control="theme-popups/pop-up-frame/width-on-desktop"] input', back: '[data-insp-control="theme-popups/pop-up-frame/backdrop-darkness"] input' };
 const S: Record<string, string> = { brand: "theme-colours", accent: "theme-colours", size: "theme-fonts", font: "theme-fonts", weight: "theme-fonts", width: "theme-popups", back: "theme-popups" };
@@ -27,7 +27,7 @@ async function set(p: any, what: string, value: string) {
 }
 const click = (p: any) => p.locator("[data-insp-host-save]").first().evaluate((el: any) => { if (el.disabled) throw new Error("Save is off"); el.click(); });
 const said = async (p: any): Promise<string> => { await expect.poll(async () => p.locator("[data-insp-host-status]").first().evaluate((el: any) => !el.hidden && el.textContent !== "Saving…"), { timeout: 15000 }).toBe(true); return (await p.locator("[data-insp-host-status]").first().textContent()).trim(); };
-const save = async (p: any) => { await click(p); return said(p); };
+const save = async (p: any) => { await p.waitForTimeout(350); await click(p); return said(p); };
 beforeAll(async () => { e = await startEditor(); id = e.ids.theme; A = e.page; B = await A.context().newPage(); for (const p of [A, B]) { p.setDefaultTimeout(15000); p.on("dialog", (d: any) => d.accept().catch(() => {})); } }, 120000);
 afterAll(() => e?.stop());
 beforeEach(async () => {
@@ -54,9 +54,10 @@ it("3", async () => {
   expect(await B.locator(F.brand).first().inputValue()).toBe(BLUE); expect(await B.locator(F.accent).first().inputValue()).toBe(ACC);
   expect(await save(B)).toBe("Saved."); expect((await theme()).roles).toMatchObject({ brand_primary: BLUE, accent: ACC });
 }, T);
-it("4", async () => {
+it.each(["held", "fast"])("4 %s", async how => {
   await set(A, "brand", RED); await save(A); await set(B, "brand", BLUE); await set(B, "accent", ACC);
-  await click(B); await click(B); await B.waitForTimeout(2500); expect(await said(B)).toBe(NO); expect((await theme()).roles.brand_primary).toBe(RED);
+  let gets = 0; await B.route("**/themes/*", async (r: any) => { gets++; if (how === "held") await new Promise(ok => setTimeout(ok, 800)); await r.fallback(); });
+  await B.locator("[data-insp-host-save]").first().evaluate((el: any, ms: number) => new Promise<void>(ok => { el.click(); setTimeout(() => { el.click(); ok(); }, ms); }), how === "held" ? 100 : 250); await B.waitForTimeout(2500); await B.unroute("**/themes/*"); console.log("SEEN4", how, gets); expect(await said(B)).toBe(NO); expect((await theme()).roles.brand_primary).toBe(RED);
   expect(await save(B)).toBe("Saved."); expect((await theme()).roles).toMatchObject({ brand_primary: BLUE, accent: ACC });
 }, T);
 it("6", async () => { for (const p of [A, B]) { await set(p, "brand", RED); expect(await save(p)).toBe("Saved."); } expect((await theme()).roles.brand_primary).toBe(RED); }, T);
@@ -79,4 +80,5 @@ it("9", async () => {
   const gone = JSON.parse(made.text).item.id; await open(B, gone); await set(B, "accent", ACC); expect((await e.call("DELETE", `/themes/${gone}`)).status).toBe(200);
   expect(await save(B)).toBe("Could not save: This theme is gone: someone deleted it. Your changes are not saved."); expect(await B.locator(F.accent).first().inputValue()).toBe(ACC);
 }, T);
+it("held: a third press once the sentence stands", async () => { await set(A, "brand", RED); await save(A); await set(B, "brand", BLUE); expect(await save(B)).toBe(NO); await B.waitForTimeout(350); expect(await save(B)).toBe("Saved."); }, T);
 it("10", async () => { for (const v of [RED, BLUE, START]) { await set(A, "brand", v); expect(await save(A)).toBe("Saved."); expect((await theme()).roles.brand_primary).toBe(v); } expect(e.errors).toEqual([]); }, T);
