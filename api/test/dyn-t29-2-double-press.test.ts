@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { openShop, type Shop } from "./helpers/dyn-t29-shop.js";
+import { openShop, PLAN_A_SOLD, sold, type Shop } from "./helpers/dyn-t29-shop.js";
 
 // T29.2 Two presses on a translated Pay button (P09:R5-46: the lock does not depend on the label text).
 const LONG = 400_000;
@@ -22,6 +22,7 @@ describe("T29.2 two presses on 'Pagar'", () => {
     await visitor.picture("t29-2-row1-waiting");
     await visitor.thankYou();
     expect(shop.charges()).toEqual([{ cents: 2499, currency: "usd", outcome: "paid" }]);
+    expect(sold(shop.told)).toEqual(PLAN_A_SOLD);
     expect(await shop.purchases()).toBe(1);
     expect(shop.unknown).toEqual([]);
     await visitor.close();

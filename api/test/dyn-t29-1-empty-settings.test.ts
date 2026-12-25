@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { emptyIds, openShop, type OfferEditor, type Shop } from "./helpers/dyn-t29-shop.js";
+import { emptyIds, openShop, PLAN_A_SOLD, sold, type OfferEditor, type Shop } from "./helpers/dyn-t29-shop.js";
 
 // T29.1 Payment settings left empty (P09:R7-247, R7-304, R8-105).
 const REFUSED = "With App account pricing, every plan needs its App plan ID.";
@@ -60,6 +60,7 @@ describe("T29.1 payment settings left empty", () => {
     await visitor.pay(await visitor.payText());
     await visitor.thankYou();
     expect(shop.charges()).toEqual([{ cents: 2499, currency: "usd", outcome: "paid" }]);
+    expect(sold(shop.told)).toEqual(PLAN_A_SOLD);
     expect(await shop.purchases()).toBe(1);
     expect(shop.told.some((request) => request.company === "card")).toBe(true);
     expect(emptyIds(shop.told)).toEqual([]);

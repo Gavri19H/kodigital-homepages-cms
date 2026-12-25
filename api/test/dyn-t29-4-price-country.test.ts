@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { openShop, type Shop, type Visitor } from "./helpers/dyn-t29-shop.js";
+import { openShop, PLAN_A_SOLD, sold, type Shop, type Visitor } from "./helpers/dyn-t29-shop.js";
 
 // T29.4 An answer sets the price country (F8, X123 (1)).
 const LONG = 400_000;
@@ -42,6 +42,7 @@ describe("T29.4 an answer sets the price country", () => {
     await visitor.pay(await visitor.payText());
     await visitor.thankYou();
     expect(shop.charges()).toEqual([{ cents: 2499, currency: "usd", outcome: "paid" }]);
+    expect(sold(shop.told)).toEqual(PLAN_A_SOLD);
     expect(await shop.purchases()).toBe(1);
     expect(shop.unknown).toEqual([]);
     await visitor.close();

@@ -134,6 +134,17 @@ export interface ShopOptions {
   priceCountry?: boolean;
 }
 
+/**
+ * What the card company was told to sell, word for word: the plan's own price ID ($24.99 in US dollars there) and every
+ * field of any payment request that would change its amount or currency. The stand-in charges by the price ID alone.
+ */
+export function sold(told: Told[]): string[] {
+  return told.filter((request) => request.company === "card" && request.method === "POST").flatMap((request) =>
+    request.fields.filter(([key]) => /\[price\]$|^price$|amount|currency|coupon|discount|price_data|quantity|trial/i.test(key) && !key.startsWith("metadata"))
+      .map(([key, value]) => `${request.path} ${key}=${value}`));
+}
+export const PLAN_A_SOLD = ["/v1/subscriptions items[0][price]=price_t29plana"];
+
 /** Names and values of plan and price IDs that were sent empty. */
 export function emptyIds(told: Told[]): string[] {
   return told.flatMap((request) =>
