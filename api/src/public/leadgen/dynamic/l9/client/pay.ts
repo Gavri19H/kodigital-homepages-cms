@@ -166,7 +166,7 @@ export function returnedDestination(engine: LgDynEngineApi, receipt: Returned, p
 // L10 may carry provider-internal data alongside the documented receipt.
 // Only the fields in the Checkout interface belong in storage or a moment.
 function receiptFields(result: PaymentSuccess, moment: boolean): Record<string, unknown> {
-  const fields: Record<string, unknown> = { currency: moment ? result.currency.toLowerCase() : result.currency };
+  const fields: Record<string, unknown> = { currency: result.currency.toUpperCase() };
   for (const key of [
     "transactionId", "amount", "provider", "planName", "planType", "firstPurchase",
     "predictedValue", "cardFunding", "paymentMethod", "contentName", "addonId", "addonName",
