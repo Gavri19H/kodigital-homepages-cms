@@ -999,7 +999,6 @@ async function prepareSave(
 ): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
-  if (value) value.content_json = JSON.stringify(JSON.parse(value.content_json), (k, v) => k === "layout" || k === "row" || k === "place.row" ? undefined : v);
   const dyn = parseDynamicSectionFields(body, errors, value?.content);
   if (value === null || Object.keys(errors).length > 0) {
     return { errors };
