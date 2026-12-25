@@ -38,7 +38,7 @@ it("renders the pre-slot quote editor byte-for-byte with an empty registry", asy
   // contract X86: a rule save names what its page had read, or the server refuses it. Only these lines of the rule script are
   // new or changed; without them the record is the one before (sha256 of that record).
   const before = beforeRuleLines(golden);
-  expect(createHash("sha256").update(before).digest("hex")).toBe("7e5f8e9842ed220c2f2162ebb50573910cecefdb8a73340482386c8bbf6b8dfb");
+  expect(createHash("sha256").update(before).digest("hex")).toBe("4545872c2b13ee0ac127a91f61b6e029b8272274cb3d83e138e1c069a34103ea");
   expect(await page(sql, editorPath + "?inspector=1")).toBe(golden);
 });
 

@@ -15,7 +15,7 @@ const SENDERS: Record<string, string> = { // file with the address → file with
   "scripts/dyn-guard/open-and-save.ts": "scripts/dyn-guard/open-and-save.ts",
   "scripts/perf/perfstage-probe.sh": "scripts/perf/perfstage-probe.sh",
 };
-const READERS = ["src/admin/leadgen/inspector/widgets/lock.ts", "src/admin/leadgen/inspector/widgets/r6/p04.ts", "src/admin/leadgen/ui-quotes.ts"];
+const READERS = ["src/admin/leadgen/quotes-tabs/funnel.ts", "src/admin/leadgen/inspector/widgets/lock.ts", "src/admin/leadgen/inspector/widgets/r6/p04.ts", "src/admin/leadgen/ui-quotes.ts"];
 const AUCTION_RULES = ["src/admin/leadgen/ui-auctions.ts", "src/admin/leadgen/inspector/widgets/r6/p17.ts", "src/admin/leadgen/dynamic/l8/ui-auction.ts", "src/public/leadgen/dynamic/l8/index.ts"];
 const SERVER = ["src/admin/leadgen/router.ts"];
 

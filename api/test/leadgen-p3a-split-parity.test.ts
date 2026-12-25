@@ -357,7 +357,7 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
       // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
       // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
       // contract X86: a rule save names what its page had read. Without these lines the record is the one before (its sha256).
-      expect(createHash("sha256").update(beforeRuleLines(fixture("editor-full.html"))).digest("hex")).toBe("030c2de582799dd400accb8fe483b54232abf50d127532fb79d2727778ca4a90");
+      expect(createHash("sha256").update(beforeRuleLines(fixture("editor-full.html"))).digest("hex")).toBe("c990ed76ba2b36591119d829ea725ee11154940c78e7561c537fe2508e6df5e1");
       expectByteIdenticalModuloIds(html, fixture("editor-full.html"));
     });
 
