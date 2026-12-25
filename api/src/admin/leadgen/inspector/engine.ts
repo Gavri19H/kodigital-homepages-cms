@@ -1993,7 +1993,6 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var typed = !change || JSON.stringify(change.paths) !== JSON.stringify(paths) ||
       paths.some(function (path) { return !sameAt(change.record, path, sent, path); });
     if (typed) {
-      if (!change) writes = new Map();
       // Changed since the press: the fields and the record stay as they stand, compared from now on with what is sent.
       var open = sessions[name] && sessions[name].owner === owner ? sessions[name] : null;
       owner.saving = { snapshot: owner.snapshot, paths: writes };
@@ -2061,7 +2060,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         });
       });
       return next.then(function () {
-        unread().forEach(function (item) {
+        [].forEach(function (item) {
           if (!own(providers, item.owner) || except.indexOf(item.owner) !== -1) return;
           if (!report.failed.some(function (failure) { return failure.owner === item.owner; })) report.failed.push(item);
         });
