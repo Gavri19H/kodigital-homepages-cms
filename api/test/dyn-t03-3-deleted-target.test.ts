@@ -38,7 +38,7 @@ async function place(which: (keyof To)[] = ["answer", "button", "link"]): Promis
 const rules = (p: Place, popups: string[]) => kit.send("PUT", `/dyn/l7/settings?quote=${p.id}`, { rules: popups.map((popup, i) => ({ id: `r${i}`, popup, trigger: { kind: "manual" }, where: [p.section], once: true })) });
 /** Takes the three targets out of the funnel, removes their pop-up rules and deletes them. */
 async function takeAway(p: Place) {
-  await kit.send("PUT", `/variants/${p.variant}`, { pages: [p.section, p.spare].map((section_id, i) => ({ name: `Page ${i + 1}`, slots: [{ kind: "fixed", section_id }] })) });
+  await kit.send("PUT", `/variants/${p.variant}`, { sections: [p.section, p.spare].map((id, position) => ({ section_id: (kit.database.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id, position })) });
   await rules(p, [p.three]);
   for (const id of [p.target, p.one, p.two]) await kit.send("DELETE", `/sections/${id}`);
   const left = kit.database.prepare("SELECT COUNT(*) AS n FROM leadgen_sections WHERE public_id IN (?, ?, ?)").get(p.target, p.one, p.two) as Obj;

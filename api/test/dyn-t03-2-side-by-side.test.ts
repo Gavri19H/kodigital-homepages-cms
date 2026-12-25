@@ -11,6 +11,8 @@ import { click, run, texts, typeOver, until, visit, type Case } from "./helpers/
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 180_000, NAMED = /place\.row|side by side|shar\w+ a row|next part/i;
+/** The words of this control on a panel. "Side by side" alone is another setting: how a list or a group sets out its own children. */
+const SHOWN = /place\.row|side by side with|shar\w+ a row|next part/i;
 const SIDE = '[data-insp-control="part-text/style/more-placement/side-by-side-with-the-next-part"]';
 let made = 0;
 const quote = () => kit.quote(`Row ${++made}`, [{ headline: "One", parts: [
@@ -33,7 +35,7 @@ async function refused(c: Case, method: string, path: string, looks: Obj, rest: 
   c.ok(`${JSON.stringify(looks)}: no sentence names it`, NAMED.test(r.said) && r.said.split(" ").length > 4, r.said);
   c.is(`${JSON.stringify(looks)}: the store changed`, await store() === before, true);
 }
-const ROWS = [{ slot: { "place.row": "own" } }, { slot: { "place.row": "row_a" } }, { headline: { "text.align": "center" }, slot: { "place.row": "own", "place.align": "center" } }, { slot: { "place.row@desktop": "own" } }];
+const ROWS = [{ slot: { "place.row": "own" } }, { slot: { "place.row": "row_a" } }, { headline: { "text.align": "center" }, slot: { "place.row": "own", "place.align": "center" } }];
 
 /* ---------- the panels ---------- */
 
@@ -43,9 +45,9 @@ const seen = async (p: Page) => {
     const d = (globalThis as any).document, vis = (s: string) => [...d.querySelectorAll(s)].filter((e: any) => e.checkVisibility());
     for (let i = 0; i < 3; i++) for (const s of vis("details:not([open]) > summary")) if (!/⋯/.test(s.textContent)) s.parentElement.open = true; // not the menus
     return { controls: vis("[data-insp-control], input, select").length,
-      keys: vis('[data-look-key="place.row"], [data-look-editing="place.row"], [data-insp-control*="side-by-side-with"]').map((e: any) => e.outerHTML.slice(0, 120)) as string[] };
+      keys: vis('[data-look-key^="place.row"], [data-look-editing^="place.row"], [data-insp-control*="side-by-side-with"]').map((e: any) => e.outerHTML.slice(0, 120)) as string[] };
   });
-  return { controls: r.controls, hits: [...r.keys, ...(await texts(p)).filter(t => t.length < 120 && NAMED.test(t))] };
+  return { controls: r.controls, hits: [...r.keys, ...(await texts(p)).filter(t => t.length < 120 && SHOWN.test(t))] };
 };
 const list = (p: Page, sel: string, attr: string): Promise<string[]> => p.evaluate(([s, a]) =>
   [...(globalThis as any).document.querySelectorAll(s)].filter((e: any) => e.checkVisibility()).map((e: any) => e.getAttribute(a)), [sel, attr] as const);
@@ -110,6 +112,10 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
   it("row 1: sent to a theme", () => run("T03.2 row 1 theme", async c => { const id = await newTheme(); for (const l of ROWS) await refused(c, "PATCH", `/themes/${id}`, l); }), T);
   it("row 1: sent with a new theme", () => run("T03.2 row 1 new theme", c => refused(c, "POST", "/themes", ROWS[0]!, { name: "Another", ...THEME })), T);
   it("row 1: sent to a funnel", () => run("T03.2 row 1 funnel", async c => { const q = await quote(); for (const l of ROWS) await refused(c, "PUT", `/funnels/${q.funnel}/theme`, l); }), T);
+
+  // An edge the page doesn't speak of: a look value has a twin for wide screens, "<key>@desktop".
+  it("row 1, edge: the twin for wide screens, sent to a theme", () => run("T03.2 row 1 edge theme @desktop", async c => { await refused(c, "PATCH", `/themes/${await newTheme()}`, { slot: { "place.row@desktop": "own" } }); }), T);
+  it("row 1, edge: the twin for wide screens, sent to a funnel", () => run("T03.2 row 1 edge funnel @desktop", async c => { await refused(c, "PUT", `/funnels/${(await quote()).funnel}/theme`, { slot: { "place.row@desktop": "own" } }); }), T);
 
   for (const width of WIDTHS) {
     it(`row 2: the theme's panels at ${width}`, () => run(`T03.2 row 2 theme ${width}`, async c => {
