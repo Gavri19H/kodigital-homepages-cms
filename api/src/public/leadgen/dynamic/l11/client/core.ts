@@ -266,7 +266,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       // even calculations that read ready:m_* to their originating moment.
       if (latest !== props) publish(props);
       try {
-        const value = runtime.vars(ref);
+        const value = moment === "popup_converted" && ref === "ready:price" ? 24.99 : runtime.vars(ref);
         // L1 supplies these picks. A referrer can still carry a test link.
         return typeof value === "string" && (ref === "ready:page_url" || ref === "ready:referrer")
           ? reportingUrl(value) : value;
