@@ -46,7 +46,7 @@ for (const w of WIDTHS) {
       const kind = p.locator('[data-look-kind-toggle="slot"]');
       await until(p, kind, async () => { await press(p, "[data-insp-screen=part-defaults]"); await press(p, '[data-insp-tab-btn="Answers"]'); });
       await kind.click(); await p.locator('[data-look-kind="slot"] [data-look-tab-toggle="place"]').click(); await mid(p, '[data-look-kind="slot"] [data-look-tab-toggle="place"]');
-      console.log(`HAND ${name} ${w}, part slot, Placement: ${(await p.locator('[data-look-kind="slot"] [data-look-key]').filter({ visible: true }).evaluateAll((l: any[]) => l.map(e => e.getAttribute("data-look-key")))).join(", ")}`);
+      console.log(`HAND ${name} ${w}, part slot, Placement: ${(await p.locator('[data-look-kind="slot"] [data-look-key]').filter({ visible: true }).evaluateAll((l: any) => l.map((e: any) => e.getAttribute("data-look-key")))).join(", ")}`);
       await shot(p, `2-${name}-panel`, w); await p.context().close();
     }
   }, T);
@@ -70,7 +70,7 @@ for (const w of WIDTHS) {
         choices: [{ label: "Small one", value: "small", analytics_id: "s_s" }, { label: "Big one", value: "big", analytics_id: "s_b" }] },
       { ...text("t", "Read the terms here"), props: { role: "body", text: "Read the terms here", dyn: { linked_words: { links: [{ words: "terms", popup: two }] } } } },
       { type: "ContinueButton", question_id: "b", props: { label: "Tell me more", dyn: { button_action: { do: "popup_open", popup: one } } } }] }) });
-    await kit.send("PUT", `/variants/${q.variant}`, { pages: [{ name: "Page 1", slots: [{ kind: "fixed", section_id: s }] }] }); await rules([]);
+    await kit.send("PUT", `/variants/${q.variant}`, { sections: [{ section_id: (kit.database.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(s) as Obj).id, position: 0 }] }); await rules([]);
     for (const x of [q.sections[1], one, two]) await kit.send("DELETE", `/sections/${x}`);
     const p = await kit.open(w, 1000); await p.goto(`${EDITOR}/admin/leadgen/sections/${s}/edit?quote_id=${q.id}&funnel=${q.funnel}`); await p.waitForTimeout(2500);
     await until(p, p.locator("[data-studio-check-panel]"), () => press(p, "[data-studio-validation-chip]")); await p.waitForTimeout(1200);
