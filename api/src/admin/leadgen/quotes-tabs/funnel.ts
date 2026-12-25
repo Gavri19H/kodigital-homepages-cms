@@ -2102,7 +2102,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       renewFrame = false;
       return putFrame(funnelBase, put);
     });
-    var sent = ${inspectorHost ? "frameAtPress();\n    sentFrame = valuesAt(pressedFrame.paths, sent)" : "deepClone(workingFrame)"};
+    var sent = deepClone(workingFrame);${inspectorHost ? "\n    sentFrame = dirtyFrame();" : ""}
     return put(url, { frame_config_json: sent }, {
       'Content-Type': 'application/json', Accept: 'application/json',
       'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
