@@ -77,7 +77,13 @@ interface Place {
   first: string; more: string;
   stored(): Promise<string>;
 }
-const visit = (t: Tab, url: string, reload?: boolean) => reload ? t.page.reload() : t.page.goto(EDITOR + url);
+async function visit(t: Tab, url: string, reload?: boolean) {
+  if (!reload) return void await t.page.goto(EDITOR + url);
+  // The section editor loads itself again after a finished save; a person's reload that falls into it is pressed again.
+  for (let i = 0; ; i++) {
+    try { return void await t.page.reload(); } catch (e) { if (i === 3) throw e; await t.page.waitForTimeout(1000); }
+  }
+}
 
 const question = (p: Page) => p.locator("[data-insp-save-all]:visible");
 /** A section of its own, on its own screen of the live funnel. */
@@ -285,9 +291,10 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   // Rows 2 and 5 wait ten seconds for something that must not come: all of them wait at the same time.
   type Said = Parameters<Is>[];
   let twice: Promise<PromiseSettledResult<Said>[]> | null = null;
-  async function pressedAgain(make: () => Place | Promise<Place>, how: "Save" | "Save settings" | "frame"): Promise<Said> {
+  async function pressedAgain(at: Place, how: "Save" | "Save settings" | "frame", after: number): Promise<Said> {
     const said: Said = [], is: Is = (...a) => { said.push(a); };
-    const at = await make(), t = await tab(), p = t.page;
+    await new Promise(r => { setTimeout(r, after); }); // the made-up database takes one save at a time
+    const t = await tab(), p = t.page;
     let h: Held;
     if (how === "frame") {
       await at.open(t);
@@ -328,7 +335,11 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     ["2", "section editor", section, "Save"], ["2", "funnel page", funnelPage, "Save"], ["2", "custom styling box", stylingBox, "Save"],
     ["2", "funnel page, its second button 'Save settings'", funnelPage, "Save settings"], ["5", "section editor, the frame's request still runs", section, "frame"]];
   again.forEach(([n, place, , how], i) => it(`row ${n}, ${place}: ${how === "frame" ? "Save" : how} pressed again before the answer`, () => row(n, place, async is => {
-    twice ??= Promise.allSettled(again.map(a => pressedAgain(a[2], a[3])));
+    twice ??= (async () => {
+      const at: Place[] = [];
+      for (const a of again) at.push(await a[2]());
+      return Promise.allSettled(again.map((a, k) => pressedAgain(at[k]!, a[3], k * 1500)));
+    })();
     const r = (await twice)[i]!;
     if (r.status === "rejected") throw r.reason;
     for (const s of r.value) is(...s);
@@ -377,9 +388,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     const open = await counter(p).count() > 0;
     is("the half number still stands in its field", open && await counter(p).inputValue() === "1", open ? await counter(p).inputValue() : "the field is gone");
     if (!open) await screenSettings(p);
-    await counter(p).focus();
-    await p.keyboard.press("End");
-    await p.keyboard.type(open ? "2" : "12");
+    if (open) { await counter(p).focus(); await p.keyboard.press("End"); await p.keyboard.type("2"); } else await counter(p).fill("12");
     await p.keyboard.press("Tab");
     await p.waitForTimeout(500);
     is("finished and left: Save is on", await at.save(p).isEnabled());
