@@ -205,30 +205,41 @@ export function screenHostScript(inStudio: boolean): string {
 // Registered after studioRecordsScript() so this "theme" provider wins on that page.
 // PATCH shallow-merges each group (themes-handlers.ts validateThemeBody); send only the
 // groups the edited paths touch, with explicit nulls for fields the edit removed.
+// Each save reads the theme again and puts only the edited paths on it, so another window's changes stay.
 export function savedThemeProviderScript(themeId: string): string {
   return `
 (function () {
   var inspector = window.__LG_INSPECTOR__;
   if (!inspector || !inspector.records) return;
   var url = '/api/admin/leadgen/themes/' + encodeURIComponent(${JSON.stringify(themeId).replace(/</g, "\\u003c")});
-  var loaded = null;
+  var loaded = null; // what this page shows, not always what is stored
+  var presses = 0, pressedAt = 0, turn = 0, saveOwners = inspector.saveOwners, refused = Object.create(null); // path: the last press made before its refusal
   function own(object, key) { return object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key); }
-  function request(options) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, options || {}))
+  function at(record, path) { return path.split('.').reduce(function (node, key) { return own(node, key) ? node[key] : undefined; }, record); }
+  function same(a, b, path) { return JSON.stringify(at(a, path)) === JSON.stringify(at(b, path)); }
+  function put(record, path, source) {
+    var keys = path.split('.'), last = keys.pop(), value = at(source, path);
+    keys.forEach(function (key) { record = record[key] && typeof record[key] === 'object' ? record[key] : (record[key] = {}); });
+    if (value === undefined) delete record[last]; else record[last] = value;
+  }
+  function request(options, tag) {
+    return fetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
       .then(function (reply) {
         return reply.text().then(function (text) {
           var body = null;
           try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
           // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
           var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
-          if (!reply.ok) throw new Error(reasons || (body && body.error) || ('HTTP ' + reply.status));
-          return body;
+          if (reply.status === 404) reasons = 'This theme is gone: someone deleted it. Your changes are not saved.';
+          if (!reply.ok) throw Object.assign(new Error(reasons || (body && body.error) || ('HTTP ' + reply.status)), { status: reply.status });
+          if (!options && !(body && body.item)) throw new Error('The theme could not be read. Try again.');
+          return { item: body && body.item ? body.item : null, tag: reply.headers && reply.headers.get('ETag') };
         });
       });
   }
   function read() {
     if (loaded) return loaded;
-    return request().then(function (body) { loaded = body && body.item ? body.item : null; return loaded; });
+    return request().then(function (stored) { return loaded = stored.item; });
   }
   function patchBody(record, before, paths) {
     var body = {};
@@ -243,13 +254,44 @@ export function savedThemeProviderScript(themeId: string): string {
     });
     return body;
   }
+  function save(record, paths, retries) {
+    // Emptying a group's last value reports its parents too. They are no change of their own: a parent goes only when nothing is left in it.
+    var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
+      .sort(function (a, b) { return b.length - a.length; });
+    var changed = paths.filter(function (path) { return parents.indexOf(path) === -1; });
+    function dropEmpty(target) {
+      parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
+    }
+    var clash = new Error('Someone else changed this setting. Save again to use yours.');
+    return request().then(function (stored) {
+      if (changed.filter(function (path) {
+        if (same(stored.item, record, path)) return false;
+        if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
+        return refused[path] >= turn; // a press from before the refusal is no second one
+      }).length) throw clash;
+      var next = JSON.parse(JSON.stringify(stored.item));
+      changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
+      dropEmpty(next);
+      return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
+        changed.forEach(function (path) { put(loaded, path, saved.item || next); });
+        dropEmpty(loaded);
+      }, function (error) {
+        // Stored by someone else since the reading: read and compare again, up to 5 times.
+        if (error.status === 412 && (retries || 0) < 5) return save(record, paths, (retries || 0) + 1);
+        throw error.status === 412 ? clash : error;
+      });
+    });
+  }
+  inspector.saveOwners = function () {
+    var press = Date.now() - pressedAt < 300 ? presses : ++presses; // a double press is one, however fast the refusal came
+    pressedAt = Date.now();
+    inspector.enqueue(function () { turn = press; });
+    return saveOwners.apply(inspector, arguments);
+  };
   inspector.records('theme', {
     label: 'Theme', why: 'Loading the theme…', read: read,
     write: function (record, paths) {
-      if (!paths.length) return;
-      return Promise.resolve(read()).then(function (before) {
-        return request({ method: 'PATCH', body: JSON.stringify(patchBody(record, before, paths)) });
-      }).then(function (body) { loaded = body && body.item ? body.item : loaded; });
+      if (paths.length) return Promise.resolve(read()).then(function () { return save(record, paths); });
     }
   });
 }());`;
