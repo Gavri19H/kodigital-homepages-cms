@@ -5329,6 +5329,11 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   function dirtyFrame() {
     return JSON.stringify(Array.from(frameDirtyPaths).sort().map(function (path) { return [path, getPath(workingFrame, path)]; }));
   }
+  // The dialogs and forms that stand open on a tab with a Save of its own.
+  function openForms(name) {
+    var button = tabButton(name), panel = button && button.closest('.lg-qpanel');
+    return panel ? Array.from(panel.querySelectorAll('dialog[open], [data-l1-calc-editor]:not([hidden]), [data-l1-timer-editor]:not([hidden])')) : [];
+  }
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
@@ -5339,6 +5344,11 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
     // What is still open after the tabs' saves, the settings panels this Save leaves to their own button included.
     // A Save that already runs when the top one is pressed is waited for, and counts as this one's.
     var running = tabNames().filter(function (name) { return tabButton(name) && tabButton(name).lgBusy; });
+    // A tab's Save takes over and closes what stands open there. What was opened after the press is not this Save's: that tab waits.
+    var openAtPress = tabNames().map(openForms);
+    function openedSince(name) {
+      return openForms(name).some(function (form) { return openAtPress[tabNames().indexOf(name)].indexOf(form) === -1; });
+    }
     function tabs() {
       var sent = running.slice(), why = '', steps = saveBtn.lgSteps || {};
       function add(text) { if (text) why += ' ' + text; }
@@ -5354,13 +5364,14 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
           var button = tabButton(name);
           return before.then(function () { return button && button.lgRun; }).then(function () {
             if (changedTabs().indexOf(name) === -1) return;
+            if (openedSince(name)) { add(name + ': Finish what you opened there, then press Save again.'); return 'waits'; }
             hideMsg('lg-quote-error');
             button.lgRun = null;
             button.click();
             if (button.lgRun) sent.push(name);
             return button.lgRun;
-          }).then(function () {
-            var said = button && changedTabs().indexOf(name) !== -1 &&
+          }).then(function (waits) {
+            var said = waits !== 'waits' && button && changedTabs().indexOf(name) !== -1 &&
               (name === 'A/B' ? byId('lg-quote-error') : document.querySelector(tabSaves[name].replace('save', 'status')));
             if (said && said.textContent) add(name + ': ' + said.textContent);
           });
