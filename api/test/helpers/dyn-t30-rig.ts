@@ -37,6 +37,7 @@ export class Side extends PriceSide {
         primarySubscription: { planId: this.payproPlan, status: "active", provider: "payproglobal", providerOrderId: "order-1" },
         payproMonetaryReceipts: this.payproPaid.map((one, i) => ({ attemptId: one.attemptId, orderId: "order-" + (i + 1), applied: true, at: one.at })) } });
     }
+    if (/^partner-.*\.example$/.test(url.hostname)) return Response.json({ carriers: [{ name: "Harbor Cover", bid: 5 }] });
     if (url.origin === this.home && request.method !== "GET" && url.pathname !== "/stripe/plans") return Response.json({ success: true, data: {} }, { status: 202 });
     return super.answer(request);
   }
@@ -187,3 +188,23 @@ export async function picture(page: Page, name: string, full = true) {
   mkdirSync(folder, { recursive: true });
   await page.screenshot({ path: `${folder}/${name}.png`, fullPage: full });
 }
+
+/** The Checkout part of a section in the section editor, opened from its quote as the operator does; the part is picked in Layers. */
+export async function openCheckout(page: Page, rig: Rig, section: string, quote: string) {
+  await page.goto(`${rig.origin}/admin/leadgen/sections/${section}/edit?quote_id=${quote}`);
+  const list = page.locator("#l9-timed-list");
+  for (let i = 0; i < 40 && !await list.isVisible(); i++) {
+    // Pressed by script: at 390 Layers stands behind its own tab, and Layers is not what is asked here.
+    await page.locator('[data-outline-qid="shop_checkout"] [data-outline-row]').first().evaluate((el: Obj) => el.click());
+    await page.waitForTimeout(150);
+  }
+  await list.waitFor();
+  // The quote stands picked in the preview bar.
+  await page.waitForFunction(() => (globalThis as Obj).document.querySelector("[data-preview-in]")?.value);
+  // The lists of the panel are filled from the server a moment later.
+  await page.waitForTimeout(1200);
+}
+/** What a list shows as picked. */
+export const picked = (page: Page, id: string) => page.locator(id).evaluate((el: Obj) => String(el.options[el.selectedIndex]?.text ?? ""));
+/** The words a person can see on the page. */
+export const seen = async (page: Page) => (await page.locator("body").innerText()).replace(/\s+/g, " ");
