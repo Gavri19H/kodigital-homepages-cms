@@ -131,7 +131,7 @@ it("theme", async () => {
     const began = Date.now(), late = () => Date.now() - began > 200_000; // it always reaches its end: what is left then is named
     const work = mine(jobs).flat(), drawn: (string | Error)[] = [], first = await draw(base), t0 = Date.now();
     for (const j of work) drawn.push(await draw(j.record).catch((e: Error) => e));
-    const drawMs = Date.now() - t0; let reloads = 0; setRecord(base);
+    const drawMs = Date.now() - t0; const mark = (what: string) => { if (process.env.THEME_TIMES) console.log("TIME", Math.round((Date.now() - began) / 1000), what); }; mark("drawn"); let reloads = 0; setRecord(base);
     /** A setting counts as followed when one of its two choices changes the page: the other one may be what stands there already. */
     const taken = new Map<string, { j: Job; width: number; got: string; away?: string }>();
     const took = (j: Job, width: number, got: string, away?: string) => { const k = `${j.setting} ${width}`, was = taken.get(k); if (!was?.got) taken.set(k, { j, width, got, away: away ?? was?.away }); };
@@ -143,14 +143,23 @@ it("theme", async () => {
         await calm(page);
         // Only the changed rules are put in, so the browser works out the look again only where it changed.
         const sheets = old.map(rulesOf), counted = await page.evaluate(texts => { const w = globalThis as any, all = [...w.document.querySelectorAll("style")]; w.themeSheets = texts.map(t => { const i = all.findIndex((e: any) => e.textContent === t); return i < 0 ? null : all.splice(i, 1)[0].sheet; }); return w.themeSheets.map((s: any) => s ? s.cssRules.length : -1); }, old);
+        /** One style sheet more or fewer than before: the new ones stand where they stand in the new page. */
+        const whole = (step: Step, on: boolean) => page.evaluate(({ step, on }) => {
+          const w = globalThis as any, S = w.themeSheets; for (const e of w.themeExtra ?? []) e.remove(); w.themeExtra = [];
+          step.gone.forEach((_, i) => { if (S[step.at + i]) S[step.at + i].disabled = on; });
+          let after = S[step.at - 1]?.ownerNode; if (on) for (const t of step.come) { const e = w.document.createElement("style"); e.textContent = t; if (after) after.after(e); else w.document.head.prepend(e); after = e; w.themeExtra.push(e); }
+        }, { step, on });
+        const paint = (from: string, to: string) => page.evaluate(([from, to]) => { const again = new RegExp(from!, "gi"); for (const e of (globalThis as any).document.querySelectorAll("*")) for (const a of [...e.attributes]) if (again.test(a.value)) { again.lastIndex = 0; e.setAttribute(a.name, a.value.replace(again, to!)); } }, [from, to]);
         const swap = (steps: Step[]) => page.evaluate(steps => { const w = globalThis as any; for (const { sheet, at, gone, come } of steps) { const s = w.themeSheets[sheet]; for (const _ of gone) s.deleteRule(at); come.forEach((r, i) => s.insertRule(r, at + i)); } }, steps);
-        all0 = await page.evaluate(readAll);
+        all0 = await page.evaluate(readAll); mark(`page ${width}`);
         for (const [i, j] of work.entries()) {
           if (late()) { lose(j.setting, "no time left in this part", width); continue; }
           const html = drawn[i]!; if (html instanceof Error) { lose(j.setting, "not drawn: " + html.message.slice(0, 100), width); continue; }
           try {
             const add = (a: Answer, expected: unknown, got: unknown, why: string) => out.add({ setting: j.setting, start: null, value: j.value, width, place: "page", expected, got, line: j.line, answer: a, why });
-            const css = styles(html), easy = css.length === old.length && body(html) === plain;
+            // A colour that is also written on the elements themselves is changed there as well.
+            const css = styles(html), hex = j.colour ? COLOURS[j.setting.split("/")[1]!] as string : "", recolour = !!hex && body(html) !== plain && body(html) === plain.replace(new RegExp(hex, "gi"), String(j.value));
+            const easy = body(html) === plain || recolour;
             const compare = async (p: Page) => {
               if (j.role) {
                 const k = KIND[j.key!]!, want = k.shows(j.value), sels = j.role.elements.filter((e: Obj) => !e.only || e.only.includes(j.key)).map((e: Obj) => ({ q: e.within ? `:is(${(ROLES as unknown as Obj[]).find(r => r.id === e.within)!.elements.map((c: Obj) => c.selector).join(",")}) ${e.selector}` : e.selector, pseudo: e.pseudo }));
@@ -171,13 +180,14 @@ it("theme", async () => {
             // A setting that draws other markup is followed; this needs no second look. A script's own data proves nothing yet.
             if (!j.role && !j.colour && body(html) !== plain) { took(j, width, "other markup"); continue; }
             if (easy && !j.role && !j.colour && html !== first && css.join() === old.join()) { took(j, width, "", "only the page's script takes it: movement or a later moment"); continue; }
-            const steps = easy ? css.flatMap((c, n) => c === old[n] ? [] : [stepOf(n, sheets[n]!, rulesOf(c))]) : [];
-            if (easy && steps.every(t => counted[t.sheet] === sheets[t.sheet]!.length)) { await swap(steps); try { await compare(page); } finally { await swap(steps.map(t => ({ ...t, gone: t.come, come: t.gone }))); } }
+            const other = stepOf(0, old, css), sheetsDiffer = css.length !== old.length || css.some((c, n) => c !== old[n] && counted[n] !== sheets[n]!.length), steps = easy && !sheetsDiffer ? css.flatMap((c, n) => c === old[n] ? [] : [stepOf(n, sheets[n]!, rulesOf(c))]) : [];
+            if (easy) { await swap(steps); if (sheetsDiffer) await whole(other, true); if (recolour) await paint(hex, String(j.value)); try { await compare(page); } finally { if (sheetsDiffer) await whole(other, false); if (recolour) await paint(String(j.value), hex); await swap(steps.map(t => ({ ...t, gone: t.come, come: t.gone }))); } }
             else again.push([j, width, compare]);
           } catch (e: any) { lose(j.setting, "crash: " + e.message.slice(0, 120), width); }
         }
       });
     } catch (e: any) { lose("every value", "page not drawn: " + e.message.slice(0, 200), width); } }));
+    mark(`${again.length} to load anew: ${again.map(a => a[0].setting + " " + a[1])}`);
     // Other markup than before, not only other styles: the page is loaded anew.
     for (const [j, width, compare] of again) if (late()) lose(j.setting, "no time left in this part", width); else try { reloads++; setRecord(j.record); await onPage(root, lookFixture({ parts: nodes }), width, async p => { await calm(p); await compare(p); }); }
       catch (e: any) { lose(j.setting, "crash: " + e.message.slice(0, 120), width); } finally { setRecord(base); }
