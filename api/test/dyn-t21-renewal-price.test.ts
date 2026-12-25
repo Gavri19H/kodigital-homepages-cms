@@ -103,7 +103,6 @@ describe.skipIf(!hasBrowser)("T21: the renewal price a checkout opens with", () 
       expect(sentences, "one plain sentence").toHaveLength(1);
       expect(plain(sentences[0]!), sentences[0]).toBe(true);
       expect(stopped.at - shop.waitingSince(), "milliseconds until it is said").toBeLessThanOrEqual(10_000);
-      expect.soft(stopped.line, "no renewal price is named that nobody could read").not.toMatch(/\d[.,]\d\d/);
       expect(shop.side.charges).toEqual([]);
       await shop.picture("row4-stopped-" + renewal);
       shop.readableAgain();
@@ -112,9 +111,10 @@ describe.skipIf(!hasBrowser)("T21: the renewal price a checkout opens with", () 
       expect(going.picked).toBe("B");
       expect(going.line).toBe(LINE);
       expect(shop.added(going)).toEqual([]);
-      expect(pressable(shop.moments).every(moment => moment.line === LINE), "Pay never stood beside another line").toBe(true);
       expect(shop.side.charges).toEqual([]);
       await buysWithOnePress(shop, 699);
+      // From the opening to the end of the purchase. Without Pay the line may still say the typed price.
+      expect([...new Set(pressable(shop.moments).map(moment => moment.line))], "every line that stood beside a Pay that could be pressed").toEqual([LINE]);
       expect(await shop.laterCharge()).toEqual(LATER);
     }, 3 * minute);
   }
