@@ -132,9 +132,9 @@ describe("display units and labels", () => {
   });
 });
 
-it("a code replaces the lower first payment of a plan that renews into another plan only when it is lower still", () => {
+it.each(["four", undefined])("a code replaces the lower first payment only when it is lower still (renews into %s)", renews_into => {
   const plan = { id: "p", key: "twelve", name: "Twelve", kind: "subscription" as const, addon: false, regular_cents: 5999, first_cents: 4999,
-    interval: { unit: "week" as const, count: 12 }, renews_into: "four" };
+    interval: { unit: "week" as const, count: 12 }, ...(renews_into && { renews_into }) };
   const priced = (price_cents: number) => todayPrice({
     offer: { id: "o", name: "Offer", provider: "stripe", mode: "test", wallets: { apple_pay: false, google_pay: false } },
     currency: usd, products: [plan], arm: "fixed", ticket: "t", applied: { code: { code: "TEN", kind: "discount", list: "ten" } },

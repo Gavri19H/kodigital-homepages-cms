@@ -92,9 +92,8 @@ export function productPrice(answer: OfferAnswer, product: OfferProduct, applied
     if (!list || saleEnd(list) <= Date.now()) return;
     const item = list.items.find(row => row.product === product.key);
     if (!item) return;
-    // A code never raises the lower first payment of a plan that renews into another plan.
-    const firstPayment = product.renews_into && product.renews_into !== product.key && price.cents < regular;
-    if (kind === "code" && (price.list || firstPayment) && item.price_cents >= price.cents) return;
+    // A code never raises what the buyer pays: the lower of the first payment, a sale and the code holds.
+    if (kind === "code" && (price.list ? item.price_cents >= price.cents : item.price_cents > price.cents)) return;
     price.cents = item.price_cents;
     price.list = list;
   }
