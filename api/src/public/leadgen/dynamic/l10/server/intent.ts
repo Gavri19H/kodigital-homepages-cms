@@ -13,7 +13,7 @@ import {
   type StripeSubscriptionLike,
 } from "./first-time";
 import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
-import { couponTotal, oneTapCharge } from "./charged-price";
+import { couponTotal, oneTapCharge, stripePlan } from "./charged-price";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import {
@@ -225,29 +225,22 @@ async function preparePrice(env: Env, selection: Selection) {
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
   const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
   const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
-  if (listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
-    const trial = offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route &&
-      selection.body.mode !== "one_tap" && (product.trial_days ?? 0) > 0;
-    let amountCents = trial ? 0 : listItem?.price_cents ?? productPrice;
-    if (!trial && listItem?.provider_ref && offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route &&
-        selection.body.mode !== "one_tap" && offer.payment_settings?.plan_source === "app_account") {
-      // The coupon comes off the price at the app account. The typed list price holds only when that is the typed regular price.
-      const { price } = await resolveOfferPlan(env, offer, product);
-      if (price !== product.regular_cents) amountCents = await couponTotal(env, offer, listItem.provider_ref, price, currency);
-    }
-    return { amountCents, currency, planType: offerPlanType };
+  const oneTap = selection.body.mode === "one_tap";
+  if (oneTap && listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
+    return { amountCents: listItem?.price_cents ?? productPrice, currency, planType: offerPlanType };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
-  const plans = await requestedPlans(env, offer, product);
+  const plans = await requestedPlans(env, offer, product, { charged: !oneTap });
   const { expectedFirstCharge } = buildSubscriptionParams({
-    ...plans, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
+    ...plans, trialDays: oneTap ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
     static: offer.label_settings, userId: "",
   });
   // App pricing can supply a missing period. Offer pricing applies a four-week billing default.
   const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
-    amountCents: expectedFirstCharge.amount ?? productPrice,
+    // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
+    amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan.price, plans.plan.currency),
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
   };
 }
@@ -431,8 +424,10 @@ async function accountCustomer(
   return createCustomer(api, params, userId, legacy);
 }
 
-async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, fresh = false) {
-  const plan = await resolveOfferPlan(env, offer, product, fresh);
+/** `charged` puts the price that will be charged on a plan of the offer itself. The app's plans carry theirs. */
+async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, { fresh = false, charged = false } = {}) {
+  let plan = await resolveOfferPlan(env, offer, product, fresh);
+  if (charged && !product.trial_days && offer.payment_settings?.plan_source !== "app_account") plan = await stripePlan(env, offer, plan);
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
@@ -700,10 +695,13 @@ async function createSubscription(
     // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
     paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
   });
+  const plainPrice = built.branch !== "B" && built.branch !== "C";
   const { amount, currency: chargeCurrency } = built.expectedFirstCharge;
+  // The offer's own plain price is only typed. Its page compares the invoice before confirming.
+  const known = amount !== null && !(plainPrice && !plans.trialDays && offer.payment_settings?.plan_source !== "app_account");
   const shown = shownTotal(selection.body);
   // The price pressed under is the price charged. Another one goes back to the page before anything is created.
-  if (shown && amount !== null && (shown.amountCents !== amount || shown.currency !== chargeCurrency.toLowerCase())) {
+  if (shown && known && (shown.amountCents !== amount || shown.currency !== chargeCurrency.toLowerCase())) {
     return { changed: { amountCents: amount, currency: chargeCurrency.toLowerCase() } };
   }
   for (const sub of primaries) {
@@ -747,8 +745,7 @@ async function createSubscription(
     note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
   }));
   try {
-    const result = confirmationResult(subscription, built.expectedFirstCharge, attemptId, firstPurchase, freeTrial,
-      built.branch !== "B" && built.branch !== "C");
+    const result = confirmationResult(subscription, built.expectedFirstCharge, attemptId, firstPurchase, freeTrial, plainPrice);
     if (isReplay) await verifyReplayPayment(api, result);
     return result;
   } catch (error) {
@@ -839,8 +836,9 @@ async function lockedIntent(
     const source = selection.fallbackSource;
     await checkCardAccount(c.env.DB, base, authorization, buyer.userId, source && { quoteId, ...source });
   }
-  // A press reads the app's price again. A saved confirmation already has its amount.
-  const plans = await requestedPlans(c.env, offer, product, !saved);
+  // A press reads the price again. A saved confirmation already has its amount. The invoice states the offer's own
+  // plain price, but a first price is worked out from the regular one before there is an invoice.
+  const plans = await requestedPlans(c.env, offer, product, { fresh: !saved, charged: !saved && !!product.first_cents });
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,
     trialDays: plans.trialDays ?? 0 };
