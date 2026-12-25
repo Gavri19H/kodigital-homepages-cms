@@ -4148,7 +4148,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
+${renderStudioSeedData(studioDynTileMeta(plainTypeLabels()), ruleFields, mapsFillFields, plainTypeLabels())}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
 <style data-builder-styles>${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
@@ -8590,7 +8590,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var vehicleKinds = ${VEHICLE_SOURCE_KINDS_JSON};
     walkTree(state.content.components, 1, function (node, depth) {
       var meta = studioMeta.types[node.type];
-      if (!meta) { issues.push({ qid: node.question_id, message: 'Unknown component type ' + node.type }); return; }
+      if (!meta) { issues.push({ qid: node.question_id, message: ${inspector ? "'The editor does not know this part. Remove it, or add a new part in its place.'" : "'Unknown component type ' + node.type"} }); return; }
       // §7.4 relabel: issues speak operator words (label), never raw type ids.
       var label = typeLabel(node.type) + (node.internal_field ? ' (' + node.internal_field + ')' : '');
       var req = meta.required || {};

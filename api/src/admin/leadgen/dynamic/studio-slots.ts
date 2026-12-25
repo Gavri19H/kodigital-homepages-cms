@@ -26,8 +26,9 @@ export function studioDynTilesByGroup(): Record<string, DynLibraryTile[]> {
 
 // The live issues list and selection header read the same metadata as the
 // built-in tiles. Only advertise a new type when its part is also registered.
-export function studioDynTileMeta() {
-  const labels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
+// names = the full editor's: its picker also adds parts that have no tile (Table).
+export function studioDynTileMeta(names: Readonly<Record<string, string>> = {}) {
+  const labels = new Map([...Object.entries(names), ...dynLibraryTiles().map(tile => [tile.defaultType, tile.label] as const)]);
   return Object.fromEntries(dynComponents().filter(part => labels.has(part.type)).map(({ type, catalog }) => [type, {
     label: labels.get(type), scope: catalog.scope, produces: catalog.produces,
     question: catalog.category === "question", question_group: catalog.category === "question_group",

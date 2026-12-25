@@ -172,6 +172,10 @@ describe("the rendered Parts tab", () => {
     const classic = renderSectionStudio(view, summary, "", false, 0);
     expect(classic).not.toContain("data-part-search");
     const v2 = renderSectionStudio(view, summary, "", false, 0, false, [], ctx);
+    const known = JSON.parse(miniDocument(v2).getElementById("lg-studio-meta")!.textContent).types;
+    for (const [id, seed] of Object.entries(ADD_PART_TYPES)) expect(known[seed.type]?.label, id).toBeTruthy();
+    expect(known.Table.label).toBe("Table");
+    expect(v2).not.toContain("Unknown component type");
     expect(v2).toContain(`data-studio-module-region="left" data-studio-module="add-part">${addPart.html(ctx)}</div>`);
   });
 
