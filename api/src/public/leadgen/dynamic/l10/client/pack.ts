@@ -1,10 +1,12 @@
 import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
-  captureStripeReturn, checkoutSection, CheckoutError, checkoutServices, finalizeAway, finalizeReceipt, forgetAwayReturn, keepAwayReturn, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
-  otherConfirmations, PAY_RETURN, postJson, readAwayReturn, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
-  type AwayReturn, type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
+  checkoutSection, CheckoutError, checkoutServices, finalizeAway, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
+  otherConfirmations, postJson, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
+  type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
+import { captureStripeReturn, forgetAwayReturn, keepAwayReturn, readAwayReturn, type AwayReturn } from "./away";
+import { PAY_RETURN } from "../shared/bank-return";
 import { consumeStripeAddonReturn, mountOneTap, type StripeAddonReturn } from "./addons";
 import { consumePayProReturn } from "./paypro";
 import { feedback } from "./ui";
@@ -78,19 +80,22 @@ function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt
 }
 
 type CheckoutPart = { mode?: string; show?: { payment?: boolean }; source?: { offer?: string; auction?: string }; texts?: PaymentTexts & { payment_retry?: string } };
-/** The Checkout that sold the plan: on the screen the address names, else the first one with this offer. */
+/** The Checkout that sold the plan: on the screen the address names, else the first one with this offer.
+ *  Another version of the funnel can sell other offers only: then its first Checkout stands in. */
 function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
   const { sections } = engine.config;
+  let other: { section: number; checkoutSource?: string; texts?: PaymentTexts } | undefined;
   for (const index of [section, ...sections.keys()]) {
     for (const part of sections[index]?.components ?? []) {
       const { mode, show, source, texts } = part.props as CheckoutPart ?? {};
       if (part.type !== "Checkout" || mode === "one_tap" || !show?.payment || !source) continue;
       // The Checkout's own "retry" belongs to its plans. The payment's stands beside it (l9/client/pay.ts).
-      if (source.auction || !offerId || source.offer === offerId) {
-        return { section: index, checkoutSource: source.auction ?? source.offer, texts: texts && { ...texts, retry: texts.payment_retry } };
-      }
+      const found = { section: index, checkoutSource: source.auction ?? source.offer, texts: texts && { ...texts, retry: texts.payment_retry } };
+      if (source.auction || !offerId || source.offer === offerId) return found;
+      other ??= found;
     }
   }
+  return other;
 }
 
 /** Asks the server about a purchase this browser doesn't remember. No payment form opens before the answer. */
@@ -109,9 +114,11 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
       try {
         const { returned, ...receipt } = await finalizeAway(quote, away);
         const { offerId, planId, fallback } = returned;
-        resume({ away: true, token: null, receipt: Promise.resolve(receipt), attempt: {
-          attemptId: away.attemptId, section: 0, ...soldBy(engine, away.section, offerId), offerId, planId,
-          subscriptionId: receipt.transactionId, stripeIntentId: away.paymentIntent, emitMoments: false,
+        const sold = soldBy(engine, away.section, offerId);
+        // Without a Checkout no part reports the purchase or leads on from it.
+        resume({ away: sold ? {} : { stands: () => say("paypro_already_active") }, token: null, receipt: Promise.resolve(receipt), attempt: {
+          attemptId: away.attemptId, section: 0, ...sold, offerId, planId,
+          subscriptionId: receipt.transactionId, stripeIntentId: away.paymentIntent, emitMoments: !sold,
           paymentMethod: receipt.cardFunding ? "card" : "digital_wallet", ...(fallback && { useFallback: true, fallback }),
         } });
       } catch (error) {
@@ -245,7 +252,8 @@ runtime.register("l10", { boot(engine) {
     confirmations.find(({ attempt }) => attempt.stripeIntentId === bankId) : undefined;
   if (bank) selected = bank.attempt;
   let away = readAwayReturn(quote, arrival);
-  if (away && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
+  // A page without a Checkout can't use what this browser remembers either.
+  if (away && soldBy(engine, away.section) && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
   if (away) {
     keepAwayReturn(quote, away);
     selected = null;
@@ -273,8 +281,10 @@ runtime.register("l10", { boot(engine) {
       const cb: View["cb"] = {
         success(result) {
           el.remove();
-          if (!emit) resume!({ ...result, offerId, planId, mode: req.mode, quote, sectionIndex: section,
-            checkoutSource: reload ? returned.attempt.checkoutSource : undefined });
+          const away = "away" in returned ? returned.away : undefined;
+          if (!emit || away) resume?.({ ...result, offerId, planId, mode: req.mode, quote, sectionIndex: section,
+            checkoutSource: reload ? returned.attempt.checkoutSource : undefined, ...(away && { away: true }) });
+          away?.stands?.();
         },
         fail(reason) {
           // On a decline, the Checkout's Add button can submit its current signed selection again.
@@ -286,7 +296,7 @@ runtime.register("l10", { boot(engine) {
   }
   if (returned) resumeCheckout(returned);
   for (const { attempt, token } of confirmations) {
-    if (attempt.attemptId === returned?.attempt.attemptId) continue;
+    if (attempt.attemptId === returned?.attempt.attemptId || attempt.attemptId === away?.attemptId) continue;
     const other = restoreBankReturn(quote, attempt, token, false);
     if (other) resumeCheckout(other, !!recoveryState.pending);
   }

@@ -12,6 +12,7 @@ export const returnTextDefaults = {
   bank_declined: "Your bank did not approve this payment. Please try again.",
   finalize_gone: "This subscription can no longer be finalized.",
   finalize_failed: "We couldn't confirm this membership checkout.",
+  paypro_already_active: "You already have an active membership.",
 };
 
 // L9 may pass any subset as PaymentRequest.texts. Templates are plain text.
@@ -68,7 +69,7 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   paypro_hold: "Your PayPro order is awaiting payment confirmation.",
   paypro_hold_order: "Your PayPro order is awaiting payment confirmation. Order {order}.",
   checkout_open: "Another checkout is still open. Please check again in a moment.",
-  paypro_already_active: "You already have an active membership.",
+  paypro_already_active: returnTextDefaults.paypro_already_active,
   addon_owned: "You already own this add-on.",
   addon_sign_in: "Sign in to your account to add this item.",
   addon_declined: "Your payment was declined. Please try again.",

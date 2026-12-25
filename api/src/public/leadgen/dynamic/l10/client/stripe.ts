@@ -4,9 +4,10 @@ import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAY_ATTEMPT, PAY_RETURN, PAY_SECTION, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
+  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
+import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
 
 const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
