@@ -319,7 +319,7 @@ describe.each([[390, 12], [1280, 18]] as const)("a car question to type in (no l
       expect(await onPage([ROOT(n.question_id)], lookFixture({ parts }), width, page => page.evaluate(ids => {
         const d = (globalThis as any).document, [above, el, below] = ids.map(id => d.querySelector(id)), box = (e: any) => e.getBoundingClientRect();
         const field = box(el.querySelector("[data-lg-vtext]") ?? el), words = box([...d.querySelectorAll(".lg-label")].find((e: any) => e.textContent === "Words of label"));
-        return [d.querySelectorAll("select").length, ...[words.top - box(above).bottom, field.top - words.bottom, box(below).top - field.bottom].map(Math.round)].join(" / ");
+        return [el.querySelectorAll("select").length, ...[words.top - box(above).bottom, field.top - words.bottom, box(below).top - field.bottom].map(Math.round)].join(" / ");
       }, parts.map(p => ROOT(p.question_id))))).toBe(`0 / 32 / ${gap} / 32`);
     } finally { carList = true; }
   }, TIMEOUT);
