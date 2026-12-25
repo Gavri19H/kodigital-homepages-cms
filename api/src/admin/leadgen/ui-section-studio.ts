@@ -5143,7 +5143,7 @@ ${ENGINE_WAY_SCRIPT}
         fillNewChoicesOnLists();
         return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
           method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
-        }).then(function (reply) {
+        }, fetch).then(function (reply) {
           return reply.json().then(function (saved) {
             if (reply.ok) { return openCopy(); }
             throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
@@ -5521,23 +5521,23 @@ ${ENGINE_WAY_SCRIPT}
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
-  function submitInspectorSection(url, options) {
+  function submitInspectorSection(url, options, sendRequest) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
-    saveEnds = submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
+    saveEnds = submitInspectorSectionNow(url, options, sendRequest || saveFetch).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
     return saveEnds;
   }
   // What stood in every record at the press: the section goes first, the others follow with it ('saved' below).
   var ownersPress;
-  function submitInspectorSectionNow(url, options) {
+  function submitInspectorSectionNow(url, options, sendRequest) {
     var sectionEdit = pendingSectionEdit();
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send() {
       var body = collectSection();
       var submitted = JSON.stringify(body);
       options.body = submitted;
-      if (!savedSectionBody) { return saveFetch(url, options); }
+      if (!savedSectionBody) { return sendRequest(url, options); }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
       Object.keys(body).forEach(function (key) {
@@ -5559,7 +5559,7 @@ ${ENGINE_WAY_SCRIPT}
         }
       }
       options.body = JSON.stringify(body);
-      return saveFetch(url, options).then(function (reply) {
+      return sendRequest(url, options).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }

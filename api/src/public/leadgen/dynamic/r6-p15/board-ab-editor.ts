@@ -24,7 +24,7 @@ ${SAVE_FETCH}
 function request(url, method, body) {
   var headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  var send = url === headerUrl && method === 'PATCH' ? saveFetch : fetch;
+  var send = method === 'PATCH' && (url === headerUrl || url === landerUrl || url === abUrl) ? saveFetch : fetch;
   return send(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
     body: body === undefined ? undefined : JSON.stringify(body) }).then(function(response) {
     return response.json().then(function(data) {

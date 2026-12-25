@@ -224,8 +224,8 @@ export function savedThemeProviderScript(themeId: string): string {
     if (value === undefined) delete record[last]; else record[last] = value;
   }
   ${SAVE_FETCH}
-  function request(options, tag) {
-    return saveFetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
+  function request(send, options, tag) {
+    return send(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
       .then(function (reply) {
         return reply.text().then(function (text) {
           var body = null;
@@ -239,9 +239,9 @@ export function savedThemeProviderScript(themeId: string): string {
         });
       });
   }
-  function read() {
+  function read(send) {
     if (loaded) return loaded;
-    return request().then(function (stored) { return loaded = stored.item; });
+    return request(send).then(function (stored) { return loaded = stored.item; });
   }
   function patchBody(record, before, paths) {
     var body = {};
@@ -265,7 +265,7 @@ export function savedThemeProviderScript(themeId: string): string {
       parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
     }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
-    return request().then(function (stored) {
+    return request(saveFetch).then(function (stored) {
       if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
@@ -274,7 +274,7 @@ export function savedThemeProviderScript(themeId: string): string {
       var next = JSON.parse(JSON.stringify(stored.item));
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
-      return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
+      return request(saveFetch, { method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
         changed.forEach(function (path) { put(loaded, path, saved.item || next); });
         dropEmpty(loaded);
       }, function (error) {
@@ -291,9 +291,9 @@ export function savedThemeProviderScript(themeId: string): string {
     return saveOwners.apply(inspector, arguments);
   };
   inspector.records('theme', {
-    label: 'Theme', why: 'Loading the theme…', read: read,
+    label: 'Theme', why: 'Loading the theme…', read: function () { return read(fetch); },
     write: function (record, paths) {
-      if (paths.length) return Promise.resolve(read()).then(function () { return save(record, paths); });
+      if (paths.length) return Promise.resolve(read(saveFetch)).then(function () { return save(record, paths); });
     }
   });
 }());`;

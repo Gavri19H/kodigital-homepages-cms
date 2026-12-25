@@ -1498,7 +1498,7 @@ export function studioRecordsScript(): string {
     if (engineAsked || Array.isArray(themeFunnels) || !row || !row.public_id) return;
     engineAsked = true;
     // Z4: a failed check (refused, unreadable or no yes/no answer) edits as classic, the safe side, and is logged.
-    request('/funnels/' + encodeURIComponent(row.public_id) + '/engine').then(function (reply) {
+    openRequest('/funnels/' + encodeURIComponent(row.public_id) + '/engine').then(function (reply) {
       var dyn = reply && reply.body && reply.body.dyn_engine;
       if (dyn === true) return;
       if (dyn !== false) engineCheckFailed(new Error('The engine check gave no answer'));
