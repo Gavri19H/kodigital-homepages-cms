@@ -1068,7 +1068,7 @@ async function buildRoutingRuleFields(
   if (body["redirect_pct"] !== undefined) {
     const raw = body["redirect_pct"];
     if (raw === null || raw === "") redirectPct = null;
-    else if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0 || raw >= 100) {
+    else if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || raw > 100) {
       errors["redirect_pct"] = "Redirect % must be a number from 0 to 100.";
     } else redirectPct = raw;
   }
