@@ -104,8 +104,9 @@ function section(screen = nextScreen++): Place & { id: string } {
 }
 async function pickText(p: Page) {
   const row = p.locator("[data-outline-row=part]").filter({ hasText: /^\W*Text/ }).first(), box = p.locator('[data-insp-entry="part-text"] textarea:visible').first();
+  const content = p.locator('[data-insp-tab-btn="Content"]:visible').first(); // the page may come back on the tab it stood on
   await row.waitFor();
-  for (let i = 0; i < 20 && !await box.count(); i++) { await row.click(); await p.waitForTimeout(150); } // a press can come before the editor listens
+  for (let i = 0; i < 20 && !await box.count(); i++) { await row.click(); if (await content.count()) await content.click(); await p.waitForTimeout(150); } // a press can come before the editor listens
   await box.waitFor();
 }
 const sectionName = (p: Page) => p.locator("#lg-section-name");
@@ -373,7 +374,9 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     for (let i = 0; i < 20 && !await corner(p).isVisible(); i++) { await p.locator('[data-insp-tab-btn="Style"]:visible').first().click(); await p.waitForTimeout(300); }
     await corner(p).waitFor();
   }
-  for (const left of [false, true]) it(`row 4, section editor: a number of 'Different here' ${left ? "finished and left while the save still runs" : "half typed when the answer comes"}`, () => row("4", `section editor, ${left ? "finished and left" : "half typed"}`, async is => {
+  // The third case is the first one with a person who types straight on when the answer has come, without pressing the field again.
+  for (const how of ["half typed when the answer comes", "finished and left while the save still runs", "half typed, and typed straight on after the answer"] as const) it(`row 4, section editor: a number of 'Different here' ${how}`, () => row("4", `section editor, ${how}`, async is => {
+    const left = how.startsWith("finished"), straight = how.endsWith("after the answer");
     const at = section(), t = await tab(), p = t.page, h = await startSave(t, at), wording = await at.field(p).inputValue(), before = t.sent.length;
     is("Save is off while the save runs", await at.save(p).isDisabled());
     await pressAnyway(p, at.save(p));
@@ -389,8 +392,8 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     const typed = left ? "12" : "1", mid = t.sent.length;
     is("typing sends nothing that stores, and Save stays off", mid === before && await at.save(p).isDisabled(), brief(t.sent.slice(before)));
     h.release();
-    const seen = await watch(p, QUIET), went = t.sent.slice(before);
-    is("nothing goes by itself in 10 seconds after the answer", went.length === 0, went.map(s => `${brief([s])[0]}${/box\.corners\.all/.test(s.body) ? " with the number " + /box\.corners\.all\W+(\d+)/.exec(s.body)?.[1] : ""}`));
+    const seen = await watch(p, straight ? 1500 : QUIET), went = t.sent.slice(before);
+    is(`nothing goes by itself in ${straight ? "1.5" : "10"} seconds after the answer`, went.length === 0, went.map(s => `${brief([s])[0]}${/box\.corners\.all/.test(s.body) ? " with the number " + /box\.corners\.all\W+(\d+)/.exec(s.body)?.[1] : ""}`));
     is("the number isn't stored", cornerOf(at.id) === "", cornerOf(at.id));
     is("the words of the first press are stored", await at.stored() === wording, await at.stored());
     const open = await corner(p).isVisible(), value = open ? await corner(p).inputValue() : "the field is gone";
@@ -398,8 +401,9 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     if (!left && open) {
       const still = await corner(p).evaluate((e: any) => e.ownerDocument.activeElement === e);
       is("(said only) the cursor", true, still ? "still in the field" : "no longer in the field");
-      if (!still) { await corner(p).focus(); await p.keyboard.press("End"); }
+      if (!still && !straight) { await corner(p).focus(); await p.keyboard.press("End"); }
       await p.keyboard.type("2");
+      if (straight) is("the digit typed straight on stands behind the first", await corner(p).inputValue() === "12", await corner(p).inputValue());
       await p.keyboard.press("Tab");
       await p.waitForTimeout(500);
     }
