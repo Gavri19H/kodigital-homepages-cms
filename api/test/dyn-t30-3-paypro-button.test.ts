@@ -1,7 +1,7 @@
 // T30.3: the button under PayPro's frame of an extra offer takes the theme's button colour. A visitor signed in to the app
 // pays plan B through PayPro (its shop and the app are stand-ins) and accepts the extra offer.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { picture, plan, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
+import { picture, plan, seen as words, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
 
 const B = plan(1, "Plan B", 4, 2499), EXTRA = plan(2, "Coaching", 4, 999);
 B.ref = "9900001"; EXTRA.ref = "9900002";
@@ -39,7 +39,10 @@ async function extraOffer(width: number, name: string) {
   const accept = page.locator('[data-question-id="shop_extra"] button:visible, [data-lg-part^="Checkout"] button:visible').filter({ hasText: /\$9\.99|add|yes|coaching/i }).first();
   await page.getByText("9.99").first().waitFor({ timeout: 40_000 });
   await accept.click();
-  await expect.poll(() => paypro.length, { timeout: 15_000 }).toBe(2);
+  await expect.poll(() => paypro.length, { timeout: 15_000 }).toBe(2).catch(async error => {
+    await picture(page, `3-stuck-${name}-${width}`);
+    throw new Error(`${error.message} | shown: ${await words(page)} | asked: ${rig.side.asked.map(one => one.method + new URL(one.url).pathname).join(" ")} | first: ${paypro[0]!.url.search} | refused: ${visit.refused} | errors: ${visit.errors}`);
+  });
   expect(paypro[1]!.frame).toBe(true);
   const button = page.getByRole("button", { name: "Checkout not showing?" });
   await button.waitFor({ timeout: 30_000 });

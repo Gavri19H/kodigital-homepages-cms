@@ -92,7 +92,7 @@ it("row 3: another text of the Checkout is changed and saved, and the list still
     await editor.locator(way).first().evaluate((el: Obj) => el.click());
     await editor.waitForTimeout(400);
   }
-  if (!await words.isVisible()) { await picture(editor, "2-no-words"); throw new Error("no way to the button's text: " + ways.join(" ")); }
+  if (!await words.isVisible()) { await picture(editor, "2-no-words"); throw new Error("no way to the button's text: " + ways.length + await words.evaluate((el: Obj) => { const out = []; for (let up = el; up; up = up.parentElement) if (!up.checkVisibility() && up.parentElement?.checkVisibility() || up.tagName === "DETAILS" || up.hidden) out.push(up.outerHTML.slice(0, 200)); return " HIDDEN BY " + out.join(" // "); })); }
   await words.fill(OTHER_WORDS);
   await editor.waitForTimeout(400);
   await saveSection(editor);

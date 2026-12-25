@@ -36,7 +36,8 @@ beforeEach(async () => {
     await picture(page, "4-settings-" + slug, false);
     const sent = page.waitForResponse(res => res.request().method() !== "GET" && res.request().postData()?.includes(PIXEL) === true);
     await page.locator("[data-funnel-settings-save]:visible, [data-insp-host-save]:visible").first().click();
-    expect((await sent).ok(), "the pixel ID is saved").toBe(true);
+    const reply = await sent;
+    expect(reply.ok() || `${reply.request().method()} ${reply.url()} ${reply.request().postData()?.slice(0, 500)} ${await reply.text()}`, "the pixel ID is saved").toBe(true);
     await context.close();
     return made;
   };
