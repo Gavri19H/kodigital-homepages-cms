@@ -176,7 +176,7 @@ it("B2b F1 · top Save waits for Templates None and Theme Page frame phone margi
   expect.soft(await (await phoneMargin(editor)).inputValue()).toBe("24");
 }, 45_000);
 
-it("B2b F2 · a Theme 503 names both the unsaved Theme and pending Templates card and never says Saved.", async () => {
+it("B2b F2 · a Theme 503 names the unsaved Theme, stores the Templates card and never says Saved.", async () => {
   const { db, editor } = await chooseNone(false);
   const small = await smallBodyText(editor);
   expect(await small.getAttribute("aria-pressed")).toBe("false");
@@ -186,13 +186,14 @@ it("B2b F2 · a Theme 503 names both the unsaved Theme and pending Templates car
   const { writes, successes, ok, error } = await topSave(editor, true);
   expect.soft(writes).toMatchObject([
     { path: themePath, status: 503, body: { theme_json: { typography: { size: "s" } } } },
+    { path: framePath, status: 200, body: { frame_config_json: { section_slot: { card: "bare" } } } }, // S0-0346: a refused theme holds nothing else back
   ]);
   expect.soft(successes).toEqual([]);
   expect.soft(await ok.isVisible()).toBe(false);
   expect.soft(await error.isVisible()).toBe(true);
   const reason = await error.innerText();
   expect.soft(reason).toMatch(/\btheme\b/i);
-  expect.soft(reason).toMatch(/\b(card|frame|layout)\b/i);
+  expect.soft(reason).not.toMatch(/\b(card|frame|layout)\b/i); // it is stored, see below
   expect.soft(reason).toMatch(/\b(unsaved|not (?:been )?saved|could not save|couldn['’]t save|failed to save)\b/i);
   expect.soft(reason).not.toMatch(/(?:^|[.!?]\s+)Saved\./i);
   expect.soft(reason).not.toMatch(/\b(theme|card|frame|layout)(?: changes?)?(?: was| were)? saved\b/i);
@@ -200,10 +201,10 @@ it("B2b F2 · a Theme 503 names both the unsaved Theme and pending Templates car
   const frame = await call(db, "GET", framePath);
   const theme = await call(db, "GET", themePath);
   expect([frame.status, theme.status]).toEqual([200, 200]);
-  expect.soft(frame.json.frame_config).toMatchObject({ section_slot: { card: "card" } });
+  expect.soft(frame.json.frame_config).toMatchObject({ section_slot: { card: "bare" } });
   expect.soft(theme.json.theme).toBeNull();
   expect((await editor.reload())?.status()).toBe(200);
-  expect.soft(await (await templateCard(editor)).inputValue()).toBe("card");
+  expect.soft(await (await templateCard(editor)).inputValue()).toBe("bare");
   expect.soft(await (await smallBodyText(editor)).getAttribute("aria-pressed")).toBe("false");
   expect.soft(await ok.isVisible()).toBe(false);
   expect.soft(successes).toEqual([]);
