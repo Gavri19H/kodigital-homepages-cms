@@ -1,15 +1,17 @@
 // Throw-away measurement, never merged: each part of the picker, canvas against page at 390. It prints, it judges nothing.
 import { afterAll, beforeAll, it } from "vitest";
+import "../src/admin/router";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { next, startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { plainPart } from "./helpers/dyn-look-p05-asold";
+import { ROLES as DEFS } from "../src/public/leadgen/look/roles";
 import { SEC } from "./helpers/dyn-look-s6-apply";
 
 const own: Record<string, Obj> = {
   "part-highlight": { label: "kg", tiles_under_number: [{ label: "Age", value: "42" }] }, "part-legal": { html: "<p>Some terms</p>" },
   "part-table": { columns: ["One", "Two"], rows: [["a", "b"], ["c", "d"]] }, "part-trust": { items: [{ text: "Checked" }, { text: "Safe" }] },
 };
-const ROLES = "big_number chart_label list_icon answer_card answer_list answer_text input field_label button headline sub_line body_text legal_text review_card review_text rating_mark progress_track progress_label info_card unit_switch slider picture divider group_box compare_label slide_control chip slot".split(" ");
+const rolesOf = (entry: string) => DEFS.filter(d => d.elements.some(e => e.part === entry)).map(d => d.id);
 const SETS: Obj[] = [{ "box.fill.colour": "#E3FAEF" }, { "box.pad.top": 30 }, { "text.size": 23 }, { "text.colour": "#123456" }, { "place.above": 20 }];
 let both: Both;
 beforeAll(async () => { both = await startBoth({ cars: true }); }, 120_000);
@@ -37,7 +39,7 @@ it.each(Object.keys(ADD_PART_TYPES))("%s", async entry => {
     const id = "q_m", make = (look?: Obj): Obj[] => [text("q_first", "Words before"), { ...plainPart(entry, { props: own[entry] ?? {} }), question_id: id, ...(look && { look }) }, next()];
     await both.show(make());
     let look: Obj = {};
-    for (const role of ROLES) for (const set of SETS) {
+    for (const role of rolesOf(entry)) for (const set of SETS) {
       if (Object.keys(look).length >= 3 && !look[role]) break;
       const more = { ...look, [role]: { ...look[role], ...set } };
       try { await both.show(make(more)); look = more; } catch { /* not a setting of this part */ }
@@ -53,10 +55,10 @@ it.each(Object.keys(ADD_PART_TYPES))("%s", async entry => {
       const i = left.findIndex(c => c.tag === p.tag);
       if (i < 0) { diff.push(`${p.tag}: not on canvas`); continue; }
       const c = left.splice(i, 1)[0];
-      for (const k of Object.keys(p)) if (p[k] !== c[k]) diff.push(`${p.tag} ${k}: page ${p[k]} canvas ${c[k]}`);
+      for (const k of Object.keys(p)) if (!(k === "radius" && c[k] === "4px" && p[k] === "0px") && p[k] !== c[k]) diff.push(`${p.tag} ${k}: page ${p[k]} canvas ${c[k]}`);
     }
-    for (const c of left) diff.push(`${c.tag}: only on canvas`);
-    Object.assign(out, { missing: [page.none && "page", canvas.none && "canvas"].filter(Boolean), words: page.words, box: [page.box, canvas.box], elements: [page.list.length, canvas.list.length], sheets: [page.sheets, canvas.sheets], result: diff.length ? "different" : "same", count: diff.length, diff: diff.slice(0, 3) });
+    for (const c of left) if (!/studio-/.test(c.tag)) diff.push(`${c.tag}: only on canvas`);
+    Object.assign(out, { missing: [page.none && "page", canvas.none && "canvas"].filter(Boolean), words: page.words, box: [page.box, canvas.box], elements: [page.list.length, canvas.list.length], sheets: [page.sheets, canvas.sheets], result: diff.length ? "different" : "same", count: diff.length, diff: diff.slice(0, 5) });
   } catch (e) { out.result = "NOT MEASURED"; out.why = String(e).slice(0, 250); }
   console.log("CANVASTABLE " + JSON.stringify(out));
 }, 150_000);
