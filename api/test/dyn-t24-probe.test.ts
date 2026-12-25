@@ -24,6 +24,9 @@ const slider = q("NumberRangeQuestion", "budget", { min: 0, max: 100000, step: 5
 
 async function visit(dyn: boolean, screens: Part[][], before: string, mode = "button", storage?: Record<string, string>) {
   const resolved = makeResolved(screens.map((_, i) => ({ public_id: "lgs_screen_" + i, content_version: 1 })));
+  resolved.quote.public_id = "lgq_01JF100000000000000000000Q";
+  resolved.funnel.public_id = "lgf_01JF100000000000000000000F";
+  resolved.variant.public_id = "lgn_01JF100000000000000000000V";
   screens.forEach((components, i) => Object.assign(resolved.sections[i]!.section, {
     content_json: JSON.stringify({ components: [...components, { type: "ContinueButton", question_id: "next_" + i, props: { label: "Continue" } }] }),
     continue_mode: mode }));
