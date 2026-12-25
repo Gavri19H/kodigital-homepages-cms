@@ -78,6 +78,7 @@ const box: Field = {
     await visible(p, "[data-insp-screen=part-defaults]").click();
     await visible(p, '[data-insp-tab-btn="Answers"]').click();
     await p.locator("[data-lg-custom-styling] summary").click();
+    await p.waitForTimeout(REST); // the stored text comes a moment after the box
   },
   at: p => p.locator("[data-lg-custom-styling-text]"), value: n => `.made${n}{color:red}`,
 };
