@@ -3129,6 +3129,13 @@ const LG_EDITOR_SCRIPT = `
     if (defaults !== 1) { errors['placements'] = 'Exactly one placement must be the default'; }
     return out;
   }
+  // As typed: the server refuses what is no whole number from 0. Only an empty box is 100. A number box hides text
+  // that is no number (its value is empty, badInput says so).
+  function typedPriority(box) {
+    var raw = box ? String(box.value).replace(/^\\s+|\\s+$/g, '') : '';
+    if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : 100; }
+    return isFinite(Number(raw)) ? Number(raw) : raw;
+  }
   function collectRegionRules(errors) {
     var out = [];
     var rows = document.querySelectorAll('#lg-region-rows .lg-rule-row');
@@ -3157,7 +3164,7 @@ const LG_EDITOR_SCRIPT = `
         dimension: dimension ? dimension.value : '',
         action: action ? action.value : '',
         values: values,
-        priority: priority && !isNaN(parseInt(priority.value, 10)) ? parseInt(priority.value, 10) : 100,
+        priority: typedPriority(priority),
         enabled: !!(enabled && enabled.checked)
       };
       if (publicId) { rule.public_id = publicId; }
