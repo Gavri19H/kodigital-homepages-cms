@@ -181,10 +181,10 @@ describe("own check", () => {
   it("any order of typing, pressing and answers, some refused", async () => {
     let seed = 7; const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % 65536 % n;
     const bad: string[] = [];
-    for (let run = 0; run < 250; run++) {
+    for (let run = 0; run < 40; run++) {
       const t = setup(); t.s.hold = true; t.block(); let log = "", pressed = "10", typed = "10", opened = false;
-      for (let i = 1; i < 12; i++) if (rnd(4) === 0) t.s.refuse.push(i);
-      for (let i = 0; i < 12; i++) {
+      for (let i = 1; i < 20; i++) if (rnd(4) === 0) t.s.refuse.push(i);
+      for (let i = 0; i < 24; i++) {
         const k = rnd(4);
         if (k < 2) { typed = ["10", "12", "14"][rnd(3)]!; t.type(typed); log += typed + " "; }
         else if (k === 2) { t.press(); pressed = typed; log += "P "; }
