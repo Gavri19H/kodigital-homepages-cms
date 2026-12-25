@@ -103,7 +103,7 @@ function mount(s = current, source: { query?: string; attribute?: string; contex
   const editor = get("#lg-section-editor");
   if (source.attribute) editor.setAttribute("data-lg-quote-id", source.attribute);
   for (const selector of ['[data-studio-module="outline"]', "#lg-component-seeds", "#lg-studio-meta",
-    "[data-studio-topbar]", '[data-studio-act="undo"]', '[data-studio-act="redo"]']) {
+    "[data-studio-topbar]", "[data-studio-drop-refusal]", '[data-studio-act="undo"]', '[data-studio-act="redo"]']) {
     const node = rendered.querySelector(selector);
     if (node) editor.appendChild(node);
   }
@@ -298,6 +298,29 @@ describe("fn-outline, L2-11", () => {
     expect(ui.studio.selected()).toEqual(children[0]);
     expect(changed).toHaveBeenCalledTimes(2);
     checkHistory(ui, grouped, ref.content);
+  });
+
+  // B174, through the list's own handler and the real Studio.
+  it("the list puts a text into an item of a Fold-out, and out of the whole Fold-out; a lone part stays open with the reason", () => {
+    const words = (id: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text: id } });
+    const item = (id: string) => ({ type: "Stack", question_id: id, children: [words(id + "_title"), words(id + "_body")] });
+    const fold = (id: string, ...children: object[]) => ({ type: "Stack", question_id: id, props: { dyn: { show_as: { mode: "collapsible" } } }, children });
+    const ui = mount();
+    const picture = { type: "ImageBlock", question_id: "q_picture", props: {} };
+    ui.content().components.splice(0, Infinity, ...[fold("q_fold", item("q_one"), item("q_two")), fold("q_empty"), words("q_move"), words("q_lone"), picture] as any[]);
+    ui.studio.afterModelChange();
+    const node = (id: string): any => { const find = (list: any[]): any => { for (const n of list) { const hit = n.question_id === id ? n : find(n.children ?? []); if (hit) return hit; } }; return find(ui.content().components); };
+    const ids = (id: string) => node(id).children.map((n: any) => n.question_id);
+    const note = ui.get("[data-studio-drop-refusal]");
+    ui.pick("q_move"); ui.into("q_fold");
+    expect([ids("q_fold"), ids("q_two")]).toEqual([["q_one", "q_two"], ["q_two_title", "q_two_body", "q_move"]]);
+    expect(note.hidden).toBe(true);
+    ui.pick("q_move"); ui.action("move-out").click();
+    expect(ui.content().components.map((n: any) => n.question_id).slice(0, 2)).toEqual(["q_fold", "q_move"]);
+    ui.pick("q_picture"); ui.into("q_empty");
+    expect([ids("q_empty"), note.hidden, note.textContent]).toEqual([["q_picture"], false, "This part stays open: a Fold-out needs a title. Put a text into it."]);
+    ui.pick("q_lone"); ui.into("q_empty");
+    expect([ids("q_empty"), note.hidden]).toEqual([["q_picture", "q_lone"], true]);
   });
 
   it("moves the original part into a group and out after it, with one history step per move", () => {

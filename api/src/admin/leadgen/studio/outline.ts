@@ -988,6 +988,20 @@ export const module: StudioModule = {
       var others = ref.list.filter(function (node) { return node && node.layout && node.layout.row === row; });
       if (others.length === 1) clearRow(others[0]);
     }
+    // Every move in Layers. Where a part has to stand to fold, and why it stays open, is the canvas's own rule (moveNodeTo).
+    // index: the place before the part leaves its old one; null: last.
+    function put(ref, parent, index) {
+      var qid = ref.node.question_id, holder = parent ? parent.node : null;
+      leaveSiblingRow(ref);
+      var item = holder && holder !== (ref.parent && ref.parent.node) && studio.foldItemFor ? studio.foldItemFor(holder, index, ref.node) : null;
+      if (item) { holder = item; index = null; }
+      var dest = holder ? holder.children || (holder.children = []) : studio.state().content.components;
+      ref.list.splice(ref.index, 1);
+      var at = index === null ? dest.length : dest === ref.list && ref.index < index ? index - 1 : index;
+      dest.splice(at, 0, ref.node);
+      changed(qid);
+      if (holder && studio.sayIfOpen) studio.sayIfOpen(holder, ref.node);
+    }
     function changed(qid) {
       studio.afterModelChange();
       selectShown(qid);
@@ -1512,11 +1526,8 @@ export const module: StudioModule = {
         if (parent === ref.parent && place.to === ref.index) return;
         // A vertical canvas drop leaves its side-by-side row, then moveNodeTo
         // transfers the node (ui-section-studio.ts:9117–9121,7145).
-        leaveSiblingRow(ref);
-        var dest = parent ? parent.node.children || (parent.node.children = []) : studio.state().content.components;
-        ref.list.splice(ref.index, 1);
-        dest.splice(place.to, 0, ref.node);
-        changed(ref.node.question_id);
+        // place.to counts without the part itself.
+        put(ref, parent, parent === ref.parent && place.to > ref.index ? place.to + 1 : place.to);
       }
     }
 
@@ -1632,10 +1643,10 @@ export const module: StudioModule = {
         ref.list.splice.apply(ref.list, [ref.index, 1].concat(children));
         changed(children[0].question_id);
       } else if (action === 'move-out' && refs[0].moveOut) {
-        leaveSiblingRow(ref);
-        ref.list.splice(ref.index, 1);
-        ref.parent.list.splice(ref.parent.index + 1, 0, ref.node);
-        changed(qid);
+        var out = ref.parent;
+        // Out of an item of a Fold-out means out of the Fold-out (moveOutOfContainer does the same).
+        if (out.parent && studio.foldItemFor && studio.foldItemFor(out.parent.node, out.index + 1, ref.node)) out = out.parent;
+        put(ref, out.parent, out.index + 1);
       }
     });
     // The menu opens beside its row, above it when there is no room below, and never inside the rail's scroll box.
@@ -1659,11 +1670,7 @@ export const module: StudioModule = {
       var group = selection.targets.find(function (target) { return target.node.question_id === id; });
       if (!group) return;
       // moveIntoContainer (:7234) appends to the chosen group.
-      leaveSiblingRow(ref);
-      ref.list.splice(ref.index, 1);
-      if (!group.node.children) group.node.children = [];
-      group.node.children.push(ref.node);
-      changed(ref.node.question_id);
+      put(ref, group, null);
     });
     studio.on('select', syncSelection);
 

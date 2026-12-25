@@ -5602,6 +5602,8 @@ ${ENGINE_WAY_SCRIPT}
   var typingHere = false;
   var hereWaiting = [];
   inspectorApi.studio = {
+    foldItemFor: function (holder, index, node) { return foldItemFor(holder, index, node); },
+    sayIfOpen: function (holder, node) { sayIfOpen(holder, node); },
     state: function () {
       var open = studioSectionState();
       return state.section_settings_loaded ? withSectionInputs(open) : open;
@@ -8148,7 +8150,8 @@ ${inspector ? `      var foldItem = typeof foldItemFor === 'function' && !isCont
     var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;
     target.splice(at, 0, node);
     afterModelChange();
-    return node;
+${inspector ? `    if (ref && !isContainerType(type) && typeof sayIfOpen === 'function') { sayIfOpen(ref.node, node); }
+` : ""}    return node;
   }
   function insertRelative(qid, where, type, childTypes, defaultProps) {
     var ref = findRef(qid);
@@ -8176,16 +8179,25 @@ ${inspector ? `  // Where a part put into a Fold-out has to stand to fold. The v
       if (found && typeof index === 'number' && i >= index) { break; }
       found = list[i];
     }
-    return found;
+    var ref = found && findRef(found.question_id);
+    return ref && subtreeMaxContainerDepth(node, ref.depth + 1) <= MAX_DEPTH ? found : null;
   }
   // Says why a part just put into a Fold-out can't fold yet: without items, its own parts fold as one, a title text and the rest.
-  function sayIfOpen(holder) {
+  function sayIfOpen(holder, node) {
     var show = holder && holder.props && holder.props.dyn && holder.props.dyn.show_as, list = (holder && holder.children) || [];
-    if (!show || show.mode !== 'collapsible' || list.some(function (n) { return n.children && n.children.length; })) { return; }
+    if (!show || show.mode !== 'collapsible' ) { return; }
+    if (list.some(function (n) { return n.children && n.children.length; })) {
+      if (node && node.children && list.indexOf(node) !== -1 && !/"(TextBlock|QuestionHeadline|Subheadline)"/.test(JSON.stringify(node))) {
+        showRefusal('This group stays open: it has no title, and there is no room for it inside an item. Put a text into it.');
+      }
+      return;
+    }
     var title = list.some(function (n) { return n.type === 'TextBlock' || n.type === 'QuestionHeadline' || n.type === 'Subheadline'; });
     if (title && list.length > 1) { return; }
     showRefusal(title ? 'This text stays open: a Fold-out needs a title and something under it. Put another part into it.'
       : 'This part stays open: a Fold-out needs a title. Put a text into it.');
+    var note = typeof document === 'undefined' ? null : document.querySelector('[data-studio-drop-refusal]');
+    if (note && note.scrollIntoView) { note.scrollIntoView({ block: 'nearest' }); }
   }
 ` : ""}  function moveNodeTo(qid, parentQid, index) {
     var ref = findRef(qid);
@@ -8224,7 +8236,7 @@ ${inspector ? `      var foldItem = typeof foldItemFor === 'function' && ref.par
     if (at > target.length) { at = target.length; }
     target.splice(at, 0, ref.node);
     afterModelChange();
-${inspector ? `    if (pref && ref.parent !== pref.node && typeof sayIfOpen === 'function') { sayIfOpen(pref.node); }
+${inspector ? `    if (pref && ref.parent !== pref.node && typeof sayIfOpen === 'function') { sayIfOpen(pref.node, ref.node); }
 ` : ""}    return true;
   }
   function moveWithin(qid, delta) {
