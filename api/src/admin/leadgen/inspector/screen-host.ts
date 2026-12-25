@@ -265,10 +265,12 @@ export function savedThemeProviderScript(themeId: string): string {
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
       if (changed.filter(function (path) {
+        if (same(stored.item, record, path)) return false;
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
         return refused[path] >= turn; // a press from before the refusal is no second one
       }).length) throw clash;
       var next = JSON.parse(JSON.stringify(stored.item));
+      (function fill(to, from) { Object.keys(from || {}).forEach(function (key) { if (to[key] === undefined || to[key] === null) to[key] = from[key]; else if (typeof to[key] === 'object' && !Array.isArray(to[key])) fill(to[key], from[key]); }); }(next, loaded));
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
       return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
