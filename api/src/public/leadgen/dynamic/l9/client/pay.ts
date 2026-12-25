@@ -17,7 +17,7 @@ export type ChargedPrices = { cents: number; regular?: number; renewal?: number 
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
-  emit_moments?: boolean; checkoutSource?: string; shownAmount?: string;
+  emit_moments?: boolean; checkoutSource?: string; terms?: { regular?: number; renewal?: number }; shownAmount?: string;
 };
 type PaymentSuccessExtra = {
   planName?: string;
@@ -63,10 +63,13 @@ export function buildPaymentRequest(
   answer: OfferAnswer, product: OfferProduct, { cents, list }: Price,
   config: Pick<LgDynEngineApi["config"], "quote_id" | "variant_label">, mode: "buy" | "one_tap" = "buy",
 ) {
+  const next = answer.products.find(row => row.key === product.renews_into && row !== product);
+  const units = (row: OfferProduct) => chargeUnits(row.regular_cents, answer.currency.code, "stripe");
   const req: Parameters<PaymentHost["mount"]>[1] & PaymentReqExtra = {
     offerId: answer.offer.id, planId: product.id, ...(list && { priceListId: list.id }), mode,
     ticket: answer.ticket, amountCents: chargeUnits(cents, answer.currency.code, answer.offer.provider), currency: answer.currency.code, productKey: product.key,
     variantLabel: config.variant_label, quote: config.quote_id, emit_moments: true, checkoutSource: answer.offer.id,
+    ...(mode === "buy" && product.kind === "subscription" && !product.addon && { terms: { regular: units(product), ...(next && { renewal: units(next) }) } }),
   };
   return req;
 }

@@ -41,6 +41,8 @@ export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
   ticket?: string;
   texts?: PaymentTexts;
   amountCents?: number;
+  /** The regular and the next plan's price the page was drawn with, in Stripe's units. */
+  terms?: { regular?: number; renewal?: number };
   currency?: string;
   /** The converted price on the plan card, when it differs from the charge currency. */
   shownAmount?: string;

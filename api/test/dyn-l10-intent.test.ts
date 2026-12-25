@@ -1323,6 +1323,32 @@ describe("Stripe intent", () => {
     expect(stripeCalls("DELETE")).toHaveLength(0);
   });
 
+  it("keeps the first and the next Stripe price of a real purchase with its attempt", async () => {
+    offer.products = [{ ...item, period: { unit: "week", count: 12 }, plan_type_label: "12_week", renews_into: "renewal" },
+      { ...item, id: "renewal", app_plan_id: "renewal-plan" }];
+    reply("GET", account + "/stripe/plans", { success: true, data: [
+      { ...appPlan, intervalCount: 12 }, { ...appPlan, _id: "renewal-plan", stripePriceId: "price_next" }] });
+    expect((await intent()).status).toBe(200);
+    expect(JSON.parse((await getAttempt(env.DB, attempt))!.resultJson!).plan).toMatchObject({ firstPrice: "price_catalog", nextPrice: "price_next" });
+  });
+
+  it.each(["app_account", "offer"] as const)("creates nothing under a renewal price the page didn't show (%s pricing)", async source => {
+    offer.payment_settings!.plan_source = source;
+    const answer = await intent({ shown: { regular: 1999 } });
+    expect(await answer.json()).toEqual({ changed: { regular: 2400, amountCents: 2400, currency: "usd" } });
+    expect(stripeCalls("POST")).toEqual([]);
+    expect((await intent({ shown: { regular: 2400 } })).status).toBe(200);
+    expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
+  });
+
+  it("gives a silent app five seconds, then charges nothing", async () => {
+    const limit = vi.spyOn(AbortSignal, "timeout");
+    routes.set("GET " + account + "/stripe/plans", () => { throw new DOMException("late", "TimeoutError"); });
+    expect((await intent({ shown: { regular: 2400 } })).status).toBeGreaterThanOrEqual(400);
+    expect(limit).toHaveBeenCalledWith(5000);
+    expect(stripeCalls("POST")).toEqual([]);
+  });
+
   it("requires a v4 attempt UUID and a main Stripe subscription", async () => {
     await expectError(await intent({ attempt_id: attempt.replace("-4974", "-1974") }), 400, "VALIDATION_CLIENT_ATTEMPT_ID");
     offer.products = [{ ...item, kind: "addon" }];

@@ -370,7 +370,11 @@ export function renderPlans(
   const trial = !addon && picked ? freeTrialDays(answer, picked) : 0;
   if (trial && picked) {
     const free = units(trial, "day"), every = units(picked.interval.count, picked.interval.unit), price = money(picked.regular_cents);
-    finePrint("data-l9-trial", english ? `Free for ${free}, then ${price} every ${every}.` : `${free}: ${money(0)} → ${price} / ${every}`);
+    // All the steps in their order: the free days, the first plan's own period, the plan it renews into.
+    const next = answer.products.find(product => product.key === picked.renews_into && product !== picked);
+    const after = next && next.interval.unit !== "once" ? `${money(next.regular_cents)} ${english ? "every" : "/"} ${units(next.interval.count, next.interval.unit)}` : undefined;
+    finePrint("data-l9-trial", english ? `Free for ${free}, then ${price} ${after ? `for ${every}, then ${after}` : `every ${every}`}.`
+      : `${free}: ${money(0)} → ${price} / ${every}${after ? ` → ${after}` : ""}`);
   }
   // An add-on that renews always says so; a plan's sentence is the operator's own. Without words for the page's language, the line has none.
   const template = cardLook?.line_under_button ?? (addon && picked?.kind === "subscription" ? english ? "Renews at {renews_at} every {period}." : "{renews_at} / {period}" : undefined);

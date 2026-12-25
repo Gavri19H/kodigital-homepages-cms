@@ -59,7 +59,7 @@ async function fetchPlans(base: string, fetchImpl: typeof fetch): Promise<Runtim
 
   let payload: unknown;
   try {
-    const response = await fetchImpl(`${base}/stripe/plans`, { method: "GET", redirect: "manual" });
+    const response = await fetchImpl(`${base}/stripe/plans`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(5000) });
     if (response.ok) payload = await response.json();
   } catch (cause) {
     throw new PaymentInputError("PLANS_UPSTREAM", { cause });

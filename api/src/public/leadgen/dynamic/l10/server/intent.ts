@@ -171,7 +171,7 @@ async function readSelection(c: PaymentContext) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
   if (!useFallback) {
-    return { body, quoteId: quote.id, offer, product, priceListId, samePrice: true, carried: false, fallbackSource: undefined };
+    return { body, quoteId: quote.id, offer, product, priceListId, samePrice: true, carried: false, fallbackSource: undefined, page: { offer, product } };
   }
   const mapped = await resolveCardFallback(c.env, offer, product, priceListId);
   // A PayPro bearer and its checkout lease belong to the originating app account.
@@ -180,7 +180,7 @@ async function readSelection(c: PaymentContext) {
       mapped.offer.payment_settings.app_api_base?.replace(/\/+$/u, "") !== accountBase)) {
     throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
   }
-  return { body, quoteId: quote.id, ...mapped };
+  return { body, quoteId: quote.id, ...mapped, page: { offer, product } };
 }
 
 // An extra list of this offer that the signed ticket left out: the quote never applies it.
@@ -221,6 +221,33 @@ function publicAppBase(base: string | undefined): string | undefined {
     return base;
   }
   return undefined;
+}
+
+type Terms = { regular?: number; renewal?: number };
+/** Stripe's minor units, also for a page drawn from a PayPro offer. */
+function typedTerms({ offer, product }: Selection["page"]): Terms {
+  const units = (cents: number) => offer.provider === "stripe" ? cents
+    : chargeUnits(Math.round(100 * majorAmount(cents, offer.currency_display, offer.provider)), offer.currency_display, "stripe");
+  const next = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
+  return { regular: units(product.regular_cents), ...(next && { renewal: units(next.regular_cents) }) };
+}
+
+/** What will be charged, under the names the page has for it: one regular price, or that and the next plan's. */
+function chargedTerms({ page }: Selection, { plan, renewalPlan }: CheckoutPlans): Terms {
+  const next = (renewalPlan ?? plan).price;
+  return page.product.renews_into && page.product.renews_into !== page.product.id ? { regular: plan.price, renewal: next } : { regular: next };
+}
+
+/** The price pressed under is the price charged now and at the renewal: anything else goes back to the page first. */
+async function changedTerms(env: Env, selection: Selection, plans: CheckoutPlans) {
+  const { shown } = selection.body;
+  if (!isRecord(shown)) return;
+  const charged = chargedTerms(selection, plans);
+  // The first plan's own price only matters when it will be charged: after a free trial, or as the renewal.
+  if ((charged.renewal === undefined || shown.renewal === charged.renewal) &&
+      (charged.renewal !== undefined && !plans.trialDays || shown.regular === charged.regular)) return;
+  const { amountCents, currency } = await preparePrice(env, selection);
+  return { ...charged, amountCents, currency };
 }
 
 async function preparePrice(env: Env, selection: Selection) {
@@ -277,14 +304,13 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
         // The charge itself refuses when Stripe's price can't be read.
         if (selection.body.mode === "one_tap") return oneTapCharge(c.env, offer, product, price.amountCents, couponFor(offer, selection.priceListId, product.id))
           .then(({ amount }) => ({ ...price, amountCents: amount }), () => price);
-        if (offer.provider !== "stripe" || product.kind !== "subscription" || settings?.plan_source !== "app_account") return price;
+        if (offer.provider !== "stripe" || product.kind !== "subscription") return price;
         // Named only when they differ from the typed prices the page was drawn from.
         const plans = await requestedPlans(c.env, offer, product, selection.carried).catch(() => undefined);
-        const same = (plan: { price: number; currency: string } | undefined, typed: number | undefined) =>
-          !plan || plan.price === typed || plan.currency.toLowerCase() !== price.currency.toLowerCase();
-        const renewal = plans?.renewalPlan && findProduct(offer, product.renews_into!);
-        return { ...price, ...(!same(plans?.plan, product.regular_cents) && { regularCents: plans!.plan.price }),
-          ...(!same(plans?.renewalPlan, renewal?.regular_cents) && { renewalCents: plans!.renewalPlan!.price }) };
+        if (!plans || plans.plan.currency.toLowerCase() !== price.currency.toLowerCase()) return price;
+        const typed = typedTerms(selection.page), charged = chargedTerms(selection, plans);
+        return { ...price, ...(charged.regular !== typed.regular && { regularCents: charged.regular }),
+          ...(charged.renewal !== typed.renewal && { renewalCents: charged.renewal }) };
       }),
     ]);
     const payproPack = offer.provider === "paypro" ? LG_DYN_PACKS["l10-paypro"] : undefined;
@@ -805,7 +831,7 @@ async function verifyLegacyConfirmation(
 
 async function lockedIntent(
   c: PaymentContext, selection: Selection, input: IntentInput, buyer: Buyer, audit: RequestAudit,
-): Promise<IntentConfirmation> {
+): Promise<IntentConfirmation | { changed: NonNullable<Awaited<ReturnType<typeof changedTerms>>> }> {
   const { quoteId, offer, product } = selection;
   const buyerKey = buyer.userId ?? buyer.email;
   const priceListId = selection.priceListId ?? null;
@@ -876,6 +902,8 @@ async function lockedIntent(
     }
     return saved;
   }
+  const changed = await changedTerms(c.env, selection, plans);
+  if (changed) return { changed };
   const result = await createSubscription(c, api, selection, input, buyer, plans, created ? undefined : attempt, audit);
   if (audit.branch) {
     plan.firstPrice = audit.branch === "C" ? plans.plan.introStripePriceId : plans.plan.stripePriceId;
@@ -919,12 +947,17 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
     }, { ttlMs: 120_000 }).catch(error => {
       throw checkoutError(error, true);
     });
+    if ("changed" in result) {
+      code = "PRICE_CHANGED";
+      response = json(result);
+    } else {
     // Both fresh and replayed confirmations mint a proof for this response only.
     const token = await mintFinalizeToken(key, input.attemptId, buyerKey);
     response = json({ ...result, finalize_token: token });
     response.headers.append("Set-Cookie", serialize(finalizeCookieName(input.attemptId), token, {
       path: "/lg/dyn/pay/stripe/finalize", maxAge: finalizeTtlSeconds, httpOnly: true, secure: true, sameSite: "Strict",
     }));
+    }
   } catch (error) {
     const failure = checkoutError(error);
     code = failure.code;

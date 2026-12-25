@@ -72,8 +72,8 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
 
   const transition = renewalPlan !== undefined && renewalPlan.planId !== plan.planId;
   const trialDays = input.trialDays ?? 0;
-  // A coupon for the first payment would be spent on a free trial's 0.00. After the trial comes the plan's own price.
-  const firstPrice = trialDays > 0 && plan.firstChargePrice !== undefined && plan.firstChargePrice < plan.price ? undefined : plan.firstChargePrice;
+  // The first payment of a free trial is 0.00, and a coupon would be spent on it. After the trial comes the plan's own price.
+  const firstPrice = trialDays > 0 ? undefined : plan.firstChargePrice;
   let branch: SubscriptionBranch;
   let fallbackName = "4-week";
   let priceId = plan.stripePriceId;
