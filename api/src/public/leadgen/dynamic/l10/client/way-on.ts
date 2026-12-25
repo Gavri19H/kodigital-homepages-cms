@@ -12,7 +12,7 @@ function laterScreens(engine: LgDynEngineApi): number[] {
     return section && section.display_mode !== "popup" && engine.sectionEl(i)?.hidden !== false;
   });
   const getsApp = (i: number) => sections[i]!.components.some(part => part.type === "GetApp");
-  return getsApp ? later.reverse() : [];
+  return [...later.filter(getsApp), ...later.filter(i => !getsApp(i)).reverse()];
 }
 
 /** The buyer already has the membership: the sentence, and a button to the app. Nothing here counts them as paid. */
@@ -25,7 +25,11 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
     for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.
       engine.goTo(to);
-      if (engine.current() === from) continue;
+      if (engine.current() === from) {
+        const el = engine.sectionEl(to), here = engine.sectionEl(from);
+        if (el && here) { here.hidden = true; el.hidden = false; here.style.display = "none"; el.style.display = "block"; }
+        return;
+      }
       // The second tap of a double press must not land on the new screen.
       const swallow = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
       window.addEventListener("click", swallow, true);
