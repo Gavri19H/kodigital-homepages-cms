@@ -115,6 +115,13 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
         const { returned, ...receipt } = await finalizeAway(quote, away);
         const { offerId, planId, fallback } = returned;
         const sold = soldBy(engine, away.section, offerId);
+        const saved = loadAttempt(quote);
+        // Finished here before, and the bank's address opened again: only say so.
+        if (!sold && saved?.succeeded && saved.attemptId === away.attemptId) {
+          forgetAwayReturn(quote, away.attemptId);
+          say("paypro_already_active");
+          return done();
+        }
         // Without a Checkout no part reports the purchase or leads on from it.
         resume({ away: sold ? {} : { stands: () => say("paypro_already_active") }, token: null, receipt: Promise.resolve(receipt), attempt: {
           attemptId: away.attemptId, section: 0, ...sold, offerId, planId,
