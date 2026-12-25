@@ -648,7 +648,12 @@ registerInspectorWidget({
       return;
     }
     var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
-    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.'); return; }
+    // The funnel's Short messages have no place for these: they stay on this toast, and the message says so.
+    var ownOnly = { bar_colour: 'Bar colour', icon_colour: 'Icon colour', text_size_px: 'Text size', width: 'Width', height: 'Height', height_px: 'Height' };
+    var stays = Object.keys(ownOnly).filter(function (key) { return toast[key] !== undefined && !themeToast[key]; })
+      .map(function (key) { return ownOnly[key]; }).filter(function (name, at, all) { return all.indexOf(name) === at; });
+    var staysText = stays.length ? ' These stay on this part only: ' + stays.join(', ') + '.' : '';
+    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.' + staysText); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
     // The funnel default is the theme's Short messages (dyn.toast), kept on the one funnel open in Studio (S0 rows 896
@@ -680,7 +685,7 @@ registerInspectorWidget({
     }).then(function (name) {
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
-      tSay(view, 'Saved for the whole funnel.');
+      tSay(view, 'Saved for the whole funnel.' + staysText);
     }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {

@@ -1397,13 +1397,13 @@ export function studioRecordsScript(): string {
       var look = partLook(ctx);
       if (!look) return;
       Array.prototype.forEach.call(root.querySelectorAll('[data-look-funnel-note]'), function (note) { note.parentNode.removeChild(note); });
-      var values = {};
+      var values = {}, part;
       var unstorable = false;
       try {
         // Studio Save can install a collected clone before the open panel receives it.
         var selected = ctx.studio && typeof ctx.studio.selected === 'function' && ctx.studio.selected();
         var node = selected && selected.question_id && selected.question_id === ctx.record.question_id ? selected : ctx.record;
-        var part = inspector.collect(node).record;
+        part = inspector.collect(node).record;
         look.targets.forEach(function (target) {
           var keys = target.path.split('.');
           var group = keys[0];
@@ -1445,7 +1445,8 @@ export function studioRecordsScript(): string {
           if (paths.length) inspector.records('funnel-theme', funnelTheme);
         });
       }).then(function () {
-        lookMessage('Saved as the funnel default.');
+        lookMessage('Saved as the funnel default.' + (inspector.lookStays ? inspector.lookStays(ctx.controlId.split('/')[0],
+          look.targets.map(function (target) { return target.from; }), part) : ''));
       }, lookFailure);
     });
   }

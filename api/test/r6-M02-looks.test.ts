@@ -12,9 +12,9 @@ import { M02_ENTRIES } from "../src/admin/leadgen/inspector/spec/std/M02";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { dynQuoteAreas, packsFor } from "../src/public/leadgen/dynamic/registry";
-import { lookPaths, lookUnitsFor, type LookControl } from "../src/public/leadgen/dynamic/r6-m02/look-units";
+import { lookPaths, lookStays, lookUnitsFor, type LookControl } from "../src/public/leadgen/dynamic/r6-m02/look-units";
 import {
-  applyPartLooksToContentJson, applyPartLooksToNodes, applyQuotePartLooks, lookEntryOf, M02_LOOK_ENTRIES, M02_LOOK_UNITS, M02_TYPE_MAP,
+  applyPartLooksToContentJson, applyPartLooksToNodes, applyQuotePartLooks, lookEntryOf, M02_LOOK_ENTRIES, M02_ENTRY_SET, M02_LOOK_UNITS, M02_TYPE_MAP,
   PART_LOOKS_AREA, validatePartLooks,
 } from "../src/public/leadgen/dynamic/r6-m02/looks";
 
@@ -205,5 +205,37 @@ describe.skipIf(!haveSnapshot)("M02 visitor drawing on Walk section 82", () => {
     ensureDynamicRegistered();
     const config = (json: string) => ({ sections: [{ components: JSON.parse(json).components }] }) as never;
     expect(packsFor(config(rows[0]!.section.content_json))).toEqual(packsFor(config(section82!.content_json)));
+  });
+});
+
+// S0-0375: whatever a part's Style tab can set either goes along with "Use for whole funnel" or is named as staying.
+describe("Use for whole funnel leaves nothing out without a word", () => {
+  it("every setting of every part's Style tab is sent or named", async () => {
+    const { lookNames } = await import("../src/admin/leadgen/inspector/widgets/r6/m02");
+    const names = lookNames(), silent: string[] = [];
+    let walked = 0;
+    for (const entry of M02_ENTRY_SET) {
+      const controls = controlsOf(entry);
+      const sent = lookPaths(lookUnitsFor(entry, controls, bindings));
+      for (const control of controls) {
+        const binding = bindings[control.id];
+        if (!control.id.startsWith(entry + "/style/") || !binding || (binding.owner && binding.owner !== "part")) continue;
+        const homes = [binding.path, ...(binding.valueMap ?? []).map((v: any) => v.path), ...(binding.owns ?? [])];
+        for (const path of new Set<string>(homes.filter(p => typeof p === "string" && p && !p.includes("$")))) {
+          walked++;
+          const record: any = {};
+          path.split(".").reduce((at, key, i, all) => at[key] = i === all.length - 1 ? "x" : {}, record);
+          if (sent.some(p => p === path || path.startsWith(p + ".") || p.startsWith(path + "."))) continue;
+          const named = lookStays(entry, controls, bindings, sent, record, names);
+          if (!named.length) silent.push(`${control.id} ${path}`);
+        }
+      }
+    }
+    expect(walked).toBeGreaterThan(100);
+    expect(silent).toEqual([]);
+  });
+  it("names a value of the part's own look by its element and setting", async () => {
+    const { lookNames } = await import("../src/admin/leadgen/inspector/widgets/r6/m02");
+    expect(lookStays("part-picture", [], {}, [], { look: { headline: { "place.above": 48 } } }, lookNames())).toEqual(["Headline: space above"]);
   });
 });

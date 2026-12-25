@@ -8,11 +8,12 @@
 // the person picks when several do. The widget never writes on its own: open + Save writes nothing.
 import { embedFn } from "../../../embed-fn";
 import {
-  LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookUnitsFor,
+  LOOK_RESET_KEEPS, lookPaths, lookResetKeeps, lookResetPaths, lookStays, lookUnitsFor,
 } from "../../../../../public/leadgen/dynamic/r6-m02/look-units";
 import { ACTION_LOOK_ENTRIES, M02_ENTRY_SET, PART_LOOK_TYPES } from "../../../../../public/leadgen/dynamic/r6-m02/looks";
 import { FUNNEL_LOOK_HEADING, FUNNEL_LOOK_HINT, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
+import { lookPanelKinds, lookPanelRole } from "../../../look-panel/model";
 import { registerInspectorWidget } from "../../adapter";
 
 export const WIDGET_ID = "r6-m02";
@@ -23,6 +24,12 @@ const RESET_KEEPS = Object.fromEntries([...M02_ENTRY_SET].map(entry => [entry, {
   keeps: lookResetKeeps(entry, PART_LOOK_TYPES),
   items: Object.fromEntries(Object.entries(LOOK_RESET_KEEPS[entry] ?? {}).filter(([, fields]) => fields.length)),
 }]));
+
+/** The names of a part's own look values, as the look panel shows them. */
+export const lookNames = () => ({
+  roles: Object.fromEntries(lookPanelKinds().map(k => [k.role, k.label])),
+  keys: Object.fromEntries(lookPanelKinds().flatMap(k => lookPanelRole(k.role).tabs.flatMap(t => t.keys.map(key => [key.key, key.label])))),
+});
 
 // The picker stands last: it appears once the funnels are read, and must not move the buttons.
 const html = () => `<div class="lg-insp-m02">`
@@ -61,6 +68,13 @@ registerInspectorWidget({
   };
   var m02UnitsFor = ${embedFn(lookUnitsFor)};
   var m02PathsOf = ${embedFn(lookPaths)};
+  var m02StaysOf = ${embedFn(lookStays)};
+  var m02Names = ${jsonForScriptTag(lookNames())};
+  // The sentence that names what a press leaves on the part; '' when everything went along.
+  window.__LG_INSPECTOR__.lookStays = function (entry, sent, part) {
+    var names = data.entries[entry] ? m02StaysOf(entry, data.entries[entry].controls, data.bindings, sent, part, m02Names) : [];
+    return names.length ? ' These stay on this part only: ' + names.join(', ') + '.' : '';
+  };
   var m02ResetPathsOf = ${embedFn(lookResetPaths)};
   var m02Keeps = ${jsonForScriptTag(RESET_KEEPS)};
   var m02Lists = new Map();
@@ -201,8 +215,10 @@ registerInspectorWidget({
       var value = m02Read(part, path);
       if (value !== undefined) look[path] = JSON.parse(JSON.stringify(value));
     });
+    var stays = window.__LG_INSPECTOR__.lookStays(view.entry, view.paths, part);
     if (!Object.keys(look).length) {
-      m02Note(view, 'Change the style of this part first.');
+      m02Note(view, stays ? 'Nothing saved for the whole funnel.' + stays
+        : 'Change the style of this part first.');
       return;
     }
     var kind = view.name.toLowerCase();
@@ -217,7 +233,7 @@ registerInspectorWidget({
     }).then(function (body) {
       var saved = body.funnels && body.funnels[0];
       if (saved) target.looks = saved.looks;
-      m02Show(slot, 'Saved for the whole funnel.');
+      m02Show(slot, 'Saved for the whole funnel.' + stays);
     }, function (error) { m02Note(view, 'Could not save. ' + error.message); });
   }
   // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind

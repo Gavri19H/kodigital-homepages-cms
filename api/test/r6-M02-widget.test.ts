@@ -229,3 +229,16 @@ it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the perso
   expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17");
   expect(ui.api.collectOwners()).toEqual([]);
 });
+
+it.skipIf(!haveSnapshot)("a setting that can't go to the funnel is named in the answer to the press", async () => {
+  const node = nodeIn(row!.content_json, muted), before = row!.content_json;
+  row!.content_json = before.replace(JSON.stringify(node), JSON.stringify({ ...node, look: { body_text: { "place.above": 48 } } }));
+  expect(row!.content_json).not.toBe(before);
+  try {
+    const ui = studio(muted, 16, [{ ...walk, looks: {} }]);
+    ui.loaded();
+    await ui.ready();
+    ui.part("[data-m02-use]").click();
+    await vi.waitFor(() => expect(ui.part("[data-m02-note]").textContent).toMatch(/^Saved for the whole funnel\. These stay on this part only: .*space above/));
+  } finally { row!.content_json = before; }
+});

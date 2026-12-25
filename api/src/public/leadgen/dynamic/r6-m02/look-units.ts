@@ -57,6 +57,45 @@ export function lookUnitsFor(
   return units;
 }
 
+// What a part has set in its Style tab that the press does not send (`sent` = lookPaths): it stays on this part, and the
+// message names it. `looks` = the names of the element kinds and keys a part's own look can hold. ES5: embedded in the editor.
+export function lookStays(
+  entryId: string, controls: readonly LookControl[], bindings: Readonly<Record<string, unknown>>,
+  sent: readonly string[], record: unknown, looks: { roles: Record<string, string>; keys: Record<string, string> },
+): string[] {
+  var names: string[] = [];
+  function add(name: string) {
+    name = name.replace(/ \(.*\)$/, "");
+    if (names.indexOf(name) === -1) names.push(name);
+  }
+  function has(path: string): boolean {
+    var value = path.split(".").reduce(function (parent: any, key) {
+      return parent !== null && typeof parent === "object" && Object.prototype.hasOwnProperty.call(parent, key) ? parent[key] : undefined;
+    }, record);
+    return value !== undefined && value !== null && value !== "";
+  }
+  controls.forEach(function (control) {
+    if (control.id.indexOf(entryId + "/style/") !== 0 || control.id.indexOf("/look-for-the-whole-funnel") !== -1) return;
+    var binding = bindings[control.id] as Record<string, any> | undefined;
+    if (!binding || (binding.owner && binding.owner !== "part")) return;
+    var paths: unknown[] = binding.kind === "widget" ? binding.owns || []
+      : [binding.path].concat((binding.valueMap || []).map(function (entry: { path?: string }) { return entry.path; }));
+    if (paths.some(function (path) {
+      return typeof path === "string" && path && path.indexOf("$") === -1 && has(path) && !sent.some(function (other) {
+        return other === path || path.indexOf(other + ".") === 0 || other.indexOf(path + ".") === 0;
+      });
+    })) add(control.label || control.id);
+  });
+  var own = (record && (record as Record<string, any>).look) || {};
+  Object.keys(own).forEach(function (role) {
+    Object.keys(own[role] || {}).forEach(function (key) {
+      var at = key.split("@")[0]!;
+      add((looks.roles[role] || role.replace(/_/g, " ")) + ": " + (looks.keys[at] || at.replace(/[._]/g, " ")).toLowerCase());
+    });
+  });
+  return names;
+}
+
 // Every path of the look once, an ancestor standing for the paths under it.
 export function lookPaths(units: readonly LookUnit[]): string[] {
   var all: string[] = [];
