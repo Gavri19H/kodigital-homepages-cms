@@ -687,6 +687,7 @@ describe("the buyer who closes the page right after paying", () => {
     env.DYN_FINALIZE_SINCE = "2020-01-01T00:00:00Z";
     Object.assign(sub.latest_invoice, { status: "paid", billing_reason: "subscription_create" });
     charge = { paid: true, amount_refunded: 0 };
+    reply("GET", stripe + "/v1/refunds", { data: [], has_more: false });
     routes.set("GET " + stripe + piPath, () => Response.json({ id: "pi_initial", status: "succeeded", latest_charge: charge }));
   });
   let charge: { paid: boolean; amount_refunded: number };

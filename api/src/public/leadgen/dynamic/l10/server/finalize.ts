@@ -325,43 +325,65 @@ type FirstPayment = {
   status: string; latest_charge?: { paid?: boolean; amount_refunded?: number; refunded?: boolean; disputed?: boolean } | string | null;
 };
 
+type JobRecord = { type?: string; clientSecret?: string; jobRefusal?: string };
+
 // Without the page nobody vouches for the buyer. Stripe calls a trial or a first payment of 0 "trialing" or "active"
 // before any card is given, and a refund changes neither the subscription nor its invoice. Anything unclear is a no.
-async function confirmPurchase(api: StripeApi, id: string): Promise<void> {
-  const refuse = () => new OfferError("FINALIZE_NOT_CONFIRMED", 409);
-  const unread = () => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); };
-  const sub = await api.call<Confirmation>({
-    method: "GET", path: "/v1/subscriptions/" + encodeURIComponent(id), params: { expand: ["latest_invoice.payments"] },
-  }).catch(unread);
+// Returns the card the setup saved: Stripe promises it on the subscription only after a payment.
+async function confirmPurchase(api: StripeApi, attempt: PayAttempt): Promise<string | undefined> {
+  const id = attempt.providerRef!;
+  const refuse = (reason: string) => new OfferError("FINALIZE_NOT_CONFIRMED", 409, { cause: reason });
+  const read = <T>(path: string, params: Record<string, unknown>) => api.call<T>({ method: "GET", path, params })
+    .catch((): never => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); });
+  const sub = await read<Confirmation>("/v1/subscriptions/" + encodeURIComponent(id), { expand: ["latest_invoice.payments"] });
   const invoice = sub?.latest_invoice;
-  if (sub?.id !== id || sub.status !== "active" && sub.status !== "trialing" ||
-      sub.cancel_at || sub.cancel_at_period_end || sub.canceled_at || sub.pending_setup_intent ||
-      invoice?.status !== "paid" || invoice.billing_reason !== "subscription_create" || invoice.post_payment_credit_notes_amount) throw refuse();
+  if (sub?.id !== id || sub.status !== "active" && sub.status !== "trialing") throw refuse("NOT_ACTIVE");
+  if (sub.cancel_at || sub.cancel_at_period_end || sub.canceled_at) throw refuse("CANCELLED");
+  if (invoice?.status !== "paid" || invoice.billing_reason !== "subscription_create") throw refuse("FIRST_INVOICE_NOT_PAID");
+  if (invoice.post_payment_credit_notes_amount) throw refuse("REFUNDED");
   if (invoice.amount_paid === 0) {
-    if (!idOf(sub.default_payment_method)) throw refuse();
-    return;
+    // The attempt keeps the setup's secret, which starts with the setup's id.
+    const saved = JSON.parse(attempt.resultJson ?? "{}") as JobRecord;
+    const setupId = idOf(sub.pending_setup_intent) ?? (saved.type === "setup" ? saved.clientSecret?.split("_secret_")[0] : undefined);
+    const setup = setupId ? await read<{ status: string; payment_method?: Ref }>("/v1/setup_intents/" + encodeURIComponent(setupId), {}) : undefined;
+    if (setup && setup.status !== "succeeded") throw refuse("SETUP_NOT_CONFIRMED");
+    const method = idOf(sub.default_payment_method) ?? idOf(setup?.payment_method);
+    if (!method) throw refuse("NO_CARD");
+    return method;
   }
-  const payments = (invoice.payments?.data ?? []).map(({ payment }) => idOf(payment.payment_intent));
-  if (!payments.length) throw refuse();
+  if (sub.pending_setup_intent) throw refuse("SETUP_NOT_CONFIRMED");
   let paid = false;
-  for (const payment of payments) {
-    if (!payment) throw refuse();
-    const intent = await api.call<FirstPayment>({
-      method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(payment), params: { expand: ["latest_charge"] },
-    }).catch(unread);
+  for (const { payment } of invoice.payments?.data ?? []) {
+    const intentId = idOf(payment.payment_intent);
+    if (!intentId) throw refuse("PAYMENT_UNKNOWN");
+    const intent = await read<FirstPayment>("/v1/payment_intents/" + encodeURIComponent(intentId), { expand: ["latest_charge"] });
     const charge = intent?.latest_charge;
     // An attempt that didn't go through can stay beside the one that did.
     if (intent?.status !== "succeeded") continue;
-    // A partial refund counts as a refund.
-    if (!charge || typeof charge === "string" || !charge.paid || charge.amount_refunded !== 0 || charge.refunded || charge.disputed) throw refuse();
+    if (!charge || typeof charge === "string" || !charge.paid) throw refuse("PAYMENT_UNKNOWN");
+    // A partial refund counts as a refund, and so does one that is still on its way.
+    const refunds = await read<{ data: { status?: string | null }[]; has_more: boolean }>("/v1/refunds", { payment_intent: intentId, limit: 100 });
+    if (!Array.isArray(refunds?.data)) throw refuse("PAYMENT_UNKNOWN");
+    if (charge.amount_refunded !== 0 || charge.refunded || refunds.has_more ||
+        refunds.data.some(({ status }) => status !== "failed" && status !== "canceled")) throw refuse("REFUNDED");
+    if (charge.disputed) throw refuse("DISPUTED");
     paid = true;
   }
-  if (!paid) throw refuse();
+  if (!paid) throw refuse("NOT_PAID");
+}
+
+/** The attempt remembers why the job left it, so that the log says it once and not every minute. */
+async function noteRefusal(db: D1Database, attempt: PayAttempt, reason: string): Promise<void> {
+  const saved = JSON.parse(attempt.resultJson ?? "{}") as JobRecord;
+  if (saved.jobRefusal === reason) return;
+  await updateAttempt(db, attempt.attemptId, { resultJson: JSON.stringify({ ...saved, jobRefusal: reason }) });
+  console.warn("FINALIZE_SWEEP_REFUSED", { attemptId: attempt.attemptId, reason });
 }
 
 async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string, unattended = false) {
   const api = createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, attempt.mode) });
-  const confirm = unattended ? () => confirmPurchase(api, attempt.providerRef!) : undefined;
+  let method: string | undefined;
+  const confirm = unattended ? async () => { method = await confirmPurchase(api, attempt); } : undefined;
   await confirm?.();
   const sub = await api.call<Subscription>({
     method: "GET", path: "/v1/subscriptions/" + encodeURIComponent(attempt.providerRef!),
@@ -371,6 +393,7 @@ async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: Dy
   if (userId !== undefined && sub.metadata?.userId !== userId) throw new OfferError("FINALIZE_NOT_OWNER", 403);
   if (sub.status === "canceled" || sub.status === "incomplete_expired") throw new OfferError("FINALIZE_GONE", 410);
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
+  if (method) sub.default_payment_method ??= method;
   try {
     // The buyer can cancel while we work, so the job asks again right before the plan change.
     return await finalizeActiveSubscription(c, attempt, offer, api, sub, confirm);
@@ -529,7 +552,12 @@ export async function finalizeOpenAttempts(env: Env, now: Date): Promise<void> {
       const userId = offer.payment_settings?.identity === "app_account" ? attempt.buyerKey : undefined;
       await withVisitorLock(env.DB, purchaseLockKey({ userId }, id), async () => {
         const current = await getAttempt(env.DB, id);
-        if (current?.status === "requires_payment" && current.providerRef) await finalizePayment(c, current, offer, userId, true);
+        if (current?.status === "requires_payment" && current.providerRef) {
+          await finalizePayment(c, current, offer, userId, true).catch(async error => {
+            if (error instanceof OfferError && error.code === "FINALIZE_NOT_CONFIRMED") await noteRefusal(env.DB, current, String(error.cause));
+            throw error;
+          });
+        }
       }, { ttlMs: 120_000 });
     } catch (error) {
       const code = error instanceof OfferError || error instanceof PayLockBusyError ? error.code : "FINALIZE_INTERNAL";

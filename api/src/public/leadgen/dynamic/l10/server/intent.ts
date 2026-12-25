@@ -807,7 +807,7 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, ...confirmation } = JSON.parse(attempt.resultJson ?? "{}") as
+    const { priceListId: previousList, fallbackSource, plan, jobRefusal: _jobRefusal, ...confirmation } = JSON.parse(attempt.resultJson ?? "{}") as
       IntentConfirmation & { priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding };
     storedPlan = plan;
     if (fallbackSource?.offerId !== pricing.fallbackSource?.offerId || fallbackSource?.productId !== pricing.fallbackSource?.productId ||
