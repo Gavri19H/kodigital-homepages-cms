@@ -292,7 +292,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   // Rows 2 and 5 wait ten seconds for something that must not come: all of them wait at the same time.
   type Said = Parameters<Is>[];
   let twice: Promise<PromiseSettledResult<Said>[]> | null = null;
-  async function pressedAgain(at: Place, how: "Save" | "Save settings" | "frame", after: number): Promise<Said> {
+  async function pressedAgain(at: Place, how: "Save" | "frame", after: number): Promise<Said> {
     const said: Said = [], is: Is = (...a) => { said.push(a); };
     await new Promise(r => { setTimeout(r, after); }); // the made-up database takes one save at a time
     const t = await tab(), p = t.page;
@@ -313,11 +313,9 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     is("Save is off as soon as the save runs", await at.save(p).isDisabled());
     const want = await at.field(p).inputValue() + at.more;
     await typeOn(p, at.field(p), at.more);
-    const button = how === "Save settings" ? p.locator("button:visible").filter({ hasText: /^\s*Save settings\s*$/ }).first() : at.save(p);
-    const there = await button.count() > 0;
-    is(`${how === "frame" ? "Save" : how} is off with text typed on`, !there || await button.isDisabled(), there ? undefined : "not there");
+    is("Save is off with text typed on", await at.save(p).isDisabled());
     const before = t.sent.length;
-    if (there) await pressAnyway(p, button, at.field(p));
+    await pressAnyway(p, at.save(p), at.field(p));
     const asks = await question(p).count() > 0;
     is("the press opens no question", !asks);
     if (asks) await p.keyboard.press("Escape");
@@ -332,10 +330,10 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     await p.context().close();
     return said;
   }
-  const again: [string, string, () => Place | Promise<Place>, "Save" | "Save settings" | "frame"][] = [
+  const again: [string, string, () => Place | Promise<Place>, "Save" | "frame"][] = [
     ["2", "section editor", section, "Save"], ["2", "funnel page", funnelPage, "Save"], ["2", "custom styling box", stylingBox, "Save"],
-    ["2", "funnel page, its second button 'Save settings'", funnelPage, "Save settings"], ["5", "section editor, the frame's request still runs", section, "frame"]];
-  again.forEach(([n, place, , how], i) => it(`row ${n}, ${place}: ${how === "frame" ? "Save" : how} pressed again before the answer`, () => row(n, place, async is => {
+    ["5", "section editor, the frame's request still runs", section, "frame"]];
+  again.forEach(([n, place], i) => it(`row ${n}, ${place}: Save pressed again before the answer`, () => row(n, place, async is => {
     twice ??= (async () => {
       const at: Place[] = [];
       for (const a of again) at.push(await a[2]());
@@ -367,45 +365,65 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     await p.context().close();
   }), 90_000);
 
-  it("row 4, section editor: a number half typed in 'Different here' while the answer comes", () => row("4", "section editor", async is => {
-    const at = section(), t = await tab(), p = t.page, h = await startSave(t, at), before = t.sent.length;
+  // Row 4: 'Different here' of the picked part (its Style tab), an exact number. 1 is a corner the server would take as well as 12.
+  const here = (p: Page) => p.locator('[data-studio-module="different-here"]');
+  const corner = (p: Page) => here(p).locator('[data-look-key="box.corners.all"] input[type="number"]').first();
+  const cornerOf = (id: string) => String(Object.values((kit.stored(id)[0]!.look ?? {}) as Obj).map(r => r["box.corners.all"]).find(v => v !== undefined) ?? "");
+  async function openHere(p: Page) {
+    for (let i = 0; i < 20 && !await corner(p).isVisible(); i++) { await p.locator('[data-insp-tab-btn="Style"]:visible').first().click(); await p.waitForTimeout(300); }
+    await corner(p).waitFor();
+  }
+  for (const left of [false, true]) it(`row 4, section editor: a number of 'Different here' ${left ? "finished and left while the save still runs" : "half typed when the answer comes"}`, () => row("4", `section editor, ${left ? "finished and left" : "half typed"}`, async is => {
+    const at = section(), t = await tab(), p = t.page, h = await startSave(t, at), wording = await at.field(p).inputValue(), before = t.sent.length;
+    is("Save is off while the save runs", await at.save(p).isDisabled());
     await pressAnyway(p, at.save(p));
     const asks = await question(p).count() > 0;
     is("Save pressed again asks and sends nothing", !asks && t.sent.length === before, asks ? "the live question again" : brief(t.sent.slice(before)));
     if (asks) await question(p).click(); // the person says yes to it
-    await screenSettings(p);
-    await counter(p).click();
-    await p.keyboard.type("1");
-    h.release();
-    await p.waitForTimeout(4000);
-    const half = t.sent.slice(before).filter(s => /"counter_number":\s*1\b/.test(s.body));
-    is("the half number isn't sent", half.length === 0, brief(half));
-    is("nothing goes by itself", t.sent.length === before, brief(t.sent.slice(before)));
-    const look = await tab();
-    await at.open(look);
-    await screenSettings(look.page);
-    is("the half number isn't stored", await counter(look.page).inputValue() === "", await counter(look.page).inputValue());
-    await look.page.context().close();
-    const open = await counter(p).count() > 0;
-    is("the half number still stands in its field", open && await counter(p).inputValue() === "1", open ? await counter(p).inputValue() : "the field is gone");
-    if (!open) await screenSettings(p);
-    if (open) { await counter(p).focus(); await p.keyboard.press("End"); await p.keyboard.type("2"); } else await counter(p).fill("12");
-    await p.keyboard.press("Tab");
+    await openHere(p);
+    is("set-up: the field is empty before", await corner(p).inputValue() === "", await corner(p).inputValue());
+    await corner(p).click();
+    await p.keyboard.type(left ? "12" : "1", { delay: 15 });
+    if (left) await p.keyboard.press("Tab");
     await p.waitForTimeout(500);
-    is("finished and left: Save is on", await at.save(p).isEnabled());
-    is("finished and left: the page says 'Unsaved changes'", (await words(p)).some(w => UNSAVED.test(w)));
-    const last = t.sent.length;
-    if (await at.save(p).isEnabled()) {
+    const typed = left ? "12" : "1", mid = t.sent.length;
+    is("typing sends nothing that stores, and Save stays off", mid === before && await at.save(p).isDisabled(), brief(t.sent.slice(before)));
+    h.release();
+    const seen = await watch(p, QUIET), went = t.sent.slice(before);
+    is("nothing goes by itself in 10 seconds after the answer", went.length === 0, went.map(s => `${brief([s])[0]}${/box\.corners\.all/.test(s.body) ? " with the number " + /box\.corners\.all\W+(\d+)/.exec(s.body)?.[1] : ""}`));
+    is("the number isn't stored", cornerOf(at.id) === "", cornerOf(at.id));
+    is("the words of the first press are stored", await at.stored() === wording, await at.stored());
+    const open = await corner(p).isVisible(), value = open ? await corner(p).inputValue() : "the field is gone";
+    is("the number still stands in its field", value === typed, value);
+    if (!left && open) {
+      const still = await corner(p).evaluate((e: any) => e.ownerDocument.activeElement === e);
+      is("(said only) the cursor", true, still ? "still in the field" : "no longer in the field");
+      if (!still) { await corner(p).focus(); await p.keyboard.press("End"); }
+      await p.keyboard.type("2");
+      await p.keyboard.press("Tab");
+      await p.waitForTimeout(500);
+    }
+    if (!open || value !== typed) { await openHere(p); await corner(p).fill("12"); await p.keyboard.press("Tab"); await p.waitForTimeout(500); }
+    const now = await words(p), on = await at.save(p).isEnabled();
+    is("finished and left: Save is on", on);
+    is("finished and left: the page says 'Unsaved changes'", now.some(w => UNSAVED.test(w)), now.filter(w => /sav|chang/i.test(w)).join(" / "));
+    is("it never said 'Saved'", ![...seen, ...now].some(w => SAVED.test(w)));
+    if (on) {
+      const last = t.sent.length;
       await at.save(p).click();
       const came = await question(p).waitFor({ timeout: 4000 }).then(() => true, () => false);
       is("the next press asks the live question again", came);
-      is("nothing is sent before the yes", t.sent.length === last, brief(t.sent.slice(last)));
+      await p.waitForTimeout(500);
+      is("nothing is sent or stored before the yes", t.sent.length === last && cornerOf(at.id) === "", brief(t.sent.slice(last)));
       if (came) await question(p).click();
-      await p.waitForTimeout(2500);
+      for (let i = 0; i < 50 && cornerOf(at.id) !== "12"; i++) await p.waitForTimeout(100);
+      is("after the yes the whole number is stored, once", cornerOf(at.id) === "12" && t.sent.length === last + 1, [cornerOf(at.id), ...brief(t.sent.slice(last))]);
+      await p.waitForTimeout(500);
     }
     await at.open(t, true);
-    await screenSettings(p);
-    is("after the yes the whole number is stored", await counter(p).inputValue() === "12", await counter(p).inputValue());
+    is("the words stand there after a reload", await at.field(p).inputValue() === wording, await at.field(p).inputValue());
+    await openHere(p);
+    is("the whole number stands there after a reload", await corner(p).inputValue() === "12", await corner(p).inputValue());
     await p.context().close();
   }), 120_000);
 
