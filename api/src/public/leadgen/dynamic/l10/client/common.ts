@@ -285,6 +285,12 @@ export async function finalizeAway(quote: string, away: AwayReturn, testAll: boo
         checkReceipt(receipt, receipt.transactionId);
         // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
         const test = receipt.returned.testToken;
+        browser[GLOBAL_TEST_TOKEN] = test;
+        try { // L12 reads the tab's mark again after a reload (l12/client/attribution.ts).
+          if (test) window.sessionStorage.setItem("lgd:test", test);
+          else window.sessionStorage.removeItem("lgd:test");
+        } catch { /* This page still knows it. */ }
+        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": !!test });
         return receipt;
       } catch (error) {
         if (!delay || !(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
