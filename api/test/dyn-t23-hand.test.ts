@@ -172,7 +172,7 @@ interface Said { saved: boolean; elsewhere: string[]; gone: string[]; fresh: str
 const outer = (all: string[]) => [...new Set(all)].filter((s, _, l) => !l.some(o => o !== s && o.includes(s)));
 
 /** One press on Save (or what `how` does instead); then waits until nothing runs and nothing changes on the page any more. */
-async function press(w: Win, how: () => Promise<unknown> = () => save(w).click({ timeout: 5000 })): Promise<Said> {
+async function press(w: Win, how: () => Promise<unknown> = async () => { if (W === 390) { await save(w).focus(); await w.page.keyboard.press("Enter"); } else await save(w).click({ timeout: 5000 }); }): Promise<Said> {
   const before = new Set(await words(w)), asked = w.asked.length;
   await how();
   const from = Date.now(), end = from + 20_000;
