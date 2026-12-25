@@ -54,14 +54,13 @@ function inputField(input: HTMLInputElement, section: LgSectionConfig): string |
   return component?.internal_field;
 }
 
-function skipQuestion(): void {
+type Cleared = Map<HTMLInputElement, { draft: string; recorded?: string }>;
+
+// Skipped values go before the tap is reported: no call may carry them.
+function clearPage(): Cleared {
   const page = pageSections();
-  const from = engine.current();
-  const after = page[page.length - 1]?.index ?? from;
-  const order = engine.order?.(); // Set once an answer led to another funnel.
-  const candidates = order ? order.slice(order.indexOf(after) + 1) : engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
   const answers = engine.answers();
-  const cleared = new Map<HTMLInputElement, { draft: string; recorded?: string }>();
+  const cleared: Cleared = new Map();
   for (const { el, index } of page) el.querySelectorAll<HTMLInputElement>("[data-lg-input]").forEach(input => {
     // A range cannot represent an empty value. Dispatching its reset would
     // submit the midpoint as an answer. A checkbox records its checked bit.
@@ -78,6 +77,15 @@ function skipQuestion(): void {
     if (recorded !== undefined) writeValue(input, "");
     else input.value = "";
   });
+  return cleared;
+}
+
+function skipQuestion(cleared: Cleared): void {
+  const page = pageSections();
+  const from = engine.current();
+  const after = page[page.length - 1]?.index ?? from;
+  const order = engine.order?.(); // Set once an answer led to another funnel.
+  const candidates = order ? order.slice(order.indexOf(after) + 1) : engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
   for (const to of candidates) {
     engine.goTo(to);
     if (engine.current() !== from) return;
@@ -145,7 +153,7 @@ function scrollToPart(part: string | undefined, from: HTMLElement): void {
   target.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
 }
 
-function perform(action: PublishedAction, el: HTMLElement): void {
+function perform(action: PublishedAction, el: HTMLElement, cleared: Cleared): void {
   switch (action.do) {
     case "continue":
       // The engine's next() calls handleContinue, including validation and moments.
@@ -158,7 +166,7 @@ function perform(action: PublishedAction, el: HTMLElement): void {
       goToScreen(action.screen);
       break;
     case "skip":
-      skipQuestion();
+      skipQuestion(cleared);
       break;
     case "popup_open":
       runtime.actions[ACTION_OPEN_POPUP]?.({ section: action.popup, via: "button" });
@@ -267,14 +275,17 @@ export const hooks: Partial<LgDynHooks> = {
     // A pop-up button belongs to the decorated section even while the engine
     // has a different screen selected behind the pop-up.
     const section = sectionId;
+    // Keep the field focused: leaving it would report a typed email before the tap can clear it.
+    if (action.do === "skip") el.addEventListener("mousedown", event => event.preventDefault());
     el.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
       jump = undefined;
+      const cleared: Cleared = action.do === "skip" ? clearPage() : new Map();
       runtime.emit("button_tapped", {
         section, part: comp.question_id, action: action.do, label: authoredLabel,
       });
-      perform(action, el);
+      perform(action, el, cleared);
     });
   },
 };
