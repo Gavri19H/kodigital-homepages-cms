@@ -32,8 +32,8 @@ if (probe.error) throw probe.error;
 // the changed asset filenames, in the generated modules, before rendering.
 // Script selection, order and every byte of the resulting tags remain covered.
 const liveAssets = {
-  "engine.d24c5f2b.js": "engine.bbd5ca1c.js",
-  "l4.c967d240.js": "l4.ac8e0270.js",
+  "engine.104b4b6f.js": "engine.bbd5ca1c.js",
+  "l4.ec286f7e.js": "l4.ac8e0270.js",
   "l4.9f73633f.js": "l4.ac8e0270.js",
   "engine.fd5d3bb2.js": "engine.bbd5ca1c.js",
   "highlight.4b0ab627.js": "highlight.971d2bc7.js",
@@ -79,12 +79,13 @@ const liveAssets = {
   "highlight.9f8691e8.js": "highlight.c2d56779.js",
   "l1.bbd57fa7.js": "l1.6caa1ef8.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
-  "l1-slider.71d2b534.js": "l1-slider.a6411cc7.js",
+  "l1-slider.1b08030a.js": "l1-slider.a6411cc7.js",
   "l1-stepper.fe44c21d.js": "l1-stepper.e520a419.js",
   "l11-account.dd817580.js": "l11-account.420fa1c2.js",
   "l11-account.823adc79.js": "l11-account.420fa1c2.js",
-  "l11-pixels.a397028c.js": "l11-pixels.285069c6.js",
-  "l2.ce0e912d.js": "l2.0022179c.js",
+  "l11.293d4c58.js": "l11.ba3beb0e.js",
+  "l11-pixels.08178313.js": "l11-pixels.285069c6.js",
+  "l2.8a275b2e.js": "l2.0022179c.js",
   "l2-units.a5df5460.js": "l2-units.4c5edb83.js",
   "l3-stick.b4831fb3.js": "l3-stick.afd79e49.js",
   "l4.3356d54a.js": "l4.ac8e0270.js",

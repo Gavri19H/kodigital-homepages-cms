@@ -890,6 +890,37 @@ export class LgEngine {
           dynamic.c("answer", field, value);
           this.afterAnswerMutation();
         },
+        takeBack: (picks, saved) => {
+          const { answers } = store.state;
+          const taken: typeof answers = {};
+          const keys = new Set<string>();
+          for (const pick of picks as HTMLInputElement[]) {
+            const { questionEl, component } = this.questionAt(pick);
+            const field = pick.closest("[data-lg-field]")?.getAttribute("data-lg-field") || component?.internal_field || "";
+            // A Make also saved the list it was picked from (vAns).
+            for (const name of config.vehicle ? [field, field + "_snapshot"] : [field]) {
+              const entry = answers[name];
+              if (entry) taken[name] = entry;
+              delete answers[name];
+              if (saved?.[name]) answers[name] = saved[name]!;
+            }
+            keys.add(field).add(component?.question_key || field);
+            const value = answers[field]?.value;
+            if (questionEl) render.applySelectionClasses(questionEl, value ?? []);
+            const sectionEl = pick.closest(render.SECTION_SEL);
+            if (value !== undefined && sectionEl) render.setFieldError(sectionEl, field, null);
+            if (!pick.matches(INPUT_SEL)) continue;
+            pick.value = String(value ?? pick.getAttribute("value") ?? "");
+            // An Other list can't show a main choice.
+            if ((pick as unknown as HTMLSelectElement).selectedIndex < 0) pick.value = "";
+            // Draw a slider once, when its last control stands: a rail alone would round a typed box.
+            const controls = pick.closest(".lg-range")?.querySelectorAll(INPUT_SEL);
+            if (controls && controls[controls.length - 1] === pick && syncSlider(pick) === null) render.updateRangeDisplay(pick);
+          }
+          dynamic.c("takenBack", [...keys], !!saved);
+          this.afterAnswerMutation();
+          return taken;
+        },
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
         sectionValid: index => {
