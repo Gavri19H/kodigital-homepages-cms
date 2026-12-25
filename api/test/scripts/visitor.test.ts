@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 import { closePages, measureDocs, WIDTHS } from "../helpers/dyn-look-p05-draw";
-import { list, mine } from "./list";
+import { list, mine, share } from "./list";
 import { draw, groups, halves, jobOf, judge, judgeRow, open, readParts, rootsOf, RULE_COUNT, settings, split, type Job } from "./rules";
 import { cases } from "./table";
 
@@ -20,6 +20,12 @@ it("the visitor page shows what each design setting says", async () => {
       const r = settings.find(s => s.control === row.setting);
       const j = r ? jobOf(r, () => [{ name: "case", look: { ...(row.with ?? {}), ...(row.start as object ?? {}), ...(row.value as object) } }]) : "no such setting in the map";
       if (typeof j === "string") miss(row.setting, j, row.value, row.width ?? null, row.start); else jobs.push({ ...j, row });
+    }
+    // What is no design value: one line per kind, with its number (in the first part only).
+    if (share().part === 1) {
+      const kinds: Record<string, number> = {};
+      for (const r of settings) if (r.kind !== "look") { const k = `${r.kind || "no kind in the map"}, stored as ${r.binding.kind || "nothing"}`; kinds[k] = (kinds[k] ?? 0) + 1; }
+      for (const [k, n] of Object.entries(kinds)) miss(`${n} settings: ${k}`, "no design value: the editor and action scripts");
     }
     for (const batch of groups(jobs)) {
       await halves(batch, async batch => {

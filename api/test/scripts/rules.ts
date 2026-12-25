@@ -20,7 +20,7 @@ const EDITOR = JSON.parse(inspectorBootstrapJson()).bindings as Obj;
 const CARS = [{ label: "Toyota", value: "448", analytics_id: "448" }, { label: "Honda", value: "474", analytics_id: "474" }];
 const example: Obj = {
   "part-car": (n: Obj) => { Object.assign(n, { type: "ButtonAnswerGroup", answer_type: "enum", choices: CARS }); n.props.vehicle_featured_makes = [448, 474]; n.props.other = { enabled: true, label: "Other", choices: [{ label: "More", value: "more", analytics_id: "more" }] }; },
-  "part-bars-chart": (n: Obj) => { n.props.bars.items = [{ label: "One", value: 80 }, { label: "Two", value: 40 }]; n.look = { chart_drawing: { "place.variant": "segments", "place.segment_count": 5, "box.bar_colour_mode": "one" } }; },
+  "part-bars-chart": (n: Obj) => { n.props.bars.items = [{ label: "One", value: { num: 80 } }, { label: "Two", value: { num: 40 } }]; n.look = { chart_drawing: { "place.variant": "segments", "place.segment_count": 5, "box.bar_colour_mode": "one" } }; },
   "part-scale": (n: Obj) => { Object.assign(n.props.scale, { track: "blocks", blocks: { count: 5 } }); n.look = { chart_drawing: { "place.segment_count": 5 } }; },
   "part-subheadline": (n: Obj) => { n.props.text = "Some words here"; delete n.bind; },
   "part-table": (n: Obj) => { Object.assign(n.props, { heading_row: true, columns: ["Plan", "Price"], rows: [[{ text: "One" }, { text: "10" }], [{ text: "Two" }, { text: "20" }]] }); },
@@ -33,11 +33,12 @@ let serial = 7000;
 export function node(r: Obj, look: Obj): Obj {
   const n: Obj = part(r.entry, serial++); n.props ??= {};
   (example[r.entry] ?? (filled as Obj)[r.entry])?.(n);
-  if (r.control.endsWith("/icon-colour")) for (const c of n.choices ?? []) c.icon = "star";
+  if (r.control.endsWith("/icon-colour")) { for (const c of n.choices ?? []) c.icon = "star"; delete n.props.dyn; n.look = { ...n.look, answer_card: { "place.variant": "icon_cards" } }; } // only this look draws icons
+  if (r.entry === "part-picture-answers") (n.choices ?? []).forEach((c: Obj, i: number) => { c.imageMediaId = `check7/option-${i}.webp`; c.image_alt = c.label; }); // the tick stands beside a real picture
   const role = r.role || r.binding.fields?.[0]?.role; if (role === "field_label") n.props.label ||= "Your answer"; // a part without words shows no text setting
   const moves = Object.keys(look).some(k => /^motion\.in\.(?!type)/.test(k));
   if (keyOf(r) === "motion.in.stagger_ms") n.props.dyn = { ...n.props.dyn, limit: { ...n.props.dyn?.limit, reveal: "one_by_one" } };
-  const narrow = keyOf(r) === "place.left" && role === "input" && { "size.width": "150px" }; // a side is only seen on a part narrower than its row
+  const narrow = keyOf(r) === "place.left" && (role === "input" || role === "answer_list") && { "size.width": "150px" }; // a side is only seen on a part narrower than its row
   n.look = { ...(n.look ?? {}), [role]: { ...(n.look?.[role] ?? {}), ...(moves && { "motion.in.type": "fade" }), ...narrow, ...(r.companions ?? {}), ...look } };
   return n;
 }
@@ -80,7 +81,7 @@ export function valuesOf(r: Obj): Value[] | string {
 export const PROPS = `border-top-left-radius border-bottom-left-radius border-bottom-right-radius font-size color border-top-color border-bottom-color background-color
   background-image font-weight text-align justify-content align-items border-top-width border-bottom-width border-top-style border-bottom-style box-shadow padding-top padding-right padding-bottom padding-left
   margin-top margin-bottom margin-left margin-right min-height max-width row-gap column-gap grid-template-columns flex-direction display line-height text-transform translate fill stroke animation-delay
-  #width #height #room #pieces #start #lasts #frames #step #marks`.split(/\s+/);
+  #width #height #room #pieces #start #lasts #frames #step #marks #left`.split(/\s+/);
 type El = Record<string, string>;
 type Rule = { see: string[]; ok?: (v: any, e: El) => boolean; line: string };
 const L7 = "7 look shape", near = (a: unknown, b: number, by = .6) => Math.abs(parseFloat(String(a)) - b) <= by;
@@ -101,11 +102,11 @@ const RULES: [RegExp, Rule][] = [
   [/^size\.(width|height)$/, { see: ["#width", "#height", "#room"], line: L7 }],
   [/^size\.min_height$/, { see: ["#height", "min-height"], line: L7, ok: (v, e) => parseFloat(e["#height"]!) >= v - .6 && (near(e["min-height"], v) || near(e["#height"], v)) }],
   [/^size\.max_width$/, { see: ["#width", "max-width"], line: L7, ok: (v, e) => parseFloat(e["#width"]!) <= v + .6 && (near(e["max-width"], v) || near(e["#width"], v)) }],
-  [/^place\.above$/, px("margin-top", "padding-top")], [/^place\.below$/, px("margin-bottom", "padding-bottom")], [/^place\.(left|right)$/, { see: ["margin-left", "margin-right"], line: L7 }],
+  [/^place\.above$/, px("margin-top", "padding-top")], [/^place\.below$/, px("margin-bottom", "padding-bottom")], [/^place\.(left|right)$/, { see: ["#left"], line: L7 }],
   [/^place\.gap$/, px("row-gap", "column-gap")], [/^place\.columns$/, { see: ["grid-template-columns"], line: L7, ok: (v, e) => e["grid-template-columns"] !== "none" && e["grid-template-columns"]!.split(/\s+(?![^(]*\))/).length === v }],
   [/^place\.layout$/, { see: ["flex-direction", "display", "grid-template-columns"], line: L7 }], [/^place\.segment_count$/, px("#pieces")], [/^place\.offset_x$/, px("translate")],
   [/^(place\.(variant|row)|state\.picked\.(marker|tick))$/, { see: ["display", "flex-direction", "background-color", "background-image", "border-top-width", "border-top-color", "border-top-left-radius", "box-shadow", "#width", "#height", "#pieces", "#marks"], line: L7 }],
-  [/^motion\.in\.delay_ms$/, { see: ["#start"], line: "4 the movement", ok: (v, e) => near(e["#start"], v, 120) }], [/^motion\.in\.stagger_ms$/, { see: ["#step"], line: "4 the movement", ok: (v, e) => near(e["#step"], v, 50) }],
+  [/^motion\.in\.delay_ms$/, { see: ["#start"], line: "4 the movement", ok: (v, e) => near(e["#start"], v, 50) }], [/^motion\.in\.stagger_ms$/, { see: ["#step"], line: "4 the movement", ok: (v, e) => near(e["#step"], v, 50) }],
   [/^motion\.in\.duration_ms$/, { see: ["#lasts"], line: "4 the movement", ok: (v, e) => near(e["#lasts"], v, 50) }], [/^motion\.in\.type$/, { see: ["#frames"], line: "4 the movement" }],
 ];
 const SHADOW: Rule = { see: ["box-shadow"], line: L7 };
@@ -149,11 +150,11 @@ export async function readParts({ roots }: { roots: string[]; props: string[] })
     let top = own; while (top.parentElement && !found.some((o: any) => o && o !== own && top.parentElement.contains(o)) && !top.parentElement.matches("[data-lg-section],main,body,.lg-qgrid,.lg-form")) top = top.parentElement;
     const seen = (e: any) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
     const cards = [...top.querySelectorAll("[data-lg-choice],[data-lg-other-trigger],.lg-btn-answer,.lg-card")].filter(seen);
-    const all = [top, ...top.querySelectorAll("*")], turns: number[] = cards.map((c: any) => c.rulesStart?.at ?? c.parentElement.rulesStart?.at).filter((t: any) => t !== undefined);
+    const all = [top, ...top.querySelectorAll("*")], turns: number[] = own.rulesStart?.turns?.length > 1 ? own.rulesStart.turns : cards.map((c: any) => c.rulesStart?.at ?? c.parentElement.rulesStart?.at).filter((t: any) => t !== undefined);
     const read = (e: any, pseudo?: string) => { const css = w.getComputedStyle(e, pseudo || undefined), b = e.getBoundingClientRect(), up = e.parentElement && w.getComputedStyle(e.parentElement), st = [own, top, ...top.querySelectorAll("*")].map((x: any) => x.rulesStart).find(Boolean);
-      const extra: any = { "#width": b.width, "#height": b.height, "#room": up ? e.parentElement.clientWidth - parseFloat(up.paddingLeft) - parseFloat(up.paddingRight) : 0,
-        "#pieces": e.children.length >= 2 && [...e.children].every((c: any) => !c.textContent.trim()) ? e.children.length : "", "#start": st ? st.at - begin : "", "#lasts": st?.lasts ?? "", "#frames": st?.frames ?? "",
-        "#marks": e === top ? all.filter((x: any) => ["::before", "::after"].some(q => !/^(none|normal)$/.test(w.getComputedStyle(x, q).content) && w.getComputedStyle(x, q).display !== "none") || /check|tick/.test(String(x.className?.baseVal ?? x.className))).length : "",
+      const extra: any = { "#left": b.left - top.getBoundingClientRect().left, "#width": b.width, "#height": b.height, "#room": up ? e.parentElement.clientWidth - parseFloat(up.paddingLeft) - parseFloat(up.paddingRight) : 0,
+        "#pieces": e.children.length >= 2 && [...e.children].every((c: any) => !c.textContent.trim()) ? [...e.children].filter((c: any) => w.getComputedStyle(c).position !== "absolute").length : "", "#start": st ? st.at - begin : "", "#lasts": st?.lasts ?? "", "#frames": st?.frames ?? "",
+        "#marks": e === top ? all.filter((x: any) => ["::before", "::after"].some(q => !/^(none|normal)$/.test(w.getComputedStyle(x, q).content) && w.getComputedStyle(x, q).display !== "none") || /check|tick/.test(String(x.className?.baseVal ?? x.className)) && seen(x) && w.getComputedStyle(x).opacity !== "0" && w.getComputedStyle(x).visibility !== "hidden").length : "",
         "#step": turns.length > 1 ? (turns.every((t: number, k: number) => !k || t >= turns[k - 1]!) ? turns[1]! - turns[0]! : "out of order") : cards.length > 1 ? (parseFloat(w.getComputedStyle(cards[1]).animationDelay) - parseFloat(w.getComputedStyle(cards[0]).animationDelay)) * 1000 || "" : "" };
       return props.map(p => p[0] === "#" ? String(typeof extra[p] === "number" ? Math.round(extra[p] * 100) / 100 : extra[p]) : css.getPropertyValue(p)); };
     const out: any = {};
@@ -165,7 +166,7 @@ export async function readParts({ roots }: { roots: string[]; props: string[] })
 /** Once per page: the list of properties, the clock of the movements, and prices for the plans. */
 const START = `window.rulesProps = ${JSON.stringify(PROPS)}; window.rulesStarts = true;
 new MutationObserver(list => { for (const m of list) { const e = m.target; if (e.getAttribute("data-lg-motion") !== "in" || e.closest("[data-lg-section]")?.hidden) continue; const a = e.getAnimations()[0];
-  e.rulesStart = { at: performance.now(), lasts: a ? a.effect.getTiming().duration : "", frames: a ? JSON.stringify(a.effect.getKeyframes().map(k => [k.opacity, k.transform])) : "" }; } }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-lg-motion"] });`;
+  e.rulesStart = { at: performance.now(), lasts: a ? a.effect.getTiming().duration : "", turns: [...e.children].map(c => c.getAnimations()[0]?.effect.getTiming().delay).filter(d => d !== undefined), frames: a ? JSON.stringify(a.effect.getKeyframes().map(k => [k.opacity, k.transform])) : "" }; } }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-lg-motion"] });`;
 let lastPage = "";
 /** The four places of these parts. Preview refuses the example offer (its stored copy is older than price lists): then the page alone. */
 export async function draw(jobs: Job[]): Promise<{ docs: Awaited<ReturnType<typeof drawFourPlaces>> | { page: string }; why: string }> {
