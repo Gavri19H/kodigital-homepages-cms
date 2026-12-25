@@ -232,6 +232,7 @@ export function savedThemeProviderScript(themeId: string): string {
           var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
           if (reply.status === 404) reasons = 'This theme is gone: someone deleted it. Your changes are not saved.';
           if (!reply.ok) throw Object.assign(new Error(reasons || (body && body.error) || ('HTTP ' + reply.status)), { status: reply.status });
+          if (!options && !(body && body.item)) throw new Error('The theme could not be read. Try again.');
           return { item: body && body.item ? body.item : null, tag: reply.headers && reply.headers.get('ETag') };
         });
       });
@@ -254,17 +255,26 @@ export function savedThemeProviderScript(themeId: string): string {
     return body;
   }
   function save(record, paths, again) {
+    // Emptying a group's last value reports its parents too. They are no change of their own: a parent goes only when nothing is left in it.
+    var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
+      .sort(function (a, b) { return b.length - a.length; });
+    var changed = paths.filter(function (path) { return parents.indexOf(path) === -1; });
+    function dropEmpty(target) {
+      parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
+    }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
-      if (paths.filter(function (path) {
+      if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
         return refused[path] >= turn; // a press from before the refusal is no second one
       }).length) throw clash;
       var next = JSON.parse(JSON.stringify(stored.item));
-      paths.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
-      return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, paths)) }, stored.tag).then(function (saved) {
-        paths.forEach(function (path) { put(loaded, path, saved.item || next); });
+      changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
+      dropEmpty(next);
+      return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
+        changed.forEach(function (path) { put(loaded, path, saved.item || next); });
+        dropEmpty(loaded);
       }, function (error) {
         if (error.status === 412 && !again) return save(record, paths, true);
         throw error.status === 412 ? clash : error;
