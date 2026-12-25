@@ -64,10 +64,25 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
 
   it("row 3: the Text's space back to Section gap: that warning goes", async () => {
     await t.op.screen(age, q.id); await t.op.layer(/^\s*\S*\s*Text/); await t.op.tab("Style"); await t.op.more("More placement");
+    const before = (await t.kit.send("GET", `/quotes/${q.id}/activation`)).activation_preflight.problems.filter((p: any) => /Age/.test(p.message) && /space/i.test(p.message)).length;
     await t.op.option("Space above and below", "Section gap"); await t.op.saveScreen();
     const all = await t.list(q); tell("T37.4 row 3", all);
     expect(all.filter(space)).toEqual([]);
+    expect(before, "it stood there before, so that it could go").toBe(1);
   }, 120_000);
+
+  it("rows 1 to 3 again with a space that an earlier editor stored: said once, once with two Spacers, gone with Section gap", async () => {
+    const text = { type: "TextBlock", question_id: "q_t", props: { role: "heading", text: "How old are you?", dyn: { spacing: { space_above_below: "l" } } } };
+    const spacer = (id: string) => ({ type: "Spacer", question_id: id });
+    const old = await t.screen("Age from before", [text, next]), f = await t.funnel("Before", await t.plain("Hi"), [old]);
+    const put = (components: unknown[]) => t.kit.send("PATCH", `/sections/${old.public_id}`, { content_json: { components } });
+    const said = async (row: string) => { const all = await t.list(f); tell(`T37.4 ${row}, older form`, all); return all.filter(space).length; };
+    expect(await said("no Spacer")).toBe(0);
+    await put([spacer("s1"), text, next]); expect(await said("row 1")).toBe(1);
+    await put([spacer("s1"), text, spacer("s2"), next]); expect(await said("row 2")).toBe(1);
+    await t.op.screen(old.public_id, f.id); await t.op.layer(/^\s*\S*\s*Text/); await t.op.tab("Style"); await t.op.more("More placement");
+    await t.op.option("Space above and below", "Section gap"); await t.op.saveScreen(); expect(await said("row 3")).toBe(0);
+  }, 180_000);
 
   it("row 4: Walk-fit: no 'shows no question headline' for WF 08 to 13, and each shows a heading on its screen", async () => {
     const row = t.kit.database.prepare("SELECT q.public_id quote, f.public_id funnel FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE q.quote_name LIKE 'Walk-fit style%'").get();
@@ -82,7 +97,7 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
         const big = await frame.evaluate(() => { const g = globalThis as any; return [...g.document.querySelectorAll("h1,h2,h3,[role=heading],p,div,span")]
           .filter((e: any) => e.checkVisibility({ checkOpacity: true }) && [...e.childNodes].some((n: any) => n.nodeType === 3 && /[a-z]{3}/i.test(n.data)))
           .map((e: any) => ({ size: parseFloat(g.getComputedStyle(e).fontSize), text: e.textContent.replace(/\s+/g, " ").trim().slice(0, 90) }))
-          .sort((x: any, y: any) => y.size - x.size)[0] ?? { size: 0, text: "" }; }).catch(() => ({ size: 0, text: "" }));
+          .sort((x: any, y: any) => y.size - x.size).slice(0, 3).reduce((all: any, x: any) => ({ size: Math.max(all.size, x.size), text: `${all.text} / ${x.size}px ${x.text}` }), { size: 0, text: "" }); }).catch(() => ({ size: 0, text: "" }));
         if (big.size > best.size) best = big;
       }
       console.log(`T37 | T37.4 row 4 | ${s.section_name}: ${best.size}px "${best.text}"`);

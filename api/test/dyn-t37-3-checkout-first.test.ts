@@ -45,8 +45,9 @@ describe.skipIf(!hasSqlite)("T37.3 a Checkout before an offer and payment are co
   it("row 1: a new Checkout: 'Choose an offer or auction'; Plans and Payment on, Order summary and Guarantee line off", async () => {
     await t.op.screen(plans, q.id); await t.op.add("part-checkout");
     expect((await source().locator("option:checked").innerText()).trim()).toBe("Choose an offer or auction");
-    const shown = async (name: string) => t.page.getByRole("checkbox", { name, exact: true }).filter({ visible: true }).first().isChecked().catch(() => t.page.getByLabel(name, { exact: true }).filter({ visible: true }).first().isChecked());
-    expect({ plans: await shown("Plans"), summary: await shown("Order summary"), payment: await shown("Payment"), guarantee: await shown("Guarantee line") })
+    const shown = (id: string) => t.page.locator(`#l9-show-${id}:visible`).isChecked();
+    expect(await t.page.locator("label:visible").filter({ has: t.page.locator("[id^=l9-show-]") }).allInnerTexts().then(l => l.map(s => s.trim()).slice(0, 4))).toEqual(["Plans", "Order summary", "Payment", "Guarantee line"]);
+    expect({ plans: await shown("plans"), summary: await shown("summary"), payment: await shown("payment"), guarantee: await shown("guarantee") })
       .toEqual({ plans: true, summary: false, payment: true, guarantee: false });
   }, 90_000);
 

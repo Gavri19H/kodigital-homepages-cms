@@ -34,10 +34,10 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
     await t.page.locator("#lg-frr-variant").selectOption({ label: "A" }); await t.op.settle();
   }
   const saveRule = () => t.op.sends(() => t.page.locator("[data-lg-frr-save]:visible").click(), /rules/);
-  async function visits(change: () => Promise<unknown>, tab: string) {
+  async function visits(change: () => Promise<unknown>, tab: string, save = "Save flow settings") {
     await t.op.board(q.id, q.funnel); await t.page.locator("[data-tab=dyn-flow]").click(); await t.page.locator('[data-insp-screen="fn-visits"]').click(); await t.op.tab(tab);
     await change();
-    await t.op.sends(() => t.page.locator("[data-l12-save]:visible").click(), /l12\/flow/);
+    await t.op.sends(() => t.op.button(save).click(), /l12\/flow/);
   }
 
   it("before row 1: with the lander off the list says nothing about it", async () => {
@@ -142,7 +142,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
     await visits(async () => {
       await t.page.getByRole("switch", { name: /^Remember progress/ }).filter({ visible: true }).first().click();
       const days = t.op.setting("Keep progress for").locator("input:visible").first(); await days.fill("30"); await days.press("Tab");
-    }, "Progress");
+    }, "Progress", "Save settings");
     const all = await t.list(q); tell("T37.2 row 8", all);
     expect(all.filter(link)).toEqual([]);
   }, 90_000);

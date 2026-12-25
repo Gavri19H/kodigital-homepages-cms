@@ -42,8 +42,20 @@ export function operator(page: Page, origin: string) {
     async part(qid: string) { await page.locator(`[data-outline-qid="${qid}"] [data-outline-row]`).first().click(); await page.waitForTimeout(250); },
     async layer(name: string | RegExp, nth = 0) { await page.locator("[data-outline-row]:visible").filter({ hasText: name }).nth(nth).click(); await page.waitForTimeout(250); },
     async sectionRow() { await page.locator("[data-outline-current-section]").click(); await page.waitForTimeout(250); },
-    async add(part: string) { await page.locator('[data-rail-tab="add"]').click(); await page.locator(`[data-part-id="${part}"]`).first().click(); await page.waitForTimeout(400); },
-    async saveScreen() { await sends(() => page.locator("#lg-section-save").click(), /\/sections\/lgs_\w+$/); },
+    async add(part: string) {
+      const piece = page.locator(`[data-part-id="${part}"]:visible`).first();
+      // A press can come before the editor listens, so it is repeated for a while.
+      for (let i = 0; i < 20 && !await piece.count(); i++) { await page.locator('[data-rail-tab="add"]').click(); await page.waitForTimeout(250); }
+      await piece.click(); await page.waitForTimeout(400);
+    },
+    /** Save in the top bar, with the question it asks when a live funnel uses the screen ('Save for all'). */
+    async saveScreen() {
+      await sends(async () => {
+        await page.locator("#lg-section-save").click();
+        const all = page.locator("[data-insp-save-all]:visible");
+        await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {});
+      }, /\/sections\/lgs_\w+$/);
+    },
     async option(label: string, name: string) { const all = page.locator("[data-insp-control]:visible").filter({ has: page.locator(`[data-insp-option="${name}"]`) });
       const named = all.filter({ hasText: new RegExp(`^\\s*${esc(label)}`) });
       if (!await named.count()) throw new Error(`no ${label} with ${name}; there: ${(await all.allInnerTexts()).join(" / ").replace(/\s+/g, " ")}`);
@@ -68,10 +80,8 @@ export function operator(page: Page, origin: string) {
     async pageMenu(section: string, item: string) {
       const chip = page.locator("[data-sec-chip]:visible").filter({ has: page.locator(".lg-sc-name").filter({ hasText: exactly(section) }) }).first();
       await chip.locator('xpath=ancestor::*[.//*[@data-page-kebab]][1]').locator("[data-page-kebab]").first().click();
-      await page.locator("[role=menuitem]:visible").filter({ hasText: exactly(item) }).first().click();
-      await settle();
-      const save = page.locator("#lg-variant-save");
-      if (await save.isEnabled()) { await save.click(); await settle(); }
+      // The board saves a moved page by itself.
+      await sends(() => page.locator("[role=menuitem]:visible").filter({ hasText: exactly(item) }).first().click(), /\/variants\/lgn_\w+$/);
     },
     /** The pages of a version as the board shows them. */
     async order() {
