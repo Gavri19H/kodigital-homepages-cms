@@ -320,7 +320,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           !/(^|[^{])\{renews_at\}(?!\})/.test(look?.line_under_button ?? "")) return false;
       const el = engine.sectionEl(at);
       const line = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
-      return !!line && payment.visible(line, el);
+      return !!line && state!.views.has(line as HTMLElement) && payment.visible(line, el);
     }));
   (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
   let redrawAfterFailure = false;
@@ -514,7 +514,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           draw();
           // Once until the line goes away: a second preparation would ask for the same prices again.
           const next = totals.get(view);
-          if (next) next.redrawn = true;
+          if (next && next !== form) next.redrawn = true;
         }
       }
       let total = retainedSlot ? totals.get(host) : undefined;
