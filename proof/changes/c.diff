@@ -1,0 +1,14 @@
+diff --git a/api/src/public/leadgen/dynamic/l11/client/emitters.ts b/api/src/public/leadgen/dynamic/l11/client/emitters.ts
+index 3a60bb1..51a33f5 100644
+--- a/api/src/public/leadgen/dynamic/l11/client/emitters.ts
++++ b/api/src/public/leadgen/dynamic/l11/client/emitters.ts
+@@ -227,8 +227,7 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
+       }, index, question?.part.question_id);
+     };
+     // Grouped inputs can report their recorded field without a component key.
+-    if (!question?.part.choices?.length && (question || reportsAnswers)) typed.set(key, [index, send]);
+-    else send();
++    send();
+   }
+ 
+   function start() {

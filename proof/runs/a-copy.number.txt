@@ -1,0 +1,502 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.10 [39m[90m~/looks-mission/wt/t15p-break/api[39m
+
+(node:1215626) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 3 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 2 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (number)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+ [31m❯[39m test/dyn-t11-skipped-reaches-nobody-kit.test.ts [2m([22m[2m30 tests[22m[2m | [22m[31m9 failed[39m[2m | [22m[33m20 skipped[39m[2m)[22m[33m 147103[2mms[22m[39m
+     [2m[90m↓[39m[22m row 1: typed, Skip straight from the field (email)
+     [2m[90m↓[39m[22m row 2: typed, field left by Tab, Skip (email)
+     [2m[90m↓[39m[22m row 2: typed, field left by a tap beside it, Skip (email)
+     [2m[90m↓[39m[22m row 3: typed, field left, reload, Skip (email)
+     [2m[90m↓[39m[22m row 4: typed, Skip, Back, another value, Skip (email)
+     [2m[90m↓[39m[22m row 5: typed, Skip, Back, another value, Continue (email)
+     [2m[90m↓[39m[22m row 6: typed, two real taps on Skip within 300 ms (email)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (email)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers never (email)
+     [2m[90m↓[39m[22m row 8: no Skip on the screen, typed, Continue (email)
+     [2m[90m↓[39m[22m row 1: typed, Skip straight from the field (text)
+     [2m[90m↓[39m[22m row 2: typed, field left by Tab, Skip (text)
+     [2m[90m↓[39m[22m row 2: typed, field left by a tap beside it, Skip (text)
+     [2m[90m↓[39m[22m row 3: typed, field left, reload, Skip (text)
+     [2m[90m↓[39m[22m row 4: typed, Skip, Back, another value, Skip (text)
+     [2m[90m↓[39m[22m row 5: typed, Skip, Back, another value, Continue (text)
+     [2m[90m↓[39m[22m row 6: typed, two real taps on Skip within 300 ms (text)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers never (text)
+     [2m[90m↓[39m[22m row 8: no Skip on the screen, typed, Continue (text)
+[31m     [31m×[31m row 1: typed, Skip straight from the field (number)[39m[33m 10450[2mms[22m[39m
+[31m     [31m×[31m row 2: typed, field left by Tab, Skip (number)[39m[33m 12016[2mms[22m[39m
+[31m     [31m×[31m row 2: typed, field left by a tap beside it, Skip (number)[39m[33m 12792[2mms[22m[39m
+[31m     [31m×[31m row 3: typed, field left, reload, Skip (number)[39m[33m 15348[2mms[22m[39m
+[31m     [31m×[31m row 4: typed, Skip, Back, another value, Skip (number)[39m[33m 15482[2mms[22m[39m
+[31m     [31m×[31m row 5: typed, Skip, Back, another value, Continue (number)[39m[33m 15335[2mms[22m[39m
+[31m     [31m×[31m row 6: typed, two real taps on Skip within 300 ms (number)[39m[33m 8391[2mms[22m[39m
+[31m     [31m×[31m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)[39m[33m 23715[2mms[22m[39m
+[31m     [31m×[31m row 7: typed, Skip straight from the field, partner 1 answers never (number)[39m[33m 23533[2mms[22m[39m
+     [33m[2m✓[22m[39m row 8: no Skip on the screen, typed, Continue (number) [33m 8437[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 9 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 1: typed, Skip straight from the field (number)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +37 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"546e36fd-41e4-4e5e-9dc6-123d804f26da\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +42 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"91c61015-7ebe-48d2-ba84-38f01df045ef\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +50 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"ba6a43fa-1754-4f44-9083-43c617ac1ba8\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +56 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"2b81bc25-6df9-4b30-8110-932117aefb24\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +66 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"63b86822-0fd8-448f-8a39-06071502592a\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +70 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"e79d842c-3a0a-4683-8499-e239bbc8e61e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +4151 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"f7591997-6f9f-4888-b329-c039fe0eee03\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4157 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"3a9ce36f-88d1-4a85-9a4e-74ed5d9316e5\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4162 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"b501134a-53b2-4382-b233-fd6c6ee057ea\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4168 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"c8f9b26d-c378-4696-979e-b2f74e1d34cc\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4172 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"020ded67-02c8-4c63-a1ed-ae063a2bd935\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4587 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4605 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"b2d6e458-0ff8-4fe4-87fb-6ef561e5c844\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4608 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"0b9d4450-b46e-415a-ae58-9a6c177b9ba3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4612 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"fa924b66-bcaa-4825-a5bd-22225bb3c245\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m146:42[22m[39m
+    [90m144|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m145|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m146|[39m       [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                          [31m^[39m
+    [90m147|[39m       [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m148|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 2: typed, field left by Tab, Skip (number)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +9 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"e628326d-49cc-46f3-aefa-23b9a039900e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +12 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"eee6e068-2a3d-46af-b766-cfca06cf72c1\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +16 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"386f40c5-f0ae-4889-80fe-9b4f4acb2b55\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"321457e8-1a46-45ae-8448-1959848475c0\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +29 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"780eb4b3-50a7-47a2-bce4-bd70018a0d12\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +34 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"e484410a-062a-4052-a13c-a89bf5422483\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3701 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"c92705b4-a339-4429-a240-c0f34679e313\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3705 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"00d22427-fc87-4fab-b563-4f95966b578a\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3708 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"4898402f-1cd9-4832-8e0b-b43d562480ac\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3722 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"7c0c01b4-10a0-4e8c-b297-f0d6daf7e950\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3731 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"ca1150e7-5e73-49c2-821f-1c02db199cd4\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4112 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4130 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"68ceca22-e131-482c-990e-7a93d5210497\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4136 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"c63aafb3-5005-4e2d-a8a6-4fe03f033bb1\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4140 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"9b3731fd-a097-4c52-be30-449c2c863268\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m157:44[22m[39m
+    [90m155|[39m         [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m156|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m157|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m158|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m159|[39m       }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 2: typed, field left by a tap beside it, Skip (number)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +15 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"c15b1186-de3c-4173-80cd-1ccb48f1353e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +21 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"fe2be580-3a4f-45a8-bd6e-13903e4d89a3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +26 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"5e63746e-bec4-4180-b790-7f361747a6e3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +30 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"11384e9e-7415-4472-8a10-4759785025a9\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +38 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"4800e729-2c51-4d0d-91b6-4faf4135b6ac\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +44 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9e5f374f-a299-430d-81de-5b7fd293f1de\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3741 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"7aa49329-cf4a-46f7-908c-601805b8a16c\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3749 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"07632a01-2a89-44cd-a001-1586c002c439\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3756 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"d1133a63-75ad-414e-88e4-5c851e993f46\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3761 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"d5270def-8b61-4ba0-942e-5385f1926623\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3767 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9b1b63d4-01eb-4fd5-bd4b-841e6d4c7ac2\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4227 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4251 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"0ba7f6f4-1895-49d4-94bc-873d30c3f09c\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4257 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"a5d9df01-54b0-417b-9ecf-bd9f17cca0c3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4262 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"b2e302c6-a6df-4abd-a837-3e4028d91bec\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m157:44[22m[39m
+    [90m155|[39m         [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m156|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m157|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m158|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m159|[39m       }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 3: typed, field left, reload, Skip (number)
+[31m[1mAssertionError[22m: expected [ …(14) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +14 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"33e6766b-dcc7-4914-b21a-0c7e83dc1960\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"9af814ca-378b-4bd4-ae09-75a8239b7236\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +23 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"067d119d-b9fe-4cce-ad15-960a088be01a\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +32 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"6607fe2e-3829-4766-8cd1-f27974c592f1\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +35 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"888bd43e-fee6-48bc-a4c3-29a44b823e69\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3663 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"02f1d568-9687-44b6-a5df-0c887525a3c1\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3667 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"d4d1aa34-96f0-43ff-86d1-4f55bbedf04e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3671 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"4bccd2f0-2498-472a-99ff-ca3e61808813\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3678 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"2d467dad-eda7-452c-b9da-ef6c1d29eaf0\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3680 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"4e44ff01-fbae-4b11-bab0-987ce71316f3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4056 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4070 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"f74987cf-4999-4fa8-9d08-e4ce867dfbf3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4075 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"3d9025c7-63ba-4199-8685-33aad90e5246\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4080 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"eaea935b-499e-4cc3-80c3-4a4ce7b3e692\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m169:42[22m[39m
+    [90m167|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m168|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m169|[39m       [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                          [31m^[39m
+    [90m170|[39m       [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m171|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 4: typed, Skip, Back, another value, Skip (number)
+[31m[1mAssertionError[22m: expected { first: [ …(11) ], second: [ …(15) ] } to deeply equal { first: [], second: [] }[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[2m  {[22m
+[32m-   "first": [],[39m
+[32m-   "second": [],[39m
+[31m+   "first": [[39m
+[31m+     "partner 1 +28 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"a215016b-d819-482c-ae91-581cb079bacc\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +35 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"f469e912-4a67-4cfb-9fda-b13738f6184e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +42 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"86318938-7718-4cba-8449-569e38ca2c16\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +47 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"2d5d2aab-0d49-465e-a7e8-0fd5ce184d97\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +51 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"c267f27d-8952-46ae-aae3-8c8e8a31e291\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +60 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"ccd2c75e-a9ea-4546-ab08-34129b591c19\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +3038 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"4fa9e772-5b75-4332-acb0-d1aa5620b899\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +3041 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"73994869-3c54-49d6-becd-0c0f0f49993f\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +3052 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"edf62046-9088-4145-a45d-a0260a5e3338\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +3055 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"a45b0ee0-449b-422e-9a92-3ccd651b26d1\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+     "partner 1 +3057 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"feb695d2-1382-408f-b94b-3d87e2d4fe03\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   ],[39m
+[31m+   "second": [[39m
+[31m+     "partner 1 +14 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"39404a99-fba7-472f-a0c7-f88a508850e9\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\"}",[39m
+[31m+     "partner 1 +16 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"fe70295f-5d04-4c1a-a249-849879af8ea4\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"question\":\"number\",\"given\":\"59327\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +19 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"ada76493-3791-47b8-8c93-8f73a1282d4e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\"}",[39m
+[31m+     "partner 1 +22 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"4f5e2ea2-0e33-4c07-8cf1-7755e9cb397d\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\"}",[39m
+[31m+     "partner 1 +33 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"09bd49b4-37fc-4f26-a81e-cd018bd71978\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\"}",[39m
+[31m+     "partner 1 +35 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9e366324-2d77-4327-99ab-26e6c6c39ae0\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\"}",[39m
+[31m+     "partner 1 +3681 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"62ce4ddb-e560-41e8-a163-544c646710ff\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +3685 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"83658cca-bd89-4b84-ab6e-c23762020b98\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 1 +3687 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"b18b5557-f8c6-4d7a-ac6e-9845d2b8cb00\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 1 +3696 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"ce016f42-42b3-48db-bed0-59126de4e0a7\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 1 +3699 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"55c832fd-cf25-466b-a938-3f88dcca9f77\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 2 +4072 ms POST https://partner-two.example/lead {\"lead\":{\"number\":59327,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+     "partner 1 +4090 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"2416bdfb-439a-4bf7-ae3d-3aba5ba6bbdc\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +4095 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"dd6da9d5-641e-42bd-8869-bc0cbbf94fe2\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+     "partner 1 +4100 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"cd0cbda1-e2ff-475e-be70-ea193df7551e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"59327\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   ],[39m
+[2m  }[22m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m182:92[22m[39m
+    [90m180|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m181|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m182|[39m       expect({ first: leaks(visit, press1, first), second: leaks(visit…
+    [90m   |[39m                                                                                            [31m^[39m
+    [90m183|[39m       [34mlaterArrived[39m(visit[33m,[39m press2)[33m;[39m
+    [90m184|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 5: typed, Skip, Back, another value, Continue (number)
+[31m[1mAssertionError[22m: the skipped value: expected [ …(11) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +14 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"5db425b9-713b-4efa-9e11-956088d0754d\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +16 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"4fe38453-0e50-4328-9d1b-6ac5b05ef7f2\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"bcbe21bd-812f-42b7-801c-1b3b9be2ee26\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +25 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"2d436dbb-78bf-41d7-98b3-15e337b441ca\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +30 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"1c76ec5d-996b-43bb-aaf9-07b504d59132\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +35 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"7f369111-852f-4895-aff2-285bf8667b7f\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3114 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"2e47438f-b0a5-4080-b29f-67be0e587eae\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3117 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"21cac0fd-17c6-4d6e-8fef-09c2f497e4ab\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3127 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"80e494ca-4c18-4ec8-a637-b39459dbd7c8\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3130 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"017ff07b-dafe-4020-a1ca-ab564f51186e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3132 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"90933b8a-425a-4fa2-a18a-2a14b6f30240\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m195:64[22m[39m
+    [90m193|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m194|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m195|[39m       expect(leaks(visit, press1, first), "the skipped value").toEqual…
+    [90m   |[39m                                                                [31m^[39m
+    [90m196|[39m       const answers = visit.requests().filter((r) => r.at >= press2 &&…
+    [90m197|[39m       expect(answers.map((r) => visit.answerIn(r)), "answer moments fo…
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 6: typed, two real taps on Skip within 300 ms (number)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +27 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"b0bd7b26-b607-4b46-81d6-33286cac6c19\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +32 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"4cff1b26-1e8d-48ae-9677-517878f38ecb\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +36 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"b59a31b7-c60b-4d7d-a41b-4e0d54cb78cd\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +41 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"b56613ed-b49d-4409-92ca-5067edab3964\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +49 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"68ef6e75-0ac6-402d-8fdf-280caa397a11\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +55 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"dd39210b-103b-4e3b-8c36-41645f325a2b\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +3293 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"9c03a559-4d71-4b2e-8cf1-c3b7e204fcf6\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3297 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"bed3edcd-8215-47b0-b5bb-a9e041da7ae2\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3301 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"0d5b0d0d-3f2f-4626-aa38-db4c23a32d8a\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3307 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"e22363b7-2b08-48df-bf83-31228c1f644a\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3311 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"043c31df-088c-44a8-a34b-93471f6a3bcd\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +3688 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +3703 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"26813617-e26d-4da2-b764-5358ecc88852\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3710 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"6c5fcb6e-1c96-4144-b611-81a875a67049\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +3714 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"9fe9bb83-0fee-45a7-8147-e04f9cd34341\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m210:47[22m[39m
+    [90m208|[39m       [34mexpect[39m([35mawait[39m visit[33m.[39m[34mscreen[39m())[33m.[39m[34mtoBe[39m([34m2[39m)[33m;[39m
+    [90m209|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m210|[39m       [34mexpect[39m([34mleaks[39m(visit[33m,[39m taps[33m.[39mfirst[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                               [31m^[39m
+    [90m211|[39m       [34mlaterArrived[39m(visit[33m,[39m taps[33m.[39mfirst)[33m;[39m
+    [90m212|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +27 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"1aa38e83-4b38-4e42-8cd2-553c2afd7cd1\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +30 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"22ecc8bd-d557-42f0-819a-b69a6b4522e4\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +34 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"423cdaaa-430c-4e87-8141-4d8f166323d5\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +37 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"a2bb5a6a-5e5b-4caa-a1ad-fe65d135e2b6\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +49 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"74e3383c-6ae6-4495-9571-d74e6a5650bc\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +53 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"c7fc4fb5-25bd-40de-89e7-35056494de4e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +10966 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"7ae743af-a558-4da8-a582-e61a384ace87\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +10969 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"dbd82b9d-6a17-4583-9784-be984d204070\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10973 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"517d4d96-4a6d-495d-928c-c67555ce9094\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10981 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"4735208a-83cf-4a79-9c18-8bf0732ec251\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10986 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"c080a0da-369b-46ac-8515-6e04da29c7e7\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +11369 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +11383 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"cffdc420-f9e4-4186-9989-5d4dd9ec0aed\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +11385 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"6e06aad7-9c34-4b8d-adbd-ea3a1e839dc4\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +11388 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"c059cfc8-9f4a-434d-8813-38df58fdee4e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m visitCase.partner1 test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m222:44[22m[39m
+    [90m220|[39m         [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m221|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m222|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m223|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m224|[39m       }[33m,[39m kind[33m,[39m { partner1[33m:[39m slow })[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +27 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"2c5d6bb0-2af1-41f2-9c63-57e4b106c1b3\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +29 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"7009bf87-e884-4b11-af9e-4182f7f78579\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"question\":\"number\",\"given\":\"48213\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +31 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"45d598c5-fce7-4b34-8363-abd23a95a6d5\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +34 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"1c6051e7-fcda-4de0-8874-f11d33764c32\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +48 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"c130d59f-c65a-4abc-8f67-568e9aa21428\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +50 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"a8ff4c3c-66c4-494d-972c-9999c4e7447c\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\"}",[39m
+[31m+   "partner 1 +10894 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"80433463-0ae5-46fc-be10-35b1f5301941\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +10897 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"fcd209b5-2c55-47f1-9972-be8393a3a453\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10899 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"429e55e0-be06-46ab-be76-ed4260a04431\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10907 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"a03d30c7-a82b-46d5-8258-e17dd9e684a8\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10909 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"1f3a43c4-1165-4aba-9a3e-d6c39bac5eb9\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +11234 ms POST https://partner-two.example/lead {\"lead\":{\"number\":48213,\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +11246 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"08e46003-981c-4028-9ed5-52c0a227442e\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +11248 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"4f2c6c1b-0e40-4f79-abc9-2501b6994300\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +11250 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"6f88342b-5ed6-4149-b1de-ce276c5db9d0\",\"page\":\"http://visitor.localhost:32991/lg/funnel-1\",\"number\":\"48213\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m visitCase.partner1 test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m222:44[22m[39m
+    [90m220|[39m         [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m221|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m222|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m223|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m224|[39m       }[33m,[39m kind[33m,[39m { partner1[33m:[39m slow })[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/9]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m9 failed[39m[22m[2m | [22m[1m[32m1 passed[39m[22m[2m | [22m[33m20 skipped[39m[90m (30)[39m
+[2m   Start at [22m 23:31:44
+[2m   Duration [22m 173.15s[2m (transform 20.88s, setup 44ms, import 25.74s, tests 147.10s, environment 0ms)[22m
+
+JSON report written to ~/AppData/Local/Temp/claude/s/546988679461/scratchpad/t15p/logs/a-copy.number.json
+slot t15p: exit 1, ran 174 s, free 11820 MB

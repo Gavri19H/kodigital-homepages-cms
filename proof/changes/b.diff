@@ -1,0 +1,12 @@
+diff --git a/api/src/public/leadgen/dynamic/l4/client/nav.ts b/api/src/public/leadgen/dynamic/l4/client/nav.ts
+index 8b3ba2e..618ae36 100644
+--- a/api/src/public/leadgen/dynamic/l4/client/nav.ts
++++ b/api/src/public/leadgen/dynamic/l4/client/nav.ts
+@@ -276,7 +276,6 @@ export const hooks: Partial<LgDynHooks> = {
+     // has a different screen selected behind the pop-up.
+     const section = sectionId;
+     // Keep the field focused: leaving it would report a typed email before the tap can clear it.
+-    if (action.do === "skip") el.addEventListener("mousedown", event => event.preventDefault());
+     el.addEventListener("click", event => {
+       event.preventDefault();
+       event.stopPropagation();

@@ -1,0 +1,535 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.10 [39m[90m~/looks-mission/wt/t15p-break/api[39m
+
+(node:1213624) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (text)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (text)
+[22m[39m[firehose] Sent 3 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (text)
+[22m[39m[firehose] Sent 3 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (text)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 3 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 3 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (text)
+[22m[39m[firehose] Sent 2 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (text)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (text)
+[22m[39m[firehose] Sent 6 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (text)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (text)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (text)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+ [31m❯[39m test/dyn-t11-skipped-reaches-nobody-kit.test.ts [2m([22m[2m30 tests[22m[2m | [22m[31m9 failed[39m[2m | [22m[33m20 skipped[39m[2m)[22m[33m 159387[2mms[22m[39m
+     [2m[90m↓[39m[22m row 1: typed, Skip straight from the field (email)
+     [2m[90m↓[39m[22m row 2: typed, field left by Tab, Skip (email)
+     [2m[90m↓[39m[22m row 2: typed, field left by a tap beside it, Skip (email)
+     [2m[90m↓[39m[22m row 3: typed, field left, reload, Skip (email)
+     [2m[90m↓[39m[22m row 4: typed, Skip, Back, another value, Skip (email)
+     [2m[90m↓[39m[22m row 5: typed, Skip, Back, another value, Continue (email)
+     [2m[90m↓[39m[22m row 6: typed, two real taps on Skip within 300 ms (email)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (email)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers never (email)
+     [2m[90m↓[39m[22m row 8: no Skip on the screen, typed, Continue (email)
+[31m     [31m×[31m row 1: typed, Skip straight from the field (text)[39m[33m 11571[2mms[22m[39m
+[31m     [31m×[31m row 2: typed, field left by Tab, Skip (text)[39m[33m 13162[2mms[22m[39m
+[31m     [31m×[31m row 2: typed, field left by a tap beside it, Skip (text)[39m[33m 14342[2mms[22m[39m
+[31m     [31m×[31m row 3: typed, field left, reload, Skip (text)[39m[33m 17386[2mms[22m[39m
+[31m     [31m×[31m row 4: typed, Skip, Back, another value, Skip (text)[39m[33m 16998[2mms[22m[39m
+[31m     [31m×[31m row 5: typed, Skip, Back, another value, Continue (text)[39m[33m 17069[2mms[22m[39m
+[31m     [31m×[31m row 6: typed, two real taps on Skip within 300 ms (text)[39m[33m 9670[2mms[22m[39m
+[31m     [31m×[31m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)[39m[33m 24102[2mms[22m[39m
+[31m     [31m×[31m row 7: typed, Skip straight from the field, partner 1 answers never (text)[39m[33m 24247[2mms[22m[39m
+     [33m[2m✓[22m[39m row 8: no Skip on the screen, typed, Continue (text) [33m 9634[2mms[22m[39m
+     [2m[90m↓[39m[22m row 1: typed, Skip straight from the field (number)
+     [2m[90m↓[39m[22m row 2: typed, field left by Tab, Skip (number)
+     [2m[90m↓[39m[22m row 2: typed, field left by a tap beside it, Skip (number)
+     [2m[90m↓[39m[22m row 3: typed, field left, reload, Skip (number)
+     [2m[90m↓[39m[22m row 4: typed, Skip, Back, another value, Skip (number)
+     [2m[90m↓[39m[22m row 5: typed, Skip, Back, another value, Continue (number)
+     [2m[90m↓[39m[22m row 6: typed, two real taps on Skip within 300 ms (number)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+     [2m[90m↓[39m[22m row 7: typed, Skip straight from the field, partner 1 answers never (number)
+     [2m[90m↓[39m[22m row 8: no Skip on the screen, typed, Continue (number)
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 9 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 1: typed, Skip straight from the field (text)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +17 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"18f5188c-76e8-43a8-bbc2-a0a40f1789cb\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +23 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"825fb05c-3342-43fa-9e6f-08b8f9d6bb2d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +28 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"6a2cdd54-bd67-4ad0-8e46-056b848c383d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +34 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"7c6f9056-3bbf-40aa-98c8-1ed71514f5f8\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +42 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"3cc0b5b6-f5c3-49c5-a103-41517b2b687c\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +53 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"12010488-7eba-4585-8038-e18036d95769\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +4169 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"b74525eb-f78d-4104-8b81-dcaba8e816dd\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4175 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"f713b64c-f4ff-4946-97c5-0713705969fd\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4179 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"10676555-21e2-4abc-b2c6-c47dffc287ac\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4188 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"767763a8-84f0-4bc1-a510-9d7e56a7f802\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4193 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"ee079315-75d6-4632-98f7-35f257af248b\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4670 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4718 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"762064c8-277d-4ebd-8273-06b411bef43b\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4724 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"28e1c3b6-e571-4917-8d51-14516891a077\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4738 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"17f3631a-acfd-4d70-b24d-6564d74e842d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m146:42[22m[39m
+    [90m144|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m145|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m146|[39m       [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                          [31m^[39m
+    [90m147|[39m       [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m148|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 2: typed, field left by Tab, Skip (text)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +12 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"b21699b5-d3e8-4ddf-94b6-23ce358d1177\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"cea894a0-ebdf-47bd-b8e3-50660da6477d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +26 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"d3096b82-c9bf-46c5-99ab-a092b52d8130\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +31 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"d644ed52-e0dc-4a44-97fb-59cd34c72849\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +35 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"f339a888-bc58-4e1d-af27-880f6709af1f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +39 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"adfe7f54-ce71-4e8f-8425-a3cace892f67\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3737 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"2c151cde-fc7b-4563-9ba1-4a32bf34233a\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3744 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"f183a62a-5229-4590-bc9e-6528b7fc3b6f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3748 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"e881089f-59a7-460c-a1b5-fe4f1bc3c9df\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3755 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"da3ee447-aa3b-406f-ac60-86bbfdb0b5ed\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3760 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9f147166-805f-435a-a364-65c1017c2a55\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4158 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4180 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"030b12b6-dd1f-48e8-800e-d720696df407\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4185 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"69ef8136-a7b3-4b09-815a-ffa969b3db96\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4191 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"e32ff47b-dae1-46d0-b526-88ac13f0bd2f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m157:44[22m[39m
+    [90m155|[39m         [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m156|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m157|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m158|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m159|[39m       }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 2: typed, field left by a tap beside it, Skip (text)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +16 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"c01db56a-8b78-4602-87e9-1a29ddb884e2\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"e9a56f38-973c-4210-8ae0-9435422e107e\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +25 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"4ac1cf4c-2224-4150-a864-1e8dda77a68d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +29 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"7a7fc3cc-e0d1-4feb-b426-2c1790648307\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +32 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"07642313-5ff2-4eff-8189-1aba23c244bb\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +35 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9d68fa29-c2bf-41d0-8950-dcdbc1d868d5\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3766 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"b1de7566-31f8-4d38-acb7-6a226790b595\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3773 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"1b6026dd-adb0-43b9-9354-477561da9ee9\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3780 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"6aca9cd3-a78a-4261-8efd-558373726475\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3789 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"4bec73d6-042d-4b11-ab30-68ede8e6bf7f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3795 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"a730051c-e374-403c-b206-ac8eca96a506\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4249 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4268 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"8a10638e-d145-4e42-8b1a-5891d3c04259\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4278 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"59682e3c-f430-4100-910d-e6a7a9ff139d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4285 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"d92199fc-39d3-4da2-9b29-071a4e85b12d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m157:44[22m[39m
+    [90m155|[39m         [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m156|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m157|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m158|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m159|[39m       }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 3: typed, field left, reload, Skip (text)
+[31m[1mAssertionError[22m: expected [ …(14) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +16 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"0f46181b-0833-4c1e-9c4d-eb6023758c40\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +23 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"2403dc67-375c-47ed-a13e-c2655051e201\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +30 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"00e5f40b-8fed-405d-81fd-b94da7c6f63a\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +39 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"49f6c026-fe44-46d2-99eb-a2bbce9ccc87\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +42 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"1257dc9a-8130-4310-9923-77c1ca81c7e6\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3747 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"dc623d12-d2da-4422-915e-5ed648b713ed\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +3752 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"91342f76-c66c-4ece-8662-92408bc46312\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3758 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"39f72cd5-0922-49aa-807d-8c5f9cb0ae8d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3763 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"2dd7e20a-e639-4b5e-b04c-f52821b7d0cd\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +3768 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"a1eac043-2d34-4263-8462-3ed7f7da7812\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4190 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4205 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"8c91b086-6c4b-455d-b2b6-bbe38a4f30d1\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4210 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"00ece32a-a3a9-4f8a-bee3-40e67eaab5e5\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4216 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"8d1d02ed-e7f9-4aa9-b309-7717480e2feb\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m169:42[22m[39m
+    [90m167|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m168|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m169|[39m       [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                          [31m^[39m
+    [90m170|[39m       [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m171|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 4: typed, Skip, Back, another value, Skip (text)
+[31m[1mAssertionError[22m: expected { first: [ …(11) ], second: [ …(15) ] } to deeply equal { first: [], second: [] }[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[2m  {[22m
+[32m-   "first": [],[39m
+[32m-   "second": [],[39m
+[31m+   "first": [[39m
+[31m+     "partner 1 +13 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"03133afb-34cc-41e5-8098-1ad4a695e713\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +22 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"8256f7a8-97b4-45e6-999b-34e2840b8e08\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +27 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"b25ce3e3-5266-44fc-9156-44e297abe962\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +33 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"e40ea2c6-5194-449c-823d-d3a57fc40af8\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +37 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"e4a35a4b-ce13-4a12-afa2-46b3f58f350c\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +42 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9648f773-222e-482c-a254-1ea22aa3097e\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +3823 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"f58e5979-4350-40d6-98c9-a642a4c22fb2\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +3828 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"cb76bd1f-4c88-40be-a0cc-f9d8e1f9f975\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +3838 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"b34ae89f-dba6-4468-a9ad-590c535600dc\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +3842 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"360f91fb-cca1-429a-811a-037154df813c\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+     "partner 1 +3847 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"2f41ba29-334a-49ef-9a4e-debe26dca4f5\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   ],[39m
+[31m+   "second": [[39m
+[31m+     "partner 1 +13 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"c874a84c-7102-4490-b22a-9606e869c1ad\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\"}",[39m
+[31m+     "partner 1 +17 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"86986089-be74-4d5a-9a37-f64bceb8b7e6\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"question\":\"text\",\"given\":\"Brindlewick Osterhaven\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +22 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"9ad79b98-8a6b-472a-b341-e08ca837d71f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\"}",[39m
+[31m+     "partner 1 +26 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"341c3905-65b5-400d-aca0-835542b70341\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\"}",[39m
+[31m+     "partner 1 +29 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"c7d7a696-d804-47cf-a1e8-d17702d6cf72\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\"}",[39m
+[31m+     "partner 1 +34 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"50a3c34e-7a31-4f21-96c4-8a927a7f1892\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\"}",[39m
+[31m+     "partner 1 +3717 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"2ec187ad-205b-4b0f-baf8-fda3c3272571\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +3722 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"505b225e-6dfb-4145-98cc-398f748020fe\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 1 +3726 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"1ec3c8ed-7364-44be-b79c-b67bc13c2e5a\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 1 +3731 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"d8b82533-a98e-48a9-a8d2-500bc9cf6894\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 1 +3737 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"734c5d5f-fe6c-4d9a-a4f7-d9e338e121b3\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\"}",[39m
+[31m+     "partner 2 +4135 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+     "partner 1 +4154 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"59034b9d-b892-4a65-ab96-46de7fab3d25\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+     "partner 1 +4157 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"b716b1c3-68f3-4a93-a1c1-c2fe1adc06cb\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+     "partner 1 +4163 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"ad179660-e12e-4874-baea-c663cfaf1ed3\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Brindlewick Osterhaven\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   ],[39m
+[2m  }[22m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m182:92[22m[39m
+    [90m180|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m181|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m182|[39m       expect({ first: leaks(visit, press1, first), second: leaks(visit…
+    [90m   |[39m                                                                                            [31m^[39m
+    [90m183|[39m       [34mlaterArrived[39m(visit[33m,[39m press2)[33m;[39m
+    [90m184|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 5: typed, Skip, Back, another value, Continue (text)
+[31m[1mAssertionError[22m: the skipped value: expected [ …(11) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +15 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"d28144b1-aa0f-4c5f-964f-093d0ae47c61\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"5f66aff8-b53d-49d6-bb44-c4b9449076fe\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +24 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"5512c5a5-df89-4752-9735-5bd0a4ab0c0c\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +29 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"2b7251f0-0f86-41ba-afb1-c64fae9d63a7\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +39 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"2fbdc6d2-1d95-4b95-8575-c378349fa254\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +44 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"e27dc66d-ed26-4ed5-878d-93f6c7a1aa17\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3822 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"9b87ca66-cfeb-4140-b6b6-b27c3c2bd234\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3826 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"d732aae0-2cc5-42b7-93cb-0728863e41c7\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3837 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"5695a8c9-5d83-41bf-81fe-d1aa6891610f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3843 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"02bfac34-e541-4ce6-80ba-2580765f4ca0\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +3847 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"ca5cb5bf-6105-464e-a6e0-6410c8bbf7d6\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m195:64[22m[39m
+    [90m193|[39m       [35mawait[39m visit[33m.[39m[34muntilScreen[39m([34m2[39m)[33m;[39m [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m194|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m195|[39m       expect(leaks(visit, press1, first), "the skipped value").toEqual…
+    [90m   |[39m                                                                [31m^[39m
+    [90m196|[39m       const answers = visit.requests().filter((r) => r.at >= press2 &&…
+    [90m197|[39m       expect(answers.map((r) => visit.answerIn(r)), "answer moments fo…
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 6: typed, two real taps on Skip within 300 ms (text)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +14 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"94c9db21-51da-415e-9cb3-8b5e9d73d640\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +18 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"3979ce01-288b-42c1-84e2-18676e1ebdb9\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +21 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"d8c9d100-1a92-48df-a40f-8c961c7c4e7a\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +26 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"5ca70685-42ed-42b4-aa8a-5399fda0a3c8\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +32 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"98fd532c-3418-4db7-a7ec-2f4b6ec98a7e\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +36 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"cb458860-fdf4-4d4d-91a2-68de893fb1e6\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +4100 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"cb706c30-6331-4611-8aa7-6f4140c16ad1\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4105 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"1378f894-0088-49bf-bb8e-46434e5b3aee\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4109 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"180347a2-805b-41bc-9292-4be5dc0d94d9\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4113 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"98ad645e-5ee8-4567-82d4-b20bd1eed385\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +4116 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"0462d5d9-3b6a-4103-9132-deabb722172e\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +4526 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +4545 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"3d6d6906-7bc2-40a1-9afc-3a83a61d2290\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +4551 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"18339a68-e1de-4a90-8922-5bca0f835a7d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +4554 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"46c85e5d-becd-4cb8-a46d-f736c38559f0\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m210:47[22m[39m
+    [90m208|[39m       [34mexpect[39m([35mawait[39m visit[33m.[39m[34mscreen[39m())[33m.[39m[34mtoBe[39m([34m2[39m)[33m;[39m
+    [90m209|[39m       [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m210|[39m       [34mexpect[39m([34mleaks[39m(visit[33m,[39m taps[33m.[39mfirst[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                               [31m^[39m
+    [90m211|[39m       [34mlaterArrived[39m(visit[33m,[39m taps[33m.[39mfirst)[33m;[39m
+    [90m212|[39m     }[33m,[39m kind)[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (text)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +13 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"32961959-68a7-4045-adba-a103ea801a1d\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +17 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"671926c6-647b-495f-b73e-aab831425495\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +21 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"51d4e8b6-fb04-4605-a589-f5faac9bd1b2\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +25 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"04ff62e5-77b6-4b15-8c91-3c9d34783a67\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +31 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"256ce23b-8e99-42bd-b79e-c3084ce0ad87\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +34 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"2ac04f50-9633-4c97-abc4-e7e325ea0773\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +10983 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"07cabf5f-2d62-4b8b-b6c3-6bc9438dde94\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +10987 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"dd76efa5-cbee-471f-966b-0b1b96798021\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10990 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"707f527a-be4a-499c-92ef-be1030dcd5ae\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10995 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"9b445eb8-b6b7-4167-ad2c-e09d1f2f67e6\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +11002 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"3c6c0117-b090-4e39-bd2c-3763f089a7ea\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +11373 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +11390 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"4318c5a6-0ee8-4016-a059-ccbe70db45c7\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +11394 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"a9fb55b0-e8a3-423c-ac40-9a08b89e56e4\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +11396 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"59f66c6c-7dfc-4e8c-8ba8-06dbc9bb21e4\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m visitCase.partner1 test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m222:44[22m[39m
+    [90m220|[39m         [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m221|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m222|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m223|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m224|[39m       }[33m,[39m kind[33m,[39m { partner1[33m:[39m slow })[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/9]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22mT11.1 what was typed and skipped reaches no partner[2m > [22mrow 7: typed, Skip straight from the field, partner 1 answers never (text)
+[31m[1mAssertionError[22m: expected [ …(15) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "partner 1 +16 ms POST https://partner-one.example/moments {\"event\":\"button_tapped\",\"moment\":\"button_tapped\",\"id\":\"0c9ea94c-fc92-4476-a60d-276d2c3b80bc\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +20 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"7aa64477-76b2-4f02-89db-5f4a7598ad00\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"question\":\"text\",\"given\":\"Quillmarrow Ferncastle\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +23 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"38020fd9-0dff-44db-9388-76475c3524ee\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +26 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"1dad9280-646d-4178-9c4a-34a1c95d0208\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +36 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"5c94c801-248e-48ef-8991-ccb8da88aaba\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +42 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"3fec1fd1-d4e7-4bd1-94ed-2cfba86913b0\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\"}",[39m
+[31m+   "partner 1 +10964 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"2823a998-e9fe-4a67-94e0-5751601eea7b\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"question\":\"two\",\"given\":\"Tamberlyn\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +10969 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"f61d55dd-316a-4c45-999f-d895498e88ad\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10972 ms POST https://partner-one.example/moments {\"event\":\"screen_seen\",\"moment\":\"screen_seen\",\"id\":\"aca1ab98-659f-475d-9329-e2e4cb07975f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10978 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"721b2345-2b7e-495e-811d-6aad0a069e0f\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 1 +10984 ms POST https://partner-one.example/moments {\"event\":\"part_seen\",\"moment\":\"part_seen\",\"id\":\"b8e8f7e2-9972-4362-99ea-646b80d4eaf2\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\"}",[39m
+[31m+   "partner 2 +11370 ms POST https://partner-two.example/lead {\"lead\":{\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}}",[39m
+[31m+   "partner 1 +11384 ms POST https://partner-one.example/moments {\"event\":\"answer\",\"moment\":\"answer\",\"id\":\"77c98d96-d4a9-4a42-ab55-d8892850b75e\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\",\"question\":\"three\",\"given\":\"Wexcombe\",\"words\":\"\"}",[39m
+[31m+   "partner 1 +11388 ms POST https://partner-one.example/moments {\"event\":\"time_on_screen\",\"moment\":\"time_on_screen\",\"id\":\"77dc81dc-5464-41f4-a594-64113fce6c39\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+   "partner 1 +11393 ms POST https://partner-one.example/moments {\"event\":\"quote_completed\",\"moment\":\"quote_completed\",\"id\":\"a7aa8443-c140-4f44-8824-7e76ffc346b3\",\"page\":\"http://visitor.localhost:35593/lg/funnel-1\",\"text\":\"Quillmarrow Ferncastle\",\"two\":\"Tamberlyn\",\"three\":\"Wexcombe\"}",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m visitCase.partner1 test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m222:44[22m[39m
+    [90m220|[39m         [35mawait[39m visit[33m.[39m[34mquiet[39m()[33m;[39m
+    [90m221|[39m         [35mawait[39m [34mtoTheEnd[39m(visit)[33m;[39m
+    [90m222|[39m         [34mexpect[39m([34mleaks[39m(visit[33m,[39m press[33m,[39m first))[33m.[39m[34mtoEqual[39m([])[33m;[39m
+    [90m   |[39m                                            [31m^[39m
+    [90m223|[39m         [34mlaterArrived[39m(visit[33m,[39m press)[33m;[39m
+    [90m224|[39m       }[33m,[39m kind[33m,[39m { partner1[33m:[39m slow })[33m;[39m
+[90m [2m❯[22m test/dyn-t11-skipped-reaches-nobody-kit.test.ts:[2m135:13[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/9]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m9 failed[39m[22m[2m | [22m[1m[32m1 passed[39m[22m[2m | [22m[33m20 skipped[39m[90m (30)[39m
+[2m   Start at [22m 23:28:38
+[2m   Duration [22m 184.35s[2m (transform 20.05s, setup 34ms, import 24.60s, tests 159.39s, environment 0ms)[22m
+
+JSON report written to ~/AppData/Local/Temp/claude/s/546988679461/scratchpad/t15p/logs/a-copy.text.json
+slot t15p: exit 1, ran 186 s, free 7859 MB

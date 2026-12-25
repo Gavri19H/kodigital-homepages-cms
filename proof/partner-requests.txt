@@ -1,0 +1,48 @@
+== base-old red 0/30  base-copy1 red 0/30  same names True same red True
+   partner requests: 677 vs 677; order differs in 3, content differs in 0: []
+== base-old red 0/30  base-copy2 red 0/30  same names True same red True
+   partner requests: 677 vs 677; order differs in 2, content differs in 0: []
+== base-old red 0/30  base-copy3 red 0/30  same names True same red True
+   partner requests: 677 vs 677; order differs in 2, content differs in 0: []
+== a-old red 27/30  a-copy red 27/30  same names True same red True
+same  row 1: typed, Skip straight from the field (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(16) ] to deeply equal []
+same  row 2: typed, field left by Tab, Skip (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 2: typed, field left by a tap beside it, Skip (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 3: typed, field left, reload, Skip (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(14) ] to deeply equal []
+same  row 4: typed, Skip, Back, another value, Skip (email) | expect({ first: leaks(visit, press1, first), second: leaks(visit, press2, second) }).toEqual({ first: [], second: [] }); | AssertionError: expected { first: [ …(12) ], second: [ …(16) ] } to deeply equal { first: [], second: [] }
+same  row 5: typed, Skip, Back, another value, Continue (email) | expect(leaks(visit, press1, first), "the skipped value").toEqual([]); | AssertionError: the skipped value: expected [ …(12) ] to deeply equal []
+same  row 6: typed, two real taps on Skip within 300 ms (email) | expect(leaks(visit, taps.first, first)).toEqual([]); | AssertionError: expected [ …(16) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers after 10 s (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(16) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers never (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(16) ] to deeply equal []
+same  row 1: typed, Skip straight from the field (text) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 2: typed, field left by Tab, Skip (text) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 2: typed, field left by a tap beside it, Skip (text) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 3: typed, field left, reload, Skip (text) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(14) ] to deeply equal []
+same  row 4: typed, Skip, Back, another value, Skip (text) | expect({ first: leaks(visit, press1, first), second: leaks(visit, press2, second) }).toEqual({ first: [], second: [] }); | AssertionError: expected { first: [ …(11) ], second: [ …(15) ] } to deeply equal { first: [], second: [] }
+same  row 5: typed, Skip, Back, another value, Continue (text) | expect(leaks(visit, press1, first), "the skipped value").toEqual([]); | AssertionError: the skipped value: expected [ …(11) ] to deeply equal []
+same  row 6: typed, two real taps on Skip within 300 ms (text) | expect(leaks(visit, taps.first, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers after 10 s (text) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers never (text) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 1: typed, Skip straight from the field (number) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 2: typed, field left by Tab, Skip (number) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 2: typed, field left by a tap beside it, Skip (number) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 3: typed, field left, reload, Skip (number) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(14) ] to deeply equal []
+same  row 4: typed, Skip, Back, another value, Skip (number) | expect({ first: leaks(visit, press1, first), second: leaks(visit, press2, second) }).toEqual({ first: [], second: [] }); | AssertionError: expected { first: [ …(11) ], second: [ …(15) ] } to deeply equal { first: [], second: [] }
+same  row 5: typed, Skip, Back, another value, Continue (number) | expect(leaks(visit, press1, first), "the skipped value").toEqual([]); | AssertionError: the skipped value: expected [ …(11) ] to deeply equal []
+same  row 6: typed, two real taps on Skip within 300 ms (number) | expect(leaks(visit, taps.first, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers after 10 s (number) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers never (number) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ …(15) ] to deeply equal []
+   partner requests: 681 vs 681; order differs in 4, content differs in 0: []
+== b-old red 6/30  b-copy red 6/30  same names True same red True
+same  row 1: typed, Skip straight from the field (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ Array(1) ] to deeply equal []
+same  row 4: typed, Skip, Back, another value, Skip (email) | expect({ first: leaks(visit, press1, first), second: leaks(visit, press2, second) }).toEqual({ first: [], second: [] }); | AssertionError: expected { …(2) } to deeply equal { first: [], second: [] }
+same  row 5: typed, Skip, Back, another value, Continue (email) | expect(leaks(visit, press1, first), "the skipped value").toEqual([]); | AssertionError: the skipped value: expected [ Array(1) ] to deeply equal []
+same  row 6: typed, two real taps on Skip within 300 ms (email) | expect(leaks(visit, taps.first, first)).toEqual([]); | AssertionError: expected [ Array(1) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers after 10 s (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ Array(1) ] to deeply equal []
+same  row 7: typed, Skip straight from the field, partner 1 answers never (email) | expect(leaks(visit, press, first)).toEqual([]); | AssertionError: expected [ Array(1) ] to deeply equal []
+   partner requests: 684 vs 684; order differs in 3, content differs in 0: []
+== c-old red 3/30  c-copy red 3/30  same names True same red True
+same  row 8: no Skip on the screen, typed, Continue (email) | expect(seen).toEqual(rig.recordedAtBase(kind, first)); | AssertionError: expected [ …(66) ] to deeply equal [ …(19) ]
+same  row 8: no Skip on the screen, typed, Continue (text) | expect(seen).toEqual(rig.recordedAtBase(kind, first)); | AssertionError: expected [ …(57) ] to deeply equal [ …(18) ]
+same  row 8: no Skip on the screen, typed, Continue (number) | expect(seen).toEqual(rig.recordedAtBase(kind, first)); | AssertionError: expected [ …(40) ] to deeply equal [ …(18) ]
+   partner requests: 1919 vs 1919; order differs in 14, content differs in 0: []

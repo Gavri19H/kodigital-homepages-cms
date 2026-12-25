@@ -1,0 +1,144 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.10 [39m[90m~/looks-mission/wt/t15p-break/api[39m
+
+(node:1221671) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 1: typed, Skip straight from the field (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 2 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by Tab, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 2 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 2: typed, field left by a tap beside it, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 3 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 2 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 3: typed, field left, reload, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 2 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 4: typed, Skip, Back, another value, Skip (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 4 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 5: typed, Skip, Back, another value, Continue (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 6: typed, two real taps on Skip within 300 ms (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers after 10 s (number)
+[22m[39m[firehose] Sent 1 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 7: typed, Skip straight from the field, partner 1 answers never (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (number)
+[22m[39m[firehose] Sent 7 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (number)
+[22m[39m[firehose] Sent 5 records, 0 failed
+
+[90mstdout[2m | test/dyn-t11-skipped-reaches-nobody-kit.test.ts[2m > [22m[2mT11.1 what was typed and skipped reaches no partner[2m > [22m[2mrow 8: no Skip on the screen, typed, Continue (number)
+[22m[39m[firehose] Sent 8 records, 0 failed
+
+ [32m✓[39m test/dyn-t11-skipped-reaches-nobody-kit.test.ts [2m([22m[2m30 tests[22m[2m | [22m[33m20 skipped[39m[2m)[22m[33m 146635[2mms[22m[39m
+     [33m[2m✓[22m[39m row 1: typed, Skip straight from the field (number) [33m 10411[2mms[22m[39m
+     [33m[2m✓[22m[39m row 2: typed, field left by Tab, Skip (number) [33m 12036[2mms[22m[39m
+     [33m[2m✓[22m[39m row 2: typed, field left by a tap beside it, Skip (number) [33m 11881[2mms[22m[39m
+     [33m[2m✓[22m[39m row 3: typed, field left, reload, Skip (number) [33m 15421[2mms[22m[39m
+     [33m[2m✓[22m[39m row 4: typed, Skip, Back, another value, Skip (number) [33m 15530[2mms[22m[39m
+     [33m[2m✓[22m[39m row 5: typed, Skip, Back, another value, Continue (number) [33m 15448[2mms[22m[39m
+     [33m[2m✓[22m[39m row 6: typed, two real taps on Skip within 300 ms (number) [33m 8412[2mms[22m[39m
+     [33m[2m✓[22m[39m row 7: typed, Skip straight from the field, partner 1 answers after 10 s (number) [33m 23822[2mms[22m[39m
+     [33m[2m✓[22m[39m row 7: typed, Skip straight from the field, partner 1 answers never (number) [33m 23696[2mms[22m[39m
+     [33m[2m✓[22m[39m row 8: no Skip on the screen, typed, Continue (number) [33m 8528[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m10 passed[39m[22m[2m | [22m[33m20 skipped[39m[90m (30)[39m
+[2m   Start at [22m 23:40:30
+[2m   Duration [22m 166.78s[2m (transform 16.23s, setup 21ms, import 19.91s, tests 146.63s, environment 0ms)[22m
+
+JSON report written to ~/AppData/Local/Temp/claude/s/546988679461/scratchpad/t15p/logs/b-copy.number.json
+slot t15p: exit 0, ran 168 s, free 12310 MB

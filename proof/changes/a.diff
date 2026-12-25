@@ -1,0 +1,18 @@
+diff --git a/api/src/public/leadgen/dynamic/l4/client/nav.ts b/api/src/public/leadgen/dynamic/l4/client/nav.ts
+index 8b3ba2e..11b78fc 100644
+--- a/api/src/public/leadgen/dynamic/l4/client/nav.ts
++++ b/api/src/public/leadgen/dynamic/l4/client/nav.ts
+@@ -276,12 +276,11 @@ export const hooks: Partial<LgDynHooks> = {
+     // has a different screen selected behind the pop-up.
+     const section = sectionId;
+     // Keep the field focused: leaving it would report a typed email before the tap can clear it.
+-    if (action.do === "skip") el.addEventListener("mousedown", event => event.preventDefault());
+     el.addEventListener("click", event => {
+       event.preventDefault();
+       event.stopPropagation();
+       jump = undefined;
+-      const cleared: Cleared = action.do === "skip" ? clearPage() : new Map();
++      const cleared: Cleared = new Map();
+       runtime.emit("button_tapped", {
+         section, part: comp.question_id, action: action.do, label: authoredLabel,
+       });
