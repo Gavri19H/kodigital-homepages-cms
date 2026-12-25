@@ -204,6 +204,7 @@ function paymentPage(opts: PageOptions = {}) {
       }
       if (opts.addonFallbackOfferId && body.mode === "one_tap") return Response.json({
         ...prepared, productKind: "one_time", addonPackUrl: addonPackUrl(),
+        currency: opts.currency ?? prepared.currency,
         provider: body.use_fallback ? "stripe" : "paypro",
         fallback: body.use_fallback ? undefined : { offerId: opts.addonFallbackOfferId, productId: "mapped-addon" },
       }, { headers });
@@ -723,6 +724,18 @@ describe("L10 card and wallet PaymentHost", () => {
     expect(callsTo(p, "finalize")).toHaveLength(1);
     expect(original.el.innerHTML).toBe(oldMarkup);
     expect(p.sessionStorage.getItem(key)).toBe(newer);
+  });
+
+  it("takes the ISK button counted for PayPro on the card form, and sells the add-on after it", async () => {
+    const fallback = { offerId: "lgpo_card", productId: "mapped-primary" };
+    const p = paymentPage({ addonFallbackOfferId: fallback.offerId, currency: "isk" });
+    const shown = { ...request, currency: "ISK", amountCents: prepared.amountCents / 100 };
+    const primary = p.mount({ ...shown, use_fallback: true }, fallback);
+    await pay(p, primary.el);
+    await vi.waitFor(() => expect(primary.success).toHaveBeenCalledTimes(1));
+    const addon = p.mount({ ...shown, mode: "one_tap" as const, planId: "lgpi_extra" });
+    await vi.waitFor(() => expect(addon.success.mock.calls.length + addon.fail.mock.calls.length).toBe(1));
+    expect(addon.success).toHaveBeenCalledTimes(1);
   });
 
   it.each(["same", "changed", "missing receipt mapping"])("checks the Stripe offer that charged the primary before an add-on (%s)", async mapping => {

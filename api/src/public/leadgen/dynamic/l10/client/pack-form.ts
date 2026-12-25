@@ -1,3 +1,4 @@
+import { chargeUnits, majorAmount } from "./money";
 import type { LgDynEngineApi } from "../../client/hooks";
 import {
   accountToken, checkoutSection, currentAccount, loadAttempt, runtime, saveConfirmation, type Checkout, type PaymentRequest, type PayProAttempt, type Prepared,
@@ -123,7 +124,9 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
   }
   const ctx: Checkout = {
     get el() { return current().el; },
-    req: { ...req, quote, texts }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,
+    // The card form counts in Stripe's units; the button that fell back was counted in PayPro's (ISK).
+    req: { ...req, quote, texts, ...(useFallback && req.amountCents !== undefined && req.currency && {
+      amountCents: chargeUnits(Math.round(100 * majorAmount(req.amountCents, req.currency, "paypro")), req.currency, "stripe") }) }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,
     section: () => checkoutSection(current().el, engine),
     active: () => current().active(), whenMounted,
     beginSubmission() { caller = current(); },
