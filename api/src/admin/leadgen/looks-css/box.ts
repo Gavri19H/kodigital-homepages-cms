@@ -99,7 +99,6 @@ function load() {
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
 area.addEventListener('input', function () {
-  if (running) save.disabled = false;
   if (area.readOnly || running) return;
   status.textContent = unsaved() ? 'Unsaved changes.' : '';
 });
@@ -108,7 +107,6 @@ if (typeof window !== 'undefined' && window.addEventListener) window.addEventLis
 });
 var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
 save.addEventListener('click', function () {
-  if (running) { window.__again = true; return; }
   var text = typed();
   function write() {
     return plan({ customStyling: text.trim() === '' ? null : text })
@@ -123,7 +121,6 @@ save.addEventListener('click', function () {
       running = false;
       save.disabled = false;
       status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
-      if (window.__again) { window.__again = false; save.click(); }
     });
 });`,
 };
