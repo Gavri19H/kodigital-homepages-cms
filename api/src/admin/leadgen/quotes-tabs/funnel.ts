@@ -1976,7 +1976,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
         // Only what the page held at that press, on the same funnel. Anything else waits for the person's next press.
         var again = saveAgain;
         saveAgain = null;
-        if (again) { saveBtn.click(); }
+        if (again && stillHeld(again)) { saveBtn.click(); }
       })` : ""};
     });
   }
