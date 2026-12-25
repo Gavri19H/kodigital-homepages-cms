@@ -90,7 +90,11 @@ it("row 3: another text of the Checkout is changed and saved, and the list still
 const closed = editor.locator("xpath=//*[@id='l9-timed-list']/following::details[not(@open)]/summary").locator("visible=true");
     for (let i = 0; i < 25 && !await box.count() && await closed.count(); i++) await closed.first().click({ timeout: 1500 }).catch(() => {});
   }
-  if (!await box.count()) { await picture(editor, "2-no-words"); throw new Error("no text of the Checkout is shown: " + (await seen(editor)).slice(-900)); }
+  if (!await box.count()) {
+    await editor.locator('[data-insp-tab-btn="Content"]:visible').click();
+    const why = await editor.locator('textarea[id^="l9-"][data-dyn-spans]').evaluateAll((all: Obj[]) => all.filter(el => !el.id.startsWith("l9-item")).map(el => { const out = []; for (let up = el; up; up = up.parentElement) if (up.hidden || up.tagName === "DETAILS" && !up.open || (globalThis as Obj).getComputedStyle(up).display === "none") out.push(up.outerHTML.slice(0, 90)); return el.id + ": " + out.join(" < "); }));
+    console.error("T30.2 why: " + why.join("\n T30.2 ").slice(0, 6000));
+    await picture(editor, "2-no-words", true); throw new Error("no text of the Checkout is shown: " + (await seen(editor)).slice(-900)); }
   const words = editor.locator("#" + await box.getAttribute("id") + "[data-dyn-spans]");
   console.error("T30.2 the other text: " + await box.getAttribute("id"));
   await words.fill(OTHER_WORDS);
