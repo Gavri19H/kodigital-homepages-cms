@@ -409,7 +409,7 @@ describe("Checkout screen hooks", () => {
     });
     vi.stubGlobal("fetch", prepare);
     await vi.importActual("../src/public/leadgen/dynamic/l10/client/pack");
-    for (const [section, expected] of [[1, "Pagar"], [2, "Pay"]] as const) {
+    for (const [section, expected] of [[1, "Pagar"], [2, "Pay $11.69"]] as const) { // S0-0362 (2)
       v.enter(section);
       const el = v.sections[section]!.el;
       await vi.waitFor(() => expect(el.querySelector('[data-lg-pay-confirm="true"]')?.textContent).toBe(expected));

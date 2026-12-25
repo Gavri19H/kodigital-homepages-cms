@@ -1,3 +1,4 @@
+import { withoutAddonRenewal } from "./helpers/addon-renewal";
 import { execFileSync } from "node:child_process";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,7 +131,7 @@ describe("Checkout plan badge settings", () => {
       expect(now.props).not.toHaveProperty("plan_cards_look");
       expect(JSON.stringify(now.props)).toBe(JSON.stringify(old.props));
       expect(now.doc.body!.innerHTML).toContain("data-l9-badge");
-      expect(now.doc.body!.innerHTML).toBe(old.doc.body!.innerHTML);
+      expect(withoutAddonRenewal(now.doc.body!.innerHTML, mode)).toBe(old.doc.body!.innerHTML);
       expect(now.doc.head!.textContent).toContain("border-radius:var(--lg-radius-full)");
       expect(now.doc.head!.innerHTML).toBe(old.doc.head!.innerHTML);
     },

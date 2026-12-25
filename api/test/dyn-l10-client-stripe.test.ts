@@ -363,7 +363,7 @@ describe("L10 card and wallet PaymentHost", () => {
     const p = paymentPage();
     const m = p.mount();
     await vi.waitFor(() => expect(p.sdk.options.payment).toBeDefined());
-    const submit = button(m.el, /^Pay$/);
+    const submit = button(m.el, /^Pay \$12\.34$/); // S0-0362 (2)
     const payStyle = submit.style.cssText;
     p.sdk.state.outcome = "declined";
     submit.click();

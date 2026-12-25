@@ -247,7 +247,7 @@ describe("the mounted payment form", () => {
   });
 
   it.each([
-    ["paypro", "buy", "Pay"],
+    ["paypro", "buy", "Pay $12.34"], // S0-0362 (2)
     ["stripe", "one_tap", "Your total is now $12.99. Choose the offer again to confirm this amount."],
   ] as const)("preserves the %s %s UI when card look is stored", async (provider, mode, expectedText) => {
     const baseline = await mountCheckout(undefined, { provider, mode });

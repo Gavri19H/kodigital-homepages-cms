@@ -1,3 +1,4 @@
+import { withoutAddonRenewal } from "./helpers/addon-renewal";
 import { execFileSync } from "node:child_process";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -150,10 +151,10 @@ it.each(layouts)("preserves pre-change %s/%s plan markup and all installed CSS b
     expect(JSON.stringify(b.props)).toBe(JSON.stringify(a.props));
     expect(b.host.querySelectorAll("[data-l9-plan]")).toHaveLength(3);
     expect(b.host.querySelector("[data-l9-popular]")!.textContent).toBe("Most popular");
-    expect(now.doc.root.innerHTML).toBe(old.doc.root.innerHTML);
+    expect(withoutAddonRenewal(now.doc.root.innerHTML, mode)).toBe(old.doc.root.innerHTML);
     a.tap("quarter");
     b.tap("quarter");
-    expect(now.doc.root.innerHTML).toBe(old.doc.root.innerHTML);
+    expect(withoutAddonRenewal(now.doc.root.innerHTML, mode)).toBe(old.doc.root.innerHTML);
   }
 });
 

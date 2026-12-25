@@ -1,3 +1,4 @@
+import { withoutAddonRenewal } from "./helpers/addon-renewal";
 import { execFileSync } from "node:child_process";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,7 +145,7 @@ it.each([
     expect(JSON.stringify(now.vars)).toBe(JSON.stringify(old.vars));
     expect(JSON.stringify(b.props)).toBe(JSON.stringify(a.props));
     expect(b.host.querySelectorAll("[data-l9-plan]")).toHaveLength(3);
-    const compare = () => expect(now.doc.root.innerHTML).toBe(old.doc.root.innerHTML);
+    const compare = () => expect(withoutAddonRenewal(now.doc.root.innerHTML, mode)).toBe(old.doc.root.innerHTML);
     compare();
     a.tap("quarter");
     b.tap("quarter");
