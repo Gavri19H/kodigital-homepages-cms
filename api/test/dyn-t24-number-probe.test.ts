@@ -45,6 +45,7 @@ it("a page of today (24) on the new Worker", async () => {
   await api("GET", `/quotes/${quote}/shared-page`);
   const D = rig.bindings.DB as D1Database;
   for (const { name } of (await D.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'leadgen_dyn%'").all<{ name: string }>()).results) await D.prepare(`DELETE FROM ${name}`).run();
+  await D.prepare("UPDATE leadgen_funnels SET theme_json = NULL").run();
   for (const { name } of (await rig.bindings.CACHE.list()).keys) await rig.bindings.CACHE.delete(name);
   const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.localhost 127.0.0.1"] });
   const walk = async (number: 24 | 25) => {
