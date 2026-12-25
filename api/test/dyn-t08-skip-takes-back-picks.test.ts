@@ -108,8 +108,11 @@ describe("T08.1 row 2: never touched, Skip", () => {
 
 describe("T08.1 row 3: picked, Continue", () => {
   it.each(ALL)("%s: the same moments, order and values as at 662c1adf1", async (kind) => {
+    const recorded = existsSync(RECORD) ? JSON.parse(readFileSync(RECORD, "utf8")) : {};
     const got = await visiting({ kind }, async (v) => {
       const pick = await picks(v);
+      // By name, not by time: what the record has before Continue must have arrived.
+      if (!process.env.T08_RECORD) await v.hears((recorded[kind] ?? []).filter((r: { partner: number; when: string }) => r.partner === 1 && r.when === "before Continue").map((r: Req) => r.moment));
       const from = v.log().length;
       await v.press("Continue");
       await v.arrives("2");
@@ -121,7 +124,6 @@ describe("T08.1 row 3: picked, Continue", () => {
       // Each partner's own order, and what came before the press; the lead and partner 1's last moments leave side by side.
       return [1, 2].flatMap((partner) => v.log().map((r, i) => ({ partner: r.partner, moment: r.moment, when: i < from ? "before Continue" : "after Continue", fields: t08.withoutIdsAndTimes(r) })).filter((r) => r.partner === partner));
     });
-    const recorded = existsSync(RECORD) ? JSON.parse(readFileSync(RECORD, "utf8")) : {};
     if (process.env.T08_RECORD) {
       writeFileSync(RECORD, `${JSON.stringify({ ...recorded, [kind]: got }, null, 1)}\n`);
       return;
@@ -283,8 +285,10 @@ describe("T08.1, a car: Make on screen 1 with Skip, Year and Model on screen 2",
       await v.arrives("2");
       await v.quiet(1000);
       expect(await v.vehicleShown()).toMatchObject({ year: "2023", model: "Corolla" });
+      await v.settled();
       await v.press("Continue");
       await v.arrives("end");
+      await v.hears(["quote_completed"]);
       const all = await toTheEnd(v, 0);
       expect(leads(all)).toHaveLength(1);
       for (const f of ["make", "year", "model"]) expect(leads(all)[0]!.fields[f], f).toBeTruthy();

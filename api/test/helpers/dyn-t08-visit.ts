@@ -23,6 +23,8 @@ export interface Visit {
   press(button: "Continue" | "Skip" | "Back"): Promise<void>; tapSkipTwice(gap: number): Promise<number>;
   screen(): Promise<Screen>; arrives(s: Screen): Promise<void>; screens(): string[]; endIsWhole(): Promise<boolean>;
   answerTheRest(): Promise<void>; pickMake(name: string): Promise<void>; pickYearAndModel(year: string, model: string): Promise<void>; vehicleShown(): Promise<{ make: string; year: string; model: string }>; leadArrived(): Promise<void>; reload(): Promise<void>; leave(): Promise<void>;
+  /** Waits until partner 1 was told these moments since the last press or load; `settled`: all that the screen now shown tells by itself. */
+  hears(moments: string[]): Promise<void>; settled(): Promise<void>;
   quiet(ms: number): Promise<void>; picture(name: string): Promise<void>; close(): Promise<void>;
 }
 export interface T08 { visit(o: VisitOptions): Promise<Visit>; withoutIdsAndTimes(r: Req): Record<string, string>; stop(): Promise<void> }
@@ -188,7 +190,15 @@ export async function startT08(): Promise<T08> {
     const arrives = (s: Screen) => until("screen " + s, async () => await screen() === s);
     const button = (name: string) => name === "Back" ? page.locator("[data-lg-back]:visible").first() : page.locator("button:visible, a:visible").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
     const middle = async (name: string) => { const b = button(name); await b.scrollIntoViewIfNeeded(); const r = (await b.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const; };
-    const press = async (name: string) => { const [x, y] = await middle(name); await page.touchscreen.tap(x, y); };
+    // A slow machine tells a new screen's moments late: a pick made before they left would stand in them.
+    let since = 0;
+    const hears = async (moments: string[]) => {
+      const missing = () => { const came = log().slice(since).filter((r) => r.partner === 1).map((r) => r.moment); return moments.filter((m) => { const i = came.indexOf(m); if (i >= 0) came.splice(i, 1); return i < 0; }); };
+      const end = Date.now() + 25_000;
+      while (missing().length) { if (Date.now() > end) throw new Error(`partner 1 was never told ${missing().join(", ")}; the page stands on ${await screen()}`); await page.waitForTimeout(25); }
+    };
+    const settled = async () => { const s = await screen(); await hears(["screen_seen", ...Array(s === "1" || o.makeAs ? 3 : 2).fill("part_seen")]); };
+    const press = async (name: string) => { const [x, y] = await middle(name); since = log().length; await page.touchscreen.tap(x, y); };
     const choose = (label: string) => page.locator("[data-lg-choice]:visible").filter({ hasText: label }).first().tap();
     const track = async () => { const t = page.locator(".lg-range-track:visible").first(); await t.scrollIntoViewIfNeeded(); return (await t.boundingBox())!; };
     /** A finger on a handle that slides along the track. */
@@ -200,7 +210,7 @@ export async function startT08(): Promise<T08> {
       await send("touchEnd"); await cdp.detach();
     }
     return {
-      log, screen, arrives, press, startNeedles: kind.start, screens: () => [...seen],
+      log, screen, arrives, press, hears, settled, startNeedles: kind.start, screens: () => [...seen],
       shown: () => page.evaluate(() => {
         const g = globalThis as any, see = (e: any) => e.checkVisibility({ checkVisibilityCSS: true });
         const all = (s: string) => [...g.document.querySelectorAll(s)].filter(see);
@@ -210,6 +220,7 @@ export async function startT08(): Promise<T08> {
         });
       }),
       async pick(which) {
+        await settled();
         const pick = which === "first" ? kind.first : kind.second!;
         if (o.kind === "single choice") await choose(which === "first" ? "Harbor view" : "Meadow view");
         else if (o.kind === "several choices") { await choose("Harbor view"); await choose("Hilltop view"); }
@@ -221,7 +232,7 @@ export async function startT08(): Promise<T08> {
         return pick;
       },
       async tapSkipTwice(gap) {
-        const [x, y] = await middle("Skip"), first = Date.now();
+        const [x, y] = await middle("Skip"), first = Date.now(); since = log().length;
         await page.touchscreen.tap(x, y);
         await page.waitForTimeout(Math.max(0, gap - (Date.now() - first)));
         const second = Date.now(); await page.touchscreen.tap(x, y);
@@ -234,18 +245,22 @@ export async function startT08(): Promise<T08> {
           const s = await screen();
           if (s === "end") return;
           if (s === "1") throw new Error("back on screen 1");
+          await settled();
           const box = page.locator("input:visible, textarea:visible").first();
           await box.tap(); await box.pressSequentially(s === "2" ? "Tamberlyn" : "Wexcombe", { delay: 10 });
           await press("Continue");
           await until("the screen after " + s, async () => !["0", s].includes(await screen()));
+          if (s === "3") await hears(["quote_completed"]);
         }
       },
       async pickMake(name) {
+        await settled();
         if (o.makeAs === "buttons") await carHost("make").locator("[data-lg-choice]:visible").filter({ hasText: name }).first().tap();
         else await carHost("make").locator("select:visible").first().selectOption({ label: name });
         await page.waitForTimeout(150);
       },
       async pickYearAndModel(year, model) {
+        await settled();
         await carHost("year").locator("select:visible").first().selectOption({ label: year });
         await carHost("model").locator("select:visible").first().selectOption({ label: model });
         await page.waitForTimeout(150);
@@ -258,7 +273,7 @@ export async function startT08(): Promise<T08> {
         return { make: await show("make"), year: await show("year"), model: await show("model") };
       },
       leadArrived: () => until("the lead", () => log().some((r) => r.partner === 2)),
-      async reload() { await page.reload(); },
+      async reload() { since = log().length; await page.reload(); },
       async leave() { await page.goto("about:blank"); },
       async quiet(ms) {
         const end = Date.now() + 15_000, latest = () => Math.max(last, ...rig.everything().slice(began).map((r) => r.at));
