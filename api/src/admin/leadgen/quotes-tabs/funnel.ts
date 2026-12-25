@@ -1922,7 +1922,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var page = pageSave(funnelBase), late;
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
-        return frameToo
+        return frameDirty
           ? page.frame()
           : { ok: true, body: null };
       });` : `frameDirty
@@ -1952,7 +1952,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
         if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0;" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
-        return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
+        return ${inspectorHost ? "(variantDirty || overridesDirty)" : "(variantDirty || overridesDirty)"}
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
@@ -2102,7 +2102,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       renewFrame = false;
       return putFrame(funnelBase, put);
     });
-    var sent = ${inspectorHost ? "frameAtPress();\n    sentFrame = valuesAt(pressedFrame.paths, sent)" : "deepClone(workingFrame)"};
+    var sent = deepClone(workingFrame);${inspectorHost ? "\n    sentFrame = dirtyFrame();" : ""}
     return put(url, { frame_config_json: sent }, {
       'Content-Type': 'application/json', Accept: 'application/json',
       'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
