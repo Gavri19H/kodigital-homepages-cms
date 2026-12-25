@@ -1,6 +1,7 @@
 // One press on Save stores several records, one after the other. Something half typed into a LATER record while the first one
 // is on its way must not go with it. Written from the coordinator's line, beside T13 (its set-up is copied); red until built.
 // a: the section editor (section, then the page frame's number); b: the funnel page (the name, then the layout's text).
+// c is another matter, kept here because it is no row of T13: the funnel page's second button.
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -139,6 +140,16 @@ async function typeOn(p: Page, field: ReturnType<Page["locator"]>, more: string)
   await p.keyboard.press("End");
   await p.keyboard.type(more, { delay: 15 });
 }
+/** Presses a button as it is, off or not: the mouse on its middle, then Enter on it, and Enter in a one-line field. */
+async function pressAnyway(p: Page, save: ReturnType<Page["locator"]>, field: ReturnType<Page["locator"]>) {
+  const at = await save.boundingBox();
+  if (at) await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await p.waitForTimeout(150);
+  if (await save.evaluate((e: any) => { e.focus(); return e.ownerDocument.activeElement === e; })) await p.keyboard.press("Enter");
+  await field.focus();
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(150);
+}
 async function running(t: Tab, at: Place, status = 200): Promise<Held> {
   const h = t.hold(at.request, status);
   await at.save(t.page).click();
@@ -180,16 +191,17 @@ describe.skipIf(!hasSqlite)("a running save reads a later record late", () => {
 
   /** One press can store several records one after the other. Something half typed into a LATER record while the first one
    *  is on its way: not in this save, still there, named, Save on; finished, the next press stores it. */
-  async function halfTyped(t: Tab, at: Place, is: Is, h: Held, field: ReturnType<Page["locator"]>, half: string, rest: string, later: () => Promise<string>) {
+  async function halfTyped(t: Tab, at: Place, is: Is, h: Held, field: ReturnType<Page["locator"]>, half: string, rest: string, later: () => Promise<string>, left = false) {
     const p = t.page, before = t.sent.length;
     await field.click();
     await p.keyboard.press("ControlOrMeta+a");
     await p.keyboard.type(half, { delay: 15 });
+    if (left) { await p.keyboard.press("Tab"); await p.waitForTimeout(300); is("the field is left", !await field.evaluate((e: any) => e.ownerDocument.activeElement === e)); }
     is("nothing goes while the first request runs", t.sent.length === before, brief(t.sent.slice(before)));
     h.release();
     const seen = await watch(p, 3000), went = t.sent.slice(before), open = await field.count() > 0;
     is("nothing typed after the press is sent by this save", went.length === 0, went.map(s => brief([s])[0] + " " + s.body.slice(0, 160)));
-    is("the half isn't stored", await later() !== half, await later());
+    is(left ? "the finished value isn't stored" : "the half isn't stored", await later() !== half, await later());
     const value = open ? await field.inputValue() : "(the field is gone)";
     is("it still stands in its field", value === half, value);
     const now = await words(p);
@@ -228,7 +240,7 @@ describe.skipIf(!hasSqlite)("a running save reads a later record late", () => {
     await t.page.context().close();
   }), 90_000);
 
-  it("funnel page: a text of the layout half typed while the name's request runs", () => row("b", "funnel page, then the layout's text", async is => {
+  for (const left of [false, true]) it(`funnel page: a text of the layout ${left ? "finished and left" : "half typed"} while the name's request runs`, () => row(left ? "b2" : "b", `funnel page, then the layout's text${left ? ", finished and left" : ""}`, async is => {
     const at = await funnelPage(), t = await tab(), p = t.page;
     const label = p.locator('input[data-frame-key="back.label"]:visible');
     const openLayout = async () => { await p.locator("[data-tab=templates]").click(); await p.locator("[data-tplbox-pick=back]").click(); await label.waitFor(); };
@@ -240,12 +252,34 @@ describe.skipIf(!hasSqlite)("a running save reads a later record late", () => {
       const f = kit.database.prepare("SELECT f.frame_config_json AS f FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id WHERE q.public_id = ?").get(at.id) as Obj;
       return String(JSON.parse(f.f ?? "{}").back?.label ?? "");
     };
-    await halfTyped(t, at, is, h, label, "Go ba", "ck now", later);
+    await halfTyped(t, at, is, h, label, left ? "Go back now" : "Go ba", left ? "" : "ck now", later, left);
     is("the name of the press is stored", await at.stored() === name, await at.stored());
     await p.waitForTimeout(1000);
     await p.reload(); // the page comes back on the tab it stood on
     await openLayout();
     is("it stands there after a reload", await label.inputValue() === "Go back now", await label.inputValue());
+    await p.context().close();
+  }), 90_000);
+
+  // No row of T13, and no later record: the page's second button, there only on some versions (said when it isn't).
+  it("funnel page: its second button 'Save settings' pressed during a save", () => row("c", "funnel page, second button 'Save settings'", async is => {
+    const at = await funnelPage(), t = await tab(), p = t.page;
+    await at.open(t);
+    await typeOn(p, at.field(p), at.first);
+    const h = await running(t, at);
+    await typeOn(p, at.field(p), at.more);
+    const want = await at.field(p).inputValue(), before = t.sent.length, button = p.locator("button:visible").filter({ hasText: /^\s*Save settings\s*$/ }).first();
+    if (await button.count()) {
+      is("the second button is off", await button.isDisabled());
+      await pressAnyway(p, button, at.field(p));
+    } else is("(said only) the second button is not there", true);
+    is("the press sends nothing", t.sent.length === before, brief(t.sent.slice(before)));
+    const mid = t.sent.length;
+    h.release();
+    await watch(p, 10_000);
+    is("nothing goes by itself in 10 seconds after the answer", t.sent.length === mid, brief(t.sent.slice(mid)));
+    is("the text stays and isn't stored", await at.field(p).inputValue() === want && await at.stored() !== want, [await at.field(p).inputValue(), await at.stored()]);
+    is("Save is on", await at.save(p).isEnabled());
     await p.context().close();
   }), 90_000);
 });
