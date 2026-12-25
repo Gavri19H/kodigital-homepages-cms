@@ -346,7 +346,7 @@ describe("one-tap charges", () => {
       { Authorization: "Bearer fixture-token" });
     expect(response.status).toBe(200);
     // S0-0379 (iii): the price and its coupon are read before anything is charged.
-    expect(calls.map(call => call.route)).toEqual(["GET " + profile, getSaved, "GET " + stripe + "/v1/prices/price_book", "GET " + stripe + "/v1/coupons/coupon_sale", ...(!used ? [listSubs] : []), createSub]);
+    expect(calls.map(call => call.route)).toEqual(["GET " + profile, "GET " + stripe + "/v1/prices/price_book", "GET " + stripe + "/v1/coupons/coupon_sale", getSaved, ...(!used ? [listSubs] : []), createSub]);
     expect(calls[0]!.headers.get("Authorization")).toBe("Bearer fixture-token");
     const form = calls.find(call => call.route === createSub)!.form;
     expect(form.get("discounts[0][coupon]")).toBe("coupon_sale");
@@ -596,7 +596,7 @@ describe("confirmation and replay", () => {
     });
     const other = "other@example.test";
     await expectDenied(await post({ email: other, previous_attempt_id: await seedPrevious({ buyerKey: other }) }));
-    const initialCalls = route === createSub ? [getSaved, "GET " + stripe + "/v1/prices/price_book", listSubs, route] /* S0-0379 (iii) */ : [getSaved, route];
+    const initialCalls = route === createSub ? ["GET " + stripe + "/v1/prices/price_book", getSaved, listSubs, route] /* S0-0379 (iii) */ : [getSaved, route];
     expect(calls.map(call => call.route)).toEqual(initialCalls);
 
     reply(getChallenged, { id: intent.id, status: "requires_action" });
