@@ -8143,7 +8143,22 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
         if (Object.prototype.hasOwnProperty.call(defaultProps, dpKey)) { node.props[dpKey] = defaultProps[dpKey]; }
       }
     }
-    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;
+    var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;${inspector ? `
+    // No place was chosen: the part lands before the button that moves on (or what holds it), never inside a shared row.
+    // A new button stays last: only the first plain Continue is shown, so in front it would hide the one that is there.
+    if (typeof index !== 'number' && !parentQid && type !== 'ContinueButton') {
+      var movesOn = function (part) {
+        var act = part && part.props && part.props.dyn && part.props.dyn.button_action;
+        return !!part && ((part.type === 'ContinueButton' && (!act || !act.do || act.do === 'continue')) || (part.children || []).some(movesOn));
+      };
+      var joined = function (left, right) {
+        var slot = left.look && left.look.slot, row = left.layout && left.layout.row;
+        return !!(slot && /^with_next/.test(slot['place.row'] || '')) || !!(row && right.layout && right.layout.row === row);
+      };
+      var on = target.findIndex(movesOn);
+      while (on > 0 && joined(target[on - 1], target[on])) { on -= 1; }
+      if (on !== -1) { at = on; }
+    }` : ""}
     target.splice(at, 0, node);
     afterModelChange();
     return node;

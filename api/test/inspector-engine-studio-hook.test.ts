@@ -160,6 +160,25 @@ it("mounts once after boot and uses the Studio insertion, removal and issue func
   expect(studio.issues()).toEqual(["issue"]);
 });
 
+it("puts a part with no chosen place before the button that moves on", () => {
+  const land = (components: unknown[], type = "ImageBlock") => {
+    const studio = island().studio, list = studio.state().content.components as unknown[];
+    list.splice(0, list.length, ...JSON.parse(JSON.stringify(components)));
+    const added = studio.insert(type, { where: "end" });
+    return list.indexOf(added);
+  };
+  const text = { type: "TextBlock", question_id: "t" }, go = { type: "ContinueButton", question_id: "c" };
+  const skip = { ...go, question_id: "s", props: { dyn: { button_action: { do: "skip" } } } };
+  for (const type of ["ImageBlock", "TextBlock", "Stack", "Table"]) expect(land([text, go], type), type).toBe(1);
+  expect(land([text, go, { ...text, question_id: "legal" }])).toBe(1);
+  expect(land([text, skip, go])).toBe(2);
+  expect(land([text, { type: "Stack", question_id: "bar", children: [go] }])).toBe(1);
+  expect(land([text, { ...text, layout: { row: "r" } }, { ...go, layout: { row: "r" } }])).toBe(1);
+  expect(land([text, { ...text, look: { slot: { "place.row": "with_next" } } }, go])).toBe(1);
+  expect(land([text, skip])).toBe(2);
+  expect(land([text, go], "ContinueButton")).toBe(2);
+});
+
 it("publishes the selected qid and one change per dirty or model notification", () => {
   const ui = island(), select = vi.fn(), change = vi.fn();
   ui.studio.on("select", select);
