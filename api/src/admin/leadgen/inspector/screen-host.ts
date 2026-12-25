@@ -230,7 +230,6 @@ export function savedThemeProviderScript(themeId: string): string {
           try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
           // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
           var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
-          if (reply.status === 404) reasons = 'This theme is gone: someone deleted it. Your changes are not saved.';
           if (!reply.ok) throw Object.assign(new Error(reasons || (body && body.error) || ('HTTP ' + reply.status)), { status: reply.status });
           if (!options && !(body && body.item)) throw new Error('The theme could not be read. Try again.');
           return { item: body && body.item ? body.item : null, tag: reply.headers && reply.headers.get('ETag') };
@@ -277,7 +276,7 @@ export function savedThemeProviderScript(themeId: string): string {
         dropEmpty(loaded);
       }, function (error) {
         // Stored by someone else since the reading: read and compare again, up to 5 times.
-        if (false) return save(record, paths, (retries || 0) + 1);
+        if (error.status === 412 && (retries || 0) < 5) return save(record, paths, (retries || 0) + 1);
         throw error.status === 412 ? clash : error;
       });
     });
