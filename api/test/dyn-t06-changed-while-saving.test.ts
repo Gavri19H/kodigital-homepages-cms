@@ -209,25 +209,26 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     expect(await asks()).toBe(false);
   }, WIDE);
 
-  it("the funnel page's Save, a version's own layout changed while it is saved", async () => {
+  it("the funnel page's Save, a version's own colour changed while it is saved", async () => {
     const place = PLACES["the funnel page's own Save"]!;
     const version = "lgn_" + "62".padStart(26, "0"); // beside the version visitors get
     media.db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp, status) VALUES (62, ?, 61, 'B', 0, 'active')").run(version);
-    const own = () => String(row("leadgen_funnel_variants", version).frame_overrides_json);
+    const own = () => JSON.parse(row("leadgen_funnel_variants", version).frame_overrides_json ?? "{}").theme?.palette ?? {};
+    const pick = (role: string) => click(at(`[data-role-pick="error"][data-role-pick-for="palette.${role}"]`));
     await media.page.goto(`${media.origin}/admin/leadgen/quotes/${QUOTE}/edit?variant=${version}`);
-    await at('[data-override-group="header"][value="override"]').evaluate((el: any) => { el.checked = true; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
-    await put(place.one(), "Version one");
+    await at('[data-override-group="theme"][value="override"]').evaluate((el: any) => { el.checked = true; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
+    await pick("accent");
     hold = url => url.includes("/variants/");
     await click(place.save());
     await poll(() => held.length).toBe(1);
-    await put(place.one(), "Version two");
+    await pick("page_background");
     answer();
     await poll(place.says).toMatch(/Unsaved changes in Variant/);
-    expect(own()).toContain("Version one");
+    expect(Object.keys(own())).toEqual(["accent"]);
     expect(await asks()).toBe(true);
     await click(place.save());
     await poll(place.says).toMatch(/^Saved\./);
-    expect(own()).toContain("Version two");
+    expect(Object.keys(own()).sort()).toEqual(["accent", "page_background"]);
     expect(await asks()).toBe(false);
   }, WIDE);
 
