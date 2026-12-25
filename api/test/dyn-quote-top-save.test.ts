@@ -3,11 +3,9 @@
 // change was gone after a reload. The real editor in Chromium over a fresh in-memory database; the stored rows are the proof.
 //   "Saved."   stands there only when every changed tab was taken.
 //   refused    the tab's own sentence is shown, the others are named as saved, and the page still asks before it is left.
-//   the guard  reads the tabs from the page itself: a tab with fields that is not on the top Save's list is red by its name.
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { registerDynQuoteTab } from "../src/admin/leadgen/dynamic/slots";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
@@ -213,20 +211,18 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(await asksToStay()).toBe(false);
     }, 120_000);
 
-    it("a change typed on Templates while the save runs stays unsaved, and the next press stores it", async () => {
+    it("the funnel's own part refused: the tabs are saved all the same, and both are named", async () => {
       await open();
+      await change("dyn-flow");
       await type("Open all day");
-      let go = () => {};
-      hold = (_, answer) => new Promise<void>(done => { go = () => { void answer().then(done); }; });
-      await top().click();
-      await expect.poll(() => writes.length).toBeGreaterThan(0);
-      await type("Open at night");
-      hold = null; go();
-      await expect.poll(async () => (await said()).error).toContain("not saved yet");
-      expect([tagline(), await asksToStay()]).toEqual(["Open all day", true]);
+      hold = route => route.request().url().endsWith("/frame") ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"The layout store is busy."}' }) : undefined;
       await pressAndWait();
-      expect([tagline(), (await said()).ok, await asksToStay()]).toEqual(["Open at night", ["Saved."], false]);
+      const text = await said();
+      expect.soft(text).toEqual({ ok: [], error: "Unsaved changes in Templates layout. The layout store is busy. Saved: Flow." });
+      expect(EDITS["dyn-flow"]!.stored(stored("flow"))).toEqual(["Day one"]);
+      expect(await asksToStay()).toBe(true);
     }, 120_000);
+
     it.each(["dyn-variables", "dyn-popups", "dyn-connectors", "dyn-flow"])("%s, no answer from the server: never Saved, still unsaved, and the next press stores it", async tab => {
       const edit = EDITS[tab]!;
       await open();
@@ -250,10 +246,71 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(edit.stored(stored(edit.area))).toEqual(edit.want);
     }, 120_000);
 
+    it("Save pressed twice quickly, and the tab's own Save beside it: sent once", async () => {
+      await open();
+      await change("dyn-flow");
+      let go = () => {};
+      const waiting = new Promise<void>(resolve => { hold = (_, answer) => { resolve(); return new Promise<void>(done => { go = () => { void answer().then(done); }; }); }; });
+      await page.evaluate(() => { const d = (globalThis as any).document; d.querySelector("[data-l12-save]").click(); d.getElementById("lg-variant-save").click(); d.getElementById("lg-variant-save").click(); });
+      await waiting;
+      go();
+      await expect.poll(async () => (await said()).ok).toEqual(["Saved."]);
+      expect(sent("/l12/flow")).toBe(1);
+      expect(EDITS["dyn-flow"]!.stored(stored("flow"))).toEqual(["Day one"]);
+    }, 120_000);
+
+    it("a change typed on Templates while the save runs stays unsaved, and the next press stores it", async () => {
+      await open();
+      await type("Open all day");
+      let go = () => {};
+      hold = (_, answer) => new Promise<void>(done => { go = () => { void answer().then(done); }; });
+      await top().click();
+      await expect.poll(() => writes.length).toBeGreaterThan(0);
+      await type("Open at night");
+      hold = null; go();
+      await expect.poll(async () => (await said()).error).toContain("not saved yet");
+      expect([tagline(), await asksToStay()]).toEqual(["Open all day", true]);
+      await pressAndWait();
+      expect([tagline(), (await said()).ok, await asksToStay()]).toEqual(["Open at night", ["Saved."], false]);
+    }, 120_000);
+
+    it("the step names on Templates, a switch in the settings panel and the Flow form, all with one press", async () => {
+      await open("templates");
+      await page.locator('#lg-tpl-progress-types input[value="dyn_sections"]').evaluate((radio: any) => radio.click());
+      await page.locator('[data-dyn-progress-controls="dyn_sections"] [data-l6-fields]:not([disabled])').waitFor({ state: "attached" });
+      await page.locator("[data-l6-label]").first().evaluate((field: any) => { field.value = "About you"; field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true })); });
+      await change("dyn-flow");
+      await page.locator('[data-insp-control="scr-test-links/content/treat-every-visit-as-a-test"] input').first().evaluate((box: any) => box.click());
+      expect(await asksToStay()).toBe(true);
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect.soft(stored("progress")?.sections?.segments?.map((step: Obj) => step.label)).toEqual(["About you"]);
+      expect([stored("flow")?.test_all, EDITS["dyn-flow"]!.stored(stored("flow"))]).toEqual([true, ["Day one"]]);
+      expect(await asksToStay()).toBe(false);
+    }, 120_000);
+
+    it("A/B shares are saved with it; a change on Activation is named and left to the Save beside the site", async () => {
+      await open("ab");
+      const share = page.locator("[data-alloc-input]").first();
+      await share.fill("90");
+      expect(await asksToStay()).toBe(true);
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: ["Saved."], error: "" });
+      const row = () => (db.prepare("SELECT traffic_allocation_bp AS bp FROM leadgen_funnel_variants").get() as { bp: number }).bp;
+      expect(row()).toBe(9000);
+      expect(await asksToStay()).toBe(false);
+      await show("activation");
+      await page.locator("[data-site-slug]").first().fill("harbour");
+      const before = writes.length;
+      await pressAndWait();
+      expect.soft(await said()).toEqual({ ok: [], error: "Unsaved changes in Activation. Activation: Press Save beside the site. You are asked before the funnel goes live there." });
+      expect(writes.length, "nothing goes live from here").toBe(before);
+      expect(await asksToStay()).toBe(true);
+    }, 120_000);
   });
 
 });
-/** The line under the logo, a field of Templates that the top Save always sent itself. */
+
 async function type(text: string) {
   await page.locator('[data-frame-key="header.tagline"]').first().evaluate((field: any, value) => {
     field.value = value;

@@ -312,12 +312,15 @@ const editorScript = String.raw`
         });
       });
     }
+    var steps = pageSave ? pageSave.lgSteps = pageSave.lgSteps || {} : {};
+    steps[key] = { run: null, dirty: function () { return dirty; }, said: function () { return status.textContent; } };
     if (pageSave) pageSave.addEventListener('click', function () {
       if (busy) return;
       if (!ready && !block.hidden) { load(); return; }
       if (!dirty) return;
       // Each PUT replaces both styles. Read the current sibling inside the queue.
       run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
+      steps[key].run = pending; // the top Save waits for it
     });
     var wasHidden = true;
     function syncVisibility() {
