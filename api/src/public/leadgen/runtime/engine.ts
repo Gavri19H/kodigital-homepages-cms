@@ -855,6 +855,7 @@ export class LgEngine {
       ...storage, remove: (key) => staleKeys.push(key),
     }, tuple);
     if (hit) store.adoptSnapshot(hit.snapshot);
+    /*LG_DYN*/ const early = new Map<Element, [string, string]>(); /*END_LG_DYN*/
     /*LG_DYN*/ if (__LG_DYN__) {
       if (usesVariableSettings(config)) {
         // Resolve picker references for the engine's own dependency and Continue
@@ -956,6 +957,8 @@ export class LgEngine {
         },
         back: () => this.handleBack(),
       };
+      // Packs rewrite fields at boot: note what stands in each one, and how the server drew it.
+      root.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach(el => early.set(el, [el.value, el.outerHTML]));
       dynamic.c("boot", api);
       addEventListener("popstate", () => dynamic.c("back"));
     } /*END_LG_DYN*/
@@ -976,6 +979,21 @@ export class LgEngine {
       (dynamic as LgDynRuntime & { maps?: typeof wireMapsFields }).maps?.(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
     } else /*END_LG_DYN*/
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
+    // What the visitor entered before this script ran counts like an entry made
+    // now. Changed = the value differs from a fresh copy of the field as drawn.
+    // An empty phone pattern a reload brought back is no entry.
+    const fresh = document.createElement("p");
+    for (const i of this.visiblePageIndices()) {
+      render.sectionElementAt(root, i)?.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach((input) => {
+        let value = input.value;
+        fresh.innerHTML = input.outerHTML;
+        /*LG_DYN*/ if (early.has(input)) [value, fresh.innerHTML] = early.get(input)!; /*END_LG_DYN*/
+        const drawn = fresh.firstElementChild as HTMLInputElement | null;
+        if (!drawn || value === drawn.value || /^\W*__/.test(value)) return;
+        /*LG_DYN*/ input.value = value; /*END_LG_DYN*/
+        this.handleInputEvent(input);
+      });
+    }
     this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
     this.exposeEngine();
@@ -1445,26 +1463,12 @@ export class LgEngine {
   }
 
   private replayPrehydrateQueue(): void {
-    const queue = (window as unknown as { __LG_PREHYDRATE_QUEUE__?: unknown[] })
+    const queue = (window as unknown as { __LG_PREHYDRATE_QUEUE__?: Array<Element & { el?: Element }> })
       .__LG_PREHYDRATE_QUEUE__;
-    if (!Array.isArray(queue)) return;
-    for (const item of queue.splice(0, queue.length)) {
-      let el: Element | null = null;
-      if (typeof item === "string") {
-        try {
-          el = this.root.querySelector(item) || document.querySelector(item);
-        } catch {
-          el = null;
-        }
-      } else if (item instanceof Element) {
-        el = item;
-      } else if (item !== null && typeof item === "object") {
-        // The inline stub queues `{el, t}` (serve.ts LEADGEN_PREHYDRATE_JS) —
-        // unwrap the element; string|Element items stay tolerated above.
-        const wrapped = (item as { el?: unknown }).el;
-        if (wrapped instanceof Element) el = wrapped;
-      }
-      if (el === null) continue;
+    for (const item of (queue || []).splice(0)) {
+      // The inline stub queues `{el, t}` (serve.ts LEADGEN_PREHYDRATE_JS);
+      // a bare Element stays tolerated.
+      const el = item.el || item;
       const choice = el.closest(render.CHOICE_SEL);
       if (choice !== null) this.handleChoiceActivation(choice);
       else if (el.closest("[data-lg-continue]") !== null) this.handleContinue(el);
