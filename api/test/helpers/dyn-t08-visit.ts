@@ -25,6 +25,8 @@ export interface Visit {
   answerTheRest(): Promise<void>; pickMake(name: string): Promise<void>; pickYearAndModel(year: string, model: string): Promise<void>; vehicleShown(): Promise<{ make: string; year: string; model: string }>; leadArrived(): Promise<void>; reload(): Promise<void>; leave(): Promise<void>;
   /** Waits until partner 1 was told these moments since the last press or load; `settled`: all that the screen now shown tells by itself. */
   hears(moments: string[]): Promise<void>; settled(): Promise<void>;
+  /** The whole visit's requests, partner 1's in the order the PAGE sent the moments, then partner 2's. Throws unless partner 1 got exactly what the page sent. */
+  inPageOrder<R extends Req>(all: R[]): R[];
   quiet(ms: number): Promise<void>; picture(name: string): Promise<void>; close(): Promise<void>;
 }
 export interface T08 { visit(o: VisitOptions): Promise<Visit>; withoutIdsAndTimes(r: Req): Record<string, string>; stop(): Promise<void> }
@@ -156,11 +158,15 @@ export async function startT08(): Promise<T08> {
     const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000);
     const began = rig.everything().length, fromPage: Array<{ partner: 1 | 2; at: number; body: string }> = [], seen: string[] = [], errors: string[] = [];
     let last = Date.now();
+    // Every moment is a POST of its own that waits for no other, so they may reach a partner in another order than the page sent them.
+    const sent = new Map<string, string>();
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("request", (r) => {
       const partner = /^https:\/\/partner-(one|two)\.example\//.exec(r.url());
       if (partner) fromPage.push({ partner: partner[1] === "one" ? 1 : 2, at: Date.now(), body: r.postData() ?? r.url() });
       if (r.method() !== "GET") last = Date.now();
+      // A repeated send keeps its first place.
+      try { const e = JSON.parse(r.postData() ?? "").envelope; if (e?.event_id && !sent.has(e.event_id)) sent.set(e.event_id, e.moment); } catch { /* not a moment */ }
     });
     // Every screen a person gets to see is written down in the page itself, also one that only flashes by.
     const saw = (s: string) => { if (s !== "0" && seen.at(-1) !== s) seen.push(s); };
@@ -275,6 +281,16 @@ export async function startT08(): Promise<T08> {
       leadArrived: () => until("the lead", () => log().some((r) => r.partner === 2)),
       async reload() { since = log().length; await page.reload(); },
       async leave() { await page.goto("about:blank"); },
+      inPageOrder(all) {
+        const told = all.filter((r) => r.partner === 1), order = [...sent.keys()], came = told.map((r) => r.fields.id ?? "");
+        const wrong = [
+          ...told.filter((r, i) => !sent.has(came[i]!)).map((r) => `${r.moment}: came, the page never sent it`),
+          ...told.filter((r, i) => came.indexOf(came[i]!) < i).map((r) => `${r.moment}: came twice`),
+          ...order.filter((id) => !came.includes(id)).map((id) => `${sent.get(id)}: sent, never came`)
+        ];
+        if (wrong.length) throw new Error("partner 1 and the page disagree: " + wrong.join("; "));
+        return [...told.sort((a, b) => order.indexOf(a.fields.id!) - order.indexOf(b.fields.id!)), ...all.filter((r) => r.partner === 2)];
+      },
       async quiet(ms) {
         const end = Date.now() + 15_000, latest = () => Math.max(last, ...rig.everything().slice(began).map((r) => r.at));
         last = Math.max(last, Date.now());

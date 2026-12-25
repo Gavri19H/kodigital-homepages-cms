@@ -121,8 +121,8 @@ describe("T08.1 row 3: picked, Continue", () => {
       // The pick really counted: here the value does arrive.
       expect(leads(after)[0]!.answer).toBe(pick.sent);
       expect(after.filter((r) => r.partner === 1 && r.answer === pick.sent).length).toBeGreaterThan(0);
-      // Each partner's own order, and what came before the press; the lead and partner 1's last moments leave side by side.
-      return [1, 2].flatMap((partner) => v.log().map((r, i) => ({ partner: r.partner, moment: r.moment, when: i < from ? "before Continue" : "after Continue", fields: t08.withoutIdsAndTimes(r) })).filter((r) => r.partner === partner));
+      // Partner 1's moments in the order the page sent them, and what came before the press; then the lead.
+      return v.inPageOrder(v.log().map((r, i) => ({ ...r, when: i < from ? "before Continue" : "after Continue" }))).map((r) => ({ partner: r.partner, moment: r.moment, when: r.when, fields: t08.withoutIdsAndTimes(r) }));
     });
     if (process.env.T08_RECORD) {
       writeFileSync(RECORD, `${JSON.stringify({ ...recorded, [kind]: got }, null, 1)}\n`);
@@ -292,7 +292,7 @@ describe("T08.1, a car: Make on screen 1 with Skip, Year and Model on screen 2",
       const all = await toTheEnd(v, 0);
       expect(leads(all)).toHaveLength(1);
       for (const f of ["make", "year", "model"]) expect(leads(all)[0]!.fields[f], f).toBeTruthy();
-      return [1, 2].flatMap((partner) => all.filter((r) => r.partner === partner).map((r) => ({ partner: r.partner, moment: r.moment, fields: t08.withoutIdsAndTimes(r) })));
+      return v.inPageOrder(all).map((r) => ({ partner: r.partner, moment: r.moment, fields: t08.withoutIdsAndTimes(r) }));
     });
     const recorded = JSON.parse(readFileSync(RECORD, "utf8")), name = `car, ${makeAs}`;
     if (process.env.T08_RECORD) {

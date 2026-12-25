@@ -1914,11 +1914,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      saveRunning = true; sentFrame = {}; sentTheme = {}; sentVariant = {};
+      saveRunning = true; sentFrame = {}; sentTheme = {};
+      // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
+      pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
+      sentVariant = deepClone(collectPayload());
+      var frameToo = frameDirty, variantToo = variantDirty || overridesDirty;
       var page = pageSave(funnelBase), late;
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
-        return frameDirty
+        return frameToo
           ? page.frame()
           : { ok: true, body: null };
       });` : `frameDirty
@@ -1948,8 +1952,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
         if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0;" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
-${inspectorHost ? `        sentVariant = deepClone(collectPayload());
-` : ""}        return (variantDirty || overridesDirty)
+        return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
@@ -2099,7 +2102,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
       renewFrame = false;
       return putFrame(funnelBase, put);
     });
-    var sent = deepClone(workingFrame);${inspectorHost ? "\n    sentFrame = dirtyFrame();" : ""}
+    var sent = ${inspectorHost ? "frameAtPress();\n    sentFrame = valuesAt(pressedFrame.paths, sent)" : "deepClone(workingFrame)"};
     return put(url, { frame_config_json: sent }, {
       'Content-Type': 'application/json', Accept: 'application/json',
       'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
@@ -2115,7 +2118,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
         frameDirtyPaths.forEach(function (path) {
           var current = JSON.stringify(getPath(fresh.frame_config, path));
           var before = JSON.stringify(getPath(opened.frame_config, path));
-          var draft = JSON.stringify(getPath(workingFrame, path));
+          var draft = JSON.stringify(getPath(${inspectorHost ? "pressedFrame.paths.indexOf(path) !== -1 ? pressedFrame.config : " : ""}workingFrame, path));
           if (current === before || current === draft) return;
           if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
           else if (draft === before) reverted.push(path);
@@ -2124,10 +2127,10 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
         if (overlap) {
           throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
         }
-        reverted.forEach(function (path) { frameDirtyPaths.delete(path); });
+        reverted.forEach(function (path) { ${inspectorHost ? "if (takenBack(path)) " : ""}frameDirtyPaths.delete(path); });
         acceptPageFrame(target, fresh);
         if (reverted.length) populateAllControls();
-        if (JSON.stringify(workingFrame) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
+        if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         if (recovered) return putFrame(funnelBase, put);
         return res;
       }, function () { return res; });
@@ -5267,6 +5270,27 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
   var typedIn = null; // a field with text its own change event has not taken yet
   // What the running save sent, each setting with its value.
   var sentFrame = {}, sentTheme = {}, sentVariant = {};
+  var pressedFrame; // the layout as it stood at the press, with the paths changed by then
+  function frameAtPress() {
+    var at = pressedFrame;
+    if (frameState === at.state) return deepClone(at.config);
+    // An earlier answer renewed the layout since: what was noted goes on top of it.
+    var next = deepClone(frameState.frame_config);
+    at.paths.forEach(function (path) {
+      var value = getPath(at.config, path);
+      if (value === undefined) clearPath(next, path);
+      else setPath(next, path, value);
+    });
+    ['template', 'version'].forEach(function (key) { if (next[key] === undefined && at.config[key] !== undefined) next[key] = at.config[key]; });
+    return next;
+  }
+  // Put back by the time of the press: nothing to send. True when it still stands so.
+  function takenBack(path) {
+    var place = pressedFrame.paths.indexOf(path);
+    if (place === -1) return true;
+    pressedFrame.paths.splice(place, 1);
+    return JSON.stringify(getPath(workingFrame, path)) === JSON.stringify(getPath(pressedFrame.config, path));
+  }
   function dirtyFrame() { return valuesAt(Array.from(frameDirtyPaths), workingFrame); }
   function dirtyTheme() { return valuesAt(Object.keys(themeDirtyPaths), workingTheme); }
   function valuesAt(paths, from) {
@@ -5292,6 +5316,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
   }
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
+    var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
       'quote-area:check_preferences': 'Check before publishing' };
@@ -5303,20 +5328,24 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
         return except.indexOf(change.owner) === -1;
       }) : [];
     }
+    // Half filled now: unsaved, and why.
+    function unread() {
+      return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
+    }
     function notice(id, text) {
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
       }
-      var fields = frameDirty || themeDirty || variantDirty || overridesDirty;
+      var fields = frameDirty || themeDirty || variantDirty || overridesDirty, half = unread();
       // Changed while this save ran: its answer doesn't cover that.
-      if (id === 'lg-quote-ok' && (fields || typedIn || pending().length)) {
+      if (id === 'lg-quote-ok' && (fields || typedIn || half.length || pending().length)) {
         id = 'lg-quote-error';
-        text = 'Press Save to keep them.';
+        text = half.length ? half.map(function (item) { return item.message; }).join(' ') : 'Press Save to keep them.';
       }
       if (id === 'lg-quote-error') {
         var names = [];
-        failed.concat(pending()).forEach(function (change) {
+        failed.concat(half, pending()).forEach(function (change) {
           var name = labels[change.owner] || 'Settings';
           if (names.indexOf(name) === -1) names.push(name);
         });
@@ -5335,11 +5364,13 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
     }
     function saveOwners(skip) {
       if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
-      return inspector.saveOwners({ except: skip }).then(function (report) {
-        failed = failed.concat(report.failed);
+      return inspector.saveOwners({ except: skip, press: press }).then(function (report) {
+        // A field half filled since the press doesn't stop the steps after it: what was noted is stored.
+        var refused = report.failed.filter(function (failure) { return !failure.unread; });
+        failed = failed.concat(refused);
         // An external assignment blocks both theme writers, but the layout
         // and variant can still save. Other errors keep the usual retry order.
-        var errors = report.failed.filter(function (failure) {
+        var errors = refused.filter(function (failure) {
           if ((failure.owner === 'theme' || failure.owner === 'funnel-theme') &&
               failure.message === inspector.themeAssignmentChanged) {
             themeConflict = failure.message;
@@ -5381,18 +5412,20 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
       });
     }
     function frame() {
-      return putFrame(funnelBase, put).then(function (res) {
+      // In the page's one queue: 'Save settings' can write the same frame.
+      function send() { return putFrame(funnelBase, put); }
+      return (inspector && inspector.enqueue ? inspector.enqueue(send) : send()).then(function (res) {
         if (!res.ok) return res;
         var target = saveTargetFunnelPublicId();
         if (!deferFrame) {
-          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || frameAtPress());
           return res;
         }
         // Both panels replace the frame. Retire Templates first, then have the
         // inspector replay just its pending paths over the acknowledged frame.
         frameSettled();
         root.acceptPageFrame(target, res.body);
-        root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+        root.refreshPageFrame(target, res.body.frame_config || frameAtPress());
         return saveOwners(except).then(function () {
           // The host already applied the newer frame. Only pass the notes on.
           return { ok: true, body: { problems: res.body.problems } };
