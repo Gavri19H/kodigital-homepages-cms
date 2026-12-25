@@ -66,6 +66,7 @@ it("Connections: an older window never wipes a connection added since", async ()
   await page.locator(`[data-l11-card="${ID.hook_one}"]`).waitFor({ state: "attached" });
   await api("PUT", path, { ...area, connectors: [hook("hook_one"), hook("hook_two")] });
   await click(`[data-l11-card="${ID.hook_one}"] [data-l11-remove]`);
+  await click(".studio-confirm .is-main"); // the question before a removal
   await click("[data-l11-save]");
   await expect.poll(() => status.innerText()).toMatch(RELOAD);
   await shot("connections");
@@ -73,6 +74,7 @@ it("Connections: an older window never wipes a connection added since", async ()
   await open("dyn-connectors");
   for (const id of ["hook_one", "hook_two"]) {
     await click(`[data-l11-card="${ID[id]}"] [data-l11-remove]`);
+    await click(".studio-confirm .is-main"); // the question before a removal
     await click("[data-l11-save]");
     await expect.poll(names).not.toContain(id);
     await expect.poll(() => status.innerText()).toBe("Saved");
