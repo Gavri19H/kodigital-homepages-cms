@@ -62,6 +62,7 @@ const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
   }, await button.elementHandle(), { timeout: 10_000 });
   const at = (await floating.jsonValue())!;
   expect(await button.evaluate((el: any, { x, y }) => el.contains((globalThis as any).document.elementFromPoint(x, y)), at), "the button lies under the press").toBe(true);
+  await page.evaluate(() => (globalThis as any).addEventListener("click", (e: any) => { e.stopImmediatePropagation(); e.preventDefault(); }, true));
   await page.mouse.click(at.x, at.y);
 };
 
