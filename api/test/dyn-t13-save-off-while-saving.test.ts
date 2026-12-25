@@ -422,6 +422,10 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     await look("another part picked");
     await code.click();
     await look("back on it");
+    await rule.click();
+    await p.keyboard.press("End");
+    await p.keyboard.type("]");
+    await look("the rule finished"); // it can be read again: that turns no Save on either
     is("Save is off all the time", on.length === 0, on);
     await pressAnyway(p, at.save(p));
     is("the press sends nothing", t.sent.length === before, brief(t.sent.slice(before)));
