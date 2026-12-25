@@ -268,7 +268,7 @@ export interface ResolvedActivatedFunnel {
   quote: LeadgenQuoteRow;
   funnel: LeadgenFunnelRow; // funnel.public_id is the stable lgf_ funnel_id
   variant: LeadgenFunnelVariantRow; // variant.public_id is the lgn_ funnel_variant_id (the ASSIGNED variant)
-  sections: ResolvedFunnelSection[]; // ordered by position ASC
+  sections: ResolvedFunnelSection[]; // ordered by position DESC
   // Set only on a page widened with routeCandidateSections: the funnel's own
   // sections, which alone decide the order hash and the progress total.
   own_sections?: ResolvedFunnelSection[];
@@ -655,7 +655,7 @@ function omitUnsetDynamicSectionColumns(section: LeadgenSectionRow): LeadgenSect
   return section;
 }
 
-// The variant's ordered sections (position ASC), each joined to its section
+// The variant's ordered sections (position DESC), each joined to its section
 // row. The section readers use s.* so older schemas and rows with the
 // additive dynamic columns both resolve in the same query.
 async function getOrderedVariantSections(
@@ -668,7 +668,7 @@ async function getOrderedVariantSections(
               s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
-       WHERE fvs.variant_id = ? ORDER BY fvs.position ASC`,
+       WHERE fvs.variant_id = ? ORDER BY fvs.position DESC`,
     )
     .bind(variantId)
     .all<LeadgenSectionRow & { position: number; variant_section_id: number }>();
@@ -718,7 +718,7 @@ async function loadRealPageRows(
   const result = await db
     .prepare(
       `SELECT id, public_id, position, name FROM leadgen_funnel_pages
-       WHERE variant_id = ? ORDER BY position ASC`,
+       WHERE variant_id = ? ORDER BY position DESC`,
     )
     .bind(variantId)
     .all<{ id: number; public_id: string; position: number; name: string | null }>();
@@ -744,7 +744,7 @@ export async function loadRealSlotRows(
     .prepare(
       `SELECT id, page_id, position, slot_revision, rules_json, ab_allocations_json
        FROM leadgen_funnel_page_slots WHERE page_id IN (SELECT value FROM json_each(?))
-       ORDER BY position ASC`,
+       ORDER BY position DESC`,
     )
     .bind(JSON.stringify(pageIds))
     .all<VariantPageSlotRow & { page_id: number }>();
@@ -902,7 +902,7 @@ export async function loadRealPageRowsBatched(
     const result = await db
       .prepare(
         `SELECT id, public_id, position, name, variant_id FROM leadgen_funnel_pages
-         WHERE variant_id IN (${marks}) ORDER BY position ASC`,
+         WHERE variant_id IN (${marks}) ORDER BY position DESC`,
       )
       .bind(...chunk)
       .all<VariantPageRow & { variant_id: number }>();
@@ -977,7 +977,7 @@ async function loadRealQuotePageRows(
   const result = await db
     .prepare(
       `SELECT id, public_id, position, name FROM leadgen_funnel_pages
-       WHERE quote_id = ? ORDER BY position ASC`,
+       WHERE quote_id = ? ORDER BY position DESC`,
     )
     .bind(quoteId)
     .all<{ id: number; public_id: string; position: number; name: string | null }>();
@@ -1036,7 +1036,7 @@ async function loadDirectPageSections(
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.page_id IN (SELECT value FROM json_each(?))
-       ORDER BY fvs.page_id ASC, fvs.position ASC`,
+       ORDER BY fvs.page_id ASC, fvs.position DESC`,
     )
     .bind(JSON.stringify(pageIds))
     .all<LeadgenSectionRow & { page_id: number; position: number; variant_section_id: number }>();
@@ -1060,7 +1060,7 @@ async function getOrderedQuoteSections(
               s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
-       WHERE fvs.quote_id = ? ORDER BY fvs.position ASC`,
+       WHERE fvs.quote_id = ? ORDER BY fvs.position DESC`,
     )
     .bind(quoteId)
     .all<LeadgenSectionRow & { position: number; variant_section_id: number }>();
@@ -2367,7 +2367,7 @@ function pagesFromBundleRows(header: VariantBundleHeader, placements: BundlePlac
     bySlot.set(row.slot_id, candidates);
   }
   const directByPage = new Map<number, SectionPlacement[]>();
-  for (const row of placements.sort((a, b) => a.position - b.position)) {
+  for (const row of placements.sort((a, b) => b.position - a.position)) {
     if (row.page_id === null || slotsByPage.has(row.page_id)) continue;
     const direct = directByPage.get(row.page_id) ?? [];
     direct.push(row);
