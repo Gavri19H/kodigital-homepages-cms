@@ -2,7 +2,7 @@
 // the stand-in card company is told to charge; see helpers/t07-checkout.ts. Only today's charge counts, not a renewal.
 import { mkdirSync } from "node:fs";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { closeBrowser, hasBrowser, openShop, OTHER, PLAN, THANKS, type Price, type Setup, type Shop } from "./helpers/t07-checkout";
+import { closeBrowser, hasBrowser, EXTRA, openShop, OTHER, PLAN, THANKS, type Price, type Setup, type Shop } from "./helpers/t07-checkout";
 
 // Only for the code that runs inside the page; the test itself has no page types.
 type InPage = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -375,6 +375,107 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
       expect((await look()).beside).toMatch(really(3499));
       await press();
       expect(charges()).toEqual(one(3499));
+    });
+  });
+
+  describe("a lower first price, and the app and the card company hold a regular price each", () => {
+    const app = { regular: 2400, first: 650 };
+    it("app 24.00, card company 30.00: the first charge is what card, total and button said at the press, or there is none", async () => {
+      await open({ typed: app, charged: app, atCard: 3000 });
+      for (let i = 0; i < 3 && !charges().length; i++) {
+        const { before, said } = await press();
+        if (charges().length) {
+          expect(charges()).toEqual([before.total + " usd"]);
+          expect(numbers(before)).toEqual(saying(before.total!));
+        } else plain(said);
+      }
+      expect(charges().length).toBeLessThan(2);
+    });
+
+    it("they agree: one press, one charge, no extra question", async () => {
+      await open({ typed: app, charged: app });
+      const { before, said, paid } = await press();
+      expect(numbers(before)).toEqual(saying("$6.50"));
+      expect(charges()).toEqual(one(650));
+      expect({ said, paid }).toEqual({ said: [], paid: true });
+    });
+  });
+
+  describe("a monthly add-on, one tap on the card just used", () => {
+    const priceOf = async () => {
+      const { card, lines } = await look(EXTRA);
+      const named = (await more().allInnerTexts()).join(" ").match(/\$[\d.]+/)?.[0];
+      return { said: named ?? card[0], lines };
+    };
+    // Every button but the plan card and the one that declines.
+    const more = () => shop!.page.locator("button").filter({ visible: true, hasNotText: new RegExp(EXTRA + "|^\\s*No\\b|skip", "i") }).last();
+    const done = async () => (await look()).lines.includes(THANKS);
+    const extras = () => charges().slice(1);
+    const toExtra = async (setup: Setup) => {
+      await open(setup);
+      await tap(1, true);
+      await shop!.page.getByText(EXTRA).filter({ visible: true }).first().waitFor();
+      await shop!.page.waitForTimeout(1500);
+      expect(charges()).toEqual(one(2999));
+    };
+    const buy = async () => {
+      const seen = await priceOf();
+      await more().click();
+      await shop!.page.waitForTimeout(3500);
+      return seen.said;
+    };
+
+    it.each([["the price can still be read", "ok"], ["the price can't be read any more", "fails"]] as const)(
+      "paid, but the answer got lost, and %s: pressing again gives the purchase, no second charge", async (_name, mood) => {
+        await toExtra({ typed: high, charged: high, addon: { typed: 999, charged: 999 } });
+        shop!.side.dropAfterCharge = true;
+        await buy();
+        expect(shop!.side.dropAfterCharge, "the add-on was charged and its answer lost").toBe(false);
+        expect(await done(), "the purchase before the page could hear of it").toBe(false);
+        const unheard = await look();
+        await picture("add-on-lost");
+        shop!.side.prices = mood;
+        shop!.side.offline = false;
+        expect(unheard.lines.join(" "), "said after the add-on was paid").not.toMatch(/(nothing|not|n[’']t|no\b).{0,25}charge/i);
+        for (let i = 0; i < 3 && !await done(); i++) {
+          expect((await look()).lines.join(" "), "said after the add-on was paid").not.toMatch(/(nothing|not|n[’']t|no\b).{0,25}charge/i);
+          await buy();
+        }
+        await picture("add-on-lost-" + mood);
+        expect(extras()).toEqual(one(999));
+        expect((await look()).lines).toContain(THANKS);
+      });
+
+    it.each([["typed 9.99, charged 12.99", 999, 1299], ["typed 12.99, charged 9.99", 1299, 999]])(
+      "%s: never charged at another amount than the buyer read at the press", async (_name, typed, charged) => {
+        await toExtra({ typed: high, charged: high, addon: { typed, charged } });
+        let said: string | undefined;
+        for (let i = 0; i < 3 && !extras().length && !await done(); i++) said = await buy();
+        await picture("add-on-differs-" + typed);
+        expect(extras()).toEqual([said + " usd"]);
+      });
+  });
+
+  describe("the PayPro way, and the offer's price is changed in the CMS while the page stands open", () => {
+    const pay = async () => { await tap(1, true); await shop!.page.waitForTimeout(3500); };
+    it.each([["it rises", 3499], ["it falls", 1999]])("%s: the press doesn't open PayPro under the old amount", async (_name, cents) => {
+      const { side, reprice } = await open({ typed: high, charged: high, payproTyped: high, payproOpens: true, source: "offer" });
+      await reprice(cents);
+      const { before, said } = await press();
+      await picture("paypro-changed-" + cents);
+      expect(before.total).toBe("$29.99");
+      expect(side.payproOpened, "PayPro opened under 29.99").toBe(0);
+      plain(said);
+      await shows(dollars(cents));
+      await pay();
+      expect(side.payproOpened).toBe(1);
+      expect(charges()).toEqual([]);
+    });
+
+    it("the same price: opens at the first press", async () => {
+      const { side } = await open({ typed: high, charged: high, payproTyped: high, payproOpens: true, source: "offer" });
+      await pay();
+      expect(side.payproOpened).toBe(1);
     });
   });
 
