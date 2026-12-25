@@ -22595,7 +22595,7 @@ ${inspector ? `        saveRunning = false;
     }
     // Document listeners run after the control's own handler has updated the model.
     ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
-      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { if (saveRunning) { saveBtn.disabled = false; } refreshSaveEnabled(); } });
+      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
     });
     refreshSaveEnabled();
   }` : ""}

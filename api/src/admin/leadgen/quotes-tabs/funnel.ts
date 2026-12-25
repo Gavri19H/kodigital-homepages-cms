@@ -5467,7 +5467,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
 ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) { typedIn = el; }
 ` : ""}    markDirty();
   }
-  root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
+  root.addEventListener('input', function (ev) { markDirtyFor(ev.target); if (saveBtn) { saveBtn.disabled = false; } });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
