@@ -101,7 +101,8 @@ describe("empty admin registries", () => {
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.
     // Release 2: "A/B templates" says that the test starts at once and does it in one request; nothing else on the page changed.
-    ["templates", "c6b8a4415c7cc051ec9b020c43ffad3744db2dd4b3260f263fe7ac465a690577"],
+    // Release 3: the preview asks for the first screen as the page has it and draws the page's own margin; those four script lines only (c6b8a441… before).
+    ["templates", "123d0c26abb6b7fdaa537a2f0b15051a42236c50cf6df70abf884a1fdffc3d5a"],
   ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
