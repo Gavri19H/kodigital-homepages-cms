@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, hasBrowser, openShop, THANKS, type Setup, type Shop, type Told } from "./helpers/t28-shop";
 
 const moments = { payment_info_added: ["amount", "currency", "plan_type"], purchase: ["amount", "currency", "plan_type", "transaction_id"] };
+declare const globalThis: any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);
 afterAll(closeBrowser, 30_000);

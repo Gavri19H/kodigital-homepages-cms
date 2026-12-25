@@ -2,6 +2,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { CLAIM, closeBrowser, hasBrowser, NO, openShop, type Shop } from "./helpers/t28-shop";
 
+declare const globalThis: any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);
 afterAll(closeBrowser, 30_000);
@@ -51,9 +52,9 @@ describe.skipIf(!hasBrowser)("T28.2 the exit offer", () => {
   it("row 3: the claim is pressed twice within 300 ms: as row 1", async () => {
     const it = await leaving(), box = (await it.page.getByRole("button", { name: CLAIM }).boundingBox())!;
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
-    await it.page.evaluate(() => { const seen: number[] = (globalThis as any).__taps = []; (globalThis as any).document.addEventListener("pointerdown", () => seen.push(performance.now()), true); }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await it.page.evaluate(() => { const seen: number[] = globalThis.__taps = []; globalThis.document.addEventListener("pointerdown", () => seen.push(performance.now()), true); }); // eslint-disable-line @typescript-eslint/no-explicit-any
     await Promise.all([it.page.touchscreen.tap(x, y), it.page.touchscreen.tap(x, y)]);
-    const [first, second] = await it.page.evaluate(() => (globalThis as any).__taps as number[]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const [first, second] = await it.page.evaluate(() => globalThis.__taps as number[]); // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(second! - first!, "SET-UP: two taps within 300 ms").toBeLessThan(300);
     await it.sees("$12.49");
     await it.quiet();
