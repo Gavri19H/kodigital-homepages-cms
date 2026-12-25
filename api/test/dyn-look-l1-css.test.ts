@@ -439,7 +439,9 @@ describe("lookCss (L1)", () => {
     const card = [`${SCOPE} .lg-card-grid${TAG} > .lg-card[data-lg-choice]`, `${SCOPE} ${TAG} ${CARD}`];
     const btn = [`${SCOPE} .lg-answer-group${TAG} > .lg-btn.lg-btn-answer[data-lg-choice]`, `${SCOPE} ${TAG} ${BTN}`];
     const title = [`${SCOPE} ${TITLE}${TAG}`, `${SCOPE} ${TAG} ${TITLE}`];
-    expect(sheet).toBe(R(card.join(","), "background-color:#111111") + R(btn.join(","), "background-color:#111111") +
+    // The "Other" answer has the colour of the answers beside it (8a78fbd72).
+    const other = (list: string[]) => R(list.map(s => s.replace("[data-lg-choice]", "[data-lg-other-trigger]")).join(","), "background-color:#111111");
+    expect(sheet).toBe(other(card) + R(card.join(","), "background-color:#111111") + other(btn) + R(btn.join(","), "background-color:#111111") +
       R([...card, ...btn].map(s => `${s}:hover`).join(","), "background-color:#222222") +
       R(title.join(","), "font-size:15px") + R(btn.join(","), "font-size:15px"));
     expect(importantProblems(sheet)).toEqual([]);
