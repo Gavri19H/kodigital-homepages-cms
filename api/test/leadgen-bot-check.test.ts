@@ -878,7 +878,8 @@ describeDb("C1-5 route: Bucket by bot score", () => {
     await first.drain();
     expect(first.res.headers.get("set-cookie") ?? "").toMatch(CLEARED);
     expect(bucketName(logRow(f, first.reply))).toBe("Low bot score");
-    const second = await postAuction(f, attempt, { cookie, pageViewId: "pv-2" });
+    // Another answer: the same ones would get the first reply again (X93 (13)).
+    const second = await postAuction(f, attempt, { cookie, pageViewId: "pv-2", answers: { a2: "new" } });
     await second.drain();
     expect(second.res.status).toBe(200);
     expect(net.google).toHaveLength(2);

@@ -752,13 +752,19 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
     expect(turns(f)).toEqual({ "Fundera first": 5, "Fora first": 5, "Not qualified": 4 });
   });
 
-  it("a reload keeps the visitor's path and does not count again; changed answers move the visitor to the Bucket they now match", async () => {
+  it("a reload gets the first reply again; another answer of the same Bucket keeps the visitor's path and does not count again; changed answers move the visitor to the Bucket they now match", async () => {
     const f = seed();
     await buildBusinessLoansBuckets(f);
     await visit(f, "first", { a1: "yes" }); // takes "Fundera first"
     const { attempt, log } = await visit(f, "second", { a1: "yes" }); // takes "Fora first"
     expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ share_name: "Fora first", source: "turns" });
-    const again = await postAuction(f, attempt, { a1: "yes" }, "pv-2");
+    // X93 (13): the same lead goes to the same partner once per visit, so the same answers get the first reply and no second auction.
+    const logged = () => (f.sdb.prepare("SELECT count(*) AS n FROM leadgen_auction_result_log").get() as { n: number }).n;
+    const before = logged(), reload = await postAuction(f, attempt, { a1: "yes" }, "pv-2");
+    expect([shown(f, reload.reply), logged() - before]).toEqual([["Fora"], 0]);
+    expect(turns(f)).toEqual({ "Fundera first": 1, "Fora first": 1 });
+    const again = await postAuction(f, attempt, { a1: "yes", a2: "new" }, "pv-3");
+    expect(logged() - before).toBe(1);
     expect(JSON.parse(again.log.bucket_json ?? "null")).toMatchObject({ share_name: "Fora first", source: "memory" });
     expect(shown(f, again.reply)).toEqual(["Fora"]);
     expect(turns(f)).toEqual({ "Fundera first": 1, "Fora first": 1 });

@@ -45,8 +45,8 @@ function runNpm(script: string) {
 describe("verify-scripts-green", () => {
   it("tsc-noEmit exits 0 (T22.AC1 — typecheck clean)", () => {
     const res = spawnSync(
-      "npx",
-      ["tsc", "--noEmit"],
+      "npm",
+      ["run", "typecheck"], // the release's own command, with the memory it gives
       {
         cwd: API_DIR,
         encoding: "utf8",
