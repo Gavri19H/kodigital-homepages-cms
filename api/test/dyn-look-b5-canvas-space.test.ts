@@ -82,6 +82,33 @@ describe("the real editor", () => {
       expect(seen.gap).toBe(wanted(step, seen));
     }, 240_000);
   }
+  // The chosen part stands in the editor's own box. Taking that box away gives the drawing of the page.
+  for (const [entry, expected] of [["part-amount", 12], ["part-address", undefined], ["part-number", undefined], ["part-text", undefined]] as const) {
+    it(`${entry}, chosen: its label, its box and the part under it stand as on the page, 390`, async () => {
+      const id = editor.ids.sections[entry]!;
+      const stored = JSON.parse((editor.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).content_json);
+      const own = stored.components[1];
+      stored.components = [stored.components[0], entry === "part-text" ? own : { ...own, props: { ...own.props, label: ONE } }, text(2, TWO)];
+      editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(stored), id);
+      await editor.open(entry, 1280);
+      await editor.page.locator('[data-canvas-viewport="mobile"]').first().evaluate(el => (el as unknown as { click(): void }).click());
+      const frame = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;
+      await frame.waitForFunction(() => (globalThis as any).innerWidth === 390);
+      await frame.locator(`[data-question-id="${own.question_id}"]`).first().click();
+      await frame.waitForSelector("[data-selection-wrap]");
+      const seen = await frame.evaluate(words => {
+        const d = (globalThis as any).document, wrap = d.querySelector("[data-selection-wrap]"), el = wrap.firstElementChild, before = wrap.previousElementSibling;
+        const next = [...d.querySelectorAll("p,div,span")].filter((e: any) => e.textContent.trim() === words).at(-1) as any;
+        const read = () => ({ label: before ? el.getBoundingClientRect().top - before.getBoundingClientRect().bottom : null, next: next.getBoundingClientRect().top - el.getBoundingClientRect().bottom });
+        const chosen = read();
+        wrap.parentNode.insertBefore(el, wrap); wrap.remove();
+        return { chosen, page: read() };
+      }, TWO);
+      console.log("chosen part", entry, JSON.stringify(seen));
+      expect(seen.chosen).toEqual(seen.page);
+      if (expected) expect(seen.chosen.label).toBe(expected);
+    }, 240_000);
+  }
   it("nobody set a space: the editor writes no margin on any part", async () => {
     await show(shapes[0]![1](), 1280);
     const frame = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;

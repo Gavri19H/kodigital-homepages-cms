@@ -9824,7 +9824,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function ensureSelectionWrap(el) {
     var wrap = frameCreate('span');
     wrap.setAttribute('data-selection-wrap', '1');
-    wrap.style.cssText = 'position:relative;display:inline-block;width:100%;vertical-align:top';
+    wrap.style.cssText = 'position:relative;display:inline-block;width:100%;vertical-align:top';${inspector ? `
+    // The spaces above and below a block part run into its neighbours' spaces, as on the page. An inline-block
+    // wrapper would add them up. A part that is inline itself (a bare input) keeps the inline-block wrapper.
+    var view = el.ownerDocument && el.ownerDocument.defaultView;
+    var drawn = view && view.getComputedStyle ? view.getComputedStyle(el).display : '';
+    if (/^(block|flow-root|flex|grid|table)/.test(drawn)) { wrap.style.display = 'block'; }` : ""}
     if (el.parentNode) { el.parentNode.insertBefore(wrap, el); }
     wrap.appendChild(el);
     return wrap;
