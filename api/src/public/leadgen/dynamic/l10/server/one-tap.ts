@@ -4,7 +4,7 @@ import { safeErrorName } from "../../../../../safety/safe-error";
 import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, listCustomerSubscriptions } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
-import { oneTapCharge } from "./charged-price";
+import { isRecurring, oneTapCharge } from "./charged-price";
 import { resolveCardFallback, shownTotal } from "./intent";
 import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
 import { checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
@@ -155,7 +155,10 @@ async function recordOutcome(db: D1Database, attemptId: string, result: Outcome)
 
 type Input = Awaited<ReturnType<typeof readInput>>;
 
-async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fallback?: Awaited<ReturnType<typeof resolveCardFallback>>) {
+/** `replay` repeats a stored attempt with the amount it was pressed under. No price is read for it. */
+async function selectProduct(
+  env: Env, source: DynPaymentOffer, input: Input, fallback?: Awaited<ReturnType<typeof resolveCardFallback>>, replay?: PayAttempt,
+) {
   // Regular-price add-ons can use the previous purchase alone. A selected list must be authorized by L8.
   if (input.useFallback || input.price_list_id !== undefined || input.ticket !== undefined) {
     await checkTicket(env, { ...input, offer_id: source.id });
@@ -171,8 +174,9 @@ async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fa
   const typed = listItemFor(offer, priceListId, listed.id)?.price_cents ?? signedFirstPrice ?? listed.regular_cents;
   const coupon = couponFor(offer, priceListId, listed.id);
   if (priceListId !== undefined && !coupon) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
-  const { product, amount } = await oneTapCharge(env, offer, listed, typed, coupon);
-  const currency = offer.currency_display.toLowerCase();
+  const { product, amount } = replay ? { product: listed, amount: replay.amountCents ?? typed } :
+    await oneTapCharge(env, offer, listed, typed, coupon);
+  const currency = replay?.currency ?? offer.currency_display.toLowerCase();
   if (!Number.isSafeInteger(amount) || amount < 0 || !/^[a-z]{3}$/u.test(currency)) throw new OfferError("INVALID_OFFER_PRICE", 422);
   return { product, typed, amount, currency, coupon };
 }
@@ -249,7 +253,7 @@ async function charge(
   const idempotencyKey = "cms-onetap-" + input.attempt_id;
   const settings = offer.label_settings;
   try {
-    if (product.kind === "subscription" || (product.kind === "addon" && (product.renews_into || product.period))) {
+    if (isRecurring(product)) {
       const metadata = await addonSubscriptionMetadata(c.env.DB, api, customer, buyer, selection, pending, input.attempt_id);
       const sub = await stripeCreateWithLegacyMetadata<Subscription>(api, {
         method: "POST", path: "/v1/subscriptions", idempotencyKey,
@@ -355,13 +359,18 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
       }
       // A browser returning from bank authentication can only inspect the original charge.
       if (input.verifyOnly) throw denied();
-      const selection = await selectProduct(c.env, source, input, fallback);
+      // The reservation keeps the pressed total; one begun before that has none. The labels of a recurring add-on are
+      // stored right before Stripe is asked, so a kept total without them was never sent.
+      const unsent = attempt?.amountCents != null && isRecurring(fallback?.product ?? findProduct(source, input.product_id)) &&
+        !pendingLabels(attempt, input.previous_attempt_id).subscriptionMetadata;
+      // Any other stored attempt may have charged already. Its idempotency key returns that charge, whatever the price is now.
+      const replay = attempt && !unsent ? attempt : undefined;
+      const selection = await selectProduct(c.env, source, input, fallback, replay);
       const { amount, currency } = selection;
       // An older page names no total. It was drawn from the typed price.
       const shown = input.shown ?? { amountCents: selection.typed, currency };
-      if (shown.amountCents !== amount || shown.currency !== currency) {
-        // An attempt that may already have charged keeps its own amount. It never becomes a new purchase here.
-        if (input.shown && !attempt) return json({ status: "changed", amountCents: amount, currency });
+      if (!replay && (shown.amountCents !== amount || shown.currency !== currency)) {
+        if (input.shown) return json({ status: "changed", amountCents: amount, currency });
         throw new OfferError("PRICE_CHANGED", 409);
       }
       if (!attempt || attempt.resultJson === null) {
@@ -381,6 +390,7 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
           const reservation = await createAttempt(db, {
             attemptId: input.attempt_id, quoteId: quote.id, offerId: offer.id, productId: selection.product.id,
             provider: "stripe", mode: offer.mode, kind: "addon", buyerKey, test: Number(await readTestFlag(c.env, c.req.raw, quote.id)), resultJson,
+            amountCents: amount, currency,
           });
           if (!reservation.created) throw denied();
           attempt = reservation.attempt;

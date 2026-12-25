@@ -170,6 +170,8 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   const selection = { quote_id: quote, offer_id: req.offerId, product_id: req.planId, price_list_id: req.priceListId, ticket: req.ticket };
   const saved = addon?.stored(ctx, key);
   let attempt = returned?.attempt ?? (saved?.retryable ? undefined : saved);
+  // The total Pay stands under. A return keeps the one it was opened with.
+  let pressed: { amountCents?: number; currency?: string } = attempt ?? prepared;
   let ended = false;
   let frame: HTMLIFrameElement | undefined;
   let completionSignalled = false;
@@ -361,7 +363,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       ui.showError(declined, canRetry ? () => {
         if (!ctx.active()) return;
         if (emitMoments) runtime.emit(PAYMENT_RETRIED, { provider });
-        void mint(replaces, !!returned);
+        void mint(replaces, !!returned || !addon);
       } : undefined);
     };
     present(showDecline);
@@ -461,15 +463,12 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
     present(() => button(text("processing")));
-    // A return reads public settings without a ticket. A replacement checkout
-    // prices the current signed selection and lets the shopper confirm any change.
+    // A press reads the price of the current signed selection again and lets the shopper confirm any change.
     if (refresh) {
       try {
-        const previous = attempt?.amountCents;
-        const currency = attempt?.currency;
         prepared = await postJson("prepare", selection);
         if (!ctx.active() || prepared.provider !== provider) throw new Error();
-        if (prepared.amountCents !== previous || prepared.currency !== currency) {
+        if (prepared.amountCents !== pressed.amountCents || prepared.currency !== pressed.currency) {
           showRevisedTotal(replaces);
           return;
         }
@@ -559,6 +558,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   }
 
   function showRevisedTotal(replaces?: string) {
+    pressed = prepared;
     present(() => {
       const { charged: total, pay } = payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider);
       if (addon) {
@@ -569,7 +569,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       ui.showTotal(text("revised_total", { total }));
       ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(prepared.amountCents, prepared.currency, provider)));
       ui.pay.setAttribute("data-lg-pay-currency", prepared.currency.toUpperCase());
-      button(text("pay_amount", { amount: pay }), () => { void mint(replaces); }, true);
+      button(text("pay_amount", { amount: pay }), () => { void mint(replaces, true); }, true);
     });
   }
 
@@ -578,5 +578,5 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   else if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
-  else present(() => button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).pay }), () => { void mint(); }, true));
+  else present(() => button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).pay }), () => { void mint(undefined, true); }, true));
 };

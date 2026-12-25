@@ -2,17 +2,23 @@ import type { Env } from "../../../../../env";
 import type { DynPaymentOffer } from "../../registry";
 import { OfferError, offerKey } from "./offer";
 import type { ResolvedPlan } from "./plans";
+import { linkPromoCents } from "./promo";
 import { createStripeApi, stripeApiBase } from "./stripe-api";
 
 type Product = DynPaymentOffer["products"][number];
 
 const PRICE_READ_TIMEOUT_MS = 5000;
 
-async function priceReader(env: Env, offer: DynPaymentOffer) {
-  const api = createStripeApi(await offerKey(env, offer, "stripe_secret_key"), {
-    base: stripeApiBase(env, offer.mode), timeoutMs: PRICE_READ_TIMEOUT_MS,
-  });
-  return <T>(path: string) => api.call<T>({ method: "GET", path }).catch((cause): never => { throw unread(cause); });
+/** One preparation or press reads all its prices before this moment, one after another. */
+export function priceDeadline(): number {
+  return Date.now() + PRICE_READ_TIMEOUT_MS;
+}
+
+async function priceReader(env: Env, offer: DynPaymentOffer, deadline: number) {
+  const key = await offerKey(env, offer, "stripe_secret_key");
+  return <T>(path: string) => createStripeApi(key, {
+    base: stripeApiBase(env, offer.mode), timeoutMs: Math.max(0, deadline - Date.now()),
+  }).call<T>({ method: "GET", path }).catch((cause): never => { throw unread(cause); });
 }
 
 // The shopper hears that the price could not be read. Nothing has been charged at this point.
@@ -27,8 +33,8 @@ async function listedPrice(read: Awaited<ReturnType<typeof priceReader>>, id: st
 }
 
 /** Stripe charges a plan by its price ID. The prices typed on the offer can differ. */
-export async function stripePlan(env: Env, offer: DynPaymentOffer, plan: ResolvedPlan): Promise<ResolvedPlan> {
-  const read = await priceReader(env, offer);
+export async function stripePlan(env: Env, offer: DynPaymentOffer, plan: ResolvedPlan, deadline: number): Promise<ResolvedPlan> {
+  const read = await priceReader(env, offer, deadline);
   const { amount: price, currency } = await listedPrice(read, plan.stripePriceId);
   let first = plan.firstChargePrice;
   if (first) {
@@ -43,23 +49,29 @@ export async function stripePlan(env: Env, offer: DynPaymentOffer, plan: Resolve
 async function afterCoupon(read: Awaited<ReturnType<typeof priceReader>>, coupon: string, regular: number, currency: string) {
   const off = await read<{ amount_off?: number | null; percent_off?: number | null; currency?: string | null }>(
     "/v1/coupons/" + encodeURIComponent(coupon));
-  if (typeof off?.percent_off === "number") return regular - Math.round(regular * off.percent_off / 100);
+  if (typeof off?.percent_off === "number") return linkPromoCents(regular, off.percent_off);
   if (!Number.isSafeInteger(off?.amount_off) || off.currency?.toLowerCase() !== currency) throw unread();
   return Math.max(0, regular - off.amount_off!);
 }
 
 /** What a listed price really comes to: the coupon off the plan's own price. */
-export async function couponTotal(env: Env, offer: DynPaymentOffer, coupon: string, regular: number, currency: string): Promise<number> {
-  return afterCoupon(await priceReader(env, offer), coupon, regular, currency);
+export async function couponTotal(
+  env: Env, offer: DynPaymentOffer, coupon: string, regular: number, currency: string, deadline: number,
+): Promise<number> {
+  return afterCoupon(await priceReader(env, offer, deadline), coupon, regular, currency);
+}
+
+/** Bought as a Stripe subscription. Anything else is one payment of the offer's own amount. */
+export function isRecurring(product: Product): boolean {
+  return product.kind === "subscription" || product.kind === "addon" && !!(product.renews_into || product.period);
 }
 
 /** Stripe charges a recurring add-on by its price ID, less its coupon. The typed prices the page was drawn from can differ. */
 export async function oneTapCharge(
-  env: Env, offer: DynPaymentOffer, product: Product, typed: number, coupon?: string,
+  env: Env, offer: DynPaymentOffer, product: Product, typed: number, coupon?: string, deadline = priceDeadline(),
 ): Promise<{ product: Product; amount: number }> {
-  if (offer.provider !== "stripe" || product.addon_route || product.kind === "one_time" ||
-      product.kind === "addon" && !product.renews_into && !product.period) return { product, amount: typed };
-  const read = await priceReader(env, offer);
+  if (offer.provider !== "stripe" || product.addon_route || !isRecurring(product)) return { product, amount: typed };
+  const read = await priceReader(env, offer, deadline);
   const currency = offer.currency_display.toLowerCase();
   const { amount: regular, currency: charged } = await listedPrice(read, product.provider_ref);
   if (charged !== currency) throw unread();

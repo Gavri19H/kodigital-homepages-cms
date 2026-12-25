@@ -24,6 +24,8 @@ interface RuntimePlan extends Omit<ResolvedPlan, "planId" | "firstChargePrice" |
 
 const CACHE_TTL_MS = 60_000;
 const PLANS_TIMEOUT_MS = 4000;
+/** Only a preparation or press has a deadline. After the payment a slow app may take its time. */
+export type PlanRead = { deadline?: number; fresh?: boolean };
 const planCache = new Map<string, { expiresAt: number; plans: RuntimePlan[] }>();
 
 export function clearPlanCache(): void {
@@ -54,7 +56,7 @@ function isRuntimePlan(value: unknown): value is RuntimePlan {
       (metadata.intro_stripe_price_id === undefined || typeof metadata.intro_stripe_price_id === "string")));
 }
 
-async function fetchPlans(base: string, fetchImpl: typeof fetch, fresh: boolean): Promise<RuntimePlan[]> {
+async function fetchPlans(base: string, fetchImpl: typeof fetch, { deadline, fresh }: PlanRead): Promise<RuntimePlan[]> {
   const cached = planCache.get(base);
   if (!fresh && cached && cached.expiresAt > Date.now()) return cached.plans;
 
@@ -69,10 +71,11 @@ async function fetchPlans(base: string, fetchImpl: typeof fetch, fresh: boolean)
         return response.ok ? await response.json() : undefined;
       })(),
       new Promise<never>((_, reject) => {
+        if (deadline === undefined) return;
         timer = setTimeout(() => {
           reject(new Error("The app account did not answer in time"));
           controller.abort();
-        }, PLANS_TIMEOUT_MS);
+        }, Math.min(PLANS_TIMEOUT_MS, Math.max(0, deadline - Date.now())));
       }),
     ]);
   } catch (cause) {
@@ -100,11 +103,11 @@ export function requirePlanId(value: unknown): string {
 }
 
 export async function resolvePlanFromAppAccount(
-  appApiBase: string | undefined, appPlanId: string | undefined, fetchImpl: typeof fetch = fetch, fresh = false,
+  appApiBase: string | undefined, appPlanId: string | undefined, fetchImpl: typeof fetch = fetch, press: PlanRead = {},
 ): Promise<ResolvedPlan> {
   const planId = requirePlanId(appPlanId);
   if (!appApiBase) throw new PaymentInputError("PLANS_UPSTREAM");
-  const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl, fresh);
+  const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl, press);
   const plan = plans.find(entry => entry._id === planId);
   if (!plan) throw new PaymentInputError("PLAN_NOT_FOUND");
   return {
