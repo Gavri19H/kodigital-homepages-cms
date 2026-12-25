@@ -53,8 +53,10 @@ async function pay(visit: Visit, email: string, options: { exit?: boolean; plan?
 }
 /** The visitor wants to leave, and takes the lower price that is offered. */
 async function claimDiscount(visit: Visit) {
-  await visit.page.goBack().catch(() => {});
-  await button(visit, CLAIM).click();
+  await visit.page.waitForTimeout(500);
+  const before = now(visit);
+  await visit.page.evaluate(() => globalThis.history.back());
+  await button(visit, CLAIM).click().catch(error => { throw new Error(`SET-UP: no exit discount; before "${before.slice(0, 200)}", after "${now(visit).slice(0, 200)}" ${String(error).slice(0, 80)}`); });
 }
 
 /** A buyer stands at the bank and says yes or no there: the address the card company then sends the browser to. */
@@ -62,6 +64,9 @@ async function atTheBank(setup: Setup, yes = true) {
   shop = await openShop(setup);
   const visit = await shop.browser(setup.who === "signed in" ? FIRST : undefined);
   await visit.page.goto(shop.address);
+  await until(visit, 15_000, () => ready(visit, GO));
+  await visit.page.waitForTimeout(300);
+  shop.usual = new Set(visit.replies.map(one => one.path));
   const payment = await pay(visit, FIRST.email, setup);
   return { visit, payment, address: shop.side.decide(payment, yes) };
 }
@@ -94,7 +99,7 @@ async function finished(visit: Visit, from: From, limit = 10_000) {
   await visit.page.waitForTimeout(700);
   const wrong = ms === undefined ? [`no screen after the purchase within ${limit / 1000} s; it says "${now(visit).slice(0, 160)}"`] : await thanked(visit) ? [] : ["the screen after the purchase went away"];
   const named = naming(visit, from);
-  if (!named.length) wrong.push("no answer of the server names $24.99");
+  if (!named.length) wrong.push("no answer of the server names $24.99" + (visit.replies.slice(from.replies).some(one => !one.page && /24\.99|\b2499\b/.test(one.body)) ? " but for one that names both plans" : ""));
   wrong.push(...neverShown(visit, from), ...oneCharge());
   return { wrong, note: `${ms === undefined ? "not finished" : "finished after " + took + " ms"}; ${money()}; $24.99 named by ${named[0]?.path ?? "nothing"}` };
 }
@@ -111,7 +116,7 @@ const LONG = 90_000;
 
 describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank in a browser that remembers nothing", () => {
   // Not a row: the same browser with its memory finishes on every version. Red here means that the set-up is wrong.
-  it.each(both)("set-up: $way, $who, same browser", async setup => {
+  it.each([...both, { way: "bank check", who: "email only", exit: true } as Setup])("set-up: $way, $who, exit discount $exit, same browser", async setup => {
     const { visit, address } = await atTheBank(setup);
     const { wrong, note } = await finished(visit, await back(visit, address));
     line("0 (set-up)", name(setup), wrong, note);
@@ -163,10 +168,10 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     { way: "PayPal", who: "email only", kind: "silence before" }, { way: "bank check", who: "signed in", kind: "silence after" },
   ];
   /** Row 4 up to the message: back in a new browser, and the finishing request fails once. */
-  async function troubled(setup: Setup, kind: Trouble) {
-    const { address, payment } = await atTheBank(setup);
+  async function troubled(setup: Setup, kind: Trouble, same = false) {
+    const { address, payment, visit } = await atTheBank(setup);
     shop.trouble = { payment, kind };
-    const fresh = await shop.browser(), from = await back(fresh, address);
+    const fresh = same ? visit : await shop.browser(), from = await back(fresh, address);
     const ms = await until(fresh, 15_000, () => ready(fresh, RETRY));
     const wrong: string[] = [];
     if (!shop.trouble.met) wrong.push("the page never asked the server to finish");
@@ -174,8 +179,8 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     else if (!UNSURE.test(now(fresh))) wrong.push(`doesn't say that it can't confirm yet: "${now(fresh).slice(0, 160)}"`);
     return { fresh, from, wrong, ms, met: shop.trouble.met };
   }
-  it.each(troubles)("row 4: $kind, $way, $who", async ({ kind, ...setup }) => {
-    const { fresh, from, wrong, ms, met } = await troubled(setup, kind);
+  const tryAgain = async ({ kind, ...setup }: (typeof troubles)[number], same = false) => {
+    const { fresh, from, wrong, ms, met } = await troubled(setup, kind, same);
     let note = "";
     if (ms !== undefined) {
       const pressed = { ...from, at: Date.now() };
@@ -183,8 +188,11 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
       const end = await finished(fresh, pressed);
       wrong.push(...end.wrong); note = end.note;
     } else wrong.push(...neverShown(fresh, from), ...oneCharge());
-    line("4", `${name(setup)}, ${kind}`, wrong, `failed: ${met ?? "nothing"}; Try again after ${ms ?? "-"} ms; ${note}`);
-  }, LONG);
+    line(same ? "0 (set-up of row 4, same browser)" : "4", `${name(setup)}, ${kind}`, wrong, `failed: ${met ?? "nothing"}; Try again after ${ms ?? "-"} ms; ${note}`);
+  };
+  // Only an error: the page has no time limit for a silent server on the version before the build, and no row asks it of the same browser.
+  it.each(troubles.filter(one => one.kind.startsWith("500")))("set-up of row 4: $kind, $way, $who, same browser", one => tryAgain(one, true), LONG);
+  it.each(troubles)("row 4: $kind, $way, $who", one => tryAgain(one), LONG);
   it.each(troubles)("row 5: $kind, $way, $who, reloaded", async ({ kind, ...setup }) => {
     const { fresh, from, wrong, met } = await troubled(setup, kind);
     const reloaded = Date.now();
