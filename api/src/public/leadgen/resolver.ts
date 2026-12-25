@@ -269,6 +269,9 @@ export interface ResolvedActivatedFunnel {
   funnel: LeadgenFunnelRow; // funnel.public_id is the stable lgf_ funnel_id
   variant: LeadgenFunnelVariantRow; // variant.public_id is the lgn_ funnel_variant_id (the ASSIGNED variant)
   sections: ResolvedFunnelSection[]; // ordered by position ASC
+  // Set only on a page widened with routeCandidateSections: the funnel's own
+  // sections, which alone decide the order hash and the progress total.
+  own_sections?: ResolvedFunnelSection[];
   popups?: ResolvedFunnelSection[]; // Active pop-ups attached outside the page plan.
   header?: ResolvedFunnelSection[]; // The quote's active header, outside the page plan.
   // Round-4 P3a (D-3): the variant's ordered pages -> ordered slots -> ALL
@@ -1951,6 +1954,41 @@ export async function resolveFunnelEntryVariant(
   if (funnel === null) return null;
   const assigned = await assignVariantForFunnel(db, funnel, sessionId);
   return assigned?.variant ?? null;
+}
+
+// An answer rule moves the visitor to another funnel after the page is drawn.
+// /lg/ck names that funnel's sections, so the page must already hold them; the
+// attempt's plan keeps them out of the way until then. Every variant is
+// included because the shell is shared by visitors of all A/B arms.
+export async function routeCandidateSections(
+  env: Env, resolved: ResolvedActivatedFunnel,
+): Promise<{ sections: ResolvedFunnelSection[]; version: string }> {
+  const none = { sections: [], version: "" };
+  if (env.DB === undefined) return none;
+  try {
+    const rules = resolved.routing_rules ?? await loadQuoteRoutingRules(env.DB, resolved.quote.id);
+    const ids = new Set(rules.flatMap(rule => rule.entry_only || rule.target_funnel_id === null ||
+      rule.target_funnel_id === resolved.funnel.id ? [] : [rule.target_funnel_id]));
+    if (ids.size === 0) return none;
+    const variants = (await Promise.all([...ids].map(id => getActiveVariantsForFunnel(env.DB, id)))).flat();
+    const targets = await Promise.all(variants.map(variant =>
+      resolveActivatedFunnelByVariant(env, resolved.site_quote.site_id, variant.public_id)));
+    const seen = new Set(resolved.sections.map(row => row.section.public_id));
+    const sections: ResolvedFunnelSection[] = [];
+    const version: string[] = [];
+    for (const target of targets) {
+      if (target === null || target.quote.id !== resolved.quote.id) continue;
+      version.push(`${target.variant.public_id}:${target.variant.content_version}`);
+      for (const row of target.sections) {
+        if (seen.has(row.section.public_id)) continue;
+        seen.add(row.section.public_id);
+        sections.push(row);
+      }
+    }
+    return { sections, version: version.join("|") };
+  } catch {
+    return none;
+  }
 }
 
 // Compose the resolved bundle: the quote's shared first page FIRST (§4.3-2)

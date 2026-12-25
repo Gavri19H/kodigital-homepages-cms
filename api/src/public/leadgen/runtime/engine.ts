@@ -1011,6 +1011,12 @@ export class LgEngine {
     }
     this.applyDrafts(true);
 
+    /*LG_DYN*/ // A reload on a screen of the funnel an answer led to: ask the rule again from its page.
+    const shown = this.currentSection() as PopupSection | null;
+    const routed = __LG_DYN__ && restored && this.planMeta && this.ckpts.length > 0 && shown &&
+      !this.planMeta.has(shown.section_public_id) && !shown.lgPopupOpened;
+    if (routed) store.setSectionIndex(Math.max(0, config.sections.findIndex(s => s.section_public_id === this.ckpts[this.ckpts.length - 1])));
+    /*END_LG_DYN*/
     normalizeSection();
     this.enterPage(null, false, this.si !== start);
     /*LG_DYN*/ if (__LG_DYN__) this.dynRecheck?.forEach(cb => cb()); /*END_LG_DYN*/
@@ -1024,6 +1030,7 @@ export class LgEngine {
     this.resume = undefined;
     if (go) go();
     if (!attempt) render.showRuntimeNotice(this.currentSectionEl() || root, FRIENDLY_ERROR);
+    /*LG_DYN*/ if (routed) void this.maybeSwitch(); /*END_LG_DYN*/
   }
 
   // Defer attribution, including the Meta hook, until the session, bucket and
@@ -1851,6 +1858,7 @@ export class LgEngine {
       void this.finalize();
       return;
     }
+    /*LG_DYN*/ if (__LG_DYN__ && st.back_stack[st.back_stack.length - 1] !== this.si) store.pushBack(this.si); /*END_LG_DYN*/
     // `r` is a server-guaranteed WINNING section of the target plan (so it is in
     // planMeta → walkable); jump straight to it (a defensive Math.max clamps
     // a -1 "not found" up to 0 — the first — same as an explicit ternary,
