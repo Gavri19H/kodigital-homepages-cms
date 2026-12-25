@@ -4,6 +4,10 @@ import { mkdirSync } from "node:fs";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeBrowser, hasBrowser, openShop, OTHER, PLAN, THANKS, type Price, type Setup, type Shop } from "./helpers/t07-checkout";
 
+// Only for the code that runs inside the page; the test itself has no page types.
+type InPage = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+declare const document: InPage, NodeFilter: InPage, getComputedStyle: InPage;
+
 /** "A few seconds" for an app that doesn't answer, with a second for the browser. */
 const FEW_SECONDS = 11_000;
 const today = (price: Price) => price.first ?? price.regular;
@@ -33,7 +37,7 @@ interface Seen { lines: string[]; card: string[]; total: string | undefined; but
 function look(plan = PLAN, other = OTHER): Promise<Seen> {
   return shop!.page.evaluate(({ plan, other }) => {
     const money = /[−-]?\s?(?:US)?[$¥€£]\s?\d[\d.,]*\d|[−-]?\s?(?:US)?[$¥€£]\s?\d/g;
-    const words: { text: string; box: DOMRect }[] = [];
+    const words: { text: string; box: { left: number; top: number; bottom: number; width: number; height: number } }[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.textContent!.replace(/\s+/g, " ").trim();
@@ -44,7 +48,7 @@ function look(plan = PLAN, other = OTHER): Promise<Seen> {
       const box = range.getBoundingClientRect();
       if (box.width < 2 || box.height < 2) continue;
       let struck = false;
-      for (let el: Element | null = parent; el; el = el.parentElement) struck ||= getComputedStyle(el).textDecorationLine.includes("line-through");
+      for (let el = parent; el; el = el.parentElement) struck ||= getComputedStyle(el).textDecorationLine.includes("line-through");
       if (!struck) words.push({ text, box });
     }
     const texts = words.map(word => word.text);
@@ -59,7 +63,7 @@ function look(plan = PLAN, other = OTHER): Promise<Seen> {
     const cents = (text: string | undefined) => text === undefined ? NaN : Number(text.replace(/[^\d.]/g, "")) * (/^[−-]/.test(text) ? -1 : 1);
     const totalText = total < 0 ? undefined : amounts(total, total + 3)[0];
     const parts = sumFrom < 0 || sumFrom === start && end !== total ? [] : amounts(sumFrom, total);
-    const buttons = [...document.querySelectorAll<HTMLElement>("button,[role=button],input[type=submit]")].filter(button =>
+    const buttons = ([...document.querySelectorAll("button,[role=button],input[type=submit]")] as InPage[]).filter(button =>
       button.checkVisibility({ visibilityProperty: true }) && button.getBoundingClientRect().height > 2 &&
       !button.innerText.includes(plan) && !button.innerText.includes(other) && !("standInWallet" in button.dataset));
     const pay = buttons.at(-1);
@@ -67,10 +71,10 @@ function look(plan = PLAN, other = OTHER): Promise<Seen> {
     for (const button of document.querySelectorAll("[data-t07-pay]")) if (button !== pay) button.removeAttribute("data-t07-pay");
     const at = pay?.getBoundingClientRect();
     return {
-      lines: document.body.innerText.split("\n").map(line => line.trim()).filter(Boolean),
+      lines: (document.body.innerText as string).split("\n").map(line => line.trim()).filter(Boolean),
       card: start < 0 ? [] : amounts(start, end), total: totalText,
       button: pay?.innerText.match(money)?.[0].replace(/\s/g, ""),
-      ready: !!pay && !(pay as HTMLButtonElement).disabled && pay.getAttribute("aria-disabled") !== "true" && pay.getAttribute("aria-busy") !== "true",
+      ready: !!pay && !pay.disabled && pay.getAttribute("aria-disabled") !== "true" && pay.getAttribute("aria-busy") !== "true",
       adds: parts.length === 0 || Math.abs(parts.reduce((sum, part) => sum + cents(part), 0) - cents(totalText)) < 0.005,
       // What stands within a finger's width of the button, on the same screen as it.
       beside: at ? words.filter(({ box }) => box.bottom > at.top - 90 && box.top < at.bottom + 90).map(word => word.text).join(" ") : "",

@@ -490,7 +490,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string, wallet: boolean) => side.browser(operation, secret, wallet));
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
-  await page.addInitScript(account => { (window as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
+  await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
   const visit = await mintTestToken((await testVisitSecret(env))!, row.id, { test: true }, Math.floor(Date.now() / 1000));
   await page.goto(`http://${host}:${port}/lg/plans?lg_test=${encodeURIComponent(visit)}`);
   await page.getByText("See the plans").click();
