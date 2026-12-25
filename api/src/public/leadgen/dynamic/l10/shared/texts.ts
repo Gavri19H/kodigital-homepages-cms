@@ -27,7 +27,7 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   account_unavailable: "We couldn't verify your account. Please try again.",
   plan_not_found: "This membership plan is no longer available. Please choose another plan.",
   plan_unavailable: "This membership plan is not available. Please choose another plan.",
-  plan_load_failed: "We couldn't load this plan's price, so nothing was charged. Please try again.",
+  plan_load_failed: "We couldn't load this membership plan. Please try again.",
   offer_unavailable: "This membership offer is not available. Please choose another plan.",
   selection_unavailable: "Checkout is unavailable for this selection. Please go back and choose your plan again.",
   prepare_failed: "We couldn't prepare secure payment. Please try again.",

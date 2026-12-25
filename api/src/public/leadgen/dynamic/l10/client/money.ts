@@ -25,7 +25,7 @@ export function payAmounts(shownAmount: ShownAmount | undefined, minor: number, 
   const code = currency.toUpperCase();
   const charged = formattedAmount(minor, currency, provider);
   const shown = shownAmount?.(Math.round(majorAmount(minor, currency, provider) * 100), code);
-  return { charged, pay: shown ?? charged, beside: "" };
+  return { charged, pay: shown ?? charged, beside: shown === undefined ? "" : charged.includes(code) ? charged : charged + " " + code };
 }
 
 export function formattedAmount(minor: number, currency: string, provider: "stripe" | "paypro" = "stripe"): string {
