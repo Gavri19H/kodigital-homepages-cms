@@ -168,16 +168,6 @@ class FakeElement {
     return this.descendants().filter((el) => matchesSelector(el, selector));
   }
 
-  // Only what the engine asks of a fresh copy: one field as drawn, with its value attribute.
-  firstChild: FakeElement | null = null;
-  get outerHTML(): string {
-    return `<${this.tag} value="${this.getAttribute("value") ?? ""}">`;
-  }
-  set innerHTML(html: string) {
-    const value = /value="([^"]*)"/.exec(html)?.[1] ?? "";
-    this.firstChild = Object.assign(new FakeInputElement({ value }), { value });
-  }
-
   addEventListener(type: string, fn: (ev: unknown) => void): void {
     const list = this.listeners.get(type) ?? [];
     list.push(fn);

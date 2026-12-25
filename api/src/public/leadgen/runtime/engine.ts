@@ -865,7 +865,8 @@ export class LgEngine {
     root.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach((input) => {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
-      if (value !== (fresh.firstChild as HTMLInputElement).value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
+      const drawn = fresh.firstElementChild as HTMLInputElement | null;
+      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
         early.push([input, value]);
       }
     });
