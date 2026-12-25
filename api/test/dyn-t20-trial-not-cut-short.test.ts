@@ -121,7 +121,8 @@ describe("T20.1 trial, first plan, next plan", () => {
       if (await thanked()) return "thanked";
       if (await again().isVisible()) await again().click({ timeout: 2000 }).catch(() => {});
       return words();
-    }, { timeout: 40_000, interval: 500, message: "the thank-you screen; asked: " + JSON.stringify(shop!.posts.slice(-6)) }).toBe("thanked");
+    }, { timeout: 40_000, interval: 500, message: "the thank-you screen" }).toBe("thanked")
+      .catch(error => { report.push(`T20 LAST ${shop!.posts.slice(-3).join(" || ")} | refused: ${shop!.side.cardCompany.refused.join("; ")} | beyond: ${shop!.side.cardCompany.beyond.join("; ")}`); throw error; });
   }
   /** 120 days go by: every charge, with its day counted from the purchase. */
   function charges(row: string) {

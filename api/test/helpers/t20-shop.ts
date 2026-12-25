@@ -122,9 +122,13 @@ export class Side extends PriceSide {
   private dress(row: Fields): Fields {
     const first = this.firsts.get(this.cardCompany.subs.find(sub => sub.id === row.id)!)!;
     const done = first.status === "succeeded", setup = first.object === "setup_intent";
+    // After a renewal the latest invoice is the renewal's: docs.stripe.com/api/subscriptions/object, latest_invoice.
+    const later = this.cardCompany.charges.filter(one => one.at > row.created + 3600).at(-1);
+    const renewal = later && { id: "in_renewal" + later.at, object: "invoice", subscription: row.id, currency: "usd", created: later.at, status: "paid", paid: true, billing_reason: "subscription_cycle",
+      total: later.cents, amount_due: later.cents, amount_paid: later.cents, payments: { object: "list", has_more: false, data: [{ payment: { type: "payment_intent", payment_intent: "pi_renewal" + later.at } }] } };
     return { ...row, default_payment_method: done ? { id: "pm_fixture", object: "payment_method", type: "card", card: { funding: "credit" } } : null,
       pending_setup_intent: setup && !done ? first : null,
-      latest_invoice: { id: "in_" + row.id, object: "invoice", subscription: row.id, currency: "usd", created: row.created, status: setup || done ? "paid" : "open", paid: setup || done,
+      latest_invoice: renewal ?? { id: "in_" + row.id, object: "invoice", subscription: row.id, currency: "usd", created: row.created, status: setup || done ? "paid" : "open", paid: setup || done,
         billing_reason: "subscription_create", total: first.amount, amount_due: first.amount, amount_paid: first.amount_received, payment_intent: setup ? null : first,
         confirmation_secret: setup ? null : { type: "payment_intent", client_secret: first.client_secret },
         payments: { object: "list", has_more: false, data: setup ? [] : [{ payment: { type: "payment_intent", payment_intent: first.id } }] } } };
