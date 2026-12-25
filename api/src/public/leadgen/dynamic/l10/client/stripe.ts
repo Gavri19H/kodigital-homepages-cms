@@ -270,7 +270,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const host = uiHost;
       ui.pay.hidden = true;
       ui.express.hidden = true;
-      if (reason === "already_purchased") return showWayOn(host, ui, ctx.engine, message);
+      if (reason === "already_purchased" || reason === "declined") return showWayOn(host, ui, ctx.engine, message);
       ui.showError(message, retry && (() => {
         if (!awaitingRetry || busy || !ctx.active() || host !== ctx.el) return;
         awaitingRetry = false;
@@ -322,7 +322,6 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     if (!saved || saved.attemptId === confirmed.attempt.attemptId) saveAttempt(quote, { ...confirmed.attempt, succeeded: true });
     clearBankToken(quote, confirmed.attempt.attemptId);
     ctx.success(r, receipt.planId);
-    setTimeout(() => ctx.engine.goTo(ctx.engine.config.sections.length - 1), 100);
   }
 
   async function confirm(method: Method, event?: WalletEvent) {

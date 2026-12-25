@@ -451,7 +451,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     if (attempt) clearAttempt(quote, attempt.attemptId, key);
     present(() => {
       button();
-      if (active && !addon) showWayOn(uiHost, ui, ctx.engine, "You already have an active membership. Open Account to manage your plan instead of checking out again.");
+      if (active && !addon) showWayOn(uiHost, ui, ctx.engine, text("paypro_already_active"));
       else ui.showError(text(active ? "addon_owned" : paymentErrorKey(error.code, "open_failed")));
     });
     ctx.fail(active ? "already_purchased" : "technical");
