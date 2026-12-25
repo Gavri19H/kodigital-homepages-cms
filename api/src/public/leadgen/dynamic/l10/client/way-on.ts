@@ -12,7 +12,7 @@ function laterScreens(engine: LgDynEngineApi): number[] {
     return section && section.display_mode !== "popup" && engine.sectionEl(i)?.hidden !== false;
   });
   const getsApp = (i: number) => sections[i]!.components.some(part => part.type === "GetApp");
-  return getsApp ? later : [];
+  return getsApp ? later.reverse() : [];
 }
 
 /** The buyer already has the membership: the sentence, and a button to the app. Nothing here counts them as paid. */
