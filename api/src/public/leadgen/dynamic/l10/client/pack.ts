@@ -77,7 +77,7 @@ function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt
   return { attempt, token, receipt };
 }
 
-type CheckoutPart = { mode?: string; show?: { payment?: boolean }; source?: { offer?: string; auction?: string }; texts?: PaymentTexts };
+type CheckoutPart = { mode?: string; show?: { payment?: boolean }; source?: { offer?: string; auction?: string }; texts?: PaymentTexts & { payment_retry?: string } };
 /** The Checkout that sold the plan: on the screen the address names, else the first one with this offer. */
 function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
   const { sections } = engine.config;
@@ -85,7 +85,10 @@ function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
     for (const part of sections[index]?.components ?? []) {
       const { mode, show, source, texts } = part.props as CheckoutPart ?? {};
       if (part.type !== "Checkout" || mode === "one_tap" || !show?.payment || !source) continue;
-      if (source.auction || !offerId || source.offer === offerId) return { section: index, checkoutSource: source.auction ?? source.offer, texts };
+      // The Checkout's own "retry" belongs to its plans. The payment's stands beside it (l9/client/pay.ts).
+      if (source.auction || !offerId || source.offer === offerId) {
+        return { section: index, checkoutSource: source.auction ?? source.offer, texts: texts && { ...texts, retry: texts.payment_retry } };
+      }
     }
   }
 }
