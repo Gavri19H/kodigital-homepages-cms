@@ -30,6 +30,7 @@ export interface Till {
   /** When the page began to wait for the renewal price. */ waitingSince(): number;
   readableAgain(): void; tryAgain(): Promise<Moment>;
   record(name: string, moment: Moment): Said; recordLines(name: string, moments: Moment[]): string[];
+  /** Only with T21_PICTURES=1, into runs/t21, outside the repository. */ picture(name: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -113,8 +114,8 @@ export async function openTill(order: Order): Promise<Till> {
     },
   });
   const { page, side } = shop;
-  /** For the pictures: runs/t21, outside the repository. */
   async function picture(name: string) {
+    if (!process.env.T21_PICTURES) return;
     const folder = `${process.env.HOME}/looks-mission/runs/t21`;
     mkdirSync(folder, { recursive: true });
     await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
@@ -143,10 +144,10 @@ export async function openTill(order: Order): Promise<Till> {
   const say = ({ crossed, card, line, button, text }: Moment): Said => ({ crossed, card, line, button, text });
 
   return {
-    page, side, moments, until, added,
+    page, side, moments, until, added, picture,
     async firstPayable() {
       const moment = await until("a Pay button that can be pressed", row => row.payable);
-      if (process.env.T21_PICTURES) await picture(["open", order.picked, order.source, order.apart && "apart", order.yen && "yen", order.line === false && "no-line",
+      await picture(["open", order.picked, order.source, order.apart && "apart", order.yen && "yen", order.line === false && "no-line",
         order.renewal, order.typed, order.width ?? 390].filter(Boolean).join("-"));
       return moment;
     },

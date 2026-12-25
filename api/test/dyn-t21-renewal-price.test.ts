@@ -103,10 +103,12 @@ describe.skipIf(!hasBrowser)("T21: the renewal price a checkout opens with", () 
       expect(sentences, "one plain sentence").toHaveLength(1);
       expect(plain(sentences[0]!), sentences[0]).toBe(true);
       expect(stopped.at - shop.waitingSince(), "milliseconds until it is said").toBeLessThanOrEqual(10_000);
-      expect(stopped.line, "no renewal price is named that nobody could read").not.toMatch(/\d[.,]\d\d/);
+      expect.soft(stopped.line, "no renewal price is named that nobody could read").not.toMatch(/\d[.,]\d\d/);
       expect(shop.side.charges).toEqual([]);
+      await shop.picture("row4-stopped-" + renewal);
       shop.readableAgain();
       const going = await shop.tryAgain();
+      await shop.picture("row4-going-on-" + renewal);
       expect(going.picked).toBe("B");
       expect(going.line).toBe(LINE);
       expect(shop.added(going)).toEqual([]);
