@@ -4887,6 +4887,7 @@ ${ENGINE_WAY_SCRIPT}
       if (saveRunning) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        window.__again = true;
         return;
       }
       emitStudioEvent('before-save', { cancel: function (message) {
@@ -22495,7 +22496,7 @@ ${inspector ? `        saveRunning = false;
       }).catch(function () {
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
-      })${inspector ? `.then(function () { saveRunning = false; });
+      })${inspector ? `.then(function () { saveRunning = false; if (window.__again) { window.__again = false; saveBtn.disabled = false; saveBtn.click(); setTimeout(function () { document.querySelector('[data-insp-save-all]').click(); }, 300); } });
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
@@ -22595,7 +22596,7 @@ ${inspector ? `        saveRunning = false;
     }
     // Document listeners run after the control's own handler has updated the model.
     ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
-      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
+      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { if (saveRunning) { saveBtn.disabled = false; } refreshSaveEnabled(); } });
     });
     refreshSaveEnabled();
   }` : ""}
