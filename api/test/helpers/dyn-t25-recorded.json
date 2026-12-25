@@ -1,0 +1,29 @@
+{
+ "noLimit": {
+  "first": {
+   "cardPrices": [
+    "$12.49"
+   ],
+   "totalPrices": [
+    "$12.49"
+   ],
+   "buttonPrices": [
+    "$12.49"
+   ],
+   "crossedOut": [
+    "$24.99"
+   ],
+   "badges": [
+    "SAVE 50%",
+    "Sale discount (50%)"
+   ]
+  },
+  "charges": [
+   {
+    "what": "A",
+    "cents": 1249,
+    "currency": "usd"
+   }
+  ]
+ }
+}
