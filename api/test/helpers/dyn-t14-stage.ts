@@ -209,9 +209,14 @@ export async function openStage(): Promise<Stage> {
       answer_maps: o.partners.map((p) => ({ question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", offer_id: offers[p].id, offer_payload_field_path: "lead.email", provider_expected_type: "string", required_for_offer: false }))
     });
     const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
-    // Ten seconds for a partner, so that a slow machine never turns a slow partner into a silent one.
-    const auction = await api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: q.id, status: "active", auction_type: "dynamic", multi_offer: "enabled", floor_type: "absolute_bid", floor_value: 0, timeout_ms: 10_000 });
+    const auction = await api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: q.id, status: "active", auction_type: "dynamic" });
     await api("PUT", `/auctions/${auction.id}/offers`, { offers: o.partners.map((p, static_order) => ({ offer_placement_id: offers[p].placement, static_order, enabled: true })) });
+    // Ten seconds for a partner, so that a slow machine never turns a slow partner into a silent one. The limit belongs to the
+    // Bucket's share; the auction's own route drops it without a word, so it is read back.
+    const shares = async () => ((await api("GET", `/auctions/${auction.id}/buckets`)).buckets as Obj[]);
+    for (const b of await shares()) await api("PATCH", `/auctions/${auction.id}/buckets/${b.public_id}`, { shares: b.shares.map((s: Obj) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct, settings: { ...s.settings, timeout_ms: 10_000 } })) });
+    const limits = (await shares()).flatMap((b) => b.shares.map((s: Obj) => s.settings.timeout_ms));
+    if (!limits.length || limits.some((l) => l !== 10_000)) throw new Error("the partners' time limit was not saved: " + limits.join(", "));
     const f = q.funnels[0], v = f.variants[0].public_id;
     // A funnel can't go live without a shared first page: it greets and asks nothing, so the one question is the last screen.
     greeting ??= await api("POST", "/sections", { section_name: "Greeting", activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Welcome", continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "b_start", props: { label: "Start" } }] }, selected_offers: [], answer_maps: [] });
