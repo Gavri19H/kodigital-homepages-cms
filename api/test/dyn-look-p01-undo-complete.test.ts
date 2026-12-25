@@ -335,3 +335,30 @@ it.each([
   // N1: the lost response makes this the failed step even when its record remains written.
   expectNamed(result, [edit]);
 });
+
+// B195. Two records in one press: the section is stored, the theme refused, and the answer of the section's undo is lost.
+it.each([
+  { name: "undo stored, its answer lost", stored: true, readable: true, back: true, listed: [] },
+  { name: "undo stored, its answer and the look afterwards lost", stored: true, readable: false, back: true, listed: [0] },
+  { name: "undo never arrived", stored: false, readable: true, back: false, listed: [200] },
+  { name: "undo answered", stored: true, readable: true, answered: true, back: true, listed: [] },
+])("B195 · $name", async ({ stored, readable, answered, back, listed }) => {
+  start(header, { headline: { [size]: 27 } });
+  const section = () => JSON.stringify(storedState(db, { versions: false }).sections);
+  const before = section();
+  let writes = 0, lost = false;
+  const result = await saveLooks([part, headline], { scope: "funnel", admin: ADMIN, async fetch(url, init) {
+    const path = new URL(url).pathname, get = init.method === "GET";
+    if (path === themePath && !get) return new Response(null, { status: 500 });
+    if (path !== sectionPath) return send(url, init);
+    if (get) { if (lost && !readable) throw new TypeError("Connection lost"); return send(url, init); }
+    if (++writes === 1 || answered) return send(url, init);
+    lost = true;
+    if (stored) expect((await send(url, init)).ok).toBe(true);
+    throw new TypeError("Connection lost after commit");
+  } });
+  expect(writes).toBe(2);
+  expect(section() === before).toBe(back);
+  expect(result.ok).toBe(false);
+  expect(result.written.filter(w => w.url === sectionPath).map(w => w.status)).toEqual(listed);
+});
