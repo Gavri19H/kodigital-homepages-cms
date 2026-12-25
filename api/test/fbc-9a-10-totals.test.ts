@@ -73,6 +73,14 @@ async function checkout(options: Options = {}) {
       mutation(this);
       return added;
     }
+    // A plan card that is drawn again at the charged price goes above the form that stays.
+    insertBefore(child: MiniNode, before: MiniNode) {
+      const at = this.childNodes.filter(node => node !== child);
+      super.appendChild(child);
+      this.childNodes = at.flatMap(node => node === before ? [child, node] : [node]);
+      mutation(this);
+      return child;
+    }
     override setAttribute(key: string, value: string) { super.setAttribute(key, value); if (key === "hidden") mutation(this); }
     override removeAttribute(key: string) { super.removeAttribute(key); if (key === "hidden") mutation(this); }
   }
