@@ -5306,7 +5306,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     });
   }
   function frameSettled() {
-    frameDirtyPaths = new Set(changedSince(sentFrame, dirtyFrame()));
+    frameDirtyPaths = new Set();
     frameDirty = frameDirtyPaths.size > 0;
   }
   function inspectorUnsaved() {
