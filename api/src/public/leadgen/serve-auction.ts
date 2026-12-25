@@ -37,6 +37,7 @@ import {
   loadAuctionBundle,
   persistAuctionResult,
   runAuction,
+  validateAntiTamper,
   type AuctionBundle,
   type AntiTamperInput,
 } from "./auction/engine";
@@ -359,8 +360,8 @@ async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel):
   }
 }
 
-// T14: the page asks again when an answer got lost. The first request with a body takes the row of its hash
-// (leadgen_auction_replies) and stores its reply there; the same body again gets that reply, and no partner is asked twice.
+// T14: the page asks again when an answer got lost. The first request for a key takes the row of its hash
+// (leadgen_auction_replies) and stores its reply there; the same key again gets that reply, and no partner is asked twice.
 // Every query runs on the plain c.env.DB (the primary), never on the read session. A failed query (no table yet): run as before.
 const REPLY_KEEP_SECONDS = 3600;
 const REPLY_LOOK_EVERY_MS = 250;
@@ -498,7 +499,21 @@ async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Respo
   if (auctionId === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
   const auction = await loadAuctionRow(env.DB, auctionId);
   if (auction === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
-  const bodyText = JSON.stringify(body);
+  const sessionId = asString(body["session_id"]) || readCookie(c.req.header("Cookie") ?? null, "ko_sid") || null;
+  const rawAnswers = isRecord(body["answers"]) ? unwrapAnswers(body["answers"]) : {};
+  // Reloads change the attempt binding and answer sources within a visit.
+  let bodyText: string;
+  if (sessionId === null) {
+    bodyText = JSON.stringify(body);
+  } else {
+    const key = { ...body };
+    delete key["funnel_attempt_id"];
+    delete key["signed_config_token"];
+    delete key["page_view_id"];
+    key["session_id"] = sessionId;
+    key["answers"] = Object.fromEntries(Object.entries(rawAnswers).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    bodyText = JSON.stringify(key);
+  }
   once.claim = claimRequest(c.env.DB, once, bodyText); // T14: beside the reads below
   // #13: the Bot score check runs alongside the reads below (never rejects; undefined = unknown).
   // Only when the switch is on and a token came in (clearBotToken set); otherwise no work at all.
@@ -510,7 +525,6 @@ async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Respo
   // page_view_id are the POSTed values (04 §4.2 — session_id is v2
   // crypto-bound by the tuple, so a forged session rejects at step 1).
   const funnelAttemptId = asString(body["funnel_attempt_id"]);
-  const sessionId = asString(body["session_id"]) || readCookie(c.req.header("Cookie") ?? null, "ko_sid") || null;
   const pageViewId = asString(body["page_view_id"]);
   // Legacy ARRAY shape only for the pre-v2 equality check; the 03 §3.6 Record
   // shape (section_public_id → version) is accepted but NOT equality-checked
@@ -531,7 +545,6 @@ async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Respo
     ...(auctionConfigVersion !== undefined ? { auction_config_version: auctionConfigVersion } : {}),
     session_id: sessionId,
   };
-  const rawAnswers = isRecord(body["answers"]) ? unwrapAnswers(body["answers"]) : {};
 
   // F27: the visitor key the engine places the visitor by (session, else the
   // funnel attempt — runAuction's own order), so the visitor's earlier share
@@ -575,7 +588,13 @@ async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Respo
     ...shares.map((share) => longestPartnerWait(share.settings.timeout_ms, bundle.buckets?.share_rules[String(share.id)]?.waterfalls)),
   );
   const earlier = await earlierReply(c.env.DB, once, bodyText, longest + REPLY_WAIT_EXTRA_MS);
-  if (earlier !== null) return jsonNoStore(JSON.parse(earlier), 200, clearBotToken);
+  const tampered = () =>
+    jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422, clearBotToken);
+  if (earlier !== null) {
+    const verdict = await validateAntiTamper(env, resolved, auction, binding);
+    if (!verdict.ok) return tampered();
+    return jsonNoStore(JSON.parse(earlier), 200, clearBotToken);
+  }
   let result = await runAuction(
     env,
     {
@@ -602,7 +621,7 @@ async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Respo
 
   // RED LINE 2: a tampered binding is 422 + tampered flag, NO writes.
   if (result.status === "tampered") {
-    return jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422, clearBotToken);
+    return tampered();
   }
 
   let bannersHtml = result.banners_html;
