@@ -27,7 +27,7 @@ function storage() {
 type Options = {
   timed?: boolean; listName?: string; texts?: Record<string, string>; preparedCents?: number; intentCents?: number;
   timedPrepare?: Promise<void>; intentReady?: Promise<void>; provider?: "stripe" | "paypro"; currency?: string;
-  splitSummary?: boolean; plans?: boolean; firstCents?: number; trialDays?: number; convertDisplay?: boolean;
+  splitSummary?: boolean; plans?: boolean; firstCents?: number; trialDays?: number; regular?: number; charged?: { regularCents?: number; renewalCents?: number }; renews?: number; convertDisplay?: boolean;
 };
 
 async function checkout(options: Options = {}) {
@@ -86,6 +86,7 @@ async function checkout(options: Options = {}) {
   const part = { type: "Checkout", question_id: "checkout", dyn_id: "checkout", props: {
     mode: "buy", source: { offer: offerId }, plans_look: "cards", price_shown: "total",
     show: { summary: !options.splitSummary, payment: true, plans: !!options.plans, guarantee: false },
+    ...(options.charged && { products: ["month"], plan_cards_look: { line_under_button: "Then {renews_at}" } }),
     ...(timed && { timed_list: { timer: clock.id, list: "timer_discount" } }),
     ...(options.texts && { texts: options.texts }),
   } };
@@ -113,8 +114,9 @@ async function checkout(options: Options = {}) {
         offer: { id: offerId, name: "Walking plans", provider, mode: "test" }, arm: "fixed", applied: {}, ticket: "signed",
         currency: options.convertDisplay ? { code: "USD", display: "EUR", decimals: 2, rate: 0.9 }
           : { code: "USD", display: "USD", decimals: 2, rate: 1 },
-        products: [{ id: planId, key: "month", name: "Four weeks", kind: "subscription", regular_cents: 2499, first_cents: options.firstCents, trial_days: options.trialDays,
-          interval: { unit: "week", count: 4 } }],
+        products: [{ id: planId, key: "month", name: "Four weeks", kind: "subscription", regular_cents: options.regular ?? 2499, first_cents: options.firstCents, renews_into: options.renews && "next", trial_days: options.trialDays,
+          interval: { unit: "week", count: 4 } }, ...(options.renews ? [{ id: "next", key: "next", name: "Next", kind: "subscription", regular_cents: options.renews,
+          interval: { unit: "week", count: 4 } }] : [])],
         price_lists: [{ id: listId, key: "timer_discount", name: options.listName ?? "Timer discount", kind: "extra",
           items: [{ product: "month", price_cents: 1699 }] }],
       });
@@ -123,7 +125,7 @@ async function checkout(options: Options = {}) {
         if (body.price_list_id === listId) await options.timedPrepare;
         return Response.json({ provider, identity: "app_account", mode: "test", productKind: "subscription",
           appPlanId: planId, planType: "4_week", productName: "Four weeks", publishableKey: "pk_test_mock",
-          amountCents: body.price_list_id === listId ? 1699 : options.preparedCents ?? 2499, currency: options.currency ?? "usd",
+          amountCents: body.price_list_id === listId ? 1699 : options.preparedCents ?? 2499, currency: options.currency ?? "usd", ...options.charged,
           wallets: { apple_pay: false, google_pay: false }, stripePackUrl: packUrl("l10-stripe"), payproPackUrl: packUrl("l10-paypro"),
         }, { headers: { "X-Lg-Checkout-Pack": packUrl("l10-checkout"), "X-Lg-Form-Pack": packUrl("l10-form") } });
       }
@@ -223,6 +225,21 @@ it.each([[false], [true]])("says the charged 8.00 on the card, the discount, the
     .toEqual({ card: "$8.00", discount: "Introductory discount (67%)\u2212$16.99", total: "Total today:$8.00", button: "Pay $8.00" });
   await page.purchase();
   expect([page.pay() === form, page.prepares.length, page.charges]).toEqual([true, 1, [800]]);
+});
+
+// S0-0383 (i): the form names the regular prices the app charges.
+it.each([
+  ["i-1", { preparedCents: 2999, charged: { regularCents: 2999 } }, ["$29.99", "$29.99", undefined, "$29.99", "Then $29.99"]],
+  ["i-2", { firstCents: 999, preparedCents: 999, charged: { regularCents: 2999 } }, ["$9.99", "$29.99", "\u2212$20.00", "$9.99", "Then $29.99"]],
+  ["i-3", { renews: 4000, charged: { renewalCents: 4500 } }, ["$24.99", "$24.99", undefined, "$24.99", "Then $45.00"]],
+  ["i-4", { charged: {} }, ["$24.99", "$24.99", undefined, "$24.99", "Then $24.99"]],
+] as const)("%s: every line says what is charged", async (id, options, [card, line, discount, total, renewal]) => {
+  const page = await checkout({ timed: false, plans: true, ...options });
+  await flush();
+  expect([page.text("[data-l9-plan] [data-l9-price]"), page.text("[data-l9-line] [data-l9-amount]"), page.text("[data-l9-discount] [data-l9-amount]"),
+    page.text("[data-l9-total] [data-l9-amount]"), page.text("[data-l9-renewal]")]).toEqual([card, line, discount, total, renewal]);
+  expect(page.pay().textContent).toBe("Pay " + total);
+  expect(page.text(".lg-dyn-pay-total")).toBe(id === "i-4" ? "" : `Your total is now ${total}. Confirm this amount to pay.`);
 });
 
 // S0-0379 D

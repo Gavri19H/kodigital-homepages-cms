@@ -57,6 +57,9 @@ export interface Prepared {
   mode: "test" | "live";
   identity: "email" | "app_account";
   amountCents: number;
+  /** The regular prices really charged, of this plan and of the one it renews into, when the page was drawn from others. */
+  regularCents?: number;
+  renewalCents?: number;
   currency: string;
   wallets: { apple_pay: boolean; google_pay: boolean; paypal?: boolean; layout?: "choice" };
   publishableKey?: string;

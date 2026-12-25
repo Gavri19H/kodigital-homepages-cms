@@ -74,6 +74,17 @@ async function expectDenied(response: Response) {
   expect(await response.json()).toEqual({ error: { code: "ONE_TAP_NOT_ALLOWED", message: expect.any(String) } });
 }
 
+// S0-0379 (iii): the company names the price behind each ID, and what its coupon takes off. Here they agree with the offer.
+function ownPrice(route: string) {
+  const id = route.split("/").at(-1);
+  const currency = offer.currency_display.toLowerCase();
+  const product = offer.products.find(row => row.provider_ref === id);
+  if (route.startsWith("GET " + stripe + "/v1/prices/") && product) return () => Response.json({ unit_amount: product.regular_cents, currency });
+  const item = offer.price_lists.flatMap(list => list.items).find(row => row.provider_ref === id);
+  const listed = item && offer.products.find(row => row.id === item.product_id);
+  if (route.startsWith("GET " + stripe + "/v1/coupons/") && item && listed) return () => Response.json({ amount_off: listed.regular_cents - item.price_cents!, currency });
+}
+
 beforeEach(async () => {
   sqlite = createDb("0090");
   env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: signing, DYN_STRIPE_API_BASE: stripe };
@@ -99,7 +110,7 @@ beforeEach(async () => {
     const route = (init?.method ?? "GET") + " " + url.origin + url.pathname;
     const call = { url, route, headers: new Headers(init?.headers), form: new URLSearchParams(String(init?.body ?? "")) };
     calls.push(call);
-    const handler = routes.get(route);
+    const handler = routes.get(route) ?? ownPrice(route);
     if (!handler) throw new Error("Unexpected test request " + route);
     return handler(call);
   }));
@@ -243,6 +254,18 @@ describe("one-tap charges", () => {
       expect(new Set(created().map(call => call.headers.get("Idempotency-Key"))).size).toBe(1);
       expect(created()[0]!.form.get("items[0][price]")).toBe("price_club");
     });
+    it("charges nothing when the price behind the ID can't be read", async () => {
+      own();
+      reply("GET " + stripe + "/v1/prices/price_club", { error: { message: "down" } }, 500);
+      expect([(await post({ product_id: club.id, ticket: listTicket([]) })).status, created().length]).toEqual([503, 0]);
+    });
+    it.each([[1500, 409], [1000, 200]])("compares what is left after the coupon with the page's 9.99 (coupon takes %s off 19.99 real)", async (off, status) => {
+      own();
+      offer.price_lists = [{ id: "list_club", items: [{ product_id: club.id, price_cents: 999, provider_ref: "cp_club" }] }] as typeof offer.price_lists;
+      reply("GET " + stripe + "/v1/prices/price_club", { unit_amount: 1999, currency: "eur" });
+      reply("GET " + stripe + "/v1/coupons/cp_club", { amount_off: off, currency: "eur" });
+      expect([(await post({ product_id: club.id, price_list_id: "list_club", ticket: listTicket(["list_club"]) })).status, created().length]).toEqual([status, status === 200 ? 1 : 0]);
+    });
     it("takes the shown 9.99 today off the real 29.99, never 14.99", async () => {
       own(999);
       await expectCharged(await post({ product_id: club.id, ticket: listTicket([]) }), "2000");
@@ -250,7 +273,7 @@ describe("one-tap charges", () => {
 
     it("charges the shown 25.00 of a 19.99 add-on once and keeps 19.99 as the recurring price", async () => {
       offer.products = [{ ...club, first_cents: 2500 }];
-      reply("GET " + stripe + "/v1/prices/price_club", { product: "prod_club" });
+      reply("GET " + stripe + "/v1/prices/price_club", { product: "prod_club", unit_amount: 1999, currency: "eur" });
       expect((await post({ product_id: club.id, ticket: listTicket([]) })).status).toBe(200);
       const form = calls.find(call => call.route === createSub)!.form;
       expect(form.get("items[0][price]")).toBe("price_club");
@@ -322,7 +345,8 @@ describe("one-tap charges", () => {
       labels: { site_host: "other.test", funnel_source: "other", ab_variant: "control", discountPercent: "999", isFirstTimePurchase: String(used) } },
       { Authorization: "Bearer fixture-token" });
     expect(response.status).toBe(200);
-    expect(calls.map(call => call.route)).toEqual(["GET " + profile, getSaved, ...(!used ? [listSubs] : []), createSub]);
+    // S0-0379 (iii): the price and its coupon are read before anything is charged.
+    expect(calls.map(call => call.route)).toEqual(["GET " + profile, getSaved, "GET " + stripe + "/v1/prices/price_book", "GET " + stripe + "/v1/coupons/coupon_sale", ...(!used ? [listSubs] : []), createSub]);
     expect(calls[0]!.headers.get("Authorization")).toBe("Bearer fixture-token");
     const form = calls.find(call => call.route === createSub)!.form;
     expect(form.get("discounts[0][coupon]")).toBe("coupon_sale");
@@ -572,7 +596,7 @@ describe("confirmation and replay", () => {
     });
     const other = "other@example.test";
     await expectDenied(await post({ email: other, previous_attempt_id: await seedPrevious({ buyerKey: other }) }));
-    const initialCalls = route === createSub ? [getSaved, listSubs, route] : [getSaved, route];
+    const initialCalls = route === createSub ? [getSaved, "GET " + stripe + "/v1/prices/price_book", listSubs, route] /* S0-0379 (iii) */ : [getSaved, route];
     expect(calls.map(call => call.route)).toEqual(initialCalls);
 
     reply(getChallenged, { id: intent.id, status: "requires_action" });

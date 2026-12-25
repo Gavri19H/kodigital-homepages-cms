@@ -246,7 +246,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const total = formattedAmount(amountCents, currency);
     const message = text("revised_total", { total });
     ui.showTotal(message);
-    ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(amountCents, currency)));
+    for (const [name, cents] of [["charge", amountCents], ["regular", prepared.regularCents], ["renewal", prepared.renewalCents]] as const) {
+      if (cents !== undefined) ui.pay.setAttribute("data-lg-pay-" + name, String(majorAmount(cents, currency)));
+    }
     if (req.shownAmount) ui.showCharge();
     ui.pay.textContent = text("pay_amount", { amount: total });
     return message;
@@ -619,7 +621,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     // Without the operator's own words the button names the amount.
     ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: req.shownAmount ?? charged });
     if (req.shownAmount) ui.showCharge(charged + " " + currency.toUpperCase());
-    if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
+    if (prepared.regularCents !== undefined || prepared.renewalCents !== undefined || req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();
     }
     return install();

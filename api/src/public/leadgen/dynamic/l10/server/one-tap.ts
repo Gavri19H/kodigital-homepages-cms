@@ -8,7 +8,7 @@ import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
 import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
 import { checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
-import { withChargedRegular } from "./one-tap-price";
+import { oneTapCharge } from "./one-tap-price";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateWithLegacyMetadata, stripeReplayWindowOpen, type StripeApi } from "./stripe-api";
@@ -169,15 +169,14 @@ async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fa
   const typed = fallback?.product ?? findProduct(source, input.product_id);
   const priceListId = fallback ? fallback.priceListId : input.price_list_id;
   if (typed.addon_route) throw denied();
-  const product = await withChargedRegular(env, offer, typed);
-  const signedFirstPrice = input.ticket !== undefined ? product.first_cents : undefined;
-  const amount = listItemFor(offer, priceListId, product.id)?.price_cents ?? signedFirstPrice ?? product.regular_cents;
-  const coupon = couponFor(offer, priceListId, product.id);
+  const signedFirstPrice = input.ticket !== undefined ? typed.first_cents : undefined;
+  const shown = listItemFor(offer, priceListId, typed.id)?.price_cents ?? signedFirstPrice ?? typed.regular_cents;
+  const coupon = couponFor(offer, priceListId, typed.id);
   if (priceListId !== undefined && !coupon) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
+  const { product, amount } = await oneTapCharge(env, offer, typed, shown, coupon);
   const currency = offer.currency_display.toLowerCase();
   if (!Number.isSafeInteger(amount) || amount < 0 || !/^[a-z]{3}$/u.test(currency)) throw new OfferError("INVALID_OFFER_PRICE", 422);
   // The page named the typed price. Another one is charged only after a new press on that amount.
-  const shown = amount === product.regular_cents ? typed.regular_cents : amount;
   if ((input.confirmedCents ?? shown) !== amount) throw new OfferError("PRICE_CHANGED", 409);
   return { product, amount, currency, coupon };
 }

@@ -960,6 +960,18 @@ describe("Stripe intent", () => {
     expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("2199");
   });
 
+  it("names the app's regular prices when the typed ones differ, and nothing when they agree (S0-0383)", async () => {
+    const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal", regular_cents: 4000 };
+    offer.products = [{ ...item, regular_cents: 2499, first_cents: 999, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];
+    const app = (price: number, next: number) => reply("GET", account + "/stripe/plans", { success: true, data: [
+      { ...appPlan, intervalCount: 1, price }, { ...appPlan, _id: renewal.app_plan_id, price: next }] });
+    app(2999, 4500);
+    expect(await (await prepare()).json()).toMatchObject({ amountCents: 999, regularCents: 2999, renewalCents: 4500 });
+    clearPlanCache();
+    app(2499, 4000);
+    expect(Object.keys(await (await prepare()).json() as object).filter(key => /^(regular|renewal)Cents$/.test(key))).toEqual([]);
+  });
+
   it("charges the typed 35.00, not the app's own first price ID of 39.99 (S0-0379)", async () => {
     offer.products = [{ ...item, first_cents: 3500 }];
     reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, price: 2999, firstChargePrice: 3999, metadata: { intro_stripe_price_id: "price_intro_3999" } }] });

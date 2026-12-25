@@ -19,7 +19,7 @@ import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALU
 import {
   cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
 } from "./offer";
-import { withChargedRegular } from "./one-tap-price";
+import { oneTapCharge } from "./one-tap-price";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import {
@@ -274,8 +274,17 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
     const [fallback, price] = await Promise.all([
       cardFallback(c.env, offer, product),
       preparePrice(c.env, selection).then(async price => {
-        if (selection.body.mode !== "one_tap" || price.amountCents !== product.regular_cents) return price;
-        return { ...price, amountCents: (await withChargedRegular(c.env, offer, product)).regular_cents };
+        // The charge itself refuses when Stripe's price can't be read.
+        if (selection.body.mode === "one_tap") return oneTapCharge(c.env, offer, product, price.amountCents, couponFor(offer, selection.priceListId, product.id))
+          .then(({ amount }) => ({ ...price, amountCents: amount }), () => price);
+        if (offer.provider !== "stripe" || product.kind !== "subscription" || settings?.plan_source !== "app_account") return price;
+        // Named only when they differ from the typed prices the page was drawn from.
+        const plans = await requestedPlans(c.env, offer, product, selection.carried).catch(() => undefined);
+        const same = (plan: { price: number; currency: string } | undefined, typed: number | undefined) =>
+          !plan || plan.price === typed || plan.currency.toLowerCase() !== price.currency.toLowerCase();
+        const renewal = plans?.renewalPlan && findProduct(offer, product.renews_into!);
+        return { ...price, ...(!same(plans?.plan, product.regular_cents) && { regularCents: plans!.plan.price }),
+          ...(!same(plans?.renewalPlan, renewal?.regular_cents) && { renewalCents: plans!.renewalPlan!.price }) };
       }),
     ]);
     const payproPack = offer.provider === "paypro" ? LG_DYN_PACKS["l10-paypro"] : undefined;
