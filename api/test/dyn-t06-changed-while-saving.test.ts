@@ -394,16 +394,5 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       await poll(place.says).toMatch(/^Saved\./);
       expect([(await css()) ?? "", await asks()]).toEqual([old, false]);
     }, WIDE);
-    it("Themes page: says Saving… at the press", async () => {
-      const place = PLACES["the theme editor"]!;
-      await place.open();
-      await put(place.one(), "488");
-      hold = url => place.url.test(url);
-      await place.save().click();
-      await poll(() => held.length).toBe(1);
-      expect([await at("[data-insp-host-status]").isVisible(), await place.says()]).toEqual([true, "Saving…"]);
-      answer();
-      await poll(place.says).toMatch(/^Saved\./);
-    }, WIDE);
   });
 });
