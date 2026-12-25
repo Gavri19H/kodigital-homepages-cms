@@ -1066,16 +1066,17 @@ describeDb("quote builder EXECUTED island — (b) edit → save path replays thr
     studio.fire(studio.byId("lg-variant-save"), "click");
     await studio.settle();
     const firstSaves = studio.calls.slice(before).filter((c) => c.method === "PUT");
-    // chain aborted at the theme 400 — the variant PUT never rode
+    // S0-0346: a refused theme no longer holds the variant back; it is sent after it
     expect(firstSaves.map((c) => `${c.url} ${c.status}`)).toEqual([
       `/api/admin/leadgen/funnels/${h.funnelPublicId}/frame 200`,
       `/api/admin/leadgen/funnels/${h.funnelPublicId}/theme 400`,
+      `/api/admin/leadgen/variants/${h.variantId} 200`,
     ]);
     expect(studio.byId("lg-quote-error").hidden).toBe(false);
     // per-step clearing: the SAVED frame is clean; the failed + later steps stay dirty
     expect(studio.probe.frameDirty).toBe(false);
     expect(studio.probe.themeDirty).toBe(true);
-    expect(studio.probe.variantDirty).toBe(true);
+    expect(studio.probe.variantDirty).toBe(false);
 
     // fix the theme, Retry → ONLY theme + variant PUTs (the frame is not
     // re-sent, so it can never double-bump content_version)
@@ -1087,7 +1088,6 @@ describeDb("quote builder EXECUTED island — (b) edit → save path replays thr
     const retrySaves = studio.calls.slice(mid).filter((c) => c.method === "PUT");
     expect(retrySaves.map((c) => c.url)).toEqual([
       `/api/admin/leadgen/funnels/${h.funnelPublicId}/theme`,
-      `/api/admin/leadgen/variants/${h.variantId}`,
     ]);
     for (const save of retrySaves) expect(save.status, `${save.url} → ${JSON.stringify(save.response)}`).toBe(200);
     expect(studio.probe.themeDirty).toBe(false);
