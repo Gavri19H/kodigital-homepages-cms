@@ -157,10 +157,20 @@ describe.skipIf(!hasSqlite)("probe T19", () => {
   it("half filled while the first request runs", async () => {
     await open(); await corners("23"); await put(place.one(), "G1"); hold = () => true;
     await click(place.save()); await poll(() => held.length).toBe(1);
-    await screen("theme-frame", MARGIN);
-    await at(MARGIN).evaluate((el: any) => { for (let e = el; e; e = e.parentElement) { e.hidden = false; if (e.tagName === "DETAILS") e.open = true; if (getComputedStyle(e).display === "none") e.style.display = "block"; } el.focus(); el.select(); });
-    await media.page.keyboard.type("1e");
-    console.log("half: bad input " + await at(MARGIN).evaluate((el: any) => el.validity.badInput));
+    // A group of the screen settings that can't be read, as a half-filled row is (full-u3-screens-b does it so).
+    const broke = await media.page.evaluate(() => {
+      const w = globalThis as any, groups = w.__LG_STUDIO_DYN__._groups, name = "theme_header_tagline";
+      if (!groups[name]) return Object.keys(groups).join();
+      groups[name].collect = () => { throw new Error("Choose a screen first."); };
+      w.__LG_INSPECTOR__.screens.open("theme-header");
+      return "";
+    });
+    expect(broke).toBe("");
+    const count = '[data-insp-control^="theme-header/tagline"] input, [data-insp-control^="theme-header/tagline"] textarea, [data-insp-control^="theme-header/tagline"] select';
+    await poll(() => at(count).count(), String(await media.page.evaluate(() => [...(globalThis as any).document.querySelectorAll('[data-insp-control^="theme-header/"]')].map((e: any) => e.dataset.inspControl).join()))).toBe(1);
+    await at(count).evaluate((el: any) => { for (const kind of ["input", "change"]) el.dispatchEvent(new el.ownerDocument.defaultView.Event(kind, { bubbles: true })); el.click(); });
+    await media.page.evaluate(() => { const i = (globalThis as any).__LG_INSPECTOR__; console.log(i.unread().length); });
+    console.log("half unread " + JSON.stringify(await media.page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.unread())));
     await settled(); await line("half");
     expect(tag()).toBe("G1"); expect(await place.says()).toMatch(/Unsaved/);
   }, WIDE);
