@@ -38,7 +38,7 @@ type BuiltSubscription = {
   expectedFirstCharge: { amount: number | null; currency: string };
 };
 
-export function buildOneTimeIntroCoupon(plan: ResolvedPlan) {
+export function buildOneTimeIntroCoupon(plan: Pick<ResolvedPlan, "price" | "firstChargePrice" | "currency" | "interval" | "intervalCount">) {
   return {
     amount_off: plan.price - (plan.firstChargePrice ?? Number.NaN),
     currency: plan.currency,

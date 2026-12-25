@@ -3,6 +3,7 @@ import type { Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
 import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, listCustomerSubscriptions } from "./first-time";
+import { buildOneTimeIntroCoupon } from "./flows";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
 import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
@@ -249,12 +250,22 @@ async function charge(
   try {
     if (product.kind === "subscription" || (product.kind === "addon" && (product.renews_into || product.period))) {
       const metadata = await addonSubscriptionMetadata(c.env.DB, api, customer, buyer, selection, pending, input.attempt_id);
+      let discount = coupon;
+      if (!discount && amount < product.regular_cents) {
+        // The recurring price is the regular one. Take the shown first payment off the first invoice, as the card form does.
+        const intro = await api.call<{ id?: string }>({
+          method: "POST", path: "/v1/coupons", idempotencyKey: idempotencyKey + "-coupon",
+          params: buildOneTimeIntroCoupon({ price: product.regular_cents, firstChargePrice: amount, currency, interval: "week", intervalCount: 1 }),
+        });
+        if (typeof intro?.id !== "string" || !intro.id) throw upstream();
+        discount = intro.id;
+      }
       const sub = await stripeCreateWithLegacyMetadata<Subscription>(api, {
         method: "POST", path: "/v1/subscriptions", idempotencyKey,
         params: {
           customer, items: [{ price: product.provider_ref }], default_payment_method: method,
           off_session: true, payment_behavior: "error_if_incomplete", expand: ["latest_invoice"],
-          discounts: coupon ? [{ coupon }] : undefined,
+          discounts: discount ? [{ coupon: discount }] : undefined,
           metadata,
         },
       }, pending.legacy ? { createdAt: attempt.createdAt, alternatives: [

@@ -209,6 +209,39 @@ describe("one-tap charges", () => {
     expect(calls.map(call => call.route)).toEqual([getSaved, createPI]);
   });
 
+  describe("a lower first payment on a recurring one-tap", () => {
+    const club = { id: "lgpi_club", name: "Club", kind: "addon", regular_cents: 1999, first_cents: 999, provider_ref: "price_club",
+      app_plan_id: "club", period: { unit: "week", count: 4 } } as const;
+    async function expectCharged(response: Response, amountOff: string) {
+      expect(response.status).toBe(200);
+      const coupon = calls.find(call => call.route === "POST " + stripe + "/v1/coupons");
+      expect(coupon && Object.fromEntries(coupon.form)).toEqual({ amount_off: amountOff, currency: "eur", duration: "once", name: "First payment discount" });
+      const sub = calls.find(call => call.route === createSub)!;
+      expect(sub.form.get("items[0][price]")).toBe(offer.products[0]!.provider_ref);
+      expect(sub.form.get("discounts[0][coupon]")).toBe("coupon_first");
+    }
+    beforeEach(() => reply("POST " + stripe + "/v1/coupons", { id: "coupon_first" }));
+
+    it("charges the shown 9.99 of a 19.99 add-on on its own Stripe offer", async () => {
+      offer.products = [{ ...club }];
+      await expectCharged(await post({ product_id: club.id, ticket: listTicket([]) }), "1000");
+    });
+
+    it("charges the shown 9.99 when a PayPro add-on falls back to the card", async () => {
+      offer.products = [{ ...club }];
+      offers.set("lgpo_paypro", { ...offer, id: "lgpo_paypro", provider: "paypro", price_lists: [],
+        products: [{ ...club, id: "lgpi_paypro", provider_ref: "77" }],
+        payment_settings: { ...offer.payment_settings, fallback_offer_id: offer.id } });
+      await expectCharged(await post({ offer_id: "lgpo_paypro", product_id: "lgpi_paypro", use_fallback: true,
+        ticket: listTicket([], undefined, "lgpo_paypro") }), "1000");
+    });
+
+    it("charges the shown 49.99 of a plan that renews into another plan", async () => {
+      offer.products = [{ ...club, kind: "subscription", regular_cents: 5999, first_cents: 4999, period: { unit: "week", count: 12 }, renews_into: "lgpi_four" }];
+      await expectCharged(await post({ product_id: club.id, ticket: listTicket([]) }), "1000");
+    });
+  });
+
   it("rejects a price list outside the signed selection before charging", async () => {
     const response = await post({ price_list_id: "lgpr_sale", ticket: listTicket([]) });
     expect(response.status).toBe(403);
