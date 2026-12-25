@@ -551,4 +551,40 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     expect.soft(c.screen, "screen").toBe(2);
     expect.soft(c.stored.town, "stored after Continue").toBe("Yonkers user_selected");
   }, false), CASE_MS);
+
+  // Row 9 with the hidden list and the stored answer apart: only a field that can be seen counts as an entry.
+  it(`row 9, ${engine}, Sedan pressed after Tractor: the hidden list still holds Tractor; script arrives`, () => visiting(engine, "other", async (v) => {
+    const list = v.page.locator("select").first(), button = (words: RegExp) => v.page.locator("button:visible").filter({ hasText: words }).first();
+    const goes = async () => { await v.until("screen 2", () => v.screens().at(-1) === 2); await v.page.waitForTimeout(600); await v.page.locator("[data-lg-back]:visible").first().tap(); await v.until("screen 1 again", () => v.screens().at(-1) === 1); };
+    await button(/^\s*Other\s*$/).tap(); await list.focus(); await v.page.keyboard.press("t"); await goes();
+    await button(/^\s*Sedan\s*$/).tap(); await goes();
+    expect(await v.stored(), "set-up: Sedan is stored").toEqual({ car: "sedan user_selected" });
+    await v.returnsHeld("other");
+    await list.evaluate((el: any) => { el.value = "tractor"; });
+    expect([await list.isVisible(), await list.inputValue()], "set-up: the list is hidden and holds Tractor").toEqual([false, "tractor"]);
+    await v.arrives();
+    await v.page.waitForTimeout(1500);
+    const c = await v.came(1, []);
+    tell("9, Sedan", engine, c);
+    expect.soft(c.screens, "stays on that screen").toEqual([1]);
+    expect.soft(c.events.filter((e) => /^(answer_change|continue_click|section_continue)/.test(e)), "no event of an answer or a going on").toEqual([]);
+    expect.soft(c.stored, "stored answers").toEqual({ car: "sedan user_selected" });
+  }, false), CASE_MS);
+
+  // Row 10 with both boxes typed: recording From writes the To box anew, so what was typed there has to be put back first.
+  it(`row 10, ${engine}, From 12000 and To 42000: before the script as when typed later`, async () => {
+    const both = (hold: boolean) => visiting(engine, "from to", async (v) => {
+      const box = (end: string) => v.page.locator(`[data-lg-field="amt_${end}"] input[type="number"]`);
+      for (const [end, keys] of [["min", "12000"], ["max", "42000"]] as const) { await box(end).tap(); await v.page.keyboard.press("ControlOrMeta+a"); await v.page.keyboard.type(keys, { delay: 25 }); await v.leaves(); }
+      if (hold) await v.arrives();
+      const shown = [await box("min").inputValue(), await box("max").inputValue()];
+      await v.continues();
+      const c = await v.came(2, []);
+      tell(`10, both (${hold ? "before the script" : "later"})`, engine, c, "boxes " + shown);
+      return { to: shown[1], screen: c.screen, sentences: c.sentences, stored: c.stored };
+    }, hold);
+    const typedLater = await both(false), before = await both(true);
+    expect(typedLater.stored, "set-up: typed later, both are stored").toEqual({ amt_min: "12000 user_selected", amt_max: "42000 user_selected" });
+    expect(before).toEqual(typedLater);
+  }, CASE_MS);
 });
