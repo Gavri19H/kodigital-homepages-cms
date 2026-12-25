@@ -188,4 +188,45 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
       for (const [g, v] of Object.entries(looks) as [string, Obj][]) for (const [k, x] of Object.entries(v)) if (k !== "place.row") c.is(`${g} ${k}`, now?.[g]?.[k], x);
     }), T);
   }
+
+  /* ---------- second tester: the same setting with a width added to its name ---------- */
+
+  // The widths other look values know are @phone and @desktop (helpers/dyn-look-p01-drawn.ts); @mobile is asked for by name.
+  // @desktop alone stands above for a theme and a funnel.
+  for (const w of ["phone", "mobile", "desktop"]) {
+    const key = `place.row@${w}`, looks = [{ slot: { [key]: "own" } }, { headline: { "text.align": "center" }, slot: { [key]: "row_a", "place.align": "center" } }];
+    it(`more, ${key}: sent to a theme`, () => run(`T03.2 more C theme ${key}`, async c => { const id = await newTheme(); for (const l of looks) await refused(c, "PATCH", `/themes/${id}`, l); }), T);
+    it(`more, ${key}: sent with a new theme`, () => run(`T03.2 more C new theme ${key}`, c => refused(c, "POST", "/themes", looks[0]!, { name: "Another", ...THEME })), T);
+    it(`more, ${key}: sent to a funnel`, () => run(`T03.2 more C funnel ${key}`, async c => { const q = await quote(); for (const l of looks) await refused(c, "PUT", `/funnels/${q.funnel}/theme`, l); }), T);
+
+    // Already stored, beside an ordinary look of the same group: a request that doesn't send the group must treat both alike.
+    const old = { slot: { [key]: "own", "place.align": "center" } };
+    for (const [how, change] of [["another group alone", { headline: { "text.align": "center" } }], ["another group, the old ones sent along", { ...old, headline: { "text.align": "center" } }],
+      ["the same group, the old one sent along", { slot: { [key]: "own", "place.align": "end" } }]] as [string, Obj][]) for (const on of ["theme", "funnel"])
+      it(`more, ${key} already on a ${on}: ${how}`, () => run(`T03.2 more C older ${on} ${key}, ${how}`, async c => {
+        let r: Awaited<ReturnType<typeof ask>>, now: Obj;
+        if (on === "theme") {
+          const id = await newTheme(), all = await themes(); all[id].looks = old; await kit.env.CACHE.put("lg-funnel-themes", JSON.stringify(all));
+          r = await ask("PATCH", `/themes/${id}`, { looks: change }); now = (await themes())[id].looks ?? {};
+        } else {
+          const q = await quote(); kit.database.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ looks: old }), q.funnel);
+          r = await ask("PUT", `/funnels/${q.funnel}/theme`, { looks: change }); now = funnelTheme(q.funnel).looks ?? {};
+        }
+        c.note(`${r.status} ${JSON.stringify(now)}${r.status === 200 ? "" : ` "${r.said}"`}`); c.is("status", r.status, 200);
+        if (change.headline) c.is("the other look", now.headline?.["text.align"], "center");
+        if (change.slot) { c.is("the older one", now.slot?.[key], "own"); c.is("the look beside it", now.slot?.["place.align"], change.slot["place.align"]); }
+        else c.is("the older one goes another way than the look beside it", now.slot?.[key] === "own", now.slot?.["place.align"] === "center");
+      }), T);
+  }
+  it("more, in the editor: another look of a theme that holds place.row@desktop", () => run("T03.2 more C older theme in the editor", async c => {
+    const id = await newTheme(), all = await themes(); all[id].looks = { slot: { "place.row@desktop": "own" } }; await kit.env.CACHE.put("lg-funnel-themes", JSON.stringify(all));
+    const p = await kit.open(1280, 1000), box = p.locator("[data-lg-custom-styling-text]");
+    await visit(p, `${EDITOR}/admin/leadgen/themes?theme=${id}`);
+    await until(p, box, async () => { await click(p, "[data-insp-screen=part-defaults]"); await click(p, '[data-insp-tab-btn="Answers"]'); if (!await box.isVisible()) await click(p, 'summary:has-text("Custom styling")'); });
+    await typeOver(p, box, ".a{color:red}");
+    const came = p.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith(`/themes/${id}`)); await click(p, "[data-lg-custom-styling-save]");
+    c.is("the save", (await came).status(), 200); await p.context().close();
+    const now = (await themes())[id]; c.note(`stored ${JSON.stringify(now.looks)}`);
+    c.is("the older one", now.looks?.slot?.["place.row@desktop"], "own"); c.ok("the styling isn't stored", JSON.stringify(now).includes(".a{color:red}"));
+  }), T);
 });

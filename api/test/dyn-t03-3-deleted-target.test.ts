@@ -149,4 +149,91 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
     for (const id of [at.target, at.one, at.two]) await kit.send("PATCH", `/sections/${id}`, { status: "archived" });
     const lines = await afresh(at); c.note(`all lines: ${lines.length}`); names(c, "Checks", lines, []);
   }), T);
+
+  /* ---------- second tester: several answers of one question, their screens deleted ---------- */
+
+  // An answer's own ID is what the panel calls "Analytics ID" (analytics_id); go_to holds the screens by the answer's saved value.
+  type Answer = [label: string, to: string | null, id?: string | null];
+  const slug = (l: string) => l.toLowerCase().replace(/ /g, "_");
+  const asked = (answers: Answer[]): Obj[] => {
+    const go = Object.fromEntries(answers.filter(a => a[1]).map(a => [slug(a[0]), a[1]]));
+    return [{ type: "ButtonAnswerGroup", question_id: "q_size", question_key: "size", internal_field: "size", answer_type: "enum", required: true, props: { label: PARTS.answer, auto_advance: false, dyn: { after_answer: { then: "go_to", go_to: go } } },
+      choices: answers.map(([label, , id]) => ({ label, value: slug(label), ...(id !== null && { analytics_id: id ?? `size_${slug(label)}` }) })) }, { type: "ContinueButton", question_id: "b", props: { label: PARTS.button } }];
+  };
+  interface Asked extends Place { x: string; y: string; answers: Answer[] }
+  const LABELS = ["Small one", "Middle one", "Big one"];
+  /** Small and Big hold screens that are deleted, Middle one that exists. */
+  async function several(how: { same?: boolean; noId?: boolean; only?: boolean } = {}): Promise<Asked> {
+    const n = ++made, q = await kit.quote(`Several ${n}`, [{ headline: "Start", parts: plain("Start") }, ...["Spare", "First target", "Second target"].map(h => ({ headline: h, parts: plain(h) }))]);
+    const [section, spare, x, y] = q.sections as [string, string, string, string];
+    const answers: Answer[] = [[LABELS[0]!, x], [LABELS[1]!, spare], [LABELS[2]!, how.only ? null : how.same ? x : y]];
+    await kit.send("PATCH", `/sections/${section}`, { content_json: JSON.stringify({ components: asked(answers) }) });
+    if (how.noId) { for (const a of answers) a[2] = null; kit.database.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: asked(answers) }), section); }
+    await kit.send("PUT", `/variants/${q.variant}`, { sections: [section, spare].map((id, position) => ({ section_id: (kit.database.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id, position })) });
+    for (const id of [x, y]) await kit.send("DELETE", `/sections/${id}`);
+    if ((kit.database.prepare("SELECT COUNT(*) AS n FROM leadgen_sections WHERE public_id IN (?, ?)").get(x, y) as Obj).n) throw new Error("set-up: the screens are still stored");
+    return { id: q.id, funnel: q.funnel, variant: q.variant, section, spare, target: x, one: "", two: "", three: "", x, y, answers };
+  }
+  /** The stored answers, each with the screen it goes to. */
+  const goes = (at: Place) => { const q = JSON.parse(row(at).c).components[0]; return q.choices.map((a: Obj) => [a.label, q.props.dyn?.after_answer?.go_to?.[a.value] ?? null]); };
+  function once(c: Case, lines: string[], want: string[], not: string[]) {
+    const d = dead(lines), all = d.join("\n"); c.note(`Checks: ${d.map(l => `"${l}"`).join(", ") || "no line"}`);
+    for (const l of want) c.is(`Checks: times it names "${l}"`, all.split(l).length - 1, 1);
+    for (const l of not) c.is(`Checks: times it names "${l}"`, all.split(l).length - 1, 0);
+  }
+  const LABEL = "[data-insp-entry=part-choice] [data-choice-field=label]";
+  const answersPanel = (p: Page) => until(p, p.locator(LABEL).first(), () => part(p, /Choice/));
+  const headline = async (p: Page) => { const box = p.locator("#lg-section-headline"); await until(p, box, () => click(p, "[data-outline-row=section]")); await typeOver(p, box, "Another start"); };
+  const move = async (p: Page) => { // Small one down, then Big one up: Middle, Big, Small
+    await answersPanel(p); await p.locator('[data-choice-row-move="down"]').nth(0).click(); await p.waitForTimeout(300); await p.locator('[data-choice-row-move="up"]').nth(2).click(); await p.waitForTimeout(300);
+  };
+  const [S, M, B] = LABELS as [string, string, string];
+  type Do = [name: string, how: Parameters<typeof several>[0], act: (p: Page, at: Asked) => Promise<void>, stored: (at: Asked) => Answer[], named: string[]];
+  const saved: Do[] = [
+    ["the headline", {}, headline, at => [[S, at.x], [M, at.spare], [B, at.y]], [S, B]],
+    ["the headline, both hold the same deleted screen", { same: true }, headline, at => [[S, at.x], [M, at.spare], [B, at.x]], [S, B]],
+    ["answers moved down and up", {}, move, at => [[M, at.spare], [B, at.y], [S, at.x]], [S, B]],
+    ["answers moved, both hold the same deleted screen", { same: true }, move, at => [[M, at.spare], [B, at.x], [S, at.x]], [S, B]],
+    ["an answer's label", {}, async p => { await answersPanel(p); await typeOver(p, p.locator(LABEL).nth(0), "Tiny one"); }, at => [["Tiny one", at.x], [M, at.spare], [B, at.y]], ["Tiny one", B]],
+    ["the answer in between removed", {}, async p => {
+      await answersPanel(p); const gone = p.locator("[data-choice-remove]").nth(1);
+      await until(p, gone, () => p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^More$/, visible: true }).nth(1).click({ timeout: 2000 })); await gone.click(); await p.waitForTimeout(300);
+    }, at => [[S, at.x], [B, at.y]], [S, B]],
+    ["an answer added that goes to an existing screen", {}, async (p, at) => {
+      await answersPanel(p); await click(p, "#lg-choice-add"); await p.locator(LABEL).nth(3).waitFor(); await typeOver(p, p.locator(LABEL).nth(3), "Added one"); await p.keyboard.press("Tab"); await p.waitForTimeout(300);
+      const s = p.locator('[data-insp-entry=part-choice] select[aria-label="Goes to, Added one"]');
+      await until(p, s, () => p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 })); await pick(p, s, at.spare);
+    }, at => [[S, at.x], [M, at.spare], [B, at.y], ["Added one", at.spare]], [S, B]],
+    ["the headline, answers without an ID", { noId: true }, headline, at => [[S, at.x], [M, at.spare], [B, at.y]], [S, B]],
+    ["answers moved, answers without an ID", { noId: true }, move, at => [[M, at.spare], [B, at.y], [S, at.x]], [S, B]],
+  ];
+  for (const [name, how, act, want, named] of saved) it(`more, saved in the editor: ${name}`, () => run(`T03.3 more D editor: ${name}`, async c => {
+    const at = await several(how), p = await open(at);
+    await act(p, at);
+    c.is("the save", await save(p, at), 200); await p.context().close();
+    c.is("stored", goes(at), want(at)); if (act === headline) c.is("the headline", row(at).h, "Another start");
+    once(c, await afresh(at), named, [S, M, B, "Added one"].filter(l => !named.includes(l)));
+  }), T);
+
+  const patch = async (at: Asked, answers: Answer[], h?: string) => {
+    const res = await kit.ask(`${API}/sections/${at.section}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(h && { headline_text: h }), content_json: JSON.stringify({ components: asked(answers) }) }) }), text = await res.text();
+    return { status: res.status, said: Object.values((JSON.parse(text).fields ?? {}) as Obj).map(String).join(" + ") || (res.ok ? "" : text.slice(0, 160)) };
+  };
+  // The same by request, without what the editor may add to an answer on its way (an ID, for example).
+  for (const noId of [false, true]) it(`more, saved by request: headline, moved, removed, added, ${noId ? "without IDs" : "with IDs"}`, () => run(`T03.3 more D request, ${noId ? "without IDs" : "with IDs"}`, async c => {
+    const id = noId ? null : undefined;
+    for (const [name, make] of [["headline", (a: Answer[]) => a], ["moved", (a: Answer[]) => [a[2], a[0], a[1]]], ["one removed", (a: Answer[]) => [a[0], a[2]]], ["one added", (a: Answer[], at: Asked) => [["Added one", at.spare, id], ...a]]] as [string, (a: Answer[], at: Asked) => Answer[]][]) {
+      const at = await several({ noId }), next = make(at.answers, at), r = await patch(at, next, "Another start");
+      c.note(`${name} ${r.status}${r.said && ` "${r.said}"`}`); c.is(`${name}: status`, r.status, 200); c.is(`${name}: stored`, goes(at), next.map(a => [a[0], a[1]]));
+    }
+  }), T);
+  for (const noId of [false, true]) for (const [name, make] of [
+    ["answer 2 newly set to it", (a, at) => [a[0], a[1], [B, at.x, a[2]![2]]]], ["taken from answer 1 and given to answer 2", (a, at) => [[S, null, a[0]![2]], a[1], [B, at.x, a[2]![2]]]],
+    ["an added answer set to it", (a, at) => [...a, ["Added one", at.x, a[0]![2]  === null ? null : undefined]]], ["answer 2 newly set to it and moved to the top", (a, at) => [[B, at.x, a[2]![2]], a[0], a[1]]],
+  ] as [string, (a: Answer[], at: Asked) => Answer[]][]) it(`more, refused: answer 1 holds a deleted screen, ${name}, ${noId ? "without IDs" : "with IDs"}`, () => run(`T03.3 more D refused: ${name}, ${noId ? "without IDs" : "with IDs"}`, async c => {
+    const at = await several({ only: true, noId }), before = JSON.stringify(row(at)), r = await patch(at, make(at.answers, at));
+    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400);
+    c.ok("no sentence says the target doesn't exist", /screen|target|pop-up/i.test(r.said) && /exist|deleted|found|choose/i.test(r.said), r.said);
+    c.is("the store changed", JSON.stringify(row(at)) === before, true);
+  }), T);
 });

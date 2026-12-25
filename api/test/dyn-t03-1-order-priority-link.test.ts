@@ -204,4 +204,56 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     c.is("the store changed", store() === before, true);
     c.is("after a reload", await fresh(at, s, p => value(p, at)), at.old);
   }), T);
+
+  /* ---------- second tester: the region rule's Priority box, and a new routing rule ---------- */
+
+  for (const v of ["abc", "5x"]) it(`more, in the box: region Priority ${v}`, () => run(`T03.1 more A box region ${v}`, c => refusedInBox(c, regionBox, v)), T);
+  for (const [typed, want] of [["", 100], ["7", 7]] as const)
+    it(`more, in the box: region Priority ${typed || "emptied"}`, () => run(`T03.1 more A box region ${typed || "emptied"}`, async c => {
+      const s = await set(); await kit.send("PATCH", `/offers/${s.offer}`, { region_rules: [region(3)] });
+      await fresh(regionBox, s, async p => {
+        await typeOver(p, p.locator(regionBox.sel).first(), typed); const came = answer(p); await click(p, regionBox.save); c.is("the save", await came, 200);
+      });
+      const again = await fresh(regionBox, s, p => value(p, regionBox));
+      c.note(`stored ${ofRegion(s)}, after a reload ${again}`); c.is("stored", ofRegion(s), [want]); c.is("after a reload", again, String(want));
+    }), T);
+
+  /** A new rule typed in the editor; null leaves the redirect address out. `target: false` never opens the target's fold. */
+  async function newRule(s: Set, pct: string, url: string | null, target = true) {
+    const p = await kit.open(1280, 1000), on = (n: number) => p.locator("[data-qr-action-toggle]").nth(n).click();
+    await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => click(p, "[data-qr-new]"));
+    await typeOver(p, p.locator("#lg-qr-name"), "New way"); await on(3); await typeOver(p, p.locator(pctBox.sel), pct);
+    if (target) { await on(4); await click(p, "[data-qr-mode=url]"); if (url !== null) await typeOver(p, p.locator(urlBox.sel), url); }
+    const came = answer(p); await click(p, "[data-qr-save]"); const status = await came; await p.waitForTimeout(500);
+    const said = [...new Set((await p.locator(".lg-qr-error").filter({ visible: true }).allInnerTexts()).flatMap(t => t.split("\n")).map(t => t.trim()).filter(Boolean))];
+    const stands = [await value(p, pctBox), target ? await value(p, urlBox) : ""];
+    await p.context().close();
+    return { status, said, stands };
+  }
+  const LACKS = /\bboth\b|missing|required|not set|\bempty\b|without/i;
+  for (const [pct, url, field, why] of [["-1", GOOD, PCT, RANGE], ["101", GOOD, PCT, RANGE], ["50", OTHER, ADDRESS, WHY], ["50", NONE, ADDRESS, WHY]] as const)
+    it(`more, a new rule: ${pct} % with ${url}`, () => run(`T03.1 more B new rule ${pct} % ${url}`, async c => {
+      const s = await set(), before = store(), r = await newRule(s, pct, url);
+      c.note(`${r.status} "${r.said.join(" + ")}"`);
+      c.ok("accepted", r.status === null || r.status >= 400, r.status);
+      c.ok("not one right sentence", r.said.length === 1 && field.test(r.said[0]!) && why.test(r.said[0]!), r.said);
+      c.ok("a sentence says that something is missing", !r.said.some(t => LACKS.test(t)), r.said);
+      c.is("the boxes", r.stands, [pct, url]); c.is("the store changed", store() === before, true);
+    }), T);
+  for (const target of [true, false]) it(`more, a new rule: only a percentage, ${target ? "the address left empty" : "no target chosen"}`, () => run(`T03.1 more B new rule only 50 %, ${target ? "address empty" : "no target"}`, async c => {
+    const s = await set(), before = store(), r = await newRule(s, "50", null, target);
+    c.note(`${r.status} "${r.said.join(" + ")}"`);
+    c.ok("accepted", r.status === null || r.status >= 400, r.status);
+    c.ok("not one sentence that both are needed", r.said.length === 1 && /\bboth\b/i.test(r.said[0]!) && PCT.test(r.said[0]!) && ADDRESS.test(r.said[0]!), r.said);
+    c.is("the store changed", store() === before, true);
+  }), T);
+  it("more, a new rule: by request, only a percentage", () => run("T03.1 more B request only 50 %", async c => {
+    await refusedByRequest(c, { name: "only", field: ADDRESS, why: /\bboth\b/i, send: s => ["POST", `/quotes/${s.quote}/routing-rules`, routingRule({ redirect_url: null })] }, "50 %");
+  }), T);
+  it("more, a new rule: both right", () => run("T03.1 more B new rule both right", async c => {
+    const s = await set(), r = await newRule(s, "50", GOOD);
+    c.ok("the save", r.status === 200 || r.status === 201, r.status); c.is("a sentence", r.said, []);
+    const rows = kit.database.prepare("SELECT r.redirect_pct AS p, r.redirect_url AS u FROM leadgen_quote_routing_rules r JOIN leadgen_quotes q ON q.id = r.quote_id WHERE q.public_id = ? AND r.rule_name = 'New way'").all(s.quote).map((x: Obj) => [x.p, x.u]);
+    c.note(`${r.status}, stored ${JSON.stringify(rows)}`); c.is("stored", rows, [[50, GOOD]]);
+  }), T);
 });
