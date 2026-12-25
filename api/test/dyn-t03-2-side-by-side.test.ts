@@ -192,14 +192,15 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
   /* ---------- second tester: the same setting with a width added to its name ---------- */
 
   // The widths other look values know are @phone and @desktop (helpers/dyn-look-p01-drawn.ts); @mobile is asked for by name.
-  // @desktop alone stands above for a theme and a funnel.
+  // @desktop alone stands above for a theme and a funnel. @mobile is no name the store knows, so no older one can hold it.
   for (const w of ["phone", "mobile", "desktop"]) {
     const key = `place.row@${w}`, looks = [{ slot: { [key]: "own" } }, { headline: { "text.align": "center" }, slot: { [key]: "row_a", "place.align": "center" } }];
     it(`more, ${key}: sent to a theme`, () => run(`T03.2 more C theme ${key}`, async c => { const id = await newTheme(); for (const l of looks) await refused(c, "PATCH", `/themes/${id}`, l); }), T);
     it(`more, ${key}: sent with a new theme`, () => run(`T03.2 more C new theme ${key}`, c => refused(c, "POST", "/themes", looks[0]!, { name: "Another", ...THEME })), T);
     it(`more, ${key}: sent to a funnel`, () => run(`T03.2 more C funnel ${key}`, async c => { const q = await quote(); for (const l of looks) await refused(c, "PUT", `/funnels/${q.funnel}/theme`, l); }), T);
 
-    // Already stored, beside an ordinary look of the same group: a request that doesn't send the group must treat both alike.
+    // Already stored, beside an ordinary look of the same group.
+    if (w === "mobile") continue;
     const old = { slot: { [key]: "own", "place.align": "center" } };
     for (const [how, change] of [["another group alone", { headline: { "text.align": "center" } }], ["another group, the old ones sent along", { ...old, headline: { "text.align": "center" } }],
       ["the same group, the old one sent along", { slot: { [key]: "own", "place.align": "end" } }]] as [string, Obj][]) for (const on of ["theme", "funnel"])
@@ -214,8 +215,7 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
         }
         c.note(`${r.status} ${JSON.stringify(now)}${r.status === 200 ? "" : ` "${r.said}"`}`); c.is("status", r.status, 200);
         if (change.headline) c.is("the other look", now.headline?.["text.align"], "center");
-        if (change.slot) { c.is("the older one", now.slot?.[key], "own"); c.is("the look beside it", now.slot?.["place.align"], change.slot["place.align"]); }
-        else c.is("the older one goes another way than the look beside it", now.slot?.[key] === "own", now.slot?.["place.align"] === "center");
+        c.is("the older one", now.slot?.[key], "own"); c.is("the look beside it", now.slot?.["place.align"], (change.slot ?? old.slot)["place.align"]);
       }), T);
   }
   it("more, in the editor: another look of a theme that holds place.row@desktop", () => run("T03.2 more C older theme in the editor", async c => {

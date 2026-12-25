@@ -152,6 +152,8 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
 
   /* ---------- second tester: several answers of one question, their screens deleted ---------- */
 
+  // An older answer without an ID: every save asks for that ID whatever its screens are (a rule of its own, seen on the base), so
+  // the ID is typed in the same save as the change.
   // An answer's own ID is what the panel calls "Analytics ID" (analytics_id); go_to holds the screens by the answer's saved value.
   type Answer = [label: string, to: string | null, id?: string | null];
   const slug = (l: string) => l.toLowerCase().replace(/ /g, "_");
@@ -184,6 +186,11 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   const LABEL = "[data-insp-entry=part-choice] [data-choice-field=label]";
   const answersPanel = (p: Page) => until(p, p.locator(LABEL).first(), () => part(p, /Choice/));
   const headline = async (p: Page) => { const box = p.locator("#lg-section-headline"); await until(p, box, () => click(p, "[data-outline-row=section]")); await typeOver(p, box, "Another start"); };
+  const more = (p: Page, i: number) => p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^More$/, visible: true }).nth(i).click({ timeout: 2000 });
+  const ids = async (p: Page) => {
+    await answersPanel(p);
+    for (const i of [0, 1, 2]) { const box = p.locator("[data-choice-field=analytics_id]").nth(i); await until(p, box, () => more(p, i)); await typeOver(p, box, `size_new_${i}`); }
+  };
   const move = async (p: Page) => { // Small one down, then Big one up: Middle, Big, Small
     await answersPanel(p); await p.locator('[data-choice-row-move="down"]').nth(0).click(); await p.waitForTimeout(300); await p.locator('[data-choice-row-move="up"]').nth(2).click(); await p.waitForTimeout(300);
   };
@@ -197,21 +204,24 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
     ["an answer's label", {}, async p => { await answersPanel(p); await typeOver(p, p.locator(LABEL).nth(0), "Tiny one"); }, at => [["Tiny one", at.x], [M, at.spare], [B, at.y]], ["Tiny one", B]],
     ["the answer in between removed", {}, async p => {
       await answersPanel(p); const gone = p.locator("[data-choice-remove]").nth(1);
-      await until(p, gone, () => p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^More$/, visible: true }).nth(1).click({ timeout: 2000 })); await gone.click(); await p.waitForTimeout(300);
+      await until(p, gone, () => more(p, 1)); await gone.click(); await p.waitForTimeout(300);
     }, at => [[S, at.x], [B, at.y]], [S, B]],
     ["an answer added that goes to an existing screen", {}, async (p, at) => {
       await answersPanel(p); await click(p, "#lg-choice-add"); await p.locator(LABEL).nth(3).waitFor(); await typeOver(p, p.locator(LABEL).nth(3), "Added one"); await p.keyboard.press("Tab"); await p.waitForTimeout(300);
+      await click(p, "[data-outline-row=section]"); await answersPanel(p); // the list under After is drawn when the part is opened
       const s = p.locator('[data-insp-entry=part-choice] select[aria-label="Goes to, Added one"]');
       await until(p, s, () => p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 })); await pick(p, s, at.spare);
     }, at => [[S, at.x], [M, at.spare], [B, at.y], ["Added one", at.spare]], [S, B]],
-    ["the headline, answers without an ID", { noId: true }, headline, at => [[S, at.x], [M, at.spare], [B, at.y]], [S, B]],
-    ["answers moved, answers without an ID", { noId: true }, move, at => [[M, at.spare], [B, at.y], [S, at.x]], [S, B]],
+    ["the headline, answers without an ID", { noId: true }, async p => { await ids(p); await headline(p); }, at => [[S, at.x], [M, at.spare], [B, at.y]], [S, B]],
+    ["answers moved, answers without an ID", { noId: true }, async p => { await ids(p); await move(p); }, at => [[M, at.spare], [B, at.y], [S, at.x]], [S, B]],
   ];
   for (const [name, how, act, want, named] of saved) it(`more, saved in the editor: ${name}`, () => run(`T03.3 more D editor: ${name}`, async c => {
     const at = await several(how), p = await open(at);
     await act(p, at);
-    c.is("the save", await save(p, at), 200); await p.context().close();
-    c.is("stored", goes(at), want(at)); if (act === headline) c.is("the headline", row(at).h, "Another start");
+    const came = p.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith(`/sections/${at.section}`)); await click(p, "#lg-section-save");
+    const res = await came; if (!res.ok()) c.note(`refused: ${(await res.text()).slice(0, 300)}`);
+    c.is("the save", res.status(), 200); await p.context().close();
+    c.is("stored", goes(at), want(at)); if (/headline/.test(name)) c.is("the headline", row(at).h, "Another start");
     once(c, await afresh(at), named, [S, M, B, "Added one"].filter(l => !named.includes(l)));
   }), T);
 
@@ -219,19 +229,20 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
     const res = await kit.ask(`${API}/sections/${at.section}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(h && { headline_text: h }), content_json: JSON.stringify({ components: asked(answers) }) }) }), text = await res.text();
     return { status: res.status, said: Object.values((JSON.parse(text).fields ?? {}) as Obj).map(String).join(" + ") || (res.ok ? "" : text.slice(0, 160)) };
   };
-  // The same by request, without what the editor may add to an answer on its way (an ID, for example).
-  for (const noId of [false, true]) it(`more, saved by request: headline, moved, removed, added, ${noId ? "without IDs" : "with IDs"}`, () => run(`T03.3 more D request, ${noId ? "without IDs" : "with IDs"}`, async c => {
-    const id = noId ? null : undefined;
+  // The same by request; the older answers get their IDs in this same save.
+  for (const noId of [false, true]) it(`more, saved by request: headline, moved, removed, added, ${noId ? "older ones without IDs" : "with IDs"}`, () => run(`T03.3 more D request, ${noId ? "older ones without IDs" : "with IDs"}`, async c => {
+    if (noId) { const at = await several({ noId }), r = await kit.ask(`${API}/sections/${at.section}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ headline_text: "Alone" }) }); c.is("the headline alone", [r.status, row(at).h], [200, "Alone"]); }
+    const id = undefined, named = (a: Answer[]): Answer[] => a.map(([l, to]) => [l, to]);
     for (const [name, make] of [["headline", (a: Answer[]) => a], ["moved", (a: Answer[]) => [a[2], a[0], a[1]]], ["one removed", (a: Answer[]) => [a[0], a[2]]], ["one added", (a: Answer[], at: Asked) => [["Added one", at.spare, id], ...a]]] as [string, (a: Answer[], at: Asked) => Answer[]][]) {
-      const at = await several({ noId }), next = make(at.answers, at), r = await patch(at, next, "Another start");
+      const at = await several({ noId }), next = make(named(at.answers), at), r = await patch(at, next, "Another start");
       c.note(`${name} ${r.status}${r.said && ` "${r.said}"`}`); c.is(`${name}: status`, r.status, 200); c.is(`${name}: stored`, goes(at), next.map(a => [a[0], a[1]]));
     }
   }), T);
   for (const noId of [false, true]) for (const [name, make] of [
     ["answer 2 newly set to it", (a, at) => [a[0], a[1], [B, at.x, a[2]![2]]]], ["taken from answer 1 and given to answer 2", (a, at) => [[S, null, a[0]![2]], a[1], [B, at.x, a[2]![2]]]],
-    ["an added answer set to it", (a, at) => [...a, ["Added one", at.x, a[0]![2]  === null ? null : undefined]]], ["answer 2 newly set to it and moved to the top", (a, at) => [[B, at.x, a[2]![2]], a[0], a[1]]],
-  ] as [string, (a: Answer[], at: Asked) => Answer[]][]) it(`more, refused: answer 1 holds a deleted screen, ${name}, ${noId ? "without IDs" : "with IDs"}`, () => run(`T03.3 more D refused: ${name}, ${noId ? "without IDs" : "with IDs"}`, async c => {
-    const at = await several({ only: true, noId }), before = JSON.stringify(row(at)), r = await patch(at, make(at.answers, at));
+    ["an added answer set to it", (a, at) => [...a, ["Added one", at.x, undefined]]], ["answer 2 newly set to it and moved to the top", (a, at) => [[B, at.x, a[2]![2]], a[0], a[1]]],
+  ] as [string, (a: Answer[], at: Asked) => Answer[]][]) it(`more, refused: answer 1 holds a deleted screen, ${name}, ${noId ? "older ones without IDs" : "with IDs"}`, () => run(`T03.3 more D refused: ${name}, ${noId ? "older ones without IDs" : "with IDs"}`, async c => {
+    const at = await several({ only: true, noId }), before = JSON.stringify(row(at)), r = await patch(at, make(at.answers.map(([l, to]) => [l, to]), at));
     c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400);
     c.ok("no sentence says the target doesn't exist", /screen|target|pop-up/i.test(r.said) && /exist|deleted|found|choose/i.test(r.said), r.said);
     c.is("the store changed", JSON.stringify(row(at)) === before, true);

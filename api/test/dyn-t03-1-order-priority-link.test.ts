@@ -218,6 +218,37 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
       c.note(`stored ${ofRegion(s)}, after a reload ${again}`); c.is("stored", ofRegion(s), [want]); c.is("after a reload", again, String(want));
     }), T);
 
+  // The Order has two more ways in: Order and a region rule in one save (the region rules go with the whole offer), and the window '+ Lead offer'.
+  for (const v of ["1.5", "-1"]) it(`more, in the box: Order ${v} together with a region rule's change`, () => run(`T03.1 more A Order ${v} with a region change`, async c => {
+    const s = await set(), before = store();
+    await fresh(orderBox, s, async p => {
+      await typeOver(p, p.locator(orderBox.sel).first(), v); await regionBox.show(p); await typeOver(p, p.locator(regionBox.sel).first(), "3");
+      const came = answer(p); await click(p, SAVE); const status = await came, said = await reads(p, [ORDER, NUMBER], 5000);
+      c.note(`${status ?? "nothing sent"}, "${said}", stored Order ${ofOffer(s).static_order}, region ${ofRegion(s)}`);
+      c.ok("accepted", status === null || status >= 400, status); c.ok("no sentence", !!said);
+      await orderBox.show(p); c.is("the box", await value(p, orderBox), v);
+    });
+    c.is("the store changed", store() === before, true);
+  }), T);
+  for (const v of ["1.5", "-1", "4"]) it(`more, a new offer in the editor's window: Order ${v}`, () => run(`T03.1 more A new offer Order ${v}`, async c => {
+    const p = await kit.open(1280, 1000), name = `Window ${++made}`, f = (n: string) => p.locator(`#lg-offer-form [name="${n}"]`);
+    await p.goto(`${EDITOR}/admin/leadgen/offers/new`); await f("offer_name").waitFor(); await p.waitForTimeout(500);
+    await f("offer_name").fill(name); await p.locator('#lg-offer-form input[name="auction_mode"][value="static_no_request"]').check({ force: true });
+    for (const n of ["activity", "vertical", "conversion_tracking_method", "offer_type", "static_bid_currency"]) await f(n).evaluate((e: any) => {
+      if (e.tagName === "SELECT" && !e.value) e.value = [...e.options].find((o: any) => o.value).value; else if (!e.value) e.value = "life"; e.dispatchEvent(new Event("change", { bubbles: true })); });
+    const placement = p.locator("#lg-offer-form fieldset input[type=text]").filter({ visible: true }).first(); if (await placement.isVisible() && !await placement.inputValue()) await placement.fill("p1");
+    if (await f("provider").isVisible()) await f("provider").fill("Sample");
+    await f("static_bid_value").fill("1"); await typeOver(p, f("static_order"), v);
+    const came = answer(p); await click(p, "#lg-offer-modal-save"); const status = await came; await p.waitForTimeout(500);
+    const at = one("SELECT static_order AS o FROM leadgen_offers WHERE offer_name = ?", name), errors = (await p.locator("#lg-offer-form .form-error").filter({ visible: true }).allInnerTexts().catch(() => [] as string[])).join(" + ");
+    c.note(`${status ?? "nothing sent"}, "${errors}", stored ${at ? at.o : "no offer"}`);
+    if (v === "4") { c.is("stored", at?.o, 4); return void await p.context().close(); }
+    c.ok("accepted", status === null || status >= 400, status); c.is("stored", at ?? null, null);
+    c.ok("not a sentence about the Order alone", ORDER.test(errors) && NUMBER.test(errors) && !errors.includes(" + "), errors);
+    if (!at) c.is("the box", await f("static_order").inputValue(), v);
+    await p.context().close();
+  }), T);
+
   /** A new rule typed in the editor; null leaves the redirect address out. `target: false` never opens the target's fold. */
   async function newRule(s: Set, pct: string, url: string | null, target = true) {
     const p = await kit.open(1280, 1000), on = (n: number) => p.locator("[data-qr-action-toggle]").nth(n).click();
