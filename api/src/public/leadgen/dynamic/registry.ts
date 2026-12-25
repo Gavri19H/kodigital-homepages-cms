@@ -1,3 +1,4 @@
+import { hasLinkRule } from "./l1/link-rule";
 import { hasVisitRule, VISIT_RULE } from "./l1/rule-refs";
 import type { Context } from "hono";
 import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
@@ -444,6 +445,9 @@ export function packsFor(
   }
   // A rule on a ready-made value or an earlier answer reads it through the variables pack.
   if (hasVisitRule(config.sections)) first.add("l1");
+  // Its link words come from the Flow pack where the funnel keeps ad details, else from this small one.
+  const flow = isRecord(quote) ? quote.flow : undefined;
+  if (!(isRecord(flow) && flow.ads) && hasLinkRule(config.sections)) first.add("l1-link");
   const always = dynAlwaysPacks();
   if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
     for (const { pack } of always) first.add(pack);

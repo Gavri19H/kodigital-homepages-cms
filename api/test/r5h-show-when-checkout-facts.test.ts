@@ -10,6 +10,7 @@ import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynRuleFieldProvider, registerDynServerRuleEvaluator,
 } from "../src/public/leadgen/dynamic/registry";
 import { L1_READY_VARIABLES, registerL1Ready } from "../src/public/leadgen/dynamic/l1/ready";
+import { L12_READY_VARIABLES, registerL12Ready } from "../src/public/leadgen/dynamic/l12/ready";
 import { checkoutRuleEvaluator, checkoutRuleFields } from "../src/public/leadgen/dynamic/l9/rules";
 import { STUDIO_LIBRARY_SCRIPT } from "../src/admin/leadgen/inspector/studio-library";
 import { miniDocument } from "./helpers/mini-dom";
@@ -137,6 +138,7 @@ it.each([["q_mxeg38zy_angi", "dyn:l9:exit_claimed", "Exit discount claimed"], ["
 
 it("B013: Show when offers every ready-made value and the answers of the screens before this one, not of those after", async () => {
   registerL1Ready();
+  registerL12Ready();
   const question = (field: string, label: string) => JSON.stringify({ components: [{ type: "ButtonAnswerGroup", question_id: "q_" + field,
     question_key: field, internal_field: field, answer_type: "enum", props: { label },
     choices: [{ label: "Sleep", value: "sleep", analytics_id: "sleep" }, { label: "Energy", value: "energy", analytics_id: "energy" }] }] });
@@ -148,5 +150,9 @@ it("B013: Show when offers every ready-made value and the answers of the screens
   }
   const { fields } = await editor("?inspector=2");
   expect(fields).toEqual(expect.arrayContaining(L1_READY_VARIABLES.map(({ id, label }) => [id.replace("ready:", "dyn:l1:ready_"), label])));
+  // The link's words, with the Variables tab's names, before any Flow setting is saved.
+  expect(fields).toEqual(expect.arrayContaining(L12_READY_VARIABLES.filter(({ id }) => /^ready:(ad|click)_/.test(id))
+    .map(({ id, label }) => [id.replace("ready:", "dyn:l1:ready_"), label])));
+  expect(fields.some(([id]) => id === "dyn:l1:ready_link_discount_code")).toBe(false);
   expect(fields.filter(([id]) => id!.startsWith("dyn:l1:answer_"))).toEqual([["dyn:l1:answer_goal", "Your goal (earlier answer)"]]);
 });

@@ -119,7 +119,7 @@ function quoteWith(nodes: LeadgenComponentNode[], timing?: unknown) {
   return resolved;
 }
 
-async function openPage(nodes: LeadgenComponentNode[], timing?: unknown) {
+async function openPage(nodes: LeadgenComponentNode[], timing?: unknown, link = "", storage = new Map<string, string>()) {
   expect(validateSectionContent({ components: nodes }).errors).toEqual([]);
   // Producer: the live config builder and the section renderer.
   const config = buildPublicConfig(quoteWith(nodes, timing), getFunnelDesign());
@@ -141,12 +141,11 @@ async function openPage(nodes: LeadgenComponentNode[], timing?: unknown) {
     styleOf(el);
   }
   const computed = (el: MiniNode) => ({ display: el.hidden ? "none" : "block", direction: "ltr", getPropertyValue: () => "" });
-  const storage = new Map<string, string>();
   const events = new EventTarget();
   const plan = [{ section_public_id: SCREEN, page_id: SCREEN, slot_id: 1, assignment_reason: "fixed" }];
   const window = Object.assign(events, {
     [DYN_READY_GLOBAL]: {},
-    location: new URL("https://example.test/quote"),
+    location: new URL("https://example.test/quote" + link),
     crypto: webcrypto,
     history: { state: null, replaceState() {}, pushState() {} },
     __LG_ENGINE__: undefined as unknown,
@@ -160,6 +159,7 @@ async function openPage(nodes: LeadgenComponentNode[], timing?: unknown) {
     },
   });
   const sandbox = createContext({
+    ...(link && { sessionStorage: window.sessionStorage }),
     window, document, fetch: vi.fn(async () => Response.json({ unfilled: true })), Element: MiniNode, HTMLElement: MiniNode,
     HTMLInputElement: MiniNode, CSS: { escape: String }, Event, CustomEvent, URLSearchParams, URL, Date, Intl, TextEncoder,
     location: new URL("https://example.test/quote"), Node: { TEXT_NODE: 3 }, console, queueMicrotask, crypto: webcrypto,
@@ -308,5 +308,22 @@ describe("B013 show-when on a ready-made value or an answer, without any other d
     expect(answer.shown()).toBe(false);
     await answer.choose("es");
     expect(answer.shown()).toBe(true);
+  });
+});
+
+describe("a rule on a word of the visitor's link, in a funnel that keeps no ad details", () => {
+  const rule: Rule = { when: "dyn:l1:ready_ad_latest_source", op: "eq", value: "news" };
+  it("shows on the word, hides on another or none, and keeps the word for the visit", async () => {
+    const visit = new Map<string, string>();
+    const seen = [];
+    for (const [link, tab] of [["", undefined], ["?utm_source=other", undefined], ["?utm_source=news", visit], ["?page=2", visit]] as const) {
+      seen.push((await openPage([question, part("TextBlock", rule)], undefined, link, tab)).shown());
+    }
+    expect(seen).toEqual([false, false, true, true]);
+  });
+  it("adds its script only for such a rule", () => {
+    const scripts = (conditional: Rule) => packsFor(buildPublicConfig(quoteWith([question, part("TextBlock", conditional)]), getFunnelDesign())).first;
+    expect(scripts(rule)).toContain("l1-link");
+    expect(scripts({ when: "dyn:l1:ready_device", op: "eq", value: "mobile" })).not.toContain("l1-link");
   });
 });
