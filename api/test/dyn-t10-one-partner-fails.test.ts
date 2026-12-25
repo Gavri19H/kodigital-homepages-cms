@@ -141,11 +141,10 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
     await api("PUT", `/auctions/${auction.id}/offers`, { offers: places.map((offer_placement_id, static_order) => ({ offer_placement_id, static_order, enabled: true })) });
     const bucket = (await api("GET", `/auctions/${auction.id}/buckets`)).items.at(-1);
     await api("PATCH", `/auctions/${auction.id}/buckets/${bucket.public_id}`, { shares: bucket.shares.map((s: Obj) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct, settings: { ...s.settings, timeout_ms: 2500, winner_logic: "highest_bid", floor_type: "percentage_of_max", floor_value: 0, multi_offer: "enabled", show_at_most: 0, per_offer_at_most: 0 } })) });
-    await api("PUT", "/variants/" + v, { sections: [] });
+    await api("PUT", "/variants/" + v, { sections: [{ section_id: question.id, position: 0 }] });
     await api("PUT", "/variants/" + v, { auction_id: auction.id });
     await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
-    const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
-    await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: question.id }] });
+    await api("PUT", `/quotes/${q.public_id}/default-funnel`, { funnel_id: f.public_id });
     await api("PUT", `/quotes/${q.public_id}/activation/visitor`, { enabled: true, slug: "t10" });
 
     server = createServer((req, res) => {
