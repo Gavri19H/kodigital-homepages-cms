@@ -24,7 +24,8 @@ ${SAVE_FETCH}
 function request(url, method, body) {
   var headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  return saveFetch(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
+  var send = url === headerUrl && method === 'PATCH' ? saveFetch : fetch;
+  return send(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
     body: body === undefined ? undefined : JSON.stringify(body) }).then(function(response) {
     return response.json().then(function(data) {
       if (!response.ok) throw new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');

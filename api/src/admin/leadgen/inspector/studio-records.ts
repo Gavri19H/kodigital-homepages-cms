@@ -440,9 +440,9 @@ export function studioRecordsScript(): string {
   }());
 
   ${SAVE_FETCH}
-  function request(path, options) {
+  function request(path, options, send) {
     var init = !options && path.endsWith('/frame') ? { headers: { 'X-Look-Version': '1' } } : options;
-    return saveFetch('/api/admin/leadgen' + path, init).then(function (reply) {
+    return (send || saveFetch)('/api/admin/leadgen' + path, init).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
@@ -467,6 +467,8 @@ export function studioRecordsScript(): string {
       });
     });
   }
+  // Opening a record uses the original error name to decide what to show on disabled controls.
+  function openRequest(path) { return request(path, undefined, fetch); }
   // X3 / ruling C-9. The funnel is: the requested one (?funnel=), else the quote page's selected funnel, else the
   // quote's only funnel, else the quote's funnels that use this section, else (Sections list) the funnels that use
   // it. One left → that funnel. Several → a "Which funnel?" pick (the first is used until another is picked).
@@ -475,13 +477,13 @@ export function studioRecordsScript(): string {
     return found ? decodeURIComponent(found[1]) : null;
   }
   function funnelRow(id) {
-    return request('/funnels/' + encodeURIComponent(id)).then(function (reply) {
+    return openRequest('/funnels/' + encodeURIComponent(id)).then(function (reply) {
       var row = reply.body;
       return row && row.public_id === id && row.quote_id && (!quote || String(row.quote_id) === quote) ? row : null;
     });
   }
   function quoteFunnels(id) {
-    return request('/quotes/' + encodeURIComponent(id) + '/funnels').then(function (reply) {
+    return openRequest('/quotes/' + encodeURIComponent(id) + '/funnels').then(function (reply) {
       return (reply.body.items || []).filter(function (row) {
         return row && row.public_id && String(row.quote_id) === String(id);
       });
@@ -535,7 +537,7 @@ export function studioRecordsScript(): string {
     return (quote ? quoteFunnels(quote) : Promise.resolve(null)).then(function (rows) {
       if (rows && (rows.length < 2 || !pid)) return pickFunnel(rows);
       if (!pid) return null;
-      return request('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
+      return openRequest('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
         var ids = [], quotes = [], shared = new Set();
         ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
           var id = variant && variant.funnel_public_id;
@@ -620,7 +622,7 @@ export function studioRecordsScript(): string {
   // C-34: the funnel's inline-theme rows and (no saved theme) its own style rows open from the same GET.
   var openReads = {};
   function sharedRead(url) {
-    if (!openReads[url]) openReads[url] = request(url).then(function (reply) {
+    if (!openReads[url]) openReads[url] = openRequest(url).then(function (reply) {
       delete openReads[url];
       return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag };
     }, function (error) { delete openReads[url]; throw error; });
@@ -1631,8 +1633,13 @@ export function studioRecordsScript(): string {
     });
     var theme = /^\/api\/admin\/leadgen\/funnels\/([^/]+)\/theme(?:\?|$)/.exec(url);
     if (theme) {
-      var id = theme[1];
-      var waiting = Promise.allSettled([themeWrites.get(id), observed]).then(function () {
+      // Bound only the frame's wait. A late theme receipt still runs its projection.
+      var id = theme[1], timer;
+      var waiting = Promise.race([
+        Promise.allSettled([themeWrites.get(id), observed]),
+        new Promise(function (resolve) { timer = setTimeout(resolve, 15000); })
+      ]).then(function () {
+        clearTimeout(timer);
         if (themeWrites.get(id) === waiting) themeWrites.delete(id);
       });
       themeWrites.set(id, waiting);
@@ -1652,7 +1659,7 @@ export function studioRecordsScript(): string {
       }
       var search = window.location && window.location.search;
       var wanted = search ? new URLSearchParams(search).get('popup_rule') : null;
-      return request('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
+      return openRequest('/sections/' + encodeURIComponent(pid) + '/usage').then(function (reply) {
         var quotes = [];
         ((reply.body.usage && reply.body.usage.variants) || []).forEach(function (variant) {
           var id = variant && variant.quote_id != null ? String(variant.quote_id) : null;
@@ -1662,7 +1669,7 @@ export function studioRecordsScript(): string {
         function next() {
           if (index >= quotes.length) return first;
           var id = quotes[index++];
-          return request('/dyn/l7/settings?quote=' + encodeURIComponent(id)).then(function (settings) {
+          return openRequest('/dyn/l7/settings?quote=' + encodeURIComponent(id)).then(function (settings) {
             var mine = (settings.body.rules || []).filter(function (rule) { return rule && rule.popup === pid; });
             var found = { quote_id: id };
             if (wanted && mine.some(function (rule) { return rule.id === wanted; })) return found;
