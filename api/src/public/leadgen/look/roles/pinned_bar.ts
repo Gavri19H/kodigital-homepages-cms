@@ -24,4 +24,6 @@ export const role: RoleDef = {
     { part: "part-button", selector: ".lg-continue[data-lg-stick]" },
     { part: "frame", selector: STICKY_PROGRESS },
   ],
+  // Set by stick.ts while the bar is held at its edge, only where such a value is stored (looks-css/stuck-now.ts).
+  states: { stuck: "&[data-lg-stick-now]" },
 };

@@ -34,6 +34,7 @@ import {
 // the SAME serve-owned pieces as the live /lg frame path and the variant
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
+import { stuckRowPacks } from "../../public/leadgen/dynamic/looks-css/stuck-now";
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
@@ -2891,6 +2892,7 @@ async function previewRuntimeScripts(
   // draw-api §7: the theming funnel's engine marker and the preview engine override (draws only, never stored).
   // R-h′: and its frame's progress packs (0 with no theming funnel).
   engine: { framePacks?: number; marker?: boolean; previewOverride?: Engine } = {},
+  looks?: LookLevels,
 ): Promise<string> {
   const draftConfig = { ...config, sections: [{
     ...config.sections[0]!,
@@ -2909,7 +2911,8 @@ async function previewRuntimeScripts(
     import("../../public/leadgen/dynamic/packs.generated"),
   ]);
   // One screen. The registry visits stored and drawn options together, before the always packs.
-  const names = packsFor(config, packDyn, markupParts && [markupParts], marker).first;
+  const names = [...new Set([...packsFor(config, packDyn, markupParts && [markupParts], marker).first,
+    ...(looks ? stuckRowPacks(mergeThemeLooks(looks.saved, looks.funnel)) : [])])];
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
@@ -3591,7 +3594,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // extraRootAttrs="" and the config+runtime scripts the output is
     // byte-identical to the pre-§14.9-fix events_html (regression-pinned).
     const runtimeScripts = await previewRuntimeScripts(previewConfig, nodes, draftDyn, drawn?.components, pickedThemeRecord?.dyn,
-      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn, levels.funnel), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride });
+      effectiveThemeDyn(pickedThemeRecord, pickedFunnelDyn, levels.funnel), { framePacks: pageEngine.framePacks, marker: themeEngineMarker, previewOverride }, levels);
     // P15 A1: a dynamic document carries the visitor page's #lg-dyn-theme sheet (serve.ts dynamicPageCss) over the
     // theme this unit renders under; a classic document (inline runtime) stays byte-identical.
     const dynSheet = runtimeScripts.startsWith("<script data-lg-dyn-engine>")

@@ -9,6 +9,7 @@ import { LOOK_SCOPE } from "../look/css";
 import { registerLookRoleExtra, registerLookSheetExtra, type LookSheetExtra } from "../look/extras";
 import { cardTitleBoxExtra, cardTitleExtra } from "./looks-css/card-title";
 import { pinFadeExtra } from "./looks-css/pin-fade";
+import { stuckNowExtras } from "./looks-css/stuck-now";
 import { sanitizeCustomCss } from "./looks-css/sanitize";
 import { customStylingPanelMount } from "../../../admin/leadgen/looks-css/box";
 import { registerLookPanelMount } from "../../../admin/leadgen/look-panel/panel";
@@ -33,6 +34,7 @@ export function register(): void {
   if (realm.__lgCustomStylingExtra) return;
   registerLookSheetExtra(customStylingExtra);
   registerLookRoleExtra(pinFadeExtra);
+  for (const extra of stuckNowExtras) registerLookRoleExtra(extra);
   registerLookRoleExtra(cardTitleExtra);
   registerLookRoleExtra(cardTitleBoxExtra);
   // S9-c3: the editor's "Advanced · Custom styling" box at the end of the theme look panel (CR-S9-7 mount).

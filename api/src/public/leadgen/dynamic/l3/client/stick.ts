@@ -189,6 +189,26 @@ function releasePlacementTransforms(el: HTMLElement, root: HTMLElement, placemen
   }
 }
 
+// Order 211: "stuck right now" for bars whose look asks for it (looks-css/stuck-now.ts writes the variable).
+const wantsStuck = (el: HTMLElement) => !!getComputedStyle(el).getPropertyValue?.("--lg-look-stuck").trim();
+// A native sticky bar is held once the page has moved and the bar stands at the top.
+const heldAtTop = (el: HTMLElement) => window.scrollY > 0 && el.getBoundingClientRect().top <= 0.5;
+
+// The frame's progress row is one element for all screens. A screen may take its sticky class away and give it back.
+let stuckRow: HTMLElement | undefined;
+function checkRow(): void {
+  stuckRow?.toggleAttribute("data-lg-stick-now", stuckRow.classList.contains("lg-frame-progress--sticky") && heldAtTop(stuckRow));
+}
+function watchRow(root: HTMLElement): void {
+  const row = stuckRow ? null : root.closest("#lg-funnel-root")?.querySelector<HTMLElement>(".lg-frame-progress--sticky");
+  if (row && wantsStuck(row)) {
+    stuckRow = row;
+    window.addEventListener("scroll", checkRow, { passive: true });
+    window.addEventListener("resize", checkRow);
+  }
+  checkRow();
+}
+
 function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | null): () => void {
   const timerStyle = timer ? installStyle(true) : undefined;
   const waitingTimer = timer?.hasAttribute("data-lg-stick-wait") ? timer : null;
@@ -209,6 +229,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
   const hiding = parts.filter(el => el.hasAttribute("data-lg-stick-hide"));
   const leaving = new Map<HTMLElement, () => void>();
   let active = true;
+  const stuck = parts.filter(wantsStuck);
   const delayed = parts.filter(el => el !== timer && el.dataset.lgStick === "bottom_after_first");
   const first = delayed.length ? root.querySelector("[data-component-type],[data-lg-dyn]") : null;
   // "The first part" is the first one the visitor can see. A part hidden by
@@ -249,6 +270,15 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       el.removeAttribute("data-lg-stick-surface");
       el.style.removeProperty("--lg-stick-pad");
       el.style.removeProperty("--lg-stick-offset");
+    }
+    for (const el of stuck) el.removeAttribute("data-lg-stick-now");
+  }
+
+  function checkStuck() {
+    if (!active || root.hidden) return;
+    for (const el of stuck) {
+      el.toggleAttribute("data-lg-stick-now", el.hasAttribute("data-lg-stick-fixed") ||
+        (el.hasAttribute("data-lg-stick-active") && heldAtTop(el)));
     }
   }
 
@@ -420,6 +450,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       }
     }
     layout();
+    checkStuck();
     if (nested.size || first) window.addEventListener("scroll", checkNested, { passive: true });
     else window.removeEventListener("scroll", checkNested);
     if (hiding.length) {
@@ -443,6 +474,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     visibility.observe(parent, { attributes: true, attributeFilter });
   }
   window.addEventListener("resize", configure);
+  if (stuck.length) window.addEventListener("scroll", checkStuck, { passive: true });
   if (!root.hidden) configure();
   // A screen may still be hidden at enter. On the first visible section,
   // later packs can also wrap a part in a clipped fold during the same boot.
@@ -455,6 +487,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     window.removeEventListener("resize", configure);
     window.removeEventListener("scroll", checkNested);
     if (hiding.length) window.removeEventListener("scroll", checkEnd);
+    if (stuck.length) window.removeEventListener("scroll", checkStuck);
     for (const el of parts) {
       leaving.get(el)?.();
       if (el.hasAttribute(motionAttr)) clearArrival(el);
@@ -511,6 +544,7 @@ export const stickHooks: Partial<LgDynHooks> = {
         if (screen.keep_on_top === "timer_bar") timer = root.querySelector('[data-lg-dyn="Timer"],[data-component-type="Timer"]');
       }
     }
+    watchRow(root);
     const parts = Array.from(root.querySelectorAll<HTMLElement>("[data-lg-stick]"));
     if (timer && !parts.includes(timer)) parts.unshift(timer);
     if (parts.length) visits.set(index, visit(root, parts, timer));

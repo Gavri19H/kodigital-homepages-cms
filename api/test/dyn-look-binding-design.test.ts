@@ -46,7 +46,7 @@ const designBinding: DesignBinding = { ...original, absentOption: { byDesign } }
 const planted: SpecFile = { lane: "6a", entries: [], bindings: { [ID]: designBinding as Binding }, pending: [] };
 const specFiles = SPEC_FILES as SpecFile[];
 
-it("adds nothing while no spec binding uses byDesign", () => {
+it("adds nothing to a page whose design gives every byDesign binding the default label", () => {
   expect(original).toMatchObject({ kind: "scalar", path: "props.helper", absentOption: "" });
   for (const design of [plain, themed]) {
     const served = renderInspectorV2(ctx, { entries: STUDIO_INSPECTOR_ENTRIES, served: true, design } as InspectorDesignOptions);
@@ -56,7 +56,8 @@ it("adds nothing while no spec binding uses byDesign", () => {
     expect(inline).toBe(renderInspectorV2(ctx, { entries: [ENTRY] }));
     expect(shownValue(inline)).toBe("");
   }
-  expect(inspectorClientScriptLazy("/x.js")).not.toContain("lg-inspector-design");
+  // The Yes / No arrangement is drawn by the design (CRA-015), so the script always looks for a page's own labels.
+  expect(inspectorClientScriptLazy("/x.js")).toContain("lg-inspector-design");
 });
 
 describe("a planted spec binding with absentOption { byDesign }", () => {
