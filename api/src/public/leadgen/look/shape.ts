@@ -361,6 +361,10 @@ export function lookValidator(shape: LookShape): {
           add(path, `${hit.label} is not offered on the ${words(role)}.`);
           continue;
         }
+        if (where !== "part" && PART_ONLY.has(hit.info.base)) {
+          add(path, `${hit.label} can only be set on a single part, not on a theme or a funnel.`);
+          continue;
+        }
         if (value === null || value === undefined) {
           add(path, `${hit.label} is empty. Leave it out to use the default.`);
           continue;
@@ -399,6 +403,9 @@ export function lookValidator(shape: LookShape): {
 
   return { resolve, indexed, validate };
 }
+
+/** Read from the part itself only (map/index.ts isRowMembership): a theme or funnel value would never be drawn. */
+const PART_ONLY: ReadonlySet<string> = new Set(["place.row"]);
 
 /** The rule of `spec` on `role`: null when it is not offered there (`not_on`; v2 `enum_per_role` without the role). */
 export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {

@@ -14,6 +14,8 @@ import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { isThemeIdRef, themeJsonKind, winningThemeId } from "../src/public/leadgen/designs/theme";
 import { getThemeRecord } from "../src/public/leadgen/designs/theme-store";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { validateLook } from "../src/public/leadgen/look";
+import { mergeLooks } from "../src/admin/leadgen/themes-handlers";
 import { dynThemeGroups } from "../src/public/leadgen/dynamic/registry";
 import { resolveFrameComposition, resolveThemeRecordFor } from "../src/public/leadgen/serve";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
@@ -182,6 +184,20 @@ describe("saved theme looks (themes PATCH / POST)", () => {
     const record = records()[id]!;
     expect("looks" in record).toBe(false);
     expect(record).toEqual(before);
+  });
+
+  it("a row shared with the next part is refused by name on a theme and a funnel; an older stored one lets other changes save", async () => {
+    const id = themeIds[0]!, bad = { looks: { slot: { "place.row": "own" } } }, kept = store.get(THEMES_KEY), funnel = row(ref);
+    for (const reply of [await call("PATCH", `/themes/${id}`, bad), await putTheme(ref, bad)]) {
+      expect(reply.status).toBe(400);
+      expect((reply.json.fields as Obj)["looks.slot.place.row"]).toMatch(/can only be set on a single part/);
+    }
+    expect([store.get(THEMES_KEY), row(ref)]).toEqual([kept, funnel]);
+    expect(validateLook(bad.looks, "part")).toEqual([]);
+    const errors = {}, old = { slot: { "place.row": "own" } } as const;
+    expect(mergeLooks({ headline: { "box.border.width": 2 } }, old, "theme", errors)).toEqual({ ...old, headline: { "box.border.width": 2 } });
+    expect(mergeLooks({ slot: { "place.row": "own" } }, old, "funnel", errors)).toEqual(old);
+    expect(errors).toEqual({});
   });
 
   it("invalid looks are refused in plain English and nothing is stored", async () => {
