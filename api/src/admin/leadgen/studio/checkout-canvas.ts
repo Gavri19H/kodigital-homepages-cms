@@ -9,7 +9,8 @@ export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (fu
   var last = {}, sheetCss = '', rootMarks = {};
   // The payment company draws its form itself; the canvas shows a still picture of one and asks the company nothing.
   var field = function (name) { return '<span class="lg-input" style="display:block;box-sizing:border-box;flex:1 1 8em;opacity:.7">' + name + '</span>'; };
-  var form = '<div data-l9-still-form aria-hidden="true" style="display:flex;flex-wrap:wrap;gap:var(--lg-space-sm)"><span style="flex:1 0 100%">' +
+  // The space above it is the page's payment form's own (l10/client/ui.ts).
+  var form = '<div data-l9-still-form aria-hidden="true" style="display:flex;flex-wrap:wrap;gap:var(--lg-space-sm);padding-block-start:var(--lg-space-md)"><span style="flex:1 0 100%">' +
     field('Card number') + '</span>' + field('MM / YY') + field('CVC') + '<span class="lg-btn" style="flex:1 0 100%;box-sizing:border-box;text-align:center">Pay</span></div>';
   var hosts = '[data-lg-dyn="Checkout"]', all = Array.prototype.forEach;
   // A repaint of the canvas brings the server's first drawing back: the last copy stands in its place until the new one is there.
@@ -17,14 +18,25 @@ export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (fu
     all.call(region.querySelectorAll(hosts), function (host) {
       var copy = last[host.dataset.lgDynId];
       if (!copy || !host.querySelector('[data-l9-priced]')) return;
-      host.l9Server = host.innerHTML;
       put(host, copy);
       sheets(doc);
     });
   };
+  paint.restore = restore;
   return paint;
+  function unmark(host) {
+    all.call(Array.prototype.slice.call(host.attributes), function (a) { if (/^data-l9-/.test(a.name)) host.removeAttribute(a.name); });
+  }
+  // The server's drawing again, without the marks and colours of the copy that stood in its place.
+  function back(host) {
+    if (!host.l9Server) return;
+    unmark(host);
+    host.style.cssText = host.l9Style;
+    host.innerHTML = host.l9Server;
+    host.l9Server = null;
+  }
   function restore(region) {
-    all.call(region.querySelectorAll(hosts), function (host) { if (host.l9Server) host.innerHTML = host.l9Server; host.l9Server = null; });
+    all.call(region.querySelectorAll(hosts), back);
     last = {};
   }
   function paint(doc, region, preview, current) {
@@ -69,6 +81,7 @@ export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (fu
     document.body.appendChild(own);
   }
   function put(host, copy) {
+    if (host.querySelector('[data-l9-priced]')) { host.l9Server = host.innerHTML; host.l9Style = host.style.cssText; }
     Object.keys(copy.marks).forEach(function (name) { host.setAttribute(name, copy.marks[name]); });
     Object.keys(copy.vars).forEach(function (name) { host.style.setProperty(name, copy.vars[name]); });
     host.innerHTML = copy.html;
@@ -93,8 +106,8 @@ export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (fu
     });
     all.call(region.querySelectorAll(hosts), function (host) {
       var now = next[host.dataset.lgDynId];
-      if (!now) { if (host.l9Server) host.innerHTML = host.l9Server; host.l9Server = null; return; }
-      all.call(Array.prototype.slice.call(host.attributes), function (a) { if (/^data-l9-/.test(a.name)) host.removeAttribute(a.name); });
+      if (!now) return back(host);
+      unmark(host);
       put(host, now);
     });
     last = next;

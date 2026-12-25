@@ -61,3 +61,33 @@ it("a badge without own colours is the same on canvas and Preview as on the page
 it.each(["s", "m"])("Width %s draws as on a text", key => {
   for (const [place, width] of PLACES) expect(seen[place + width]!["w_" + key]!.width, `${place} ${width}`).toBe(seen["page" + width]!["t_" + key]!.width);
 });
+it("canvas: the still payment form keeps the page's space above it; after a failed request the server's drawing stands, not the old copy", async () => {
+  const pay = plan("pay", "cards", { size: "large" });
+  (pay.props as Obj).show = { plans: true, summary: true, payment: true, guarantee: false };
+  await both.show([pay, next()]);
+  await both.measure("canvas", 390, read, ["pay"]);
+  const context = both.page.context(), found = await Promise.all(context.pages().map(page => page.$("#lg-studio-canvas-frame")));
+  const frame = (await found.find(Boolean)!.contentFrame())!;
+  await frame.waitForSelector("[data-l9-plan-size=large] [data-l9-still-form]", { state: "attached", timeout: 20_000 });
+  expect(await frame.evaluate(() => { const form = (globalThis as any).document.querySelector("[data-l9-still-form]");
+    return Math.round(form.firstElementChild.getBoundingClientRect().top - form.parentElement.getBoundingClientRect().top); })).toBe(16);
+  let failed = 0;
+  await context.route("**/api/admin/leadgen/sections/preview", route => {
+    if (!route.request().postData()?.includes('"studio_play":true')) return route.fallback();
+    failed++;
+    return route.fulfill({ status: 500, body: "{}" });
+  });
+  // What the editor's repaint does after a change: new nodes with the server's drawing.
+  const atOnce = await frame.evaluate(async () => {
+    const w = globalThis as any, region = w.document.getElementById("lg-studio-canvas-render"), fresh = region.cloneNode(true), host = fresh.querySelector('[data-lg-dyn="Checkout"]');
+    for (const a of [...host.attributes]) if (a.name.startsWith("data-l9-")) host.removeAttribute(a.name);
+    host.innerHTML = '<div data-l9-preview data-l9-priced><button data-l9-plan="x">new drawing</button></div>';
+    region.replaceChildren(...fresh.childNodes);
+    await new Promise(done => w.requestAnimationFrame(done));
+    return region.textContent.includes("new drawing");
+  });
+  expect(atOnce, "the old copy bridges the wait").toBe(false);
+  await frame.waitForFunction(() => (globalThis as any).document.querySelector('[data-lg-dyn="Checkout"]').textContent === "new drawing", undefined, { timeout: 10_000 });
+  expect(failed).toBeGreaterThan(0);
+  expect(await frame.locator("[data-l9-plan-size]").count(), "no mark of the old choice").toBe(0);
+}, 90_000);

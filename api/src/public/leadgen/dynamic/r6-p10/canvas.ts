@@ -148,7 +148,12 @@ export const bindChartCanvas = `(function () {
           if (!preview) frame.chartAnswers = result.preview.chart_answers || {};
           if (region.querySelector(chartHost)) paint(doc, result.preview.events_html);
           if (checkout) inspector.paintCheckouts(doc, region, result.preview, function () { return request === pending && doc.contains(firstHost); });
-        }).catch(function () { if (request === pending) previous = null; });
+        }).catch(function () {
+          if (request !== pending) return;
+          previous = null;
+          // No new copy comes: the server's drawing of the change stands, not the copy from before it.
+          if (checkout && region && !pending.signal.aborted) inspector.paintCheckouts.restore(region);
+        });
     }
     function attach() {
       var doc = frame.contentDocument, next = doc && (preview ? doc.body : doc.getElementById('lg-studio-canvas-render'));
