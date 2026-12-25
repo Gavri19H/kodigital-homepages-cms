@@ -265,7 +265,6 @@ export function savedThemeProviderScript(themeId: string): string {
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
       if (changed.filter(function (path) {
-        if (same(stored.item, record, path)) return false;
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
         return refused[path] >= turn; // a press from before the refusal is no second one
       }).length) throw clash;
@@ -283,7 +282,7 @@ export function savedThemeProviderScript(themeId: string): string {
     });
   }
   inspector.saveOwners = function () {
-    var press = ++presses; // a double press is one, however fast the refusal came
+    var press = Date.now() - pressedAt < 300 ? presses : ++presses; // a double press is one, however fast the refusal came
     pressedAt = Date.now();
     inspector.enqueue(function () { turn = press; });
     return saveOwners.apply(inspector, arguments);
