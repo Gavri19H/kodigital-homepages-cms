@@ -97,7 +97,7 @@ function failureText(ctx: Checkout, error: unknown, reason: Failure, fallback: P
   if (reason === "account_missing") return ctx.text("addon_sign_in");
   const code = error instanceof ctx.services.CheckoutError ? error.code : undefined;
   // The price sentence says nothing was charged. That is untrue after a paid plan.
-  return ctx.text(ctx.services.paymentErrorKey(code, fallback));
+  return ctx.text(code === "PLANS_UPSTREAM" ? "addon_failed" : ctx.services.paymentErrorKey(code, fallback));
 }
 
 async function stripeForAction(prepared: Prepared) {

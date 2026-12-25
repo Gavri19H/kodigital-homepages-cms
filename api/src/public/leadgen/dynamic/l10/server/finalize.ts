@@ -367,7 +367,7 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
     }
   }
   const result = {
-    transactionId: sub.id, ...stripeReceiptAmounts(invoice.amount_paid, invoice.currency), firstAcquisition: hint, cardFunding,
+    transactionId: sub.id, ...stripeReceiptAmounts((await (await fetch("https://api.stripe.com/v1/prices/" + sub.items.data[0]!.price.id)).json() as { unit_amount: number }).unit_amount, invoice.currency), firstAcquisition: hint, cardFunding,
     planId: sub.metadata.planId ?? attempt.productId, planType: sub.metadata.plan_type ?? "subscription", scheduled,
   };
   try {
