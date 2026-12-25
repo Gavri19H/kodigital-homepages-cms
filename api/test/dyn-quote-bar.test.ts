@@ -65,6 +65,46 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(editor.errors).toEqual([]);
   }, 60_000);
 
+  it("every control behind ⋯ works and is whole; Publish leads to today's own way and its question, with two sites", async () => {
+    addSite(editor.db, "second", "Second", "finance");
+    const entry = await editor.send("POST", "/sections", { section_name: "Entry", activity: "quote_funnel", vertical: "finance", headline_text: "Entry", status: "active",
+      continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "q_go", props: { label: "Go" } }] } });
+    await editor.send("POST", `/quotes/${editor.quote.id}/shared-page`, { name: "Entry", sections: [{ section_id: entry.id }] });
+    for (const site of ["main", "second"]) editor.db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) SELECT ?, id, 1, 'harbour' FROM leadgen_quotes").run(site);
+    await editor.open();
+    const menu = at(".lg-qbar > .builder-context"), more = menu.locator(":scope > summary"), pop = menu.locator(":scope > .builder-pop");
+    await more.click();
+    expect(await at("#lg-site-select option").allInnerTexts()).toHaveLength(3);
+    for (const site of ["main", "second"]) { await at("#lg-site-select").selectOption(site); expect(await at("#lg-site-select").inputValue()).toBe(site); }
+    await pop.locator(".builder-why > summary").click();
+    await pop.locator(".builder-navigation > summary").click();
+    expect(await pop.locator(".builder-navigation a").first().getAttribute("href")).toMatch(/^\/admin\//);
+    await at("#lg-quote-rename").click();
+    const cut = await pop.evaluate((el: any) => { const w = globalThis as any; return [...el.querySelectorAll("a,button,select,input,summary,span")].filter((x: any) => {
+      const r = x.getBoundingClientRect(); return r.width > 0 && (r.left < 0 || r.right > w.innerWidth + 1); }).map((x: any) => x.outerHTML.slice(0, 90)); });
+    expect(cut, "cut off at the side").toEqual([]);
+    const last = pop.locator(".lg-editor-pubid");
+    await last.scrollIntoViewIfNeeded();
+    const foot = (await last.boundingBox())!;
+    expect(foot.y + foot.height, "the last line can be reached").toBeLessThanOrEqual(900);
+    await picture("more-open");
+    await at("#lg-quote-rename-input").fill("Harbour renamed");
+    await at("#lg-quote-rename-save").click();
+    await expect.poll(() => at("#lg-quote-title").innerText()).toBe("Harbour renamed");
+    await editor.open();
+    await at("#lg-publish-goto").click();
+    await at("[data-site-slug]:visible").first().fill("harbour-new");
+    editor.writes.length = 0;
+    await at("[data-save-activation]:visible").first().click();
+    await at("#lg-publish-confirm").waitFor();
+    expect(await at("#lg-publish-confirm-title").innerText()).toBe("Before publishing this live funnel");
+    expect(editor.writes, "asked before anything is sent").toEqual([]);
+    await picture("publish");
+    await at("[data-publish-cancel]").click();
+    expect(await at("#lg-publish-confirm").isVisible()).toBe(false);
+    expect(editor.errors).toEqual([]);
+  }, 90_000);
+
   it("a long name, an archived quote and no screen: whole, in order, and Preview says what to do", async () => {
     editor.db.prepare("UPDATE leadgen_quotes SET quote_name = ?, status = 'archived'").run(LONG);
     editor.db.prepare("DELETE FROM leadgen_funnel_variant_sections").run();

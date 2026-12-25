@@ -913,7 +913,7 @@ const QUOTE_BAR_STYLE = `<style>
     [data-builder] .lg-qbar>.builder-context>summary{display:flex;align-items:center;padding:0 8px}
     [data-builder] .lg-qbar>#lg-variant-save{height:23px;border-color:var(--a-navy);background:var(--a-navy);color:#fff}
     [data-builder] .lg-qbar>.builder-context{position:static}
-    [data-builder] .lg-qbar>.builder-context>.builder-pop{left:auto;right:12px;top:calc(100% + 3px);max-width:calc(100vw - 24px);box-sizing:border-box}
+    @media (min-width:901px){[data-builder] .lg-qbar>.builder-context>.builder-pop{left:auto;right:12px;top:calc(100% + 3px)}}
     .lg-quote-preview{position:fixed;inset:0;z-index:1000;width:100%;height:100%;border:0;background:transparent}
     .lg-quote-preview:not([data-open]){visibility:hidden}
     @media (max-width:700px){[data-builder] #lg-quote-editor .lg-qbar{flex-wrap:wrap}[data-builder] .lg-qbar .lg-editor-spacer{flex:0 0 100%;height:0;margin-top:-8px}}
