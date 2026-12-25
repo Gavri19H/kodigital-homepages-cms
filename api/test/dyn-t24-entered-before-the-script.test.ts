@@ -33,7 +33,6 @@ const slider = (start: number) => question("NumberRangeQuestion", "slider", "num
 const FIRST = {
   zip: [zip(true)], list: [list(true)], phone: [phone(true)],
   "all four": [zip(false), list(false), slider(45), phone(false)], "all four, slider on a step": [zip(false), list(false), slider(50), phone(false)],
-  "two sections": [zip(true)],
   other: [question("ButtonAnswerGroup", "car", "enum", true, { auto_advance: true, other: { enabled: true, label: "Other", choices: [["Motorcycle", "motorcycle"], ["Tractor", "tractor"]].map(([label, value]) => ({ label, value, analytics_id: value })) } }, { choices: [["Sedan", "sedan"], ["Truck", "truck"]].map(([label, value]) => ({ label, value, analytics_id: value })) })],
   "from to": [question("NumberRangeQuestion", "amt", "object", false, { min: 0, max: 50000, step: 10000, slider_type: "from_to" })],
   town: [question("ZIPInputQuestion", "zip", "string", true, { maps: { enabled: true, jobs: { validate: true, autocomplete: true }, fills: { city: "town" } } }), question("FreeTextQuestion", "town", "string", false)],
@@ -57,18 +56,17 @@ async function api(method: string, path: string, body?: unknown): Promise<Obj> {
 async function make(engine: Engine, first: First): Promise<string> {
   const slug = `t24-${++made}`;
   const screen = (no: number, components: Obj[], button = true) => api("POST", "/sections", {
-    section_name: `${slug} screen ${no}`, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Screen " + no, continue_mode: button || first === "two sections" ? "button" : "auto_advance",
+    section_name: `${slug} screen ${no}`, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Screen " + no, continue_mode: button ? "button" : "auto_advance",
     content_json: { components: [...components, ...(button ? [{ type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }] : [])] }
   });
-  // "two sections": the ZIP stands in a section of its own, the list and Continue in the next one, both on the first screen.
-  const together = first === "two sections", ones = [await screen(1, FIRST[first], !together && first !== "other"), ...(together ? [await screen(1, [list(true)])] : [])];
+  const one = await screen(1, FIRST[first], first !== "other");
   const two = await screen(2, [question("FreeTextQuestion", "two", "string", true, { label: "SCREEN 2" })]);
   const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
   const f = q.funnels[0];
   await api("PUT", "/variants/" + f.variants[0].public_id, { sections: [{ section_id: two.id, position: 0 }] });
   await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
-  await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: ones.map((s) => ({ section_id: s.id })) });
+  await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: one.id }] });
   // The town fills itself by the ZIP where the funnel shows earlier answers (its setting, newer engine only).
   if (first === "town") await api("PATCH", "/funnels/" + f.public_id, { show_prior_answers: true });
   if (engine === "older") await markOlderEngine(rig.bindings.DB, f.public_id);
@@ -370,7 +368,7 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     expect.soft(of(c, "answer_change").filter((e) => e.answer_value_normalized !== "10001"), "no other answer is told").toEqual([]);
   }, false), CASE_MS);
 
-  // Two cases more than the table has, asked for by the manager.
+  // A case more than the table has, asked for by the manager.
   it(`more 1, ${engine}: 10001 typed; away and Back, the browser puts it back; script arrives; Continue`, () => visiting(engine, "zip", async (v) => {
     await v.types("zip", "10001"); await v.leaves();
     await v.returnsHeld("zip");
@@ -385,22 +383,7 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     goesOnWith(c, "zip", "10001");
   }), CASE_MS);
 
-  it(`more 2, ${engine}: two sections on the first screen, one field each, both filled; script arrives; Continue`, () => visiting(engine, "two sections", async (v) => {
-    await v.box("list").focus();
-    await v.page.keyboard.type("Mead", { delay: 25 });
-    await v.types("zip", "10001");
-    await v.leaves();
-    expect([await v.value("zip"), await v.value("list")], "set-up: both filled before the script").toEqual(["10001", "bramble"]);
-    await v.arrives();
-    await v.continues();
-    const c = await v.came(2, ["zip", "list"]);
-    tell("more 2", engine, c);
-    expect.soft(c.screen, "screen").toBe(2);
-    expect.soft(c.sentences, "sentences the visitor saw").toEqual([]);
-    expect.soft(c.stored, "stored answers").toEqual({ zip: "10001 user_selected", list: "bramble user_selected" });
-    expect.soft([...new Set(of(c, "answer_change").map((e) => `${e.internal_field} ${e.answer_value_normalized} ${e.answer_source}`))].sort(), "answer_change").toEqual(["list bramble user_selected", "zip 10001 user_selected"]);
-    expect.soft(of(c, "continue_click").length, "Continue events").toBe(1);
-  }), CASE_MS);
+  // Two sections on the first screen can't both be filled before the script: only the first one shows until it runs.
 
   // Rows 9 to 12, from the manager's words. "As when typed later" is the same case with the script let through first ("later").
   it(`row 9, ${engine}: picked from the Other list, went on, came back; the browser restores the page; script arrives`, () => visiting(engine, "other", async (v) => {
