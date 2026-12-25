@@ -216,7 +216,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   sqlite.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t12', ?, 'active')").run(HOST);
   const product = (one: typeof plan, key: string) => ({ key, name: one.name, kind: "subscription", addon: one === extra, regular_cents: one.price.regular,
     interval: { unit: "week", count: one.weeks }, period: { unit: "week", count: one.weeks }, app_plan_id: one.appId, provider_ref: one.ref,
-    ...(one !== extra && { plan_type_label: one.weeks + "_week" }), labels: [], ...(one === plan && setup.renews && { renews_into: "new_2" }) });
+    ...(one !== extra && { plan_type_label: one.weeks === 1 ? "1_week_trial" : one.weeks + "_week" }), labels: [], ...(one === plan && setup.renews && { renews_into: "new_2" }) });
   const offer = await ok(sqlite, "POST", "/dyn/l8/offers", {
     name: "Card shop", provider: "stripe", mode: "test", status: "active",
     products: [product(plan, "new_1"), ...(setup.renews ? [product(next, "new_2")] : []), ...(setup.extra ? [product(extra, "new_3")] : [])],
@@ -276,7 +276,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   const port = (server.address() as AddressInfo).port;
 
-  browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP *.t12.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t12.test"] });
+  browser ??= await chromium.launch({ ...(process.env.T12_BROWSER && { executablePath: process.env.T12_BROWSER }), args: ["--host-resolver-rules=MAP *.t12.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t12.test"] });
   const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US" });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);

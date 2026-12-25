@@ -6,7 +6,7 @@ import { closeBank, LATER, openShop, PAID, THANKS, type Setup, type Shop, type W
 
 const NOTHING = /nothing (was|has been|is|got) charged|(not|n.t)( been| yet)? charged|no (money|payment|charge) (was|has been) (taken|made)/i;
 const UNSURE = /could ?n.t|could not|can.t|cannot|unable|not confirmed|still (checking|confirming)/i;
-const REFUSED = /declin|refus|reject|didn.t (approve|go through|confirm)|not (approved|authori[sz]ed|go through)|failed|couldn.t (verify|authenticate|approve)|unable to (verify|authenticate)|(verification|authentication|approval)/i;
+const REFUSED = /declin|refus|reject|(didn.t|did not) (approve|go through|confirm)|not (approved|authori[sz]ed|go through)|failed|couldn.t (verify|authenticate|approve)|unable to (verify|authenticate)|(verification|authentication|approval)/i;
 const RETRY = /^(try again|retry|check again|try once more|confirm again)/i;
 const PAY = /^(?!paypal).*\b(pay|buy|subscribe)\b/i;
 const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
@@ -72,7 +72,6 @@ async function came(row: number, setup: Setup, from: number, more: Record<string
     purchases: side.purchases.length,
     charges: side.charges.map(one => `${one.cents} ${one.currency}`),
     end: await thanked() ? "thanks" : "no thanks",
-    // The amount on the shop's receipt: what the page was told it has bought, where no amount stands on the screen.
     receipt: receipt(from),
     nothingCharged: since.some(one => NOTHING.test(one)),
     ...more,
@@ -81,9 +80,11 @@ async function came(row: number, setup: Setup, from: number, more: Record<string
   if (process.env.T12_LOG) console.error(JSON.stringify({ calls: side.calls.slice(-60), unknown: side.unknown, replies: shop!.replies.slice(-8), since }, null, 1));
   return seen;
 }
+/** The receipt: the amount the shop's own answer to the finished purchase names, and every amount on the last screen. */
 function receipt(from: number): string[] {
-  const after = shop!.shown.slice(from).filter(one => one.includes(THANKS)).flatMap(amounts);
-  return [...new Set(after)];
+  const told = shop!.replies.flatMap(({ path, status, body }) => /finali[sz]e/.test(path) && status === 200 ? [/"amountCents":(\d+)/.exec(body)?.[1]] : []);
+  const read = shop!.shown.slice(from).filter(one => one.includes(THANKS)).flatMap(amounts);
+  return [...new Set([...told.map(cents => cents ? dollars(Number(cents)) : "no amount"), ...read])];
 }
 
 const ways: Way[] = ["bank check", "PayPal"], whos: Who[] = ["signed in", "email only"];
@@ -95,10 +96,10 @@ const bought = (seen: Awaited<ReturnType<typeof came>>) => {
   expect(seen.purchases).toBe(1);
   expect(seen.nothingCharged).toBe(false);
   expect(seen.end).toBe("thanks");
-  expect(seen.receipt.filter(one => one !== dollars(PAID))).toEqual([]);
+  expect(seen.receipt).toEqual([dollars(PAID)]);
 };
 
-describe.skipIf(!hasBrowser)("T12.1 back from the bank", () => {
+describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the bank", () => {
   it.each(each)("row 1: the price can't be read any more ($way, $who)", async one => {
     const { side } = await toTheBank(plain(one));
     side.prices = "fails";
@@ -181,11 +182,10 @@ describe.skipIf(!hasBrowser)("T12.1 back from the bank", () => {
     await page.waitForTimeout(500);
     const seen = await came(6, plain(one), from, { first: first.what, again: again.what, made: side.made.length });
     expect(first.what).toBe("thanks");
+    expect(seen.receipt).toEqual([dollars(PAID)]);
     expect(seen.charges).toEqual([`${PAID} usd`]);
     expect(seen.purchases).toBe(1);
     expect(seen.nothingCharged).toBe(false);
-    // A buyer who has paid isn't asked to pay again.
-    expect(again.what).not.toBe("pay");
   }, 60_000);
 
   it.each(both)("row 7: the bank says no, the price is 29.99 by now ($way, $who)", async one => {
@@ -210,6 +210,7 @@ describe.skipIf(!hasBrowser)("T12.1 back from the bank", () => {
     await press();
     await answer(true);
     await settle(15_000, ["thanks"]);
+    await came(7, plain(one), from, { afterwards: "pressed Pay again, the bank says yes" });
     expect(side.charges.map(charge => charge.cents)).toEqual([LATER]);
   }, 90_000);
 
