@@ -180,6 +180,10 @@ export interface Setup { way: Way; who: Who; exit?: boolean; width?: number }
 export interface Shop {
   side: ManyBuyers; address: string;
   trouble: { payment: string; kind: Trouble; met?: string } | undefined;
+  /** What every visitor's page asks for on the first screen: never the finishing request, even when it carries the whole address. */
+  usual: Set<string>;
+  /** What the page asked for when the shop had to talk to the card company: a finishing request too, when the page comes back. */
+  aboutMoney: Set<string>;
   browser(signedIn?: (typeof BUYERS)[number]): Promise<Visit>;
   close(): Promise<void>;
 }
@@ -235,7 +239,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [paywall, thanks].map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
-  if (setup.exit) await exitDiscount(sqlite, quote, saved, paywall);
+  if (setup.exit) await exitDiscount(sqlite, quote, saved, [paywall, thanks]);
   // Put on the site directly: the checks before publishing aren't part of this batch.
   const { id: quoteId } = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
   sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('t17', ?, 1, 'plans')").run(quoteId);
@@ -250,15 +254,18 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const path = incoming.url!.split("?")[0]!, sent = Buffer.concat(chunks).toString(), page = /text\/html/.test(incoming.headers.accept ?? "");
     const request = new Request(`http://${incoming.headers.host}${incoming.url}`, { method: incoming.method, headers, ...(chunks.length && { body: Buffer.concat(chunks) }) });
     Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
-    // The finishing request, whatever its address: the first one, other than the page itself, that carries the payment.
+    // The finishing request, whatever its address: the first one that carries the payment
+    // or is about money, other than the page itself and what every visitor's page asks for.
     const wait = shop.trouble;
-    const met = wait && !wait.met && !page && new RegExp(wait.payment + "(?!\\d)").test(decodeURIComponent(incoming.url!) + sent) ? wait : undefined;
+    const met = wait && !wait.met && !page && !shop.usual.has(`${incoming.method} ${path}`) && (shop.aboutMoney.has(`${incoming.method} ${path}`) || new RegExp(wait.payment + "(?!\\d)").test(decodeURIComponent(incoming.url!) + sent)) ? wait : undefined;
     if (met) met.met = `${incoming.method} ${path}`;
     const fail = () => { if (met!.kind.startsWith("500")) outgoing.writeHead(500, { "content-type": "text/plain" }).end("Internal Server Error"); else silent.push(outgoing); };
     try {
       if (met?.kind.endsWith("before")) return fail();
+      const before = side.calls.length;
       const reply = await worker.fetch(request as never, env as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
       const body = Buffer.from(await reply.arrayBuffer());
+      if (!page && side.calls.slice(before).some(one => one.includes(" api/"))) shop.aboutMoney.add(`${incoming.method} ${path}`);
       if (met) return fail();
       const type = reply.headers.get("content-type") ?? "";
       if (!/javascript|css|image|font/.test(type)) visits[number]?.replies.push({ path: `${incoming.method} ${path}`, page, status: reply.status, sent: incoming.url + " " + sent, headers: JSON.stringify([...reply.headers]), body: body.toString() });
@@ -272,7 +279,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   const address = `http://${HOST}:${(server.address() as AddressInfo).port}/lg/plans`;
 
-  const shop: Shop = { side, address, trouble: undefined,
+  const shop: Shop = { side, address, trouble: undefined, usual: new Set(), aboutMoney: new Set(),
     async browser(signedIn) {
       browser ??= await chromium.launch({ ...(process.env.T17_BROWSER && { executablePath: process.env.T17_BROWSER }), args: ["--host-resolver-rules=MAP *.t17.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t17.test"] });
       const number = visits.length;
@@ -330,7 +337,13 @@ export async function openShop(setup: Setup): Promise<Shop> {
   return shop;
 }
 
-/** The pop-up that offers a lower price to a visitor who wants to leave. */
-async function exitDiscount(_sqlite: SqliteDb, _quote: Fields, _offer: Fields, _paywall: number): Promise<void> {
-  throw new Error("SET-UP: how the editor stores an exit discount isn't known yet");
+/** The pop-up that offers a lower price to a visitor who presses Back on the plans; its button applies the exit price list. */
+async function exitDiscount(sqlite: SqliteDb, quote: Fields, offer: Fields, screens: number[]): Promise<void> {
+  const button = (id: string, label: string, action: Fields) => ({ type: "ContinueButton", question_id: id, props: { label, dyn: { button_action: action } } });
+  const popup = await ok(sqlite, "POST", "/sections", { section_name: "Exit offer", activity: "quote_funnel", vertical: "life", headline_text: "Wait!", status: "active", continue_mode: "button", display_mode: "popup",
+    content_json: { components: [button("shop_claim", CLAIM, { do: "price_list", list: offer.price_lists[0].key }), button("shop_no", "No thanks", { do: "popup_close" })] } });
+  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [...screens.map((section_id, position) => ({ section_id, position })),
+    { section_id: popup.id, position: screens.length }] });
+  const { public_id: where } = sqlite.prepare("SELECT public_id FROM leadgen_sections WHERE id = ?").get(screens[0]!) as { public_id: string };
+  await ok(sqlite, "PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "exit", popup: popup.public_id, trigger: { kind: "back_press" }, where: [where], once: false }] });
 }
