@@ -110,6 +110,7 @@ const liveAssets = {
   "l10-paypro.08edaa41.js": "l10-paypro.058b39ff.js",
   "l10-paypro.f02c74be.js": "l10-paypro.058b39ff.js",
   "l10-paypro.b4372be9.js": "l10-paypro.058b39ff.js",
+  "l10-paypro.2f406aeb.js": "l10-paypro.058b39ff.js",
   "l10-stripe.d2229ab7.js": "l10-stripe.2fb68a21.js",
   "l10-stripe.33cdd731.js": "l10-stripe.2fb68a21.js",
   "l9.03365153.js": "l9.541baca0.js",

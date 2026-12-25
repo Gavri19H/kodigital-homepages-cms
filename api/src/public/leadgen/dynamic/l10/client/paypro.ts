@@ -180,7 +180,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   let pollTimer: number;
   let deadline: number;
   let uiHost = el;
-  function makeUI(host: HTMLElement) {
+  function makeUI(host: HTMLElement): ReturnType<typeof payProAddon.ui> | ReturnType<typeof createPayUI> {
     if (addon) return addon.ui(host, ctx);
     const primary = createPayUI(host, text);
     primary.express.hidden = true;
