@@ -983,7 +983,7 @@ async function buildRoutingRuleFields(
   if (body["priority"] !== undefined) {
     const p = body["priority"];
     if (typeof p !== "number" || !Number.isInteger(p) || p < 1 || p > 100) {
-      errors["priority"] = "Priority must be a whole number from 1 to 100.";
+      errors["priority"] = "This must be a whole number from 1 to 100.";
     } else priority = p;
   }
 
@@ -1069,7 +1069,7 @@ async function buildRoutingRuleFields(
     const raw = body["redirect_pct"];
     if (raw === null || raw === "") redirectPct = null;
     else if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || raw > 100) {
-      errors["redirect_pct"] = "Redirect % must be a number from 0 to 100.";
+      errors["redirect_pct"] = "This must be a number from 0 to 100.";
     } else redirectPct = raw;
   }
 
@@ -1106,7 +1106,7 @@ async function buildRoutingRuleFields(
         host = "";
       }
       if (host === "" || !allowlist.includes(host)) {
-        errors["redirect_url"] = "That URL's host is not on the redirect allowlist.";
+        errors["redirect_url"] = "Not on the allowlist.";
       } else {
         redirectUrl = v;
         redirectUrlAllowlisted = 1;
