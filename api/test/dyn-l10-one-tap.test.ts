@@ -28,6 +28,8 @@ const getSaved = "GET " + stripe + "/v1/subscriptions/" + saved.id;
 const createPI = "POST " + stripe + "/v1/payment_intents";
 const createSub = "POST " + stripe + "/v1/subscriptions";
 const listSubs = "GET " + stripe + "/v1/subscriptions";
+const getPrice = "GET " + stripe + "/v1/prices/" + product.provider_ref;
+const getCoupon = "GET " + stripe + "/v1/coupons/coupon_sale";
 const success = { status: "succeeded", transactionId: "pi_workbook", amountCents: product.regular_cents, currency: "EUR", amount: 27 };
 const reserved = { previousAttemptId: previousId, analytics: { ab_variant: "unset", funnel_source: "classes", site_host: host } };
 const baseAttempt = {
@@ -104,6 +106,8 @@ beforeEach(async () => {
     return handler(call);
   }));
   reply(getSaved, saved);
+  reply(getPrice, { unit_amount: product.regular_cents, currency: "eur" });
+  reply(getCoupon, { amount_off: 1500, currency: "eur" });
   reply(listSubs, { data: [], has_more: false });
   reply(createPI, { id: success.transactionId, status: "succeeded" });
   reply(createSub, { id: "sub_club", status: "active", latest_invoice: { amount_paid: 2100, currency: "eur" } });
@@ -219,6 +223,7 @@ describe("one-tap charges", () => {
   it.each([undefined, "", " \t "])("creates the subscription add-on with the saved method and offer product ID for App plan ID %j", async appPlanId => {
     offer.products = [{ ...product, kind: "subscription", provider_ref: "price_club", app_plan_id: appPlanId }];
     delete offer.label_settings.funnel_source;
+    reply("GET " + stripe + "/v1/prices/price_club", { unit_amount: product.regular_cents, currency: "eur" });
     reply(getSaved, { ...saved, customer: { id: saved.customer }, default_payment_method: saved.default_payment_method.id });
     const response = await post({ labels: { userId: "untrusted", planId: "untrusted", origin: "untrusted", category: "primary" } });
     expect(response.status).toBe(200);
@@ -258,7 +263,7 @@ describe("one-tap charges", () => {
       labels: { site_host: "other.test", funnel_source: "other", ab_variant: "control", discountPercent: "999", isFirstTimePurchase: String(used) } },
       { Authorization: "Bearer fixture-token" });
     expect(response.status).toBe(200);
-    expect(calls.map(call => call.route)).toEqual(["GET " + profile, getSaved, ...(!used ? [listSubs] : []), createSub]);
+    expect(calls.map(call => call.route)).toEqual(["GET " + profile, getPrice, getCoupon, getSaved, ...(!used ? [listSubs] : []), createSub]);
     expect(calls[0]!.headers.get("Authorization")).toBe("Bearer fixture-token");
     const form = calls.find(call => call.route === createSub)!.form;
     expect(form.get("discounts[0][coupon]")).toBe("coupon_sale");
@@ -508,7 +513,7 @@ describe("confirmation and replay", () => {
     });
     const other = "other@example.test";
     await expectDenied(await post({ email: other, previous_attempt_id: await seedPrevious({ buyerKey: other }) }));
-    const initialCalls = route === createSub ? [getSaved, listSubs, route] : [getSaved, route];
+    const initialCalls = route === createSub ? [getPrice, getSaved, listSubs, route] : [getSaved, route];
     expect(calls.map(call => call.route)).toEqual(initialCalls);
 
     reply(getChallenged, { id: intent.id, status: "requires_action" });

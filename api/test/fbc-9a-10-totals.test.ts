@@ -27,7 +27,7 @@ function storage() {
 type Options = {
   timed?: boolean; listName?: string; texts?: Record<string, string>; preparedCents?: number; intentCents?: number;
   timedPrepare?: Promise<void>; intentReady?: Promise<void>; provider?: "stripe" | "paypro"; currency?: string;
-  splitSummary?: boolean; convertDisplay?: boolean;
+  splitSummary?: boolean; convertDisplay?: boolean; planCard?: boolean;
 };
 
 async function checkout(options: Options = {}) {
@@ -73,6 +73,14 @@ async function checkout(options: Options = {}) {
       mutation(this);
       return added;
     }
+    // A plan card that is drawn again at the charged price goes above the form that stays.
+    insertBefore(child: MiniNode, before: MiniNode) {
+      const at = this.childNodes.filter(node => node !== child);
+      super.appendChild(child);
+      this.childNodes = at.flatMap(node => node === before ? [child, node] : [node]);
+      mutation(this);
+      return child;
+    }
     override setAttribute(key: string, value: string) { super.setAttribute(key, value); if (key === "hidden") mutation(this); }
     override removeAttribute(key: string) { super.removeAttribute(key); if (key === "hidden") mutation(this); }
   }
@@ -80,13 +88,13 @@ async function checkout(options: Options = {}) {
   document.createElement = tag => new PageElement(tag);
   const part = { type: "Checkout", question_id: "checkout", dyn_id: "checkout", props: {
     mode: "buy", source: { offer: offerId }, plans_look: "cards", price_shown: "total",
-    show: { summary: !options.splitSummary, payment: true, plans: false, guarantee: false },
+    show: { summary: !options.splitSummary, payment: true, plans: options.planCard === true, guarantee: false },
     ...(timed && { timed_list: { timer: clock.id, list: "timer_discount" } }),
     ...(options.texts && { texts: options.texts }),
   } };
   const section = { section_public_id: clock.start, components: [part] };
   if (options.splitSummary) section.components.push({ ...part, question_id: "summary", dyn_id: "summary",
-    props: { ...part.props, show: { ...part.props.show, payment: false, summary: true } } });
+    props: { ...part.props, show: { ...part.props.show, plans: false, payment: false, summary: true } } });
   const engine = { config: { quote_id: "walk", variant_label: "A", funnel_variant_id: "variant",
     sections: [section], dyn: { quote: { variables: { timers: timed ? [clock] : [] } } } },
     sectionEl: () => document.querySelector("section"), current: () => 0, answers: () => ({}), next: vi.fn(),
@@ -258,12 +266,17 @@ it("uses the PayPro confirm amount including the provider's currency digits", as
   expect(page.pay().textContent).toBe("Pay " + yen);
 });
 
-it("shows the actual charge currency in a separate summary while the plan uses display currency", async () => {
-  const page = await checkout({ splitSummary: true, convertDisplay: true, preparedCents: 1299 });
-  expect(page.find("[data-l9-line] [data-l9-amount]")!.textContent).toContain("22.49");
-  expect([page.summary(), page.pay().textContent]).toEqual(["Total today:$16.99", "Pay $16.99"]);
+// contract X123 (1), X106 (2), X119 (1): card, total and Pay show the same converted price, the real charge stands directly at the button.
+it("shows one converted price on card, total and Pay, and the real charge with its currency at the button", async () => {
+  const page = await checkout({ splitSummary: true, convertDisplay: true, planCard: true, preparedCents: 1299 });
+  const shown = () => {
+    const pay = page.pay(), around = pay.parentNode!.children;
+    return { card: page.find("[data-l9-plan] [data-l9-price]")!.textContent, line: page.find("[data-l9-line] [data-l9-amount]")!.textContent,
+      total: page.summary(), pay: pay.textContent, aboveThePayButton: around[around.indexOf(pay) - 1]!.textContent };
+  };
+  expect(shown()).toEqual({ card: "€15.29", line: "€22.49", total: "Total today:€15.29", pay: "Pay €15.29", aboveThePayButton: "$16.99 USD" });
   await page.expire();
-  expect([page.summary(), page.pay().textContent]).toEqual(["Total today:$12.99", "Pay $12.99"]);
+  expect(shown()).toEqual({ card: "€11.69", line: "€11.69", total: "Total today:€11.69", pay: "Pay €11.69", aboveThePayButton: "$12.99 USD" });
   await page.purchase();
   expect(page.charges).toEqual([1299]);
 });
@@ -314,7 +327,7 @@ it("keeps a regular checkout's summary markup and request bytes", async () => {
   // contract B3, L9a-41
   expect(JSON.stringify(page.requests)).toBe(JSON.stringify([{ offerId, planId, mode: "buy",
     ticket: "signed", amountCents: 2499, currency: "USD", productKey: "month", variantLabel: "A", quote: "walk", emit_moments: true, checkoutSource: offerId }]));
-  expect(page.pay().textContent).toBe("Pay");
+  expect(page.pay().textContent).toBe("Pay $24.99");
   await page.purchase();
   expect(page.charges).toEqual([2499]);
 });

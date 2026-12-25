@@ -362,7 +362,7 @@ describe("L10 card and wallet PaymentHost", () => {
     const p = paymentPage();
     const m = p.mount();
     await vi.waitFor(() => expect(p.sdk.options.payment).toBeDefined());
-    const submit = button(m.el, /^Pay$/);
+    const submit = button(m.el, /^Pay \$12\.34$/);
     const payStyle = submit.style.cssText;
     p.sdk.state.outcome = "declined";
     submit.click();
@@ -1270,7 +1270,7 @@ describe("bank return across two pack loads", () => {
     expect(callsTo(original, "intent")).toHaveLength(1);
     expect(callsTo(returned, "intent")).toHaveLength(0);
     expect(callsTo(returned, "prepare").map(call => call.body)).toEqual([{
-      quote_id: quote, offer_id: request.offerId, product_id: request.planId,
+      quote_id: quote, offer_id: request.offerId, product_id: request.planId, returning: true,
     }]);
     expect(returned.sdk.confirmations).toHaveLength(0);
     expect(callsTo(returned, "finalize").map(call => call.body)).toEqual([{

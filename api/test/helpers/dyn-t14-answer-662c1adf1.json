@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "fields": [
+    "auction_instance_id: string",
+    "auction_result_id: string",
+    "banner_render_id: string",
+    "banners[]",
+    "banners[].bid: number",
+    "banners[].carrier_key: string",
+    "banners[].click_url: string",
+    "banners[].offer_public_id: string",
+    "banners[].slot: number",
+    "banners[].source: string",
+    "banners_css: string",
+    "banners_html: string",
+    "impressions[]",
+    "impressions[].auction_result_id: string",
+    "impressions[].banner_render_id: string",
+    "impressions[].carrier_key: string",
+    "impressions[].event_type: string",
+    "impressions[].offer_id: string",
+    "impressions[].placement_id: string",
+    "impressions[].slot_index: number",
+    "status: string",
+    "unfilled_reason: null"
+  ]
+}

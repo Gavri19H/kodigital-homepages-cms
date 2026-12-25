@@ -1,4 +1,4 @@
-import type { LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../../runtime/state";
+import type { LgAnswerEntry, LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../../runtime/state";
 import type { DynMoment } from "../shared/moments";
 import type { VarRef } from "../shared/variables";
 
@@ -17,6 +17,8 @@ export interface LgDynHooks {
   /** Receives the text from the previous hook in registration order. Return undefined to keep it. */
   formatText(text: string, comp: LgComponentConfig): string | undefined;
   answer(key: string, value: unknown): void;
+  /** Skip took these answers out of the store, or (back) a refused Skip put them there again. Never an answer. */
+  takenBack(keys: string[], back: boolean): void;
   screenEnter(index: number, section: LgSectionConfig, el: HTMLElement): void;
   screenLeave(index: number, section: LgSectionConfig): void;
   beforeNext(index: number): boolean | void;
@@ -30,6 +32,8 @@ export interface LgDynEngineApi {
   answers(): Record<string, unknown>;
   /** Record a visitor action under its authored answer name, attributed to the part's own section. */
   recordAnswer?(field: string, value: unknown, questionId: string, host: HTMLElement): void;
+  /** Take the answers of these choices, lists, ticks and sliders back without an answer event; `saved` puts them in again. */
+  takeBack?(picks: HTMLElement[], saved?: Record<string, LgAnswerEntry>): Record<string, LgAnswerEntry>;
   goTo(index: number): void;
   order?(): number[] | undefined; // the target funnel's own order after an answer rule
   /** The in-page Back button's press: the Back hooks first, else the previous screen. */

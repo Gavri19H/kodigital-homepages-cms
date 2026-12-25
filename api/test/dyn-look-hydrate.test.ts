@@ -175,9 +175,9 @@ it("I1: keeps the parsed array and the served bytes for a dynamic page without l
   expect(draw).toHaveBeenCalledOnce();
   expect(parse.mock.results.map(r => r.value)).toContain(draw.mock.calls[0]![2]!.storedComponents);
   // The full response at 2817a8442, before the hydration change, but for the page script's own file name: that moves with every build
-  // (dyn-r7-live-render pins the names). Measured in this file: the same number on 3d404339, where the whole was still 57e7ee060fb1.
+  // (dyn-r7-live-render pins the names); the visit's script (l12) stands under the name it had then. Measured in this file: the same number on 3d404339, where the whole was still 57e7ee060fb1.
   expect(html.split(LG_DYN_ENGINE_FILE)).toHaveLength(3);
-  expect(createHash("sha256").update(html.replaceAll(LG_DYN_ENGINE_FILE, "engine.js")).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
+  expect(createHash("sha256").update(html.replaceAll(LG_DYN_ENGINE_FILE, "engine.js").replaceAll(LG_DYN_PACKS.l12!.file, "l12.4c617857.js")).digest("hex")).toBe("181dc22f399c2d71542454048bba10722645d705ad201bbe4bbc1123b18da552");
 });
 
 it("builds no markup on a classic page, even for a look that would create a dynamic group", async () => {

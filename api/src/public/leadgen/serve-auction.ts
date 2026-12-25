@@ -56,6 +56,7 @@ import {
 import { validateAddress, GOOGLE_MAPS_SERVER_KEY, type LeadgenLocationFacet } from "../../leadgen/maps";
 import type { LeadgenSectionContent } from "./components/content-schema";
 import { offerHasOwnClickUrl } from "../../leadgen/macros";
+import { sha256Hex } from "../../leadgen/meta-hash";
 import type { LeadgenAuctionRow, LeadgenEnvironment } from "../../admin/leadgen/db-types";
 import { loadRedirectLook, renderRedirectScreen, type RedirectLook } from "./redirect/screen";
 import { checkVehicleRawAnswers, vehicleQuestionsOfSections } from "../../leadgen/vehicle-answers";
@@ -358,9 +359,107 @@ async function prepareDynamicCards(env: Env, resolved: ResolvedActivatedFunnel):
   }
 }
 
-// POST /lg/auction — the §19 runtime. no-store (§8.3). Non-blocking writes on
-// ctx.waitUntil (§28). Never throws into the router.
+// T14: the page asks again when an answer got lost. The first request with a body takes the row of its hash
+// (leadgen_auction_replies) and stores its reply there; the same body again gets that reply, and no partner is asked twice.
+// Every query runs on the plain c.env.DB (the primary), never on the read session. A failed query (no table yet): run as before.
+const REPLY_KEEP_SECONDS = 3600;
+const REPLY_LOOK_EVERY_MS = 250;
+const REPLY_WAIT_EXTRA_MS = 5000;
+
+// `mine`: this request holds the row, so it stores its reply or deletes the row. `claim` never rejects; true = run the auction.
+interface OnceRequest { hash: string; mine: boolean; claim: Promise<boolean> | null }
+
+function logOnceFailed(step: string, err: unknown): void {
+  console.error(JSON.stringify({ event: "leadgen_auction_once_failed", step, error: err instanceof Error ? err.message : String(err) }));
+}
+
+async function claimRequest(db: D1Database, once: OnceRequest, bodyText: string): Promise<boolean> {
+  try {
+    once.hash = await sha256Hex(bodyText);
+    const now = Math.floor(Date.now() / 1000);
+    const [, added] = await db.batch([
+      db.prepare("DELETE FROM leadgen_auction_replies WHERE created_at < ?").bind(now - REPLY_KEEP_SECONDS),
+      db.prepare("INSERT OR IGNORE INTO leadgen_auction_replies (request_hash, created_at) VALUES (?, ?)").bind(once.hash, now),
+    ]);
+    once.mine = added?.meta.changes === 1;
+    return once.mine;
+  } catch (err) {
+    logOnceFailed("claim", err);
+    return true;
+  }
+}
+
+// Partners are asked in parallel, but a waterfall's tiers run one after another, each with the full timeout.
+// A timeout of 0 means 2.5 s to the partner call (auction/fetch.ts, DEFAULT_TIMEOUT_MS).
+function longestPartnerWait(timeoutMs: number, waterfalls: AuctionBundle["waterfalls"]): number {
+  const tiers = Math.max(0, ...(waterfalls ?? []).map((w) => w.tiers.filter((t) => t.offer_ids.length > 0).length));
+  return Math.max(timeoutMs, tiers * (timeoutMs || 2500));
+}
+
+// The first try's reply, or null = run the auction here.
+async function earlierReply(db: D1Database, once: OnceRequest, bodyText: string, waitMs: number): Promise<string | null> {
+  const until = Date.now() + waitMs;
+  try {
+    while (!(await once.claim)) {
+      const row = await db.prepare("SELECT reply_json FROM leadgen_auction_replies WHERE request_hash = ?")
+        .bind(once.hash).first<{ reply_json: string | null }>();
+      if (row !== null && row.reply_json !== null) return row.reply_json;
+      if (!(Date.now() < until)) {
+        once.mine = true; // the first try died: this one takes its row over
+        return null;
+      }
+      // No row: the first try failed and gave it back.
+      if (row === null) once.claim = claimRequest(db, once, bodyText);
+      else await new Promise((resolve) => setTimeout(resolve, REPLY_LOOK_EVERY_MS));
+    }
+  } catch (err) {
+    logOnceFailed("look", err);
+  }
+  return null;
+}
+
+async function settleRequest(db: D1Database, once: OnceRequest, answer: Promise<Response>): Promise<void> {
+  let reply: string | null = null;
+  try {
+    const res = await answer;
+    if (res.status === 200) reply = await res.clone().text();
+  } catch {
+    /* the caller gets the exception; here it only means: no reply to store */
+  }
+  await once.claim;
+  if (!once.mine) return;
+  try {
+    if (reply !== null) {
+      await db.prepare("UPDATE leadgen_auction_replies SET reply_json = ? WHERE request_hash = ? AND reply_json IS NULL").bind(reply, once.hash).run();
+      return;
+    }
+  } catch (err) {
+    logOnceFailed("store", err); // e.g. a reply over D1's 2 MB: give the row back
+  }
+  try {
+    await db.prepare("DELETE FROM leadgen_auction_replies WHERE request_hash = ? AND reply_json IS NULL").bind(once.hash).run();
+  } catch (err) {
+    logOnceFailed("delete", err);
+  }
+}
+
+// POST /lg/auction. The whole work, from the claim to the stored reply, is one promise in waitUntil before any partner is
+// asked: a cut connection doesn't stop it. The answer doesn't wait for the storing.
 export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
+  const once: OnceRequest = { hash: "", mine: false, claim: null };
+  const answer = answerAuction(c, once);
+  const settled = settleRequest(c.env.DB, once, answer);
+  try {
+    c.executionCtx.waitUntil(settled);
+  } catch {
+    void settled; /* no ExecutionContext (harness) */
+  }
+  return answer;
+}
+
+// The §19 runtime. no-store (§8.3). Non-blocking writes on
+// ctx.waitUntil (§28). Never throws into the router.
+async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Response> {
   const siteContext = c.get("siteContext");
   // F27 speed guard: every results request records how long it took, how much
   // of it was the database (the same D1 timer the page builds use) and how
@@ -399,6 +498,8 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   if (auctionId === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
   const auction = await loadAuctionRow(env.DB, auctionId);
   if (auction === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200, clearBotToken);
+  const bodyText = JSON.stringify(body);
+  once.claim = claimRequest(c.env.DB, once, bodyText); // T14: beside the reads below
   // #13: the Bot score check runs alongside the reads below (never rejects; undefined = unknown).
   // Only when the switch is on and a token came in (clearBotToken set); otherwise no work at all.
   const botScore = clearBotToken !== undefined
@@ -467,6 +568,14 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
 
   const pendingCards = dynamicCardBundle(env, resolved, bundle);
   const dynamicCards = pendingCards && await pendingCards;
+  // T14: the longest partner wait this auction can have (a share may carry its own timeout and waterfall), plus 5 s.
+  const shares = bundleShares(bundle);
+  const longest = Math.max(
+    longestPartnerWait(auction.timeout_ms, shares.length === 0 ? bundle.waterfalls : undefined),
+    ...shares.map((share) => longestPartnerWait(share.settings.timeout_ms, bundle.buckets?.share_rules[String(share.id)]?.waterfalls)),
+  );
+  const earlier = await earlierReply(c.env.DB, once, bodyText, longest + REPLY_WAIT_EXTRA_MS);
+  if (earlier !== null) return jsonNoStore(JSON.parse(earlier), 200, clearBotToken);
   let result = await runAuction(
     env,
     {
