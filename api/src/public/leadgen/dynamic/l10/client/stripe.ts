@@ -4,7 +4,7 @@ import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
+  PAY_ATTEMPT, PAY_RETURN, PAY_SECTION, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 
@@ -379,6 +379,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     if (intent.amountCents !== amountCents || intent.currency.toLowerCase() !== currency) return revise(intent);
     const url = new URL(window.location.href);
     url.searchParams.set(PAY_RETURN, "1");
+    // Enough for a browser that remembers nothing. The card company adds its own proof to this address.
+    url.searchParams.set(PAY_ATTEMPT, attemptId);
+    url.searchParams.set(PAY_SECTION, String(attempt.section));
     const options = {
       clientSecret: intent.clientSecret, redirect: "if_required",
       confirmParams: { return_url: url.href, payment_method: draft.pm.id },

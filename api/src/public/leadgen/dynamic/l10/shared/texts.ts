@@ -7,6 +7,13 @@ export const hostTextDefaults = {
   choose_paypro_plan: "Choose the plan from your PayPro checkout to finish this payment.",
 };
 
+// Said before any checkout is open: a buyer came back from the bank to a browser that remembers nothing.
+export const returnTextDefaults = {
+  bank_declined: "Your bank did not approve this payment. Please try again.",
+  finalize_gone: "This subscription can no longer be finalized.",
+  finalize_failed: "We couldn't confirm this membership checkout.",
+};
+
 // L9 may pass any subset as PaymentRequest.texts. Templates are plain text.
 export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDefaults, {
   pay: "Pay",
@@ -18,7 +25,7 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   revised_total: "Your total is now {total}. Confirm this amount to pay.",
   declined: "Your payment was declined. Check your details or try another card.",
   technical: "We couldn't complete this payment. Please try again.",
-  bank_declined: "Your bank did not approve this payment. Please try again.",
+  bank_declined: returnTextDefaults.bank_declined,
   bank_unverified: "We couldn't verify this bank return. Please check your membership before paying again.",
   session_unavailable: "We couldn't save this checkout for a bank return. Please try again.",
   email_required: "Please enter your email before checking out.",
@@ -50,8 +57,8 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   invoice_invalid: "We couldn't confirm today's total. Please try again.",
   attempt_replaced: "This checkout attempt was replaced. Please try again.",
   finalize_pending: "The subscription is not active yet. Please try again.",
-  finalize_gone: "This subscription can no longer be finalized.",
-  finalize_failed: "We couldn't confirm this membership checkout.",
+  finalize_gone: returnTextDefaults.finalize_gone,
+  finalize_failed: returnTextDefaults.finalize_failed,
   secure_checkout: "Secure checkout",
   not_showing: "Checkout not showing?",
   check_again: "Check again",

@@ -1,19 +1,20 @@
 import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
-  captureStripeReturn, checkoutSection, CheckoutError, checkoutServices, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
-  otherConfirmations, PAY_RETURN, postJson, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
-  type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
+  captureStripeReturn, checkoutSection, CheckoutError, checkoutServices, finalizeAway, finalizeReceipt, forgetAwayReturn, keepAwayReturn, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
+  otherConfirmations, PAY_RETURN, postJson, readAwayReturn, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
+  type AwayReturn, type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
 import { consumeStripeAddonReturn, mountOneTap, type StripeAddonReturn } from "./addons";
 import { consumePayProReturn } from "./paypro";
 import { feedback } from "./ui";
-import { hostTextDefaults, type PaymentTexts } from "../shared/texts";
+import { hostTextDefaults, returnTextDefaults, type PaymentTexts } from "../shared/texts";
 import type { CheckoutForm } from "./pack-form";
 import type { CheckoutTools } from "./pack-checkout";
 
-function hostText(texts: PaymentTexts | undefined, key: keyof typeof hostTextDefaults): string {
-  return typeof texts?.[key] === "string" ? texts[key]! : hostTextDefaults[key];
+const textDefaults = { ...hostTextDefaults, ...returnTextDefaults };
+function hostText(texts: PaymentTexts | undefined, key: keyof typeof textDefaults): string {
+  return typeof texts?.[key] === "string" ? texts[key]! : textDefaults[key];
 }
 
 const PAYMENT_EVENT = "lg-dyn:payment";
@@ -76,6 +77,53 @@ function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt
   return { attempt, token, receipt };
 }
 
+type CheckoutPart = { mode?: string; show?: { payment?: boolean }; source?: { offer?: string; auction?: string }; texts?: PaymentTexts };
+/** The Checkout that sold the plan: on the screen the address names, else the first one with this offer. */
+function soldBy(engine: LgDynEngineApi, section: number, offerId?: string) {
+  const { sections } = engine.config;
+  for (const index of [section, ...sections.keys()]) {
+    for (const part of sections[index]?.components ?? []) {
+      const { mode, show, source, texts } = part.props as CheckoutPart ?? {};
+      if (part.type !== "Checkout" || mode === "one_tap" || !show?.payment || !source) continue;
+      if (source.auction || !offerId || source.offer === offerId) return { section: index, checkoutSource: source.auction ?? source.offer, texts };
+    }
+  }
+}
+
+/** Asks the server about a purchase this browser doesn't remember. No payment form opens before the answer. */
+function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, resume: (returned: BankReturn) => void): Promise<void> {
+  return new Promise(done => {
+    function say(key: keyof typeof returnTextDefaults, retry?: () => void) {
+      const screen = engine.sectionEl(engine.current());
+      const texts = soldBy(engine, away.section)?.texts;
+      const note = document.createElement("div");
+      // A question that stays open stands above every screen. A final answer belongs to this one.
+      if (retry) screen?.before(note);
+      else screen?.prepend(note);
+      feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); }));
+    }
+    async function ask() {
+      try {
+        const { returned, ...receipt } = await finalizeAway(quote, away);
+        const { offerId, planId, fallback } = returned;
+        resume({ away: true, token: null, receipt: Promise.resolve(receipt), attempt: {
+          attemptId: away.attemptId, section: 0, ...soldBy(engine, away.section, offerId), offerId, planId,
+          subscriptionId: receipt.transactionId, stripeIntentId: away.paymentIntent, emitMoments: false,
+          paymentMethod: receipt.cardFunding ? "card" : "digital_wallet", ...(fallback && { useFallback: true, fallback }),
+        } });
+      } catch (error) {
+        const code = error instanceof CheckoutError ? error.code : undefined;
+        const refused = code === "BANK_DECLINED";
+        if (!refused && code !== "FINALIZE_NOT_OWNER" && code !== "FINALIZE_GONE") return say("finalize_failed", ask);
+        forgetAwayReturn(quote, away.attemptId);
+        if (code !== "FINALIZE_NOT_OWNER") say(refused ? "bank_declined" : "finalize_gone");
+      }
+      done();
+    }
+    void ask();
+  });
+}
+
 async function mount(view: View, recovery?: Returning): Promise<void> {
   const engine = await booted;
   if (!view.active()) return;
@@ -88,6 +136,8 @@ async function mount(view: View, recovery?: Returning): Promise<void> {
     const mode = "mode" in saved ? saved.mode ?? "buy" : "buy";
     if (quote !== engine.config.quote_id || req.mode !== mode || req.offerId !== saved.offerId || req.planId !== saved.planId ||
         (!("token" in returning) && (checkoutSection(view.el, engine) !== saved.section || req.priceListId !== saved.priceListId))) {
+      // The server named this purchase, so it finishes by itself. There is no plan to choose again.
+      if ("away" in returning) return;
       const texts = req.texts ?? saved.texts;
       feedback(view.el, hostText(texts, "retry")).showError(hostText(texts, "outcome" in returning ? "choose_paypro_plan" : "choose_bank_plan"));
       return;
@@ -191,6 +241,12 @@ runtime.register("l10", { boot(engine) {
   const bank = bankId && arrival.searchParams.get(PAY_RETURN) === "1" ?
     confirmations.find(({ attempt }) => attempt.stripeIntentId === bankId) : undefined;
   if (bank) selected = bank.attempt;
+  let away = readAwayReturn(quote, arrival);
+  if (away && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
+  if (away) {
+    keepAwayReturn(quote, away);
+    selected = null;
+  }
   const token = selected ? readBankToken(selected.attemptId) ?? confirmations.find(({ attempt }) => attempt.attemptId === selected.attemptId)?.token : undefined;
   const returned = consumeStripeAddonReturn(quote, arrival) ?? consumePayProReturn(quote) ?? restoreBankReturn(quote, selected, token);
   arrival.search = "";
@@ -231,7 +287,8 @@ runtime.register("l10", { boot(engine) {
     const other = restoreBankReturn(quote, attempt, token, false);
     if (other) resumeCheckout(other, !!recoveryState.pending);
   }
-  start(engine);
+  if (away) void finishAway(engine, quote, away, resumeCheckout).then(() => start(engine));
+  else start(engine);
 } });
 runtime.payment = host;
 const detail = { payment: host };

@@ -20,6 +20,8 @@ const browser = window as Window & {
 export const runtime = browser[RUNTIME_GLOBAL]!;
 export const STRIPE_JS_URL = "https://js.stripe.com/v3/";
 export const PAY_RETURN = "lg_pay_return";
+export const PAY_ATTEMPT = "lg_pay_attempt";
+export const PAY_SECTION = "lg_pay_section";
 export const PAYPRO_RETURN = "lg_pp_return";
 export const PAYMENT_INFO_ADDED = "payment_info_added";
 export const PAYMENT_FAILED = "payment_failed";
@@ -251,16 +253,77 @@ export interface BankReturn {
   // A local recovery uses the HttpOnly proof (null). Missing recovery data is undefined.
   attempt: SavedAttempt; token: string | null | undefined; bankSearch?: string;
   receipt?: Promise<StripeReceipt>;
+  /** Nothing was remembered here: the server named the purchase. */
+  away?: true;
 }
-export type StripeBankReturn = Omit<BankReturn, "bankSearch"> & { failed?: boolean; refusedSecret?: string };
+export type StripeBankReturn = Omit<BankReturn, "bankSearch" | "away"> & { failed?: boolean; refusedSecret?: string };
 export async function finalizeReceipt(quote: string, attempt: SavedAttempt, token: string | null, auth: boolean): Promise<StripeReceipt> {
   const receipt = await postJson<StripeReceipt>("stripe/finalize", {
     quote_id: quote, attempt_id: attempt.attemptId, subscription_id: attempt.subscriptionId, finalize_token: token ?? undefined,
   }, { auth });
-  if (receipt.transactionId !== attempt.subscriptionId || !Number.isSafeInteger(receipt.amountCents) ||
+  checkReceipt(receipt, attempt.subscriptionId);
+  return receipt;
+}
+function checkReceipt(receipt: StripeReceipt, transactionId: string): void {
+  if (receipt.transactionId !== transactionId || !Number.isSafeInteger(receipt.amountCents) ||
       receipt.amountCents < 0 || !/^[a-z]{3}$/i.test(receipt.currency) ||
       receipt.amount !== undefined && (!Number.isFinite(receipt.amount) || receipt.amount < 0)) throw new Error();
-  return receipt;
+}
+
+/** The bank's address in a browser that remembers nothing. It stays in the tab until the purchase is finished. */
+export type AwayReturn = { attemptId: string; section: number; paymentIntent: string; clientSecret: string };
+export type AwayReceipt = StripeReceipt & {
+  returned: { offerId: string; planId: string; fallback?: Prepared["fallback"]; testToken?: string };
+};
+const awayKey = (quote: string): string => "lg-dyn-return:" + quote;
+
+export function readAwayReturn(quote: string, { searchParams: params }: URL): AwayReturn | undefined {
+  const attemptId = params.get(PAY_ATTEMPT);
+  const paymentIntent = params.get("payment_intent");
+  const clientSecret = params.get("payment_intent_client_secret");
+  if (params.get(PAY_RETURN) === "1" && attemptId && paymentIntent && clientSecret) {
+    return { attemptId, section: Number(params.get(PAY_SECTION)), paymentIntent, clientSecret };
+  }
+  if (params.has(PAY_RETURN)) return;
+  try { return JSON.parse(window.sessionStorage.getItem(awayKey(quote)) ?? "null") ?? undefined; }
+  catch { /* A malformed or inaccessible entry names no purchase. */ }
+}
+
+export function keepAwayReturn(quote: string, away: AwayReturn): void {
+  try { window.sessionStorage.setItem(awayKey(quote), JSON.stringify(away)); }
+  catch { /* This page can still finish it. */ }
+}
+
+export function forgetAwayReturn(quote: string, attemptId: string): void {
+  try {
+    if (window.sessionStorage.getItem(awayKey(quote))?.includes(attemptId)) window.sessionStorage.removeItem(awayKey(quote));
+  } catch { /* Storage unavailable. */ }
+}
+
+const AWAY_LIMIT_MS = 10_000;
+export async function finalizeAway(quote: string, away: AwayReturn): Promise<AwayReceipt> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
+  try {
+    // Activation can lag behind the bank's yes, as in the open checkout.
+    for (const delay of [500, 1500, 0]) {
+      try {
+        const receipt = await postJson<AwayReceipt>("stripe/finalize", {
+          quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
+        }, { signal: controller.signal });
+        checkReceipt(receipt, receipt.transactionId);
+        // A test purchase stays a test, a real one stays real, whatever this browser is.
+        const test = receipt.returned.testToken;
+        browser[GLOBAL_TEST_TOKEN] = test;
+        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": !!test });
+        return receipt;
+      } catch (error) {
+        if (!delay || !(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+    throw new Error();
+  } finally { clearTimeout(timer); }
 }
 const attemptKey = (quote: string): string => "lg-dyn-pay:" + quote;
 const proofKey = (id: string): string => "lg_dyn_ft_" + id;
@@ -313,6 +376,7 @@ export function readBankToken(attemptId: string): string | null {
 }
 
 export function clearBankToken(quote: string, attemptId: string): void {
+  forgetAwayReturn(quote, attemptId);
   try {
     window.sessionStorage.removeItem(proofKey(attemptId));
     window.sessionStorage.removeItem(pendingKey(quote, attemptId));
@@ -386,7 +450,7 @@ export function cleanPayProReturnUrl(url: URL): URL {
 // Strip provider credentials before the engine snapshots the address for its first beacon.
 export function captureStripeReturn(): URL {
   const original = new URL(window.location.href);
-  const keys = [PAY_RETURN, "payment_intent", "payment_intent_client_secret", "setup_intent", "setup_intent_client_secret"];
+  const keys = [PAY_RETURN, PAY_ATTEMPT, PAY_SECTION, "payment_intent", "payment_intent_client_secret", "setup_intent", "setup_intent_client_secret"];
   if (keys.some(key => original.searchParams.has(key))) {
     const clean = new URL(original.href);
     for (const key of [...keys, "redirect_status"]) clean.searchParams.delete(key);
