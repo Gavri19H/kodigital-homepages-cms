@@ -82,6 +82,21 @@ export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtra
   return price;
 }
 
+/** The price of a plan whose charge the payment step has set. Only a saving the page already showed is crossed out. */
+export function chargedPrice(answer: OfferAnswer, typed: TodayPrice, cents: number): TodayPrice {
+  if (cents === typed.cents) return typed;
+  const price: TodayPrice = { cents, savingPct: 0, ...(typed.list && { list: typed.list }) };
+  const saved = Math.max(0, (typed.crossed ?? cents) - cents);
+  if (saved) {
+    price.crossed = typed.crossed;
+    price.savingPct = Math.floor(saved * 100 / typed.crossed!);
+    if (typed.list?.label) {
+      price.badge = fillPattern(typed.list.label, { list: typed.list.name, pct: price.savingPct, amount: formatMoney(saved, answer.currency) });
+    }
+  }
+  return price;
+}
+
 // The plan renderer already has the product from the operator-ordered list.
 export function productPrice(answer: OfferAnswer, product: OfferProduct, appliedExtraKey?: string): TodayPrice {
   const regular = product.regular_cents;

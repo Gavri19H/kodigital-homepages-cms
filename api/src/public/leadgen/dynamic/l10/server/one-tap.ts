@@ -4,7 +4,8 @@ import { safeErrorName } from "../../../../../safety/safe-error";
 import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, listCustomerSubscriptions } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
-import { resolveCardFallback } from "./intent";
+import { oneTapCharge } from "./charged-price";
+import { resolveCardFallback, shownTotal } from "./intent";
 import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
 import { checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
 import { configuredAppPlanId, requirePlanId } from "./plans";
@@ -70,7 +71,7 @@ async function readInput(c: PaymentContext) {
   const email = body.email ?? labels.email;
   return {
     quote_id, source, product_id, attempt_id, previous_attempt_id, price_list_id, ticket: body.ticket, labels,
-    email: typeof email === "string" ? email : undefined, verifyOnly: body.verify_only === true,
+    email: typeof email === "string" ? email : undefined, verifyOnly: body.verify_only === true, shown: shownTotal(body),
     useFallback: "offer" in source && body.use_fallback === true,
   };
 }
@@ -163,16 +164,17 @@ async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fa
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
   const offer = fallback?.offer ?? source;
-  const product = fallback?.product ?? findProduct(source, input.product_id);
+  const listed = fallback?.product ?? findProduct(source, input.product_id);
   const priceListId = fallback ? fallback.priceListId : input.price_list_id;
-  if (product.addon_route) throw denied();
-  const signedFirstPrice = input.ticket !== undefined && !input.useFallback ? product.first_cents : undefined;
-  const amount = listItemFor(offer, priceListId, product.id)?.price_cents ?? signedFirstPrice ?? product.regular_cents;
-  const coupon = couponFor(offer, priceListId, product.id);
+  if (listed.addon_route) throw denied();
+  const signedFirstPrice = input.ticket !== undefined && !input.useFallback ? listed.first_cents : undefined;
+  const typed = listItemFor(offer, priceListId, listed.id)?.price_cents ?? signedFirstPrice ?? listed.regular_cents;
+  const coupon = couponFor(offer, priceListId, listed.id);
   if (priceListId !== undefined && !coupon) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
+  const { product, amount } = await oneTapCharge(env, offer, listed, typed, coupon);
   const currency = offer.currency_display.toLowerCase();
   if (!Number.isSafeInteger(amount) || amount < 0 || !/^[a-z]{3}$/u.test(currency)) throw new OfferError("INVALID_OFFER_PRICE", 422);
-  return { product, amount, currency, coupon };
+  return { product, typed, amount, currency, coupon };
 }
 
 type Selection = Awaited<ReturnType<typeof selectProduct>>;
@@ -354,6 +356,14 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
       // A browser returning from bank authentication can only inspect the original charge.
       if (input.verifyOnly) throw denied();
       const selection = await selectProduct(c.env, source, input, fallback);
+      const { amount, currency } = selection;
+      // An older page names no total. It was drawn from the typed price.
+      const shown = input.shown ?? { amountCents: selection.typed, currency };
+      if (shown.amountCents !== amount || shown.currency !== currency) {
+        // An attempt that may already have charged keeps its own amount. It never becomes a new purchase here.
+        if (input.shown && !attempt) return json({ status: "changed", amountCents: amount, currency });
+        throw new OfferError("PRICE_CHANGED", 409);
+      }
       if (!attempt || attempt.resultJson === null) {
         const defaults = {
           ab_variant: checkoutAbVariant(offer.label_settings.ab_variant ?? input.labels.ab_variant),
