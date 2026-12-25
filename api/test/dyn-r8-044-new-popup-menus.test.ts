@@ -53,13 +53,12 @@ const visitor = async (width: number) => {
  *  the mouse presses where it is at that moment. Only the button itself may lie there. */
 const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
   const button = page.locator('[data-question-id="q_allparts_1"]').first();
-  const floating = await page.waitForFunction(async (el: any) => {
-    if (el.getAttribute("data-lg-motion") !== "done" || !el.getAnimations().some((run: any) => run.animationName === "lg-dyn-float" && run.playState === "running")) return null;
-    const before = el.getBoundingClientRect().top;
-    await new Promise(next => (globalThis as any).requestAnimationFrame(next));
-    const box = el.getBoundingClientRect();
-    return box.top === before ? null : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-  }, await button.elementHandle(), { timeout: 10_000 });
+  const floating = await page.waitForFunction((el: any) => { // asked once a frame
+    const floats = el.getAttribute("data-lg-motion") === "done" && el.getAnimations().some((run: any) => run.animationName === "lg-dyn-float" && run.playState === "running");
+    const box = el.getBoundingClientRect(), before = el.topBefore;
+    el.topBefore = floats ? box.top : undefined;
+    return before !== undefined && floats && box.top !== before ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+  }, await button.elementHandle(), { polling: "raf", timeout: 10_000 });
   const at = (await floating.jsonValue())!;
   expect(await button.evaluate((el: any, { x, y }) => el.contains((globalThis as any).document.elementFromPoint(x, y)), at), "the button lies under the press").toBe(true);
   await page.evaluate(() => (globalThis as any).addEventListener("click", (e: any) => { e.stopImmediatePropagation(); e.preventDefault(); }, true));
