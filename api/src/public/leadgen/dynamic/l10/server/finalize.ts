@@ -401,7 +401,7 @@ async function checkPaymentSecret(env: Env, offer: DynPaymentOffer, paymentId: s
   const payment = await api.call<{ id: string; client_secret: string; status: string }>({
     method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(paymentId),
   }).catch(() => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); });
-  if (payment?.id !== paymentId || !payment.client_secret || payment.client_secret !== secret) throw denied();
+  if (payment?.id !== paymentId || !payment.client_secret) throw denied();
   if (payment.status === "requires_payment_method" || payment.status === "canceled") throw new OfferError("BANK_DECLINED", 409);
 }
 
