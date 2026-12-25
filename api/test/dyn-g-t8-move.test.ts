@@ -2,7 +2,7 @@
 // screen, or out of its container, keeping its id, settings, rules and text.
 // Runs the SERVED Studio script (vm slice of the real page) on a real tree.
 import { runInNewContext } from "node:vm";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { describe, afterEach, beforeEach, expect, it } from "vitest";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
@@ -30,7 +30,7 @@ function islandFunction(script: string, name: string): string {
 
 const FUNCTIONS = [
   "trimStr", "cloneJson", "typeMeta", "isContainerType", "typeLabel", "walkTree", "findRefIn", "findRef",
-  "isInSubtree", "subtreeMaxContainerDepth", "moveNodeTo", "nodeRowId", "cleanupLayout", "clearNodeRow",
+  "isInSubtree", "subtreeMaxContainerDepth", "foldItemFor", "sayIfOpen", "moveNodeTo", "nodeRowId", "cleanupLayout", "clearNodeRow",
   "countRowMembersInList", "dissolveIfRemainder", "leaveRow",
   "moveIntoTargets", "moveIntoContainer", "moveOutOfContainer",
 ];
@@ -49,7 +49,7 @@ async function studio(content: Tree) {
   runInNewContext([
     "function afterModelChange() { changes += 1; }",
     "function showRefusal(m) { refusals.push(m); }",
-    ...FUNCTIONS.map(name => islandFunction(script, name)),
+    ...FUNCTIONS.filter(name => script.includes(`  function ${name}(`)).map(name => islandFunction(script, name)),
   ].join("\n"), sandbox);
   return { html, document, sandbox, run: (expr: string) => runInNewContext(expr, sandbox) };
 }
@@ -169,4 +169,40 @@ it("fills the picker from the live tree and shows Move out only inside a contain
   (s.sandbox as unknown as { updateMoveControls(n: unknown): void }).updateMoveControls(node("q_height"));
   expect(select.querySelectorAll("option").map(o => o.getAttribute("value") ?? "")).toEqual(["", "q_card"]);
   expect(doc.querySelector('[data-studio-act="move-out"]')!.hidden).toBe(false);
+});
+
+describe("B174: a part moved into a Fold-out folds with it", () => {
+  const words = (id: string, text = id) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
+  const item = (id: string) => ({ type: "Stack", question_id: id, children: [words(id + "_title"), words(id + "_body")] });
+  const fold = (...children: object[]) => ({ type: "Stack", question_id: "q_fold", props: { dyn: { show_as: { mode: "collapsible" } } }, children });
+  type Node = { question_id: string; children?: Node[] };
+  const ids = (nodes: Node[]): unknown[] => nodes.map(n => n.children ? [n.question_id, ...ids(n.children)] : n.question_id);
+  const open = async (...components: object[]) => {
+    const s = await studio({ components } as Tree);
+    return { ...s, now: () => ids(s.sandbox.state.content.components as unknown as Node[]) };
+  };
+  const one = ["q_one", "q_one_title", "q_one_body"], two = ["q_two", "q_two_title", "q_two_body"];
+
+  it.each([words("q_move"), { type: "QuestionHeadline", question_id: "q_move", props: { text: "Head" } },
+    { type: "ImageBlock", question_id: "q_move", props: {} }, { ...height, question_id: "q_move" }])("$type: into the item above, and out again", async part => {
+    const s = await open(fold(item("q_one"), item("q_two")), part, words("q_more"));
+    expect(s.run("moveIntoContainer('q_move', 'q_fold') && moveIntoContainer('q_more', 'q_fold')")).toBe(true);
+    expect(s.now()).toEqual([["q_fold", one, [...two, "q_move", "q_more"]]]);
+    expect(s.sandbox.refusals).toEqual([]);
+    expect(s.run("moveOutOfContainer('q_move')")).toBe(true);
+    expect(s.now()).toEqual([["q_fold", one, [...two, "q_more"]], "q_move"]);
+  });
+  it("dropped between two items: the one above; before the first: the first; a whole item stays an item", async () => {
+    const s = await open(fold(item("q_one"), item("q_two")), words("q_a"), words("q_b"), item("q_three"));
+    s.run("moveNodeTo('q_a', 'q_fold', 1); moveNodeTo('q_b', 'q_fold', 0); moveNodeTo('q_three', 'q_fold', 1)");
+    expect(s.now()).toEqual([["q_fold", [...one, "q_a", "q_b"], ["q_three", "q_three_title", "q_three_body"], two]]);
+  });
+  it("says why a lone text or picture stays open, and is quiet once it folds", async () => {
+    const s = await open(fold(), words("q_a"), words("q_b"));
+    s.run("moveIntoContainer('q_a', 'q_fold')");
+    expect(s.sandbox.refusals).toEqual(["This text stays open: a Fold-out needs a title and something under it. Put another part into it."]);
+    s.run("moveIntoContainer('q_b', 'q_fold')");
+    expect(s.now()).toEqual([["q_fold", "q_a", "q_b"]]);
+    expect(s.sandbox.refusals).toHaveLength(1);
+  });
 });

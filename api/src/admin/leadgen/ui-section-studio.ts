@@ -8123,6 +8123,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
         showRefusal('A question group holds questions only \\u2014 ' + typeLabel(type) + ' cannot go inside it.');
         return null;
       }
+      var foldItem = typeof foldItemFor === 'function' && !isContainerType(type) ? foldItemFor(ref.node, index, { type: type }) : null;
+      if (foldItem) { ref = { node: foldItem, depth: ref.depth + 1 }; index = null; }
       if (!ref.node.children) { ref.node.children = []; }
       target = ref.node.children;
       depth = ref.depth + 1;
@@ -8154,6 +8156,37 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var parentQid = ref.parent ? ref.parent.question_id : null;
     return addComponentAt(type, parentQid, ref.index + (where === 'after' ? 1 : 0), childTypes, defaultProps);
   }
+  // Where a part put into a Fold-out has to stand to fold. The visitor folds each item (a group with a title text) on its own, so a
+  // part beside the items would stay open: it goes to the end of the item above it, or of the first one. null: it can stay where it is.
+  function foldItemFor(holder, index, node) {
+    var show = holder.props && holder.props.dyn && holder.props.dyn.show_as;
+    if (!show || show.mode !== 'collapsible') { return null; }
+    function titled(n) {
+      return n.type === 'TextBlock' || n.type === 'QuestionHeadline' || n.type === 'Subheadline' || (n.children || []).some(titled);
+    }
+    function folds(n) {
+      var parts = n.children || [];
+      while (parts.length === 1) { parts = parts[0].children || []; }
+      return parts.some(titled);
+    }
+    if (folds(node)) { return null; }
+    var list = holder.children || [], found = null, i;
+    for (i = 0; i < list.length; i++) {
+      if (list[i] === node || !isContainerType(list[i].type) || !(list[i].children || []).some(titled)) { continue; }
+      if (found && typeof index === 'number' && i >= index) { break; }
+      found = list[i];
+    }
+    return found;
+  }
+  // Says why a part just put into a Fold-out can't fold yet: without items, its own parts fold as one, a title text and the rest.
+  function sayIfOpen(holder) {
+    var show = holder && holder.props && holder.props.dyn && holder.props.dyn.show_as, list = (holder && holder.children) || [];
+    if (!show || show.mode !== 'collapsible' || list.some(function (n) { return n.children && n.children.length; })) { return; }
+    var title = list.some(function (n) { return n.type === 'TextBlock' || n.type === 'QuestionHeadline' || n.type === 'Subheadline'; });
+    if (title && list.length > 1) { return; }
+    showRefusal(title ? 'This text stays open: a Fold-out needs a title and something under it. Put another part into it.'
+      : 'This part stays open: a Fold-out needs a title. Put a text into it.');
+  }
   function moveNodeTo(qid, parentQid, index) {
     var ref = findRef(qid);
     if (!ref) { return false; }
@@ -8175,6 +8208,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
         showRefusal('A question group holds questions only \\u2014 ' + typeLabel(ref.node.type) + ' cannot go inside it.');
         return false;
       }
+      var foldItem = typeof foldItemFor === 'function' && ref.parent !== pref.node ? foldItemFor(pref.node, index, ref.node) : null;
+      if (foldItem) { pref = { node: foldItem, depth: pref.depth + 1 }; index = null; }
       if (!pref.node.children) { pref.node.children = []; }
       target = pref.node.children;
       depth = pref.depth + 1;
@@ -8189,6 +8224,7 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     if (at > target.length) { at = target.length; }
     target.splice(at, 0, ref.node);
     afterModelChange();
+    if (pref && ref.parent !== pref.node && typeof sayIfOpen === 'function') { sayIfOpen(pref.node); }
     return true;
   }
   function moveWithin(qid, delta) {
@@ -8256,6 +8292,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     if (!ref || !ref.parent) { return false; }
     var pref = findRef(ref.parent.question_id);
     if (!pref) { return false; }
+    // Out of an item of a Fold-out means out of the Fold-out: beside its items the part would go straight back in.
+    if (pref.parent && typeof foldItemFor === 'function' && foldItemFor(pref.parent, pref.index + 1, ref.node)) { pref = findRef(pref.parent.question_id); }
     leaveRow(qid);
     return moveNodeTo(qid, pref.parent ? pref.parent.question_id : null, pref.index + 1);
   }
