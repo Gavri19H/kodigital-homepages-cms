@@ -10,7 +10,34 @@ const line = (day: number, cents: number) => `day ${day} $${(cents / 100).toFixe
 const fourWeekly = (from: number) => { const out: string[] = []; for (let day = from; day <= DAYS; day += 28) out.push(line(day, 2499)); return out; };
 
 // What the card company was asked at c68ec6663 for a plan without trial days, recorded there by this same file.
-const RECORD: Partial<Record<Name, string[]>> = {};
+const RECORD: Partial<Record<Name, string[]>> = {
+  A: [
+    "GET /v1/prices/price_fixture1w |  | key none | version 2025-10-29.clover",
+    "GET /v1/customers/search?query=metadata%5B%27userId%27%5D%3A%27000000000000000000000001%27&limit=2 |  | key none | version 2025-10-29.clover",
+    "POST /v1/customers | email=buyer%40example.com&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5BuserId%5D=000000000000000000000001&metadata%5Borigin%5D=movetogether-payment&metadata%5BsignupIp%5D=192.0.2.7 | key pw-cust-000000000000000000000001 | version 2025-10-29.clover",
+    "GET /v1/subscriptions?customer=cus_fixture1&status=all&limit=100&expand%5B%5D=data.latest_invoice |  | key none | version 2025-10-29.clover",
+    "POST /v1/subscriptions | items%5B0%5D%5Bprice%5D=price_fixture1w&description=One+week+subscription&payment_behavior=default_incomplete&payment_settings%5Bsave_default_payment_method%5D=on_subscription&expand%5B%5D=latest_invoice.confirmation_secret&expand%5B%5D=pending_setup_intent&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5Bcard_funding%5D=credit&metadata%5Bab_variant%5D=unset&metadata%5BuserId%5D=000000000000000000000001&metadata%5BplanId%5D=100000000000000000000002&metadata%5Bcategory%5D=primary&metadata%5Borigin%5D=movetogether-payment&metadata%5Bplan_type%5D=1_week_trial&metadata%5Btransitions_to%5D=100000000000000000000001&metadata%5BpwAttemptId%5D=<id1>&customer=cus_fixture1 | key pw-sub-000000000000000000000001-100000000000000000000002-<id1> | version 2025-10-29.clover",
+    "GET /v1/subscriptions/sub_fixture1?expand%5B%5D=latest_invoice&expand%5B%5D=default_payment_method&expand%5B%5D=schedule |  | key none | version 2025-10-29.clover",
+    "GET /v1/subscriptions?customer=cus_fixture1&status=all&expand%5B%5D=data.latest_invoice&limit=100 |  | key none | version 2025-10-29.clover",
+    "GET /v1/subscription_schedules?customer=cus_fixture1&limit=100 |  | key none | version 2025-10-29.clover",
+    "POST /v1/subscription_schedules | from_subscription=sub_fixture1 | key pw-fin-<id2> | version 2025-10-29.clover",
+    "POST /v1/subscription_schedules/sub_sched_fixture2 | phases%5B0%5D%5Bitems%5D%5B0%5D%5Bprice%5D=price_fixture1w&phases%5B0%5D%5Bstart_date%5D=<start+0>&phases%5B0%5D%5Bduration%5D%5Binterval%5D=week&phases%5B0%5D%5Bduration%5D%5Binterval_count%5D=1&phases%5B0%5D%5Bdefault_payment_method%5D=pm_fixture&phases%5B0%5D%5Bmetadata%5D%5Bphase_type%5D=1_week_trial&phases%5B1%5D%5Bitems%5D%5B0%5D%5Bprice%5D=price_fixture4w&phases%5B1%5D%5Bbilling_cycle_anchor%5D=phase_start&phases%5B1%5D%5Bproration_behavior%5D=none&phases%5B1%5D%5Bdefault_payment_method%5D=pm_fixture&phases%5B1%5D%5Bmetadata%5D%5Bphase_type%5D=4_week | key none | version 2025-10-29.clover",
+    "POST /v1/customers/cus_fixture1 | invoice_settings%5Bdefault_payment_method%5D=pm_fixture | key none | version 2025-10-29.clover",
+  ],
+  B: [
+    "GET /v1/prices/price_fixture12w |  | key none | version 2025-10-29.clover",
+    "GET /v1/customers/search?query=metadata%5B%27userId%27%5D%3A%27000000000000000000000001%27&limit=2 |  | key none | version 2025-10-29.clover",
+    "POST /v1/customers | email=buyer%40example.com&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5BuserId%5D=000000000000000000000001&metadata%5Borigin%5D=movetogether-payment&metadata%5BsignupIp%5D=192.0.2.7 | key pw-cust-000000000000000000000001 | version 2025-10-29.clover",
+    "GET /v1/subscriptions?customer=cus_fixture1&status=all&limit=100&expand%5B%5D=data.latest_invoice |  | key none | version 2025-10-29.clover",
+    "POST /v1/subscriptions | items%5B0%5D%5Bprice%5D=price_fixture12w&description=Twelve+weeks+subscription&payment_behavior=default_incomplete&payment_settings%5Bsave_default_payment_method%5D=on_subscription&expand%5B%5D=latest_invoice.confirmation_secret&expand%5B%5D=pending_setup_intent&metadata%5Bfunnel_source%5D=join&metadata%5Bsite_host%5D=shop.t20.test&metadata%5Bcard_funding%5D=credit&metadata%5Bab_variant%5D=unset&metadata%5BuserId%5D=000000000000000000000001&metadata%5BplanId%5D=100000000000000000000003&metadata%5Bcategory%5D=primary&metadata%5Borigin%5D=movetogether-payment&metadata%5Bplan_type%5D=12_week&metadata%5Btransitions_to%5D=100000000000000000000001&metadata%5BpwAttemptId%5D=<id1>&customer=cus_fixture1 | key pw-sub-000000000000000000000001-100000000000000000000003-<id1> | version 2025-10-29.clover",
+    "GET /v1/subscriptions/sub_fixture1?expand%5B%5D=latest_invoice&expand%5B%5D=default_payment_method&expand%5B%5D=schedule |  | key none | version 2025-10-29.clover",
+    "GET /v1/subscriptions?customer=cus_fixture1&status=all&expand%5B%5D=data.latest_invoice&limit=100 |  | key none | version 2025-10-29.clover",
+    "GET /v1/subscription_schedules?customer=cus_fixture1&limit=100 |  | key none | version 2025-10-29.clover",
+    "POST /v1/subscription_schedules | from_subscription=sub_fixture1 | key pw-fin-<id2> | version 2025-10-29.clover",
+    "POST /v1/subscription_schedules/sub_sched_fixture2 | phases%5B0%5D%5Bitems%5D%5B0%5D%5Bprice%5D=price_fixture12w&phases%5B0%5D%5Bstart_date%5D=<start+0>&phases%5B0%5D%5Bduration%5D%5Binterval%5D=week&phases%5B0%5D%5Bduration%5D%5Binterval_count%5D=12&phases%5B0%5D%5Bdefault_payment_method%5D=pm_fixture&phases%5B0%5D%5Bmetadata%5D%5Bphase_type%5D=12_week&phases%5B1%5D%5Bitems%5D%5B0%5D%5Bprice%5D=price_fixture4w&phases%5B1%5D%5Bbilling_cycle_anchor%5D=phase_start&phases%5B1%5D%5Bproration_behavior%5D=none&phases%5B1%5D%5Bdefault_payment_method%5D=pm_fixture&phases%5B1%5D%5Bmetadata%5D%5Bphase_type%5D=4_week | key none | version 2025-10-29.clover",
+    "POST /v1/customers/cus_fixture1 | invoice_settings%5Bdefault_payment_method%5D=pm_fixture | key none | version 2025-10-29.clover",
+  ],
+};
 
 describe("the stand-in card company does what its public pages say", () => {
   const tariffs = [{ id: "one", cents: 699, weeks: 1 }, { id: "four", cents: 2499, weeks: 4 }];
@@ -38,7 +65,7 @@ describe("the stand-in card company does what its public pages say", () => {
   });
   it("a trial that is passed again is kept", () => {
     const one = bank(7), id = one.schedule();
-    expect(one.ask("POST", "/subscription_schedules/" + id, first(one.day(0), `&phases[0][end_date]=${one.day(14)}&phases[0][trial_end]=${one.day(7)}`) + next)[0]).toBe(200);
+    expect(one.ask("POST", "/subscription_schedules/" + id, first(one.day(0), `&phases[0][end_date]=${one.day(14)}&phases[0][trial_end]=${one.day(7)}`) + next + "&phases[1][billing_cycle_anchor]=phase_start")[0]).toBe(200);
     expect(one.charges()).toEqual([line(7, 699), line(14, 2499), line(42, 2499)]);
   });
   it("a trial left out of the update is gone, and the charge comes at once", () => {
@@ -161,7 +188,7 @@ describe("T20.1 trial, first plan, next plan", () => {
     return sent.map(one => `${one.line} | ${one.body} | key ${one.key || "none"} | version ${one.version || "none"}`
       .replace(/account\d+\.example/g, "account.example").replace(/((?:%3A|:))\d{4,5}(?=%2F|\/)/g, "$1<port>")
       .replace(/(?<!\d)1[789]\d{8}(?!\d)/g, at => `<start+${Number(at) - start}>`)
-      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?<![0-9a-zA-Z])[0-9a-f]{16,}(?![0-9a-zA-Z])/g, id => {
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?<![0-9a-zA-Z%])[0-9a-f]{16,}(?![0-9a-zA-Z])/g, id => {
         if (/^[01]0{10,}/.test(id)) return id;
         if (!seen.includes(id)) seen.push(id);
         return `<id${seen.indexOf(id) + 1}>`;
