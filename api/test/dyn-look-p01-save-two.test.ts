@@ -229,7 +229,7 @@ describe.each(["theme", "funnel"] as const)("%s look list", scope => {
 
     card.verify(refused || partial ? border : corners, refused || partial ? 99 : 8, !refused && !partial && !lost);
     if (partial) expect(card.status()).toMatch(/^Not saved:/);
-    if (lost) expect(card.status()).toBe(scenario === "lost before" ? "\u201cAnswer card\u201d wasn\u2019t saved: the server didn\u2019t answer. Press Save again." : "Connection lost.");
+    if (lost) expect(card.status()).toBe(scenario === "lost before" ? "\u201cAnswer card\u201d may not be saved: the server didn\u2019t answer. Press Save again." : "Connection lost.");
     button.verify(key, value, !secondRefused);
     third?.verify(corners, 16);
     const expected: Looks = { ...kept };
