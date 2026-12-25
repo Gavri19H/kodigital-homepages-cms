@@ -260,11 +260,9 @@ export function validateOfferCreate(raw: unknown): LeadgenOfferCreateResult {
   let staticOrder: number | null = null;
   if (raw["static_order"] !== undefined && raw["static_order"] !== null) {
     const v = raw["static_order"];
-    if (typeof v !== "number" || !Number.isInteger(v)) {
-      errors["static_order"] = "static_order must be an integer";
-    } else {
-      staticOrder = v;
-    }
+    const problem = orderProblem("Order", v);
+    if (problem !== null) errors["static_order"] = problem;
+    else staticOrder = v as number;
   }
 
   if (Object.keys(errors).length > 0) return { errors, value: null };
@@ -445,7 +443,13 @@ export function regionValueError(dimension: LeadgenRegionDimension, token: strin
 // Validate one region rule: dimension/action from the DDL CHECK enums,
 // values_json a non-empty array of non-empty strings + per-dimension format
 // (D3). `values` accepts the parsed array or the raw values_json string.
-export function validateRegionRule(raw: unknown): LeadgenRegionRuleCreateResult {
+/** An order or priority a person types: 0 or higher. One already stored below 0 may stay until it is changed. */
+export function orderProblem(name: string, value: unknown, stored?: number | null): string | null {
+  if (typeof value === "number" && Number.isInteger(value) && (value >= 0 || value === stored)) return null;
+  return `${name} must be a whole number, 0 or higher. The lowest number goes first.`;
+}
+
+export function validateRegionRule(raw: unknown, storedPriority?: number): LeadgenRegionRuleCreateResult {
   const errors: FieldErrors = {};
   if (!isRecord(raw)) {
     return { errors: { body: "region rule must be a JSON object" }, value: null };
@@ -499,11 +503,9 @@ export function validateRegionRule(raw: unknown): LeadgenRegionRuleCreateResult 
 
   let priority = 100; // DDL default
   if (raw["priority"] !== undefined && raw["priority"] !== null) {
-    if (typeof raw["priority"] !== "number" || !Number.isInteger(raw["priority"])) {
-      errors["priority"] = "priority must be an integer";
-    } else {
-      priority = raw["priority"];
-    }
+    const problem = orderProblem("Priority", raw["priority"], storedPriority);
+    if (problem !== null) errors["priority"] = problem;
+    else priority = raw["priority"] as number;
   }
   let enabled = true; // DDL default
   if (raw["enabled"] !== undefined && raw["enabled"] !== null) {
