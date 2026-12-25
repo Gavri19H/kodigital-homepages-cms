@@ -246,6 +246,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const total = formattedAmount(amountCents, currency);
     const message = text("revised_total", { total });
     ui.showTotal(message);
+    ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(amountCents, currency)));
     if (req.shownAmount) ui.showCharge();
     ui.pay.textContent = text("pay_amount", { amount: total });
     return message;
@@ -615,7 +616,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   ui.express.hidden = true;
   if (!returned) {
     const charged = formattedAmount(amountCents, currency);
-    ui.pay.textContent = text("pay", { amount: req.shownAmount ?? charged });
+    // Without the operator's own words the button names the amount.
+    ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: req.shownAmount ?? charged });
     if (req.shownAmount) ui.showCharge(charged + " " + currency.toUpperCase());
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();

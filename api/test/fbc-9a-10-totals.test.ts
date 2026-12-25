@@ -27,7 +27,7 @@ function storage() {
 type Options = {
   timed?: boolean; listName?: string; texts?: Record<string, string>; preparedCents?: number; intentCents?: number;
   timedPrepare?: Promise<void>; intentReady?: Promise<void>; provider?: "stripe" | "paypro"; currency?: string;
-  splitSummary?: boolean; convertDisplay?: boolean;
+  splitSummary?: boolean; plans?: boolean; firstCents?: number; convertDisplay?: boolean;
 };
 
 async function checkout(options: Options = {}) {
@@ -85,7 +85,7 @@ async function checkout(options: Options = {}) {
   document.createElement = tag => new PageElement(tag);
   const part = { type: "Checkout", question_id: "checkout", dyn_id: "checkout", props: {
     mode: "buy", source: { offer: offerId }, plans_look: "cards", price_shown: "total",
-    show: { summary: !options.splitSummary, payment: true, plans: false, guarantee: false },
+    show: { summary: !options.splitSummary, payment: true, plans: !!options.plans, guarantee: false },
     ...(timed && { timed_list: { timer: clock.id, list: "timer_discount" } }),
     ...(options.texts && { texts: options.texts }),
   } };
@@ -113,7 +113,7 @@ async function checkout(options: Options = {}) {
         offer: { id: offerId, name: "Walking plans", provider, mode: "test" }, arm: "fixed", applied: {}, ticket: "signed",
         currency: options.convertDisplay ? { code: "USD", display: "EUR", decimals: 2, rate: 0.9 }
           : { code: "USD", display: "USD", decimals: 2, rate: 1 },
-        products: [{ id: planId, key: "month", name: "Four weeks", kind: "subscription", regular_cents: 2499,
+        products: [{ id: planId, key: "month", name: "Four weeks", kind: "subscription", regular_cents: 2499, first_cents: options.firstCents,
           interval: { unit: "week", count: 4 } }],
         price_lists: [{ id: listId, key: "timer_discount", name: options.listName ?? "Timer discount", kind: "extra",
           items: [{ product: "month", price_cents: 1699 }] }],
@@ -190,6 +190,7 @@ async function checkout(options: Options = {}) {
   const find = (selector: string) => document.querySelector(selector);
   const pay = () => find(".lg-dyn-pay-submit")!;
   return {
+    text: (selector: string) => find(selector)?.textContent,
     find, pay, requests, prepares, cardAmounts, charges, next: engine.next,
     summary: () => find("[data-l9-total]")!.textContent,
     expire: async () => { vi.advanceTimersByTime(clock.seconds * 1000); await flush(); },
@@ -211,6 +212,21 @@ it("remounts the regular request at zero and uses the prepared amount for summar
     shown: ["Total today:$12.99", "Pay $12.99"], card: [1299], paid: [1299],
   });
   expect(page.next).toHaveBeenCalledOnce();
+});
+
+// S0-0362 (1), (2)
+it.each([[false], [true]])("says the charged 8.00 on the card, the discount, the total and the button when the offer said 5.00 (summary apart %s)", async splitSummary => {
+  const page = await checkout({ timed: false, plans: true, splitSummary, firstCents: 500, preparedCents: 800 });
+  await flush();
+  const form = page.pay();
+  expect({ card: page.text("[data-l9-plan] [data-l9-price]"), discount: page.text("[data-l9-discount]"), total: page.summary(), button: form.textContent })
+    .toEqual({ card: "$8.00", discount: "Introductory discount (67%)\u2212$16.99", total: "Total today:$8.00", button: "Pay $8.00" });
+  await page.purchase();
+  expect([page.pay() === form, page.prepares.length, page.charges]).toEqual([true, 1, [800]]);
+});
+
+it.each([[undefined, "Pay $24.99"], [{ pay: "Join now" }, "Join now"]])("names the amount on Pay unless the operator set the words (%j)", async (texts, label) => {
+  expect((await checkout({ timed: false, texts })).pay().textContent).toBe(label);
 });
 
 it.each([

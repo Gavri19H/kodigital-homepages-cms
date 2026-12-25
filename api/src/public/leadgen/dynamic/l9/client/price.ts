@@ -82,6 +82,12 @@ export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtra
   return price;
 }
 
+/** The price of a product whose charge the payment step has set (a fallback offer's own price). */
+export function chargedPrice(product: OfferProduct, cents: number): TodayPrice {
+  const saved = Math.max(0, product.regular_cents - cents);
+  return { cents, savingPct: Math.floor(saved * 100 / product.regular_cents) || 0, ...(saved && { crossed: product.regular_cents }) };
+}
+
 // The plan renderer already has the product from the operator-ordered list.
 export function productPrice(answer: OfferAnswer, product: OfferProduct, appliedExtraKey?: string): TodayPrice {
   const regular = product.regular_cents;

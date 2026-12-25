@@ -1,7 +1,7 @@
 import { ownColourInk, type FunnelColour } from "../../../designs/colour";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import type { PaymentEngine } from "./pack-payment";
-import { addonComparison, formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
+import { addonComparison, chargedPrice, formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, installPlanOverrideStyle, role } from "./style";
 import type { SummarySettings } from "./summary";
 import { pickedProduct, shownPlans } from "../product-picks";
@@ -87,6 +87,8 @@ export function createPlanPriceCounter(look: SummarySettings["summary_look"], co
 
 type PlanOptions = {
   activate?: () => void;
+  /** The picked plan's charge, when the payment step set another one than the offer. */
+  charged?: number;
   countPrice?: ReturnType<typeof createPlanPriceCounter>;
   formatLine?: (text: string) => string | undefined;
   formatLabel?: (text: string | undefined, fallback: string, defaultLabel?: string) => string;
@@ -266,7 +268,7 @@ export function renderPlans(
       panel.setAttribute("aria-labelledby", button.id);
     }
     const details = panel ?? button;
-    const price = productPrice(answer, product, extra);
+    const price = selected && options?.charged !== undefined ? chargedPrice(product, options.charged) : productPrice(answer, product, extra);
     const comparison = addon && addonComparison(item.compare_at_cents, price.cents, answer.currency);
     const badge = comparison ? comparison.badge : addon ? item.badge || price.badge : price.badge || item.badge;
     // A plan's own ribbon text wins over the Checkout's single Most popular ribbon.
