@@ -121,7 +121,7 @@ function send(text) {
     .then(function (refusal) {
       running = false;
       // The second press means the text it was pressed on; what was typed later stays unsaved.
-      var next = again;
+      var next = again === null ? null : typed();
       again = null;
       if (next !== null && (unsure || next !== stored)) {
         send(next);
