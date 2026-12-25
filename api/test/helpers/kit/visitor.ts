@@ -38,7 +38,7 @@ async function ownScreen(): Promise<{ name: string; process: ChildProcess }> {
 }
 
 export async function startVisitors(partners: Partners): Promise<Visitors> {
-  // Every address but the site's own leads to the partners of the kit (a proxy per visitor); nothing real can be reached.
+  // Every address but the site's own, this machine's too, leads to the partners of the kit (a proxy per visitor); nothing real can be reached.
   // The site turns a browser without a window away as a robot. The kit opens a real window and doesn't change the browser's name.
   const own = await ownScreen();
   const browser = await chromium.launch({ headless: false, env: { ...process.env, DISPLAY: own.name } as Record<string, string>, args: ["--host-resolver-rules=MAP *.localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--ignore-certificate-errors"] }).catch((e) => { own.process.kill(); throw e; });
@@ -48,7 +48,7 @@ export async function startVisitors(partners: Partners): Promise<Visitors> {
     const url = o.testVisit ? await funnel.testUrl() : funnel.url, site = new URL(url).host;
     const from = partners.lines().length, fromArrived = partners.arrived().length, began = Date.now(), story: { at: number; what: string }[] = [];
     const did = (what: string) => { story.push({ at: Date.now(), what }); };
-    const ctx: BrowserContext = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: phone, proxy: { server: `http://127.0.0.1:${partners.port}`, bypass: "*.localhost" } });
+    const ctx: BrowserContext = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: phone, proxy: { server: `http://127.0.0.1:${partners.port}`, bypass: "<-loopback>," + site } });
     const page: Page = await ctx.newPage(); page.setDefaultTimeout(8000);
     let waiting = 0, last = Date.now();
     page.on("pageerror", (e) => did("PAGE ERROR " + e));
@@ -75,10 +75,18 @@ export async function startVisitors(partners: Partners): Promise<Visitors> {
       }
       return "";
     }).catch(() => "");
-    // A request sent while the page goes away never tells that it ended, so an open one holds this up for 2.5 seconds at most.
+    // A call that is open at a partner holds this up until it ends. Any other request holds it up for 2.5 seconds at most:
+    // one sent while the page goes away never tells that it ended.
     const quiet = async () => {
-      const until = Date.now() + 20_000;
-      while (Date.now() < until && Date.now() - Math.max(last, partners.lastArrival()) < (waiting > 0 ? 2500 : 1200)) await pause(100);
+      const start = Date.now();
+      while (partners.open(from).length || Date.now() - Math.max(start, last, partners.lastMove()) < (waiting > 0 ? 2500 : 1200)) {
+        if (Date.now() - start >= 20_000) {
+          const open = partners.open(from).map((c) => `${c.method} ${c.url} (from the ${c.from})`);
+          partners.write({ from: "kit", to: "", method: "", url: "", headers: {}, body: "", what: "still not quiet", note: "quiet() gave up after 20 s; " + (open.length ? "still open: " + open.join(", ") : "requests kept coming") });
+          return;
+        }
+        await pause(100);
+      }
     };
     /** The middle of a button that already stands still. */
     const spot = async (words: string) => { const b = button(words); await b.scrollIntoViewIfNeeded(); const r = (await b.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const; };
@@ -104,7 +112,7 @@ export async function startVisitors(partners: Partners): Promise<Visitors> {
       async back() { const at = Date.now(); did("taps Back"); await page.locator("[data-lg-back]:visible").first().tap(); return at; },
       async reload() { did("reloads"); await page.reload(); },
       async picture(file) { await page.screenshot({ path: file, fullPage: true }); },
-      async leave(how = "to another page") { await quiet(); did(how === "closes the tab" ? how : "goes " + how); if (how === "closes the tab") await page.close(); else await page.goto("about:blank"); last = Date.now(); await quiet(); },
+      async leave(how = "to another page") { await quiet(); did(how === "closes the tab" ? how : "goes " + how); if (how === "closes the tab") await page.close(); else await page.goto("about:blank"); await quiet(); },
       close: () => ctx.close()
     };
   }

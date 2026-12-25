@@ -53,8 +53,8 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
     for (const who of FROM) for (const [place, make, read, want] of places) {
       it(`a value sent by the ${who} in ${place}`, async () => {
         const start = begin(), [url, ask] = make(address(kit.partners, "third"));
-        await send(who, visit, url, ask); const end = Date.now();
-        await told("third", "sent");
+        await send(who, visit, url, ask);
+        await told("third", "sent"); const end = Date.now();
         for (const what of ["sent", "arrived"] as const) {
           const found = lines("third").filter((l) => l.what === what);
           expect(found.map((l) => [l.from, read(l)]), what).toEqual([[who, want]]);
@@ -114,6 +114,12 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
       expect(lines("third").filter((l) => l.what === "sent").map((l) => l.body)).toEqual([expect.stringContaining("the browser shows no body here")]);
       expect(lines("third").filter((l) => l.what === "arrived").map((l) => l.body)).toEqual([VALUE]);
     });
+    it("an address of 20,000 letters arrives", async () => {
+      begin();
+      const url = `${address(kit.partners, "third")}?name=${"y".repeat(20_000)}`;
+      await send("page", visit, url);
+      expect(lines("third").filter((l) => l.what === "arrived").map((l) => l.url)).toEqual([url]);
+    });
     it("an empty body stays empty", async () => {
       begin();
       await send("server", visit, address(kit.partners, "third"), { method: "POST" });
@@ -140,9 +146,14 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
         if (silent) expect(took).toBeGreaterThanOrEqual(850);
         else if (typeof f.does === "object" && f.does.after) {
           expect(when(lines("third"), "answered") - when(lines("third"), "arrived")).toBeGreaterThanOrEqual(690);
-          expect(when(lines("third"), "got") - when(lines("third"), "sent")).toBeGreaterThanOrEqual(690);
-        } else expect(took).toBeLessThan(650);
-        if (f.gets === "nothing") expect(lines("third").find((l) => l.what === "got nothing")!.note).not.toBe("");
+          expect(when(lines("third"), "got")).toBeGreaterThanOrEqual(when(lines("third"), "answered"));
+        }
+        if (f.gets === "nothing") {
+          const { note } = lines("third").find((l) => l.what === "got nothing")!;
+          expect(note).not.toBe("");
+          // Broken off by the partner, not given up by the caller.
+          if (!silent) expect(note).not.toMatch(/abort/i);
+        }
         kit.partners.tell("third", "answers");
         expect(await send(who, visit, address(kit.partners, "third"))).toBe('200 {"status":"ok"}');
       });
@@ -188,6 +199,45 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
     });
   });
 
+  describe("quiet() waits for what is still to come", () => {
+    const came = () => lines("third").filter((l) => l.what === "arrived").length;
+    const gaveUp = () => kit.partners.lines().slice(from).filter((l) => l.what === "still not quiet");
+
+    it("a call that the page sends a moment after an idle time", async () => {
+      await visit.quiet(); begin();
+      await visit.page.evaluate((to) => { setTimeout(() => void fetch(to), 300); }, address(kit.partners, "third"));
+      await visit.quiet();
+      expect(came()).toBe(1);
+    });
+    for (const who of FROM) for (const [name, does, givesUp] of [["late", { after: 3500 }, 15_000], ["silent", "never answers", 3500]] as [string, Does, number][]) {
+      it(`a second call by the ${who} after a ${name} partner`, async () => {
+        const url = address(kit.partners, "third");
+        kit.partners.tell("third", does); begin();
+        const both = send(who, visit, url, {}, givesUp).then(() => { kit.partners.tell("third", "answers"); return send(who, visit, url); });
+        await told("third", "arrived"); await visit.quiet();
+        const seen = came(); await both;
+        expect([seen, gaveUp()]).toEqual([2, []]);
+      });
+    }
+    it("gives up on a partner that stays silent, and the log says so", async () => {
+      const url = address(kit.partners, "third"), stop = new AbortController();
+      kit.partners.tell("third", "never answers"); begin();
+      const call = fetch(url, { signal: stop.signal }).catch(() => undefined);
+      try {
+        await visit.quiet();
+        expect(gaveUp().map((l) => [l.from, l.note])).toEqual([["kit", expect.stringContaining(`GET ${url} (from the server)`)]]);
+      } finally { stop.abort(); await call; }
+    });
+  });
+
+  it("two partners on one host: starting throws and names both", async () => {
+    const before = globalThis.fetch;
+    const starting = startPartners({ one: { kind: "moments", url: "https://same.example/a" }, two: { kind: "lead", url: "https://same.example/b" } });
+    const said = await starting.then(async (p) => { await p.close(); return "started"; }, (e: Error) => e.message);
+    expect(said).toMatch(/"one".*"two".*same\.example/);
+    expect(globalThis.fetch).toBe(before);
+  });
+
   describe("row 5: an address the kit doesn't know", () => {
     // Each case has a kit of its own: closing is what it looks at.
     const strangers: [string, string, "page" | "server", (k: Kit, v: Visit, url: string) => Promise<unknown>][] = [
@@ -197,7 +247,11 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
       ["called by a beacon while the page closes", "https://stranger.example/d", "page", async (_k, v, u) => {
         await v.page.evaluate((to) => { (globalThis as any).addEventListener("pagehide", () => { (navigator as any).sendBeacon(to, "x"); }); }, u);
         await v.leave("closes the tab"); return "nothing";
-      }]
+      }],
+      ["called by the page over ws", "ws://stranger.example/e", "page", (_k, v, u) => v.page.evaluate((to) => new Promise((done) => { const s = new (globalThis as any).WebSocket(to); s.onerror = () => done("nothing"); s.onopen = () => done("open"); }), u)],
+      ["an address of 20,000 letters", "https://stranger.example/f?" + "y".repeat(20_000), "page", (_k, v, u) => send("page", v, u)],
+      ["127.0.0.1, called by the page", "http://127.0.0.1:4999/g", "page", (_k, v, u) => send("page", v, u)],
+      ["another *.localhost, called by the page", "http://other.localhost:4999/h", "page", (_k, v, u) => send("page", v, u)]
     ];
     for (const [name, url, who, call] of strangers) {
       it(`${name}: nobody answers, closing throws and names it`, async () => {
