@@ -6,7 +6,7 @@ import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { click, run, typeOver, until, type Case } from "./helpers/dyn-t03-rows";
+import { click, run, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 120_000, GONE = /no longer exist|does ?n.t exist|does not exist|deleted|missing|\bgone\b|not found/i;
@@ -28,8 +28,8 @@ let made = 0;
 async function place(which: (keyof To)[] = ["answer", "button", "link"]): Promise<Place> {
   const n = ++made, popup = async (name: string) => String((await kit.send("POST", "/sections", { section_name: `${name} ${n}`, activity: "quote_funnel", vertical: "life", headline_text: name, status: "active",
     display_mode: "popup", continue_mode: "button", content_json: { components: plain(name) } })).public_id);
-  const q = await kit.quote(`Links ${n}`, [{ headline: "Start", parts: parts({}) }, { headline: "Target", parts: plain("Target") }, { headline: "Spare", parts: plain("Spare") }]);
-  const p: Place = { id: q.id, funnel: q.funnel, variant: q.variant, section: q.sections[0]!, target: q.sections[1]!, spare: q.sections[2]!, one: await popup("One"), two: await popup("Two"), three: await popup("Three") };
+  const q = await kit.quote(`Links ${n}`, [{ headline: "Start", parts: parts({}) }, { headline: "Spare", parts: plain("Spare") }, { headline: "Target", parts: plain("Target") }]);
+  const p: Place = { id: q.id, funnel: q.funnel, variant: q.variant, section: q.sections[0]!, target: q.sections[2]!, spare: q.sections[1]!, one: await popup("One"), two: await popup("Two"), three: await popup("Three") };
   await rules(p, [p.one, p.two, p.three]);
   const to: To = { answer: p.target, button: p.one, link: p.two };
   await kit.send("PATCH", `/sections/${p.section}`, { content_json: JSON.stringify({ components: parts(Object.fromEntries(which.map(k => [k, to[k]]))) }) });
@@ -51,7 +51,7 @@ async function gone() { const p = await place(); await takeAway(p); return p; }
 const checked = (p: Page) => p.waitForResponse(r => /\/dyn\/check\/section\//.test(r.url()), { timeout: 20_000 });
 async function open(at: Place): Promise<Page> {
   const p = await kit.open(1280, 1000), done = checked(p);
-  await p.goto(`${EDITOR}/admin/leadgen/sections/${at.section}/edit?quote_id=${at.id}&funnel=${at.funnel}`);
+  await visit(p, `${EDITOR}/admin/leadgen/sections/${at.section}/edit?quote_id=${at.id}&funnel=${at.funnel}`);
   await p.locator("[data-outline-row=part]").first().waitFor(); await done; await p.waitForTimeout(500);
   return p;
 }

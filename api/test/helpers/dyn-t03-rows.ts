@@ -36,6 +36,10 @@ export async function until(p: Page, box: Loc, press: () => Promise<unknown>) {
   for (let i = 0; i < 30 && !await box.isVisible(); i++) { await press().catch(() => {}); await p.waitForTimeout(200); }
   await box.waitFor();
 }
+/** Opens an address; the section editor loads itself again after a save, which can break off a person's own load. */
+export async function visit(p: Page, url: string) {
+  for (let i = 0; ; i++) try { return void await p.goto(url); } catch (e) { if (i === 3) throw e; await p.waitForTimeout(1000); }
+}
 export const click = (p: Page, sel: string) => p.locator(sel).filter({ visible: true }).first().click({ timeout: 2500 });
 export async function typeOver(p: Page, box: Loc, words: string) {
   await box.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace"); await p.keyboard.type(words, { delay: 5 });

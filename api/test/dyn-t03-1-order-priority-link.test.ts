@@ -2,8 +2,10 @@
 // the field and the reason; nothing is stored, what was typed stays. Written from the page alone (tasks/T03-tester.md, X92),
 // before any product code of it was read.
 // Readings: Order is the offer's "Order among fixed-price offers". The region rule's Priority stands under the words
-// "Evaluation order": either name counts. The rules a funnel page has a box for ('+ New rule': Priority, Redirect %, Redirect
-// target) are the quote's routing rules; the funnel version's own rule has no box in the editor, so it goes by request only.
+// "Evaluation order": either name counts. The funnel rule is the rule of a funnel version (/variants/:id/rules); it has no
+// box in the editor, so it goes by request only. The rule behind '+ New rule' on the funnel page is the quote's routing rule:
+// the page asks its Redirect % and address; its Priority runs from 1 to 100 by its own rule, so -1 and 1.5 are an extra here
+// and 0 or an older -3 are not asked of it.
 // The installation's setting holds a bare host. Every case prints one line: row, what came.
 import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
@@ -32,7 +34,7 @@ async function set(): Promise<Set> {
   const routing = String((await kit.send("POST", `/quotes/${q.id}/routing-rules`, routingRule())).public_id);
   return { offer, quote: q.id, variant: q.variant, own, routing };
 }
-const region = (priority: number) => ({ dimension: "state", action: "exclude", values: ["CA"], priority, enabled: true });
+const region = (priority: number, public_id?: string) => ({ ...(public_id && { public_id }), dimension: "state", action: "exclude", values: ["CA"], priority, enabled: true });
 const routingRule = (o: Obj = {}): Obj => ({ rule_name: "Way", priority: 5, match_mode: "all", conditions_json: CONDITION, target_funnel_id: null, feed_name: null, value_multiplier: null,
   redirect_pct: 50, target_offer_id: null, redirect_url: GOOD, force_offer_id: null, ...o });
 
@@ -123,10 +125,23 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
 
   for (const [at, v] of [[pctBox, "-1"], [pctBox, "101"], [urlBox, OTHER], [urlBox, NONE]] as const)
     it(`row 2, in the box: ${at.name} ${v}`, () => run(`T03.1 row 2 box ${at.name} ${v}`, c => refusedInBox(c, at, v)), T);
+  for (const [v, sel, field, why] of [["101", pctBox.sel, PCT, RANGE], [OTHER, urlBox.sel, ADDRESS, WHY]] as const)
+    it(`row 2, in the box of a new rule: ${v}`, () => run(`T03.1 row 2 box new rule ${v}`, async c => {
+      const s = await set(), before = store(), p = await kit.open(1280, 1000), on = (n: number) => p.locator("[data-qr-action-toggle]").nth(n).click();
+      await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => click(p, "[data-qr-new]"));
+      await typeOver(p, p.locator("#lg-qr-name"), "New way"); await on(3); await on(4); await click(p, "[data-qr-mode=url]");
+      await typeOver(p, p.locator(pctBox.sel), "50"); await typeOver(p, p.locator(urlBox.sel), GOOD); await typeOver(p, p.locator(sel), v);
+      const came = answer(p); await click(p, "[data-qr-save]"); const status = await came; await p.waitForTimeout(500);
+      const said = (await p.locator(".lg-qr-error").filter({ visible: true }).allInnerTexts()).join(" + ").replace(/\s*\n\s*/g, " + ");
+      c.note(`${status} "${said}"`); c.is("status", status, 400);
+      c.ok("not one sentence that names the field and the reason", field.test(said) && why.test(said) && !said.includes(" + ") && !/needs both/.test(said), said);
+      c.is("the box", await p.locator(sel).inputValue(), v); c.is("the store changed", store() === before, true);
+      await p.context().close();
+    }), T);
   for (const way of PCTS) it(`row 2, by request: ${way.name}`, () => run(`T03.1 row 2 request ${way.name}`, async c => { for (const v of [-1, 101]) await refusedByRequest(c, way, v); }), T);
   for (const way of LINKS) it(`row 2, by request: ${way.name}`, () => run(`T03.1 row 2 request ${way.name}`, async c => { for (const v of [OTHER, NONE]) await refusedByRequest(c, way, v); }), T);
 
-  for (const at of [orderBox, regionBox, ruleBox, pctBox]) for (const v of at === pctBox ? ["0", "100"] : ["0", "1"])
+  for (const at of [orderBox, regionBox, ruleBox, pctBox]) for (const v of at === pctBox ? ["0", "100"] : at === ruleBox ? ["1"] : ["0", "1"])
     it(`row 3, in the box: ${at.name} ${v}`, () => run(`T03.1 row 3 box ${at.name} ${v}`, async c => {
       const s = await set();
       await fresh(at, s, async p => { await typeOver(p, p.locator(at.sel).first(), v); const came = answer(p); await click(p, at.save); c.is("the save", await came, 200); });
@@ -160,19 +175,14 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     await p.context().close();
     c.is("stored", [ofOffer(s), ofRegion(s)], [{ offer_name: "Renamed offer", static_order: -3 }, [-3]]);
   }), T);
-  it("row 4, in the editor: the rule's name, Priority -3", () => run("T03.1 row 4 box rule", async c => {
-    const s = await set(); older(s);
-    await fresh(ruleBox, s, async p => { await typeOver(p, p.locator("#lg-qr-name"), "Renamed rule"); const came = answer(p); await click(p, "[data-qr-save]"); c.is("the save", await came, 200); });
-    c.is("after a reload", await fresh(ruleBox, s, async p => [await p.locator("#lg-qr-name").inputValue(), await value(p, ruleBox)]), ["Renamed rule", "-3"]);
-    c.is("stored", ofRouting(s), { rule_name: "Renamed rule", priority: -3, redirect_pct: 50, redirect_url: GOOD });
-  }), T);
   it("row 4, by request: the name alone, and the name with the old -3 sent along", () => run("T03.1 row 4 request", async c => {
     for (const along of [false, true]) {
       const s = await set(); older(s);
+      const regionId = String(one("SELECT r.public_id AS id FROM leadgen_offer_region_rules r JOIN leadgen_offers o ON o.id = r.offer_id WHERE o.public_id = ?", s.offer).id);
       const how = along ? "sent along" : "name alone", old = along ? { priority: -3 } : {};
-      c.is(`offer, ${how}`, await status("PATCH", `/offers/${s.offer}`, { offer_name: "Again", ...(along && { static_order: -3, region_rules: [region(-3)] }) }), 200);
+      c.is(`offer, ${how}`, await status("PATCH", `/offers/${s.offer}`, { offer_name: "Again", ...(along && { static_order: -3, region_rules: [region(-3, regionId)] }) }), 200); // the editor sends a stored rule with its id
       c.is(`funnel rule, ${how}`, await status("PATCH", `/variants/${s.variant}/rules/${s.own}`, { rule_name: "Again", ...old }), 200);
-      c.is(`routing rule, ${how}`, await status("PATCH", `/routing-rules/${s.routing}`, { rule_name: "Again", ...old }), 200);
+      c.is(`routing rule, ${how}`, await status("PATCH", `/routing-rules/${s.routing}`, { rule_name: "Again" }), 200);
       c.is(`stored, ${how}`, [ofOffer(s), ofRegion(s), ofOwn(s), [ofRouting(s).rule_name, ofRouting(s).priority]],
         [{ offer_name: "Again", static_order: -3 }, [-3], { rule_name: "Again", priority: -3 }, ["Again", -3]]);
     }

@@ -7,7 +7,7 @@ import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, VISITOR, WIDTHS, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { click, run, texts, typeOver, until, type Case } from "./helpers/dyn-t03-rows";
+import { click, run, texts, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 180_000, NAMED = /place\.row|side by side|shar\w+ a row|next part/i;
@@ -33,7 +33,7 @@ async function refused(c: Case, method: string, path: string, looks: Obj, rest: 
   c.ok(`${JSON.stringify(looks)}: no sentence names it`, NAMED.test(r.said) && r.said.split(" ").length > 4, r.said);
   c.is(`${JSON.stringify(looks)}: the store changed`, await store() === before, true);
 }
-const ROWS = [{ slot: { "place.row": "own" } }, { slot: { "place.row": "row_a" } }, { headline: { "text.align": "center" }, slot: { "place.row": "own", "place.align": "center" } }];
+const ROWS = [{ slot: { "place.row": "own" } }, { slot: { "place.row": "row_a" } }, { headline: { "text.align": "center" }, slot: { "place.row": "own", "place.align": "center" } }, { slot: { "place.row@desktop": "own" } }];
 
 /* ---------- the panels ---------- */
 
@@ -41,7 +41,7 @@ const ROWS = [{ slot: { "place.row": "own" } }, { slot: { "place.row": "row_a" }
 const seen = async (p: Page) => {
   const r = await p.evaluate(() => {
     const d = (globalThis as any).document, vis = (s: string) => [...d.querySelectorAll(s)].filter((e: any) => e.checkVisibility());
-    for (let i = 0; i < 3; i++) for (const s of vis("details:not([open]) > summary")) s.parentElement.open = true;
+    for (let i = 0; i < 3; i++) for (const s of vis("details:not([open]) > summary")) if (!/⋯/.test(s.textContent)) s.parentElement.open = true; // not the menus
     return { controls: vis("[data-insp-control], input, select").length,
       keys: vis('[data-look-key="place.row"], [data-look-editing="place.row"], [data-insp-control*="side-by-side-with"]').map((e: any) => e.outerHTML.slice(0, 120)) as string[] };
   });
@@ -49,6 +49,24 @@ const seen = async (p: Page) => {
 };
 const list = (p: Page, sel: string, attr: string): Promise<string[]> => p.evaluate(([s, a]) =>
   [...(globalThis as any).document.querySelectorAll(s)].filter((e: any) => e.checkVisibility()).map((e: any) => e.getAttribute(a)), [sel, attr] as const);
+/** 'Looks of the page elements' (Part and motion defaults, Answers) comes later than the page: every element, every tab of it. */
+async function elements(p: Page, c: Case, where: string): Promise<string[]> {
+  await p.locator("[data-look-kind-toggle]").first().waitFor(); await p.waitForTimeout(300);
+  const kinds = await list(p, "[data-look-kind-toggle]", "data-look-kind-toggle"), keys: string[] = [];
+  for (const k of kinds) {
+    const box = p.locator(`[data-look-kind="${k}"]`), head = p.locator(`[data-look-kind-toggle="${k}"]`);
+    for (let i = 0; i < 10 && await head.getAttribute("aria-expanded") !== "true"; i++) { await head.click(); await p.waitForTimeout(150); }
+    for (const t of await list(p, `[data-look-kind="${k}"] [data-look-tab-toggle]`, "data-look-tab-toggle")) {
+      await box.locator(`[data-look-tab-toggle="${t}"]`).click(); await p.waitForTimeout(60);
+      const s = await seen(p); if (s.hits.length) c.ok(`${where}, ${k}/${t}: a control for it`, false, s.hits.slice(0, 3));
+      keys.push(...(await list(p, `[data-look-kind="${k}"] [data-look-key]`, "data-look-key")).map(x => `${k}:${x}`));
+    }
+    await head.click();
+  }
+  c.note(`${where}, looks of the page elements: ${kinds.length} elements, ${new Set(keys).size} settings`);
+  c.ok("set-up: the part slot's placement was not seen", keys.some(k => /^slot:place\./.test(k)), kinds);
+  return keys;
+}
 /** Walks through every screen and tab that can be seen. */
 async function walk(p: Page, c: Case, where: string, screens: string, attr: string) {
   let controls = 0, panels = 0;
@@ -56,13 +74,13 @@ async function walk(p: Page, c: Case, where: string, screens: string, attr: stri
   await look("as it opens");
   for (const s of await list(p, screens, attr)) {
     await click(p, `[${attr}="${s}"]`).catch(() => {}); await look(s);
-    for (const t of await list(p, "[data-insp-tab-btn]", "data-insp-tab-btn")) { await click(p, `[data-insp-tab-btn="${t}"]`).catch(() => {}); await look(`${s}/${t}`); }
+    for (const t of await list(p, "[data-insp-tab-btn]", "data-insp-tab-btn")) { await click(p, `[data-insp-tab-btn="${t}"]`).catch(() => {}); await look(`${s}/${t}`); if (s === "part-defaults" && t === "Answers") await elements(p, c, where); }
   }
   c.note(`${where}: ${panels} panels, ${controls} controls`);
   return { panels, controls };
 }
 async function partPanel(p: Page, q: { id: string; funnel: string; sections: string[] }) {
-  await p.goto(`${EDITOR}/admin/leadgen/sections/${q.sections[0]}/edit?quote_id=${q.id}&funnel=${q.funnel}`);
+  await visit(p, `${EDITOR}/admin/leadgen/sections/${q.sections[0]}/edit?quote_id=${q.id}&funnel=${q.funnel}`);
   await until(p, p.locator(SIDE), async () => {
     await p.locator("[data-outline-row=part]").first().click({ timeout: 2000 }); await click(p, '[data-insp-tab-btn="Style"]');
     if (!await p.locator(SIDE).isVisible()) await p.locator("[data-insp-entry=part-text] summary").filter({ hasText: /^More placement$/, visible: true }).first().click({ timeout: 2000 });
@@ -79,7 +97,7 @@ async function saveSide(p: Page, q: Parameters<typeof partPanel>[1]) {
 async function places(q: { id: string }) {
   kit.live(q);
   const p = await kit.open(1280, 900);
-  await p.goto(`${VISITOR}/lg`); await p.getByText("Hello left").first().waitFor(); await p.waitForTimeout(600);
+  await visit(p, `${VISITOR}/lg`); await p.getByText("Hello left").first().waitFor(); await p.waitForTimeout(600);
   const [a, b] = [(await p.getByText("Hello left").first().boundingBox())!, (await p.getByText("World right").first().boundingBox())!];
   await p.context().close();
   return { beside: a.x + 20 < b.x && Math.abs(a.y - b.y) < 8, at: [a, b].map(r => [Math.round(r.x), Math.round(r.y)]) };
@@ -96,14 +114,14 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
   for (const width of WIDTHS) {
     it(`row 2: the theme's panels at ${width}`, () => run(`T03.2 row 2 theme ${width}`, async c => {
       const id = await newTheme(), p = await kit.open(width, 1000);
-      await p.goto(`${EDITOR}/admin/leadgen/themes?theme=${id}`); await p.locator("[data-insp-screen]").filter({ visible: true }).first().waitFor(); await p.waitForTimeout(800);
+      await visit(p, `${EDITOR}/admin/leadgen/themes?theme=${id}`); await p.locator("[data-insp-screen]").filter({ visible: true }).first().waitFor(); await p.waitForTimeout(800);
       const w = await walk(p, c, "theme", "[data-insp-screen]", "data-insp-screen");
       c.ok("set-up: too few panels were seen", w.panels > 15 && w.controls > 60, w);
       await p.context().close();
     }), T);
     it(`row 2: the funnel's panels at ${width}`, () => run(`T03.2 row 2 funnel ${width}`, async c => {
       const q = await quote(), p = await kit.open(width, 1000);
-      await p.goto(`${EDITOR}/admin/leadgen/quotes/${q.id}/edit?funnel=${q.funnel}`); await p.locator("[data-tab=themes]").waitFor(); await p.waitForTimeout(800);
+      await visit(p, `${EDITOR}/admin/leadgen/quotes/${q.id}/edit?funnel=${q.funnel}`); await p.locator("[data-tab=themes]").waitFor(); await p.waitForTimeout(800);
       await click(p, "[data-tab=themes]"); const a = await walk(p, c, "Themes tab", "[data-none]", "data-none");
       await click(p, "[data-tab=templates]"); await p.waitForTimeout(500);
       const b = await walk(p, c, "Templates layout", "[data-tplbox-pick]", "data-tplbox-pick");
@@ -143,11 +161,11 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
   it("row 4, in the editor: another look of a theme that holds it", () => run("T03.2 row 4 editor", async c => {
     const id = await olderTheme(), p = await kit.open(1280, 1000), box = p.locator("[data-lg-custom-styling-text]");
     const show = () => until(p, box, async () => { await click(p, "[data-insp-screen=part-defaults]"); await click(p, '[data-insp-tab-btn="Answers"]'); if (!await box.isVisible()) await click(p, 'summary:has-text("Custom styling")'); });
-    await p.goto(`${EDITOR}/admin/leadgen/themes?theme=${id}`); await show();
+    await visit(p, `${EDITOR}/admin/leadgen/themes?theme=${id}`); await show();
     await typeOver(p, box, ".a{color:red}");
     const came = p.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith(`/themes/${id}`)); await click(p, "[data-lg-custom-styling-save]");
     const res = await came; c.is("the save", res.status(), 200);
-    await p.goto(`${EDITOR}/admin/leadgen/themes?theme=${id}`); await show();
+    await visit(p, `${EDITOR}/admin/leadgen/themes?theme=${id}`); await show();
     c.is("after a reload", await box.inputValue(), ".a{color:red}");
     c.note(`stored ${JSON.stringify((await themes())[id].looks)}`); await p.context().close();
   }), T);
