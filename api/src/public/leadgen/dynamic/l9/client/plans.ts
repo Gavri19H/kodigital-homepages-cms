@@ -362,6 +362,7 @@ export function renderPlans(
   if ((picked.interval.unit === "once" || unit === "once") && tokens.test(template)) return;
   const text = template.replace(tokens, token => {
     if (token === "{renews_at}") return money(renewal.regular_cents);
+    if (token === "{renews_into}") return renewal.name;
     if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;
     return token;
   });
