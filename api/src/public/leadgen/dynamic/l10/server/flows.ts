@@ -1,9 +1,12 @@
+import type { StripeApi } from "./stripe-api";
 import { checkoutAbVariant, checkoutFunnelSource, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import type { ResolvedPlan } from "./plans";
 
 export type SubscriptionBranch = "1wk" | "12wk" | "A" | "B" | "C" | "D";
 
 export interface BuildInput {
+  /** The caller adds `extra` to the first invoice. */
+  allowExtra?: boolean;
   plan: ResolvedPlan;
   renewalPlan?: ResolvedPlan;
   couponId?: string;
@@ -21,6 +24,7 @@ export const BRANCH_B_COUPON_ID_TOKEN = "__BRANCH_B_COUPON_ID__";
 export const ATTEMPT_MARKER_KEY = "pwAttemptId";
 
 type BuiltSubscription = {
+  extra?: number;
   createParams: {
     items: { price: string }[];
     description: string;
@@ -47,6 +51,14 @@ export function buildOneTimeIntroCoupon(plan: Pick<ResolvedPlan, "price" | "firs
   };
 }
 
+// A first payment above the regular price: the recurring price stays, the rest is a one-time line on the first invoice.
+export async function firstPaymentExtra(api: StripeApi, priceId: string, currency: string, amount: number) {
+  const price = await api.call<{ product?: string | { id: string } }>({ method: "GET", path: "/v1/prices/" + encodeURIComponent(priceId) });
+  const product = typeof price?.product === "string" ? price.product : price?.product?.id;
+  if (!product) throw new Error("PRICE_PRODUCT_MISSING");
+  return [{ price_data: { currency, product, unit_amount: amount } }];
+}
+
 export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
   const { plan, renewalPlan, couponId, isFirstTime, static: settings } = input;
   const metadata = pickCheckoutLabels(input.checkout, SUBSCRIPTION_CHECKOUT_KEYS);
@@ -64,6 +76,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
   let fallbackName = "4-week";
   let priceId = plan.stripePriceId;
   let discount = couponId;
+  let extra: number | undefined;
   // An explicit coupon leaves the payable total to the invoice.
   let amount: number | null = couponId ? null : plan.price;
 
@@ -78,6 +91,10 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
       metadata.regular_price = String(plan.price);
       discount = BRANCH_B_COUPON_ID_TOKEN;
     }
+    else if (input.allowExtra && !couponId && isFirstTime && firstPrice !== undefined && firstPrice > plan.price) {
+      amount = firstPrice;
+      extra = firstPrice - plan.price;
+    }
   } else if (couponId) {
     branch = "A";
     metadata.is_first_time = String(isFirstTime);
@@ -89,6 +106,11 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
     if (firstPrice < plan.price) {
       branch = "B";
       discount = BRANCH_B_COUPON_ID_TOKEN;
+    } else if (input.allowExtra && !plan.introStripePriceId) {
+      branch = "D";
+      extra = firstPrice - plan.price;
+      // The subscription already runs on its regular price. Finalize has nothing to change (deriveTransition).
+      metadata.regular_price = metadata.first_charge;
     } else {
       if (!plan.introStripePriceId) {
         const code = "FLOW_INTRO_PRICE_REQUIRED";
@@ -120,6 +142,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
       metadata,
     },
     branch,
+    ...(extra && trialDays <= 0 && { extra }),
     expectedFirstCharge: { amount: trialDays > 0 ? 0 : amount, currency: plan.currency },
   };
 }

@@ -937,6 +937,21 @@ describe("Stripe intent", () => {
     expect(sub!.form.get("metadata[ab_variant]")).toBe("unset");
   });
 
+  it.each([[false, 2500, "501"], [true, 2500, "501"], [false, 0, null]] as const)("charges the app plan's own first price (renews into another plan %s, first %s)", async (another, first, extra) => {
+    const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal" };
+    if (another) offer.products = [{ ...item, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];
+    reply("GET", account + "/stripe/plans", { success: true, data: [
+      { ...appPlan, intervalCount: another ? 1 : 4, price: 1999, firstChargePrice: first }, { ...appPlan, _id: renewal.app_plan_id },
+    ] });
+    reply("GET", stripe + "/v1/prices/" + appPlan.stripePriceId, { product: "prod_plan" });
+    expect(await (await prepare()).json()).toMatchObject({ amountCents: first });
+    if (!first) return;
+    expect(await (await intent()).json()).toMatchObject({ amountCents: first });
+    const form = stripeCalls("POST", "/v1/subscriptions")[0]!.form;
+    expect(form.get("items[0][price]")).toBe(appPlan.stripePriceId);
+    expect(form.get("add_invoice_items[0][price_data][unit_amount]")).toBe(extra);
+  });
+
   it("charges the lower first payment of a plan that renews into another plan", async () => {
     const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal" };
     offer.products = [{ ...item, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];

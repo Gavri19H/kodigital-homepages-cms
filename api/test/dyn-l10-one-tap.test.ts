@@ -227,6 +227,16 @@ describe("one-tap charges", () => {
       await expectCharged(await post({ product_id: club.id, ticket: listTicket([]) }), "1000");
     });
 
+    it("charges the shown 25.00 of a 19.99 add-on once and keeps 19.99 as the recurring price", async () => {
+      offer.products = [{ ...club, first_cents: 2500 }];
+      reply("GET " + stripe + "/v1/prices/price_club", { product: "prod_club" });
+      expect((await post({ product_id: club.id, ticket: listTicket([]) })).status).toBe(200);
+      const form = calls.find(call => call.route === createSub)!.form;
+      expect(form.get("items[0][price]")).toBe("price_club");
+      expect(form.get("add_invoice_items[0][price_data][unit_amount]")).toBe("501");
+      expect(form.get("add_invoice_items[0][price_data][product]")).toBe("prod_club");
+    });
+
     it("charges the shown 9.99 when a PayPro add-on falls back to the card", async () => {
       offer.products = [{ ...club }];
       offers.set("lgpo_paypro", { ...offer, id: "lgpo_paypro", provider: "paypro", price_lists: [],

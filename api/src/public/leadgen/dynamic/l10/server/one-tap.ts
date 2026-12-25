@@ -3,7 +3,7 @@ import type { Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
 import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, listCustomerSubscriptions } from "./first-time";
-import { buildOneTimeIntroCoupon } from "./flows";
+import { buildOneTimeIntroCoupon, firstPaymentExtra } from "./flows";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
 import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
@@ -265,6 +265,8 @@ async function charge(
         params: {
           customer, items: [{ price: product.provider_ref }], default_payment_method: method,
           off_session: true, payment_behavior: "error_if_incomplete", expand: ["latest_invoice"],
+          add_invoice_items: !coupon && amount > product.regular_cents
+            ? await firstPaymentExtra(api, product.provider_ref, currency, amount - product.regular_cents) : undefined,
           discounts: discount ? [{ coupon: discount }] : undefined,
           metadata,
         },

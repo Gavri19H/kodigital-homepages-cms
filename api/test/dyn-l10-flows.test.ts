@@ -112,7 +112,14 @@ describe("subscription create parameters", () => {
     expect(built.createParams.metadata).not.toHaveProperty("transitions_to");
   });
 
-  it.each([0, regular.price, undefined])("uses the regular price for a first price of %s", firstChargePrice => {
+  // S0-0353 (1): the page shows 0, and what is shown is charged.
+  it("charges 0 for a first price of 0", () => {
+    const built = buildSubscriptionParams({ ...base, plan: { ...regular, firstChargePrice: 0 } });
+    expect(built.branch).toBe("B");
+    expect(built.expectedFirstCharge.amount).toBe(0);
+  });
+
+  it.each([regular.price, undefined])("uses the regular price for a first price of %s", firstChargePrice => {
     const built = buildSubscriptionParams({ ...base, plan: { ...regular, firstChargePrice } });
     expect(built.branch).toBe("D");
     expect(built.createParams.metadata.is_first_time).toBe("false");

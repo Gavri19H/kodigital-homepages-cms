@@ -13,7 +13,7 @@ import {
   firstAcquisitionFromSubscriptions, isFirstTimeFromList, listCustomerSubscriptions, matchesFailedCreate, selectFailedCreateMatch,
   type StripeSubscriptionLike,
 } from "./first-time";
-import { BRANCH_B_COUPON_ID_TOKEN, ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
+import { BRANCH_B_COUPON_ID_TOKEN, firstPaymentExtra, ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import {
@@ -242,7 +242,7 @@ async function preparePrice(env: Env, selection: Selection) {
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
   const plans = await requestedPlans(env, offer, product, selection.carried);
   const { expectedFirstCharge } = buildSubscriptionParams({
-    ...plans, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
+    ...plans, allowExtra: true, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: true, checkout: {},
     static: offer.label_settings, userId: "",
   });
@@ -432,10 +432,8 @@ async function accountCustomer(
 
 async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, carried = false) {
   let plan = await resolveOfferPlan(env, offer, product);
-  // The live checkout treats an app plan's zero first price as plain pricing.
-  if (plan.firstChargePrice === 0 && offer.payment_settings?.plan_source === "app_account") plan = { ...plan, firstChargePrice: undefined };
   // An app plan can bring a first price of its own.
-  if (carried && !plan.firstChargePrice) plan = { ...plan, firstChargePrice: product.first_cents };
+  if (carried && plan.firstChargePrice === undefined) plan = { ...plan, firstChargePrice: product.first_cents };
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
@@ -715,7 +713,7 @@ async function createSubscription(
     }
   }
   const built = buildSubscriptionParams({
-    ...plans, couponId: couponFor(offer, priceListId, product.id),
+    ...plans, allowExtra: true, couponId: couponFor(offer, priceListId, product.id),
     isFirstTime: audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
     // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
     paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
@@ -730,12 +728,14 @@ async function createSubscription(
     if (typeof coupon?.id !== "string" || !coupon.id) throw new OfferError("COUPON_CREATE_INVALID", 502);
     params.discounts = [{ coupon: coupon.id }];
   }
+  const extraItems = built.extra && { add_invoice_items: await firstPaymentExtra(api, params.items[0]!.price, plan.currency, built.extra)
+    .catch(cause => { throw new OfferError("SUBSCRIPTION_CREATE_FAILED", 502, { cause }); }) };
   const createMetadata = Object.fromEntries(Object.entries(params.metadata).filter(([key]) => !key.startsWith("ltv13_")));
   if (buyer.userId === undefined) delete createMetadata.userId;
   // A typed email cannot authorize use of a previous customer's saved payment method.
   customer ??= await createCustomer(api, customerParams, idempotencyId + "-" + attemptId, legacyCustomer);
   const { subscription, isReplay } = await createWithRecovery(api, {
-    ...params, customer, metadata: purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
+    ...params, ...extraItems, customer, metadata: purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
       { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId }),
   }, idempotencyKey, subscriptions.map(sub => sub.id), audit, () => reportCheckoutWarning(c, {
     operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId: offer.id,
