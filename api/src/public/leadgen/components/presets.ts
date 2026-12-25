@@ -6204,7 +6204,7 @@ export function renderComponent(
 // R6 M05: Style › Width (design_overrides.size.width) on the parts whose own renderer does not read it. A fixed width
 // caps the part's root and centres it (the same s/m/l/full/custom_px resolver as the field parts); absent or Full
 // leaves the markup byte-identical.
-const OWN_WIDTH_TYPES: ReadonlySet<string> = new Set(["QuestionHeadline", "Subheadline", "TextBlock", "ImageBlock", "NumberRangeQuestion", "NameFieldsGroup", "Checkout"]);
+const OWN_WIDTH_TYPES: ReadonlySet<string> = new Set(["QuestionHeadline", "Subheadline", "TextBlock", "ImageBlock", "NumberRangeQuestion", "NameFieldsGroup"]);
 function withOwnWidth(node: DynamicComponentNode, html: string): string {
   if (!html || !OWN_WIDTH_TYPES.has(node.type)) return html;
   const leaf = node as LeadgenComponentNode;
@@ -6214,9 +6214,7 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
   const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
   if (width === undefined || width === "100%") return html;
   const css = `max-width:${width};margin-inline:auto`;
-  // The Checkout's root is its data-lg-dyn host (renderComponentMarkup): it carries no component type.
-  const root = leaf.type as string === "Checkout" ? /^<div data-lg-dyn="[^<>]*>/ : /<[a-z][^<>]* data-component-type="[^"]+"[^<>]*>/;
-  return html.replace(root, tag => / style="/.test(tag)
+  return html.replace(/<[a-z][^<>]* data-component-type="[^"]+"[^<>]*>/, tag => / style="/.test(tag)
     ? tag.replace(/ style="([^"]*)"/, (_all, current: string) => ` style="${mergePartAttr("style", current, css)}"`)
     : tag.slice(0, -1) + ` style="${css}">`);
 }

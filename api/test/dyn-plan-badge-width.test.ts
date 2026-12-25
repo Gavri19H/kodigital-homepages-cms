@@ -1,8 +1,8 @@
-// The plan badge's own ground and text colour, and Style > Width on the plan cards: page, canvas and Preview.
+// The plan badge's own ground and text colour on page, canvas and Preview, and the canvas's still payment form.
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 import worker from "../src/index";
-import { next, startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
+import { next, startBoth, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { env } from "./helpers/x06-a2-sqlite";
 
 const OFFER = "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -12,21 +12,18 @@ const plan = (id: string, plans_look: string, own?: Obj, more: Obj = {}): Obj =>
   source: { offer: OFFER }, mode: "buy", show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look, price_shown: "per_day",
   products: PLANS.map(p => p[0]), picked_first: "4_week", items: Object.fromEntries(PLANS.map(p => [p[0], { badge: "SAVE 61%" }])), ...(own && { plan_cards_look: own }) }, ...more });
 const OWN = { badge_colour: "own_0000ff", badge_text_colour: "own_ffff00" }, LOOK = { look: { chip: { "box.fill.colour": "#0000ff", "text.colour": "#ffff00" } } };
-const size = (width: string): Obj => ({ design_overrides: { size: { width } } });
 const COLOURED = [["fields and a square badge", "list", "f_square"], ...["list", "cards", "tabs"].flatMap(look => [["fields", look, "f_" + look], ["look", look, "l_" + look]])];
 const parts = (): Obj[] => [...["list", "cards", "tabs"].flatMap(look => [plan("f_" + look, look, OWN), plan("l_" + look, look, undefined, LOOK)]),
-  plan("f_square", "list", { ...OWN, badge_look: "square_tag", ribbon_look: "corner_tag", ribbon_colour: "own_c2185b" }), plan("plain", "list"), plan("w_s", "list", undefined, size("s")), plan("w_m", "list", undefined, size("m")), text("t_s", "Words", size("s")), text("t_m", "Words", size("m")), next()];
-const IDS = ["f_list", "l_list", "f_cards", "l_cards", "f_tabs", "l_tabs", "f_square", "plain", "w_s", "w_m", "t_s", "t_m"];
-type Seen = Record<string, { width: number; badges: string[] }>;
+  plan("f_square", "list", { ...OWN, badge_look: "square_tag", ribbon_look: "corner_tag", ribbon_colour: "own_c2185b" }), plan("plain", "list"), next()];
+const IDS = ["f_list", "l_list", "f_cards", "l_cards", "f_tabs", "l_tabs", "f_square", "plain"];
+type Seen = Record<string, { badges: string[] }>;
 const read = (ids: string[]): Seen | null => {
   const d = (globalThis as any).document, out: any = {};
   for (const id of ids) {
     const root = [...d.querySelectorAll(`[data-lg-dyn-id="${id}"],[data-question-id="${id}"]`)].filter((e: any) => e.getClientRects().length).at(-1) as any;
     const badges = [...(root?.querySelectorAll("[data-l9-badge]") ?? [])].filter((e: any) => e.getClientRects().length);
-    if (!root || (!id.startsWith("t_") && !badges.length)) return null;
-    // A text wears its width on the element inside its row, the plan cards on their own root.
-    const box = id.startsWith("t_") ? [root, ...root.querySelectorAll("*")].find((e: any) => /^\d+(\.\d+)?px$/.test((globalThis as any).getComputedStyle(e).maxWidth)) ?? root : root;
-    out[id] = { width: Math.round(box.getBoundingClientRect().width), badges: badges.map((e: any) => { const s = (globalThis as any).getComputedStyle(e); return s.backgroundColor + " / " + s.color; }) };
+    if (!root || !badges.length) return null;
+    out[id] = { badges: badges.map((e: any) => { const s = (globalThis as any).getComputedStyle(e); return s.backgroundColor + " / " + s.color; }) };
   }
   return out;
 };
@@ -57,9 +54,6 @@ it.each(COLOURED)("badge, own colours stored as %s, Plans look %s: chosen ground
 });
 it("a badge without own colours is the same on canvas and Preview as on the page", () => {
   for (const [place, width] of PLACES) expect(seen[place + width]!.plain!.badges, `${place} ${width}`).toEqual(seen["page" + width]!.plain!.badges);
-});
-it.each(["s", "m"])("Width %s draws as on a text", key => {
-  for (const [place, width] of PLACES) expect(seen[place + width]!["w_" + key]!.width, `${place} ${width}`).toBe(seen["page" + width]!["t_" + key]!.width);
 });
 it("canvas: the still payment form keeps the page's space above it; after a failed request the server's drawing stands, not the old copy", async () => {
   const pay = plan("pay", "cards", { size: "large" });
