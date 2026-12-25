@@ -471,7 +471,7 @@ async function startAttempt(f: Fixture, session: string): Promise<Attempt> {
   return { ...attempt, section_order_hash: config.section_order_hash };
 }
 
-async function postAuction(f: Fixture, attempt: Attempt, answers: Record<string, unknown>): Promise<{ reply: Reply; log: LogRow }> {
+async function postAuction(f: Fixture, attempt: Attempt, answers: Record<string, unknown>, pageViewId = "pv-1"): Promise<{ reply: Reply; log: LogRow }> {
   const promises: Promise<unknown>[] = [];
   const ctx = {
     waitUntil: (p: Promise<unknown>) => promises.push(Promise.resolve(p).catch(() => undefined)),
@@ -487,7 +487,7 @@ async function postAuction(f: Fixture, attempt: Attempt, answers: Record<string,
         section_order_hash: attempt.section_order_hash,
         signed_config_token: attempt.signed_config_token,
         session_id: attempt.session_id,
-        page_view_id: "pv-1",
+        page_view_id: pageViewId,
         answers,
       }),
     }),
@@ -758,7 +758,7 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
     await visit(f, "first", { a1: "yes" }); // takes "Fundera first"
     const { attempt, log } = await visit(f, "second", { a1: "yes" }); // takes "Fora first"
     expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ share_name: "Fora first", source: "turns" });
-    const again = await postAuction(f, attempt, { a1: "yes" });
+    const again = await postAuction(f, attempt, { a1: "yes" }, "pv-2");
     expect(JSON.parse(again.log.bucket_json ?? "null")).toMatchObject({ share_name: "Fora first", source: "memory" });
     expect(shown(f, again.reply)).toEqual(["Fora"]);
     expect(turns(f)).toEqual({ "Fundera first": 1, "Fora first": 1 });

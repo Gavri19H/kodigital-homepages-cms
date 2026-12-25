@@ -744,7 +744,7 @@ async function startAttempt(f: Fixture, session: string): Promise<Attempt> {
   return (await res.json()) as Attempt;
 }
 
-async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string; answers?: Json; tamper?: boolean; status?: number } = {}): Promise<{ res: Response; reply: Reply; drain: () => Promise<void> }> {
+async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string; answers?: Json; tamper?: boolean; status?: number; pageViewId?: string } = {}): Promise<{ res: Response; reply: Reply; drain: () => Promise<void> }> {
   const config = (await (await app.request(`${TENANT_ORIGIN}/lg/config/${f.variant.public_id}`, {}, f.env)).json()) as { section_order_hash: string };
   const promises: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => promises.push(Promise.resolve(p).catch(() => undefined)), passThroughOnException: () => {} } as unknown as ExecutionContext;
@@ -758,7 +758,7 @@ async function postAuction(f: Fixture, attempt: Attempt, opts: { cookie?: string
         section_order_hash: config.section_order_hash,
         signed_config_token: attempt.signed_config_token + (opts.tamper ? "x" : ""),
         session_id: attempt.session_id,
-        page_view_id: "pv-1",
+        page_view_id: opts.pageViewId ?? "pv-1",
         answers: opts.answers ?? {},
       }),
     }),
@@ -878,7 +878,7 @@ describeDb("C1-5 route: Bucket by bot score", () => {
     await first.drain();
     expect(first.res.headers.get("set-cookie") ?? "").toMatch(CLEARED);
     expect(bucketName(logRow(f, first.reply))).toBe("Low bot score");
-    const second = await postAuction(f, attempt, { cookie });
+    const second = await postAuction(f, attempt, { cookie, pageViewId: "pv-2" });
     await second.drain();
     expect(second.res.status).toBe(200);
     expect(net.google).toHaveLength(2);

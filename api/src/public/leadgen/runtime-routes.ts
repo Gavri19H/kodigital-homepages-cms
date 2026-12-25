@@ -82,6 +82,7 @@ import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engin
 import { LG_DYN_LEGACY_FILES } from "./dynamic/client/dyn-legacy.generated";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { dynPublicRoutes } from "./dynamic/registry";
+import { withoutReturnWords } from "./dynamic/l10/shared/bank-return";
 import type { LeadgenCapOffer } from "../../leadgen/caps";
 import type { LeadgenParsedCarrier } from "./auction/parse";
 import type { LeadgenEvent } from "../../analytics/leadgen-events";
@@ -163,12 +164,13 @@ function capLandingUrl(url: string): string {
 // (GET /lg/attempt?vid=…&u=<encodeURIComponent(location.href)>), with the
 // SAME-ORIGIN Referer header as the fallback when `u` is absent. Anything
 // unparseable / cross-origin degrades to "" (no attempt context — the token
-// still mints; traffic macros then resolve empty). Capped at 4096 chars (m6).
+// still mints; traffic macros then resolve empty). What the bank's return adds
+// (the payment's secret among it) never enters the token. Capped at 4096 chars (m6).
 function resolveAttemptLandingUrl(c: PublicContext): string {
   const u = c.req.query("u") ?? "";
   if (u !== "") {
     try {
-      return capLandingUrl(new URL(u).toString());
+      return capLandingUrl(withoutReturnWords(new URL(u).toString()));
     } catch {
       /* fall through to the Referer fallback */
     }
@@ -178,7 +180,7 @@ function resolveAttemptLandingUrl(c: PublicContext): string {
     try {
       const parsed = new URL(referer);
       const requestHost = new URL(c.req.url).host;
-      if (parsed.host === requestHost) return capLandingUrl(parsed.toString());
+      if (parsed.host === requestHost) return capLandingUrl(withoutReturnWords(parsed.toString()));
     } catch {
       /* not a usable fallback */
     }
