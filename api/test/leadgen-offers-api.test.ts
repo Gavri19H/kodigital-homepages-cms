@@ -608,6 +608,23 @@ describeDb("PATCH /offers/:id — partial update + nested collections", () => {
     ).toBe(0);
   });
 
+  it("refuses an order or a region priority below 0 with a sentence; older ones save their other changes", async () => {
+    const { sdb, env } = newHarness();
+    const offer = await createOffer(env);
+    const patch = async (body: Record<string, unknown>) => {
+      const res = await admin.request(`${API}/offers/${offer.id}`, jsonInit("PATCH", body), env);
+      return { status: res.status, json: (await res.json()) as OfferDetail & { fields?: Record<string, string> } };
+    };
+    const rule = { dimension: "state", action: "exclude", values: ["CA"] };
+    expect((await patch({ static_order: -1 })).json.fields).toEqual({ static_order: "Order must be a whole number, 0 or higher. The lowest number goes first." });
+    expect((await patch({ region_rules: [{ ...rule, priority: -1 }] })).json.fields?.["region_rules[0].priority"]).toMatch(/^Priority must be .*0 or higher/);
+    for (const ok of [0, 1]) expect((await patch({ static_order: ok, region_rules: [{ ...rule, priority: ok }] })).status).toBe(200);
+    sdb.prepare("UPDATE leadgen_offers SET static_order = -4 WHERE id = ?").run(offer.id);
+    sdb.prepare("UPDATE leadgen_offer_region_rules SET priority = -4 WHERE offer_id = ?").run(offer.id);
+    const id = (sdb.prepare("SELECT public_id FROM leadgen_offer_region_rules WHERE offer_id = ?").get(offer.id) as { public_id: string }).public_id;
+    expect((await patch({ offer_name: "Renamed", static_order: -4, region_rules: [{ ...rule, public_id: id, priority: -4 }] })).status).toBe(200);
+  });
+
   it("replace-sets region_rules[] minting lgrr_ for new rows, preserving provided ids", async () => {
     const { sdb, env } = newHarness();
     const offer = await createOffer(env);

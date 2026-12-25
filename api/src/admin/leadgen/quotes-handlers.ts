@@ -112,7 +112,7 @@ import {
   type LeadgenAnswerMapEdge,
   type OfferSchemaInfo,
 } from "../../leadgen/sections";
-import { evaluateDynamicOffersEligibility } from "../../leadgen/validation";
+import { evaluateDynamicOffersEligibility, orderProblem } from "../../leadgen/validation";
 // F18 Vehicle database: preview data + the "Publish…" link/order checks.
 import { loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
 import { readAnswerSendAs } from "../../leadgen/payload";
@@ -3809,6 +3809,7 @@ interface PreparedRule {
 function prepareOneRule(
   entry: unknown,
   allowlist: string[],
+  storedPriority?: number,
 ): { rule: PreparedRule | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   if (!isRecord(entry)) {
@@ -3835,6 +3836,11 @@ function prepareOneRule(
   const redirectAllowlisted = asToggle(entry["redirect_url_allowlisted"]) ?? false;
   const priorityRaw = entry["priority"];
   const priority = typeof priorityRaw === "number" ? priorityRaw : 100;
+  const priorityIssue = orderProblem("Priority", priority, storedPriority);
+  if (priorityIssue !== null) {
+    errors["priority"] = priorityIssue;
+    return { rule: null, errors };
+  }
 
   // --- v2 envelope (rule_name / status / match_mode) — every rule type ---
   const ruleName = trimmedString(entry["rule_name"]);
@@ -4007,18 +4013,25 @@ async function prepareRules(
   raw: unknown,
   allowlist: string[],
 ): Promise<{ rules: PreparedRule[]; errors: FieldErrors }> {
-  void variantId;
   void funnelId;
-  void db;
   const errors: FieldErrors = {};
   if (!Array.isArray(raw)) {
     errors["rules"] = "rules must be an array";
     return { rules: [], errors };
   }
   const rules: PreparedRule[] = [];
+  // Rules stored below 0 before that was refused: they save on as they are.
+  const below = raw.some((r) => isRecord(r) && typeof r["priority"] === "number" && r["priority"] < 0)
+    ? (await db.prepare("SELECT public_id, priority FROM leadgen_funnel_rules WHERE variant_id = ? AND priority < 0")
+      .bind(variantId).all<{ public_id: string; priority: number }>()).results
+    : [];
 
   for (let i = 0; i < raw.length; i++) {
-    const { rule, errors: oneErrors } = prepareOneRule(raw[i], allowlist);
+    const entry: unknown = raw[i];
+    const old = isRecord(entry)
+      ? below.find((r) => r.priority === entry["priority"] && (typeof entry["public_id"] !== "string" || r.public_id === entry["public_id"]))
+      : undefined;
+    const { rule, errors: oneErrors } = prepareOneRule(entry, allowlist, old?.priority);
     if (Object.keys(oneErrors).length > 0) {
       for (const [key, message] of Object.entries(oneErrors)) {
         // "rule" (whole-entry/whole-rule errors) -> `rules.${i}`; every other
@@ -5800,7 +5813,7 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   if (body["status"] !== undefined && body["enabled"] === undefined) {
     delete merged["enabled"];
   }
-  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env));
+  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env), existing.priority);
   if (rule === null) return c.json({ error: "Validation failed", fields: errors }, 400);
   // The own-URL check guards choosing a redirect target; a PATCH that does not
   // touch the target or type (Disable, a rename, a priority) must still work on
