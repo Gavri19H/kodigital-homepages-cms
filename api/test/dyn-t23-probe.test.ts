@@ -117,3 +117,16 @@ it("new 6: an answer without item", async () => {
   const s = await save(B); await B.unroute("**/themes/*"); expect(patches).toBe(0); expect(s).toBe("Could not save: The theme could not be read. Try again."); expect(await theme()).toEqual(was); expect(await B.locator(F.brand).first().inputValue()).toBe(BLUE);
   expect(await save(B)).toBe("Saved.");
 }, T);
+it.each(["another setting twice", "another, then the same"])("new 7: two 412 in a row, %s", async how => {
+  const bodies = [{ typography: { base_px: 18 } }, how === "another, then the same" ? { roles: { brand_primary: RED } } : { typography: { base_px: 19 } }]; let sent = 0;
+  await set(B, "brand", BLUE);
+  await B.route("**/themes/*", async (r: any) => { if (r.request().method() === "PATCH") { const b = bodies[sent++]; if (b) await patch(b); } await r.fallback(); });
+  const s = await save(B); const mid = await theme(); console.log("SEEN-N7", how, s, sent, mid.roles.brand_primary, mid.typography.base_px);
+  if (how === "another setting twice") { expect(s).toBe("Saved."); expect(sent).toBe(3); expect(mid.roles.brand_primary).toBe(BLUE); expect(mid.typography.base_px).toBe(19); }
+  else { expect(s).toBe(NO); expect(sent).toBe(2); expect(mid.roles.brand_primary).toBe(RED); expect(await save(B)).toBe("Saved."); const t = await theme(); expect(t.roles.brand_primary).toBe(BLUE); expect(t.typography.base_px).toBe(18); }
+}, T);
+it("new 8: 412 without end stops at the sentence", async () => {
+  await set(B, "brand", BLUE); let sent = 0;
+  await B.route("**/themes/*", async (r: any) => { if (r.request().method() === "PATCH") await patch({ typography: { base_px: 17 + (sent++ % 2) } }); await r.fallback(); });
+  expect(await save(B)).toBe(NO); await B.unroute("**/themes/*"); expect(sent).toBe(6); expect((await theme()).roles.brand_primary).toBe(START); expect(await save(B)).toBe("Saved.");
+}, T);
