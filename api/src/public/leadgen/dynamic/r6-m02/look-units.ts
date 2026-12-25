@@ -19,8 +19,9 @@ export function lookUnitsFor(
     var id = control.id;
     if (id.indexOf(prefix) !== 0 || control.t === "text" || control.t === "area") return;
     var rest = id.slice(prefix.length).split("/");
-    if (rest[0] === "look-for-the-whole-funnel" || rest[0] === "more-placement") return;
-    if (rest.length > 1 && placement.indexOf(rest[rest.length - 1]!) !== -1) return;
+    var pictureSpace = id === "part-picture/style/more-placement/space-above-and-below-overrides-the-section-gap";
+    if (rest[0] === "look-for-the-whole-funnel" || (rest[0] === "more-placement" && !pictureSpace)) return;
+    if (!pictureSpace && rest.length > 1 && placement.indexOf(rest[rest.length - 1]!) !== -1) return;
     // A note stuck to the bottom of the screen: where the part sits, and no other kind of part may store it.
     if (id === "part-legal/style/position") return;
     var binding = bindings[id] as Record<string, any> | undefined;
@@ -90,6 +91,8 @@ export function lookStays(
   Object.keys(own).forEach(function (role) {
     Object.keys(own[role] || {}).forEach(function (key) {
       var at = key.split("@")[0]!;
+      // The picture's own space is read back as its setting, which goes along.
+      if (role === "slot" && (at === "place.above" || at === "place.below") && sent.indexOf("props.dyn.spacing.space_above_below") !== -1) return;
       add((looks.roles[role] || role.replace(/_/g, " ")) + ": " + (looks.keys[at] || at.replace(/[._]/g, " ")).toLowerCase());
     });
   });

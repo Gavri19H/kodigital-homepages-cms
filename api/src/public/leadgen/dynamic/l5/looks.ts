@@ -1,4 +1,5 @@
 import type { DynIssue, DynThemeGroupDef } from "../registry";
+import { readAnswerToast, toastStyle, validateAnswerToast } from "../r6-p11/toast-model";
 
 export const TOAST_DEFAULTS = { style: "soft", corner: "rounded", place: "inline" } as const;
 export const NUMBER_LOOK_DEFAULTS = { look: "field" } as const;
@@ -59,7 +60,22 @@ function validateSettings(
   return issues;
 }
 
+/** What "Use for whole funnel" passes on of one answer toast beside the Short messages' own settings: same keys, same checks. */
+export const TOAST_PASSED_ON = ["bar_colour", "icon_colour", "text_size_px", "width", "height", "height_px"] as const;
+function passedOn(value: Record<string, unknown>): Record<string, unknown> {
+  // An older dragged height stays stored beside a named one and says nothing.
+  return Object.fromEntries(TOAST_PASSED_ON.filter(key => Object.hasOwn(value, key) && (key !== "height_px" || value.height === "custom"))
+    .map(key => [key, value[key]]));
+}
+
 export function validateToast(value: unknown): DynIssue[] {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const extra = passedOn(value as Record<string, unknown>);
+    if (Object.keys(extra).length) {
+      return [...validateToast(Object.fromEntries(Object.entries(value).filter(([key]) => !(TOAST_PASSED_ON as readonly string[]).includes(key)))),
+        ...validateAnswerToast(extra)];
+    }
+  }
   return validateSettings(value, "toast", TOAST_OPTIONS, {
     appear: 'For "How it appears", choose None, Fade up, Rise from the bottom or Pop.',
     leave: 'For "How it leaves", choose Fade out, Drop down or Stays until the screen changes.',
@@ -101,6 +117,9 @@ function toastCss(value: Record<string, unknown>): string {
   // The L2 pack injects [data-l2-toast] after the theme sheet. Each state
   // selector has higher specificity and matches only its own animation.
   let css = "";
+  const extra = readAnswerToast(passedOn(value));
+  // Over the L2 pack's own rule; a toast's own value is inline and wins.
+  if (extra && Object.keys(extra).length) css += `[data-l2-toast][data-l2-toast]{${toastStyle(extra, value.place !== "top" && value.place !== "bottom")}}`;
   if (hasKey(toastAppearFrames, value.appear)) {
     css += toastAnimation(
       "[data-l2-toast]:not([data-l2-toast-leaving])", "lg-dyn-toast-appear", toastAppearFrames[value.appear],

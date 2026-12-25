@@ -226,3 +226,13 @@ describe("editor bindings write only their own key", () => {
       .toEqual([]);
   });
 });
+
+it.each([
+  [{ bar_colour: "own_0a7b55" }, "--lg-dyn-toast-bg:#0A7B55"], [{ icon_colour: "own_0a7b55" }, "--lg-dyn-toast-icon:#0A7B55"],
+  [{ text_size_px: 20 }, "font-size:20px"], [{ width: "m" }, "width:60%"], [{ height: "l", height_px: 90 }, "min-height:72px"],
+])("the funnel's Short messages hold and draw %j", async (value, drawn) => {
+  const { validateToast, toastGroup: toast } = await import("../src/public/leadgen/dynamic/l5/looks") as any;
+  expect(validateToast({ style: "solid", ...value })).toEqual([]);
+  expect(toast.css(value).toLowerCase()).toContain(drawn.toLowerCase());
+  expect(toast.css({ style: "solid" })).not.toContain("[data-l2-toast][data-l2-toast]{");
+});

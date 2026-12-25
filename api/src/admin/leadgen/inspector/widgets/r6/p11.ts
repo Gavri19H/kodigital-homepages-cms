@@ -1,5 +1,6 @@
 // Inspector widgets of full-editor slice P11 (registerInspectorWidget from "../../adapter"), imported by widgets/index.ts.
 // Register only the ids listed in ./p11-ids.ts, in that order.
+import { TOAST_PASSED_ON } from "../../../../../public/leadgen/dynamic/l5/looks";
 import {
   SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_START_TIMES,
 } from "../../../../../public/leadgen/dynamic/l3/options";
@@ -252,7 +253,8 @@ const TOAST_CHIPS: Record<string, { field: string; map: Record<string, unknown> 
 const TOAST_LOOK_FIELDS = ["look", "corners", "position", "width", "height", "height_px", "beside_next", "nudge", "pull_up", "space",
   "appear", "stays_s", "leave", ...Object.keys(TOAST_COLOUR_ROWS), "text_size_px"];
 // The theme's Short messages (dynamic/l5/looks.ts TOAST_OPTIONS) that a toast look can become the funnel default for.
-const THEME_TOAST = { look: "style", corners: "corner", position: "place", appear: "appear", leave: "leave" };
+const THEME_TOAST = { look: "style", corners: "corner", position: "place", appear: "appear", leave: "leave",
+  ...Object.fromEntries(TOAST_PASSED_ON.map(key => [key, key])) };
 // The question types whose after_answer editor draws the toast's messages (spec/motion/part-answer-toast.ts toastViewOf).
 function toastTypes(): readonly string[] {
   const target = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
@@ -648,12 +650,7 @@ registerInspectorWidget({
       return;
     }
     var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
-    // The funnel's Short messages have no place for these: they stay on this toast, and the message says so.
-    var ownOnly = { bar_colour: 'Bar colour', icon_colour: 'Icon colour', text_size_px: 'Text size', width: 'Width', height: 'Height', height_px: 'Height' };
-    var stays = Object.keys(ownOnly).filter(function (key) { return toast[key] !== undefined && !themeToast[key]; })
-      .map(function (key) { return ownOnly[key]; }).filter(function (name, at, all) { return all.indexOf(name) === at; });
-    var staysText = stays.length ? ' These stay on this part only: ' + stays.join(', ') + '.' : '';
-    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.' + staysText); return; }
+    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.'); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
     // The funnel default is the theme's Short messages (dyn.toast), kept on the one funnel open in Studio (S0 rows 896
@@ -685,7 +682,7 @@ registerInspectorWidget({
     }).then(function (name) {
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
-      tSay(view, 'Saved for the whole funnel.' + staysText);
+      tSay(view, 'Saved for the whole funnel.');
     }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {

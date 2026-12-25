@@ -239,3 +239,15 @@ describe("Use for whole funnel leaves nothing out without a word", () => {
     expect(lookStays("part-picture", [], {}, [], { look: { headline: { "place.above": 48 } } }, lookNames())).toEqual(["Headline: space above"]);
   });
 });
+
+// S0-0375: a picture's space goes to the funnel's other pictures; one with its own keeps it.
+it("a picture's Space above and below goes along with the press", () => {
+  const path = "props.dyn.spacing.space_above_below";
+  expect(lookPaths(lookUnitsFor("part-picture", controlsOf("part-picture"), bindings))).toContain(path);
+  const looks = { "part-picture": { [path]: "xl" } };
+  expect(validatePartLooks(looks)).toEqual([]);
+  const own = { type: "ImageBlock", question_id: "b", props: { dyn: { spacing: { space_above_below: "s" } } } };
+  const [plain, kept] = applyPartLooksToNodes([{ type: "ImageBlock", question_id: "a" }, own], looks) as any[];
+  expect(plain.props.dyn.spacing.space_above_below).toBe("xl");
+  expect(kept.props.dyn.spacing.space_above_below).toBe("s");
+});
