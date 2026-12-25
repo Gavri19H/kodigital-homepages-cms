@@ -328,6 +328,17 @@ export function themePresetResolveSnippet(): string {
  *  without a saved theme in it (Base design) there is nothing the values could stand beside, so they go or nothing does.
  *  themeOnVersion gives the save that puts one version on a theme: read again, everything else the version holds stays.
  *  Both leave the way back in themeStep; offerUndo puts it as a button into the message that says it is applied. */
+/** The quote page's theme saves go one after the other: each reads the theme the one before it stored. */
+export function themeTurnSnippet(): string {
+  return `
+  function themeTurn(run) {
+    var turn = window.__lgThemeTurn ? window.__lgThemeTurn.then(run) : run();
+    var over = turn.then(function () {}, function () {}).then(function () { if (window.__lgThemeTurn === over) { window.__lgThemeTurn = null; } });
+    window.__lgThemeTurn = over;
+    return turn;
+  }`;
+}
+
 export function themeToApplySnippet(): string {
   return `
   var themeStep = null;
