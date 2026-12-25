@@ -1924,7 +1924,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.soft(page.settings(), 'Settings').then(function () {
         return frameDirty
-          ? page.soft((sentFrame = JSON.stringify(workingFrame), page.frame()), 'Funnel-layout save')
+          ? page.soft((sentFrame = dirtyFrame(), page.frame()), 'Funnel-layout save')
           : { ok: true, body: null };
       });` : `frameDirty
         ? putFrame(funnelBase, putJson)
@@ -1939,7 +1939,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { ${inspectorHost ? "wrote = true; frameDirty = !clearedPhoneFrame && JSON.stringify(workingFrame) !== sentFrame; if (!frameDirty) { frameDirtyPaths.clear(); }" : "frameDirty = false; frameDirtyPaths.clear();"} }
+        if (res1.body !== null) { ${inspectorHost ? "wrote = true; frameDirty = !clearedPhoneFrame && dirtyFrame() !== sentFrame; if (!frameDirty) { frameDirtyPaths.clear(); }" : "frameDirty = false; frameDirtyPaths.clear();"} }
         if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
           var target = saveTargetFunnelPublicId();
           acceptPageFrame(target, res1.body);
@@ -5324,6 +5324,10 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   // Going live is asked beside the site, never here: a change on Activation is only named.
   function siteDraft() {
     return Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited)${publish ? " || hasSiteActivationDraft()" : ""};
+  }
+  // What was changed on Templates, each setting with its value: a save that takes over somebody else's settings doesn't alter it.
+  function dirtyFrame() {
+    return JSON.stringify(Array.from(frameDirtyPaths).sort().map(function (path) { return [path, getPath(workingFrame, path)]; }));
   }
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
