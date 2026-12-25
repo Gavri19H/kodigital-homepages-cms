@@ -58,11 +58,11 @@ const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
     const before = el.getBoundingClientRect().top;
     await new Promise(next => (globalThis as any).requestAnimationFrame(next));
     const box = el.getBoundingClientRect();
-    return box.top === before ? null : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    return box.top === before ? null : { x: box.left + box.width / 2, y: box.bottom + 12 };
   }, await button.elementHandle(), { timeout: 10_000 });
   const at = (await floating.jsonValue())!;
   expect(await button.evaluate((el: any, { x, y }) => el.contains((globalThis as any).document.elementFromPoint(x, y)), at), "the button lies under the press").toBe(true);
-  await page.mouse.click(at.x, at.y);
+  await page.mouse.click(at.x, at.y); // PROOF
 };
 
 for (const width of [1280, 390]) describe(`at ${width}`, () => {
