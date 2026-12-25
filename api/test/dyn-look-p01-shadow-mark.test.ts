@@ -122,7 +122,9 @@ async function setup(role: string, below: LookValues, { funnel, cards, popups }:
     };
   }
   const themeLook = () => JSON.parse(store.get(LEADGEN_THEMES_KV_KEY)!).sample.looks?.[role] ?? {};
-  return { visit, record, themeLook, drawn, stored, call, themeIs, saved: async (v: Awaited<ReturnType<typeof visit>>) => { expect(await v.save()).toBe("Saved."); return record(); } };
+  return { visit, record, themeLook, drawn, stored, call, themeIs, saved: async (v: Awaited<ReturnType<typeof visit>>) => { expect(await v.save()).toBe("Saved."); return record(); },
+    /** Everything was taken back, so nothing is sent and nothing says Saved (S0-0360). */
+    unsent: async (v: Awaited<ReturnType<typeof visit>>) => { const before = JSON.stringify([stored(), record()]); expect(await v.save()).toBe("Nothing has been changed, so nothing was written."); expect(JSON.stringify([stored(), record()])).toBe(before); return record(); } };
 }
 type Visit = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["visit"]>>;
 
@@ -229,7 +231,7 @@ describe("the five cases of row 4138", () => {
     v.type(blur, 35);
     v.reset(blur);
     expect(v.box(step)).toBe("sm");
-    expect(await f.saved(v)).toEqual({});
+    expect(await f.unsent(v)).toEqual({});
   });
   it.each<[string, LookValues, LookValues, string]>([
     ["step Small", { [step]: "sm" }, LARGE, "lg lg"],
@@ -356,7 +358,7 @@ describe("the list of the step", () => {
     // Chosen in this visit and never saved: Reset puts the stored shadow back (review of 6fe530d15).
     v.type(step, "xl");
     v.reset(step);
-    expect(await f.saved(v)).toEqual({ ...steps.md, [blur]: 35, ...own });
+    expect(await f.unsent(v)).toEqual({ ...steps.md, [blur]: 35, ...own });
   });
   it("a number typed over the funnel's own step and taken back in one visit gives that step back; so does a chip", async () => {
     const f = await setup("info_card", { [step]: "sm" }, { funnel: { [step]: "xl" } }), v = await f.visit();
@@ -366,7 +368,7 @@ describe("the list of the step", () => {
     expect(v.box(step)).toBe("xl");
     v.press(card, "None");
     for (const key of keys) v.reset(key);
-    expect(await f.saved(v)).toEqual({ [step]: "xl" });
+    expect(await f.unsent(v)).toEqual({ [step]: "xl" });
   });
   it("a refusal of another word lists the four steps only", () => {
     expect(validateLook({ info_card: { [step]: "tiny" } }, "funnel").map(i => i.message)).toEqual(['Theme shadow must be one of "sm", "md", "lg" or "xl".']);
@@ -699,7 +701,7 @@ describe("taken back in the same visit: everything is as it was stored before", 
     v.type(blur, 35);
     v.reset(blur);
     expect.soft([step, ...keys].map(key => v.box(key))).toEqual(shown);
-    expect(await v.save()).toBe("Saved.");
+    await f.unsent(v);
     expect.soft([f.stored(), f.drawn()]).toEqual(start);
     const again = await f.visit();
     expect.soft([step, ...keys].map(key => again.box(key)), JSON.stringify(f.stored())).toEqual(shown);
