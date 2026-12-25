@@ -44,6 +44,8 @@ type CheckoutTotal = {
   product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
   /** The payment step was asked for the price of the plan this one renews into. */
   renewal?: boolean;
+  /** Prepared again because a line with that price appeared. */
+  redrawn?: boolean;
   /** The charge named by the payment step. */
   charged?: Charge; amount?: string; requested?: () => string; draw?: (amount?: string) => void;
 };
@@ -309,16 +311,17 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     timerUsers.set(ref, users);
   }
   const redrawOnReady = () => { if (active()) render(); };
-  /** A line on this screen says what the plan costs once it renews into another one. */
+  /** A line on this page, in any of its sections, says what the plan costs once it renews into another one. */
   const namesRenewal = (product: OfferProduct) => !!product.renews_into && product.renews_into !== product.key &&
-    engine.config.sections[index]!.components.some(part => {
+    Array.from(entered).some(at => engine.config.sections[at]!.components.some(part => {
       if (part.type !== "Checkout") return false;
       const { mode, show, products, plan_cards_look: look } = part.props as Partial<CheckoutProps>;
       if (mode === "one_tap" || !show?.plans || products && !products.includes(product.key) ||
           !/(^|[^{])\{renews_at\}(?!\})/.test(look?.line_under_button ?? "")) return false;
-      const line = section.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
-      return !!line && payment.visible(line, section);
-    });
+      const el = engine.sectionEl(at);
+      const line = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
+      return !!line && payment.visible(line, el);
+    }));
   (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
@@ -503,9 +506,15 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
         renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product ? chargeOf(state!, product) : undefined, activate: tapOpensCheckout ? openCheckout : undefined });
         // The line can appear after the form was opened without its price.
-        if (product && namesRenewal(product)) for (const [view, draw] of state!.views) {
+        const named = !!product && namesRenewal(product);
+        for (const [view, draw] of state!.views) {
           const form = totals.get(view);
-          if (view !== host && form?.pays && form.renewal === false && form.product === product && form.current()) draw();
+          if (form && !named) form.redrawn = false;
+          if (!named || view === host || !form?.pays || form.renewal !== false || form.redrawn || form.product !== product || !form.current()) continue;
+          draw();
+          // Once until the line goes away: a second preparation would ask for the same prices again.
+          const next = totals.get(view);
+          if (next) next.redrawn = true;
         }
       }
       let total = retainedSlot ? totals.get(host) : undefined;
