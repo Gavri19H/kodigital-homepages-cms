@@ -20,7 +20,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
   // No payment runs any more. A busy form would dim the button and hold the plan choice.
   ui.busy(false);
   if (!laterScreens(engine).length) return ui.showError(message);
-  ui.showError(message, () => {
+  ui.showError("Something went wrong.", () => {
     const from = engine.current();
     for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.

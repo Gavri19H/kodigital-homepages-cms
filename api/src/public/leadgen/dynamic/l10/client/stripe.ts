@@ -268,7 +268,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         ui = createPayUI(uiHost, text);
       }
       const host = uiHost;
-      ui.pay.hidden = ui.express.hidden = reason !== "already_purchased";
+      ui.pay.hidden = true;
+      ui.express.hidden = true;
       if (reason === "already_purchased") return showWayOn(host, ui, ctx.engine, message);
       ui.showError(message, retry && (() => {
         if (!awaitingRetry || busy || !ctx.active() || host !== ctx.el) return;
