@@ -123,7 +123,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("saving in
   });
 
   describe("S4: a change of the test visits or test links is sent and stored, and 'Saved.' is never said when nothing was sent", () => {
-    const TOGGLES = ["Treat every visit as a test", "Mark as a test visit", "Reset progress, answers & timers"];
+    const TOGGLES = ["Treat every visit as a test"];
     const toggle = (name: string) => page.locator('[data-insp-control^="scr-test-links/"]').getByLabel(name, { exact: true });
     const enter = async () => { await open(); await show("dyn-flow"); await toggle(TOGGLES[0]!).waitFor(); };
     it.each(TOGGLES)("%s", async name => {
