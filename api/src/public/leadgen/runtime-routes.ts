@@ -648,7 +648,7 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
       so: computeSectionOrderHash(target),
       cv: target.variant.content_version,
       ar: match === null || targetFunnelId === null ? target.assignment.assignment_reason : `routing_rule:${match.hash}`,
-      pp: [...(reissued.page_plan ?? [])].reverse(),
+      pp: reissued.page_plan ?? [],
       r: resume,
       ...(ccTarget.length > 0 ? { cc: ccTarget } : {}),
     },
