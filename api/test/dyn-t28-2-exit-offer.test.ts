@@ -25,7 +25,7 @@ describe.skipIf(!hasBrowser)("T28.2 the exit offer", () => {
     await it.press(CLAIM);
     await it.sees("$12.49");
     await it.quiet();
-    expect(it.told().map(told => ({ ...told, price: String(told.price) }))).toEqual([{ moment: "popup_converted", price: "12.49" }]);
+    expect(it.told()).toEqual([{ moment: "popup_converted", price: 12.49 }]);
   }, 60_000);
   it("row 2: No thanks: closed once, nothing converted", async () => {
     const it = await leaving();
@@ -57,6 +57,6 @@ describe.skipIf(!hasBrowser)("T28.2 the exit offer", () => {
     expect(second! - first!, "SET-UP: two taps within 300 ms").toBeLessThan(300);
     await it.sees("$12.49");
     await it.quiet();
-    expect(it.told().map(told => ({ ...told, price: String(told.price) }))).toEqual([{ moment: "popup_converted", price: "12.49" }]);
+    expect(it.told()).toEqual([{ moment: "popup_converted", price: 12.49 }]);
   }, 60_000);
 });

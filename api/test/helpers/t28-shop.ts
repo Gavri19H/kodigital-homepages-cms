@@ -1,7 +1,7 @@
 // The set-up of batch T28: a dynamic funnel with a checkout, 390 wide, and one made-up partner (a connection that sends to an
 // address of its own) that writes down every request it gets. The real worker on a local port, a real browser, stand-ins for the
 // app account, the card company (t07-checkout.ts) and the PayPro shop. Nothing leaves this machine.
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
@@ -19,7 +19,8 @@ export const BUYER = "buyer@example.com", PHOTO = "shop_photo", AFTER_ACCOUNT = 
 const HOST = "shop.t28.test", PARTNER = "https://partner-one.example/moments", TOKEN = "fixture-buyer", COUPON = "FIXTURE_EXIT";
 const FULL = 2499, LOWER = 1249, BUYER_ID = "000000000000000000000001";
 
-/** The moments that are switched on for the partner, each with the values it is told ("amount" = This moment: amount). */
+/** The moments that are switched on for the partner, each with the values it is told ("amount" = This moment: amount; "price" =
+ *  Checkout: Today's price, as the editor's own plan for 'Pop-up converted' has it: the pop-up's moments carry no price of their own). */
 export type Moments = Record<string, string[]>;
 export interface Told { moment: string; [field: string]: unknown }
 export interface Setup {
@@ -76,7 +77,7 @@ export class Stands extends PriceSide {
     if (url.pathname === "/stripe/subscription/status") {
       const paid = [...this.subs28.values()].find(sub => sub.intent.status === "succeeded" && !sub.canceled);
       const primary = paid ? { planId: this.plans[0]!.appId, provider: "stripe", providerSubscriptionId: paid.id, status: "active" }
-        : this.payproPaid ? { planId: this.plans[0]!.appId, provider: "paypro", providerSubscriptionId: "7700001", status: "active" } : null;
+        : this.payproPaid ? { planId: this.plans[0]!.appId, provider: "payproglobal", providerOrderId: "7700001", status: "active" } : null;
       return Response.json({ success: true, data: { hasPrimarySubscription: !!primary, isPremium: !!primary, primarySubscription: primary, specialSubscription: null,
         pendingPayproOrder: null, payproOrderOutcomes: [], payproMonetaryReceipts: [] } });
     }
@@ -138,6 +139,7 @@ async function ok(sqlite: SqliteDb, method: string, path: string, body?: unknown
   return json as Fields;
 }
 const words = (id: string, text: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
+const value = (name: string, from: string) => ({ name, source: { template: "{{v:a}}", spans: { a: { var: from } } } });
 const button = (id: string, label: string, action?: Fields) => ({ type: "ContinueButton", question_id: id, props: { label, ...(action && { dyn: { button_action: action } }) } });
 
 export async function openShop(setup: Setup): Promise<Shop> {
@@ -175,11 +177,13 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const checkout = await screen("Choose your plan", [{ type: "Checkout", question_id: "shop_checkout", props: { source: { offer: offer.id }, mode: "buy",
     show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", picked_first: offer.products[0].key } },
   ...(setup.photo ? [words("shop_long", "What the plan holds. ".repeat(80)),
-    { type: "ImageBlock", question_id: PHOTO, props: { logoMediaId: "made-up/walk.png", alt: "A walk" }, design_overrides: { size: { height_px: 400 } } },
+    { type: "ImageBlock", question_id: PHOTO, props: { logoMediaId: "made-up/walk.png", alt: "A walk" }, design_overrides: { size: { height: { custom_px: 400, exact: true } } } },
     words("shop_under", "More about the plan. ".repeat(160))] : [])]);
-  const question = (id: string, label: string, more: Fields = {}) => ({ type: "FreeTextQuestion", question_id: id, question_key: id, internal_field: id, answer_type: "string", required: true, props: { label, ...more } });
+  const question = (id: string, label: string, more: Fields = {}) => ({ type: "FreeTextQuestion", question_id: id, question_key: id, internal_field: id, answer_type: "string", required: more.dyn === undefined, props: { label, ...more } });
   const after = await screen("Thank you", setup.account
-    ? [question("first_name", "First name"), question("password", "Password", { dyn: { secret: true, hidden_typing: { min_length: 8 } } }), button("shop_make", MAKE)] : [words("shop_thanks", THANKS)]);
+    ? [question("first_name", "First name"), question("password", "Password", { dyn: { secret: true, hidden_typing: { min_length: 8 } } }),
+      // "After success" belongs to the editor's Create account form, which always has the password's second box.
+      question("password_again", "Repeat the password", { dyn: { secret: true, hidden_typing: { must_match: "password" } } }), button("shop_make", MAKE)] : [words("shop_thanks", THANKS)]);
   const last = setup.account ? await screen("The end", [words("shop_end", AFTER_ACCOUNT)]) : undefined;
   const popup = setup.exit ? await screen("Exit offer", [button("shop_claim", CLAIM, { do: "price_list", list: offer.price_lists[0].key }), button("shop_no", NO, { do: "popup_close" })], { headline_text: "Wait!", display_mode: "popup" }) : undefined;
 
@@ -188,15 +192,18 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: email.id, position: 0 }] });
   const ref = (one: Fields) => (sqlite.prepare("SELECT public_id FROM leadgen_sections WHERE id = ?").get(one.id) as { public_id: string }).public_id;
   if (popup) await ok(sqlite, "PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "exit", popup: ref(popup), trigger: { kind: "back_press" }, where: [ref(checkout)], once: false }] });
-  if (last) await ok(sqlite, "PUT", "/sections/" + ref(after), { dyn: { create_account: { after_success: { [funnel.public_id]: ref(last) } } } });
+  if (last) await ok(sqlite, "PATCH", "/sections/" + after.id, { dyn: { create_account: { after_success: { [funnel.public_id]: ref(last) } } } });
+
+  // The email question is filled from the link's "email" (Flow, answers from the link).
+  if (setup.link) { const at = "/dyn/l12/flow?quote_id=" + quote.public_id, now = await ok(sqlite, "GET", at); await ok(sqlite, "PUT", at, { ...(now.settings ?? now), v: 1, prefill: [{ param: "email", question: "answer:email" }] }); }
 
   const partner = "11111111-1111-4111-8111-111111111111", app = "22222222-2222-4222-8222-222222222222", at = `/dyn/l11/quotes/${quote.public_id}/connectors`, now = await ok(sqlite, "GET", at);
   const plan = new Map<string, Fields[]>(), cell = (moment: string, one: Fields) => plan.set(moment, [...plan.get(moment) ?? [], { event: "", rules: {}, fields: [], ...one }]);
   for (const [moment, told] of Object.entries(setup.moments)) cell(moment, { key: "tell-" + moment.replace(/_/g, "-"), connector_id: partner, event: moment,
     rules: { ...(moment === "part_seen" && { parts: [PHOTO] }), ...(moment === "purchase" && setup.leavesOutReturning && { on_existing: "skip_returning_purchase" }) },
-    fields: [{ name: "moment", source: { const: moment } }, { name: "number", source: { event: "event_id" } }, ...told.map(name => ({ name, source: { template: "{{v:a}}", spans: { a: { var: "ready:m_" + name } } } }))] });
-  if (known || setup.account) cell("email_given", { key: "make", connector_id: app, op: "register" });
-  if (setup.account) cell("button_tapped", { key: "set", connector_id: app, op: "set_password", rules: { screens: [ref(after)] }, fields: [{ name: "password", source: { template: "{{v:p}}", spans: { p: { var: "answer:password" } } } }] });
+    fields: [{ name: "moment", source: { const: moment } }, { name: "number", source: { event: "event_id" } }, ...told.map(name => value(name, name === "price" ? "ready:price" : "ready:m_" + name))] });
+  if (known || setup.account) cell("email_given", { key: "make", connector_id: app, op: "register", rules: { on_existing: "reset_password" }, fields: [value("email", "ready:m_email")] });
+  if (setup.account) cell("button_tapped", { key: "set", connector_id: app, op: "set_password", rules: { screens: [ref(after)] }, fields: [value("firstName", "answer:first_name"), value("password", "answer:password")] });
   await ok(sqlite, "PUT", at, { v: 1, connectors: [{ id: partner, name: "Partner one", kind: "web", web: { method: "POST", url: PARTNER, headers: [], body: "json" } },
     ...(known || setup.account ? [{ id: app, name: "App", kind: "app_account", app_account: { base_url: side.home } }] : [])], plan: [...plan].map(([moment, cells]) => ({ moment, cells })), ...("revision" in now && { revision: now.revision }) });
   // Put on the site directly: the checks before publishing aren't part of this batch.
@@ -289,6 +296,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     },
     async picture(name) { const dir = process.env.T28_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: `${dir}/${name}-${width}.png` }); } },
     async close() {
+      if (process.env.T28_LOG) appendFileSync(process.env.T28_LOG, [page.url(), await page.locator("body").innerText().catch(String), JSON.stringify(side.partner.map(one => one.body)), JSON.stringify(side.app28), side.calls.join("\n"), side.unknown.join("\n"), errors.join("\n"), "======", ""].join("\n"));
       await context.close();
       server.closeAllConnections();
       await new Promise(done => server.close(done));

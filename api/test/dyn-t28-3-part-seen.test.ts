@@ -42,7 +42,8 @@ describe.skipIf(!hasBrowser)("T28.3 a part that was seen", () => {
     await until(it, 0.5);
     await it.quiet(2500);
     expect(it.told(), "at half").toEqual([{ moment: "part_seen", part_name: PHOTO }]);
-    await until(it, -0.5);
+    await it.page.evaluate(() => globalThis.scrollTo({ top: 0, behavior: "instant" as never }));
+    await expect.poll(async () => (await where(it)).share, { message: "SET-UP: out of view" }).toBe(0);
     await it.page.waitForTimeout(1000);
     await until(it, 0.5);
     await it.quiet();

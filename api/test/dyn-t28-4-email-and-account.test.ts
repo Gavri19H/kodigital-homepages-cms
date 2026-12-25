@@ -19,7 +19,7 @@ async function filled(more: Partial<Setup> = {}) {
   await it.page.getByRole("button", { name: MAKE }).waitFor();
   await it.quiet(1500);
   await it.page.locator("input:visible:not([type=password])").first().pressSequentially(NAME, { delay: 10 });
-  await it.page.locator("input[type=password]:visible").first().pressSequentially(PASSWORD, { delay: 10 });
+  for (const box of await it.page.locator("input[type=password]:visible").all()) await box.pressSequentially(PASSWORD, { delay: 10 });
   return it;
 }
 const made = (it: Shop) => it.told().filter(one => one.moment === "account_made");
@@ -62,6 +62,8 @@ describe.skipIf(!hasBrowser)("T28.4 email and account", () => {
   it("row 4: the app account answers 500 first, then takes it: no 'Account made' after the first press, once after the second", async () => {
     const it = await filled();
     it.side.refusals = 1;
+    await it.press(MAKE);
+    await it.page.waitForTimeout(3000);
     await it.press(MAKE);
     await expect.poll(() => it.page.locator("body").innerText(), { timeout: 40_000 }).toContain("This is taking longer than usual");
     await it.quiet();
