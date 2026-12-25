@@ -116,7 +116,7 @@ describe("T08.1 row 3: picked, Continue", () => {
       const after = await toTheEnd(v, from);
       expect(leads(after)).toHaveLength(1);
       // The pick really counted: here the value does arrive.
-      expect(leads(after)[0].answer).toBe(pick.sent);
+      expect(leads(after)[0]!.answer).toBe(pick.sent);
       expect(after.filter((r) => r.partner === 1 && r.answer === pick.sent).length).toBeGreaterThan(0);
       // Each partner's own order, and what came before the press; the lead and partner 1's last moments leave side by side.
       return [1, 2].flatMap((partner) => v.log().map((r, i) => ({ partner: r.partner, moment: r.moment, when: i < from ? "before Continue" : "after Continue", fields: t08.withoutIdsAndTimes(r) })).filter((r) => r.partner === partner));

@@ -26,7 +26,7 @@ export interface T08 { visit(o: VisitOptions): Promise<Visit>; withoutIdsAndTime
 
 const END = "We will call you", TWO = "https://partner-two.example/lead", ONE = "https://partner-one.example/moments";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
-const CHOICES = [["Harbor view", "kestrel"], ["Meadow view", "bramble"], ["Hilltop view", "juniper"]].map(([label, value]) => ({ label, value, analytics_id: value }));
+const CHOICES = ([["Harbor view", "kestrel"], ["Meadow view", "bramble"], ["Hilltop view", "juniper"]] as Array<[string, string]>).map(([label, value]) => ({ label, value, analytics_id: value }));
 const RANGE = { min: 41000, max: 49000, step: 2000 };
 const START = [String(RANGE.min), String(RANGE.max)];
 const TICK = "Yes, call me in the evening";
@@ -101,8 +101,8 @@ export async function startT08(): Promise<T08> {
     await api("PATCH", "/variants/" + v, { auction_id: auction.id }).catch(() => api("PUT", "/variants/" + v, { auction_id: auction.id }));
     await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
     const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
-    await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: own[0].id }] });
-    const rules = ([[1, o.screen2], [2, o.screen3]] as const).flatMap(([at, rule]) => rule ? [{ section: own[at].public_id, show_when: { match: "all", conditions: [{ when: "first", ...kind.rule![rule === "for the first pick" ? 0 : 1] }] } }] : []);
+    await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: own[0]!.id }] });
+    const rules = ([[1, o.screen2], [2, o.screen3]] as const).flatMap(([at, rule]) => rule ? [{ section: own[at]!.public_id, show_when: { match: "all", conditions: [{ when: "first", ...kind.rule![rule === "for the first pick" ? 0 : 1] }] } }] : []);
     if (rules.length) await api("PUT", `/dyn/l12/flow?quote_id=${q.public_id}`, { v: 1, screens: rules });
     // Partner 1: one request for every moment the editor offers, each with the answers so far.
     const answer = (name: string) => ({ name, source: { template: "{{v:a}}", spans: { a: { var: "answer:" + name } } } });
