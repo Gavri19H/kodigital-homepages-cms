@@ -32,7 +32,7 @@ export function emptyPart(node: any, action: "make" | "test"): boolean {
     Rating: { values: ["stars", "score"] },
     BigNumber: { values: ["number"] },
     InPageProgress: { values: ["step_names", "step_texts", "current", "current_step_from"] },
-    ImageBlock: { values: ["logoMediaId", "logoUrl", "dyn.media", "dyn.compare.right"] },
+    ImageBlock: { values: ["logoMediaId", "logoUrl", "dyn.media.video", "dyn.compare.right"] },
     "Visual line": { needs: ["start", "end"] },
     "Visual bars": { lists: ["bars.items"] },
     "Visual scale": { needs: ["start"] },

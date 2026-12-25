@@ -311,6 +311,11 @@ describe("a new part starts empty", () => {
     expect(draw(reviews)).not.toMatch(examples);
     reviews.props.reviews = [];
     expect(draw(reviews)).toBe(nothing);
+    const moving = add("part-picture");
+    moving.props = { ...moving.props, source: "media", logoMediaId: "__pending__", dyn: { ...moving.props?.dyn, media: { kind: "moving" } } };
+    expect(draw(moving)).toBe(nothing);
+    moving.props.logoMediaId = "media/own.gif";
+    expect(draw(moving)).toContain("own.gif");
     const list = add("part-iconlist");
     list.props.dyn.icon_list.items = [{ title: "Mine" }];
     expect(draw(list)).toContain("Mine");
