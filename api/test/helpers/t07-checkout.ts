@@ -482,9 +482,9 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const thanks = await screen("Thank you", [words("shop_thanks", THANKS)]);
   const extras: number[] = [];
   for (const name of setup.after ?? []) {
-    const dyn = name.startsWith("hidden") ? { dyn: { hidden: true } } : {};
+    const dyn = name.startsWith("hidden") ? { conditional: { when: "dyn:l9:has_purchased", op: "eq", value: "yes" } } : {};
     extras.push(await screen(name, [{ ...words("w_" + extras.length, "Text of " + name), ...dyn },
-      ...(name.includes("app") ? [{ type: "GetApp", question_id: "g_" + extras.length, props: { badge_look: "rating", ios_link: "https://apps.apple.com/app/id1", android_link: "https://play.google.com/store/apps/details?id=a.b" }, ...dyn }] : []),
+      ...(name.includes("app") ? [{ type: "GetApp", question_id: "g_" + extras.length, props: { badge_look: "rating" }, ...dyn }] : []),
       { type: "ContinueButton", question_id: "c_" + extras.length, props: { label: "Go on" }, ...dyn }]));
   }
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });

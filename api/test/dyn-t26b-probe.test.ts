@@ -7,7 +7,7 @@ afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);
 afterAll(closeBrowser, 30_000);
 const price = { regular: 2999 };
 const pay = () => shop!.page.locator(".lg-dyn-pay-submit:visible");
-const on = () => shop!.page.getByRole("button", { name: "Continue", exact: true });
+const on = () => shop!.page.locator(".lg-dyn-pay-retry:visible");
 const text = (): Promise<string> => shop!.page.evaluate(() => document.body.innerText);
 const shows = (want: string) => expect.poll(text, { timeout: 12_000 }).toContain(want);
 async function ready() { await shows("Test card").catch(() => {}); await expect.poll(() => pay().count(), { timeout: 12_000 }).toBe(1); await shop!.page.waitForTimeout(500); }
@@ -20,14 +20,16 @@ async function anew() {
 async function owner(after: string[], extra: object = {}) {
   shop = await openShop({ typed: price, charged: price, after: after.length ? after : ["First next"], wallet: true, ...extra });
   await ready(); await pay().click();
-  if (after.length) await shows("Text of " + after.find(name => !name.startsWith("hidden"))); else await shop.page.waitForTimeout(3000);
+  if (after.length) await shows("Text of " + after[0]!); else await shop.page.waitForTimeout(3000);
   expect(shop.side.charges).toHaveLength(1);
   await anew();
 }
 const SAID = "You already have an active membership. Open Account to manage your plan instead of checking out again.";
 async function refused(said = SAID, button = 1) {
   await shows(said); await shop!.page.waitForTimeout(500);
-  expect(await on().count()).toBe(button); expect(await pay().count()).toBe(0);
+  const seen = await shop!.page.evaluate(() => [...document.querySelectorAll("button")].filter((b: InPage) => b.checkVisibility()).map((b: InPage) => b.className + "|" + b.innerText));
+  console.error("BUTTONS " + JSON.stringify(seen) + (await shop!.page.evaluate(() => [...document.querySelectorAll("[data-lg-section]")].map((e: InPage) => e.getAttribute("data-lg-index") + (e.hidden ? "h" : "") + ":" + (e.textContent as string).trim().slice(0, 20)))).join(" / "));
+  expect(await on().count()).toBe(button); if (button) expect(await on().innerText()).toBe("Continue"); expect(await pay().count()).toBe(0);
   expect(await shop!.page.getByText("Try again").count()).toBe(0);
   expect(shop!.side.charges).toHaveLength(1);
 }
