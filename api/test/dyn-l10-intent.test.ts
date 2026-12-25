@@ -342,6 +342,17 @@ describe("PayPro card fallback selection", () => {
     reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, firstChargePrice: 650 }] });
   });
 
+  it("charges by card exactly what PayPro's button showed, or starts no payment", async () => {
+    const chosen = { ...selection(), price_list_id: undefined };
+    winner.products[0]!.first_cents = 650;
+    expect(await (await prepare(chosen)).json()).toMatchObject({ provider: "stripe", amountCents: 650 });
+    expect(await (await intent(chosen)).json()).toMatchObject({ amountCents: 650 });
+    winner.products[0]!.first_cents = 600;
+    await expectError(await prepare(chosen), 403, "FALLBACK_NOT_ALLOWED");
+    await expectError(await intent(chosen), 403, "FALLBACK_NOT_ALLOWED");
+    expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
+  });
+
   async function openFrame(reportFailure = false) {
     const owner = { kind: "product_offer", id: winnerId } as const;
     for (const slot of ["paypro_signing_key", "paypro_secret_key", "app_internal_key"]) {

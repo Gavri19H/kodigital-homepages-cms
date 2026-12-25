@@ -195,8 +195,15 @@ export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, prod
   if (list && !couponFor(fallback.offer, list.id, fallback.product.id)) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
+  // The card charges exactly what PayPro's button showed, or no payment starts.
+  const today = (from: DynPaymentOffer, item: Product, listId?: string) =>
+    listItemFor(from, listId, item.id)?.price_cents ?? item.first_cents ?? item.regular_cents;
+  if (today(offer, product, priceListId) !== today(fallback.offer, fallback.product, list?.id) ||
+      offer.currency_display.toUpperCase() !== fallback.offer.currency_display.toUpperCase()) {
+    throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
+  }
   return {
-    ...fallback, priceListId: list?.id, regularPriceOnly: list === undefined,
+    ...fallback, priceListId: list?.id, regularPriceOnly: false,
     fallbackSource: { offerId: offer.id, productId: product.id, priceListId: priceListId ?? null },
   };
 }
