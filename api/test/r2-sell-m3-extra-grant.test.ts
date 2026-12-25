@@ -29,11 +29,23 @@ beforeEach(async () => {
   __resetDynamicRegistryForTests();
   registerDynamicLanes([l8]);
   clearPlanCache();
-  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("Unexpected checkout fetch"); }));
   sqlite = createDb();
   loadSellSnapshot(sqlite);
+  // The card company's side of the four-week plan: its price, and the exit coupon that leaves 929 of it.
+  const plan = sqlite.prepare("SELECT regular_cents, provider_ref FROM leadgen_dyn_products WHERE public_id = ?")
+    .get(fourWeek) as { regular_cents: number; provider_ref: string };
+  const answers: Record<string, unknown> = {
+    ["/v1/prices/" + plan.provider_ref]: { unit_amount: plan.regular_cents, currency: "usd" },
+    "/v1/coupons/MTW_BF26_EXIT_4W": { amount_off: plan.regular_cents - 929, currency: "usd" },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const { origin, pathname } = new URL(url);
+    if (origin !== "https://stripe.example.test" || init?.method !== "GET" || !answers[pathname]) throw new Error("Unexpected checkout fetch");
+    return Response.json(answers[pathname]);
+  }));
   env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "m3-fixture", DYN_STRIPE_API_BASE: "https://stripe.example.test" };
   await vaultPut(env.DB, env, { kind: "product_offer", id: walkStripe }, "stripe_publishable_key", "pk_test_fixture");
+  await vaultPut(env.DB, env, { kind: "product_offer", id: walkStripe }, "stripe_secret_key", "fixture-processor-key");
 });
 
 afterEach(() => {
