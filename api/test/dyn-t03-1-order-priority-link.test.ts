@@ -1,0 +1,197 @@
+// T03.1: an Order, a Priority, a Redirect % or a redirect address that can't work is refused with one sentence that names
+// the field and the reason; nothing is stored, what was typed stays. Written from the page alone (tasks/T03-tester.md, X92),
+// before any product code of it was read.
+// Readings: Order is the offer's "Order among fixed-price offers". The region rule's Priority stands under the words
+// "Evaluation order": either name counts. The rules a funnel page has a box for ('+ New rule': Priority, Redirect %, Redirect
+// target) are the quote's routing rules; the funnel version's own rule has no box in the editor, so it goes by request only.
+// The installation's setting holds a bare host. Every case prints one line: row, what came.
+import type { Page } from "playwright";
+import { afterAll, beforeAll, describe, it } from "vitest";
+import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { click, reads, run, typeOver, until, type Case } from "./helpers/dyn-t03-rows";
+
+let kit: Awaited<ReturnType<typeof openKit>>;
+const T = 120_000, GOOD = "https://allowed.example.com/go", OTHER = "https://other.example.com/go", NONE = "not an address";
+const ORDER = /\border\b/i, PRIORITY = /priority|evaluation order/i, NUMBER = /whole number|0 or (higher|more)|at least 0|negative|below 0/i;
+const PCT = /redirect ?%|redirect percent/i, RANGE = /0 (to|and|–|-) ?100/, ADDRESS = /url|address|link|redirect target/i, WHY = /allow|valid|not an? |https?:/i;
+const CONDITION = { groups: [{ field: "utm_source", op: "eq", value: "x" }] };
+
+/* ---------- an offer, a region rule, a funnel version's rule and a routing rule of their own for every case ---------- */
+
+interface Set { offer: string; quote: string; variant: string; own: string; routing: string }
+let made = 0;
+async function set(): Promise<Set> {
+  const n = ++made;
+  const q = await kit.quote(`Values ${n}`, [{ headline: "One", parts: [{ type: "ButtonAnswerGroup", question_id: "q_k", question_key: "k", internal_field: "k", answer_type: "enum", required: true,
+    props: { label: "K", auto_advance: false }, choices: [{ label: "Yes", value: "Yes", analytics_id: "k_yes" }] }, { type: "ContinueButton", question_id: "b", props: { label: "Continue" } }] }]);
+  const offer = String((await kit.send("POST", "/offers", { offer_name: `Offer ${n}`, provider: "Sample", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpc",
+    bid_source: "static", calls_provider_api: 0, cap_enabled: 0, placements: ["p1"], static_bid_value: 1, static_bid_currency: "USD", static_order: 2 })).public_id);
+  await kit.send("PATCH", `/offers/${offer}`, { region_rules: [region(7)] });
+  const own = String((await kit.send("POST", `/variants/${q.variant}/rules`, { rule_type: "eligibility", rule_name: "Own", priority: 5, conditions_json: CONDITION })).public_id);
+  const routing = String((await kit.send("POST", `/quotes/${q.id}/routing-rules`, routingRule())).public_id);
+  return { offer, quote: q.id, variant: q.variant, own, routing };
+}
+const region = (priority: number) => ({ dimension: "state", action: "exclude", values: ["CA"], priority, enabled: true });
+const routingRule = (o: Obj = {}): Obj => ({ rule_name: "Way", priority: 5, match_mode: "all", conditions_json: CONDITION, target_funnel_id: null, feed_name: null, value_multiplier: null,
+  redirect_pct: 50, target_offer_id: null, redirect_url: GOOD, force_offer_id: null, ...o });
+
+/** All rows of the four tables, as the store holds them. */
+const store = () => JSON.stringify(["leadgen_offers", "leadgen_offer_region_rules", "leadgen_funnel_rules", "leadgen_quote_routing_rules"].map(t => kit.database.prepare(`SELECT * FROM ${t} ORDER BY id`).all()));
+const one = (sql: string, ...a: unknown[]) => kit.database.prepare(sql).get(...a) as Obj;
+const ofOffer = (s: Set) => ({ ...one("SELECT offer_name, static_order FROM leadgen_offers WHERE public_id = ?", s.offer) });
+const ofRegion = (s: Set) => kit.database.prepare("SELECT r.priority AS p FROM leadgen_offer_region_rules r JOIN leadgen_offers o ON o.id = r.offer_id WHERE o.public_id = ?").all(s.offer).map((r: Obj) => r.p);
+const ofOwn = (s: Set) => ({ ...one("SELECT rule_name, priority FROM leadgen_funnel_rules WHERE public_id = ?", s.own) });
+const ofRouting = (s: Set) => ({ ...one("SELECT rule_name, priority, redirect_pct, redirect_url FROM leadgen_quote_routing_rules WHERE public_id = ?", s.routing) });
+
+/* ---------- the editor's boxes ---------- */
+
+interface Box { name: string; field: RegExp; why: RegExp; url(s: Set): string; show(p: Page): Promise<void>; sel: string; save: string; old: string }
+const offerUrl = (s: Set) => `${EDITOR}/admin/leadgen/offers/${s.offer}/edit`, funnelUrl = (s: Set) => `${EDITOR}/admin/leadgen/quotes/${s.quote}/edit`;
+const inOffer = (tab: string, sel: string) => (p: Page) => until(p, p.locator(sel).first(), () => click(p, `[data-insp-tab-btn="${tab}"]`));
+const inRule = (p: Page) => until(p, p.locator("#lg-qr-name"), () => click(p, ".lg-qr-card [data-qr-edit]"));
+const NAME = 'input[aria-label="Offer name"]', SAVE = "[data-insp-host-save]";
+const orderBox: Box = { name: "Order", field: ORDER, why: NUMBER, url: offerUrl, sel: 'input[aria-label="Order among fixed-price offers"]', save: SAVE, old: "2", show: p => inOffer("Card", orderBox.sel)(p) };
+const regionBox: Box = { name: "region Priority", field: PRIORITY, why: NUMBER, url: offerUrl, sel: "[data-rule-field=priority]", save: SAVE, old: "7", show: p => inOffer("Who can get it", regionBox.sel)(p) };
+const ruleBox: Box = { name: "funnel page's rule Priority", field: PRIORITY, why: NUMBER, url: funnelUrl, sel: "#lg-qr-priority", save: "[data-qr-save]", old: "5", show: inRule };
+const pctBox: Box = { ...ruleBox, name: "Redirect %", field: PCT, why: RANGE, sel: "[data-qr-redirect-pct]", old: "50" };
+const urlBox: Box = { ...ruleBox, name: "redirect address", field: ADDRESS, why: WHY, sel: "[data-qr-redirect-url]", old: GOOD };
+
+async function fresh<R>(at: Box, s: Set, body: (p: Page) => Promise<R>): Promise<R> {
+  const p = await kit.open(1280, 1000);
+  try { await p.goto(at.url(s)); await at.show(p); return await body(p); } finally { await p.context().close(); }
+}
+const value = (p: Page, at: Box) => p.locator(at.sel).first().inputValue();
+/** The write a press on Save sends, and the answer to it; null when the page sent none. */
+const answer = (p: Page) => p.waitForResponse(r => r.request().method() !== "GET" && /\/(offers|quotes\/[^/]+\/routing-rules|routing-rules)(\/[^/]+)?$/.test(new URL(r.url()).pathname), { timeout: 5000 }).then(r => r.status(), () => null);
+
+async function refusedInBox(c: Case, at: Box, typed: string) {
+  const s = await set(), before = store();
+  await fresh(at, s, async p => {
+    await typeOver(p, p.locator(at.sel).first(), typed);
+    const came = answer(p);
+    await click(p, at.save);
+    const status = await came, said = await reads(p, [at.field, at.why], 5000);
+    c.note(`${typed}: ${status ?? "nothing sent"}, "${said}"`);
+    c.ok(`${typed}: accepted`, status === null || status >= 400, status);
+    c.ok(`${typed}: no sentence names the field and the reason`, !!said && !/^\W*$/.test(said));
+    c.is(`${typed}: the box after the refusal`, await value(p, at), typed);
+  });
+  c.is(`${typed}: the store changed`, store() === before, true);
+  c.is(`${typed}: the box after a reload`, await fresh(at, s, p => value(p, at)), at.old);
+}
+
+/* ---------- by request ---------- */
+
+interface Way { name: string; field: RegExp; why: RegExp; send(s: Set, v: unknown): [string, string, Obj] }
+const ORDERS: Way[] = [
+  { name: "Order", field: ORDER, why: NUMBER, send: (s, v) => ["PATCH", `/offers/${s.offer}`, { static_order: v }] },
+  { name: "Order of a new offer", field: ORDER, why: NUMBER, send: (_, v) => ["POST", "/offers", { offer_name: "New", provider: "Sample", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback",
+    offer_type: "cpc", bid_source: "static", calls_provider_api: 0, cap_enabled: 0, placements: ["p1"], static_bid_value: 1, static_bid_currency: "USD", static_order: v }] },
+  { name: "region Priority", field: PRIORITY, why: NUMBER, send: (s, v) => ["PATCH", `/offers/${s.offer}`, { region_rules: [region(v as number)] }] },
+  { name: "funnel rule Priority", field: PRIORITY, why: NUMBER, send: (s, v) => ["PATCH", `/variants/${s.variant}/rules/${s.own}`, { priority: v }] },
+  { name: "new funnel rule Priority", field: PRIORITY, why: NUMBER, send: (s, v) => ["POST", `/variants/${s.variant}/rules`, { rule_type: "eligibility", rule_name: "New", priority: v, conditions_json: CONDITION }] },
+  { name: "routing rule Priority", field: PRIORITY, why: NUMBER, send: (s, v) => ["PATCH", `/routing-rules/${s.routing}`, routingRule({ priority: v })] },
+  { name: "new routing rule Priority", field: PRIORITY, why: NUMBER, send: (s, v) => ["POST", `/quotes/${s.quote}/routing-rules`, routingRule({ priority: v })] },
+];
+const PCTS: Way[] = [
+  { name: "Redirect %", field: PCT, why: RANGE, send: (s, v) => ["PATCH", `/routing-rules/${s.routing}`, routingRule({ redirect_pct: v })] },
+  { name: "Redirect % of a new rule", field: PCT, why: RANGE, send: (s, v) => ["POST", `/quotes/${s.quote}/routing-rules`, routingRule({ redirect_pct: v })] },
+];
+const LINKS: Way[] = [
+  { name: "address", field: ADDRESS, why: WHY, send: (s, v) => ["PATCH", `/routing-rules/${s.routing}`, routingRule({ redirect_url: v })] },
+  { name: "address of a new rule", field: ADDRESS, why: WHY, send: (s, v) => ["POST", `/quotes/${s.quote}/routing-rules`, routingRule({ redirect_url: v })] },
+];
+async function refusedByRequest(c: Case, way: Way, v: unknown) {
+  const s = await set(), before = store(), [method, path, body] = way.send(s, v);
+  const res = await kit.ask(API + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), text = await res.text();
+  const said = Object.values((JSON.parse(text).fields ?? {}) as Obj).map(String);
+  c.note(`${way.name} ${v}: ${res.status} "${said.join(" + ")}"`);
+  c.is(`${way.name} ${v}: status`, res.status, 400);
+  c.ok(`${way.name} ${v}: not one sentence that names the field and the reason`, said.length === 1 && way.field.test(said[0]!) && way.why.test(said[0]!), said.length ? said : text.slice(0, 200));
+  c.is(`${way.name} ${v}: the store changed`, store() === before, true);
+}
+const status = async (method: string, path: string, body: Obj) => (await kit.ask(API + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+
+describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => {
+  beforeAll(async () => { kit = await openKit(); kit.env.LEADGEN_REDIRECT_URL_ALLOWLIST = "allowed.example.com"; }, T);
+  afterAll(async () => { await kit?.close(); });
+
+  for (const at of [orderBox, regionBox, ruleBox]) for (const v of ["-1", "1.5"])
+    it(`row 1, in the box: ${at.name} ${v}`, () => run(`T03.1 row 1 box ${at.name} ${v}`, c => refusedInBox(c, at, v)), T);
+  for (const way of ORDERS) it(`row 1, by request: ${way.name}`, () => run(`T03.1 row 1 request ${way.name}`, async c => { for (const v of [-1, 1.5]) await refusedByRequest(c, way, v); }), T);
+
+  for (const [at, v] of [[pctBox, "-1"], [pctBox, "101"], [urlBox, OTHER], [urlBox, NONE]] as const)
+    it(`row 2, in the box: ${at.name} ${v}`, () => run(`T03.1 row 2 box ${at.name} ${v}`, c => refusedInBox(c, at, v)), T);
+  for (const way of PCTS) it(`row 2, by request: ${way.name}`, () => run(`T03.1 row 2 request ${way.name}`, async c => { for (const v of [-1, 101]) await refusedByRequest(c, way, v); }), T);
+  for (const way of LINKS) it(`row 2, by request: ${way.name}`, () => run(`T03.1 row 2 request ${way.name}`, async c => { for (const v of [OTHER, NONE]) await refusedByRequest(c, way, v); }), T);
+
+  for (const at of [orderBox, regionBox, ruleBox, pctBox]) for (const v of at === pctBox ? ["0", "100"] : ["0", "1"])
+    it(`row 3, in the box: ${at.name} ${v}`, () => run(`T03.1 row 3 box ${at.name} ${v}`, async c => {
+      const s = await set();
+      await fresh(at, s, async p => { await typeOver(p, p.locator(at.sel).first(), v); const came = answer(p); await click(p, at.save); c.is("the save", await came, 200); });
+      const stored = { [orderBox.name]: () => ofOffer(s).static_order, [regionBox.name]: () => ofRegion(s)[0], [ruleBox.name]: () => ofRouting(s).priority, [pctBox.name]: () => ofRouting(s).redirect_pct }[at.name]!();
+      const again = await fresh(at, s, p => value(p, at));
+      c.note(`stored ${stored}, after a reload ${again}`);
+      c.is("stored", stored, Number(v)); c.is("after a reload", again, v);
+      if (at === pctBox) c.is("the address after a reload", await fresh(urlBox, s, p => value(p, urlBox)), GOOD);
+    }), T);
+  it("row 3, by request: the funnel version's own rule", () => run("T03.1 row 3 request funnel rule", async c => {
+    const s = await set();
+    for (const v of [0, 1]) { c.is(`Priority ${v}`, await status("PATCH", `/variants/${s.variant}/rules/${s.own}`, { priority: v }), 200); c.is("stored", ofOwn(s).priority, v); }
+  }), T);
+
+  const older = (s: Set) => {
+    kit.database.prepare("UPDATE leadgen_offers SET static_order = -3 WHERE public_id = ?").run(s.offer);
+    kit.database.prepare("UPDATE leadgen_offer_region_rules SET priority = -3 WHERE offer_id = (SELECT id FROM leadgen_offers WHERE public_id = ?)").run(s.offer);
+    kit.database.prepare("UPDATE leadgen_funnel_rules SET priority = -3 WHERE public_id = ?").run(s.own);
+    kit.database.prepare("UPDATE leadgen_quote_routing_rules SET priority = -3 WHERE public_id = ?").run(s.routing);
+  };
+  it("row 4, in the editor: the offer's name, Order and region Priority -3", () => run("T03.1 row 4 box offer", async c => {
+    const s = await set(); older(s);
+    const p = await kit.open(1280, 1000);
+    await p.goto(offerUrl(s)); await inOffer("Partner", NAME)(p);
+    await typeOver(p, p.locator(NAME), "Renamed offer"); const came = answer(p); await click(p, SAVE);
+    c.is("the save", await came, 200);
+    await p.goto(offerUrl(s)); await inOffer("Partner", NAME)(p);
+    c.is("the name after a reload", await p.locator(NAME).inputValue(), "Renamed offer");
+    await orderBox.show(p); c.is("Order after a reload", await value(p, orderBox), "-3");
+    await regionBox.show(p); c.is("region Priority after a reload", await value(p, regionBox), "-3");
+    await p.context().close();
+    c.is("stored", [ofOffer(s), ofRegion(s)], [{ offer_name: "Renamed offer", static_order: -3 }, [-3]]);
+  }), T);
+  it("row 4, in the editor: the rule's name, Priority -3", () => run("T03.1 row 4 box rule", async c => {
+    const s = await set(); older(s);
+    await fresh(ruleBox, s, async p => { await typeOver(p, p.locator("#lg-qr-name"), "Renamed rule"); const came = answer(p); await click(p, "[data-qr-save]"); c.is("the save", await came, 200); });
+    c.is("after a reload", await fresh(ruleBox, s, async p => [await p.locator("#lg-qr-name").inputValue(), await value(p, ruleBox)]), ["Renamed rule", "-3"]);
+    c.is("stored", ofRouting(s), { rule_name: "Renamed rule", priority: -3, redirect_pct: 50, redirect_url: GOOD });
+  }), T);
+  it("row 4, by request: the name alone, and the name with the old -3 sent along", () => run("T03.1 row 4 request", async c => {
+    for (const along of [false, true]) {
+      const s = await set(); older(s);
+      const how = along ? "sent along" : "name alone", old = along ? { priority: -3 } : {};
+      c.is(`offer, ${how}`, await status("PATCH", `/offers/${s.offer}`, { offer_name: "Again", ...(along && { static_order: -3, region_rules: [region(-3)] }) }), 200);
+      c.is(`funnel rule, ${how}`, await status("PATCH", `/variants/${s.variant}/rules/${s.own}`, { rule_name: "Again", ...old }), 200);
+      c.is(`routing rule, ${how}`, await status("PATCH", `/routing-rules/${s.routing}`, { rule_name: "Again", ...old }), 200);
+      c.is(`stored, ${how}`, [ofOffer(s), ofRegion(s), ofOwn(s), [ofRouting(s).rule_name, ofRouting(s).priority]],
+        [{ offer_name: "Again", static_order: -3 }, [-3], { rule_name: "Again", priority: -3 }, ["Again", -3]]);
+    }
+  }), T);
+
+  for (const at of [orderBox, regionBox, ruleBox]) it(`row 5: ${at.name} -1, Save pressed twice within 300 ms`, () => run(`T03.1 row 5 ${at.name}`, async c => {
+    const s = await set(), before = store();
+    await fresh(at, s, async p => {
+      await typeOver(p, p.locator(at.sel).first(), "-1");
+      const save = p.locator(at.save).filter({ visible: true }).first(); await save.scrollIntoViewIfNeeded();
+      const b = (await save.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+      let sent = 0; p.on("request", r => { if (r.method() !== "GET" && /\/(offers|routing-rules)(\/[^/]+)?$/.test(new URL(r.url()).pathname)) sent++; });
+      const t0 = Date.now(); await p.mouse.click(x, y); const t1 = Date.now(); await p.waitForTimeout(Math.max(0, 100 - (t1 - t0))); await p.mouse.click(x, y); const gap = Date.now() - t0;
+      const said = await reads(p, [at.field, at.why], 5000); await p.waitForTimeout(1200);
+      c.note(`second press after ${gap} ms, ${sent} sent, "${said}"`);
+      c.ok("set-up: the second press came too late", gap <= 300, gap);
+      c.ok("no sentence", !!said); c.is("the box", await value(p, at), "-1");
+    });
+    c.is("the store changed", store() === before, true);
+    c.is("after a reload", await fresh(at, s, p => value(p, at)), at.old);
+  }), T);
+});
