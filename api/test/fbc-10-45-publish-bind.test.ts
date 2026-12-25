@@ -1,6 +1,7 @@
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { dialogs } from "./helpers/answer-dialog";
 import admin from "../src/admin/router";
 import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -95,6 +96,7 @@ async function openPublish() {
   const document = miniDocument(html);
   const markup = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: ["fn-publish"] });
   for (const node of miniDocument(markup).root.children) document.getElementById("lg-quote-editor")!.appendChild(node);
+  const asked = dialogs(document);
   const window = Object.assign(new MiniNode("window"), { location: { href: path, hash: "", reload: vi.fn() } });
   const environment = env(db);
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, environment));
@@ -118,7 +120,7 @@ async function openPublish() {
   const field = (id: string) => document.querySelector('[data-insp-control="fn-publish/' + id + '"]')!;
   const requests = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")
     .map(([url, init]) => ({ url, method: init!.method, body: init!.body && JSON.parse(String(init!.body)) }));
-  return { inspector, document, east, west, field, requests };
+  return { inspector, document, east, west, field, requests, asked };
 }
 
 it("mounts the real controls in their catalogue tabs and opens, collects and saves untouched with zero writes", async () => {
@@ -234,12 +236,23 @@ it("keeps a refused address edit for retry and skips the next unchanged Save aft
 
 it("deactivates only the active site without saving its draft Analytics ID", async () => {
   const before = stored();
-  const { east, west, requests } = await openPublish();
+  const { east, west, requests, asked, document } = await openPublish();
   east.deactivate.click();
-  expect(requests()).toEqual([]);
+  expect([requests(), asked.open.length]).toEqual([[], 0]);
   west.analytics.value = "G-UNSAVED";
   west.analytics.fire("input");
   west.deactivate.click();
+  expect(await asked.answer(false)).toEqual([expect.stringMatching(/^Turn this funnel off on .+\?$/), expect.stringContaining("/lg/enrol, from now on.")]);
+  await settle();
+  expect([requests(), stored()]).toEqual([[], before]);
+  document.getElementById("lg-variant-save")!.disabled = true; // Save runs: the reload would cut it off
+  west.deactivate.click();
+  expect([asked.open.length, document.getElementById("lg-quote-error")!.textContent]).toEqual([0, "Your edits are being saved. Press Deactivate again after that."]);
+  document.getElementById("lg-variant-save")!.disabled = false;
+  west.deactivate.click();
+  west.deactivate.click();
+  await asked.answer(true);
+  await asked.answer(true);
   await vi.waitFor(() => expect(stored()).toEqual([{ ...before[0] as object, enabled: 0 }]));
   expect(requests().map(r => [r.method, r.url])).toEqual([["DELETE", api + activation + "/west"]]);
   expect(await resolve("west", "enrol")).toBeNull();

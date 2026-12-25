@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectedCell, PublicConnectorsPlan } from "../src/public/leadgen/dynamic/l11/shared/project";
 import { miniDocument } from "./helpers/mini-dom";
 
+declare const document: ReturnType<typeof miniDocument>;
 type Fields = Record<string, unknown>;
 type Field = NonNullable<ProjectedCell["f"]>[number];
 type Context = { plan: PublicConnectorsPlan; eventId: string; values(ref: string): unknown; props: Fields; test: boolean };
@@ -46,6 +47,43 @@ async function browser() {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("L11 event-plan browser pixels", () => {
+  // S0-0193: a partner's pixel gets the page address and "Came from" without personal parameters.
+  it.each([
+    ["?fbclid=x&email=pat%40example.com&who=Pat&g=walk&utm_source=y#phone=555", "?fbclid=x&g=walk&utm_source=y"],
+    ["?utm_source=News%20Letter&gclid=Cj0K-_x&plan_name=Gold&a=&&c#top", "?utm_source=News%20Letter&gclid=Cj0K-_x&plan_name=Gold&a=&&c#top"],
+  ])("sends %s as %s", async (from, to) => {
+    const b = await browser(), site = "https://quote.example/visit";
+    const config = document.createElement("script");
+    config.setAttribute("id", "lg-config");
+    config.textContent = JSON.stringify({ dyn: { quote: { flow: { prefill: [{ param: "Who", question: "answer:reach" }, { param: "g", question: "answer:goal", personal: false }] } } } });
+    document.head!.appendChild(config);
+    b.win.location = new URL(site + from);
+    Object.assign(b.vars, { "ready:page_url": site + from, "ready:referrer": site + "/before" + from });
+    b.run(cell("fb", "Lead", [{ n: "page", s: { event: "page_url" } }, pick("ready_page", "ready:page_url"), pick("came", "ready:referrer")]));
+    expect(Array.from(b.win.fbq!.queue!.at(-1)!)).toContainEqual({ page: site + to, ready_page: site + to, came: site + "/before" + to });
+  });
+  // S0-0189: Google Ads without an Analytics id. Google's tag reads the address by itself unless it is given one.
+  it("gives Google Ads a clean address and referrer before its config and after each change of screen, and a clean visit nothing", async () => {
+    const site = "https://quote.example/visit", purchase = cell("gads", "label", [fixed("transaction_id", "order")]);
+    const calls = (b: { win: PixelHost }) => b.win.dataLayer!.map(args => Array.from(args as ArrayLike<unknown>));
+    const visit = async (query: string) => {
+      const b = await browser(), page = b.win as unknown as Record<string, unknown>;
+      const move = (to: string) => { b.win.location = new URL(to, site); };
+      page.document = { referrer: site + "/before" + query };
+      page.history = { pushState: (_state: unknown, _title: string, to: string) => move(to) };
+      page.addEventListener = vi.fn();
+      move(site + query);
+      b.run(purchase);
+      (page.history as { pushState(state: unknown, title: string, to: string): void }).pushState(null, "", query + "&step=2");
+      b.run(purchase);
+      return calls(b);
+    };
+    const personal = await visit("?gclid=x&email=pat%40example.com");
+    const set = (query: string) => ["set", { page_location: site + query, page_referrer: site + "/before?gclid=x" }];
+    expect(personal.map(args => args[0])).toEqual(["js", "set", "config", "event", "set", "event"]);
+    expect([personal[1], personal[4]]).toEqual([set("?gclid=x"), set("?gclid=x&step=2")]);
+    expect((await visit("?gclid=x")).map(args => args[0])).toEqual(["js", "config", "event", "event"]);
+  });
   it("loads only the SDK of each dispatched cell and drains the vendor bootstrap queues in order", async () => {
     const b = await browser();
     expect(b.scripts()).toEqual([]);

@@ -353,12 +353,13 @@ export function renderPlans(
 
   const template = cardLook?.line_under_button;
   if (!template || !picked) return;
-  const { unit, count } = picked.interval;
-  // Match the whole token so {{…}} answer codes reach the visitor formatter intact.
-  const tokens = /\{+[^{}]*\}+/g;
-  if (unit === "once" && tokens.test(template)) return;
   // The visitor offer carries a product key, even when that product has no card in this Checkout.
   const renewal = answer.products.find(product => product.key === picked.renews_into) ?? picked;
+  // Price and rhythm are both those of the plan it renews into.
+  const { unit, count } = renewal.interval;
+  // Match the whole token so {{…}} answer codes reach the visitor formatter intact.
+  const tokens = /\{+[^{}]*\}+/g;
+  if ((picked.interval.unit === "once" || unit === "once") && tokens.test(template)) return;
   const text = template.replace(tokens, token => {
     if (token === "{renews_at}") return money(renewal.regular_cents);
     if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;

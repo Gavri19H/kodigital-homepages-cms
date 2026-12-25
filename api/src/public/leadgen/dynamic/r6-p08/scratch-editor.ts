@@ -201,6 +201,11 @@ const scratchBrowserScript = `
     if (view.priceSelect) choices(view.priceSelect, lists.prices, price && price.list, '—');
     if (view.screenSelect) choices(view.screenSelect, lists.screens, go && go.screen || price && price.then_screen, 'Choose a screen');
     if (!view.chips) return;
+    if (view.popupLine && view.popup !== view.lastPopup) {
+      view.popupLine.hidden = true;
+      if (view.lastPopup) api.studio.newPopupLeft(view.lastPopup, view.popupLine);
+    }
+    view.lastPopup = view.popup;
     var selected = [!view.popup && !view.actions.length && view.choosing == null, !!actionOf(view, 'continue'), !!view.popup,
       !!go || !!(price && price.then_screen), !!price];
     view.chips.forEach(function (chip, i) { chip.setAttribute('aria-pressed', String(selected[i] || view.choosing === i)); });
@@ -232,6 +237,33 @@ const scratchBrowserScript = `
           api.onInput(view.id);
         });
       });
+      // WI-07: these make the pop-up they open (admin/leadgen/studio/new-popup.ts), then pick it.
+      var maker = api.studio && api.studio.newPopup ? api.studio : null;
+      if (maker) {
+        ['reward', 'checkout'].forEach(function (kind) {
+          button(chips, 'Open ' + kind + ' sheet', false, function () {
+            maker.newPopup(kind, view.record.question_id, ctx.quoteId, view.popupLine).then(function (popup) {
+              if (!popup) return;
+              if (slot.scratchView !== view) { maker.newPopupLeft(popup.id, view.popupLine); return; }
+              p08FunnelChoices(ctx).then(function (lists) {
+                if (!lists.popups.some(function (row) { return row.id === popup.id; })) lists.popups.push({ id: popup.id, label: popup.name });
+                view.lists = lists;
+              }, function () {}).then(function () {
+                if (slot.scratchView !== view) return;
+                view.popup = popup.id; view.choosing = null;
+                renderChoices(view);
+                api.onInput(view.id);
+                maker.newPopupMade(popup, view.popupLine);
+              });
+            });
+          });
+        });
+        view.popupLine = element(slot, 'p');
+        view.popupLine.className = 'form-help';
+        view.popupLine.setAttribute('role', 'status');
+        view.popupLine.hidden = true;
+        maker.newPopupLine(view.record.question_id, view.popupLine);
+      }
       view.screenLabel = element(slot, 'label', 'Screen');
       view.screenSelect = select(view.screenLabel, 'Screen');
       view.screenSelect.addEventListener('change', function () {

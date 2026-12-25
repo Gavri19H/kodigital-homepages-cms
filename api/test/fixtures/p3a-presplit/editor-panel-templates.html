@@ -2362,9 +2362,10 @@
       });
     });
     addItem('Delete', function () {
+      if (!window.confirm('Delete the template “' + (tpl ? tpl.name : '') + '” for good? Its settings are gone and nobody can bring them back.')) { return; }
       hideError('lg-tpl-delete-guard');
       fetchJson(LG_API + '/frame-template-records/' + encodeURIComponent(publicId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }
+        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000)
       }).then(function (res) {
         if (res.status === 409) {
           var body = res.body || {};
@@ -2382,7 +2383,7 @@
         if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Delete failed.'); return; }
         hideError('lg-tpl-bar-error');
         loadTemplates();
-      });
+      }, function () { showError('lg-tpl-bar-error', 'No answer from the server. Reload the page to see whether the template is still there.'); });
     });
     document.body.appendChild(menu);
     var rect = anchor.getBoundingClientRect();

@@ -10,7 +10,8 @@ import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_ACCOUNT } from
 import type { AdIds } from "../../shared/attribution";
 import { splitName } from "../shared/picks";
 import type { ProjectedCell } from "../shared/project";
-import { reportingUrl, type Runners } from "./core";
+import type { Runners } from "./core";
+import { partnerAddress, partnerValues } from "./page-address";
 import { pickBrowserTemplate } from "./picks";
 
 type Context = Parameters<Runners["account"]>[1];
@@ -115,7 +116,7 @@ function fieldValue(field: Field, cell: ProjectedCell, ctx: Context, now: number
   if ("const" in source) return source.const;
   if ("template" in source) {
     const read = cell.op === "set_password" && field.n === "password"
-      ? (ref: string) => passwordValue(ref, ctx) : ctx.values;
+      ? (ref: string) => passwordValue(ref, ctx) : partnerValues(ctx.values);
     return pickBrowserTemplate(source, read, ref => {
       const config = ref.startsWith("answer:") ? readConfig(ctx) : undefined;
       const parts = config ? questionParts(config, ref.slice(7)) : [];
@@ -123,8 +124,8 @@ function fieldValue(field: Field, cell: ProjectedCell, ctx: Context, now: number
     });
   } else if ("event" in source) {
     switch (source.event) {
-      case "page_url": return reportingUrl(window.location.href);
-      case "referrer": return reportingUrl(document.referrer);
+      case "page_url": return partnerAddress(window.location.href);
+      case "referrer": return partnerAddress(document.referrer);
       case "user_agent": return navigator.userAgent;
       case "ts_ms": return now;
       case "ts_s": return Math.floor(now / 1000);

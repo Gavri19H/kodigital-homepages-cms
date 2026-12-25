@@ -5,6 +5,8 @@ import { formatValue } from "../../l1/formats";
 import type { AdIds } from "../../shared/attribution";
 import type { DynEventEnvelope } from "../../shared/moments";
 import { SPAN_TOKEN_RE } from "../../shared/variables";
+import { personalRule } from "../../../personal-address";
+import { isGoogleAnalytics } from "../shared/google";
 import { hasVaultReference, type Cell, type CellField, type Connector, type FieldSource, type PresetKey, type WebSpec } from "../shared/model";
 import { pickTemplate, UNIT_VALUE_FORMAT, visitorUnitValue, type PickFormatContext } from "../shared/picks";
 import { applyTransforms } from "./transforms";
@@ -227,6 +229,16 @@ function amplitudeTestAddress(setting: string | undefined, groups: FieldGroups, 
     ending.startsWith("@") && email.trim().toLowerCase().endsWith(ending));
 }
 
+const { holdsMail } = personalRule([]);
+
+/** Google Analytics gets no finished value that holds a mail address (S0-0210). Other partners match visitors by it on purpose. */
+function withoutMail(value: unknown): unknown {
+  if (typeof value === "string") return holdsMail(value) ? undefined : value;
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(withoutMail).filter(item => item !== undefined);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutMail(item)]).filter(([, item]) => item !== undefined));
+}
+
 export async function buildCellRequests(connector: Connector, cell: Cell, ctx: EventContext, preset?: PresetDef): Promise<BuiltRequest[]> {
   const fb = connector.kind === "facebook" && connector.facebook?.server ? connector.facebook : undefined;
   if (connector.kind !== "web" && !fb) return [];
@@ -247,7 +259,8 @@ export async function buildCellRequests(connector: Connector, cell: Cell, ctx: E
   // events apart. A field the operator names "event" still wins.
   const payload = preset?.envelope(quotedCtx, groups, cell)
     ?? (fb ? facebookEnvelope(quotedCtx, groups, cell) : { event: quoteData(cell.event, literalBrace), ...groups.event });
-  const targets: Destination[] = Array.isArray(payload) ? payload : [{ url: web.url, body: payload }];
+  const targets: Destination[] = Array.isArray(payload) ? payload
+    : [{ url: web.url, body: isGoogleAnalytics(connector) ? withoutMail(payload) as object : payload }];
   const markTest = ctx.envelope.test || (connector.preset === "amplitude" &&
     amplitudeTestAddress(web.test_address_pattern, groups, ctx));
   const requests = targets.map(target => {

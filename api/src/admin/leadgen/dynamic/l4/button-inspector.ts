@@ -99,6 +99,8 @@ const iconChips: Record<string, string> = {
   None: "", "Arrow →": "arrow-right", Lock: "lock", Check: "check", "App Store": "apple", "Google Play": "google-play",
 };
 const moreIcons = "More icons…";
+// WI-07: these entries make the pop-up they open (studio/new-popup.ts), then become "Open a pop-up" with it picked.
+const newPopups: Record<string, string> = { checkout: "Open checkout sheet", scratch: "Open scratch card" };
 
 // X5: only the full editor has catalogue disclosures. Keep the classic script byte-identical.
 const scriptFor = (v2: boolean) => String.raw`(function () {
@@ -111,7 +113,8 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
   var tapLabels = ${JSON.stringify(tapLabels)};
   var iconChips = ${JSON.stringify(iconChips)};
   var moreIcons = ${JSON.stringify(moreIcons)};
-
+${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
+` : ""}
   function message(note, text) {
     note.textContent = text;
     note.hidden = !text;
@@ -467,7 +470,14 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
         option.textContent = tapLabels[value];
         action.appendChild(option);
       });
-      var copy = block('copy');
+${v2 ? `      var opens = action.querySelector('option[value="popup_open"]');
+      if (action.lgNewPopups) Object.keys(newPopups).reverse().forEach(function (kind) {
+        var entry = document.createElement('option');
+        entry.value = 'new:' + kind;
+        entry.textContent = newPopups[kind];
+        action.insertBefore(entry, opens.nextSibling);
+      });
+` : ""}      var copy = block('copy');
       var prices = block('price_list');
       var link = block('link');
       place('screen', [picks.go_to.select], [block('go_to')]);
@@ -574,7 +584,10 @@ ${v2 ? `      // showAction has updated the rows. Reveal the new choice's settin
       icon.value = (value.icon && value.icon.name) || '';
       after.checked = !!value.icon && value.icon.place === 'right';
       before.checked = !after.checked;
-      showPosition();
+${v2 ? `      chosen = { action: action.value, popup: value.popup || '' };
+      if (popupLine && popupLine.lgPart !== node.question_id) message(popupLine, '');
+      if (popupLine) { popupLine.lgPart = node.question_id; maker.newPopupLine(node.question_id, popupLine); }
+` : ""}      showPosition();
       if (rows) rows.more = false;
       showAction();
       showContinueNotice(node);
@@ -632,7 +645,68 @@ ${v2 ? `      // showAction has updated the rows. Reveal the new choice's settin
       if (secret) node.props.dyn[secretKey] = secret;
     }
 
-    action.addEventListener('change', showAction);
+${v2 ? `    // Before every other listener: an entry that makes a pop-up is never stored as the button's action.
+    var popupPick = picks.popup_open.select;
+    var opened = action.querySelector('option[value="popup_open"]');
+    var chosen = { action: 'continue', popup: '' };
+    var inspector = window.__LG_INSPECTOR__;
+    var maker = inspector && inspector.studio && inspector.studio.newPopup && action.parentNode ? inspector.studio : null;
+    var popupLine = null;
+    if (maker) {
+      action.lgNewPopups = true;
+      popupLine = document.createElement('p');
+      popupLine.className = 'form-help';
+      popupLine.setAttribute('role', 'status');
+      popupLine.setAttribute('data-l4-new-popup', '');
+      popupLine.hidden = true;
+      action.parentNode.insertBefore(popupLine, action.nextSibling);
+    }
+    // The closed menu names what the button opens.
+    picks.popup_open.onfill = function () {
+      var shown = popupPick.options && popupPick.options[popupPick.selectedIndex];
+      opened.textContent = shown && shown.value && !shown.disabled ? 'Open \u00b7 ' + shown.textContent : tapLabels.popup_open;
+    };
+    function followPopup() {
+      var before = chosen;
+      chosen = { action: action.value, popup: popupPick.value };
+      if (!maker) return;
+      message(popupLine, '');
+      if (before.action === 'popup_open' && before.popup && (chosen.action !== 'popup_open' || chosen.popup !== before.popup)) {
+        maker.newPopupLeft(before.popup, popupLine);
+      }
+    }
+    function makePopup(kind) {
+      var id = editing.question_id;
+      action.disabled = true;
+      maker.newPopup(kind, id, syncQuote().id, popupLine).then(function (popup) {
+        action.disabled = false;
+        if (!popup) {
+          // After Cancel nothing has the focus.
+          if (editing && editing.question_id === id && document.activeElement === document.body) action.focus();
+          return;
+        }
+        // Another part was picked meanwhile: nothing is linked. The same entry on the first part links it.
+        var now = maker.selected();
+        if (!now || now.question_id !== id || editing.question_id !== id) { maker.newPopupLeft(popup.id, popupLine); return; }
+        if (!popupPick.querySelector('option[value="' + popup.id + '"]')) appendOption(popupPick, popup.id, popup.name);
+        popupPick.disabled = false;
+        popupPick.value = popup.id;
+        action.value = 'popup_open';
+        action.dispatchEvent(new Event('change', { bubbles: true }));
+        maker.newPopupMade(popup, popupLine);
+      });
+    }
+    ['input', 'change'].forEach(function (type) {
+      action.addEventListener(type, function (event) {
+        if (action.value.indexOf('new:') !== 0) { if (type === 'change') followPopup(); return; }
+        var kind = action.value.slice(4);
+        action.value = chosen.action;
+        event.stopImmediatePropagation();
+        makePopup(kind);
+      });
+    });
+    popupPick.addEventListener('change', function () { picks.popup_open.onfill(); followPopup(); });
+` : ""}    action.addEventListener('change', showAction);
     devices.forEach(function (device) { field('link-' + device).addEventListener('input', readLinks); });
     picks.copy.select.addEventListener('change', showCopyValue);
     picks.copy.onfill = showCopyValue;

@@ -1685,10 +1685,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   // renderPreview/schedulePreview SHAPE (debounce + monotonic seq guard
   // against out-of-order responses), a fresh implementation since that
   // island's closures are not reachable from here. -----------------------
-  function setCanvasDoc(bodyHtml, css) {
+  function setCanvasDoc(bodyHtml, css, pageMargin) {
     var frame = byId('lg-tpl-canvas-iframe');
     if (!frame) { return; }
-    var doc = '<!doctype html><html><head><meta charset="utf-8"><style>' + (css || '') + '</style></head><body>' + (bodyHtml || '') + '</body></html>';
+    var doc = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:' + (pageMargin ? '8px' : '0') + '}' + (css || '') + '</style></head><body>' + (bodyHtml || '') + '</body></html>';
     frame.setAttribute('srcdoc', doc);
     watchCanvasLogo(frame);
   }
@@ -1816,7 +1816,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (mySiteId) { body.site_id = mySiteId; }
     fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariant) + '/preview', {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' }, // the first screen as the page has it
       body: JSON.stringify(body)
     }).then(function (res) {
       if (seq !== previewSeq) { return; }
@@ -1839,7 +1839,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         pageHtml = rdPreviewHtml(pageHtml, rdPreview, rdDraft(), rdTokens);
         pageCss = pageCss + RD.preview_css;
       }
-      setCanvasDoc(pageHtml, pageCss);
+      setCanvasDoc(pageHtml, pageCss, res.body.page_margin);
       if (rdPreview !== '') { rdStartTicker(); } else { rdStopTicker(); }
       // Appendix A-9's no-sections copy, VERBATIM (unchanged from the retired
       // client fixture) + what is new: it renders inside the REAL frame.
@@ -2841,9 +2841,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       });
     });
     addItem('Delete', function () {
+      if (!window.confirm('Delete the template \u201c' + (tpl ? tpl.name : '') + '\u201d for good? Its settings are gone and nobody can bring them back.')) { return; }
       hideError('lg-tpl-delete-guard');
       fetchJson(LG_API + '/frame-template-records/' + encodeURIComponent(publicId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }
+        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000)
       }).then(function (res) {
         if (res.status === 409) {
           var body = res.body || {};
@@ -2861,7 +2862,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Delete failed.'); return; }
         hideError('lg-tpl-bar-error');
         loadTemplates();
-      });
+      }, function () { showError('lg-tpl-bar-error', 'No answer from the server. Reload the page to see whether the template is still there.'); });
     });
     document.body.appendChild(menu);
     var rect = anchor.getBoundingClientRect();

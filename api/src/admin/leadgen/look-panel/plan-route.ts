@@ -26,7 +26,7 @@ import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/preced
 import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
-import { partReadBack } from "../../../public/leadgen/look/write-through";
+import { keptPresets, partReadBack } from "../../../public/leadgen/look/write-through";
 import type { LeadgenFunnelRow } from "../db-types";
 import { frameVersion, prepareFunnelTheme } from "../frame-handlers";
 import { frameThemeTag, LOOK_VERSION } from "../record-etag";
@@ -229,7 +229,7 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       const { requests, refused } = saveLooks([{
         scope, targetId: id, role: role as string, changes: shadow ? shadowChanges(changes as LookChanges, shadow, takenBack as string[]) : changes as LookChanges,
         ...(scope === "part" && { part: { partType, partIndex } }),
-      }], { scope, current, rows, dryRun: true, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
+      }], { scope, current, rows, dryRun: true, below: levels?.below ?? grey ?? {}, behind: Object.fromEntries(Object.entries(behind).filter(([key]) => !takenBack.includes(key))) });
       if (!requests.length && refused.length) {
         const fields = Object.fromEntries(refused.map(({ key, reason }) => [`changes.${key}`, reason]));
         return c.json({ error: refused[0]!.reason, fields, refused }, 400);
@@ -248,7 +248,11 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       if (refused.length) reply["refused"] = refused;
       // The part with the changes in it, as the editor is shown a part. The editor puts it into its draft and saves it itself.
       const changed = draft === undefined ? undefined : (requests[0]?.body as Obj | undefined)?.["content_json"];
-      if (changed) reply["node"] = locatePart({ content_json: partReadBack(changed) }, partType, partIndex)?.node;
+      if (changed) {
+        const node = locatePart({ content_json: partReadBack(changed) }, partType, partIndex)?.node;
+        const kept = keptPresets(locatePart({ content_json: changed }, partType, partIndex)?.node);
+        reply["node"] = node && kept ? { ...node, kept_presets: kept } : node;
+      }
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }

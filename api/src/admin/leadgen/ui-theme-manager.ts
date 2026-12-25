@@ -122,6 +122,7 @@ import {
 } from "../../public/leadgen/designs/theme";
 import { dynThemeCssVars, type ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { NEW_THEME_CONTROLS } from "../../public/leadgen/look/save";
+import { LOOK_VERSION } from "./record-etag";
 
 // ---------------------------------------------------------------------------
 // Colour / geometry constants — literal hex copied from the golden (line
@@ -569,7 +570,7 @@ async function fetchCanvasPreview(env: Env, body: string): Promise<{ html: strin
   try {
     res = await leadgenApi.request(
       CANVAS_PREVIEW_PATH,
-      { method: "POST", headers: { "content-type": "application/json" }, body },
+      { method: "POST", headers: { "content-type": "application/json", ...LOOK_VERSION }, body },
       env,
     );
   } catch {
@@ -2035,7 +2036,7 @@ export const THEME_MGR_SCRIPT = `
   function refreshCanvas(version) {
     fetch('${CANVAS_PREVIEW_PATH}', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Look-Version': '1' },
       body: canvas.getAttribute('data-tm-preview-body')
     }).then(function (res) {
       if (!res.ok) { throw new Error(); }

@@ -139,7 +139,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     host.appendChild(panel);
     const environment = { ...env(db), LEADGEN_CONFIG_SIGNING_KEY: "local-split-preview-fixture" };
     const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, environment));
-    const sandbox = { document, window: { location: new URL("https://cms.invalid/admin/leadgen" + splitPath) }, fetch, URL, URLSearchParams };
+    const sandbox = { document, window: { confirm: () => true, location: new URL("https://cms.invalid/admin/leadgen" + splitPath) }, fetch, URL, URLSearchParams };
     const editor = document.querySelectorAll("script").find(script => script.textContent.includes("window.lgRulesBuilder = api;"))!;
     runInNewContext(editor.textContent.split(LG_CLIP_REVEAL_SCRIPT)[1]!, sandbox);
     const client = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", sandbox);

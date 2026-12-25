@@ -104,6 +104,21 @@ const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("L11 browser app-account actions", () => {
+  // S0-0193: the page address and "Came from" without personal parameters.
+  it.each([
+    ["?fbclid=x&email=pat%40example.com&utm_source=y#phone=555", "?fbclid=x&utm_source=y"],
+    ["?utm_source=News%20Letter&plan_name=Gold&a=&&c#top", "?utm_source=News%20Letter&plan_name=Gold&a=&&c#top"],
+  ])("sends %s as %s", async (from, to) => {
+    const b = await page(), site = "https://quote.example/start";
+    b.win.location = new URL(site + from);
+    Object.defineProperty(b.doc, "referrer", { value: site + from });
+    Object.assign(b.vars, { "ready:page_url": site + from, "ready:referrer": site + from });
+    b.fetch.mockResolvedValueOnce(registered());
+    await b.run(cell("register", [...registration.f!, { n: "page", s: { event: "page_url" } }, { n: "came", s: { event: "referrer" } },
+      pick("ready_page", "ready:page_url"), pick("ready_came", "ready:referrer")]));
+    expect(b.calls()[0]!.body).toMatchObject({ page: site + to, came: site + to, ready_page: site + to, ready_came: site + to });
+  });
+
   it.each(["id", "_id"] as const)("publishes the register reply using user.%s and saves only the quote's session credentials and identity", async id => {
     const b = await page();
     const returning = id === "_id";

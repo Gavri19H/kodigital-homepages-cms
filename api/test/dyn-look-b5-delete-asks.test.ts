@@ -1,0 +1,358 @@
+// S0 row 3947: a button that removes something for good asks first, with the name and what is lost, and does nothing on "no".
+// A funnel on the board asks in the board's own dialog (Enter keeps the funnel); the server refuses while its A/B test runs.
+// The Funnels list has one way to put a funnel away, and it says Archive. Pressed in Chromium over an in-memory database.
+import { existsSync } from "node:fs";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import admin from "../src/admin/router";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const ORIGIN = "https://studio.test";
+type Obj = Record<string, any>;
+
+describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("a delete asks first, at %i", width => {
+  let db: SqliteDb, browser: Browser, context: BrowserContext, page: Page, quote: Obj, extra: Obj, yes = false;
+  const asked: string[] = [], sent: string[] = [];
+  let ask: (path: string, init: RequestInit) => Promise<Response>;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await ask(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    return { status: res.status, body: (text ? JSON.parse(text) : {}) as Obj };
+  };
+  const ok = async (method: string, path: string, body?: unknown) => {
+    const res = await call(method, path, body);
+    if (res.status >= 300) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+    return res.body;
+  };
+  beforeAll(async () => { browser = await chromium.launch(); });
+  afterAll(async () => { await browser?.close(); });
+  beforeEach(async () => {
+    asked.length = sent.length = 0; yes = false;
+    db = createDb();
+    const { kv } = makeKvStub();
+    const bindings = { ...env(db), CACHE: kv, LEADGEN_CONFIG_SIGNING_KEY: "delete-asks-fixture" };
+    ask = async (path, init) => {
+      const later: Promise<unknown>[] = [];
+      const res = await admin.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
+        exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+      await Promise.all(later);
+      return res;
+    };
+    const section = await ok("POST", "/sections", { section_name: "Your day", activity: "quote_funnel", vertical: "finance", headline_text: "Your day", status: "active",
+      continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }] } });
+    quote = await ok("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
+    await ok("PUT", `/variants/${quote.funnels[0].variants[0].id}`, { sections: [{ section_id: section.id }] });
+    extra = await ok("POST", `/quotes/${quote.id}/funnels`, { funnel_name: "Second way" });
+    const variant = db.prepare("SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.funnel_name = 'Second way'").get() as { id: number };
+    await ok("PUT", `/variants/${variant.id}`, { sections: [{ section_id: section.id }] });
+    context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
+    context.setDefaultTimeout(10_000);
+    await context.route("**/*", async route => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
+      if (req.method() !== "GET") sent.push(`${req.method()} ${url.pathname.replace("/api/admin/leadgen", "")}`);
+      const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+    });
+    context.on("page", p => p.on("dialog", d => { if (d.type() !== "beforeunload") asked.push(d.message()); (yes || d.type() === "beforeunload" ? d.accept() : d.dismiss()).catch(() => {}); }));
+  });
+  afterEach(async () => { await context?.close(); db?.close(); });
+
+  const open = async (path: string) => { page = await context.newPage(); await page.goto(ORIGIN + path); await page.waitForTimeout(1_000); };
+  const deletes = () => sent.filter(line => line.startsWith("DELETE"));
+  const funnels = () => (db.prepare("SELECT funnel_name FROM leadgen_funnels ORDER BY id").all() as { funnel_name: string }[]).map(row => row.funnel_name);
+  const guard = () => page.locator("[data-board-guard]");
+  const press = async (name: string) => {
+    await page.locator(`[data-funnel-col]`, { hasText: name }).first().locator("[data-funnel-kebab]").click();
+    await page.locator('[data-board-menu="funnel"] [data-menu-action="delete"]').click();
+  };
+
+  it("a funnel on the board: name, counts and what is lost; Enter keeps it, only the red button removes it", async () => {
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
+    await press("Second way");
+    await guard().waitFor();
+    const words = (await guard().innerText()).replace(/\s+/g, " ");
+    for (const part of ["Second way", "1 version", "1 page with 1 screen", "gone for good", "stay in Sections"]) expect(words).toContain(part);
+    expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Cancel", "Delete for good"]);
+    const box = (await guard().locator(".lg-board-guard-panel").boundingBox())!;
+    expect([box.x >= 0, box.x + box.width <= width]).toEqual([true, true]);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/delete-${width}.png` });
+    await page.keyboard.press("Enter");
+    await guard().waitFor({ state: "hidden" });
+    expect([deletes(), funnels()]).toEqual([[], ["Harbour funnel", "Second way"]]);
+
+    await press("Second way");
+    await guard().getByRole("button", { name: "Delete for good" }).click();
+    await expect.poll(funnels).toEqual(["Harbour funnel"]);
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it("the funnel everybody gets, and one whose A/B test runs, stay with the reason", async () => {
+    const id = extra.id ?? (db.prepare("SELECT id FROM leadgen_funnels WHERE funnel_name = 'Second way'").get() as { id: number }).id;
+    db.prepare("INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, status) VALUES ('lgx_t', ?, 'Two headlines', 'running')").run(id);
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
+    for (const [name, reason] of [["Second way", "its A/B test 'Two headlines' is running. Stop the test first."], ["Harbour funnel", "it is the default funnel."]] as const) {
+      await press(name);
+      await guard().getByRole("button", { name: "Delete for good" }).click();
+      await expect.poll(() => guard().innerText()).toContain(reason);
+      expect(await guard().locator("button:visible").allInnerTexts()).toEqual(["Close"]);
+      await guard().getByRole("button", { name: "Close" }).click();
+    }
+    expect(funnels()).toEqual(["Harbour funnel", "Second way"]);
+  });
+
+  it("a template in the older Templates tab", async () => {
+    await ok("POST", "/frame-template-records", { name: "Thin bar", frame_json: { version: 1, template: "centered" } });
+    const left = () => (db.prepare("SELECT COUNT(*) AS n FROM leadgen_frame_templates WHERE name = 'Thin bar'").get() as { n: number }).n;
+    const drop = async () => {
+      await page.locator("[data-tpl-more]").last().evaluate((el: any) => el.click());
+      await page.locator(".lg-tpl2-tpl-menu").getByText("Delete", { exact: true }).evaluate((el: any) => el.click());
+      await page.waitForTimeout(300);
+    };
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=templates`);
+    await page.locator("[data-tpl-more]").last().waitFor({ state: "attached" });
+    await drop();
+    expect([asked, deletes(), left()]).toEqual([["Delete the template “Thin bar” for good? Its settings are gone and nobody can bring them back."], [], 1]);
+    yes = true;
+    await drop();
+    await expect.poll(left).toBe(0);
+  });
+
+  it("the template a quote uses as its default stays, with the reason (R8-026)", async () => {
+    await ok("POST", "/frame-template-records", { name: "Thin bar", frame_json: { version: 1, template: "centered" } });
+    const { id } = db.prepare("SELECT id FROM leadgen_frame_templates WHERE name = 'Thin bar'").get() as { id: number };
+    await ok("PATCH", `/quotes/${quote.id}`, { default_template_id: id });
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=templates`);
+    const more = page.locator('[data-tpl-more][aria-label="Template actions for Thin bar"]');
+    await more.waitFor({ state: "attached" });
+    yes = true;
+    await more.evaluate((el: any) => el.click());
+    await page.locator(".lg-tpl2-tpl-menu").getByText("Delete", { exact: true }).evaluate((el: any) => el.click());
+    await expect.poll(() => page.locator("#lg-tpl-delete-guard").textContent()).toContain("Choose another default template first in these quotes: Harbour quote.");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM leadgen_frame_templates WHERE name = 'Thin bar'").get()).toEqual({ n: 1 });
+  });
+
+  it("a switched-off rule that sends visitors to the funnel is named; a silent server is said", async () => {
+    const id = (db.prepare("SELECT id FROM leadgen_funnels WHERE funnel_name = 'Second way'").get() as { id: number }).id;
+    await ok("POST", `/quotes/${quote.id}/routing-rules`, { rule_name: "Evening visitors", target_funnel_id: id, status: "disabled",
+      conditions_json: { groups: [{ field: "utm_source", op: "eq", value: "mail" }] } });
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
+    await press("Second way");
+    await guard().waitFor();
+    expect(await guard().innerText()).toContain("Switched-off rules that send visitors here stay, but then lead to no funnel: “Evening visitors”.");
+    await context.route("**/api/admin/leadgen/funnels/*", route => route.request().method() === "DELETE" ? route.abort() : route.fallback());
+    await guard().getByRole("button", { name: "Delete for good" }).click();
+    await page.getByText("No answer from the server. Reload the page to see whether “Second way” is still there.").waitFor();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/silent-${width}.png` });
+    await context.route("**/api/admin/leadgen/quotes/*/routing-rules", route => route.abort());
+    await press("Second way");
+    await page.getByText("No answer from the server. Nothing was deleted. Try again.").waitFor();
+    expect(funnels()).toEqual(["Harbour funnel", "Second way"]);
+  });
+
+  it("the Sections list: Delete names the section, says it is for good, and says when nobody answers", async () => {
+    await ok("POST", "/sections", { section_name: "Spare screen", activity: "quote_funnel", vertical: "finance", headline_text: "Spare", status: "active",
+      continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "q_spare", props: { label: "Next" } }] } });
+    const spare = () => (db.prepare("SELECT COUNT(*) AS n FROM leadgen_sections WHERE section_name = 'Spare screen'").get() as { n: number }).n;
+    await open("/admin/leadgen/sections");
+    const drop = () => page.locator('[data-section-delete][data-entity-name="Spare screen"]').evaluate((el: any) => el.click());
+    const question = "Delete “Spare screen” for good? Its answers and its look are gone and nobody can bring them back. A section that a funnel uses is not deleted.";
+    await drop();
+    expect([asked, deletes(), spare()]).toEqual([[question], [], 1]);
+    yes = true;
+    const silent = (route: any) => route.request().method() === "DELETE" ? route.abort() : route.fallback();
+    await context.route("**/api/admin/leadgen/sections/*", silent);
+    await drop();
+    await expect.poll(() => asked.at(-1)).toBe("No answer from the server. Reload the list to see whether “Spare screen” is still there.");
+    await context.unroute("**/api/admin/leadgen/sections/*", silent);
+    await drop();
+    await expect.poll(spare).toBe(0);
+  });
+
+  it("a rule of an offer split, and an offer's key", async () => {
+    db.prepare("INSERT INTO leadgen_auctions (public_id, auction_name, auction_type) VALUES ('lga_x', 'Walk checkout', 'static')").run();
+    db.prepare("INSERT INTO leadgen_dyn_product_offers (public_id, name, provider, mode, status) VALUES ('lgpo_x', 'Plan one', 'stripe', 'test', 'active')").run();
+    await ok("PUT", "/dyn/l8/auctions/lga_x/members", { members: [{ offer: "lgpo_x", share: 100 }] });
+    await ok("POST", "/dyn/l8/auctions/lga_x/rules", { offer: "lgpo_x", action: "exclude", conditions: { groups: [{ field: "country", op: "eq", value: "US" }] } });
+    await open("/admin/leadgen/dyn/l8/auctions/lga_x");
+    await page.locator('[data-insp-tab-btn="Rules"]').click(); // the rules stand behind their own tab
+    const rule = page.locator("[data-l8-rule]").first(), remove = rule.locator("[data-l8-remove-rule]");
+    const text = (await rule.locator("span").first().textContent())!;
+    await remove.click();
+    await page.waitForTimeout(300);
+    expect([asked, deletes()]).toEqual([[`Remove this rule for good?\n\n${text}`], []]);
+    yes = true;
+    await remove.click();
+    await expect.poll(() => page.locator("[data-l8-rule]").count()).toBe(0);
+    await page.close();
+
+    asked.length = sent.length = 0; yes = false;
+    await open("/admin/leadgen/dyn/l8/offers/lgpo_x");
+    const key = page.locator("[data-l8-key]").first();
+    const name = (await key.locator("label .form-label").textContent())!.trim();
+    await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
+    await page.waitForTimeout(300);
+    expect([asked, deletes()]).toEqual([[`Remove the key “${name}” for good? What uses it stops working until you enter it again.`], []]);
+    yes = true;
+    await key.locator('[data-l8-action="remove-key"]').evaluate((el: any) => el.click());
+    await expect.poll(deletes).toHaveLength(1);
+    // "Not set" stands there once the server answered the removal and the page read the keys again.
+    await expect.poll(() => key.locator("[data-l8-key-status]").textContent()).toBe("Not set");
+  });
+
+  it("an offer of a split: Enter and Esc keep it, Remove sends one request, a silent server is said", async () => {
+    db.prepare("INSERT INTO leadgen_auctions (public_id, auction_name, auction_type) VALUES ('lga_x', 'Walk checkout', 'static')").run();
+    for (const id of ["one", "two"]) db.prepare("INSERT INTO leadgen_dyn_product_offers (public_id, name, provider, mode, status) VALUES (?, ?, 'stripe', 'test', 'active')").run(`lgpo_${id}`, `Plan ${id}`);
+    await ok("PUT", "/dyn/l8/auctions/lga_x/members", { members: [{ offer: "lgpo_one", share: 40 }, { offer: "lgpo_two", share: 60 }] });
+    await ok("POST", "/dyn/l8/auctions/lga_x/rules", { offer: "lgpo_one", action: "exclude", conditions: { groups: [{ field: "country", op: "eq", value: "US" }] } });
+    const kept = async () => { const now = await ok("GET", "/dyn/l8/auctions/lga_x/members"); return [now.members.map((m: Obj) => m.name), now.rules.length]; };
+    await open("/admin/leadgen/dyn/l8/auctions/lga_x?inspector=1");
+    const box = page.locator("dialog.studio-confirm[open]"), press = () => page.locator('[data-l8-member="lgpo_one"] [data-l8-remove-member]').evaluate((el: any) => el.click());
+    for (const key of ["Enter", "Escape"]) {
+      await press();
+      await box.waitFor();
+      expect(await box.innerText()).toContain("Remove “Plan one” from this split?");
+      const place = (await box.boundingBox())!;
+      expect([place.x >= 0, place.x + place.width <= width]).toEqual([true, true]);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/split-${width}.png` });
+      await page.keyboard.press(key);
+      await box.waitFor({ state: "hidden" });
+    }
+    expect([sent, await kept()]).toEqual([[], [["Plan one", "Plan two"], 1]]);
+    const silent = (route: any) => route.request().method() === "PUT" ? route.abort() : route.fallback();
+    await context.route("**/lga_x/members", silent);
+    await press();
+    await box.getByRole("button", { name: "Remove" }).click();
+    await page.getByText("No answer from the server. Reload the page to see whether “Plan one” is still in this split.").waitFor();
+    await context.unroute("**/lga_x/members", silent);
+    await press();
+    await box.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(kept).toEqual([["Plan two"], 0]);
+    expect(sent).toEqual(["PUT /dyn/l8/auctions/lga_x/members"]);
+  });
+
+  it("a connector: Enter and Esc keep it, Remove takes it off the page, the next Save stores that", async () => {
+    await markNewerEngine(db);
+    const id = "5f0c1d1e-6f2a-4f57-9b9e-0d9a4c1b7a11", path = `/dyn/l11/quotes/${quote.public_id}/connectors`;
+    await ok("PUT", path, { v: 1, plan: [], connectors: [{ id, name: "Partner hook", kind: "web", web: { url: "https://partner.test/in", method: "POST", body: "json", headers: [] } }] });
+    const stored = async () => (await ok("GET", path)).connectors.map((item: Obj) => item.name);
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=dyn-connectors`);
+    const box = page.locator("dialog.studio-confirm[open]"), press = () => page.locator("[data-l11-card] [data-l11-remove]").evaluate((el: any) => el.click());
+    for (const key of ["Enter", "Escape"]) {
+      await press();
+      await box.waitFor();
+      const words = await box.innerText();
+      for (const part of ["Remove “Partner hook” from this funnel?", "It stops with the next Save."]) expect(words).toContain(part);
+      const place = (await box.boundingBox())!;
+      expect([place.x >= 0, place.x + place.width <= width]).toEqual([true, true]);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/connector-${width}.png` });
+      await page.keyboard.press(key);
+      await box.waitFor({ state: "hidden" });
+    }
+    expect(await page.locator("[data-l11-card]").count()).toBe(1);
+    await press();
+    await box.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(() => page.locator("[data-l11-card]").count()).toBe(0);
+    expect([sent.filter(line => !line.endsWith("/preview")), await stored()]).toEqual([[], ["Partner hook"]]);
+    await page.locator("[data-l11-save]").evaluate((el: any) => el.click());
+    await expect.poll(stored).toEqual([]);
+  });
+
+  it("Deactivate for a site: Enter, Esc and Cancel leave it on, Turn off sends one request, a silent server is said", async () => {
+    for (const [id, name] of [["site_x", "Harbour site"], ["site_y", "Lake site"]]) {
+      db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES (?, ?, ?, 'jobs', 'active')").run(id, name, `${id}.test`);
+      db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES (?, ?, 'harbour', 1)").run(id, quote.id);
+    }
+    const on = () => (db.prepare("SELECT enabled FROM leadgen_site_quotes ORDER BY site_id").all() as { enabled: number }[]).map(row => row.enabled);
+    const sentOff = () => sent.filter(line => line.startsWith("DELETE"));
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=activation`);
+    const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), box = page.locator("dialog.studio-confirm[open]");
+    const press = () => off.evaluate((el: any) => el.click());
+    await off.waitFor({ state: "attached" });
+    await press();
+    await box.waitFor();
+    const words = (await box.innerText()).replace(/\s+/g, " ");
+    for (const part of ["Turn this funnel off on Harbour site?", "site_x.test", "/lg/harbour, from now on.", "Its address, settings and numbers stay", "Other sites don’t change."]) expect(words).toContain(part);
+    expect(await box.locator("button").allInnerTexts()).toEqual(["Cancel", "Turn off"]);
+    const place = (await box.boundingBox())!;
+    expect([place.x >= 0, place.x + place.width <= width]).toEqual([true, true]);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/deactivate-${width}.png` });
+    await page.keyboard.press("Enter");
+    await box.waitFor({ state: "hidden" });
+    await press();
+    await page.keyboard.press("Escape");
+    await box.waitFor({ state: "hidden" });
+    expect([sentOff(), on()]).toEqual([[], [1, 1]]);
+
+    const silent = (route: any) => route.request().method() === "DELETE" ? route.abort() : route.fallback();
+    await context.route("**/activation/*", silent);
+    await press();
+    await box.getByRole("button", { name: "Turn off" }).click();
+    await page.getByText("No answer from the server. Reload the page to see whether this funnel is still on at Harbour site.").waitFor();
+    await context.unroute("**/activation/*", silent);
+
+    await press();
+    await press();
+    await box.last().getByRole("button", { name: "Turn off" }).click();
+    await box.first().getByRole("button", { name: "Turn off" }).click({ timeout: 1_000 }).catch(() => {}); // the page may have reloaded by now
+    await expect.poll(on).toEqual([0, 1]);
+    await page.getByText("Deactivated for Harbour site.").first().waitFor();
+    expect(sentOff()).toEqual([`DELETE /quotes/${quote.public_id}/activation/site_x`]);
+  }, 30_000);
+
+  it("Deactivate while edits wait: staying on the page keeps them, and the page shows the site as off", async () => {
+    db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) VALUES ('site_x', 'Harbour site', 'site_x.test', 'jobs', 'active')").run();
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES ('site_x', ?, 'harbour', 1)").run(quote.id);
+    await open(`/admin/leadgen/quotes/${quote.public_id}/edit?inspector=1#tab=activation`);
+    const off = page.locator('[data-site-id="site_x"] [data-deactivate]'), id = page.locator("[data-site-analytics]").first();
+    await off.waitFor({ state: "attached" });
+    page.removeAllListeners("dialog");
+    page.on("dialog", d => { d.dismiss().catch(() => {}); }); // stay on this page
+    await page.evaluate(() => { (globalThis as any).same = true; });
+    await id.evaluate((el: any) => { el.value = "G-TYPED"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.mouse.click(5, 5); // the browser asks only after a press on the page
+    await off.evaluate((el: any) => el.click());
+    await page.locator("dialog.studio-confirm[open]").getByRole("button", { name: "Turn off" }).click();
+    await page.getByText("Deactivated for Harbour site.").first().waitFor();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (globalThis as any).same)).toBe(true);
+    expect([await id.inputValue(), await page.locator("#lg-publish-status").getAttribute("data-effective-status"), await off.isEnabled()]).toEqual(["G-TYPED", "draft", true]);
+  });
+
+  it("the Funnels list has one way to put a funnel away: Archive, with its name", async () => {
+    await open("/admin/leadgen/quotes");
+    const words = await page.locator(`tr[data-entity-id="${quote.public_id}"] [role="menuitem"]`).allTextContents();
+    expect(words.map(word => word.trim()).filter(word => /archive|delete/i.test(word))).toEqual(["Archive"]);
+    await page.locator(`[data-quote-archive="${quote.public_id}"]`).evaluate((el: any) => el.click());
+    await page.waitForTimeout(300);
+    expect([asked, sent]).toEqual([["Archive “Harbour quote”? It stays in this list and can be reactivated."], []]);
+    yes = true;
+    await page.locator(`[data-quote-archive="${quote.public_id}"]`).evaluate((el: any) => el.click());
+    await expect.poll(() => (db.prepare("SELECT status FROM leadgen_quotes").get() as { status: string }).status).toBe("archived");
+  });
+});
+
+// Without a browser: what the server itself refuses.
+describe.skipIf(!hasSqlite)("the server keeps a funnel that visitors get", () => {
+  it("without a default funnel the first one is what they get, as long as the page is switched on", async () => {
+    const db = createDb(), { kv } = makeKvStub();
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await admin.request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) },
+        { ...env(db), CACHE: kv }, { waitUntil() {}, passThroughOnException() {}, props: {}, exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
+      return { status: res.status, body: await res.json() as Obj };
+    };
+    const quote = (await call("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "First", activity: "quote_funnel", verticals: ["finance"], status: "active" })).body;
+    for (const funnel_name of ["Second", "Third"]) await call("POST", `/quotes/${quote.id}/funnels`, { funnel_name });
+    const id = (name: string) => (db.prepare("SELECT id FROM leadgen_funnels WHERE funnel_name = ?").get(name) as { id: number }).id;
+    db.prepare("UPDATE leadgen_quotes SET default_funnel_id = NULL").run();
+    db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, slug, enabled) VALUES ('site_x', ?, 'harbour', 1)").run(quote.id);
+    const refused = await call("DELETE", `/funnels/${id("First")}`);
+    expect([refused.status, refused.body.blockers]).toEqual([409, ["Can't delete 'First': visitors get it now, because no default funnel is set. Set another funnel as default first."]]);
+    expect((await call("DELETE", `/funnels/${id("Second")}`)).status).toBe(200);
+    db.prepare("UPDATE leadgen_site_quotes SET enabled = 0").run();
+    expect((await call("DELETE", `/funnels/${id("First")}`)).status).toBe(200);
+    db.close();
+  });
+});

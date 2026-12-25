@@ -18,9 +18,8 @@ export const builderDeviceScript = `
   if (!group || !frame) return;
   var buttons = group.querySelectorAll('[data-builder-device]');
   function fit() {
-    var width = frame.getAttribute('data-builder-viewport') === 'mobile' ? 375 : 1280;
     var available = frame.parentNode.clientWidth;
-    if (available) frame.style.zoom = String(Math.min(1, available / width));
+    if (available) frame.style.zoom = String(Math.min(1, available / frame.offsetWidth));
   }
   function show(button) {
     Array.prototype.forEach.call(buttons, function (other) { other.setAttribute('aria-pressed', String(button === other)); });
@@ -459,8 +458,9 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] .builder-theme iframe.tm-canvas-frame{height:800px;border-radius:22px!important;border:6px solid #1d2230!important;box-shadow:0 10px 26px rgba(10,20,40,.18)}
 [data-builder] .lg-tpl2-canvas-shell{width:100%;min-width:0;height:auto}
 [data-builder] .lg-tpl2-canvas-surface{padding:0;margin-top:16px;min-width:0}
-[data-builder] iframe[data-builder-viewport]{flex:none;max-width:none;width:1280px!important;height:960px;min-height:0}
-[data-builder] iframe[data-builder-viewport=mobile]{width:375px!important;height:800px;border:6px solid #1d2230;border-radius:22px}
+/* The page inside is 390 or 1280 wide; the drawn border comes on top. */
+[data-builder] iframe[data-builder-viewport]{box-sizing:content-box;flex:none;max-width:none;width:1280px!important;height:960px;min-height:0}
+[data-builder] iframe[data-builder-viewport=mobile]{width:390px!important;height:800px;border:6px solid #1d2230;border-radius:22px}
 [data-builder] .builder-theme iframe[data-builder-viewport=desktop]{height:960px;border-radius:12px!important}
 [data-builder] [data-template-preview]{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 [data-builder] .lg-editor-head [data-template-preview]{display:none}

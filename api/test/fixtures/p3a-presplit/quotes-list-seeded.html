@@ -520,8 +520,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <div class="lg-kebab" data-kebab><button type="button" class="btn btn-sm btn-outline lg-kebab-btn" data-kebab-toggle data-kebab-target="lg-kebab-menu-1" aria-haspopup="true" aria-expanded="false" aria-label="More actions for &amp;lt;img src=x onerror=alert(1)&amp;gt;">&#8942;</button><div class="lg-kebab-menu" id="lg-kebab-menu-1" data-kebab-menu hidden role="menu"><button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Duplicate</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="lgq_01M70PGP68HPW1B7NFN4NHBYTM" title="The copy gets its own screens, so editing it never changes this funnel">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="lgq_01M70PGP68HPW1B7NFN4NHBYTM" aria-expanded="false">Usage</button>
-    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-archive="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Archive</button>
-    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Delete</button></div></div>
+    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-archive="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Archive</button></div></div>
   </div></td>
 </tr>
 <tr class="lg-usage-row" data-quote-usage-row="lgq_01M70PGP68HPW1B7NFN4NHBYTM" hidden>
@@ -981,7 +980,7 @@ if (!document.getElementById('toast-animations')) {
     var archiveId = el.getAttribute('data-quote-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this funnel?')) { return; }
+      if (!window.confirm('Archive \u201c' + (el.getAttribute('data-entity-name') || 'this funnel') + '\u201d? It stays in this list and can be reactivated.')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -1008,21 +1007,6 @@ if (!document.getElementById('toast-animations')) {
         if (!res.ok) { window.alert((res.body && res.body.error) || 'Reactivate failed'); return; }
         window.location.reload();
       }).catch(function () { window.alert('Reactivate request failed'); });
-      return;
-    }
-    var deleteId = el.getAttribute('data-quote-delete');
-    if (deleteId) {
-      if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      var deleteName = el.getAttribute('data-entity-name') || 'this funnel';
-      if (!window.confirm('Delete ' + deleteName + '?')) { return; }
-      fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(deleteId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
-      }).then(function (r) {
-        return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
-      }).then(function (res) {
-        if (!res.ok) { window.alert((res.body && res.body.error) || ('Delete failed (' + res.status + ')')); return; }
-        window.location.reload();
-      }).catch(function () { window.alert('Delete request failed'); });
       return;
     }
     var usageId = el.getAttribute('data-quote-usage');

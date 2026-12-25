@@ -375,6 +375,7 @@ export function studioRecordsScript(): string {
   var quoteEditor = document.getElementById('lg-quote-editor');
   var assignmentChanged = 'The assigned theme changed. Reload the page to review it.';
   var couldNotLoad = 'These settings could not be loaded. Reload the page to try again.';
+  var ruleGone = 'The pop-up rule you changed here was removed, so that change was not saved.';
   var contextRequest;
   // C-35: header, progress and frame rows belong to each funnel. On the Themes page, a theme no funnel uses hides
   // them and says so once at the top of each of those groups (never a disabled row per control).
@@ -625,7 +626,7 @@ export function studioRecordsScript(): string {
   }
   function register(owner, def) {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
-    var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress';
+    var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress', popupRules = owner === 'quote-area:popups';
     var confirmedProgress, unansweredFrame, failedFramePaths;
     function remember(record, saved, paths) {
       unansweredFrame = null;
@@ -699,7 +700,14 @@ export function studioRecordsScript(): string {
         // frame PUT leaves those paths unconfirmed even alongside a new edit.
         if (failedFramePaths) paths = Array.from(new Set(paths.concat(failedFramePaths)));
         var next = JSON.parse(snapshot);
-        paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+        paths.forEach(function (path) {
+          var keys = path.split('.'), rule = popupRules && record.rules[keys[1]];
+          if (!rule) return copyPath(next, record, keys, 0);
+          // The table beside this panel may have saved another list since: the rule is found by its id, never by its place.
+          var stored = next.rules.find(function (item) { return item.id === rule.id && item.popup === rule.popup; });
+          if (!stored) throw new Error(ruleGone);
+          copyPath(stored, rule, keys.slice(2), 0);
+        });
         if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
@@ -716,8 +724,12 @@ export function studioRecordsScript(): string {
             var saved = next;
             if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
+            // This page shows its own rules only: with others in the stored list, the next save reads the list again.
+            if (popupRules && JSON.stringify(saved) !== JSON.stringify(submitted)) renewTag = true;
+            var before = etag;
             etag = reply.etag;
-            remember(flow || progress ? submitted : saved, saved, paths);
+            remember(flow || progress || popupRules ? submitted : saved, saved, paths);
+            if (popupRules && quoteEditor && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:popup-panel-saved', { detail: { rules: JSON.parse(JSON.stringify(saved.rules)), before: before, tag: etag } }));
           }
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
             // Templates also replaces the entire frame. Refresh its effective
@@ -736,7 +748,8 @@ export function studioRecordsScript(): string {
               renewTag = true;
               // The section, saved just before in the same Save, can change the quote's screen list (its name, or Show as
               // a pop-up), which the progress tag covers. The settings stand as this page read them: send once more.
-              if (progress && !again) return renew(error);
+              // The pop-up rules likewise: a menu can add its own between the read and this write.
+              if ((progress || popupRules) && !again) return renew(error);
             }
             throw error;
           });
@@ -769,10 +782,18 @@ export function studioRecordsScript(): string {
             var fresh = def.read(reply.body);
             var before = progress ? confirmedProgress : JSON.parse(snapshot);
             var freshText = JSON.stringify(fresh);
-            if (refused && freshText !== JSON.stringify(before)) throw refused;
+            if (refused && !popupRules && freshText !== JSON.stringify(before)) throw refused;
             if (flow && paths.indexOf('screens') !== -1 && inspector.mergeFlowScreenEdits) {
               inspector.mergeFlowScreenEdits(fresh, before, submitted);
               paths = paths.filter(function (path) { return path !== 'screens'; });
+            }
+            if (popupRules) {
+              mergeRuleEdits(fresh, before, submitted);
+              next = fresh;
+              etag = reply.etag;
+              if (JSON.stringify(next) !== freshText) return send(undefined, !!refused);
+              renewTag = JSON.stringify(submitted) !== freshText;
+              return remember(submitted);
             }
             paths = paths.filter(function (path) {
               // Frame controls can edit independent leaves of the same group.
@@ -797,6 +818,27 @@ export function studioRecordsScript(): string {
             }
             return send(undefined, true);
           });
+        }
+        // The rules of this page alone, by their id: the menus and other windows add and change rules in the same list.
+        function mergeRuleEdits(fresh, before, edited) {
+          var told = false;
+          before.rules.forEach(function (was) {
+            function same(rule) { return rule.id === was.id && rule.popup === was.popup; }
+            var mine = edited.rules.find(same), now = fresh.rules.find(same), shown = JSON.parse(JSON.stringify(was));
+            if (!mine) return;
+            Object.keys(Object.assign({}, was, mine)).forEach(function (key) {
+              if (JSON.stringify(mine[key]) === JSON.stringify(shown[key])) return;
+              if (!now) throw new Error('This pop-up rule changed in another editor. Reload the page to review it.');
+              if (JSON.stringify(now[key]) !== JSON.stringify(shown[key]) && JSON.stringify(now[key]) !== JSON.stringify(mine[key])) {
+                told = true;
+                copyPath(was, now, [key], 0);
+              } else copyPath(now, mine, [key], 0);
+            });
+          });
+          if (!told) return;
+          // Said once: the page now knows the other value, so the next Save counts.
+          snapshot = JSON.stringify(before);
+          throw new Error('Someone else changed this setting. Save again to use yours.');
         }
         return flow || renewTag ? renew() : send();
       });
@@ -1633,7 +1675,7 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  register('quote-area:popups', {
+  var popupSettings = register('quote-area:popups', {
     label: 'Pop-up settings',
     why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
     context: popupFunnel,
@@ -1643,6 +1685,18 @@ export function studioRecordsScript(): string {
       return { rules: body.rules };
     },
     saved: function (reply, submitted) { return submitted; }
+  });
+  // The table on the same tab saved the rules: read them again, after a Save of this panel that is on its way.
+  // A change waiting here stays with its rule. One whose rule is gone is dropped, and the person is told.
+  if (quoteEditor) document.addEventListener('lg:popup-rules-saved', function () {
+    inspector.saving().then(function () { popupSettings.forget(); return popupSettings.read(); }).then(inspector.saving).then(function () {
+      return popupSettings.read();
+    }).then(function (stored) {
+      var status = document.querySelector('[data-insp-host-status]');
+      if (!inspector.records('quote-area:popups', popupSettings, stored) || !status) return;
+      status.textContent = ruleGone;
+      status.hidden = false;
+    }).catch(function () {}); // not read: the next edit or Save reads them
   });
   register('quote-area:progress', {
     label: 'Progress settings',

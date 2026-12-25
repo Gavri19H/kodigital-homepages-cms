@@ -171,7 +171,7 @@ describe("M2: Scratch card › Saved as › Unlock… opens the confirmation", (
       ${own}
       function selectedNode() { return state.content.components[0]; }
       inspectorApi.select(selectedNode());
-    }());`, { document, window: viewport, fetch,
+    }());`, { document, window: viewport, fetch, setTimeout,
       selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {}, studioMeta: { types: {} },
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;

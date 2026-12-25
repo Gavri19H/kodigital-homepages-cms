@@ -175,15 +175,15 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
     if (deleteId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       var deleteName = el.getAttribute('data-entity-name') || 'this section';
-      if (!window.confirm('Delete ' + deleteName + '?')) { return; }
+      if (!window.confirm('Delete \\u201c' + deleteName + '\\u201d for good? Its answers and its look are gone and nobody can bring them back. A section that a funnel uses is not deleted.')) { return; }
       fetch('/api/admin/leadgen/sections/' + encodeURIComponent(deleteId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+        method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(15000)
       }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
       }).then(function (res) {
         if (!res.ok) { window.alert((res.body && res.body.error) || ('Delete failed (' + res.status + ')')); return; }
         ${o.done}
-      }).catch(function () { window.alert('Delete request failed'); });
+      }).catch(function () { window.alert('No answer from the server. Reload the list to see whether \\u201c' + deleteName + '\\u201d is still there.'); });
       return;
     }
     var archiveId = el.getAttribute('data-section-archive');

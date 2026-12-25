@@ -151,7 +151,7 @@ import { screenBackgroundCss } from "./studio/screen-background";
 // (resolveFrameComposition + renderVariantSectionsHtml + renderQuoteFrame —
 // parity by construction, never a fork), and the activation preflight adopts
 // the 03 §3.6 problems[] projection over the frozen frame/theme validators.
-import { dynamicPageCss, renderVariantSectionsHtml, resolveFrameComposition } from "../../public/leadgen/serve";
+import { dynamicPageCss, onDemandFonts, renderVariantSectionsHtml, resolveFrameComposition } from "../../public/leadgen/serve";
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "../../public/leadgen/designs/frame";
 import {
   validateFrameConfig, effectiveFrame, parseSavedFrameTemplateDefaults, footerLegalPagePicks,
@@ -164,6 +164,7 @@ import {
   contrastRatioAA,
   editorThemeJson,
   followTheme,
+  type EffectiveTokens,
   resolveTokens,
   validateTheme,
   winnerCardAccentVerdict,
@@ -188,6 +189,8 @@ import type {
 // public→admin import edge from serve.ts).
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { savedThemeOf } from "./dynamic/check/saved-theme";
+import { withPreviewProgress } from "./dynamic/l6/preview-progress";
+import { wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import {
   invalidateOnQuoteActivation,
@@ -197,7 +200,7 @@ import type {
   ResolvedActivatedFunnel,
   ResolvedFunnelSection,
 } from "../../public/leadgen/resolver";
-import { getBundleQuote, resolveQuoteDyn, singleControlAssignmentDims } from "../../public/leadgen/resolver";
+import { getActiveFunnelsForQuote, getBundleQuote, resolveQuoteDyn, selectQuoteEntryFunnel, singleControlAssignmentDims } from "../../public/leadgen/resolver";
 import { funnelOwnDyn, touchSafeAnswerHover } from "../../public/leadgen/designs/theme-dyn";
 // §16.2 Stage-A engine (consumed, never modified): the Σ==10000 allocation gate
 // + the deterministic assignment (reused by the admin assignment preview so it
@@ -2635,6 +2638,9 @@ const A5_DELETE_DEFAULT_FUNNEL = (funnel: string): string =>
 const A5_DELETE_RULE_TARGET = (funnel: string, rule: string): string =>
   `Can't delete '${funnel}': it is the target of rule '${rule}'.`;
 
+const DELETE_RUNNING_TEST = (funnel: string, test: string): string =>
+  `Can't delete '${funnel}': its A/B test '${test}' is running. Stop the test first.`;
+
 // DELETE /funnels/:id — §4.3-14 delete guards + a real cascade. A funnel cannot
 // be deleted while it is the quote's default OR the target of any ENABLED
 // (status='active') quote routing rule; the 409 names EVERY blocker with the
@@ -2662,6 +2668,18 @@ export async function deleteFunnelHandler(c: AdminContext): Promise<Response> {
     .all<{ rule_name: string }>();
   for (const r of targeting.results ?? []) {
     blockers.push(A5_DELETE_RULE_TARGET(funnel.funnel_name, r.rule_name));
+  }
+  const test = await c.env.DB.prepare("SELECT name FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id)
+    .first<{ name: string }>();
+  if (test) blockers.push(DELETE_RUNNING_TEST(funnel.funnel_name, test.name));
+  // Without a working default the visitor page serves the first active funnel, so that one is switched on too.
+  if (quote && blockers.length === 0) {
+    const live = await c.env.DB.prepare("SELECT 1 FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 1 LIMIT 1").bind(quote.id).first();
+    const served = live && selectQuoteEntryFunnel(await getActiveFunnelsForQuote(c.env.DB, quote.id), quote.default_funnel_id, null);
+    if (served && served.funnel.id === funnel.id) {
+      blockers.push(`Can't delete '${funnel.funnel_name}': visitors get it now, because ${quote.default_funnel_id == null ? "no default funnel is set" : "the default funnel isn't active"}. Set another funnel as default first.`);
+    }
   }
   if (blockers.length > 0) {
     return c.json({ error: "funnel_delete_blocked", funnel: funnel.public_id, blockers }, 409);
@@ -6194,6 +6212,8 @@ export interface ComposedVariantPreview {
   config: LeadgenPublicConfig; // the §15.4 config echo (effective design tokens)
   playFrame?: true; // Play needs the authored slot around the runtime draft.
   pageMargin?: true;
+  composition?: { effectiveTokens: EffectiveTokens };
+  fonts?: string; // the page's extra font files (serve.ts onDemandFonts)
   dynEngine?: true; // Fix round 1 (R-f): the page engine (decideEngine), so Play loads the dyn engine as the page does.
 }
 
@@ -6449,6 +6469,8 @@ export function renderComposedVariantPreview(
     );
   };
 
+  // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
+  const pageMargin = dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true as const };
   if (input.mode === "frame") {
     // Play already asks for this composition. Pass only its header settings, never
     // the rest of the quote (connectors, reporting rules, etc.) into that sandbox.
@@ -6476,8 +6498,7 @@ export function renderComposedVariantPreview(
       config,
       ...(composition ? { playFrame: true } : {}),
       ...(dynamicPage ? { dynEngine: true } : {}),
-      // As serve.ts writes <body>: an older page without a theme keeps the browser's own 8px.
-      ...(dynamicPage || (composition && followTheme(composition.effectiveTokens)) ? {} : { pageMargin: true }),
+      ...pageMargin,
     };
   }
 
@@ -6538,6 +6559,9 @@ export function renderComposedVariantPreview(
     html: renderBody(toggleVisibleSection(allSectionsHtml, input.sections, index), index + 1),
     section_count: input.sections.length,
     config,
+    ...pageMargin,
+    ...(composition && { composition }),
+    fonts: onDemandFonts(effectiveDesign, [input.themeRecord, frameSource, resolved, input.quoteDyn, headerNodes]),
   };
 }
 
@@ -6807,7 +6831,8 @@ async function composedVariantPreviewResponse(
   const variantPages = await loadVariantPages(c.env.DB, variant.id);
   // As resolver.ts for a visitor: a shared question stored again on the version's own first page is there once. Drawn twice, Play's
   // scripts followed the hidden second one, so an answer's message lost its own look.
-  const storedSections: LeadgenSectionRow[] = sectionsFromPages(dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length)).map((rs) => rs.section);
+  const pages = dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length);
+  const storedSections: LeadgenSectionRow[] = sectionsFromPages(pages).map((rs) => rs.section);
   // R2 §3 ② — ONE preview path: an EMPTY funnel composes the SAMPLE section
   // inside the real frame instead of falling back to a second, frameless
   // endpoint. `usingSample` rides the response so the caller can say so.
@@ -6893,7 +6918,18 @@ async function composedVariantPreviewResponse(
   // With `mode` set the renderer never yields null (legacy funnels compose
   // through the pinned legacy shell) — this guard is type narrowing only.
   if (preview === null) return c.json({ error: "preview render failed" }, 500);
-  const { css } = preview;
+  const current = sections[visibleIndex], asPage = wantsLookVersion(c); // the Templates tab asks; other callers keep their bytes
+  const css = (asPage && preview.fonts || "") + preview.css;
+  if (asPage && mode === "section" && preview.html && current && visibleIndex < Math.max(1, sectionsFromPages(pages.slice(0, 1)).length)) {
+    // The first screen has no Back (engine.ts setBackVisible), and its row stays only for a progress shown there.
+    const flow = (quoteDyn?.quote as { flow?: L12PublicSettings } | undefined)?.flow;
+    preview.html = await withPreviewProgress(preview.html.replace(/(<button[^>]* data-lg-back)(?=[ >])/g, "$1 hidden"), {
+      db: c.env.DB, cache: c.env.CACHE, body: { match_live: true }, current: current.public_id,
+      frame: { quotePublicId: owner.quote.public_id, funnelPublicId: owner.funnel.public_id, variantPublicId: variant.public_id,
+        composition: preview.composition ?? null },
+      counterNumber: flow?.screens?.find(screen => screen.section === current.public_id)?.counter_number,
+    });
+  }
 
   const payload: Record<string, unknown> = {
     preview:
@@ -6925,6 +6961,7 @@ async function composedVariantPreviewResponse(
     payload.dyn_engine = preview.dynEngine === true;
     if (preview.pageMargin) payload.page_margin = true;
   }
+  if (asPage && preview.pageMargin) payload.page_margin = true;
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the
   // synthetic sample row (an empty funnel that opted in), so the canvas can
   // label it without guessing from section_count.

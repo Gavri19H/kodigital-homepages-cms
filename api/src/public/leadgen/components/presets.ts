@@ -1811,6 +1811,7 @@ function answerGroupRootStyle(
     "justify-content": gridCols.hasPartialRow ? "center" : undefined,
     gap: ov(node, "gridGap") ?? (ctx?.picture_branding !== undefined ? sectionGapDefault(ctx, design) : undefined),
     width: width,
+    "max-width": widthCap(width),
     // R7 U11b: a fixed-width block-level grid centers via auto side-margins (no
     // display:block needed). {} for full/unauthored → byte-identical. P3a: a
     // node's authored layout.align overrides the default centering (start/end).
@@ -2630,7 +2631,7 @@ function vehicleTextInput(
   const dragged = !VEHICLE_CARD_TYPES.has(node.type) && typeof node.design_overrides?.size?.width === "object"
     ? sizeStyleEntries(node, ctx).width : undefined;
   const align = node.layout?.align;
-  const width = dragged === undefined ? "" : style({ width: dragged, ...(hidden
+  const width = dragged === undefined ? "" : style({ width: dragged, "max-width": widthCap(dragged), ...(hidden
     ? { "margin-left": align === "start" ? "0" : `max(0px,(100% - ${dragged})${align === "end" ? "" : "/2"})` }
     : widthCenteringEntries(dragged, { block: true, align })) });
   return (
@@ -3156,6 +3157,20 @@ function widthCenteringEntries(
   };
 }
 
+// A field's width stored as the part's own look: the look sheet draws it
+// (look/css.ts), and a fixed one stands where the same older width stands. The
+// sheet's own margins (a stored Alignment) win over these inline ones.
+function lookFieldWidth(node: LeadgenComponentNode): string | undefined {
+  const input = node.look?.input;
+  return ["size.width", "size.width@desktop", "size.width@phone"].map((key) => input?.[key])
+    .find((width): width is string => typeof width === "string" && /^[\d.]/.test(width) && width !== "100%");
+}
+
+// A part's own width never goes beyond its place. Small (300px) fits a phone and keeps its stored bytes; "100%" is Full.
+function widthCap(width: string | undefined): string | undefined {
+  return width !== undefined && Number.parseInt(width) > 300 ? "100%" : undefined;
+}
+
 // PURE-per-call inline style for a node's design_overrides.size — unchanged
 // public shape/behavior (still node,ctx -> "" | ` style="…"`), now a thin
 // wrapper over sizeStyleEntries so the ONE resolution rule lives in ONE
@@ -3175,8 +3190,9 @@ function fieldSizeStyle(node: LeadgenComponentNode, ctx: LeadgenSectionRenderCtx
   // wrapper's padding would inset the control instead of resizing it.
   return style({
     width: sz.width,
+    "max-width": widthCap(sz.width),
     "min-height": sz.height,
-    ...widthCenteringEntries(sz.width, { align: node.layout?.align }),
+    ...widthCenteringEntries(lookFieldWidth(node) ?? sz.width, { align: node.layout?.align }),
   });
 }
 
@@ -3305,11 +3321,12 @@ function fieldStyleAttr(
   // 16px-font input leaves 8px of content area and CLIPS the text.
   return style({
     width: sz.width,
+    "max-width": widthCap(sz.width),
     "min-height": sz.height,
     "padding-top": sz.paddingBlock,
     "padding-bottom": sz.paddingBlock,
     ...appearanceStyleEntries(node, design),
-    ...widthCenteringEntries(sz.width, { block: true, align: node.layout?.align }),
+    ...widthCenteringEntries(lookFieldWidth(node) ?? sz.width, { block: true, align: node.layout?.align }),
   });
 }
 
@@ -3789,7 +3806,8 @@ function renderTextInput(
     icon === ""
       ? input
       : '<span class="lg-field-box" style="position:relative;display:block' +
-        (iconWidthFixed ? ";width:" + sz.width + ";margin-left:auto;margin-right:auto" : "") +
+        (iconWidthFixed ? ";width:" + sz.width + (widthCap(sz.width) ? ";max-width:100%" : "") : "") +
+        (iconWidthFixed || lookFieldWidth(node) !== undefined ? ";margin-left:auto;margin-right:auto" : "") +
         '">' +
         // audit-round G MINOR-1 (surfaced by adding real baseline-pin
         // coverage): the Studio's own selection decoration wraps the field's
@@ -4092,7 +4110,7 @@ export function renderNameFieldsGroup(node: LeadgenComponentNode, design: Defaul
     return `<label class="lg-field"><span class="lg-label">${esc(label)}</span>${boxedInput}${helper}</label>`;
   };
   return (
-    `<div class="lg-name-group"${hydration(node)}>` +
+    `<div class="lg-name-group"${hydration(node)}${style(widthCenteringEntries(lookFieldWidth(node)))}>` +
     field(first, "first", "given-name", propStr(node, "firstPlaceholder"), fieldLeadingIcon(node, "firstIcon"), firstHelper) +
     field(last, "last", "family-name", propStr(node, "lastPlaceholder"), fieldLeadingIcon(node, "lastIcon"), lastHelper) +
     // CONDUCTOR FIX (P4b regression): the auto error slot (keyed on the
@@ -6191,6 +6209,8 @@ function withOwnWidth(node: DynamicComponentNode, html: string): string {
   if (!html || !OWN_WIDTH_TYPES.has(node.type)) return html;
   const leaf = node as LeadgenComponentNode;
   if (leaf.design_overrides?.size?.width === undefined) return html;
+  // Name: its width stored as the part's own look takes the place of the older one.
+  if (leaf.type === "NameFieldsGroup" && leaf.look?.input?.["size.width"] !== undefined) return html;
   const width = sizeAxisCssValue(resolveFieldSize({ width: leaf.design_overrides.size.width }, DEFAULT_SIZE_THEME_CONTROLS).width, "width");
   if (width === undefined || width === "100%") return html;
   const css = `max-width:${width};margin-inline:auto`;
