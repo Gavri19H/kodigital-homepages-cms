@@ -4875,8 +4875,10 @@ ${ENGINE_WAY_SCRIPT}
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
   var saveWaits = false;
-  // saveRunning: from the press until every record of it is answered. saveAgain: Save was pressed again meanwhile.
-  var saveRunning = false, saveAgain = false;
+  // saveRunning: from the press until every record of it is answered. saveAgain: what the page held when Save was pressed again meanwhile.
+  var saveRunning = false, saveAgain = null;
+  // pressAgain: that second press, with the yes given for the first one. touched: the person did something since it began.
+  var pressAgain = null, pressingAgain = false, touched = false;
   function sayWaiting(message) {
     var status = document.querySelector('[data-insp-save-status]');
     if (status) { status.textContent = message; status.hidden = !message; }
@@ -4887,7 +4889,7 @@ ${ENGINE_WAY_SCRIPT}
       if (saveRunning) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        saveAgain = true;
+        saveAgain = draftNow();
         studioSaveButton.disabled = true;
         return;
       }
@@ -4904,7 +4906,13 @@ ${ENGINE_WAY_SCRIPT}
         if (saveWaits) { return; }
         saveWaits = true;
         sayWaiting(message);
-        function go() { saveWaits = false; sayWaiting(''); studioSaveButton.click(); }
+        var byItself = pressingAgain;
+        touched = false;
+        function go() {
+          saveWaits = false;
+          sayWaiting('');
+          if (!byItself) { studioSaveButton.click(); } else if (!touched) { pressAgain(); }
+        }
         work.then(go, go);
       } });
     }, true);
@@ -5248,6 +5256,10 @@ ${ENGINE_WAY_SCRIPT}
       saveAll.hidden = picker.hidden = cancel.hidden = true;
       feedback('');
     });
+    pressAgain = function () {
+      approved = pressingAgain = true;
+      try { studioSaveButton.click(); } finally { approved = pressingAgain = false; }
+    };
     saveAll.addEventListener('click', function () {
       if (saveAll.hidden || copying) { return; }
       approved = true;
@@ -5523,7 +5535,7 @@ ${ENGINE_WAY_SCRIPT}
   var saveInFlight = false, saveEnds;
   function submitInspectorSection(url, options) {
     saveInFlight = true;
-    function settled() { saveInFlight = false; }
+    function settled() { saveInFlight = false; answeredDraft(); }
     saveEnds = submitInspectorSectionNow(url, options).then(function (reply) { settled(); return reply; },
       function (error) { settled(); throw error; });
     return saveEnds;
@@ -22446,6 +22458,7 @@ ${inspector ? "" : `
         if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
         saveBtn.disabled = true;
         emitStudioEvent('saved', { body: res.body, sectionId: state.public_id, revision: state.revision });
+        answeredDraft();
         return Promise.resolve(ownerSave).then(function (complete) {
           saveBtn.disabled = false;
           res.ownersPending = complete === false;
@@ -22480,7 +22493,8 @@ ${inspector ? "" : `
         // case reasoning it was now redundant — 4 pre-existing Playwright
         // specs explicitly wait on a page load event right after clicking
         // Save and broke immediately. Restored.)
-${inspector ? `        saveRunning = saveAgain = false;
+${inspector ? `        saveRunning = false;
+        saveAgain = null;
         // The page loads again and would lose what is typed until then, so it takes no more text.
         if (document.body) {
           document.body.inert = true;
@@ -22500,7 +22514,10 @@ ${inspector ? `        saveRunning = saveAgain = false;
       })${inspector ? `.then(function () {
         if (!saveRunning) { return; }
         saveRunning = false;
-        if (saveAgain) { saveAgain = false; saveBtn.click(); }
+        // Only what the page held at that press. Anything else waits for the person's next press.
+        var again = stillDraft(saveAgain);
+        saveAgain = null;
+        if (again) { if (pressAgain) { pressAgain(); } else { saveBtn.click(); } }
       });
       sentDraft = draftNow()` : ""};
     });
@@ -22508,7 +22525,23 @@ ${inspector ? `        saveRunning = saveAgain = false;
   // The section as the running Save took it. Save is on again as soon as it differs.
   var sentDraft;
   function draftNow() {
-    try { return JSON.stringify([inspectorApi.studio.draftSection(), inspectorApi.collectOwners(), typingHere]); } catch (error) { return null; }
+    try {
+      return { section: JSON.stringify([inspectorApi.studio.draftSection(), typingHere]),
+        owners: inspectorApi.collectOwners().map(function (change) { return JSON.stringify(change); }) };
+    } catch (error) { return { section: null, owners: [] }; } // half-filled: never the same
+  }
+  function stillDraft(then) {
+    if (!then || then.section === null || then.changed) { return false; }
+    var now = draftNow();
+    // Once the section is answered the save stores the other records: one that is gone then is no change.
+    return now.section === then.section && (then.answered || now.owners.length === then.owners.length) &&
+      now.owners.every(function (owner) { return then.owners.indexOf(owner) !== -1; });
+  }
+  // The answer puts the section as stored in the page: that is no change of the person's. What was typed before it is.
+  function answeredDraft() {
+    if (!saveAgain || saveAgain.changed || saveAgain.section === null) { return; }
+    saveAgain = draftNow();
+    saveAgain.answered = true;
   }` : ""}
   var archiveBtn = document.getElementById('lg-section-archive');
   if (archiveBtn) {
@@ -22608,7 +22641,11 @@ ${inspector ? `        saveRunning = saveAgain = false;
     ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
       document.addEventListener(type, function (event) {
         if (event.target === saveBtn) { return; }
-        if (saveRunning && !saveAgain && draftNow() !== sentDraft) { saveBtn.disabled = false; }
+        if (type !== 'keyup') { touched = true; }
+        if (saveRunning) {
+          if (saveAgain) { saveAgain.changed = false; saveAgain.changed = !stillDraft(saveAgain); }
+          if (saveAgain ? saveAgain.changed : !stillDraft(sentDraft)) { saveBtn.disabled = false; }
+        }
         refreshSaveEnabled();
       });
     });

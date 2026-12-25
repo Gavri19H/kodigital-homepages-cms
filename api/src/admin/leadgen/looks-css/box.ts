@@ -28,7 +28,11 @@ function read(reply) {
   return reply.text().then(function (text) {
     var body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-    if (!reply.ok) throw new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+    if (!reply.ok) {
+      var error = new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+      error.refused = reply.status >= 400 && reply.status < 500; // an answer: nothing was stored
+      throw error;
+    }
     return body;
   });
 }
@@ -72,8 +76,10 @@ status.setAttribute('data-lg-custom-styling-status', '');
 status.setAttribute('style', 'margin:4px 0');
 [summary, help, area, save, status].forEach(function (node) { details.appendChild(node); });
 box.appendChild(details);
-var loaded = false, stored = '', running = false, again = false;
-function unsaved() { return String(area.value == null ? '' : area.value) !== stored; }
+// again: the text Save was pressed on while another save ran. unsure: a save got no answer, so what is stored is not known.
+var loaded = false, stored = '', running = false, again = null, unsure = false;
+function typed() { return String(area.value == null ? '' : area.value); }
+function unsaved() { return unsure || typed() !== stored; }
 function load() {
   loaded = true;
   area.readOnly = true; // the answer fills the box
@@ -95,15 +101,14 @@ details.addEventListener('toggle', function () { if (details.open && !loaded) lo
 area.addEventListener('input', function () {
   if (area.readOnly) return;
   // While a save runs, Save is on again for what was typed after its press; that press waits for the answer.
-  if (running) { if (!again) save.disabled = false; return; }
+  if (running) { save.disabled = again !== null && typed() === again; return; }
   status.textContent = unsaved() ? 'Unsaved changes.' : '';
 });
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', function (event) {
   if (running || unsaved()) { event.preventDefault(); event.returnValue = ''; }
 });
 var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
-function send() {
-  var text = String(area.value == null ? '' : area.value);
+function send(text) {
   function write() {
     return plan({ customStyling: text.trim() === '' ? null : text })
       .then(function (reply) { return sendAll((reply && reply.requests) || []); });
@@ -111,17 +116,24 @@ function send() {
   running = true;
   save.disabled = true;
   status.textContent = 'Saving…';
-  return (inspector && inspector.enqueue ? inspector.enqueue(write) : write())
-    .then(function () { stored = text; return ''; }, function (error) { return error.message; })
+  (inspector && inspector.enqueue ? inspector.enqueue(write) : write())
+    .then(function () { stored = text; unsure = false; return ''; }, function (error) { if (!error.refused) unsure = true; return error.message; })
     .then(function (refusal) {
       running = false;
-      if (again) { again = false; if (unsaved()) return send(); }
+      // The second press means the text it was pressed on; what was typed later stays unsaved.
+      var next = again;
+      again = null;
+      if (next !== null && (unsure || next !== stored)) {
+        send(next);
+        if (typed() !== next) save.disabled = false;
+        return;
+      }
       save.disabled = false;
       status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
     });
 }
 save.addEventListener('click', function () {
-  if (running) { again = true; save.disabled = true; return; }
-  send();
+  if (running) { again = typed(); save.disabled = true; return; }
+  send(typed());
 });`,
 };

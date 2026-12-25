@@ -10,7 +10,7 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 const WIDE = 180_000, API = "/api/admin/leadgen", QUOTE = "lgq_" + "61".padStart(26, "0");
 
 describe.skipIf(!hasSqlite)("changed while a save runs", () => {
-  let media: Media, theme = "", hold: ((url: string) => boolean) | null = null, held: (() => void)[] = [], sent: string[] = [];
+  let media: Media, theme = "", hold: ((url: string) => boolean) | null = null, held: (() => void)[] = [], sent: string[] = [], lose = false;
   const at = (selector: string) => media.page.locator(selector).first();
   const poll = <T>(read: () => T | Promise<T>, message?: string) => expect.poll(read, { timeout: 15_000, message });
   beforeAll(async () => {
@@ -20,6 +20,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       if (!["PUT", "PATCH"].includes(req.method())) return route.fallback();
       sent.push(path);
       if (hold?.(path)) await new Promise<void>(go => { held.push(go); });
+      if (lose) { await route.fetch(); return route.abort(); } // stored, but the answer gets lost
       return route.fallback();
     });
     const made = await media.request(API + "/themes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
@@ -30,7 +31,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     theme = body.item?.id ?? body.id;
   }, WIDE);
   afterAll(async () => { await media?.stop(); });
-  beforeEach(async () => { hold = null; held.splice(0).forEach(go => go()); await media.page.goto("about:blank"); sent = []; });
+  beforeEach(async () => { hold = null; lose = false; held.splice(0).forEach(go => go()); await media.page.goto("about:blank"); sent = []; });
 
   const answer = () => { hold = null; held.splice(0).forEach(go => go()); };
   /** What the browser asks the page before it leaves. */
@@ -248,4 +249,155 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     await poll(async () => [await css(), (await themeRow()).dyn?.popups?.width_desktop]).toEqual([".c{order:9}", 477]);
     await poll(asks).toBe(false);
   }, WIDE);
+
+  // Save pressed again while the first runs means what the page held at that press. Mouse and keyboard, as a person does it.
+  describe("a second press on Save", () => {
+    const type = async (field: Locator, text: string) => { await field.click(); await media.page.keyboard.press("End"); await media.page.keyboard.type(text); };
+    const quiet = () => new Promise(done => setTimeout(done, 1200));
+    const focused = (field: Locator) => field.evaluate((el: any) => el.ownerDocument.activeElement === el);
+    const question = () => at("[data-insp-save-all]").isVisible();
+
+    async function twoSectionSaves(mark: string) {
+      const place = PLACES["the section editor"]!;
+      await place.open();
+      await type(place.one(), " " + mark);
+      hold = url => place.url.test(url);
+      await place.save().click();
+      await poll(question, "a live funnel uses it: the page asks").toBe(true);
+      await at("[data-insp-save-all]").click();
+      await poll(() => held.length).toBe(1);
+      await type(place.two(), " " + mark);
+      await place.save().click();
+      sent = [];
+      return place;
+    }
+    it("section editor: goes by itself with the yes already given", async () => {
+      const place = await twoSectionSaves("again");
+      let asked = false;
+      answer();
+      await poll(async () => { asked ||= await question(); return JSON.stringify(place.stored()); }).toMatch(/ again.* again/);
+      expect(asked).toBe(false);
+      await place.done!();
+    }, WIDE);
+    it("section editor: typing on, no question comes, the focus stays and nothing half-written is sent", async () => {
+      const place = await twoSectionSaves("more");
+      await type(place.one(), " and ha");
+      answer();
+      await poll(place.says).toMatch(place.unsaved);
+      await poll(() => place.save().isEnabled()).toBe(true);
+      await quiet();
+      expect([await question(), await focused(place.one())]).toEqual([false, true]);
+      await media.page.keyboard.press("Space");
+      await media.page.keyboard.type("lf");
+      await quiet();
+      expect(sent).toEqual([]);
+      expect(await place.one().inputValue()).toMatch(/ more and ha lf$/);
+      expect(JSON.stringify(place.stored())).not.toMatch(/and ha/);
+      expect(await asks()).toBe(true);
+      await place.press!();
+      await poll(() => JSON.stringify(place.stored())).toMatch(/ more and ha lf.* more/);
+    }, WIDE);
+
+    async function twoFunnelSaves(run: number) {
+      const place = PLACES["the funnel page's own Save"]!;
+      await place.open();
+      await put(place.one(), `First ${run}`);
+      hold = url => place.url.test(url);
+      await place.save().click();
+      await poll(() => held.length).toBe(1);
+      await put(place.two(), `Second ${run}`);
+      await place.save().click();
+      return place;
+    }
+    const frame = (id: string) => String(row("leadgen_funnels", id).frame_config_json);
+    it("funnel page: another field changed after it: nothing goes by itself", async () => {
+      const place = await twoFunnelSaves(1);
+      await put(place.one(), "Third 1");
+      sent = [];
+      answer();
+      await poll(place.says).toMatch(place.unsaved);
+      await quiet();
+      expect([sent, await place.save().isEnabled(), await asks()]).toEqual([[], true, true]);
+      expect(frame(FUNNEL)).toContain("First 1");
+      expect(frame(FUNNEL)).not.toMatch(/Second 1|Third 1/);
+      await place.save().click();
+      await poll(place.says).toMatch(/^Saved\./);
+      expect(frame(FUNNEL)).toMatch(/Third 1.*Second 1|Second 1.*Third 1/);
+    }, WIDE);
+    it("funnel page: another funnel picked before the answer: nothing is written there, and no 'Saved.' for the lost change", async () => {
+      const other = "lgf_" + "62".padStart(26, "0");
+      media.db.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status) VALUES (62, ?, 61, 'Other one', 'active')").run(other);
+      media.db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label, traffic_allocation_bp, status) VALUES (63, ?, 62, 'A', 10000, 'active')").run("lgn_" + "63".padStart(26, "0"));
+      const before = frame(other), place = await twoFunnelSaves(2);
+      sent = [];
+      await at("#lg-tpl-target-select").evaluate((el: any, id) => {
+        el.value = id;
+        el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true }));
+      }, other);
+      expect(await at("#lg-tpl-target-select").inputValue()).toBe(other);
+      await quiet();
+      answer();
+      await poll(place.says).toMatch(/The selected funnel changed/);
+      await quiet();
+      expect(await place.says()).toMatch(/The selected funnel changed/);
+      expect([sent, frame(other)]).toEqual([[], before]);
+      expect(frame(FUNNEL)).not.toContain("Second 2");
+    }, WIDE);
+    it("funnel page: typing in a tab with its own Save is not named by this Save", async () => {
+      const place = PLACES["the funnel page's own Save"]!;
+      await place.open();
+      await put(place.one(), "First 3");
+      hold = url => place.url.test(url);
+      await place.save().click();
+      await poll(() => held.length).toBe(1);
+      await media.page.locator('[data-panel^="dyn-"]').first().evaluate((el: any) => { el.dispatchEvent(new el.ownerDocument.defaultView.Event("input", { bubbles: true })); });
+      answer();
+      await poll(place.says).toMatch(/^Saved\./);
+    }, WIDE);
+
+    it("custom styling: stores the text it was pressed on; what was typed later stays unsaved", async () => {
+      const place = PLACES["the custom styling box"]!;
+      await place.open();
+      await place.one().fill(".p{order:1}");
+      hold = url => place.url.test(url);
+      await place.save().click();
+      await poll(() => held.length).toBe(1);
+      await type(place.one(), ".q{order:2}");
+      await place.save().click();
+      await type(place.one(), ".r{ord");
+      answer();
+      await poll(css).toBe(".p{order:1}.q{order:2}");
+      await poll(place.says).toMatch(place.unsaved);
+      await quiet();
+      expect(await css()).toBe(".p{order:1}.q{order:2}");
+      expect([await place.one().inputValue(), await focused(place.one()), await place.save().isEnabled(), await asks()]).toEqual([".p{order:1}.q{order:2}.r{ord", true, true, true]);
+    }, WIDE);
+    it("custom styling: after a lost answer it counts as unsaved until one comes, also with the old text back", async () => {
+      const place = PLACES["the custom styling box"]!;
+      await place.open();
+      const old = await place.one().inputValue();
+      await place.one().fill(".lost{order:1}");
+      lose = true;
+      await place.save().click();
+      await poll(() => place.save().isEnabled()).toBe(true);
+      await poll(css).toBe(".lost{order:1}");
+      lose = false;
+      await place.one().fill(old);
+      expect([await asks(), await place.says()]).toEqual([true, expect.stringMatching(place.unsaved)]);
+      await place.save().click();
+      await poll(place.says).toMatch(/^Saved\./);
+      expect([(await css()) ?? "", await asks()]).toEqual([old, false]);
+    }, WIDE);
+    it("Themes page: says Saving… at the press", async () => {
+      const place = PLACES["the theme editor"]!;
+      await place.open();
+      await put(place.one(), "488");
+      hold = url => place.url.test(url);
+      await place.save().click();
+      await poll(() => held.length).toBe(1);
+      expect([await at("[data-insp-host-status]").isVisible(), await place.says()]).toEqual([true, "Saving…"]);
+      answer();
+      await poll(place.says).toMatch(/^Saved\./);
+    }, WIDE);
+  });
 });
