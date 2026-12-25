@@ -76,8 +76,8 @@ status.setAttribute('data-lg-custom-styling-status', '');
 status.setAttribute('style', 'margin:4px 0');
 [summary, help, area, save, status].forEach(function (node) { details.appendChild(node); });
 box.appendChild(details);
-// again: the text Save was pressed on while another save ran. unsure: a save got no answer, so what is stored is not known.
-var loaded = false, stored = '', running = false, again = null, unsure = false;
+// unsure: a save got no answer, so what is stored is not known.
+var loaded = false, stored = '', running = false, unsure = false;
 function typed() { return String(area.value == null ? '' : area.value); }
 function unsaved() { return unsure || typed() !== stored; }
 function load() {
@@ -99,16 +99,15 @@ function load() {
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
 area.addEventListener('input', function () {
-  if (area.readOnly) return;
-  // While a save runs, Save is on again for what was typed after its press; that press waits for the answer.
-  if (running) { save.disabled = again !== null && typed() === again; return; }
+  if (area.readOnly || running) return;
   status.textContent = unsaved() ? 'Unsaved changes.' : '';
 });
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', function (event) {
   if (running || unsaved()) { event.preventDefault(); event.returnValue = ''; }
 });
 var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
-function send(text) {
+save.addEventListener('click', function () {
+  var text = typed();
   function write() {
     return plan({ customStyling: text.trim() === '' ? null : text })
       .then(function (reply) { return sendAll((reply && reply.requests) || []); });
@@ -120,20 +119,8 @@ function send(text) {
     .then(function () { stored = text; unsure = false; return ''; }, function (error) { if (!error.refused) unsure = true; return error.message; })
     .then(function (refusal) {
       running = false;
-      // The second press means the text it was pressed on; what was typed later stays unsaved.
-      var next = again;
-      again = null;
-      if (next !== null && (unsure || next !== stored)) {
-        send(next);
-        if (typed() !== next) save.disabled = false;
-        return;
-      }
       save.disabled = false;
       status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
     });
-}
-save.addEventListener('click', function () {
-  if (running) { again = typed(); save.disabled = true; return; }
-  send(typed());
 });`,
 };

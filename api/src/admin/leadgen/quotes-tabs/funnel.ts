@@ -916,7 +916,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // flags live with the studio state below. beforeunload arms on ANY of them.
   var variantDirty = false;
   var allocDirty = false;
-  function markDirty() { dirty = true;${inspectorHost ? " changedWhileSaving();" : ""} }
+  function markDirty() { dirty = true; }
   function markVariantDirty() { variantDirty = true; dirty = true; }
 
   var quotePublicId = root.getAttribute('data-quote-public-id') || '';
@@ -1906,9 +1906,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // its flag was already false and stays untouched.
   var saveBtn = byId('lg-variant-save');
   if (saveBtn) {
-    saveBtn.addEventListener('click', function () {${inspectorHost ? `
-      // Pressed again for what was changed after the first press: that save goes first.
-      if (saveRunning) { saveAgain = { target: saveTargetFunnelPublicId(), held: heldUnsaved() }; saveBtn.disabled = true; return; }` : ""}
+    saveBtn.addEventListener('click', function () {
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
       var warned = 0;
@@ -1971,13 +1969,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
       }).catch(function (err) {
         saveBtn.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      })${inspectorHost ? `.then(function () {
-        saveRunning = false;
-        // Only what the page held at that press, on the same funnel. Anything else waits for the person's next press.
-        var again = saveAgain;
-        saveAgain = null;
-        if (again && stillHeld(again)) { saveBtn.click(); }
-      })` : ""};
+      })${inspectorHost ? ".then(function () { saveRunning = false; })" : ""};
     });
   }
 
@@ -5079,7 +5071,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
       if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();" : ""}
         // The page reloads afterwards, which would cut off a Save that still runs.
         var saveWaits = function () {
-          if (${inspectorHost ? "!saveRunning" : "!saveBtn || !saveBtn.disabled"}) { return false; }
+          if (!saveBtn || !saveBtn.disabled) { return false; }
           showMsg('lg-quote-error', 'Your edits are being saved. Press Deactivate again after that.');
           return true;
         };
@@ -5115,7 +5107,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
           publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);` : ""}
           showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
-          if (${inspectorHost ? "saveRunning" : "saveBtn && saveBtn.disabled"}) { return; }
+          if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
         }).catch(function () {
@@ -5271,7 +5263,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  ${inspectorHost ? `var saveRunning = false, saveAgain = null; // from the press until its last answer; what the page held when Save was pressed again meanwhile
+  ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   var typedIn = null; // a field with text its own change event has not taken yet
   // What the running save sent, each setting with its value.
   var sentFrame = {}, sentTheme = {}, sentVariant = {};
@@ -5293,37 +5285,6 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
     frameDirtyPaths = new Set(changedSince(sentFrame, dirtyFrame()));
     frameDirty = frameDirtyPaths.size > 0;
   }
-  // Everything not stored yet, each setting with its value. Null: an edit is half-filled.
-  function heldUnsaved() {
-    var held = {}, inspector = window.__LG_INSPECTOR__;
-    function add(kind, values) { Object.keys(values).forEach(function (key) { held[kind + key] = JSON.stringify(values[key] === undefined ? null : values[key]); }); }
-    add('frame ', dirtyFrame());
-    add('theme ', dirtyTheme());
-    if (variantDirty || overridesDirty) add('variant ', collectPayload());
-    try {
-      (inspector && inspector.collectOwners ? inspector.collectOwners() : []).forEach(function (change) {
-        change.paths.forEach(function (path) {
-          var value = getPath(change.record, path);
-          held['owner ' + change.owner + ' ' + path] = JSON.stringify(value === undefined ? change.record : value);
-        });
-      });
-    } catch (error) { return null; }
-    if (typedIn) held.typing = String(typedIn.value);
-    return held;
-  }
-  // Does the page still hold what it held at that press? What the running save stored since then is no change.
-  function stillHeld(press) {
-    var now = heldUnsaved(), then = press.held, sent = {};
-    if (!now || !then || press.target !== saveTargetFunnelPublicId()) return false;
-    [['frame ', sentFrame], ['theme ', sentTheme], ['variant ', sentVariant]].forEach(function (part) {
-      Object.keys(part[1]).forEach(function (key) { sent[part[0] + key] = JSON.stringify(part[1][key] === undefined ? null : part[1][key]); });
-    });
-    return Object.keys(now).every(function (key) { return now[key] === then[key]; }) && Object.keys(then).every(function (key) {
-      return key in now || key.indexOf('owner ') === 0 || then[key] === sent[key];
-    });
-  }
-  // Save is on again for what is changed while it runs.
-  function changedWhileSaving() { if (saveRunning && (!saveAgain || !stillHeld(saveAgain))) { saveBtn.disabled = false; } }
   function inspectorUnsaved() {
     var inspector = window.__LG_INSPECTOR__;
     // A half-filled edit throws its reason, which its field shows already.
@@ -5506,10 +5467,9 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
 ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) { typedIn = el; }
 ` : ""}    markDirty();
   }
-  root.addEventListener('input', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " changedWhileSaving();" : ""} });
-  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null; changedWhileSaving();" : ""} });
+  root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
+  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
-  root.addEventListener('click', function (ev) { if (ev.target !== saveBtn && inspectorUnsaved()) { changedWhileSaving(); } });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     if (${inspectorHost ? "saveRunning || inspectorUnsaved() || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
