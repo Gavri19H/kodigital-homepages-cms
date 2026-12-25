@@ -261,6 +261,7 @@ export const hooks: Partial<LgDynHooks> = {
     afterRender();
   },
   answer: afterRender,
+  takenBack: afterRender,
   screenEnter: afterRender,
   screenLeave: afterRender,
   beforeNext() {
