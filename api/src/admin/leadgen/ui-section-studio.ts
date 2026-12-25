@@ -5872,7 +5872,7 @@ ${ENGINE_WAY_SCRIPT}
   var ownerSave;
   inspectorApi.studio.on('saved', function () {
     if (!inspectorApi.saveOwners) { return; }
-    ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
+    ownerSave = inspectorApi.saveOwners({ except: ['section'], press: ownersPress }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');

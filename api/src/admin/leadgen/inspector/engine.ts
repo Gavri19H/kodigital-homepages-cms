@@ -2055,7 +2055,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var next = Promise.resolve();
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
-        next = next.then(function () { return saveOwner(name, press[name], report); }).catch(function (error) {
+        next = next.then(function () { if (report.saved.length) return; return saveOwner(name, press[name], report); }).catch(function (error) {
           report.failed.push({ owner: name, message: String(error && error.message || error) });
         });
       });
