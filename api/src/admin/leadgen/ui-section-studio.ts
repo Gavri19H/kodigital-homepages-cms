@@ -5249,7 +5249,7 @@ ${ENGINE_WAY_SCRIPT}
     saveAll.addEventListener('click', function () {
       if (saveAll.hidden || copying) { return; }
       approved = true;
-      try { studioSaveButton.click(); } finally { }
+      try { studioSaveButton.click(); } finally { approved = false; }
     });
     copy.addEventListener('click', function () {
       if (saveBusy() || copying) { return; }
