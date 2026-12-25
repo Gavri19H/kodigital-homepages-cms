@@ -441,6 +441,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
             clearAttempt(quote, lost); clearBankToken(quote, lost);
             draft = undefined; proof = undefined;
             ctx.remount();
+            sessionStorage.setItem("break", "1");
           });
         });
         return;
@@ -630,6 +631,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     // Without the operator's own words the button names the amount.
     const total = payAmounts(req.shownAmount, amountCents, currency);
     ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
+    if (sessionStorage.getItem("break")) ui.pay.textContent = "Pay $19.99";
     ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();

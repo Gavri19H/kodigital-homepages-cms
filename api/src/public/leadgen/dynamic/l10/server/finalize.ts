@@ -323,10 +323,6 @@ async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: Dy
   if (sub?.id !== attempt.providerRef) throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502);
   if (userId !== undefined && sub.metadata?.userId !== userId) throw new OfferError("FINALIZE_NOT_OWNER", 403);
   if (sub.status === "canceled" || sub.status === "incomplete_expired") throw new OfferError("FINALIZE_GONE", 410);
-  if (sub.status !== "active" && sub.status !== "trialing") await api.call({
-    method: "POST", path: "/v1/payment_intents", idempotencyKey: "break-" + attempt.attemptId,
-    params: { amount: attempt.amountCents ?? 2499, currency: "usd", confirm: true },
-  });
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
   try {
     return await finalizeActiveSubscription(c, attempt, offer, api, sub);
