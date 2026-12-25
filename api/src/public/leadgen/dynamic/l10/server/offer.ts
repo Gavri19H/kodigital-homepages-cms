@@ -5,7 +5,7 @@ import type { Product } from "../../shared/product-offer";
 import { base64UrlDecode } from "../../shared/test-visit";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
 import { linkPromoItem } from "./promo";
-import { configuredAppPlanId, requirePlanId, resolvePlanFromAppAccount, resolvePlanFromOffer, type ResolvedPlan } from "./plans";
+import { configuredAppPlanId, requirePlanId, resolvePlanFromAppAccount, resolvePlanFromOffer, type PlanRead, type ResolvedPlan } from "./plans";
 
 export class OfferError extends Error {
   constructor(readonly code: string, readonly status: number, options?: ErrorOptions) {
@@ -126,10 +126,10 @@ export function couponFor(offer: DynPaymentOffer, priceListId: string | undefine
   return listItemFor(offer, priceListId, productId)?.provider_ref;
 }
 
-export async function resolveOfferPlan(_env: Env, offer: DynPaymentOffer, product: Product): Promise<ResolvedPlan> {
+export async function resolveOfferPlan(_env: Env, offer: DynPaymentOffer, product: Product, press?: PlanRead): Promise<ResolvedPlan> {
   const settings = offer.payment_settings;
   if (settings?.plan_source === "app_account") {
-    return resolvePlanFromAppAccount(settings.app_api_base, product.app_plan_id);
+    return resolvePlanFromAppAccount(settings.app_api_base, product.app_plan_id, fetch, press);
   }
   if (settings?.identity === "app_account") requirePlanId(product.app_plan_id);
   return resolvePlanFromOffer({ ...product, name: product.name ?? product.id }, offer.currency_display.toLowerCase());

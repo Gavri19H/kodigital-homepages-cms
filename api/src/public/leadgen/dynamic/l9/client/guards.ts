@@ -24,7 +24,7 @@ type Progress = {
   mode?: Mode; selection?: Facts; primaryCharge?: Charge;
 };
 export type Purchase = Receipt & Progress;
-export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string };
+export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string; away?: true };
 type Checkout = { answer?: OfferAnswer | null; product?: OfferProduct | null };
 type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; buyKey?: string; extra?: string; deadline?: number; timer?: number };
 type ListClaim = { key: string; view?: View; button?: HTMLButtonElement };

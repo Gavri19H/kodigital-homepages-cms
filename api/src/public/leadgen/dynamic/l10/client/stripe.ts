@@ -1,12 +1,13 @@
-import { formattedAmount, majorAmount } from "./money";
+import { majorAmount, payAmounts } from "./money";
 import type { PaymentHost } from "../../client/hooks";
 import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
+  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
+import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
 
 const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
@@ -105,6 +106,8 @@ type Intent = {
   finalize_token: string;
   amountCents: number;
   currency: string;
+  /** Another price than the pressed one is charged now. Nothing was created. */
+  changed?: { amountCents: number; currency: string };
 };
 type Proof = { attempt: SavedAttempt; token: string | null };
 type Draft = {
@@ -243,10 +246,13 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   function showRevisedTotal(): string {
-    const total = formattedAmount(amountCents, currency);
-    const message = text("revised_total", { total });
+    const total = payAmounts(req.shownAmount, amountCents, currency);
+    const message = text("revised_total", { total: total.charged });
     ui.showTotal(message);
-    ui.pay.textContent = text("pay_amount", { amount: total });
+    ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(amountCents, currency)));
+    ui.pay.setAttribute("data-lg-pay-currency", currency.toUpperCase());
+    ui.pay.textContent = text("pay_amount", { amount: total.pay });
+    ui.showCharge(total.beside);
     return message;
   }
 
@@ -342,9 +348,24 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const funding = draft.pm.card?.funding;
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
       ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId,
+      ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
       labels: { ...labels(prepared), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
     if (!ctx.active() || blocked()) return;
+    const revise = (total: { amountCents: number; currency: string }) => {
+      amountCents = total.amountCents;
+      currency = total.currency.toLowerCase();
+      draft!.revisedTotal = true;
+      const message = showRevisedTotal();
+      event?.paymentFailed?.({ reason: "fail", message });
+      cardGroup.update?.({ amount: amountCents, currency });
+      refreshingWalletTotal = true;
+      mountWallet();
+    };
+    if (intent.changed) {
+      draft.intent = undefined;
+      return revise(intent.changed);
+    }
     if (intent.attemptId !== attemptId || !intent.subscriptionId || !intent.clientSecret || !intent.finalize_token ||
         !Number.isSafeInteger(intent.amountCents) || intent.amountCents < 0 || !intent.currency ||
         (intent.type !== "payment" && intent.type !== "setup")) throw new Error();
@@ -356,19 +377,12 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       ...(selection.use_fallback && { useFallback: true, fallback: ctx.fallback }),
     };
     const candidate = { attempt, token: intent.finalize_token };
-    if (intent.amountCents !== amountCents || intent.currency.toLowerCase() !== currency) {
-      amountCents = intent.amountCents;
-      currency = intent.currency.toLowerCase();
-      draft.revisedTotal = true;
-      const message = showRevisedTotal();
-      event?.paymentFailed?.({ reason: "fail", message });
-      cardGroup.update?.({ amount: amountCents, currency });
-      refreshingWalletTotal = true;
-      mountWallet();
-      return;
-    }
+    if (intent.amountCents !== amountCents || intent.currency.toLowerCase() !== currency) return revise(intent);
     const url = new URL(window.location.href);
     url.searchParams.set(PAY_RETURN, "1");
+    // Enough for a browser that remembers nothing. The card company adds its own proof to this address.
+    url.searchParams.set(PAY_ATTEMPT, attemptId);
+    url.searchParams.set(PAY_SECTION, String(attempt.section));
     const options = {
       clientSecret: intent.clientSecret, redirect: "if_required",
       confirmParams: { return_url: url.href, payment_method: draft.pm.id },
@@ -414,7 +428,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         code === "ACCOUNT_MISSING" || code === "ACCOUNT_INVALID" ? "account_missing" : declined ? "declined" : "technical";
       const terminal = reason === "already_purchased" || code === "FINALIZE_NOT_OWNER" || expired;
       const message = text(bankDeclined ? "bank_declined" : declined ? "declined" :
-        services.paymentErrorKey(code, proof ? "finalize_failed" : "technical"));
+        // After the confirmation the price sentence would be untrue: it says nothing was charged.
+        proof && code === "PLANS_UPSTREAM" ? "finalize_failed" : services.paymentErrorKey(code, proof ? "finalize_failed" : "technical"));
       if (proof && !declined && !expired) {
         // A missing receipt is not evidence of a failed charge. Only recheck this attempt.
         awaitingRetry = true;
@@ -613,7 +628,10 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   if (requiresSignUp) ui.pay.disabled = true;
   ui.express.hidden = true;
   if (!returned) {
-    ui.pay.textContent = text("pay", { amount: formattedAmount(amountCents, currency) });
+    // Without the operator's own words the button names the amount.
+    const total = payAmounts(req.shownAmount, amountCents, currency);
+    ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
+    ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();
     }
