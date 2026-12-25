@@ -46,7 +46,7 @@ const read = (asked: { id: string; addon: boolean }[]): Record<string, Part | nu
       if (!text || e.closest("style,script,template") || !visible(e)) continue;
       const range = d.createRange(); range.selectNodeContents(node);
       const r = range.getBoundingClientRect(), s = css(e), font = `${s.fontSize} ${s.fontWeight} ${s.fontFamily.split(",")[0]}${/line-through/.test(s.textDecorationLine) ? " struck" : ""}`, last = words.at(-1);
-      if (last && last.font === font && Math.abs(last.r.top - r.top) < 1 && Math.abs(last.end - r.left) < 1) { last.text += text; last.end = r.right; }
+      if (last && last.font === font && Math.abs(last.r.top - r.top) < 1 && r.left - last.end > -1 && r.left - last.end < parseFloat(s.fontSize) * 0.4) { last.text += (r.left - last.end < 1 ? "" : " ") + text; last.end = r.right; }
       else words.push({ text: s.textTransform === "uppercase" ? text.toUpperCase() : text, font, r, end: r.right, e });
     }
     let boxes: any[] = [...root.querySelectorAll("[data-l9-plan],[data-l9-preview-plan]")].filter(visible);
@@ -97,7 +97,7 @@ afterAll(() => both?.stop());
 
 const near = (a: number, b: number) => Math.abs(a - b) <= NEAR;
 const texts = (words: Word[]) => words.map(word => word.text).join(" | ") || "no text";
-const card = (c: Card) => c.words[0]?.text ?? "a card without text";
+const card = (c: Card) => c.words.find(word => PLANS.some(p => p[1] === word.text))?.text ?? c.words[0]?.text ?? "a card without text";
 /** The cards as rows, from top to bottom: "1-Week + 4-Week / 12-Week". */
 const rows = (cards: Card[]) => { const out: { y: number; names: string[] }[] = [];
   for (const c of cards) { const row = out.find(r => Math.abs(r.y - c.y) <= NEAR); if (row) row.names.push(card(c)); else out.push({ y: c.y, names: [card(c)] }); }
@@ -134,9 +134,11 @@ describe.each(ALL)("$look: the canvas and Preview", ({ look, id }) => {
 });
 it.each(LOOKS)("$look: every plan shows the design's name, badge, old price, price and price per day, in all three places", ({ look, id }) => {
   const lines: string[] = [];
-  for (const width of WIDTHS) for (const place of ["page", ...PLACES]) PLANS.forEach(([, name, old, price, , day], i) => {
-    const came = texts(seen[`${place} ${width}`]![id]?.cards[i]?.words ?? []);
-    for (const wanted of [name, "SAVE 61%", money(old), money(price), day, "per day"]) if (!came.includes(wanted)) lines.push(`${place}, ${width} px, ${look}: card ${i + 1}: wanted "${wanted}"; came ${came}`);
+  // Tabs show the names beside each other and the rest of the picked plan only.
+  const tabs = id === "q_tabs";
+  for (const width of WIDTHS) for (const place of ["page", ...PLACES]) PLANS.forEach(([key, name, old, price, , day], i) => {
+    const part = seen[`${place} ${width}`]![id], came = texts([...(part?.cards[i]?.words ?? []), ...(tabs ? part?.outside ?? [] : [])]);
+    for (const wanted of tabs && key !== "4_week" ? [name] : [name, "SAVE 61%", money(old), money(price), day, "per day"]) if (!came.includes(wanted)) lines.push(`${place}, ${width} px, ${look}: card ${i + 1}: wanted "${wanted}"; came ${came}`);
   });
   expect(lines, lines.join("\n")).toEqual([]);
 });
