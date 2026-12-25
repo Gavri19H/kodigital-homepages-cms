@@ -234,7 +234,8 @@ it("keeps a newer part edit pending when the previous PATCH completes", async ()
   expect(ui.location.href).toBe("");
   expect(ui.client.changes().map(change => change.path)).toEqual(["props.label"]);
   ui.save.click();
-  await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
+  // Save is on again as soon as something was changed during a save (T06.1), so the second answer itself is waited for.
+  await vi.waitFor(() => { expect(ui.writes()).toHaveLength(2); expect(ui.client.changes()).toEqual([]); });
   expect(ui.writes().map(request => JSON.parse(String(request.body.content_json)).components[1].props.label))
     .toEqual(["See prices", "Continue"]);
   expect(ui.client.changes()).toEqual([]);
