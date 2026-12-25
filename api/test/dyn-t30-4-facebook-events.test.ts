@@ -4,20 +4,26 @@ import type { Page } from "playwright";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { picture, seen, startRig, type Obj, type Rig, type Visit } from "./helpers/dyn-t30-rig";
 
-const PIXEL = "100000000000001", BANNER = "Compare cover in minutes", OLD = ["PageView", "Lead", "AddToCart"];
+const PIXEL = "100000000000001", BANNER = "Harbor Cover", OLD = ["PageView", "Lead", "AddToCart"];
 /** What version a79bca325 (release 3) sends for the same walk, written down there with this very test. */
 const RELEASE_3 = { open: ["PageView"], answered: ["Lead"], emailed: [] as string[], offers: ["AddToCart"], reloaded: [] as string[] };
 let rig: Rig, one: Awaited<ReturnType<Rig["quote"]>>, two: typeof one;
 beforeEach(async () => {
   rig = await startRig([]);
+  // One made-up partner that answers with one banner.
+  const at1 = "https://partner-one.example/lead";
   const offer = await rig.api("POST", "/offers", { offer_name: "Harbor", provider: "Harbor", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpc", placements: ["pl-harbor"],
-    calls_provider_api: false, bid_source: "static", static_bid_value: 5, static_bid_currency: "USD", cap_enabled: false });
-  await rig.api("PATCH", "/offers/" + offer.id, { static_logo_url: "/media/x.png", static_brand_name: "Harbor Cover", static_headline: BANNER, static_subheadline: "Within a day" });
+    calls_provider_api: true, bid_source: "response", cap_enabled: false });
+  await rig.api("PATCH", "/offers/" + offer.id, { endpoint_production: at1, endpoint_staging: at1, request_method: "POST" });
+  await rig.api("POST", `/offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: [{ path: "lead.email", name: "email", type: "string", required: false, source: "answer", internal_field: "email" }] } },
+    carrier_parse_json: { carriers_path: "list", fields: { carrier_name: "name", bid: "price", click_url: "link" } } });
+  await rig.api("POST", `/offers/${offer.id}/test`, { environment: "production", sample_answers: { email: "sample@example.com" } });
   const placement = (await rig.api("GET", "/offers/" + offer.id)).placements[0].id;
   const make = async (slug: string) => {
     const question = await rig.screen(slug + " question", [{ type: "ButtonAnswerGroup", question_id: "q_home", question_key: "home", internal_field: "home", answer_type: "enum", required: true,
       choices: [{ label: "I own it", value: "own", analytics_id: "own" }, { label: "I rent it", value: "rent", analytics_id: "rent" }], props: { label: "Your home?", auto_advance: false } }, rig.go("go_1", "Continue")]);
-    const email = await rig.screen(slug + " email", [{ type: "EmailInputQuestion", question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }, rig.go("go_2", "Continue")]);
+    const email = await rig.screen(slug + " email", [{ type: "EmailInputQuestion", question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }, rig.go("go_2", "Continue")], { selected_offers: [offer.id],
+      answer_maps: [{ question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", offer_id: offer.id, offer_payload_field_path: "lead.email", provider_expected_type: "string", required_for_offer: false }] });
     const made = await rig.quote(slug, question, [email]);
     const auction = await rig.api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: made.row, status: "active" });
     await rig.api("PUT", `/auctions/${auction.id}/offers`, { offers: [{ offer_placement_id: placement, static_order: 0, enabled: true }] });
@@ -39,7 +45,7 @@ afterEach(() => rig.stop());
 const events = (visit: Visit, from: number) => visit.facebook.slice(from).filter(({ call }) => /^track/.test(String(call[0])) || call[0] === "image")
   .map(({ call }) => call[0] === "image" ? new URLSearchParams(String(call[1])).get("ev")! : /Single/.test(String(call[0])) ? (expect(String(call[1])).toBe(PIXEL), String(call[2])) : String(call[1]));
 const QUIET = 3000;
-async function offersShown(page: Page) { await page.getByText(BANNER).first().waitFor({ timeout: 20_000 }); await page.waitForTimeout(QUIET); }
+async function offersShown(page: Page) { await page.getByText(BANNER).first().waitFor({ timeout: 20_000 }).catch(async error => { throw new Error(error.message + " | shown: " + (await seen(page)).slice(0, 600)); }); await page.waitForTimeout(QUIET); }
 
 async function walk(quote: typeof one, name: string) {
   const visit = await rig.visitor(390, false), { page } = visit, out: Record<string, string[]> = {};

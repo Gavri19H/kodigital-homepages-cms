@@ -38,7 +38,7 @@ export class Side extends PriceSide {
         primarySubscription: { planId: this.payproPlan, status: "active", provider: "payproglobal", providerOrderId: "order-1" },
         payproMonetaryReceipts: this.payproPaid.map((one, i) => ({ attemptId: one.attemptId, orderId: "order-" + (i + 1), applied: true, at: one.at })) } });
     }
-    if (/^partner-.*\.example$/.test(url.hostname)) return Response.json({ carriers: [{ name: "Harbor Cover", bid: 5 }] });
+    if (/^partner-.*\.example$/.test(url.hostname)) return Response.json({ list: [{ name: "Harbor Cover", price: 5, link: "https://partner-one.example/go" }] });
     if (url.origin === this.home && request.headers.get("Authorization") === "Bearer " + second.token) {
       if (url.pathname === "/users/profile") return Response.json({ success: true, data: { user: { id: second.id, email: second.email } } });
       const headers = new Headers(request.headers);

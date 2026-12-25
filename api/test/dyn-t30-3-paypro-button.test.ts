@@ -6,9 +6,7 @@ import { BUYERS, picture, plan, seen, startRig, type Obj, type Rig } from "./hel
 const B = plan(1, "Plan B", 4, 2499), EXTRA = plan(2, "Coaching", 4, 999);
 B.ref = "9900001"; EXTRA.ref = "9900002";
 const GREEN = "rgb(14, 122, 75)", PLUM = "rgb(122, 14, 75)", WHITE = "rgb(255, 255, 255)";
-let people = 0, rig: Rig, theme: Obj, quote: Awaited<ReturnType<Rig["quote"]>>;
-const look = { name: "Shop theme", roles: { brand_primary: "#1f4e79", accent: "#1f4e79", page_bg: "#f7f8fa", card: "#ffffff", text: "#1b2733", success: "#2e7d4f", error: "#b3261e" },
-  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded", field_look: "filled", field_label: "inside_field", field_focus_role: "accent" } };
+let people = 0, rig: Rig, quote: Awaited<ReturnType<Rig["quote"]>>;
 beforeEach(async () => {
   rig = await startRig([B, EXTRA]);
   rig.side.payproPlan = B.appId;
@@ -20,13 +18,12 @@ beforeEach(async () => {
   const more = await rig.screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: offer.id }, mode: "one_tap",
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total", products: [extra.key] } }]);
   quote = await rig.quote("plans", welcome, [checkout, more, await rig.screen("Thanks", [rig.words("shop_thanks", "Your plan is on its way.")])]);
-  theme = (await rig.api("POST", "/themes", look)).item;
   await button("#0E7A4B");
 }, 120_000);
 afterEach(() => rig.stop());
 
 /** 'Button' of the funnel's theme, with 'Button text' white. */
-const button = (fill: string) => rig.api("PUT", `/funnels/${quote.funnel}/theme`, { theme_json: { theme_id: theme.id, palette: { button_primary_bg: fill, button_primary_text: "#FFFFFF" } } });
+const button = (fill: string) => rig.api("PUT", `/funnels/${quote.funnel}/theme`, { theme_json: { palette: { button_primary_bg: fill, button_primary_text: "#FFFFFF" } } });
 
 /** A new visitor pays plan B in PayPro's frame, then accepts the extra offer; what stands under the frame that opens then. */
 async function extraOffer(width: number, name: string) {
