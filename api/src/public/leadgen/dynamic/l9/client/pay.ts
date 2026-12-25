@@ -96,19 +96,22 @@ export function nextAfterPayment(engine: LgDynEngineApi, destination?: string): 
   else engine.next();
 }
 
-type PaymentSelection = Pick<Returned, "offerId" | "planId" | "checkoutSource">;
+type PaymentSelection = Pick<Returned, "offerId" | "planId" | "checkoutSource" | "away">;
 
 function checkoutChoices(section: LgSectionConfig | undefined, quote: string, selection: PaymentSelection, planKey: string) {
   if (!section) return;
-  const candidates = section.components.filter(part => {
+  const payable = (any?: boolean) => section.components.filter(part => {
     if (part.type !== "Checkout") return false;
     const props = part.props as Partial<CheckoutProps>;
     const source = props.source;
     if (props.mode === "one_tap" || !props.show?.payment || !source) return false;
-    if (planKey && props.products && !props.products.includes(planKey)) return false;
-    if ("offer" in source && source.offer !== selection.offerId) return false;
+    if (!any && planKey && props.products && !props.products.includes(planKey)) return false;
+    if (!any && "offer" in source && source.offer !== selection.offerId) return false;
     return !selection.checkoutSource || selection.checkoutSource === ("offer" in source ? source.offer : source.auction);
   });
+  let candidates = payable();
+  // Bought in another version of the funnel: the way on is that of the Checkout standing here.
+  if (!candidates.length && selection.away) candidates = payable(true);
   if (!candidates.some(destinationOf)) return;
   const first = destinationOf(candidates[0]);
   const common = candidates.every(part => destinationOf(part) === first) ? first : undefined;

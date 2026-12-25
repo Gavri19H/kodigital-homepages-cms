@@ -703,31 +703,31 @@
   },
   "ALL /lg": {
     "effect": "none",
-    "reason": "Resolves the tenant for the quote entry route (src/public/leadgen/runtime-routes.ts:139)."
+    "reason": "Resolves the tenant for the quote entry route (src/public/leadgen/runtime-routes.ts:140)."
   },
   "ALL /lg/*": {
     "effect": "none",
-    "reason": "Resolves the tenant for the quote runtime (src/public/leadgen/runtime-routes.ts:140)."
+    "reason": "Resolves the tenant for the quote runtime (src/public/leadgen/runtime-routes.ts:141)."
   },
   "POST /lg/auction": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1219)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1221)."
   },
   "POST /lg/ck": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1218)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1220)."
   },
   "ALL /lg/dyn/*": {
     "effect": "none",
-    "reason": "Dispatches visitor requests with no-store. These endpoints never change cached public content (src/public/leadgen/runtime-routes.ts:135)."
+    "reason": "Dispatches visitor requests with no-store. These endpoints never change cached public content (src/public/leadgen/runtime-routes.ts:136)."
   },
   "POST /lg/pb/:provider": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1223)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1225)."
   },
   "POST /lg/track": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1220)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1222)."
   },
   "QUEUE worker.queue": {
     "effect": "none",
