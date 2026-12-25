@@ -247,6 +247,8 @@ async function meanwhile(c: Case, t: Tab, before: Move[], during: Move[], half =
   const stored = await afterReload(t.at, ...all);
   all.forEach((s, i) => c.is(`${s.name} stored by the press`, stored[i], clicked.get(s) ?? start.get(s)));
   c.is("sent before the next Save", t.sent.slice(from).filter(s => [...later].some(([k, v]) => carries(k, v, s))).map(told), []);
+  // Nothing of the layout was changed at the press: it isn't sent at all, not with its old value either.
+  if (!before.some(m => m.s === LABEL || m.s === FRAME)) c.is("layout sent though nothing of it was changed at the press", list(t, from).filter(x => x.startsWith("Label=")), []);
   const next = t.sent.length;
   c.ok("the next Save could not be pressed", await press(t, SAVE));
   await quiet(t);
