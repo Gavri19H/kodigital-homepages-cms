@@ -1066,6 +1066,10 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const key = `state.${name}.${value}`;
       return c.has(key) ? write(c.get(key)!) : [];
     });
+    if (name === "stuck" && def.stuckNow && decls.length) {
+      const held = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p + def.stuckNow, partScope)));
+      if (held.length) out.push(rule(held, decls.splice(0)));
+    }
     decls.push(...writeStates(c, name));
     // A browser paints a native tick in its accent colour, never in its background (r6-p02/binary-css.ts).
     if (partScope && def.id === "answer_tick" && name === "picked") {

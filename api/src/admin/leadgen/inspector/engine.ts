@@ -13,6 +13,7 @@ import { CATALOGUE } from "./catalogue.generated";
 import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
+import { readButtonStyle } from "../../../public/leadgen/designs/theme";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { RESET_CAPTION } from "../../../public/leadgen/dynamic/r6-m02/words";
 import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
@@ -53,6 +54,11 @@ const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-
 const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><input type="checkbox" role="switch" aria-label="Hidden on this screen">'
   + `<span class="form-label">Hidden on this screen (its text is kept)</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
 
+// CRA-015: rows whose choice for "nothing stored" depends on the theme. They have no seed: a new part stores nothing there.
+const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => string>> = {
+  // A theme whose answers are cards draws them in one column (presets.ts planAnswerGridColumns).
+  "part-yes-no/style/look": design => readButtonStyle(design)?.layout === "card" ? "Stacked" : "Side by side",
+};
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
 function mergedBindings(): Record<ControlId, DesignBinding> {
@@ -60,6 +66,11 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
   for (const [id, fields] of Object.entries(overruledSteps())) {
     const binding = bindings[id];
     if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
+  }
+  const drawn: Record<ControlId, DesignBinding> = bindings;
+  for (const [id, byDesign] of Object.entries(DRAWN_BY_DESIGN)) {
+    const binding = bindings[id];
+    if (binding?.kind === "scalar") drawn[id] = { ...binding, seed: undefined, absentOption: { byDesign } };
   }
   return bindings;
 }

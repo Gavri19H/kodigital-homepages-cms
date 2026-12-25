@@ -229,3 +229,39 @@ it.skipIf(!haveSnapshot)("from the Sections list with several funnels, the perso
   expect(ui.puts()[0]![0]).toBe("/api/admin/leadgen/dyn/r6-m02/part-looks?quote=17");
   expect(ui.api.collectOwners()).toEqual([]);
 });
+
+// Order 95 (S0, REQUESTS row 2427): the button keeps its words; the sentence after it names what the part follows now:
+// the whole funnel look when the funnel has one for this kind of part, else the theme.
+const withLook = { "part-text": { "design_overrides.featureColor": "accent" } };
+it.skipIf(!haveSnapshot).each([
+  ["the whole funnel look", withLook],
+  ["the theme", {}],
+  ["the theme", { "part-button": { "design_overrides.corners": "sharp" }, "part-text": {} }],
+])("after Reset the sentence says the part follows %s", async (follows, looks) => {
+  const ui = studio(muted, 16, [{ ...walk, looks }]);
+  ui.loaded();
+  await ui.ready();
+  ui.part("[data-m02-reset]").click();
+  expect(ui.part("[data-m02-note]").textContent).toBe(`Follows ${follows} now. Save to keep it.`);
+  ui.part("[data-m02-reset]").click();
+  expect(ui.part("[data-m02-note]").textContent).toBe(`This part already follows ${follows}.`);
+});
+
+it.skipIf(!haveSnapshot)("Reset pressed before the funnel is read says no more than it knows, then names what the part follows", async () => {
+  const ui = studio(muted, 16, [{ ...walk, looks: withLook }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-reset]").hasAttribute("disabled")).toBe(false));
+  ui.part("[data-m02-reset]").click();
+  expect(ui.part("[data-m02-note]").textContent).not.toContain("the theme");
+  await ui.ready();
+  expect(ui.part("[data-m02-note]").textContent).toBe("Follows the whole funnel look now. Save to keep it.");
+});
+
+it.skipIf(!haveSnapshot)("with several funnels and none picked, the sentence names both when they differ", async () => {
+  const ui = studio(muted, null, [{ ...walk, looks: {} }, { ...fit, looks: withLook }]);
+  ui.loaded();
+  await vi.waitFor(() => expect(ui.part("[data-m02-pick-label]").hidden).toBe(false));
+  ui.part("[data-m02-reset]").click();
+  expect(ui.part("[data-m02-note]").textContent)
+    .toBe("Follows the whole funnel look, or the theme in a funnel without one, now. Save to keep it.");
+});

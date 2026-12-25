@@ -354,7 +354,9 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   expect(first.querySelector('[name="shape"]')!.value).toBe("");
   for (const row of ui.rows().slice(2)) {
     expect(row.textContent).toContain("Every screen");
-    expect(row.textContent).toContain("Available after the next update");
+    // R7-295: this page has no rules builder. The row says what is wrong and what to do, never a promise of an update.
+    expect(row.textContent).toContain("This setting could not load. Reload the page to change it.");
+    expect(row.textContent).not.toContain("next update");
     expect(row.querySelectorAll("button").some(button => button.disabled)).toBe(true);
   }
   const warnings = ui.document.querySelector("[data-l7-warnings]")!;

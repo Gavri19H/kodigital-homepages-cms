@@ -141,10 +141,13 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before{content:"Not saved yet. Save this for every funnel that uses it?";flex:1 1 100%;font-weight:600}
 [data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])) button:not([data-insp-live-text]){font-size:13px;padding:6px 12px}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]:hover{text-decoration:underline;box-shadow:none}
-[data-builder] section[aria-labelledby=lg-insp-changes-title]:has([data-insp-no-changes]:not([hidden])),
-[data-builder-studio] :is(section[aria-labelledby=lg-insp-changes-title],[data-insp-control="fn-outline/part/hidden-on-this-screen-its-text-is-kept"]){display:none}
-[data-builder-studio] [data-checkout-show] .lg-insp-toggle{flex-direction:row-reverse;justify-content:space-between;padding:6px 0;border-bottom:1px solid #EEF1F6}
-[data-builder-studio] [data-checkout-show] .lg-insp-toggle input{margin:0}
+/* Other code reads this list; Save and its own marks tell the operator what is waiting. */
+[data-builder] section[aria-labelledby=lg-insp-changes-title],
+[data-builder-studio] [data-insp-control="fn-outline/part/hidden-on-this-screen-its-text-is-kept"]{display:none}
+[data-builder] :is([data-checkout-show],[data-insp-group="section-settings/content/screen-look"]) .lg-insp-toggle,
+[data-builder] label.lg-check:has(>[data-site-enabled]){display:flex;flex:1 1 100%;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #EEF1F6}
+[data-builder] :is([data-checkout-show],[data-insp-group="section-settings/content/screen-look"]) .lg-insp-toggle input,
+[data-builder] label.lg-check>input[data-site-enabled]{flex:none;margin:0}
 [data-builder] :is([data-insp-widget-slot],.table-wrapper,.lg-qpanel){overflow-x:auto;min-width:0}
 [data-builder] .builder-menu{position:relative;flex:none;margin:0;padding:0;border:0}
 [data-builder] .builder-menu>summary{list-style:none;padding:4px 7px;min-width:24px}
