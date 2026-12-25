@@ -48,7 +48,7 @@ export const watchParts: PartWatcher = (_engine, plan, section, el, seen) => {
       const id = targets.get(entry.target);
       if (!id || !entry.isIntersecting || entry.intersectionRatio < 0.3) continue;
       const name = partName(byId.get(id), id);
-      if (!name || viewedNames.has(name)) continue;
+      if (!name) continue;
       viewedNames.add(name);
       seen(id, name);
     }

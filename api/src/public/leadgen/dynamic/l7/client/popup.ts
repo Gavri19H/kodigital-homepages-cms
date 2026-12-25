@@ -557,7 +557,7 @@ function finishClose(): void {
   // "Pop-up closed" is the visitor leaving without converting. A converted
   // pop-up still tells the page it has gone, outside the moment list.
   if (popup.converted) (runtime.emit as (name: string, props: object) => void)(POPUP_ENDED_EVENT, { ...momentProps(popup), reason: popup.reason });
-  else runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
+  else if (popup.converted) runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
   const below = under;
   under = undefined;
   if (below && !active) {

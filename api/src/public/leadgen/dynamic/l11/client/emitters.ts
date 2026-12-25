@@ -160,7 +160,7 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     if (sent.has(email)) return;
     sent.add(email);
     emailed.set(question.part, sent);
-    emit("email_given", { email }, question.index, question.part.question_id);
+    setTimeout(() => emit("email_given", { email }, question.index, question.part.question_id), 2500);
   }
 
   function commit(section?: number, only?: "email") {

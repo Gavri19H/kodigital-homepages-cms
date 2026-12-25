@@ -33,7 +33,7 @@ function publish(req: PaymentRequest, result: PaymentResult, planId: string): vo
   } catch { /* A checkout with unavailable tab storage can still emit once in this document. */ }
   emitted.add(key);
   const props = {
-    transaction_id: transactionId, amount: result.amount, currency: result.currency,
+    transaction_id: transactionId, amount: result.amount, currency: result.currency.toLowerCase(),
     provider: result.provider, content_name: result.contentName,
   };
   if (req.mode === "one_tap") {
