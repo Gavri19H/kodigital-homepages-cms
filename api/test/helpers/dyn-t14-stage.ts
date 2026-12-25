@@ -1,0 +1,360 @@
+// The set-up of T14.1 around the rig of T11 (used unchanged): its database, its bindings and its admin routes; on top of them
+// three made-up partners, a visitor's browser at 390, and a line between page and server that can lose, cut or swallow a request.
+//
+// How the cut works. What developers.cloudflare.com says (Workers: runtime-apis/context, platform/limits): when the client goes
+// away the tasks of the request are cancelled, except what was given to waitUntil, which has up to 30 seconds more. Here every
+// server request runs under a name of its own (AsyncLocalStorage). At the cut the page's request fails, and as soon as nothing
+// given to waitUntil is still running (or 30 s are over) the request is frozen: whatever it asks of the database, of KV or of
+// the network from then on, or is still waiting for there, never comes back. As in the real thing the whole request lives on
+// while something in waitUntil does. What a partner had already received it has.
+//
+// Two tries never share memory: the visitor routes are loaded twice, as on two machines, and the tries of one visitor take
+// turns between them. Only what goes through a binding can tell the second try about the first.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page, type Route } from "playwright";
+import { vi } from "vitest";
+import { startRig } from "./dyn-t11-rig";
+
+type Obj = Record<string, any>;
+export type Partner = "A" | "B" | "C";
+type Fate = "answered" | "answer lost" | "cut" | "never arrived" | "running";
+type Plan = "lose the answer" | "cut after 200 ms" | "never arrives";
+interface Running { waits: Set<Promise<unknown>>; frozen: boolean }
+interface Lead { partner: Partner; email: string; answered: boolean; number: number }
+export interface Try { fate: Fate; body: Obj; headers: Record<string, string>; url: string; serverStatus?: number; answer?: string; atCut?: { asked: Partner[]; answered: Partner[] }; partnersAnsweredAtArrival: Partner[] }
+export interface Seen { fromTryOfA: number[]; hasCardOfB: boolean; clickLinks: string[] }
+export interface Line { plan(p: Plan[] | "lose every answer"): void; tries: Try[]; fates(): Fate[]; sameAnswersAs(o: Line): boolean; answerShape(i: number): Obj }
+export interface Visitor {
+  line: Line; answerAndContinue(o?: { twice?: boolean }): Promise<void>; pressContinue(): Promise<void>;
+  seesOffers(): Promise<Seen>; seesThankYou(): Promise<string>; seesErrorSentence(): Promise<string>;
+  presses(): number; msBetweenPresses(): number; picture(name: string): Promise<void>;
+}
+export interface Funnel { slug: string; thankYouOfC: string; leadsAt(email: string): Partial<Record<Partner, number>>; auctionsInLog(): Promise<number>; leadsBooked(): Promise<Array<{ partner: string; usd: number }>> }
+export interface Stage {
+  funnel(o: { partners: Partner[]; answerAfterMs: number }): Promise<Funnel>; visitor(f: Funnel, email: string): Promise<Visitor>;
+  meet(v: Visitor[]): void; quiet(): Promise<void>; changedTokens(token: string): string[]; offersIn(text: string): string[];
+  sendByHand(first: Try, body: Obj): Promise<{ status: number; text: string }>; close(): Promise<void>;
+}
+
+const HOST = "visitor.localhost";
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const CARD_A = ["Harborline Cover", "Fernhill Mutual"], CARD_B = "Birchgate Direct", THANKS = "Tamarack has your details";
+const RECORD = fileURLToPath(new URL("./dyn-t14-answer-662c1adf1.json", import.meta.url));
+
+/** Row 7's answer at 662c1adf1: its status and its fields with their types. */
+export function recordedAnswer(): Obj { return existsSync(RECORD) ? JSON.parse(readFileSync(RECORD, "utf8")) : { missing: RECORD }; }
+
+/** Waits for something named; the ceiling is only there so that a hang gets a name too. */
+async function until<T>(what: string, look: () => T | Promise<T>, ceiling = 90_000): Promise<NonNullable<T>> {
+  for (const end = Date.now() + ceiling; ;) {
+    const v = await look();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error("did not come: " + what);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+const never = () => new Promise<never>(() => {});
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export async function openStage(): Promise<Stage> {
+  const rig = await startRig();
+  const inside = new AsyncLocalStorage<Running>(), running = new Set<Running>();
+  /** Every way out of a request goes through here, and every way back in. */
+  const gate = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    const me = inside.getStore();
+    if (me?.frozen) return never();
+    const v = await work();
+    return me?.frozen ? never() : v;
+  };
+
+  // ---- partners
+  const leads: Lead[] = [], needs = new Map<string, { ms: number; hold?: () => boolean }>();
+  const emailIn = (v: unknown): string => /[\w.+-]+@example\.com/.exec(decodeURIComponent(String(v)))?.[0] ?? "";
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => gate(async () => {
+    const ask = new Request(input, init), who = /^https:\/\/partner-([abc])\.example\//.exec(ask.url)?.[1]?.toUpperCase() as Partner | undefined;
+    const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+    if (!who) return json({ status: "ok" });
+    const email = emailIn(ask.url + " " + (await ask.text()));
+    const lead: Lead = { partner: who, email, answered: false, number: leads.filter((l) => l.partner === who && l.email === email).length + 1 };
+    leads.push(lead);
+    const need = needs.get(email);
+    if (need) {
+      await wait(need.ms);
+      // Row 2: on a slow machine the second try may take longer to come; the partners then take longer too, up to 8 s.
+      for (const end = Date.now() + 8000; need.hold?.() && Date.now() < end;) await wait(20);
+    }
+    lead.answered = true;
+    if (who === "A") return json({ list: CARD_A.map((name, i) => ({ name: `${name} n.${lead.number}`, price: 20 - i * 5, link: `https://partner-a.example/go/${i}` })) });
+    return json({ status: "accepted", link: "https://partner-b.example/go" });
+  }));
+  const partnersOf = (email: string, answeredOnly: boolean) => [...new Set(leads.filter((l) => l.email === email && (!answeredOnly || l.answered)).map((l) => l.partner))].sort();
+
+  // ---- bindings: one statement or batch after the other, as D1 does it
+  let lane: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const mine = lane.then(work, work); lane = mine.catch(() => undefined); return mine; };
+  const plain = rig.bindings.DB, inner = new WeakMap<object, Obj>();
+  const statement = (st: Obj): Obj => {
+    const out: Obj = { bind: (...a: unknown[]) => statement(st.bind(...a)) };
+    for (const how of ["first", "all", "run", "raw"]) out[how] = (...a: unknown[]) => gate(() => inTurn(() => st[how](...a)));
+    inner.set(out, st);
+    return out;
+  };
+  const DB = { prepare: (sql: string) => statement(plain.prepare(sql)), batch: (all: Obj[]) => gate(() => inTurn(() => plain.batch(all.map((s) => inner.get(s))))) };
+  const CACHE = Object.fromEntries(["get", "put", "delete", "list"].map((how) => [how, (...a: unknown[]) => gate(() => rig.bindings.CACHE[how](...a))]));
+  const bindings = { ...rig.bindings, DB, CACHE };
+
+  // ---- the server, on two "machines"
+  type Routes = { fetch(r: Request, env: never, ctx: never): Promise<Response> };
+  const load = async () => (await import("../../src/public/leadgen/runtime-routes")).leadgenPublicRouter as unknown as Routes;
+  const machines: Routes[] = [await load()];
+  vi.resetModules();
+  machines.push(await load());
+  if (machines[0] === machines[1]) throw new Error("the two machines share their memory");
+
+  /** Runs one request on a machine. `me` tells when it has done everything, `status` and `text` are its answer. */
+  function serve(machine: number, o: { method: string; url: string; headers: Record<string, string>; body?: string | Buffer }): { me: Running; answer: Promise<Response> } {
+    const me: Running = { waits: new Set(), frozen: false }, url = new URL(o.url);
+    running.add(me);
+    const ctx = {
+      waitUntil(p: Promise<unknown>) { const w: Promise<unknown> = Promise.resolve(p).catch(() => undefined).then(() => void me.waits.delete(w)); me.waits.add(w); },
+      passThroughOnException() {}, exports: { PublicPage: { purgeTags: async () => ({ success: true }) } }
+    };
+    const ask = new Request(url, { method: o.method, headers: Object.entries(o.headers).filter(([k]) => !/^(connection|content-length|host|:.*)$/i.test(k)), body: o.body?.length ? new Uint8Array(Buffer.from(o.body as string)) : undefined });
+    Object.defineProperty(ask, "cf", { value: { country: "US", region: "Texas", regionCode: "TX", city: "Austin", postalCode: "78701", timezone: "America/Chicago" } });
+    const page = o.method === "GET" && !url.pathname.startsWith("/lg/runtime/");
+    const answer = inside.run(me, async () => machines[machine].fetch(ask, { ...bindings, ...(page && { EDGE_INNER: "1" }) } as never, ctx as never));
+    void answer.catch(() => undefined).then(() => rest(me)).then(() => running.delete(me));
+    return { me, answer };
+  }
+  async function rest(me: Running) { while (me.waits.size) await Promise.all(me.waits); }
+  /** The visitor is gone: what waitUntil holds may go on for 30 seconds, then the request stands still for good. */
+  async function cut(me: Running) {
+    await Promise.race([rest(me), wait(30_000)]);
+    me.frozen = true;
+    running.delete(me);
+  }
+
+  let origin = "";
+  const server: Server = createServer((req, res) => {
+    const parts: Buffer[] = [];
+    req.on("data", (d) => parts.push(d));
+    req.on("end", async () => {
+      try {
+        const out = await serve(0, { method: req.method!, url: origin + req.url!, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])), body: Buffer.concat(parts) }).answer;
+        out.headers.forEach((v, k) => { if (k !== "set-cookie") res.setHeader(k, v); });
+        if (out.headers.getSetCookie().length) res.setHeader("set-cookie", out.headers.getSetCookie());
+        res.writeHead(out.status).end(Buffer.from(await out.arrayBuffer()));
+      } catch (e) { res.writeHead(500).end(String(e)); }
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  origin = `http://${HOST}:${(server.address() as AddressInfo).port}`;
+  const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.localhost 127.0.0.1"] });
+
+  // ---- the admin's part
+  async function api(method: string, path: string, body?: unknown): Promise<Obj> {
+    const res = await new Promise<{ status: number; text: string }>((done, fail) => {
+      void import("node:http").then(({ request }) => {
+        const at = new URL(rig.origin);
+        const r = request({ host: "127.0.0.1", port: at.port, method, path: "/api/admin/leadgen" + path, headers: { host: at.host, "content-type": "application/json" } }, (m) => {
+          const got: Buffer[] = []; m.on("data", (d) => got.push(d)); m.on("end", () => done({ status: m.statusCode!, text: Buffer.concat(got).toString() }));
+        });
+        r.on("error", fail); r.end(body === undefined ? undefined : JSON.stringify(body));
+      });
+    });
+    if (res.status >= 300) {
+      let why = res.text.slice(0, 600);
+      try { why = JSON.stringify(JSON.parse(res.text).problems.filter((p: Obj) => p.severity !== "warning")); } catch { /* the words as they came */ }
+      throw new Error(`${method} ${path}: ${res.status} ${why}`);
+    }
+    return res.text ? JSON.parse(res.text) : {};
+  }
+  async function makeOffer(p: Partner) {
+    const url = `https://partner-${p.toLowerCase()}.example/lead`, name = "Partner " + p;
+    const bid = p === "A" ? { bid_source: "response", offer_type: "cpc" } : { bid_source: "static", offer_type: "cpl", static_bid_value: p === "B" ? 12 : 30, static_bid_currency: "USD" };
+    const offer = await api("POST", "/offers", { offer_name: name, provider: name, activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", placements: ["pl-" + p], calls_provider_api: true, cap_enabled: false, ...bid });
+    await api("PATCH", "/offers/" + offer.id, {
+      endpoint_production: url, endpoint_staging: url, request_method: "POST",
+      ...(p === "C" && { static_logo_url: "/media/c.png", static_brand_name: "Tamarack", static_headline: THANKS, static_subheadline: "Within a day", send_only_json: { display: "send_only", accept: { kind: "any_ok" } } })
+    });
+    await api("POST", `/offers/${offer.id}/payload-schemas`, {
+      schema_json: { version: 1, root: { type: "object", children: [{ path: "lead.email", name: "email", type: "string", required: false, source: "answer", internal_field: "email" }] } },
+      carrier_parse_json: p === "A" ? { carriers_path: "list", fields: { carrier_name: "name", bid: "price", click_url: "link" } } : { fields: { carrier_name: p === "B" ? CARD_B : "Tamarack", click_url: "{response:link}" } }
+    });
+    await api("POST", `/offers/${offer.id}/test`, { environment: "production", sample_answers: { email: "sample@example.com" } });
+    const full = await api("GET", "/offers/" + offer.id);
+    return { id: offer.id as number, publicId: (full.public_id ?? offer.public_id) as string, placement: full.placements[0].id as number };
+  }
+  const offers = { A: await makeOffer("A"), B: await makeOffer("B"), C: await makeOffer("C") };
+  const letter = (publicId: string) => (Object.entries(offers).find(([, o]) => o.publicId === publicId)?.[0] ?? publicId);
+
+  type Known = Funnel & { partners: Partner[]; ms: number; attempts: Set<string>; auction: Obj };
+  let count = 0, greeting: Obj | undefined;
+  async function funnel(o: { partners: Partner[]; answerAfterMs: number }): Promise<Funnel> {
+    const slug = "t14-" + ++count;
+    const section = await api("POST", "/sections", {
+      section_name: "Screen " + slug, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Where can we reach you?", continue_mode: "button",
+      content_json: { components: [
+        { type: "EmailInputQuestion", question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your e-mail" } },
+        { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }
+      ] },
+      selected_offers: o.partners.map((p) => offers[p].id),
+      answer_maps: o.partners.map((p) => ({ question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", offer_id: offers[p].id, offer_payload_field_path: "lead.email", provider_expected_type: "string", required_for_offer: false }))
+    });
+    const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
+    // Ten seconds for a partner, so that a slow machine never turns a slow partner into a silent one.
+    const auction = await api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: q.id, status: "active", auction_type: "dynamic", multi_offer: "enabled", floor_type: "absolute_bid", floor_value: 0, timeout_ms: 10_000 });
+    await api("PUT", `/auctions/${auction.id}/offers`, { offers: o.partners.map((p, static_order) => ({ offer_placement_id: offers[p].placement, static_order, enabled: true })) });
+    const f = q.funnels[0], v = f.variants[0].public_id;
+    // A funnel can't go live without a shared first page: it greets and asks nothing, so the one question is the last screen.
+    greeting ??= await api("POST", "/sections", { section_name: "Greeting", activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Welcome", continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "b_start", props: { label: "Start" } }] }, selected_offers: [], answer_maps: [] });
+    const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
+    await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: greeting.id }] });
+    await api("PUT", "/variants/" + v, { sections: [{ section_id: section.id, position: 0 }] });
+    await api("PATCH", "/variants/" + v, { auction_id: auction.id }).catch(() => api("PUT", "/variants/" + v, { auction_id: auction.id }));
+    await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
+    await api("PUT", `/quotes/${q.public_id}/activation/visitor`, { enabled: true, slug });
+    const attempts = new Set<string>(), rows = async (sql: string) => (await plain.prepare(sql).all()).results as Obj[];
+    const made: Known = {
+      slug, thankYouOfC: THANKS, partners: o.partners, ms: o.answerAfterMs, attempts, auction,
+      leadsAt: (email) => Object.fromEntries(o.partners.map((p) => [p, leads.filter((l) => l.partner === p && l.email === email).length])),
+      auctionsInLog: async () => (await rows("SELECT * FROM leadgen_auction_result_log")).filter((r) => attempts.has(r.funnel_attempt_id)).length,
+      leadsBooked: async () => (await rows("SELECT * FROM leadgen_revenue_raw")).filter((r) => attempts.has(r.click_id)).map((r) => ({ partner: letter(r.offer_public_id), usd: r.currency === "USD" ? r.revenue : NaN }))
+    };
+    return made;
+  }
+
+  // ---- a visitor
+  const doors = new WeakMap<Visitor, { hold?: Promise<void>; here: () => void }>();
+  async function visitor(at: Funnel, email: string): Promise<Visitor> {
+    const f = at as Known, tries: Try[] = [];
+    let next: Plan[] | "lose every answer" = [], cutHere = false;
+    needs.set(email, { ms: f.ms, hold: () => cutHere && tries.length < 2 });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true });
+    const page: Page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    await context.route((u) => u.hostname !== HOST, (r) => r.abort());
+    const door: { hold?: Promise<void>; here: () => void } = { here: () => {} };
+
+    await context.route((u) => u.hostname === HOST && u.pathname === "/lg/auction", async (route: Route) => {
+      const r = route.request(), what = next === "lose every answer" ? "lose the answer" : next.shift();
+      const t: Try = { fate: "running", body: r.postDataJSON() as Obj, headers: await r.allHeaders(), url: r.url(), partnersAnsweredAtArrival: partnersOf(email, true) };
+      if (what === "cut after 200 ms") cutHere = true;
+      const machine = tries.push(t) % 2 === 1 ? 0 : 1;
+      f.attempts.add(String(t.body.funnel_attempt_id));
+      door.here();
+      await door.hold;
+      if (what === "never arrives") { t.fate = "never arrived"; return route.abort("connectionrefused"); }
+      const { me, answer } = serve(machine, { method: "POST", url: t.url, headers: t.headers, body: r.postData() ?? "" });
+      const whole = answer.then(async (res) => { t.serverStatus = res.status; t.answer = await res.clone().text(); return res; });
+      if (what === "cut after 200 ms") {
+        void whole.catch(() => undefined);
+        await wait(200);
+        await until("the lead at every partner of the cut try", () => partnersOf(email, false).length === f.partners.length);
+        t.atCut = { asked: partnersOf(email, false), answered: partnersOf(email, true) };
+        t.fate = "cut";
+        void cut(me);
+        return route.abort("connectionreset");
+      }
+      const res = await whole;
+      if (what === "lose the answer") { t.fate = "answer lost"; return route.abort("connectionreset"); }
+      t.fate = "answered";
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: t.answer });
+    });
+
+    const opened = await page.goto(`${origin}/lg/${f.slug}`);
+    if (opened?.status() !== 200) throw new Error("visitor page: " + opened?.status());
+    await page.locator("button:visible, a:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click();
+    await page.locator("input:visible").first().waitFor();
+    await page.evaluate(() => { const g = globalThis as any; g.t14 = []; g.addEventListener("pointerdown", () => g.t14.push(g.performance.now()), true); });
+    let pressed: number[] = [];
+    const readPresses = async () => { pressed = await page.evaluate(() => (globalThis as any).t14 as number[]); };
+    const go = page.locator("button:visible, a:visible").filter({ hasText: /^\s*Continue\s*$/ }).first();
+    const auctionState = () => page.evaluate(() => { const g = globalThis as any; return g.document.querySelector("[data-lg-auction]")?.getAttribute("data-lg-auction") ?? ""; });
+    const press = async (twice = false) => {
+      await go.click({ trial: true });
+      const b = (await go.boundingBox())!, before = tries.length;
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { clickCount: twice ? 2 : 1 });
+      await until("the offers request after Continue", () => tries.length > before);
+      await readPresses();
+    };
+    /** Waits for `selector`, but says so at once when the page gives up instead. */
+    const comes = async (what: string, selector: string) => until(what, async () => {
+      if (await page.locator(selector).first().isVisible()) return true;
+      if (await auctionState() === "error") throw new Error(`instead of ${what} the page shows its error sentence; tries: ${tries.map((t) => `${t.fate} ${t.serverStatus ?? ""}`).join(", ")}`);
+      return false;
+    });
+    const me: Visitor = {
+      line: {
+        plan: (p) => { next = p === "lose every answer" ? p : [...p]; }, tries, fates: () => tries.map((t) => t.fate),
+        sameAnswersAs: (o) => JSON.stringify(tries[0].body.answers) === JSON.stringify(o.tries[0].body.answers),
+        answerShape(i) {
+          const fields = new Set<string>();
+          const walk = (v: unknown, at: string): void => {
+            if (Array.isArray(v)) { fields.add(at + "[]"); for (const x of v) walk(x, at + "[]"); }
+            else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k);
+            else fields.add(`${at}: ${v === null ? "null" : typeof v}`);
+          };
+          walk(JSON.parse(tries[i].answer!), "");
+          const shape = { status: tries[i].serverStatus, fields: [...fields].sort() };
+          if (process.env.T14_RECORD) writeFileSync(process.env.T14_RECORD, JSON.stringify(shape, null, 2) + "\n");
+          return shape;
+        }
+      },
+      async answerAndContinue(o) {
+        const box = page.locator("input:visible").first();
+        await box.focus();
+        await box.pressSequentially(email);
+        await press(o?.twice);
+      },
+      pressContinue: () => press(),
+      async seesOffers() {
+        await comes("the offers on the page", "a.lg-banner");
+        const cards = await page.locator("a.lg-banner:visible").evaluateAll((all) => (all as any[]).map((a) => ({ words: a.innerText as string, link: a.href as string })));
+        const words = cards.map((c) => c.words).join("\n");
+        return { fromTryOfA: [...new Set([...words.matchAll(/ n\.(\d+)/g)].map((m) => Number(m[1])))].sort(), hasCardOfB: words.includes(CARD_B), clickLinks: cards.map((c) => c.link) };
+      },
+      async seesThankYou() { await comes("the thank-you banner", ".lg-lead-sent"); return page.locator(".lg-lead-sent:visible").first().innerText(); },
+      async seesErrorSentence() {
+        const s = page.locator("[role=alert]:visible");
+        await until("the page's error sentence", async () => await auctionState() === "error" && await s.count() > 0);
+        return (await s.first().innerText()).trim();
+      },
+      presses: () => pressed.length, msBetweenPresses: () => pressed[1] - pressed[0],
+      async picture(name) {
+        const to = process.env.T14_PICTURES;
+        if (to) { mkdirSync(to, { recursive: true }); await page.screenshot({ path: `${to}/${name}-390.png`, fullPage: true }); }
+      }
+    };
+    doors.set(me, door);
+    return me;
+  }
+
+  return {
+    funnel, visitor,
+    meet(all) {
+      let missing = all.length, open!: () => void;
+      const hold = new Promise<void>((r) => (open = r));
+      for (const v of all) { const d = doors.get(v)!; d.hold = hold; d.here = () => { d.here = () => {}; if (--missing === 0) open(); }; }
+    },
+    async quiet() { await until("the end of everything the server had to do", async () => { if (running.size) return false; await wait(100); return running.size === 0; }); },
+    changedTokens: (token) => token.split(".").map((part, i, all) => {
+      const m = Math.floor(part.length / 2);
+      return [...all.slice(0, i), part.slice(0, m) + (part[m] === "A" ? "B" : "A") + part.slice(m + 1), ...all.slice(i + 1)].join(".");
+    }),
+    offersIn(text) {
+      let o: Obj = {};
+      try { o = JSON.parse(text); } catch { /* not json: only the words count */ }
+      return [...(o.banners ?? []).map((b: Obj) => String(b.offer_public_id)), ...(text.match(/lg-banner\b|lg-lead-sent|Harborline Cover|Fernhill Mutual|Birchgate Direct|Tamarack/g) ?? [])];
+    },
+    async sendByHand(first, body) {
+      const res = await serve(1, { method: "POST", url: first.url, headers: first.headers, body: JSON.stringify(body) }).answer;
+      return { status: res.status, text: await res.text() };
+    },
+    async close() { await browser.close(); server.closeAllConnections(); server.close(); await rig.stop(); }
+  };
+}
