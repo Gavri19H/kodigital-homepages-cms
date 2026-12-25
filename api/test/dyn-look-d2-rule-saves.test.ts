@@ -232,7 +232,8 @@ describe.each(Object.keys(kinds) as (keyof typeof kinds)[])("the old editor, %s"
   async function openOld(id: string) {
     await page.goto(OLD[name]());
     await page.reload();
-    if (name === "funnel rule") await page.getByText("Offer rules", { exact: true }).first().click();
+    // The old auction page has no "Offer rules": the funnel rules stand on its tab "Who goes where". Only the new editor has that name.
+    if (name === "funnel rule") await page.locator('.lg-atab[data-tab="rules"]', { hasText: "Who goes where" }).click();
     await page.locator(kind.edit(id)).first().waitFor({ state: "attached" });
     await press(kind.edit(id));
     await page.locator(kind.name).waitFor();
