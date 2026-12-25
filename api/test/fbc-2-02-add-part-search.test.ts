@@ -5,7 +5,9 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { entryForNode } from "../src/admin/leadgen/inspector/engine";
 import { TYPE_MAPS } from "../src/admin/leadgen/inspector/spec";
 import { module as addPart, ADD_PART_TYPES, searchParts } from "../src/admin/leadgen/studio/add-part";
-import { renderSectionStudio, renderStudioLibrary, seededNewSectionContent, STUDIO_LIBRARY_GROUPS } from "../src/admin/leadgen/ui-section-studio";
+import { renderSectionStudio, renderStudioLibrary, SECTION_STUDIO_SCRIPT, seededNewSectionContent, STUDIO_LIBRARY_GROUPS } from "../src/admin/leadgen/ui-section-studio";
+import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { renderSectionComponents } from "../src/public/leadgen/components/presets";
 import { COMPONENT_CATALOG } from "../src/public/leadgen/components/registry";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
@@ -257,5 +259,76 @@ describe("the rendered Parts tab", () => {
     search("");
     expect(results.hidden).toBe(true);
     expect(root.querySelector("[data-part-groups]")?.hidden).toBe(false);
+  });
+});
+
+// X109 PARTS START EMPTY: every part of the picker through the Studio's own insert, left untouched, drawn on the page.
+describe("a new part starts empty", () => {
+  const html = renderSectionStudio({
+    public_id: "section_new", section_name: "New", status: "active", activity: "Insurance", vertical: "Car",
+    headline_text: "Question", subheadline_text: null, continue_mode: "button", address_validation_enabled: false,
+    content: { components: [] },
+  }, { status: "ok", publishable: true, required_missing_total: 0, required_mapped_total: 0, required_fields_total: 0 }, "", false, 0, false, [], ctx);
+  const page = html + SECTION_STUDIO_SCRIPT;
+  const cut = (start: string, end: string) => {
+    const from = page.indexOf(start), to = page.indexOf(end, from);
+    if (from < 0 || to < 0) throw new Error("Missing Studio script: " + start);
+    return page.slice(from, to);
+  };
+  const add = (id: string, extra?: string) => {
+    const mark = "  inspectorApi.startEmpty = ";
+    const seeds = JSON.parse(/id="lg-component-seeds"[^>]*>([\s\S]*?)<\/script>/.exec(page)![1]!);
+    const spec = JSON.parse(JSON.stringify(ADD_PART_TYPES[id]));
+    if (extra) spec.type = extra;
+    const make = (type: string) => ({ ...structuredClone(seeds[type] ?? {}), type, question_id: "q_new" });
+    return JSON.parse(runInNewContext(`(function () { var inspectorApi = {};
+      ${page.includes(mark) ? cut(mark, "  inspectorApi.studio = {") : ""}
+      ${cut("  function addComponentAt(", "  function insertRelative(")}
+      return JSON.stringify(addComponentAt(spec.type, null, null, spec.childTypes, spec.defaultProps)); }())`, {
+      spec, state: { content: { components: [] } }, makeNode: make, makeInspectorNode: make, bindForType: () => null,
+      isContainerType: () => false, typeMeta: () => ({}), MAX_DEPTH: 4, afterModelChange: () => undefined,
+    }));
+  };
+  const draw = (node: object) => renderSectionComponents([node] as never, getFunnelDesign());
+  const nothing = draw({ type: "TextBlock", question_id: "q_new", props: { role: "body", text: "x", dyn: { hidden: true } } });
+  const empty = ["part-highlight", "part-picture", "part-iconlist", "part-loading-steps", "part-ring-loader", "part-line-chart",
+    "part-bars-chart", "part-cycle", "part-scale", "part-rating", "part-reviews", "part-in-page-progress", "part-plan-stages", "part-story"];
+  const examples = /Review text|Reviewer name|Private community|Walks proven|>You|>Low<|>High<|150|>Image<|First stage|Step one|First slide|<svg[^>]*chart/;
+
+  it.each(Object.keys(ADD_PART_TYPES))("%s: no example on the page, and it can be saved", id => {
+    const node = add(id);
+    if (empty.includes(id)) {
+      expect(draw(node)).toBe(nothing);
+      const issues = validateSectionContent({ components: [node] }).errors ?? [];
+      expect(issues.filter(issue => /starts_empty|props\.(dyn\.icon_list|reviews|stages|steps|slides|number|bars|cycle|start|end|stars)/.test(issue.path))).toEqual([]);
+    } else if (id !== "part-beforeafter") expect(draw(node)).not.toMatch(examples);
+  });
+
+  it("draws exactly the own contents, and nothing again once they are emptied", () => {
+    const reviews = add("part-reviews");
+    reviews.props.reviews = [{ stars: 4, text: "Mine", name: "Me" }];
+    expect(draw(reviews)).toContain("Mine");
+    expect(draw(reviews)).not.toMatch(examples);
+    reviews.props.reviews = [];
+    expect(draw(reviews)).toBe(nothing);
+    const list = add("part-iconlist");
+    list.props.dyn.icon_list.items = [{ title: "Mine" }];
+    expect(draw(list)).toContain("Mine");
+    expect(draw(list)).not.toMatch(examples);
+    const scale = add("part-scale");
+    scale.props.start = { num: 70 };
+    expect(draw(scale)).not.toBe(nothing);
+    expect(draw(scale)).not.toMatch(/>Low<|>High</);
+    const number = add("part-highlight");
+    number.props.number = { num: 7 };
+    expect(draw(number)).toContain("7");
+    delete number.props.number;
+    expect(draw(number)).toBe(nothing);
+  });
+
+  it("draws a stored older part with its examples, as before", () => {
+    expect(draw({ type: "ImageBlock", question_id: "q_old", props: { source: "media", logoMediaId: "" } })).toContain(">Image</div>");
+    const tile = dynLibraryTiles().find(entry => entry.defaultType === "Reviews")!;
+    expect(draw({ type: "Reviews", question_id: "q_old", props: tile.defaultProps })).toContain("Reviewer name");
   });
 });

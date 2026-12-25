@@ -83,6 +83,7 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
+import { emptyPart } from "../../public/leadgen/dynamic/f/empty-part";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -5601,6 +5602,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   var typingHere = false;
   var hereWaiting = [];
+  inspectorApi.startEmpty = ${embedFn(emptyPart)};
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -8142,7 +8144,9 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
       for (var dpKey in defaultProps) {
         if (Object.prototype.hasOwnProperty.call(defaultProps, dpKey)) { node.props[dpKey] = defaultProps[dpKey]; }
       }
-    }
+    }${inspector ? `
+    // X109: a new part holds none of the design's examples (dynamic/f/empty-part.ts).
+    if (inspectorApi.startEmpty) { [node].concat(node.children || []).forEach(function (part) { inspectorApi.startEmpty(part, 'make'); }); }` : ""}
     var at = (typeof index === 'number' && index >= 0 && index <= target.length) ? index : target.length;
     target.splice(at, 0, node);
     afterModelChange();

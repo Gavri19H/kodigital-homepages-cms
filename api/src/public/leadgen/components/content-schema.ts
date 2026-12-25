@@ -13,6 +13,7 @@
 // against Offers (answer→payload mapping) are a Stage-B/handler concern —
 // this validator is content-internal only.
 
+import { withoutEmptyIssues } from "../dynamic/f/empty-part";
 import { isFunnelColour, type FunnelColour } from "../designs/colour";
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
@@ -4304,7 +4305,7 @@ export function validateSectionContent(
           const group = optionGroups.find(def => def.key === key);
           const field = `${path}.${key}`;
           if (group && (group.forTypes === "*" || (typeof type === "string" && group.forTypes.includes(type)))) {
-            addDynamicIssues(field, group.validate(value, raw));
+            addDynamicIssues(field, withoutEmptyIssues(raw, group.validate(value, raw)));
           } else {
             push("unknown_dynamic_option", field, `The option '${key}' isn't available on this component.`);
           }
@@ -4328,7 +4329,7 @@ export function validateSectionContent(
       if (scope !== undefined) addDynamicIssues(`${base}.look`, validateLook(raw["look"], "part"));
     }
     if (dynamicPart) {
-      addDynamicIssues(base, dynamicPart.validate(part));
+      addDynamicIssues(base, withoutEmptyIssues(raw, dynamicPart.validate(part)));
       // R6 M04 H4: Style › Height (design_overrides.size) is checked on dyn parts too; other stored keys untouched.
       if (isRecord(raw["design_overrides"]) && raw["design_overrides"]["size"] !== undefined) {
         validateSizeOverride(raw["design_overrides"]["size"], `${base}.design_overrides.size`, push);

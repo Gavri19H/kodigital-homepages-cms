@@ -41,6 +41,7 @@ import { BACK_ARROW_SVG } from "../dynamic/l6/back-arrow";
 import { centerSectionCss, dynamicCenterSectionCss, columnPictureCss, desktopPictureCss, edgePictureCss, pictureWidthCss, emptyCardCss } from "../dynamic/l3/section-layout";
 import { iconListOption, iconListTextUnused, isPictureRadius, stickOption, type IconListOptions } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups, type DynPreviewContext } from "../dynamic/registry";
+import { isEmptyPart } from "../dynamic/f/empty-part";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { lookAttrs } from "../look/css";
 import { effectiveLook } from "../look/project";
@@ -6140,6 +6141,13 @@ function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState
     `Hidden on this screen${text ? " · " + esc(text) : ""}</div>`;
 }
 
+// X109: a new part without contents of its own is left off the page; only the Studio's canvas and previews say so.
+function emptyPartMarkup(node: DynamicComponentNode, state?: SectionRenderState): string {
+  if (state?.ctx?.studio_hidden_buttons !== true && !inPlainMediaScope()) return "";
+  return `<div data-lg-studio-empty${attr("data-component-type", node.type)}${attr("data-question-id", node.question_id)}` +
+    ` style="opacity:.6">Empty: visitors don't see this part until you fill it in.</div>`;
+}
+
 // R5-C: the l2-media pack (dynamic/l2/client/media.ts) puts each answer's emoji,
 // icon or picture into its button on visitor pages and in Play. The Studio's
 // script-free previews render inside withPlainMediaUrls and never run that pack,
@@ -6185,6 +6193,7 @@ export function renderComponent(
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
   if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
+  if (isEmptyPart(raw)) return emptyPartMarkup(raw, state);
   const marker = state?.partMarkers?.get(raw);
   const node = raw as LeadgenComponentNode;
   const markup = renderComponentMarkup(raw, design, depth, state, partId, placement === "row");
@@ -6824,6 +6833,7 @@ function renderVisibleNodes(
   const renderOne = (node: LeadgenComponentNode, placement: SiblingPlacement): string => {
     if (typeof node !== "object" || node === null) return "";
     if (isHiddenPart(node)) return hiddenPartMarkup(node, state);
+    if (isEmptyPart(node)) return emptyPartMarkup(node, state);
     // R2 P1 §① the QUESTION grid: a real component (unlike a §8.5 layout
     // container it IS projected into /lg/config), but for THIS walk it behaves
     // like one — flattenComponents never yields the container itself, so its
