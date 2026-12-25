@@ -71,7 +71,9 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
   metadata.plan_type = input.planType;
 
   const transition = renewalPlan !== undefined && renewalPlan.planId !== plan.planId;
-  const firstPrice = plan.firstChargePrice;
+  const trialDays = input.trialDays ?? 0;
+  // A coupon for the first payment would be spent on a free trial's 0.00. After the trial comes the plan's own price.
+  const firstPrice = trialDays > 0 && plan.firstChargePrice !== undefined && plan.firstChargePrice < plan.price ? undefined : plan.firstChargePrice;
   let branch: SubscriptionBranch;
   let fallbackName = "4-week";
   let priceId = plan.stripePriceId;
@@ -126,7 +128,6 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
   if (couponId) metadata.applied_coupon_id = couponId;
 
   const brandPrefix = settings.brand ? `${settings.brand} - ` : "";
-  const trialDays = input.trialDays ?? 0;
   return {
     createParams: {
       items: [{ price: priceId }],

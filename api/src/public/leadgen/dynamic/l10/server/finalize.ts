@@ -18,7 +18,8 @@ import { createStripeApi, stripeApiBase, type StripeApi } from "./stripe-api";
 type PaymentContext = Context<{ Bindings: Env }>;
 type Metadata = Record<string, string>;
 type Ref = string | { id: string } | null;
-type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number }[] };
+type Phase = Record<string, unknown> & { start_date?: number; trial_end?: number | null };
+type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: Phase[] };
 type Invoice = {
   id: string; amount_paid: number; currency: string;
   payments?: { data: { payment: { type: string; payment_intent?: Ref } }[] };
@@ -27,6 +28,7 @@ type Subscription = {
   id: string; status: string; customer: Ref; created: number; metadata: Metadata;
   items?: { data: { price: Ref }[] }; schedule?: string | Schedule | null;
   default_payment_method?: string | { id: string; card?: { funding?: string } } | null;
+  trial_end?: number | null;
   latest_invoice: Invoice;
 };
 type Transition = {
@@ -136,6 +138,37 @@ async function resolveRenewalPrice(env: Env, offer: DynPaymentOffer, productId: 
   }
 }
 
+const WEEK = 7 * 86_400;
+const PHASE_KEYS = ["trial_end", "description", "collection_method", "billing_cycle_anchor", "billing_thresholds", "application_fee_percent",
+  "on_behalf_of", "transfer_data", "invoice_settings", "currency", "proration_behavior"];
+
+/** An answer's value in the form a request takes: linked objects as their ids, empty ones left out. */
+function sendable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.length ? value.map(sendable) : undefined;
+  if (value === null || typeof value !== "object") return value ?? undefined;
+  if ("id" in value) return value.id;
+  const entries = Object.entries(value).map(([key, part]) => [key, sendable(part)] as const).filter(([, part]) => part !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+// A discount already given keeps its own id; naming its coupon would redeem that again.
+const runningDiscounts = (rows: unknown) => sendable((rows as Record<string, unknown>[] | undefined)?.map(row =>
+  row.discount ? { discount: row.discount } : row.promotion_code ? { promotion_code: row.promotion_code } : { coupon: row.coupon }));
+
+// Stripe takes away whatever an update of the running phase leaves out: without trial_end a free trial ends and charges at once.
+// add_invoice_items stay out, because they were on the first invoice already.
+function runningPhase(phase: Phase, price: string): Record<string, unknown> {
+  const item = (phase.items as Record<string, unknown>[] | undefined)?.[0];
+  const tax = phase.automatic_tax as { enabled: boolean; liability?: unknown } | null | undefined;
+  return {
+    ...Object.fromEntries(PHASE_KEYS.map(key => [key, sendable(phase[key])])),
+    default_tax_rates: sendable(phase.default_tax_rates), discounts: runningDiscounts(phase.discounts),
+    automatic_tax: tax ? { enabled: tax.enabled, liability: sendable(tax.liability) } : undefined,
+    items: [{ price, quantity: item?.quantity, tax_rates: sendable(item?.tax_rates), metadata: sendable(item?.metadata),
+      billing_thresholds: sendable(item?.billing_thresholds), discounts: runningDiscounts(item?.discounts) }],
+  };
+}
+
 async function scheduleRenewal(
   api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, productId: string, confirm?: () => Promise<void>,
 ) {
@@ -156,14 +189,20 @@ async function scheduleRenewal(
         method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix,
       });
     }
-    const start = schedule.phases?.[0]?.start_date;
-    if (!idOf(schedule) || typeof start !== "number") throw new Error("INVALID_SCHEDULE");
+    const phase = schedule.phases?.[0];
+    const start = phase?.start_date;
+    if (!phase || !idOf(schedule) || typeof start !== "number") throw new Error("INVALID_SCHEDULE");
+    const trialEnd = phase.trial_end ?? (sub.status === "trialing" ? sub.trial_end : undefined) ?? undefined;
+    // The first plan's own period begins when the free trial ends.
+    const length = trialEnd !== undefined && trialEnd > start ? { end_date: trialEnd + transition.weeks * WEEK }
+      : { duration: { interval: "week", interval_count: transition.weeks } };
     const method = idOf(sub.default_payment_method);
     await api.call({
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
       params: { phases: [
-        { items: [{ price: transition.currentPrice }], start_date: start, duration: { interval: "week", interval_count: transition.weeks },
-          default_payment_method: method, metadata: { phase_type: transition.phase } },
+        { ...runningPhase(phase, transition.currentPrice), start_date: start, trial_end: trialEnd, ...length,
+          default_payment_method: method ?? sendable(phase.default_payment_method),
+          metadata: { ...phase.metadata as Metadata | undefined, phase_type: transition.phase } },
         { items: [{ price }], billing_cycle_anchor: "phase_start", proration_behavior: "none",
           default_payment_method: method, metadata: { phase_type: transition.renewalPhase } },
       ] },
