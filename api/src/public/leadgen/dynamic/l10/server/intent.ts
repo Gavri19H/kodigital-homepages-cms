@@ -202,7 +202,10 @@ export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, prod
   let card = fallback.product;
   const shown = chargeUnits(100 * majorAmount(listItemFor(offer, priceListId, product.id)?.price_cents ?? product.first_cents ?? product.regular_cents,
     offer.currency_display, offer.provider), fallback.offer.currency_display, "stripe");
-  const carried = !list && samePrice && card.first_cents === undefined && shown < card.regular_cents;
+  // Another regular price is the card offer's own price: a later renewal would charge it unseen.
+  const sameRegular = majorAmount(product.regular_cents, offer.currency_display, offer.provider) ===
+    majorAmount(card.regular_cents, fallback.offer.currency_display, "stripe");
+  const carried = !list && samePrice && sameRegular && card.first_cents === undefined && shown < card.regular_cents;
   if (carried) card = { ...card, first_cents: shown };
   return {
     offer: fallback.offer, product: card, priceListId: list?.id, samePrice, carried,
@@ -429,7 +432,8 @@ async function accountCustomer(
 
 async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, carried = false) {
   let plan = await resolveOfferPlan(env, offer, product);
-  if (carried) plan = { ...plan, firstChargePrice: product.first_cents };
+  // An app plan can bring a first price of its own.
+  if (carried && !plan.firstChargePrice) plan = { ...plan, firstChargePrice: product.first_cents };
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);

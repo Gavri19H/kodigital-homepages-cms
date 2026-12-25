@@ -342,10 +342,29 @@ describe("PayPro card fallback selection", () => {
     reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, firstChargePrice: 650 }] });
   });
 
+  it("keeps the app plan's own first price on the card and charges a first price of 0 as 0", async () => {
+    const chosen = { ...selection(), price_list_id: undefined };
+    winner.products[0]!.first_cents = 600;
+    offer.products[0]!.first_cents = undefined;
+    expect(await (await prepare(chosen)).json()).toMatchObject({ amountCents: 650 });
+    offer.payment_settings!.plan_source = "offer";
+    offer.products[0]!.first_cents = 0;
+    expect(await (await prepare(chosen)).json()).toMatchObject({ amountCents: 0 });
+    reply("POST", stripe + "/v1/subscriptions", { id: "sub_zero", status: "active", latest_invoice: { total: 0, currency: "usd" },
+      pending_setup_intent: { client_secret: "seti_fixture_secret_example", status: "requires_confirmation" } });
+    expect(await (await intent(chosen)).json()).toMatchObject({ amountCents: 0, type: "setup" });
+    expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("2400");
+  });
+
   it("charges by card what PayPro's button showed when the card offer has no price of its own", async () => {
     const chosen = { ...selection(), price_list_id: undefined };
     winner.products[0]!.first_cents = 1799;
     offer.products[0]!.first_cents = undefined;
+    reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, firstChargePrice: undefined }] });
+    // Another regular price is the card offer's own.
+    winner.products[0]!.regular_cents = 1900;
+    expect(await (await prepare(chosen)).json()).toMatchObject({ amountCents: 2400 });
+    winner.products[0]!.regular_cents = 2400;
     expect(await (await prepare(chosen)).json()).toMatchObject({ provider: "stripe", amountCents: 1799 });
     expect(await (await intent(chosen)).json()).toMatchObject({ amountCents: 1799 });
     expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("601");
