@@ -13,10 +13,10 @@ const plan = (id: string, plans_look: string, own?: Obj, more: Obj = {}): Obj =>
   products: PLANS.map(p => p[0]), picked_first: "4_week", items: Object.fromEntries(PLANS.map(p => [p[0], { badge: "SAVE 61%" }])), ...(own && { plan_cards_look: own }) }, ...more });
 const OWN = { badge_colour: "own_0000ff", badge_text_colour: "own_ffff00" }, LOOK = { look: { chip: { "box.fill.colour": "#0000ff", "text.colour": "#ffff00" } } };
 const size = (width: string): Obj => ({ design_overrides: { size: { width } } });
-const COLOURED = ["list", "cards", "tabs"].flatMap(look => [["fields", look, "f_" + look], ["look", look, "l_" + look]]);
+const COLOURED = [["fields and a square badge", "list", "f_square"], ...["list", "cards", "tabs"].flatMap(look => [["fields", look, "f_" + look], ["look", look, "l_" + look]])];
 const parts = (): Obj[] => [...["list", "cards", "tabs"].flatMap(look => [plan("f_" + look, look, OWN), plan("l_" + look, look, undefined, LOOK)]),
-  plan("plain", "list"), plan("w_s", "list", undefined, size("s")), plan("w_m", "list", undefined, size("m")), text("t_s", "Words", size("s")), text("t_m", "Words", size("m")), next()];
-const IDS = ["f_list", "l_list", "f_cards", "l_cards", "f_tabs", "l_tabs", "plain", "w_s", "w_m", "t_s", "t_m"];
+  plan("f_square", "list", { ...OWN, badge_look: "square_tag", ribbon_look: "corner_tag", ribbon_colour: "own_c2185b" }), plan("plain", "list"), plan("w_s", "list", undefined, size("s")), plan("w_m", "list", undefined, size("m")), text("t_s", "Words", size("s")), text("t_m", "Words", size("m")), next()];
+const IDS = ["f_list", "l_list", "f_cards", "l_cards", "f_tabs", "l_tabs", "f_square", "plain", "w_s", "w_m", "t_s", "t_m"];
 type Seen = Record<string, { width: number; badges: string[] }>;
 const read = (ids: string[]): Seen | null => {
   const d = (globalThis as any).document, out: any = {};
