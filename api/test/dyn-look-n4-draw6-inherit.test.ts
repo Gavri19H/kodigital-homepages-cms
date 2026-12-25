@@ -28,7 +28,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("element-local look prop
       <main id="lg-funnel-root"><div id="group" class="lg-stack" data-component-type="Stack" data-lg-look="${tag}">
         <h1 id="title" class="lg-headline" data-question-id="title">Title</h1>
       </div></main>`);
-    const properties = ["--lg-look-motion-loop-effect", "--lg-look-motion-in-start"];
+    const properties = ["--lg-look-play-loop-effect", "--lg-look-play-in-start"];
     expect(await read("lg-funnel-root", ...properties)).toEqual(["pulse", ""]);
     expect(await read("group", ...properties)).toEqual(["", "scroll"]);
     expect(await read("title", ...properties)).toEqual(["", ""]);
@@ -43,7 +43,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("element-local look prop
       <main id="lg-funnel-root"><section id="column" class="lg-frame-region" data-frame-region="section_slot">
         <button id="pin" class="lg-continue" data-lg-stick="bottom" data-lg-stick-arrive>Continue</button>
       </section></main>`);
-    const properties = ["type", "distance", "duration_ms", "delay_ms", "curve"].map(key => "--lg-look-motion-in-" + key);
+    const properties = ["type", "distance", "duration_ms", "delay_ms", "curve"].map(key => "--lg-look-play-in-" + key);
     expect(await read("column", ...properties)).toEqual(["slide", "-16px", "240ms", "50ms", "ease-in"]);
     expect(await read("pin", ...properties)).toEqual(["", "", "", "", ""]);
   });

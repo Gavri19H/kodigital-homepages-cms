@@ -49,13 +49,13 @@ describe("motion custom properties", () => {
       const funnel = { headline: { [key]: value } };
       const part = { headline: { [key]: override, [key + "@phone"]: value } };
       const places = sheets(saved, funnel, part);
-      const property = `--lg-look-motion-${phase}-${field}`;
+      const property = `--lg-look-play-${phase}-${field}`;
       const registration = `@property ${property}{syntax:"*";inherits:false}`;
       const base = `${property}:${value}${unit}!important`;
       const other = `${property}:${override}${unit}!important`;
       const maps = Object.fromEntries(Object.entries(places).map(([place, css]) => {
         // The normalized cascade alone would hide duplicate writers.
-        const motion = css.match(/@property [^{]+\{[^}]*\}|--lg-look-motion-[^;}]+/g) ?? [];
+        const motion = css.match(/@property [^{]+\{[^}]*\}|--lg-look-play-[^;}]+/g) ?? [];
         expect(motion.filter(rule => !rule.startsWith("@property ")), place).toEqual([base, other, other, base]);
         // The theme and part sheets each register the name before their two declarations.
         expect(motion, place).toEqual([registration, base, other, registration, other, base]);
@@ -77,11 +77,11 @@ describe("motion custom properties", () => {
     });
   }
 
-  it("draws exactly the 19 legal phase/value pairs, leaving invalid and unset keys silent", () => {
+  it("draws exactly the 28 legal phase/value pairs, leaving invalid and unset keys silent", () => {
     const samples: Record<string, [LookValue, string]> = {
       type: ["fade_up", "fade_up"], distance: [-21, "-21px"], delay_ms: [30000, "30000ms"],
       curve: [[0.2, 0, 0.3, 1], "cubic-bezier(0.2,0,0.3,1)"],
-      repeat: ["once", "once"],
+      repeat: ["once", "once"], direction: ["up_left", "up_left"], scale_from: [0.8, "0.8"], bounce: [0.04, "0.04"], carry_on: [true, "true"],
     };
     for (const [, field, value, , unit] of additions) samples[field] = [value, `${value}${unit}`];
     const draw = (values: LookValues) => lookCss(LOOK_SCOPE, { headline: values }, BP);
@@ -95,20 +95,20 @@ describe("motion custom properties", () => {
     for (const phase of phases) {
       for (const [field, spec] of Object.entries(values)) {
         const key = `motion.${phase}.${field}`;
-        const [value, css] = samples[field]!;
+        const [value, css] = key === "motion.out.start" ? ["after", "after"] as const : samples[field]!;
         if (typeof spec === "object" && spec.only_on_phase && !spec.only_on_phase.includes(phase)) {
           expect(parseLookKey(key), key).toBeNull();
           expect(draw({ [key]: value }), key).toBe("");
           continue;
         }
         expect(parseLookKey(key)?.phase, key).toBe(phase);
-        const decl = `--lg-look-motion-${phase}-${field}:${css}!important`;
+        const decl = `--lg-look-play-${phase}-${field}:${css}!important`;
         expect(draw({ [key]: value }), key).toBe(`${target}{${decl}}` + (key === "motion.loop.repeat" ? repeatRule : ""));
         legal[key] = value;
         declarations.push(decl);
       }
     }
-    expect(declarations).toHaveLength(19);
+    expect(declarations).toHaveLength(28);
     expect(draw(legal)).toBe(`${target}{${declarations.join(";")}}` + repeatRule);
     expect(draw({})).toBe("");
     expect(draw({ after_answer: 300, "motion.out.after_answer": 300 })).toBe("");

@@ -128,6 +128,19 @@ const script = `
       return nodeRowId(node) === info.row && node.layout.mobile === 'keep';
     });
   }
+  function inRow(node) {
+    var ref = node && node.question_id && studioReady() ? findRef(node.question_id) : null;
+    var row = ref && ref.node === node ? nodeRowId(node) : null;
+    return !!row && [ref.index - 1, ref.index + 1].some(function (at) { return nodeRowId(ref.list[at]) === row; });
+  }
+  var following = null;
+  function followRow() {
+    if (api.showAlignmentInRow) api.showAlignmentInRow(inRow(current()));
+    // The Studio is there only after this script has run.
+    if (following === api.studio || !api.studio || typeof api.studio.on !== 'function') return;
+    following = api.studio;
+    following.on('change', followRow);
+  }
   function refresh() {
     var info = placement(current());
     var keep = keptOnPhones(info);
@@ -187,6 +200,7 @@ const script = `
   });
   api.on('populate', refresh);
   refresh();
+  api.on('populate', followRow);
 
   // FULL-FH: Take out of the row / Fine-tune position.
   function placementReady() {

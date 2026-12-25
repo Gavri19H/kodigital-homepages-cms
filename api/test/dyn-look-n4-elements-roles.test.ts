@@ -50,7 +50,7 @@ it("writes the loop variable on the Continue itself", () => {
   const host = parseHtml(renderComponent(button, design)).querySelector("[data-lg-continue]")!;
   const sheet = partLookSheet("", button, bp);
   expect(sheet).toContain(`.lg-btn.lg-continue[data-lg-look="${host.getAttribute("data-lg-look")}"]`);
-  expect(sheet).toContain("--lg-look-motion-loop-effect:pulse!important");
+  expect(sheet).toContain("--lg-look-play-loop-effect:pulse!important");
 });
 
 it.each([

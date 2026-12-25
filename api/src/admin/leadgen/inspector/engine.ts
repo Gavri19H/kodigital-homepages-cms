@@ -10,7 +10,7 @@ import { bind as stdM08 } from "./spec/std/M08";
 import { ownColoursScript } from "./own-colours";
 import { embedFn } from "../embed-fn";
 import { CATALOGUE } from "./catalogue.generated";
-import { ABSENT_IS_DEFAULT } from "./catalogue-defaults";
+import { ABSENT_IS_DEFAULT, SHOWN_WITH_NOTHING_STORED } from "./catalogue-defaults";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { readButtonStyle } from "../../../public/leadgen/designs/theme";
@@ -131,6 +131,13 @@ export function catalogueDefaultCandidates(
 function withCatalogueDefaults(bindings: Record<ControlId, Binding>): Record<ControlId, Binding> {
   for (const { id, drawn, binding } of catalogueDefaultCandidates(bindings)) {
     if (ABSENT_IS_DEFAULT.has(id)) bindings[id] = { ...binding, absentOption: drawn, pruneEmpty: true };
+  }
+  for (const [id, shown] of Object.entries(SHOWN_WITH_NOTHING_STORED)) {
+    const binding = bindings[id];
+    if (binding?.kind !== "scalar") continue;
+    // A new part starts as before: a default its own row called unstored was never written for it.
+    bindings[id] = { ...binding, absentOption: shown, ...(shown !== undefined && { pruneEmpty: true }),
+      ...(binding.absentOption !== undefined && { seed: undefined }) };
   }
   return bindings;
 }
@@ -1013,8 +1020,41 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       press(field, picked === undefined || picked === binding.absentOption ? absent : picked);
     }
   }
+  // Alone, a part with no stored alignment stands as the default says. In a row it fills its cell, which is none of the choices.
+  function showAlignmentInRow(inRow) {
+    Object.keys(inputSessions).forEach(function (id) {
+      var session = inputSessions[id], binding = session.bindings[id], alone = data.bindings[id];
+      if (!alone || alone.path !== 'layout.align' || !alone.pruneEmpty) return;
+      var absent = inRow ? undefined : alone.absentOption;
+      if (!binding || binding.absentOption === absent) return;
+      var reading = scalarValue(binding, draftRecord(session), binding.path);
+      session.bindings[id] = Object.assign({}, binding, { absentOption: absent });
+      session.draft = null;
+      if (reading.stored === undefined && !fields[id].querySelector('[data-insp-custom-kept]') && !unmatchedPreset(session.owner.record, id)) press(fields[id], absent);
+    });
+  }
+  // One of a chart's three bar times brings the others' defaults into play: the bars grow one after another, 0.8 s each and 0.15 s
+  // apart (r6-p10/client/bars.ts barTiming). With none of them stored the page uses none. Shown, not stored.
+  function syncBarTiming() {
+    var prefix = 'part-bars-chart/animation/', session = inputSessions[prefix + 'bars-grow'];
+    if (!session) return;
+    var chart = readPath(draftRecord(session), session.bindings[prefix + 'bars-grow'].path.replace(/\\.bar_grow$/, '')) || {};
+    var used = chart.bar_grow !== undefined || chart.bar_seconds !== undefined || chart.bar_gap !== undefined;
+    function show(name, key, applies, draw) {
+      var id = prefix + name;
+      if (fields[id] && !session.state.touched.has(id) && chart[key] === undefined) draw(fields[id], applies);
+    }
+    show('bars-grow', 'bar_grow', used, function (field, on) { press(field, on ? 'One after another' : undefined); });
+    function number(field, on) {
+      var input = field.querySelector('[data-insp-input]');
+      if (input) input.value = on ? data.bindings[field.getAttribute('data-insp-control')].absentOption : '';
+    }
+    show('each-bar-takes', 'bar_seconds', used, number);
+    show('gap-between-bars', 'bar_gap', used && chart.bar_grow !== 'together', number);
+  }
   function updateVisibility() {
     syncTextBackground();
+    syncBarTiming();
     Object.keys(inputSessions).forEach(function (id) {
       var binding = inputSessions[id].bindings[id];
       var condition = binding && binding.showIf;
@@ -2429,7 +2469,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
-    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn,
+    showAlignmentInRow: showAlignmentInRow };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
   // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.
   action('${EXISTING_SAVE_ACTION}', function (ctx) {

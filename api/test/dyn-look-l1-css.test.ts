@@ -385,9 +385,9 @@ describe("lookCss (L1)", () => {
       R(both('[aria-disabled="true"]'), "box-shadow:none") +
       // A pattern whose "&" is not first still starts with the root.
       R(`${SCOPE} .lg-quiz-done ${CARD}.lg-wrong,${SCOPE} .lg-quiz-done ${BTN}.lg-wrong`, "opacity:0.5") +
-      R(`${SCOPE} ${CARD},${SCOPE} ${BTN}`, "--lg-look-motion-in-type:fade;--lg-look-motion-in-distance:-12px;" +
-        "--lg-look-motion-in-duration_ms:300ms;--lg-look-motion-in-delay_ms:50ms;--lg-look-motion-in-curve:cubic-bezier(0.2,0,0.2,1);" +
-        "--lg-look-motion-out-curve:ease-in"));
+      R(`${SCOPE} ${CARD},${SCOPE} ${BTN}`, "--lg-look-play-in-type:fade;--lg-look-play-in-distance:-12px;" +
+        "--lg-look-play-in-duration_ms:300ms;--lg-look-play-in-delay_ms:50ms;--lg-look-play-in-curve:cubic-bezier(0.2,0,0.2,1);" +
+        "--lg-look-play-out-curve:ease-in"));
     expect(rootProblems(sheet)).toEqual([]);
     expect(rootProblems(`${SCOPE} .a.x, .b.x{c:d!important}`)).toEqual([".b.x"]);
     // A state the role has no pattern for is not drawable.
@@ -409,7 +409,7 @@ describe("lookCss (L1)", () => {
     expect(sheet).toBe(`${R(`${SCOPE} ${H1}`, "font-size:19px")}${CONTAINER}${DESKTOP}{${R(`${SCOPE} ${H1}`, "font-size:27px")}` +
       R(`${SCOPE} ${CARD}`, "color:#6E2C91") + R(`${SCOPE} ${BTN}`, "color:#6E2C91") +
       R(`${SCOPE} ${CARD}:hover,${SCOPE} ${BTN}:hover`, "background-color:#111111") +
-      `${R(`${SCOPE} ${CARD},${SCOPE} ${BTN}`, "--lg-look-motion-in-type:slide")}}`);
+      `${R(`${SCOPE} ${CARD},${SCOPE} ${BTN}`, "--lg-look-play-in-type:slide")}}`);
     // No @desktop key: no container rule (pages without one keep their bytes).
     expect(css({ headline: { "text.size": 19 } })).not.toContain("container");
     // A desktop-only look is the container rule and the block; a desktop rule that rewrites a whole property keeps

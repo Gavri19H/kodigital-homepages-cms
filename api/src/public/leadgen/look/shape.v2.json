@@ -672,7 +672,12 @@
       "wrong",
       "stuck",
       "upcoming",
-      "no_step"
+      "no_step",
+      "open",
+      "focus",
+      "valid",
+      "done",
+      "busy"
     ],
     "keyPattern": "state.<name>.<value>",
     "values": {
@@ -826,16 +831,31 @@
           "bool"
         ],
         "only_on": [
-          "no_step"
+          "no_step",
+          "done"
         ],
-        "v2": "X64: false = the row is not drawn on that screen"
+        "v2": "X64: false = the row is not drawn on that screen; done: false = the element goes when it is done (G11)"
+      },
+      "effect": {
+        "enum": ["none", "pop", "glow", "tick", "shake", "pulse", "zoom"],
+        "v2": "RQ-P04-05: a one-time effect when the state starts"
+      },
+      "spinner": {
+        "enum": ["show", "hide"],
+        "only_on": ["busy"],
+        "v2": "RQ-P04-05 (G12): a turning ring while the element is busy"
       }
     },
     "rule": "a stored state value is written as given, also when it equals the base value (so a state can cancel today's built-in change, e.g. a hover that should not change the fill)",
     "selectors_v2": {
       "stuck": "a progress row or pinned bar while pinned",
       "upcoming": "progress_label only: a step not reached yet",
-      "no_step": "progress_row only: the row on a screen that is in no step"
+      "no_step": "progress_row only: the row on a screen that is in no step",
+      "open": "an element that is folded out",
+      "focus": "an element the visitor is typing in or has reached with the keyboard",
+      "valid": "an answer that was checked and is right",
+      "done": "an element that has finished, such as a ring at its end",
+      "busy": "an element that is working, such as the pay button while paying"
     }
   },
   "motion": {
@@ -850,7 +870,7 @@
       "type": {
         "oneOf": [
           { "enum": ["none", "fade", "slide", "scale", "fade_up", "fade_down", "pop"] },
-          { "enum": ["grow", "words"], "only_on_phase": ["in"] }
+          { "enum": ["grow", "words"] }
         ],
         "only_on_phase": [
           "in",
@@ -858,10 +878,11 @@
         ]
       },
       "distance": {
-        "px": [
-          -400,
-          400
+        "oneOf": [
+          { "px": [-400, 400] },
+          { "enum": ["own", "screen"] }
         ],
+        "v2": "RQ-P04-02: own = the element's own size, screen = the whole screen",
         "only_on_phase": [
           "in",
           "out"
@@ -902,16 +923,15 @@
         ]
       },
       "start": {
-        "enum": [
-          "show",
-          "delay",
-          "after_prev",
-          "scroll"
+        "oneOf": [
+          { "enum": ["show", "delay", "after_prev", "scroll", "change"], "only_on_phase": ["in"] },
+          { "enum": ["leave", "after"], "only_on_phase": ["out"] }
         ],
         "only_on_phase": [
-          "in"
+          "in",
+          "out"
         ],
-        "v2": "when the entrance starts"
+        "v2": "when the entrance starts, also when the value changes (G8); when the exit starts (G4)"
       },
       "stagger_ms": {
         "int": [
@@ -941,7 +961,8 @@
           "float",
           "zoom",
           "wiggle",
-          "marquee"
+          "marquee",
+          "glow"
         ],
         "only_on_phase": [
           "loop"
@@ -957,12 +978,37 @@
           "bool"
         ],
         "only_on_phase": [
+          "loop",
           "count"
         ],
-        "v2": "several numbers count one after another"
+        "v2": "several numbers count one after another; a loop plays over the element's items one after another (G6)"
+      },
+      "direction": {
+        "enum": ["up", "down", "left", "right", "up_left", "up_right", "down_left", "down_right"],
+        "only_on_phase": ["in", "out"],
+        "v2": "RQ-P04-01: the way the element moves"
+      },
+      "scale_from": {
+        "num": [0, 1.5],
+        "step": 0.01,
+        "only_on_phase": ["in", "out"],
+        "v2": "RQ-P04-03 (G2): the size Pop starts from; 0.92 when absent"
+      },
+      "bounce": {
+        "num": [0, 0.3],
+        "step": 0.01,
+        "only_on_phase": ["in", "out"],
+        "v2": "RQ-P04-03 (G2): how far Pop goes past its size; 0 when absent"
+      },
+      "carry_on": {
+        "oneOf": [
+          "bool"
+        ],
+        "only_on_phase": ["count"],
+        "v2": "RQ-P04-03 (G9): the number counts on from where it stands"
       }
     },
-    "reader": "the clients read --lg-look-motion-<phase>-<value> (written by lookCss) on the element and keep today's timing when absent (draw-api §10, CR-S5-6)"
+    "reader": "the clients read --lg-look-play-<phase>-<value> (written by lookCss; RQ-P04-31) on the element and keep today's timing when absent (draw-api §10, CR-S5-6)"
   },
   "curve": {
     "oneOf": [
@@ -985,9 +1031,9 @@
     "text": 14,
     "size": 8,
     "place": 21,
-    "states": 87,
-    "motion": 19,
-    "total": 179
+    "states": 152,
+    "motion": 28,
+    "total": 253
   },
   "roles": [
     {
