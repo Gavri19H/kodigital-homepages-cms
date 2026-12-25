@@ -19,10 +19,10 @@ it.each([["brand_primary", "roles"], ["border", "extra_roles"]])("a saved theme'
   client.mount(slot, ctx);
   client.populate(record, slot, ctx);
   box.value = "";
-  box.fire("input", { bubbles: true });
+  box.fire("input");
   const sent = structuredClone(record), label = row.getAttribute("data-role-label");
   if (group === "roles") expect(() => client.collect(sent, slot, ctx)).toThrow(`${label} can\u2019t be empty: a saved theme needs this colour, nothing stands above it.`);
-  else { client.collect(sent, slot, ctx); expect(box.placeholder).toBe("Empty: the colour stays as it was"); }
+  else { client.collect(sent, slot, ctx); expect((box as unknown as { placeholder: string }).placeholder).toBe("Empty: the colour stays as it was"); }
   expect(sent).toEqual(record);
 });
 
@@ -40,12 +40,12 @@ it.each([...FUNNEL_TOKEN_ROLES])("%s: emptied by hand is a change, is sent as no
   const box = slot.querySelector(`[data-colour-role="${role}"]`)!.querySelector("[data-colour-code]")!;
   expect(box.value).toBe("#123456");
   box.value = "";
-  box.fire("input", { bubbles: true });
+  box.fire("input");
   expect(edited, "Save hears of it").toHaveBeenCalled();
   const sent = structuredClone(record);
   client.collect(sent, slot, ctx);
   expect(role in (sent.palette ?? {}), "no colour of its own").toBe(false);
   expect(validateTheme(sent as never)).toBeTruthy();
   client.populate(sent, slot, ctx);
-  expect([box.value, box.placeholder]).toEqual(["", "Theme default"]);
+  expect([box.value, (box as unknown as { placeholder: string }).placeholder]).toEqual(["", "Theme default"]);
 });
