@@ -126,10 +126,10 @@ export function couponFor(offer: DynPaymentOffer, priceListId: string | undefine
   return listItemFor(offer, priceListId, productId)?.provider_ref;
 }
 
-export async function resolveOfferPlan(_env: Env, offer: DynPaymentOffer, product: Product): Promise<ResolvedPlan> {
+export async function resolveOfferPlan(_env: Env, offer: DynPaymentOffer, product: Product, fresh = false): Promise<ResolvedPlan> {
   const settings = offer.payment_settings;
   if (settings?.plan_source === "app_account") {
-    return resolvePlanFromAppAccount(settings.app_api_base, product.app_plan_id);
+    return resolvePlanFromAppAccount(settings.app_api_base, product.app_plan_id, fetch, fresh);
   }
   if (settings?.identity === "app_account") requirePlanId(product.app_plan_id);
   return resolvePlanFromOffer({ ...product, name: product.name ?? product.id }, offer.currency_display.toLowerCase());

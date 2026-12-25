@@ -13,6 +13,7 @@ import {
   type StripeSubscriptionLike,
 } from "./first-time";
 import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
+import { couponTotal, oneTapCharge } from "./charged-price";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import {
@@ -38,7 +39,7 @@ const shopperMessages: Record<string, string> = {
   ACCOUNT_UNAVAILABLE: "We couldn't verify your account. Please try again.",
   PLAN_NOT_FOUND: "This membership plan is no longer available. Please choose another plan.",
   PLAN_TYPE_UNSUPPORTED: "This membership plan is not available. Please choose another plan.",
-  PLANS_UPSTREAM: "We couldn't load this membership plan. Please try again.",
+  PLANS_UPSTREAM: "We couldn't load this plan's price, so nothing was charged. Please try again.",
   FLOW_INTRO_PRICE_REQUIRED: "This membership offer is not available. Please choose another plan.",
   OFFER_KEYS_MISSING: "We couldn't prepare secure payment. Please try again.",
   PAYMENT_FORM_UNAVAILABLE: "We couldn't load the secure payment form. Please try again.",
@@ -201,6 +202,12 @@ export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, prod
   };
 }
 
+/** The total the pressed button named. Older pages don't send one. */
+export function shownTotal({ shown }: Record<string, unknown>): { amountCents: number; currency: string } | undefined {
+  if (!isRecord(shown) || typeof shown.amountCents !== "number" || typeof shown.currency !== "string") return;
+  return { amountCents: shown.amountCents, currency: shown.currency.toLowerCase() };
+}
+
 function publicAppBase(base: string | undefined): string | undefined {
   if (!base || !URL.canParse(base)) return undefined;
   const url = new URL(base);
@@ -221,10 +228,14 @@ async function preparePrice(env: Env, selection: Selection) {
   if (listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
     const trial = offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route &&
       selection.body.mode !== "one_tap" && (product.trial_days ?? 0) > 0;
-    return {
-      amountCents: trial ? 0 : listItem?.price_cents ?? productPrice,
-      currency, planType: offerPlanType,
-    };
+    let amountCents = trial ? 0 : listItem?.price_cents ?? productPrice;
+    if (!trial && listItem?.provider_ref && offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route &&
+        selection.body.mode !== "one_tap" && offer.payment_settings?.plan_source === "app_account") {
+      // The coupon comes off the price at the app account. The typed list price holds only when that is the typed regular price.
+      const { price } = await resolveOfferPlan(env, offer, product);
+      if (price !== product.regular_cents) amountCents = await couponTotal(env, offer, listItem.provider_ref, price, currency);
+    }
+    return { amountCents, currency, planType: offerPlanType };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
   const plans = await requestedPlans(env, offer, product);
@@ -259,7 +270,10 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
     }
     const [fallback, price] = await Promise.all([
       cardFallback(c.env, offer, product),
-      preparePrice(c.env, selection),
+      preparePrice(c.env, selection).then(price => selection.body.mode !== "one_tap" ? price :
+        // The charge itself refuses when Stripe's price can't be read.
+        oneTapCharge(c.env, offer, product, price.amountCents, couponFor(offer, selection.priceListId, product.id))
+          .then(({ amount }) => ({ ...price, amountCents: amount }), () => price)),
     ]);
     const payproPack = offer.provider === "paypro" ? LG_DYN_PACKS["l10-paypro"] : undefined;
     const addonPack = selection.body.mode === "one_tap" ? LG_DYN_PACKS[offer.provider === "paypro" ? "l10-paypro-addons" : "l10-addons"] : undefined;
@@ -417,8 +431,8 @@ async function accountCustomer(
   return createCustomer(api, params, userId, legacy);
 }
 
-async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product) {
-  const plan = await resolveOfferPlan(env, offer, product);
+async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, fresh = false) {
+  const plan = await resolveOfferPlan(env, offer, product, fresh);
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
@@ -448,14 +462,16 @@ interface Subscription extends StripeSubscriptionLike {
 }
 type ExpectedCharge = ReturnType<typeof buildSubscriptionParams>["expectedFirstCharge"];
 
-function confirmationResult(sub: Subscription, expected: ExpectedCharge, attemptId: string, firstPurchase: "returning" | "unknown", freeTrial: boolean) {
+function confirmationResult(sub: Subscription, expected: ExpectedCharge, attemptId: string, firstPurchase: "returning" | "unknown", freeTrial: boolean, plainPrice = false) {
   if (typeof sub?.id !== "string" || !sub.id) throw new OfferError("SUBSCRIPTION_CREATE_INVALID", 502);
   const invoice = sub.latest_invoice;
   if (["canceled", "incomplete_expired", "unpaid"].includes(sub.status) || invoice?.status === "void") {
     throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   }
-  const amountCents = expected.amount ?? invoice?.total;
-  const currency = expected.amount === null ? invoice?.currency : expected.currency;
+  // A plain price is what Stripe put on the invoice. The page compares it with what it showed before confirming.
+  const invoiced = expected.amount === null || plainPrice && typeof invoice?.total === "number" && !!invoice.currency;
+  const amountCents = invoiced ? invoice?.total : expected.amount;
+  const currency = invoiced ? invoice?.currency : expected.currency;
   if (typeof amountCents !== "number" || !Number.isSafeInteger(amountCents) || amountCents < 0 || typeof currency !== "string" || !currency) {
     throw new OfferError(expected.amount === null ? "SUBSCRIPTION_INVOICE_INVALID" : "SUBSCRIPTION_AMOUNT_INVALID", 502);
   }
@@ -624,7 +640,7 @@ async function createWithRecovery(
 async function createSubscription(
   c: PaymentContext, api: StripeApi, selection: Selection, input: IntentInput, buyer: Buyer, plans: CheckoutPlans,
   previous: PayAttempt | undefined, audit: RequestAudit,
-) {
+): Promise<IntentConfirmation | PriceChanged> {
   const { env } = c;
   const request = c.req.raw;
   const { offer, product, priceListId } = selection;
@@ -678,6 +694,18 @@ async function createSubscription(
     await verifyReplayPayment(api, result);
     return result;
   }
+  const built = buildSubscriptionParams({
+    ...plans, couponId: couponFor(offer, priceListId, product.id),
+    isFirstTime: !selection.regularPriceOnly && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
+    // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
+    paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
+  });
+  const { amount, currency: chargeCurrency } = built.expectedFirstCharge;
+  const shown = shownTotal(selection.body);
+  // The price pressed under is the price charged. Another one goes back to the page before anything is created.
+  if (shown && amount !== null && (shown.amountCents !== amount || shown.currency !== chargeCurrency.toLowerCase())) {
+    return { changed: { amountCents: amount, currency: chargeCurrency.toLowerCase() } };
+  }
   for (const sub of primaries) {
     if (!retryable(sub.status)) continue;
     const state = await cancelRetryable(api, sub.id).catch(error => {
@@ -697,12 +725,6 @@ async function createSubscription(
         .bind(oldId, buyer.userId ?? buyer.email, sub.id).run();
     }
   }
-  const built = buildSubscriptionParams({
-    ...plans, couponId: couponFor(offer, priceListId, product.id),
-    isFirstTime: !selection.regularPriceOnly && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
-    // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
-    paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
-  });
   audit.branch = built.branch;
   const idempotencyKey = `pw-sub-${idempotencyId}-${plan.planId}-${attemptId}`;
   const params = built.createParams;
@@ -725,7 +747,8 @@ async function createSubscription(
     note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
   }));
   try {
-    const result = confirmationResult(subscription, built.expectedFirstCharge, attemptId, firstPurchase, freeTrial);
+    const result = confirmationResult(subscription, built.expectedFirstCharge, attemptId, firstPurchase, freeTrial,
+      built.branch !== "B" && built.branch !== "C");
     if (isReplay) await verifyReplayPayment(api, result);
     return result;
   } catch (error) {
@@ -744,6 +767,7 @@ async function createSubscription(
 }
 
 type IntentConfirmation = ReturnType<typeof confirmationResult>;
+type PriceChanged = { changed: { amountCents: number; currency: string } };
 
 function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: CheckoutPlans) {
   if (!meta || meta[ATTEMPT_MARKER_KEY] !== attemptId || meta.userId !== buyer.userId || meta.planId !== plans.plan.planId) {
@@ -769,7 +793,7 @@ async function verifyLegacyConfirmation(
 
 async function lockedIntent(
   c: PaymentContext, selection: Selection, input: IntentInput, buyer: Buyer, audit: RequestAudit,
-): Promise<IntentConfirmation> {
+): Promise<IntentConfirmation | PriceChanged> {
   const { quoteId, offer, product } = selection;
   const buyerKey = buyer.userId ?? buyer.email;
   const priceListId = selection.priceListId ?? null;
@@ -815,7 +839,8 @@ async function lockedIntent(
     const source = selection.fallbackSource;
     await checkCardAccount(c.env.DB, base, authorization, buyer.userId, source && { quoteId, ...source });
   }
-  const plans = await requestedPlans(c.env, offer, product);
+  // A press reads the app's price again. A saved confirmation already has its amount.
+  const plans = await requestedPlans(c.env, offer, product, !saved);
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,
     trialDays: plans.trialDays ?? 0 };
@@ -839,6 +864,7 @@ async function lockedIntent(
     return saved;
   }
   const result = await createSubscription(c, api, selection, input, buyer, plans, created ? undefined : attempt, audit);
+  if ("changed" in result) return result;
   await updateAttempt(c.env.DB, input.attemptId, {
     status: "requires_payment", providerRef: result.subscriptionId, amountCents: result.amountCents,
     currency: result.currency, resultJson: JSON.stringify({ ...result, ...pricing, plan }),
@@ -877,12 +903,17 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
     }, { ttlMs: 120_000 }).catch(error => {
       throw checkoutError(error, true);
     });
-    // Both fresh and replayed confirmations mint a proof for this response only.
-    const token = await mintFinalizeToken(key, input.attemptId, buyerKey);
-    response = json({ ...result, finalize_token: token });
-    response.headers.append("Set-Cookie", serialize(finalizeCookieName(input.attemptId), token, {
-      path: "/lg/dyn/pay/stripe/finalize", maxAge: finalizeTtlSeconds, httpOnly: true, secure: true, sameSite: "Strict",
-    }));
+    if ("changed" in result) {
+      code = "PRICE_CHANGED";
+      response = json(result);
+    } else {
+      // Both fresh and replayed confirmations mint a proof for this response only.
+      const token = await mintFinalizeToken(key, input.attemptId, buyerKey);
+      response = json({ ...result, finalize_token: token });
+      response.headers.append("Set-Cookie", serialize(finalizeCookieName(input.attemptId), token, {
+        path: "/lg/dyn/pay/stripe/finalize", maxAge: finalizeTtlSeconds, httpOnly: true, secure: true, sameSite: "Strict",
+      }));
+    }
   } catch (error) {
     const failure = checkoutError(error);
     code = failure.code;
