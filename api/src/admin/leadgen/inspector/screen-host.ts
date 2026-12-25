@@ -260,7 +260,7 @@ export function savedThemeProviderScript(themeId: string): string {
       .sort(function (a, b) { return b.length - a.length; });
     var changed = paths.filter(function (path) { return parents.indexOf(path) === -1; });
     function dropEmpty(target) {
-      parents.forEach(function (path) { put(target, path, {}); });
+      parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
     }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
@@ -273,7 +273,6 @@ export function savedThemeProviderScript(themeId: string): string {
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
       return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
-        changed.forEach(function (path) { put(loaded, path, saved.item || next); });
         dropEmpty(loaded);
       }, function (error) {
         // Stored by someone else since the reading: read and compare again, up to 5 times.
