@@ -9,8 +9,8 @@ export function readAwayReturn(quote: string, { searchParams: params }: URL): Aw
   const attemptId = params.get(PAY_ATTEMPT);
   const paymentIntent = params.get("payment_intent");
   const clientSecret = params.get("payment_intent_client_secret");
-  if (params.get(PAY_RETURN) === "1" && attemptId && paymentIntent && clientSecret) {
-    return { attemptId, section: Number(params.get(PAY_SECTION)), paymentIntent, clientSecret };
+  if (params.get(PAY_RETURN) === "1" && paymentIntent && clientSecret) {
+    return { attemptId: attemptId ?? "none", section: Number(params.get(PAY_SECTION)), paymentIntent, clientSecret };
   }
   if (params.has(PAY_RETURN)) return;
   try { return JSON.parse(window.sessionStorage.getItem(awayKey(quote)) ?? "null") ?? undefined; }
