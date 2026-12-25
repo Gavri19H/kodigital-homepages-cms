@@ -162,8 +162,6 @@ registerInspectorWidget({
               return response.json().then(function (body) {
                 if (!response.ok) throw new Error(body.error || 'Could not add the pop-up rule.');
                 cache.delete('dyn/l7/settings?quote=' + encodeURIComponent(row.q.id));
-                var studio = window.__LG_INSPECTOR__.studio;
-                if (studio && studio.savedElsewhere) studio.savedElsewhere('the pop-up rules of this funnel');
                 status.textContent = 'Rule saved. ';
                 link(status, 'Open pop-up rule', base + '?popup=' + encodeURIComponent(popup) + '#tab=dyn-popups');
               });

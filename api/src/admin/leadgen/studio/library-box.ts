@@ -449,7 +449,6 @@ export const module: StudioModule = {
         if (body && copyKey) delete copiesForRetry[copyKey];
         if (!finishRequest()) return;
         if (body) {
-          if (studio.screenAdded) studio.screenAdded(funnel.active_variant_public_id, index, pages[index], stored, body.pages);
           funnel.active_variant_pages = body.pages;
           findTargets();
         }

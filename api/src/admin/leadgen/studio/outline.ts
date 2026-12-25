@@ -1235,10 +1235,10 @@ export const module: StudioModule = {
         from = undo ? step.to : step.index;
         to = undo ? step.index : step.to;
         ordered.splice(to, 0, ordered.splice(from, 1)[0]);
-      } else if (step.kind === 'duplicate' || step.kind === 'delete' || step.kind === 'insert') {
+      } else if (step.kind === 'duplicate' || step.kind === 'delete') {
         var duplicate = step.kind === 'duplicate';
         var at = duplicate ? step.index + 1 : step.index;
-        var inserting = undo ? step.kind === 'delete' : step.kind !== 'delete';
+        var inserting = undo ? step.kind === 'delete' : duplicate;
         if (inserting) {
           ordered.splice(at, 0, null);
           from = duplicate ? step.index : Math.min(at, stored.length - 1);
@@ -1292,25 +1292,12 @@ export const module: StudioModule = {
         var funnel = structure && structure.funnels.find(function (f) { return f.active_variant_public_id === variant; });
         var steps = screenHistory[variant] && screenHistory[variant][action], step = steps && steps[steps.length - 1];
         if (screenWrite) { done({ message: 'The screens are still being saved. Try again in a moment.' }); return; }
-        if (!structure) { done({ unread: true }); return; }
+        if (!structure) { done({ message: 'The screens of the funnel could not be read. Try again in a moment.' }); return; }
         if (!funnel || !step) { done({ gone: true }); return; }
-        var goes = action === 'undo' ? (step.kind === 'duplicate' ? step.index + 1 : step.kind === 'insert' ? step.index : -1) : step.kind === 'delete' ? step.index : -1;
+        var goes = step.kind === 'delete' && action === 'redo' ? step.index : step.kind === 'duplicate' && action === 'undo' ? step.index + 1 : -1;
         var page = funnel.active_variant_pages[goes];
         if (page && !window.confirm('Delete “' + (page.name || 'Screen ' + (goes + 1)) + '” from this funnel version?')) { done({}); return; }
         saveScreenStep(funnel, step, action, undefined, done);
-      };
-      // The Library put a screen into the funnel (library-box.ts): a step like the others. "before": the screens it was
-      // added to; if they are not the ones shown here, the older screen steps no longer fit and end.
-      studio.screenAdded = function (variant, index, page, before, after) {
-        var funnel = structure && structure.funnels.find(function (f) { return f.active_variant_public_id === variant; });
-        var fits = funnel && pageVersion(funnel.active_variant_pages) === pageVersion(before);
-        var history = fits && screenHistory[variant] || (screenHistory[variant] = { undo: [], redo: [] });
-        history.undo.push({ kind: 'insert', index: index, page: page });
-        history.redo.length = 0;
-        studio.screenStep(variant);
-        if (!funnel) return;
-        funnel.active_variant_pages = after;
-        loadStructure();
       };
       // What a reload after a save takes along: the steps, and the screens they belong to.
       studio.screenSteps = function () {
@@ -1375,8 +1362,7 @@ export const module: StudioModule = {
         if (!Array.isArray(body.pages) || body.pages.length !== plan.ordered.length) throw new Error('Could not read the saved pages.');
         var newPageIds = Object.create(null);
         plan.ordered.forEach(function (page, i) { if (page) newPageIds[page.page_id] = body.pages[i].page_id; });
-        // A funnel without screens has none to go from or to.
-        var focus = stored[plan.from] && body.pages[plan.to] ? { from: stored[plan.from].page_id, to: body.pages[plan.to].page_id } : undefined;
+        var focus = { from: stored[plan.from].page_id, to: body.pages[plan.to].page_id };
         if (action === 'undo') history.redo.push(history.undo.pop());
         else if (action === 'redo') history.undo.push(history.redo.pop());
         else {

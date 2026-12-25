@@ -5676,12 +5676,6 @@ ${ENGINE_WAY_SCRIPT}
     },
     // Screen steps are written by the outline (outline.ts); their place among the other steps is kept here.
     screenStep: function (variant) { historyMark('#screen:' + variant); },
-    // A change that a widget has just saved by itself, outside this section: Undo says that it does not reach it yet.
-    savedElsewhere: function (what) { historyMark('#other:' + what); },
-    // The page is loaded again with a section the server changed: the steps end here, and the new page says why.
-    historyEnds: function (why) {
-      try { window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify({ id: state.public_id, at: Date.now(), ended: why })); } catch (storageError) { /* only the sentence is lost */ }
-    },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
     duplicate: function (qid) {
@@ -5985,15 +5979,15 @@ const HISTORY_ACROSS_SAVES = `
       showRefusal(message);
     }
     if (step.indexOf('#other:') === 0) {
-      pass(word + ' cannot take back the last change in ' + step.slice(7) + ' yet. That change stays. Press ' + word + ' again to go on to the next step.');
+      pass(word + ' can not take back the last change in ' + step.slice(7) + ' yet. That change stays. Press ' + word + ' again to go on to the next step.');
       return true;
     }
     if (step === '#frame:') {
-      pass(word + ' cannot take a part out of the page frame yet. Press ' + word + ' again to go on: then the part can come back here while it still stands in the frame, so remove one of the two.');
+      pass(word + ' can not take a part out of the page frame yet. Press ' + word + ' again to go on: then the part can come back here while it still stands in the frame, so remove one of the two.');
       return true;
     }
     var run = inspectorApi.studio.runScreenStep;
-    if (!run) { pass('The screens of the funnel are not open here, so ' + word + ' cannot change them. They stay as they are. Press ' + word + ' again to go on to the next step.'); return true; }
+    if (!run) { pass('The screens of the funnel are not open here, so ' + word + ' can not change them. They stay as they are. Press ' + word + ' again to go on to the next step.'); return true; }
     var before = lastSnapshot, depth = from.length - 1, height = to.length;
     historyBusy = [];
     run(step.slice(8), action, function (result) {
@@ -6005,8 +5999,7 @@ const HISTORY_ACROSS_SAVES = `
         // A change made while the funnel was written is newer: nothing is left to redo.
         if (lastSnapshot === before && to.length === height && from.length === depth) { to.push(step); }
         clearRefusal();
-      } else if (result.unread) { pass('The screens of the funnel could not be read, so ' + word + ' cannot change them now. Press ' + word + ' again to leave them as they are and go on to the next step.'); }
-      else if (result.gone) { pass('The screens of this funnel changed since that step, so ' + word + ' cannot change them. They stay as they are. Press ' + word + ' again to go on to the next step.'); }
+      } else if (result.gone) { pass('The screens of this funnel changed since that step, so ' + word + ' can not change them. They stay as they are. Press ' + word + ' again to go on to the next step.'); }
       else if (result.message) { showRefusal(result.message); }
       updateHistoryButtons();
       if (result.done) { next.forEach(function (again) { if (again === 'undo') { historyUndo(); } else { historyRedo(); } }); }
@@ -6069,7 +6062,6 @@ const HISTORY_ACROSS_SAVES = `
       window.sessionStorage.removeItem(HISTORY_KEY);
     } catch (storageError) { return; }
     if (!kept || kept.id !== state.public_id || !(Date.now() - kept.at < 120000)) { return; }
-    if (kept.ended) { showRefusal(kept.ended); return; }
     if (kept.revision && kept.revision !== state.revision) {
       showRefusal('This screen was saved from somewhere else since your save, so Undo starts again from here.');
       return;

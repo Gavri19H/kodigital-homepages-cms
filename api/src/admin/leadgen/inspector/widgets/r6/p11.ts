@@ -680,8 +680,6 @@ registerInspectorWidget({
     }).then(function (name) {
       if (!name) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
-      var studio = window.__LG_INSPECTOR__.studio;
-      if (studio && studio.savedElsewhere) studio.savedElsewhere('the look of every answer toast in this funnel');
       tSay(view, 'Saved for the whole funnel.');
     }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }

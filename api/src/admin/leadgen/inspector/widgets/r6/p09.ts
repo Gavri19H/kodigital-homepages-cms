@@ -909,8 +909,6 @@ const script = String.raw`
             var saved = body && body.funnels && body.funnels[0];
             if (saved) target.looks = saved.looks;
             showDefault();
-            var studio = window.__LG_INSPECTOR__.studio;
-            if (studio && studio.savedElsewhere) studio.savedElsewhere('the look of every pop-up in the funnel');
             note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.';
           }).catch(function (error) { note.textContent = 'Could not save the funnel default. ' + error.message; });
         }
