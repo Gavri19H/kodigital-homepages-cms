@@ -558,7 +558,7 @@ function afterScope(before: string, registry: ReadonlyMap<string, RoleDef>, incl
     const boundary = `:is(${[...new Set(containers.map(el => el.selector))].join(",")})`;
     limits.push(`:scope ${boundary} *`, `:scope${boundary} *`);
   }
-  return { at: `@scope (${SKIPS.map(([skip, then]) => `${prev} + ${skip}*${then}`).join(",")}) to (${limits.join(",")})`, prev, r: `${r}${SHOWN}` };
+  return { at: pastUnitSource(target?.id, `@scope (${SKIPS.map(([skip, then]) => `${prev} + ${skip}*${then}`).join(",")}) to (${limits.join(",")})`), prev, r: `${r}${SHOWN}` };
 }
 /** How afterScope finds the element drawn right above (check 7 finds it the same way in the page). */
 export function lookAfterOrder(roles: readonly RoleDef[] = ROLES): { shown: string; hidden: string; label: string; hidesLabel: string;
@@ -1132,6 +1132,9 @@ const HIDES_LABEL = "[data-l2-label=hidden]";
 const SKIPS: readonly (readonly [string, string])[] =
   [["", ""], [`${HIDDEN} + `, ""], [`${LABEL} + `, HIDES_LABEL], [`${HIDDEN} + ${LABEL} + `, HIDES_LABEL]];
 const LAST = `:nth-last-child(1 of ${SHOWN})`;
+// Before its unit switch a number keeps its own field, put away by a style and not by [hidden] (l2/units.ts): nothing drawn there.
+const pastUnitSource = (role: string | undefined, css: string): string =>
+  role === "unit_switch" ? css.replaceAll(SHOWN, SHOWN.replace(":empty", "[data-l2-source],:empty")) : css;
 /** Wrappers between an element and the scope root (card → section → content area → slot region). */
 const CLIMB = 4;
 // ponytail: X32 looks this many levels into the block above for the element that ends it (every check 7 place: 0;
@@ -1285,7 +1288,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const outer = afterRole && els.some(el => el.inner)
     ? `:is(${els.flatMap(el => el.inner ? [] : forms("", el, partScope)).join(",")})` : me;
   for (const r of afterRoles) {
-    const s = afterScope(r, registry, !above);
+    const s = afterScope(r, registry, !above, def.id === "unit_switch" ? def : undefined);
+    const from = out.length;
     // R-k: listed elements as their container (after another role) or not at all (after their own role).
     const targets = afterTargets(els, r, def.id);
     if (!s || !targets.length) continue;
@@ -1328,6 +1332,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       zero(levels.map(k => `*:has(${path(k, FIRST, outer)})`), ["padding-top", "margin-top"]);
       if (!draws && !above) gapPadding(me, "top");
     });
+    out.push(...out.splice(from).map(css => pastUnitSource(def.id, css)));
   }
   if (below) {
     zero(next(block), ["margin-top"]);
