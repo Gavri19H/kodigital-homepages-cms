@@ -249,6 +249,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const message = text("revised_total", { total });
     ui.showTotal(message);
     ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(amountCents, currency)));
+    ui.pay.setAttribute("data-lg-pay-currency", currency.toUpperCase());
     ui.pay.textContent = text("pay_amount", { amount: total });
     return message;
   }

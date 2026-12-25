@@ -567,6 +567,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       }
       ui.showTotal(text("revised_total", { total }));
       ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(prepared.amountCents, prepared.currency, provider)));
+      ui.pay.setAttribute("data-lg-pay-currency", prepared.currency.toUpperCase());
       button(text("pay_amount", { amount: total }), () => { void mint(replaces); }, true);
     });
   }
