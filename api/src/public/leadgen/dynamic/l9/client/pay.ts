@@ -1,11 +1,12 @@
 import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hooks";
 import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import type { PaymentLook } from "../../l10/client/ui";
+import { chargeUnits, type ShownAmount } from "../../l10/client/money";
 import { paymentText, paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
 import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
 import type { CheckoutProps } from "./plans";
-import type { productPrice, OfferAnswer, OfferProduct } from "./price";
+import type { Charge, productPrice, OfferAnswer, OfferProduct } from "./price";
 import { appendElement } from "./style";
 
 export const PAYMENT_READY = "lg-dyn:payment";
@@ -14,7 +15,7 @@ const STORAGE = "lg_dyn_l9_";
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
-  emit_moments?: boolean; checkoutSource?: string;
+  emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount;
 };
 type PaymentSuccessExtra = {
   planName?: string;
@@ -62,16 +63,16 @@ export function buildPaymentRequest(
 ) {
   const req: Parameters<PaymentHost["mount"]>[1] & PaymentReqExtra = {
     offerId: answer.offer.id, planId: product.id, ...(list && { priceListId: list.id }), mode,
-    ticket: answer.ticket, amountCents: cents, currency: answer.currency.code, productKey: product.key,
+    ticket: answer.ticket, amountCents: chargeUnits(cents, answer.currency.code, answer.offer.provider), currency: answer.currency.code, productKey: product.key,
     variantLabel: config.variant_label, quote: config.quote_id, emit_moments: true, checkoutSource: answer.offer.id,
   };
   return req;
 }
 
-function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime): PaymentTexts | undefined {
+function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime, converted: boolean): PaymentTexts | undefined {
   if (!component) return;
   const texts = component.props.texts as (PaymentTexts & { payment_retry?: string }) | undefined;
-  const timed = (component.props.timed_list as CheckoutProps["timed_list"])?.timer && component.props.mode !== "one_tap";
+  const timed = (converted || (component.props.timed_list as CheckoutProps["timed_list"])?.timer) && component.props.mode !== "one_tap";
   if (!texts && !timed) return;
   const overrides: PaymentTexts = {};
   for (const key of Object.keys(paymentTextDefaults) as PaymentTextKey[]) {
@@ -210,7 +211,7 @@ function totalPrompt(child: HTMLElement): string | null | undefined {
 
 // Stripe and PayPro publish the formatted charge in this prompt at prepare or confirmation.
 // Use L10's own template so translated copy, repeated placeholders and currency precision survive.
-function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, draw: (total?: string) => void): void {
+function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, shownAmount: ShownAmount | undefined, draw: (total?: string, charge?: Charge) => void): void {
   const format = paymentText(texts);
   const parts = format("revised_total", { total: "{total}" }).split("{total}");
   const literalLength = parts.join("").length;
@@ -226,7 +227,13 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
   let previous: string | undefined;
   const observer = new MutationObserver(() => {
     if (!child.isConnected) { observer.disconnect(); return; }
-    const total = amountIn(totalPrompt(child));
+    const charged = amountIn(totalPrompt(child));
+    // L10 states the charge beside the message in whole currency units. The offer counts every price times 100.
+    const submit = child.querySelector(".lg-dyn-pay-submit");
+    const amount = charged && submit?.getAttribute("data-lg-pay-charge"), currency = submit?.getAttribute("data-lg-pay-currency");
+    const charge = amount && currency ? { cents: Math.round(Number(amount) * 100), currency } : undefined;
+    // The message names the real charge. The card, the total and Pay stay in the visitor's currency.
+    const total = charge && shownAmount?.(charge.cents, charge.currency) || charged;
     // The author may use a plain confirmation label. Keep the charge on that button at repricing too.
     if (total && plainPay !== undefined && !plainPay.includes("{amount}")) {
       const pay = child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
@@ -236,7 +243,7 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
     }
     if (total !== previous) {
       previous = total;
-      draw(total);
+      draw(total, charge);
     }
   });
   observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
@@ -306,7 +313,7 @@ export function mountPayment(
   slot: HTMLElement, runtime: LgDynRuntime, engine: LgDynEngineApi, state: OfferState, source: OfferSource,
   req: ReturnType<typeof buildPaymentRequest>, receivedAt: number, sectionIndex: number,
   entered: () => boolean, redrawOnReady: () => void, facts: Record<string, unknown>, onSubmit?: () => void,
-  onRevisedTotal?: (total?: string) => void,
+  onRevisedTotal?: (total?: string, charge?: Charge) => void,
 ): void {
   if (!runtime.payment) {
     // Each Checkout supplies the same callback on every draw while waiting.
@@ -349,7 +356,7 @@ export function mountPayment(
   }
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
-    const texts = checkoutPaymentTexts(component, runtime);
+    const texts = checkoutPaymentTexts(component, runtime, req.shownAmount !== undefined);
     const look = component?.props.pay_look as PaymentLook | undefined;
     const checkoutSource = "offer" in source ? source.offer : source.auction;
     // Older Checkout companions supplied a hard-coded false and no source. The mounted part owns that request too.
@@ -357,7 +364,7 @@ export function mountPayment(
     const origin = (req.emit_moments === true || olderCheckout) && req.checkoutSource !== checkoutSource
       ? { emit_moments: true, checkoutSource } : undefined;
     const request = texts || look || origin ? { ...req, ...origin, ...(texts && { texts }), ...(look && { look }) } : req;
-    if (onRevisedTotal && typeof MutationObserver !== "undefined") watchRevisedTotal(child, texts, onRevisedTotal);
+    if (onRevisedTotal && typeof MutationObserver !== "undefined") watchRevisedTotal(child, texts, req.shownAmount, onRevisedTotal);
     runtime.payment.mount(child, request, {
       success(result) {
         settle();

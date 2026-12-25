@@ -10,7 +10,9 @@ import type { PaymentTexts, PaymentTextKey } from "../shared/texts";
 type Money = Pick<PaymentResult, "transactionId" | "amount" | "currency">;
 type DirectResult =
   | { status: "succeeded"; transactionId: string; amountCents: number; amount?: number; currency: string }
-  | { status: "requires_action"; clientSecret: string };
+  | { status: "requires_action"; clientSecret: string }
+  /** Another price than the pressed one is charged now. Nothing was charged. */
+  | { status: "changed"; amountCents: number; currency: string };
 type AppResult = {
   success?: boolean;
   message?: string;
@@ -22,7 +24,8 @@ type AppResult = {
 };
 type Attempt = {
   id: string; key: string; terms: string; attribution: Record<string, string>;
-  direct?: Selection & { previous_attempt_id: string };
+  /** `shown` is the total this attempt was pressed under. */
+  direct?: Selection & { previous_attempt_id: string; shown?: { amountCents: number; currency: string } };
   busy?: boolean; unconfirmed?: boolean; challenge?: AppResult["data"];
 };
 // L9 can mount a fresh control for the same purchase. Keep its request and bank challenge in this document only.
@@ -93,7 +96,8 @@ function failureText(ctx: Checkout, error: unknown, reason: Failure, fallback: P
   if (reason === "no_saved_card") return ctx.text("addon_no_card");
   if (reason === "account_missing") return ctx.text("addon_sign_in");
   const code = error instanceof ctx.services.CheckoutError ? error.code : undefined;
-  return ctx.text(ctx.services.paymentErrorKey(code, fallback));
+  // The price sentence says nothing was charged. That is untrue after a paid plan.
+  return ctx.text(code === "PLANS_UPSTREAM" ? "addon_failed" : ctx.services.paymentErrorKey(code, fallback));
 }
 
 async function stripeForAction(prepared: Prepared) {
@@ -240,7 +244,8 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
   if (!ctx.active()) return;
   if (ctx.stripeAddonReturn) return resumeBank(ctx, ctx.stripeAddonReturn);
   const { feedback, labels, loadAttempt, newAttemptId, postJson } = ctx.services;
-  const terms = JSON.stringify([req.priceListId, prepared.amountCents, prepared.currency.toLowerCase(), ctx.selection.use_fallback]);
+  const termsNow = () => JSON.stringify([req.priceListId, prepared.amountCents, prepared.currency.toLowerCase(), ctx.selection.use_fallback]);
+  let terms = termsNow();
   let ui: ReturnType<typeof feedback> | undefined;
   el.textContent = "";
 
@@ -255,7 +260,8 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
     } else {
       const saved = loadAttempt(ctx.selection.quote_id);
       if (saved?.succeeded !== true || saved.paymentMethod === "paypro") throw new Error();
-      direct = { ...ctx.selection, previous_attempt_id: saved.attemptId };
+      direct = { ...ctx.selection, previous_attempt_id: saved.attemptId,
+        ...(req.amountCents !== undefined && { shown: { amountCents: prepared.amountCents, currency: prepared.currency.toLowerCase() } }) };
       scope.push("cms", saved.attemptId, ctx.selection.email?.trim().toLowerCase() ?? "");
     }
     const key = JSON.stringify(scope);
@@ -272,13 +278,30 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
     return attempt;
   }
 
-  async function chargeSavedCard(attempt: Attempt): Promise<Money> {
+  function showRevisedTotal() {
+    const total = formattedAmount(prepared.amountCents, prepared.currency);
+    // The new press is on the amount itself. The app charges its own add-ons, so those have no amount to press.
+    ui = feedback(el, ctx.text("pay_amount", { amount: total }));
+    ui.showError(ctx.text("addon_revised_total", { total }), prepared.addonRoute ? undefined : () => {
+      ui = undefined;
+      el.textContent = "";
+      void submit();
+    });
+    ctx.fail("technical");
+  }
+
+  async function chargeSavedCard(attempt: Attempt): Promise<Money | undefined> {
     // After a price change, only an already-completed original charge can supply a receipt.
     const verifyOnly = attempt.terms !== terms;
     const body = { ...attempt.direct, attempt_id: attempt.id, labels: attempt.attribution, ...(verifyOnly && { verify_only: true }) };
     const send = () => postJson<DirectResult>("stripe/one-tap", body, { auth: prepared.identity === "app_account" });
     ctx.beginSubmission();
     let result = await send();
+    if (result.status === "changed") {
+      prepared = { ...prepared, amountCents: result.amountCents, currency: result.currency };
+      terms = termsNow();
+      return;
+    }
     if (result.status === "requires_action") {
       if (verifyOnly) throw new ctx.services.CheckoutError("ADDON_UNCONFIRMED", "");
       if (!result.clientSecret) throw new Error();
@@ -296,12 +319,17 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
 
   async function submit() {
     if (!ctx.active()) return;
-    let receipt: Money;
+    let receipt: Money | undefined;
     let attempt: Attempt | undefined;
     try {
       attempt = reserve();
       receipt = prepared.addonRoute ? await chargeApp(ctx, prepared, attempt) : await chargeSavedCard(attempt);
       pendingAttempts.delete(attempt.key);
+      if (!receipt) {
+        if (ctx.active()) showRevisedTotal();
+        else ctx.fail("technical");
+        return;
+      }
     } catch (error) {
       const reason = failureReason(error);
       if (attempt) {
@@ -331,8 +359,6 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
   }
   if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
       req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) {
-    const total = formattedAmount(prepared.amountCents, prepared.currency);
-    feedback(el, ctx.text("retry")).showError(ctx.text("addon_revised_total", { total }));
-    ctx.fail("technical");
+    showRevisedTotal();
   } else return submit();
 };
