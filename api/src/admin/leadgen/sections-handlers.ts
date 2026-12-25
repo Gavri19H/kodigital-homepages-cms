@@ -1680,7 +1680,7 @@ async function writeLooksThrough(c: AdminContext, existing: LeadgenSectionRow, m
   if (!isRecord(sent)) return;
   const before = parseJsonColumn(existing.content_json), after = partKeptBack(before, sent);
   const edits = partLookEdits(before, after, undefined, resets);
-  const kept = partWithoutEchoes(before, after);
+  const kept = partWithoutEchoes(before, after, undefined, resets);
   if ((!edits.length && kept === sent && partCountsInField(before, sent) === sent) || !(await sectionOnNewerEngine(c, existing))) return;
   const next = partCountsInField(before, writePartEdits(kept, edits));
   if (next !== sent) merged["content_json"] = typeof raw === "string" ? JSON.stringify(next) : next;
