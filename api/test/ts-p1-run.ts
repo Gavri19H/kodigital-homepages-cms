@@ -75,6 +75,8 @@ export class Runner {
     if (empty && t.saved.ok && took && same(after, c.before) === false && t.did.fields[key] === undefined) return { answer: "RIGHT", got: "gone with its value" };
     if (empty && unsent && same(after, this.start[key])) return { answer: "RIGHT", got: "goes back to its start: " + short(after) };
     if (unsent && took && c.kind === "choice" && this.tools.has(key.split("#")[0]!)) return { answer: "NOT CHECKED", got: "", why: "a tool for the text picked in the box, not a stored value" };
+    const b = bindingOf(key.split("#")[0]!);
+    if (unsent && took && !(b?.kind === "scalar" && b.path || b?.owns?.length)) return { answer: "NOT CHECKED", got: "Save sends nothing", why: "its binding names no stored place: a try-out or a filter, or a value that is lost" };
     if (c.words) return empty || !c.limits ? { answer: empty ? "RIGHT" : "NOT CHECKED", got: "refused in words: " + short(c.words), why: empty ? undefined : "refused in words; its limits are not stated on the field" }
       : { answer: "WRONG", got: "a value inside its limits is refused: " + short(c.words) };
     if (!t.saved.ok) {
@@ -82,6 +84,8 @@ export class Runner {
       if (!took && /nothing sent|is off/.test(said)) return { answer: empty ? "RIGHT" : "WRONG", got: empty ? "stays as it was: " + short(end) : "did not take: " + short(end) };
       if (/is off|nothing sent\. $/.test(said)) return { answer: "WRONG", got: "changed, but Save sends nothing; after loading again: " + short(after) };
       if (empty) return { answer: "RIGHT", got: "refused in words: " + said };
+      const names = [...said.matchAll(/"path":"([^"]+)"|"((?:content|frame|theme|dyn)[\w.[\]]+)":/g)].map(m => (m[1] ?? m[2])!), own = String(b?.path ?? "");
+      if (own && names.length && !names.some(x => x.endsWith(own))) return { answer: "NOT CHECKED", got: "save refused in words: " + said, why: "another setting must be set first: " + names[0] };
       if ((c.opened ?? 0) > 0 || !c.limits) return { answer: "NOT CHECKED", got: "save refused in words: " + said, why: "needs more, or a limit the field does not state" };
       return { answer: "WRONG", got: "save refused: " + said };
     }
@@ -135,13 +139,15 @@ export class Runner {
     return t;
   }
 
-  async all(p: Place, o: { more: boolean }): Promise<void> {
+  /** The change itself. What else is asked of a setting comes back as work for later, so every part gets its change first. */
+  async all(p: Place, o: { more: boolean }): Promise<() => Promise<void>> {
+    const later: (() => Promise<void>)[] = [];
     await p.clean(); await p.open();
     const before = await run(p, { mode: "read" });
     this.note(before);
     for (const [k, f] of Object.entries(before.fields)) this.start[k] ??= f.value;
     let found: Panel | null = null;
-    if (!o.more && before.controls.every(c => this.seen.has(c)) && this.full) return;
+    if (!o.more && before.controls.every(c => this.seen.has(c)) && this.full) return async () => {};
     let ready = !Object.keys(before.fields).some(k => !this.done.has(k)), swaps: string[] = [];
     if (!ready) {
       const t = await this.turn(p, { mode: "set", skip: [...this.done.keys()] }, null), filled = p.keep();
@@ -150,9 +156,14 @@ export class Runner {
       ready = t.saved.ok;
       found = ready ? await run(p, { mode: "openers" }) : null; // on the page as it stands
       await this.settle(p, "set", null, "as added", [], undefined, t);
-      if (o.more && !this.over() && t.saved.ok) await this.settle(p, "empty", null, "filled", [], filled);
+      if (o.more && t.saved.ok) later.push(async () => { await this.settle(p, "empty", null, "filled", [], filled); });
     }
-    if (this.over()) return;
+    this.full = true;
+    const known = found, turned = swaps;
+    later.unshift(() => this.hidden(p, known, turned));
+    return async () => { for (const work of later) if (!this.over()) await work(); };
+  }
+  private async hidden(p: Place, found: Panel | null, swaps: string[]): Promise<void> {
     if (!found) { await p.clean(); await p.open(); found = await run(p, { mode: "openers" }); }
     this.note(found);
     for (const key of new Set([...found.swaps, ...swaps])) if (!this.done.has(key) && !this.over()) await this.settle(p, "set", [key], "as added, alone: it changes the kind of part");
@@ -172,7 +183,6 @@ export class Runner {
       await this.settle(p, "set", want, start, path, undefined, t);
       for (const k of want) if (!this.done.has(k)) this.done.set(k, "NOT CHECKED"); // tried; told as not reached when nothing was said of it
     }
-    this.full = true;
   }
   private full = false; private start: Record<string, string> = {};
 

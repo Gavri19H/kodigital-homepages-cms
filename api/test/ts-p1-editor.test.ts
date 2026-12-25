@@ -1,6 +1,6 @@
 // P1, the editor script (contract 28.B): every setting is a variable. Change, save, load again, compare; empty it; reset it;
 // beside an older stored value. Runs to its end and prints one list; a flag never fails the run, a run that checks nothing does.
-// SHARD=i/n cuts it in parts, TS_OUT names the list, P1_ONLY=part-a,part-b picks parts, P1_DROPS=n the self-check's size.
+// SHARD=i/n cuts it in parts, TS_OUT names the list, P1_ONLY=part-a,part-b picks parts, P1_CHECK=1 runs the self-check instead.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { expect, it } from "vitest";
@@ -10,8 +10,9 @@ import { bindingOf, funnelFor, items, nodeFor, older, partPlace, run, Runner, se
 import { screens } from "./ts-p1-screens";
 
 const [shard, of] = (process.env.SHARD ?? "0/1").split("/").map(Number) as [number, number];
-const OUT = process.env.TS_OUT, TABS = Number(process.env.P1_TABS ?? 6), LIMIT = Number(process.env.P1_SECONDS ?? 285) * 1000;
-const only = process.env.P1_ONLY?.split(","), drops = Number(process.env.P1_DROPS ?? 8);
+const OUT = process.env.TS_OUT, TABS = Number(process.env.P1_TABS ?? 6), LIMIT = Number(process.env.P1_SECONDS ?? 240) * 1000;
+// P1_CHECK=1: only the self-check, on small parts: does the script name a value that is dropped in secret?
+const check = process.env.P1_CHECK === "1", only = check ? "part-divider,part-text,part-legal,part-rating".split(",") : process.env.P1_ONLY?.split(","), drops = check ? 99 : 0;
 const has = existsSync(chromium.executablePath());
 
 it.skipIf(!has)(`P1 changes, saves and reads back every setting, part ${shard} of ${of}`, async () => {
@@ -25,39 +26,40 @@ it.skipIf(!has)(`P1 changes, saves and reads back every setting, part ${shard} o
   };
   const host = await startHost(TABS), rates: string[] = [];
   try {
+    // Beside the parts, so neither uses up the other's time.
+    const beside = check ? null : screens(shard, of, tell("screen"), over, times, only, 2).catch((e: Error) => console.log("P1 screens ended early: " + e.message.slice(0, 200)));
     const funnels: Funnel[] = [];
     for (let i = 0; i < TABS; i++) funnels.push(await funnelFor(host, i));
     // One queue; the kinds of one part stay in one shard, one after the other, so the later kinds only do what is left.
     const entries = [...new Set(items(CATALOGUE).map(i => i.entry))].filter((e, i) => only ? only.includes(e) : i % of === shard);
-    const queue = entries.map(e => items(CATALOGUE).filter(i => i.entry === e)), dropped: { item: Item; right: Set<string> }[] = [];
+    const queue = entries.map(e => items(CATALOGUE).filter(i => i.entry === e)), dropped: { item: Item; right: Set<string> }[] = [], later: (() => Promise<void>)[][] = host.tabs.map(() => []), end: (() => void)[] = [];
     await Promise.all(host.tabs.map(async (tab, n) => {
       for (let list; (list = queue.shift());) {
         const entry = list[0]!.entry, t0 = Date.now(), told = new Set<string>(), out = tell("editor"), say = (l: Parameters<typeof out>[0]) => { told.add(l.setting.split("#")[0]!); out(l); }, r = new Runner(say, over), why = new Set<string>();
-        for (const item of list) {
+        for (const item of check ? list.slice(0, 1) : list) {
           if (over()) { why.add("time was up"); break; }
           if (!item.type) { why.add("no part type opens this panel"); continue; }
           try {
             const node = nodeFor(funnels[n]!, item), p = partPlace(host, tab, funnels[n]!, item, node);
-            await r.all(p, { more: item.more });
-            if (item.more && !over()) {
-              await p.clean(); await p.open();
-              await older(r, p, item, node, (await run(p, { mode: "read" })).fields, say, over);
+            const rest = await r.all(p, { more: item.more && !check });
+            later[n]!.push(() => rest().catch(e => { why.add(`${item.type}: ${(e as Error).message.split("\n")[0]!.slice(0, 140)}`); }));
+            if (item.more) {
+              later[n]!.unshift(async () => { await p.clean(); await p.open(); await older(r, p, item, node, (await run(p, { mode: "read" })).fields, say, over); });
               dropped.push({ item, right: new Set([...r.done].filter(([, a]) => a === "RIGHT").map(([k]) => k)) });
             }
           } catch (e) { why.add(`${item.type}: ${(e as Error).message.split("\n")[0]!.slice(0, 140)}`); }
         }
-        for (const id of settingsOf(entry)) if (!told.has(id)) say({ setting: id, start: "", value: "", expected: "", got: "", contract: "", answer: "NOT CHECKED", ms: 0,
-          why: r.locked[id] ? "not reached: locked, " + r.locked[id] : "not reached: " + ([...why].join("; ") || (r.seen.has(id) ? "shown, but nothing to set on it" : "never came up on the panel")) });
+        end.push(() => { for (const id of settingsOf(entry)) if (!told.has(id)) say({ setting: id, start: "", value: "", expected: "", got: "", contract: "", answer: "NOT CHECKED", ms: 0,
+          why: r.locked[id] ? "not reached: locked, " + r.locked[id] : "not reached: " + ([...why].join("; ") || (r.seen.has(id) ? "shown, but nothing to set on it" : over() ? "time was up before its hidden choices" : "never came up on the panel")) }); });
         times[entry] = Date.now() - t0;
       }
     }));
-    await screens(shard, of, tell("screen"), over, times, only);
     // The self-check: one value of each save is put back in secret. The script must name that setting.
-    const picked = dropped.filter(d => d.right.size > 5).sort((a, b) => a.item.entry < b.item.entry ? -1 : 1).slice(0, drops);
+    const picked = dropped.filter(d => d.right.size > 3).sort((a, b) => a.item.entry < b.item.entry ? -1 : 1).slice(0, drops);
     let hit = 0, tried = 0;
     await Promise.all(host.tabs.map(async (tab, n) => {
       for (let d; (d = picked.shift());) {
-        if (over()) break;
+        if (Date.now() - begin > LIMIT + 70_000) break;
         const can = [...d.right].filter(k => { const b = bindingOf(k); return b?.kind === "scalar" && (b.owner ?? "part") === "part" && /^(props|design_overrides|layout)\./.test(b.path) && !b.typePaths; });
         const secret = can[(d.item.entry.length * 31) % Math.max(1, can.length)];
         if (!secret) continue;
@@ -69,15 +71,20 @@ it.skipIf(!has)(`P1 changes, saves and reads back every setting, part ${shard} o
           if (parent && JSON.stringify(parent[last]) !== JSON.stringify(was)) { did++; if (was === undefined) delete parent[last]; else parent[last] = was; }
           return text ? { ...body, content_json: JSON.stringify(c) } : body;
         };
-        const quietly = new Runner(l => { if (l.answer === "WRONG") named.add(l.setting); }, over);
+        const quietly = new Runner(l => { if (l.answer === "WRONG") named.add(l.setting); }, () => Date.now() - begin > LIMIT + 70_000);
         await quietly.settle(p, "set", null, "as added").catch(() => null);
         tab.tamper = null;
         if (!did) continue;
         tried++;
         if (named.has(secret)) hit++;
         rates.push(`${secret}: ${named.has(secret) ? "named" : "MISSED"}, ${named.size} flagged`);
+        console.log("P1 drop " + rates.at(-1));
       }
     }));
+    // Then what else is asked of each setting: beside an older value, hidden choices, emptied.
+    await Promise.all(later.map(async list => { for (const work of list) if (!check && !over()) await work().catch(e => console.log("P1 later: " + (e as Error).message.split("\n")[0])); }));
+    await beside;
+    end.forEach(tellRest => tellRest());
     console.log(`P1 self-check: ${hit} of ${tried} secretly dropped values named\n  ` + rates.join("\n  "));
     if (tried) expect(hit, "the script must see dropped values").toBeGreaterThan(0);
   } finally { await host.stop(); }

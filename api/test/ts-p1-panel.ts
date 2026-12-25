@@ -15,8 +15,9 @@ export async function panel(job: Job): Promise<Panel> {
   const root = () => ([...doc.querySelectorAll(job.root)].find((e: any) => e.checkVisibility()) ?? (isPart ? [...doc.querySelectorAll('[data-insp-entry^="part-"]')].find((e: any) => e.checkVisibility()) : undefined)) as any;
   const kind = () => root()?.dataset.inspEntry as string | undefined;
   let k: string | undefined = own; // the open panel, looked up once per reading
-  const nameOf = (c: any) => { const id = c.dataset.inspControl as string; return k && k !== own && id.startsWith(k + "/") ? own + id.slice(k.length) : id; };
-  const at = (id: string) => { k = kind(); return `[data-insp-control="${k && k !== own ? k + id.slice(own.length) : id}"]`; };
+  const nameOf = (c: any) => { const id = (c.dataset.inspControl ?? c.dataset.colourControl) as string; return k && k !== own && id.startsWith(k + "/") ? own + id.slice(k.length) : id; };
+  const at = (id: string) => { k = kind(); return `[data-insp-control="${k && k !== own ? k + id.slice(own.length) : id}"],[data-colour-control="${id}"]`; };
+  const CTRL = "[data-insp-control],[data-colour-control]"; // the theme's colours carry a name of their own
   const seen = (e: any) => e.checkVisibility({ visibilityProperty: true });
   const free = (e: any) => seen(e) && !e.disabled && !e.readOnly && e.getAttribute("aria-disabled") !== "true";
   /** A pick can also select another part; the tested one is selected again, or the next change would go into the wrong part. */
@@ -38,8 +39,8 @@ export async function panel(job: Job): Promise<Panel> {
     const out: Atom[] = [], r = root();
     if (!r) return out;
     k = r.dataset.inspEntry;
-    for (const ctrl of [...r.querySelectorAll(one ? at(one) : "[data-insp-control]")].filter(seen) as any[]) {
-      const id = nameOf(ctrl), mine = (e: any) => e.closest("[data-insp-control]") === ctrl, list: Atom[] = [], used = new Map<string, number>();
+    for (const ctrl of [...r.querySelectorAll(one ? at(one) : CTRL)].filter(seen) as any[]) {
+      const id = nameOf(ctrl), mine = (e: any) => e.closest(CTRL) === ctrl, list: Atom[] = [], used = new Map<string, number>();
       const add = (name: string, kind: string, el: any, buttons: any[] = []) => {
         const n = used.get(name) ?? 0; used.set(name, n + 1);
         list.push({ key: id + "#" + name + (n ? "~" + n : ""), id, kind, el, buttons, ctrl });
@@ -116,7 +117,7 @@ export async function panel(job: Job): Promise<Panel> {
     }
     if (a.kind === "text") {
       const about = [a.id, label(a.el), a.el.type].join(" ").toLowerCase(), eg = /e\.g\.\s*(\S+)/.exec(a.el.placeholder ?? "")?.[1], max = a.el.maxLength > 0 ? a.el.maxLength : 999;
-      const v = eg && eg !== now ? eg.replace(/[,;]$/, "") : /mail/.test(a.el.type) ? "someone@example.com" : /url|link|address/.test(about) ? "https://example.com/a" : /^#/.test(now) ? "#c2185b"
+      const v = eg && eg !== now ? eg.replace(/[,;]$/, "") : /mail/.test(a.el.type) ? "someone@example.com" : /url|link|address/.test(about) ? "https://example.com/a" : /^#/.test(now) || /colour value/.test(about) ? "#c2185b"
         : /save-the-answer|saves to|\bfield\b|\bkey\b|analytics|answer id|\bvalue\b/.test(about) ? "trial_words" : a.el.tagName === "TEXTAREA" && /^\s*[[{]/.test(now) ? now : "Trial words";
       return v.slice(0, max) === now ? "Other words".slice(0, max) : v.slice(0, max);
     }
@@ -130,7 +131,7 @@ export async function panel(job: Job): Promise<Panel> {
     out.fields = {}; const all = new Set<string>();
     for (const tab of rounds) {
       await go(tab);
-      for (const c of [...(root()?.querySelectorAll("[data-insp-control]") ?? [])].filter(seen) as any[]) {
+      for (const c of [...(root()?.querySelectorAll(CTRL) ?? [])].filter(seen) as any[]) {
         all.add(nameOf(c));
         if (c.dataset.inspUnavailable) out.locked[nameOf(c)] = tidy(c.dataset.inspUnavailable);
       }
@@ -144,7 +145,7 @@ export async function panel(job: Job): Promise<Panel> {
     if (a) { if (read(a) !== o.option) apply(a, o.option); }
     else if (o.option.startsWith("press:")) for (const tab of rounds) {
       await go(tab);
-      const b = [...(root()?.querySelectorAll(at(o.key) + " button") ?? [])].find((x: any) => free(x) && named(x) === o.option.slice(6)) as any;
+      const b = [...(root()?.querySelectorAll(`:is(${at(o.key)}) button`) ?? [])].find((x: any) => free(x) && named(x) === o.option.slice(6)) as any;
       if (b) { b.click(); break; }
     }
     await nap(60);
@@ -194,9 +195,9 @@ export async function panel(job: Job): Promise<Panel> {
       a = find(key);
       if (a && read(a) !== start) { if (a.kind === "choice" && !start) a.buttons.filter(pressed).forEach((b: any) => b.click()); else apply(a, start); await nap(15); }
     }
-    for (const c of [...(root()?.querySelectorAll("[data-insp-control]") ?? [])].filter(seen) as any[]) {
+    for (const c of [...(root()?.querySelectorAll(CTRL) ?? [])].filter(seen) as any[]) {
       const id = nameOf(c);
-      for (const name of [...c.querySelectorAll("button")].filter((b: any) => b.closest("[data-insp-control]") === c && free(b) && /^(\+(?!$)|add\b)/i.test(tidy(b.textContent))).map(named)) {
+      for (const name of [...c.querySelectorAll("button")].filter((b: any) => b.closest(CTRL) === c && free(b) && /^(\+(?!$)|add\b)/i.test(tidy(b.textContent))).map(named)) {
         const b = [...c.querySelectorAll("button")].find((x: any) => free(x) && named(x) === name) as any;
         if (!b || /variable|picture|image|media/i.test(name)) continue;
         const had = new Set(atoms().map(x => x.key));
@@ -208,14 +209,14 @@ export async function panel(job: Job): Promise<Panel> {
   }
   if (job.mode === "press") for (const tab of rounds) {
     await go(tab);
-    const list = [...(root()?.querySelectorAll('[data-insp-control] button') ?? [])].filter((b: any) => free(b) && !b.matches("[aria-pressed],[aria-checked],[data-dyn-var-target],[data-m02-reset]"))
-      .map((b: any) => ({ id: nameOf(b.closest("[data-insp-control]")), name: named(b) }));
+    const list = [...(root()?.querySelectorAll(`:is(${CTRL}) button`) ?? [])].filter((b: any) => free(b) && !b.matches("[aria-pressed],[aria-checked],[data-dyn-var-target],[data-m02-reset]"))
+      .map((b: any) => ({ id: nameOf(b.closest(CTRL)), name: named(b) }));
     const done = new Set<string>();
     for (const { id, name } of list as { id: string; name: string }[]) {
       const key = id + "#[" + name + "]";
       if (done.has(key) || !asked(key)) continue;
       done.add(key);
-      const b = [...(root()?.querySelectorAll(at(id) + " button") ?? [])].find((x: any) => free(x) && named(x) === name) as any;
+      const b = [...(root()?.querySelectorAll(`:is(${at(id)}) button`) ?? [])].find((x: any) => free(x) && named(x) === name) as any;
       if (!b) continue;
       const base = { before: "", kind: "button", tab, limits: true, words: "", set: null as string | null, wanted: "something happens" };
       if (/delete|remove|archive|open|preview|play|picture|image|media|upload|raw|test/i.test(name)) { out.changes[key] = { ...base, skip: "leaves the panel or takes something away" }; continue; }

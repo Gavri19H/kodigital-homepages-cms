@@ -2,7 +2,7 @@
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { EDITOR, startHost } from "./ts-p1-host";
 import { press, quiet, Runner, settingsOf, type Line, type Place } from "./ts-p1-run";
-import { openScreens, SCREENS, type Screen } from "./ts-screens";
+import { OPEN_ONLY, openScreens, SCREENS, type Screen } from "./ts-screens";
 
 type Say = (l: Omit<Line, "script" | "width" | "place">) => void;
 export async function screens(shard: number, of: number, out: Say, over: () => boolean, times: Record<string, number>, only?: string[], workers = 3): Promise<void> {
@@ -18,7 +18,7 @@ export async function screens(shard: number, of: number, out: Say, over: () => b
     try {
       for (let entry; (entry = queue.shift());) {
         const ways = SCREENS.filter(s => panelOf(s) === entry), t0 = Date.now(), r = new Runner(say, over);
-        if (!ways.length) why.set(entry, "no way in: not in ts-screens.ts");
+        if (!ways.length) why.set(entry, OPEN_ONLY.some(o => o.id === entry) ? "a screen without a record: " + OPEN_ONLY.find(o => o.id === entry)!.why : "no way in: not in ts-screens.ts");
         for (const [i, s] of ways.entries()) {
           if (over()) { why.set(entry, "time was up"); break; }
           const own = !s.save.button.startsWith("["), root = `[data-insp-entry="${panelOf(s)}"]`;
@@ -45,7 +45,7 @@ export async function screens(shard: number, of: number, out: Say, over: () => b
               return saved;
             },
           };
-          try { await r.all(p, { more: i === 0 }); } catch (e) { why.set(entry, `${s.id}: ${(e as Error).message.split("\n")[0]!.slice(0, 160)}`); }
+          try { await (await r.all(p, { more: i === 0 }))(); } catch (e) { why.set(entry, `${s.id}: ${(e as Error).message.split("\n")[0]!.slice(0, 160)}`); }
         }
         for (const id of settingsOf(entry)) if (!told.has(id)) say({ setting: id, start: "", value: "", expected: "", got: "", contract: "", answer: "NOT CHECKED", ms: 0,
           why: r.locked[id] ? "not reached: locked, " + r.locked[id] : "not reached: " + (r.seen.has(id) ? "shown, but nothing to set on it" : why.get(entry) ?? "never came up on the panel") });
