@@ -4940,6 +4940,7 @@ ${ENGINE_WAY_SCRIPT}
   // Same explicit clears as collectDynGroups (dynamic/studio-slots.ts:217-225).
   var clearedSectionColumns = { dyn: {}, display_mode: 'screen', continue_timing: null };
   var recordLabels = Object.create(null);
+  var copiedFrom = '';
   var sendSectionDraft;
   var savedSectionBody;
   var mapsWidgetTouched = false;
@@ -4985,7 +4986,7 @@ ${ENGINE_WAY_SCRIPT}
   function saveGuardJson(path, init) {
     return fetch('/api/admin/leadgen/' + path, init).then(function (reply) {
       return reply.json().then(function (body) {
-        if (!reply.ok) { throw new Error(body.error || 'Could not check where this section is used.'); }
+        if (!reply.ok) { throw Object.assign(new Error(body.error || 'Could not check where this section is used.'), { status: reply.status }); }
         return body;
       });
     });
@@ -5097,6 +5098,15 @@ ${ENGINE_WAY_SCRIPT}
       }
     }
     var copyWaits = false;
+    var copyRefused = '';
+    // The copy holds what stood here when the funnel was chosen: until it opens, or is refused, the page takes no input.
+    function holdPage(on) {
+      if (document.body) { document.body.inert = on; }
+      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = on;
+      if (on) { copyRefused = ''; copiedFrom = state.public_id; } else { copying = copyWaits = false; }
+    }
+    window.addEventListener('pagehide', function () { if (copying) { holdPage(false); } });
+    window.addEventListener('keydown', function (event) { if (copying || copyWaits) { event.stopImmediatePropagation(); } }, true);
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
       // The copy takes the edits along, so it asks what Save asks first.
@@ -5106,14 +5116,16 @@ ${ENGINE_WAY_SCRIPT}
           ready = false;
           if (copyWaits) { return; }
           copyWaits = true;
+          holdPage(true);
           feedback(message);
-          function go() { copyWaits = false; feedback(''); editCopy(row); }
+          function go() { holdPage(false); feedback(''); editCopy(row); }
           work.then(go, go);
         } });
       if (!ready) { return; }
       copying = true;
-      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
-      feedback('');
+      holdPage(true);
+      picker.hidden = saveAll.hidden = cancel.hidden = true; // the open question lies over the message
+      feedback('Making the copy…');
       var copied = false;
       saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
@@ -5126,7 +5138,8 @@ ${ENGINE_WAY_SCRIPT}
         params.set('funnel', row.funnel_public_id);
         params.set('quote_id', row.quote_public_id);
         function openCopy() {
-          dirty = false;
+          dirty = inspectorApi.canSave() || typingHere;
+          if (dirty) { holdPage(false); feedback(''); loadUsage(); }
           window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
         }
         // The unsaved edits belong to the copy only: from here on every section
@@ -5136,7 +5149,8 @@ ${ENGINE_WAY_SCRIPT}
         // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
         // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
         state.revision = null;
-        liveCount = 0;
+        // Where the original is used says nothing about the copy: loadUsage reads it anew.
+        liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
         notice.hidden = true;
         if (!inspectorApi.canSave()) { return openCopy(); }
         fillNewChoicesOnLists();
@@ -5150,9 +5164,10 @@ ${ENGINE_WAY_SCRIPT}
           });
         });
       }).catch(function (error) {
-        copying = false;
-        picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = false;
-        if (!copied) {
+        holdPage(false);
+        if (copied) { copyRefused = error.message; loadUsage(); }
+        else if (error.status !== 409) { error.message = 'Could not make the copy. Press Edit a copy to try again. (' + error.message + ')'; }
+        else {
           // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
           picker.hidden = copy.hidden = true;
           saveAll.hidden = !inspectorApi.canSave();
@@ -5210,7 +5225,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback(justSaved);
+          feedback(justSaved || copyRefused);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
@@ -5390,6 +5405,11 @@ ${ENGINE_WAY_SCRIPT}
     var registerRecord = inspectorApi.records;
     inspectorApi.records = function (owner, provider) {
       recordLabels[owner] = provider.label;
+      // A setting of this screen that waited while its copy was made is stored for the copy.
+      var write = provider.write;
+      if (write) { provider.write = function (record, paths) {
+        return write.call(provider, copiedFrom ? JSON.parse(JSON.stringify(record).split(copiedFrom).join(state.public_id)) : record, paths);
+      }; }
       registerRecord(owner, provider);
     };
     inspectorApi.records('section', sectionProvider);
