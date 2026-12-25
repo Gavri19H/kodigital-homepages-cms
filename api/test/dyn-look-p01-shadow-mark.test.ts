@@ -182,11 +182,13 @@ describe.each(roles)("%s: one typed number", role => {
     expect(await f.saved(v)).toEqual({});
     expect(f.drawn()).toBe(start);
   });
-  it("where the theme has no step, only the typed number is stored, without the mark", async () => {
-    for (const below of [{}, five(1, 2, 3, 0, "#112233")]) {
+  it("where the theme has no step, the typed number is stored with the others of the shadow in effect, without the mark", async () => {
+    // S0 row 4344 (corners): one typed number moves the shadow that is there; with nothing chosen it is the kind's own (the column's, else Medium).
+    const start = role === "column" ? five(0, 8, 28, 0, "#1420361A") : steps.md!;
+    for (const [below, there] of [[{}, start], [five(1, 2, 3, 0, "#112233"), five(1, 2, 3, 0, "#112233")]] as const) {
       const f = await setup(role, below), v = await f.visit();
       v.type(blur, 35);
-      expect(await f.saved(v)).toEqual({ [blur]: 35 });
+      expect(await f.saved(v)).toEqual({ ...there, [blur]: 35 });
     }
   });
 });

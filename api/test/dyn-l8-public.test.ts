@@ -258,9 +258,12 @@ describe("visitor checkout offer", () => {
     await expectError(await post(JSON.stringify({ ...fixed, source: { auction } })), 404, "no_offer");
   });
 
-  it("returns no_offer when every active product offer has a zero share", async () => {
+  // Ruling (money): a stored split with every share at 0 gives the first fitting offer; a 0/0 split is refused at save.
+  it("gives the first fitting offer when every active product offer has a zero share", async () => {
     await insert("UPDATE leadgen_dyn_auction_members SET share = 0 WHERE auction_id = ?", 1);
-    await expectError(await post(JSON.stringify({ ...fixed, source: { auction } })), 404, "no_offer");
+    const response = await post(JSON.stringify({ ...fixed, source: { auction } }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ offer: { id: paypro }, arm: "split" });
   });
 
   it("returns signing_key_missing when checkout signing is unavailable", async () => {

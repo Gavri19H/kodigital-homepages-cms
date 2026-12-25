@@ -55,9 +55,9 @@ async function fixture() {
   // Follow the panel's Save and reload calls. Forward the planner's request unchanged.
   async function saveButton() {
     const { requests } = await send("POST", api + "/looks/plan", { ...panel, changes });
-    expect(requests).toMatchObject([{
-      method: "PATCH", url: themePath, body: { button_style: { fill: null } },
-    }]);
+    // Corners (c7342dcff, X66): the older Filled stays stored while it still supplies a value nobody typed.
+    expect(requests).toMatchObject([{ method: "PATCH", url: themePath }]);
+    expect((requests as LookSaveRequest[])[0]!.body).not.toHaveProperty("button_style");
     for (const request of requests as LookSaveRequest[]) {
       await send(request.method, request.url, request.body, request.headers);
     }
@@ -69,7 +69,7 @@ it("B1d · Save and reload keep the fill, 4px border and list layout", async () 
   const { send, saveButton } = await fixture();
   await saveButton();
   const { item } = await send("GET", themePath);
-  expect(item.button_style).toEqual({ layout: "list" });
+  expect(item.button_style).toEqual({ fill: "fill", layout: "list" });
   expect(item.looks.button).toMatchObject(changes);
   const reopened = await send("POST", api + "/looks/plan", panel);
   expect(reopened.values).toMatchObject(changes);

@@ -190,6 +190,15 @@ it("preserves the exact feace28ff sheet for every leaf role, including shared ro
   expect(leaves).toHaveLength(32);
   const before = leaves.filter(leaf => !Object.hasOwn(leaf.look, "link"));
   expect(before).toHaveLength(31);
-  expect(createHash("sha256").update(partLookSheet(LOOK_SCOPE, before, bp)).digest("hex"))
-    .toBe("6e6d1cfbf02d629bfa5ee186fc035b3d48b47f8594af09c6e9ba3873708c3822");
+  // 24 Dec, the words beside the mark (163ddfe25 before): four roles draw more in a part's own look, the other 27 of these keep 163ddfe25's text.
+  // - field_label, error_text: the same declarations, with selectors added for the label and the error text beside the tagged field.
+  // - input: a margin goes to the box around the fields of Address, Amount and Name, the icon's box or the country picker's row; the fields in it get none.
+  // - chip: the words of a plan badge follow the stored fill (--lg-dyn-ink-checkout-badge).
+  // Rulings: the "Other" answer takes the background of the answers (7 rules added in the first sheet), and the space of a
+  // question with a field stands around the whole question (input, field_label rules).
+  const CHANGED = ["field_label", "error_text", "input", "chip"];
+  const sheet = (changed: boolean) => createHash("sha256").update(partLookSheet(LOOK_SCOPE,
+    before.filter(leaf => CHANGED.includes(Object.keys(leaf.look)[0]!) === changed), bp)).digest("hex");
+  expect({ unchanged: sheet(false), changed: sheet(true) }).toEqual({ unchanged: "6b7abaf5aef31fb9a3dbd16d19f71adf1f95da8591c1f10e82fdf7aa57e2aa8f",
+    changed: "3f8cb01a4a549aee253a80abed27a470cc4e2e20ed5c0872cdef3efcdb7915a6" });
 });

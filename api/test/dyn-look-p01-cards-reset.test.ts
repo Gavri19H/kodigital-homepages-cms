@@ -172,12 +172,12 @@ describe.each([["a saved theme without a Column", {}, true], ["a saved theme wit
     }, 60_000);
   });
 
-it("a step in the Column stays alone, and a funnel without a Cards shadow draws the number alone, as release 1", async () => {
+it("a step in the Column stays alone, and a number typed in place of a step moves that step's shadow", async () => {
   const step = await editor({}, { shadow: "lg" });
   await step.set({ "box.shadow.step": "sm" });
   const none = await editor({}, { padding_px: 23 });
   await none.set({ "box.shadow.step": "sm" });
   expect((await step.page())["390"]!.box!["box-shadow"]).toBe((await none.page())["390"]!.box!["box-shadow"]);
   await none.set({ "box.shadow.step": null, "box.shadow.blur": 40 });
-  expect((await none.page())["390"]!.box!["box-shadow"]).toBe("rgb(34, 34, 34) 0px 0px 40px 0px");
+  expect((await none.page())["390"]!.box!["box-shadow"]).toBe("rgba(27, 58, 92, 0.06) 0px 1px 40px 0px"); // S0 row 4344 (corners): Small was there; never a hard dark bar
 }, 60_000);

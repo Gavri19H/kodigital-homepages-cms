@@ -234,13 +234,14 @@ describe("generated L4 button pack", () => {
     expect(els[3]!.querySelector('[role="alert"]')?.textContent).toBe("There isn't another screen to skip to.");
   });
 
-  it("keeps answers when every remaining section is a pop-up or unavailable by rule", () => {
+  // Skip (c72a68f55): with no later screen Skip finishes as Continue does.
+  it("finishes as Continue does when every remaining section is a pop-up or unavailable by rule", () => {
     const { els, engine, inputEvents, tap } = mount(valid.skip, { hiddenTarget: 3 });
     tap();
-    expect(engine.current()).toBe(0);
-    expect(els[0]!.querySelectorAll("input").map(input => input.value)).toEqual(["2031-04-23", "typed"]);
-    expect(inputEvents.map(event => event[2])).toEqual(["", "", "", "", "2031-04-23", "2031-04-23", "typed", "typed"]);
-    expect(engine.next).not.toHaveBeenCalled();
+    expect(engine.current()).toBe(1); // where this engine's next() goes
+    expect(els[0]!.querySelectorAll("input").map(input => input.value)).toEqual(["", ""]);
+    expect(inputEvents.map(event => event[2])).toEqual(["", "", "", ""]);
+    expect(engine.next).toHaveBeenCalledExactlyOnceWith();
   });
 
   it("skips past the current page's shown sibling without recording a range midpoint", () => {

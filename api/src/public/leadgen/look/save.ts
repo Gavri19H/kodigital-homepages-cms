@@ -1,6 +1,7 @@
 // The one save plan (draw-api v1 §2–§4 planLookSave / lookSaveRequests, §6). Owner: "the sections are, in the CMS
 // logic, a designless card, and the theme define the design language" — a look value is stored in exactly one place:
-// a save writes the new key at the scope saved and clears, in the same save, every old field mapped to that key there
+// a save writes the new key at the scope saved and clears, in the same save, every old field mapped to that key there that
+// supplies no other value (X66: an old choice of several values stays, under the look, while it still supplies one)
 // (CONTRACT §6 rule 2, rule test dyn-look-i3-one-owner). Used by the panel's Save (exact value, preset chip = its
 // option's keys, reset = null), by an existing control on a newer-engine funnel (it writes THROUGH its mapping row)
 // and by S6's apply-proposal. On older-engine funnels existing controls keep today's write path (no plan).
@@ -25,13 +26,14 @@ import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/s
 import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
 import { sha256Hex } from "../../../leadgen/meta-hash";
 import { isFunnelColour } from "../designs/colour";
+import { getFunnelDesign } from "../designs/registry";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
 import { lookResetKeeps } from "../dynamic/r6-m02/look-units";
 import { PART_LOOK_TYPES, lookEntryOf } from "../dynamic/r6-m02/looks";
-import { bindingFields, indexedField, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
+import { bindingFields, indexedField, isPartSpacing, isRowMembership, MAX_MEMBERS, placementRun, ROW, rowDestinations, siblingsAt } from "./binding-fields";
 import type { LookChange, RecordKind, SaveLooksOptions, SaveLooksResult } from "./foundation";
 import { MAP_ROWS, type MapRow } from "./map/index";
-import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSpecOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource } from "./project";
+import { bindingHomes, companionTargets, effectiveLook, exclusivePartners, itemMembers, lookSources, lookSpecOf, oldFieldOf, oldToLook, rowLookKey, rowRoles, type OldFieldSource, type StoredLooks } from "./project";
 import { declareElements } from "./roles";
 import { checkLookKeys, CUSTOM_STYLING, LOOK_SHAPE, SHADOW_NUMBERS, lookValidator, parseLookKey, validateLook, type LookKey, type LookScope, type LookValue, type LookValues, type Looks, type Refused, type RoleId } from "./shape";
 
@@ -59,7 +61,9 @@ export interface LookSavePlan {
 
 export type LookSaveInput = { scope: LookScope; targetId: string; current: unknown; rows: readonly MapRow[]
   /** Settings with their own save behind a value shown here (precedence.ts cardsBehind): resetting the value clears them. */
-  behind?: Readonly<Record<LookKey, readonly LookClear[]>> } &
+  behind?: Readonly<Record<LookKey, readonly LookClear[]>>
+  /** The levels under the one saved, where the caller reads them (plan-route.ts). */
+  below?: Omit<StoredLooks, "rows"> } &
   ({ role: RoleId; changes: LookChanges } | { control: { id: string; value: unknown; path?: string; row?: number } }
   /** CR-S9-10(1): the theme's or funnel's custom styling, null removes it; never on a part. */
   | { customStyling: string | null });
@@ -291,9 +295,154 @@ function controlChanges(row: MapRow, value: unknown, scope: LookScope, source?: 
   return withCompanions(row, Object.fromEntries(primary.map(([k, v]) => [rowLookKey(row, k), v])), scope);
 }
 
-/** A change to any destination clears the source field. All roles it supplied may lose values. */
+const SHADOW = "box.shadow.";
+/** The numbers of the design's shadow steps, and of None. */
+const SHADOWS = MAP_ROWS.find(row => row.control === "part-card/style/shadow")!.options as Record<string, LookValues>;
+/** The looks that take the place of `key`: itself or its partner; a named shadow is a whole shadow. */
+const coveredBy = (key: LookKey): LookKey[] => [key, ...exclusivePartners(key), ...(key.startsWith(SHADOW) ? [SHADOW + "step"] : [])];
+/** X67: what the theme's button style also draws on the answers and the answer cards (designs/default-funnel/styles.ts,
+ *  pushButtonStyleRules). Looks on the main button never cover it. */
+const ANSWERS: Readonly<Record<string, readonly LookKey[]>> = {
+  outline: ["box.border.width", "box.border.colour"],
+  soft: ["box.corners.all", ...["x", "y", "blur", "spread", "colour"].map(name => SHADOW + name)],
+};
+/** What an old choice draws beyond its look values. A card without a background has no line either, unless a border was picked. */
+function alsoDraws(row: MapRow, record: Obj | undefined): { role: RoleId; keys: readonly LookKey[] }[] {
+  const { path } = row.binding, stored = optionKey(oldFieldOf(row, record)?.stored);
+  if (path === "button_style.fill") return (ANSWERS[stored] ?? []).map(key => ({ role: "answer_card", keys: [key] }));
+  return path === "props.background" && stored === "transparent" && row.look.includes("box.border.width")
+    && parseObj(parseObj(record?.props).dyn).card_border == null ? [{ role: row.role, keys: ["box.border.width", "box.border.style"] }] : [];
+}
+
+/** X66, X67, X70: does the old choice of `row` still supply a value no look covers, after this save?
+ *  X68: "Space above and below" is the one exception, never kept. */
+function stillSupplies(row: MapRow, rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole, reset: (key: LookKey) => boolean) {
+  const { binding } = row;
+  // A choice of a shadow alone goes as it always did.
+  if (row.look.every(key => key.startsWith(SHADOW)) || binding.fields || row.companions || isPartSpacing(row) || row.look.length < 2 || row.look.some(reset)) return false;
+  const record = records[OWNERS[scope][binding.owner]!], old = oldFieldOf(row, record);
+  if (!old) return false;
+  // Another old setting can lie over a value of this one; then this one does not supply it. A place is no such value: the alignment
+  // moves only a part that has a width of its own.
+  const sources = lookSources(row.role, { old: { [scope]: oldSource(records) }, rows });
+  const stored = storedLooksAt(scope, records);
+  const covered = (role: RoleId, key: LookKey) => coveredBy(key).some(k => {
+    const next = changed[role], prior = stored[role];
+    return next && Object.hasOwn(next, k) ? next[k] !== null : isObj(prior) && prior[k] != null;
+  });
+  // A shadow is one thing: a number typed over an old shadow takes the other numbers along (the carry in the plan).
+  const shadow = Object.entries(changed[row.role] ?? {}).some(([k, value]) => value !== null && k.startsWith(SHADOW) && !k.includes("@"));
+  return Object.keys(old.look).some(key => (sources[key]?.control === row.control || key.startsWith("place.")) && !(shadow && key.startsWith(SHADOW)) && !covered(row.role, key))
+    || alsoDraws(row, record).some(({ role, keys }) => !keys.some(key => covered(role, key)));
+}
+
+/** The colour of the line an old choice switched off. */
+function lineInk(role: RoleId, theme: Obj): LookValue | undefined {
+  if (role === "review_card") return "border";
+  const design = getFunnelDesign();
+  const own = role === "answer_card" ? design.iconCard.border : role === "info_card" ? design.cardPanel.border : "";
+  return role === "info_card" && parseObj(theme.card_defaults).border_role as LookValue || /\bsolid\s+(.+)$/.exec(own)?.[1];
+}
+
+/** What a typed value needs beside it to be drawn: a border width a line, where the old choice that stays stored (X66) has none
+ *  ("Filled", "None") and on every button without one; an exact height no lowest height. Stored by the press, so a record saved before draws as it did (X71).
+ *  A reset takes back what only the reset value needed. */
+function besideTyped(role: RoleId, changes: LookChanges, own: Obj, beneath: StoredLooks, node: Obj | undefined) {
+  const WIDTH = "box.border.width", STYLE = "box.border.style", COLOUR = "box.border.colour", HEIGHT = "size.height", LEAST = "size.min_height";
+  const sources = lookSources(role, beneath), values = effectiveLook(role, beneath);
+  const put = (key: LookKey, value: LookValue | null) => { changes[key] = value; if (value === null) delete own[key]; else own[key] = value; };
+  const from = (key: LookKey, end: string) => sources[key + end]?.from ?? sources[key]?.from;
+  const props = parseObj(node?.props);
+  // The design draws no line around a button. One that is off at this level alone (stored so by release 1) goes on too.
+  const button = role === "button", off = (value: unknown) => value === undefined || value === "none";
+  const lineOff = button ? ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix].some(end => off(values[STYLE + end] ?? values[STYLE]))
+    : from(STYLE, "") === "old" && values[STYLE] === "none"
+    || role === "info_card" && props.background === "transparent" && parseObj(props.dyn).card_border == null;
+  const ink = lineOff ? lineInk(role, parseObj(beneath.old?.theme?.theme)) : undefined;
+  const ends = ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix];
+  const typed = (key: LookKey) => changes[key] != null, taken = (key: LookKey) => changes[key] === null;
+  for (const end of lineOff ? ends : []) {
+    if (!taken(WIDTH + end) || typed(STYLE + end) || own[STYLE + end] !== "solid") continue;
+    put(STYLE + end, null);
+    if (ink !== undefined && own[COLOUR + end] === ink) put(COLOUR + end, null);
+  }
+  for (const end of lineOff ? ends : []) {
+    if (!(Number(own[WIDTH + end]) > 0) || (button ? !off(values[STYLE + end] ?? values[STYLE]) : from(STYLE, end) !== "old" && from(STYLE, end))) continue;
+    const bare = (button ? off(own[STYLE + end] ?? own[STYLE]) && !typed(STYLE) && !typed(STYLE + end)
+      : own[STYLE] === undefined && own[STYLE + end] === undefined) && (typed(WIDTH + end) || taken(STYLE) || taken(STYLE + end));
+    if (bare) put(STYLE + end, "solid");
+    if (ink !== undefined && (bare || (own[STYLE + end] ?? own[STYLE] ?? "none") !== "none" && (taken(COLOUR) || taken(COLOUR + end)))
+      && own[COLOUR] === undefined && own[COLOUR + end] === undefined && (from(COLOUR, end) ?? "old") === "old") put(COLOUR + end, ink);
+  }
+  for (const end of from(LEAST, "") === "old" ? ends : []) {
+    if (typed(HEIGHT + end) && changes[HEIGHT + end] !== "auto" && own[LEAST + end] === undefined) put(LEAST + end, 0);
+    else if (taken(HEIGHT + end) && !typed(LEAST + end) && own[LEAST + end] === 0) put(LEAST + end, null);
+  }
+}
+
+/** The design's own shadow of an element that no setting gave one; every other element starts from Medium. */
+function designShadow(role: RoleId): LookValues {
+  const design = getFunnelDesign();
+  const text = ({ column: design.questionCard.boxShadow, header_row: design.header.boxShadow, slider_handle: design.rangeQuestion.thumbShadow } as Record<RoleId, string>)[role];
+  const [, x, y, blur, r, g, b, a] = /^(\d+)(?:px)? (\d+)px (\d+)px rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(text ?? "") ?? [];
+  if (a === undefined) return SHADOWS.md!;
+  const ink = [r, g, b, Math.round(Number(a) * 255)].map(n => Number(n).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return Object.fromEntries(SHADOW_NUMBERS.map((key, i) => [key, [Number(x), Number(y), Number(blur), 0, "#" + ink][i]!]));
+}
+
+/** X66 for an old choice of a shadow alone: it stays stored, under the numbers, while one of them is still its own; Reset of what was typed
+ *  gives it back. A whole shadow chosen in this save, or five numbers that are all others, take its place. */
+function shadowStays(row: MapRow, record: Obj | undefined, changes: LookChanges, stored: Obj, chosen: LookChanges) {
+  const old = oldFieldOf(row, record)?.look;
+  if (!old || SHADOW_NUMBERS.every(name => chosen[name] != null) || chosen[SHADOW + "step"] != null) return false;
+  const lends: LookValues = unseen(old) ? designShadow(row.role) : { ...designShadow(row.role), ...old };
+  return SHADOW_NUMBERS.some(name => (stored[name] ?? changes[name]) === lends[name]);
+}
+const unseen = (shadow: LookValues) => /^#[0-9a-f]{6}00$/i.test(String(shadow[SHADOW + "colour"] ?? "#00000000"))
+  && SHADOW_NUMBERS.slice(0, 4).every(name => !shadow[name]);
+
+/** A shadow is one thing: a number typed alone moves the shadow in effect, so the save stores the other numbers of that shadow with it, or
+ *  those of a soft one where there is none. Reset of the typed number takes them all back, unless another one was typed too. Without the
+ *  levels below only the level's own old choice is known. The page draws a stored shadow as before. */
+function wholeShadow(role: RoleId, changes: LookChanges, resets: boolean, scope: LookScope, stored: Obj, below: LookSaveInput["below"], old: OldFieldSource, rows: readonly MapRow[]) {
+  const STEP = SHADOW + "step", names = SHADOW_NUMBERS;
+  if (!Object.keys(changes).some(key => key.startsWith(SHADOW))) return;
+  const own = parseObj(mergedLooks({ [role]: stored }, { [role]: changes })?.[role]) as LookValues;
+  const lower = effectiveLook(role, { ...below, old: { ...below?.old, [scope]: old }, rows }), choice = effectiveLook(role, { old: { [scope]: old }, rows });
+  const line = (from: LookValues, end: string): LookValues => SHADOWS[String(from[STEP + end])]
+    ?? Object.fromEntries(names.flatMap(name => from[name + end] === undefined ? [] : [[name, from[name + end]!]]));
+  const put = (key: LookKey, value: LookValue | null) => { changes[key] = value; if (value === null) delete own[key]; else own[key] = value; };
+  const whole = (shadow: LookValues) => names.every(name => shadow[name] !== undefined);
+  for (const end of ["", LOOK_SHAPE.phone.suffix, LOOK_SHAPE.desktop.suffix]) {
+    const touched = names.filter(name => changes[name + end] !== undefined), typed = touched.some(name => changes[name + end] !== null);
+    const mine = line(own, ""), before = line(stored as LookValues, ""), held = names.filter(name => own[name + end] !== undefined);
+    // A number for one width that lay on this level's whole shadow needs its own when that goes, and gives up what a step lent it.
+    const alone = end !== "" && whole(before) && !whole(mine), lent = SHADOWS[String(stored[STEP])];
+    if (typed === resets || !held.length || !touched.length && !alone || SHADOWS[String(own[STEP + end])]) continue;
+    const there = { ...line(lower, end), ...line(choice, end) };
+    // The level's own five numbers reach every width; a step's do not.
+    if (end && whole(mine) && !SHADOWS[String(own[STEP])]) continue;
+    const replaced = SHADOWS[String(stored[STEP + end])];
+    let under = typed && replaced ? replaced : { ...(end && whole(mine) ? mine : end ? { ...line(lower, ""), ...line(choice, "") } : {}), ...there };
+    if (below) under = unseen(under) ? designShadow(role) : { ...designShadow(role), ...under };
+    if (below && resets && own[STEP + end] !== "own" && held.every(name => own[name + end] === under[name])) {
+      for (const name of held) put(name + end, null);
+      continue;
+    }
+    if (!below && resets) continue;
+    const none = !resets && whole(line(stored as LookValues, end)) && unseen(line(stored as LookValues, end))
+      && touched.some(name => changes[name + end] !== null && changes[name + end] !== under[name]);
+    for (const name of names) {
+      const value = under[name];
+      if (value !== undefined && (own[name + end] === undefined || none && changes[name + end] == null
+        || resets && alone && lent && own[name + end] === before[name])) put(name + end, value);
+    }
+  }
+}
+
+/** Clears each source field a change replaces. All roles it supplied may lose values. */
 function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, changed: ChangesByRole,
-  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source) {
+  itemPaths: Map<string, string[]>, edited?: MapRow, selected?: Source, reset: (role: RoleId, key: LookKey) => boolean = () => false, stays: (row: MapRow) => boolean = () => false) {
   const clear: LookClear[] = [];
   const touched = ({ role, key }: { role: RoleId; key: LookKey }) => Object.hasOwn(changed[role] ?? {}, key);
   const affected = new Set<RoleId>();
@@ -306,9 +455,15 @@ function clearsFor(rows: readonly MapRow[], scope: LookScope, records: Records, 
     if (row.binding.fields?.some(f => indexed(f.path) && !itemPaths.has(f.path) && touched({ role: f.role, key: rowLookKey(row, f.key) }))) {
       throw new Error("Indexed edits are not supported.");
     }
-    if (!destinations.some(touched)) continue;
     const owner = row.binding.owner;
     const record = records[OWNERS[scope][owner]!];
+    // One side of the part's space typed for one width replaces the old choice too (X68).
+    const oneWidth = isPartSpacing(row) && Object.entries(changed[row.role] ?? {}).some(([key, value]) => value !== null
+      && destinations.some(t => t.role === row.role && t.key === parseLookKey(key)?.base));
+    const others = alsoDraws(row, record).some(({ role, keys }) => keys.flatMap(coveredBy).some(key => touched({ role, key })));
+    if (!oneWidth && !others && !destinations.some(touched)) continue;
+    if (row !== edited && !row.look.some(key => reset(row.role, key)) && stays(row)) continue;
+    if (row !== edited && stillSupplies(row, rows, scope, records, changed, key => reset(row.role, key))) continue;
     let leaves: string[] | undefined;
     if (row.binding.fields && !isRowMembership(row.binding)) {
       const constant = fieldConstants(row, scope).some(touched);
@@ -432,6 +587,9 @@ export function lookSavePlanner(deps: {
     const stored = storedLooksAt(scope, records);
     const original = { old: { [scope]: oldSource(records) }, rows };
     const itemPaths = new Map<string, string[]>();
+    // A reset of a value no look holds takes the old choice itself. A key that only makes way for its partner is no reset.
+    const reset = (dest: RoleId, key: LookKey) => "changes" in input && dest === role && input.changes[key] === null
+      && ![key, ...exclusivePartners(key)].some(k => input.changes[k] != null || parseObj(stored[dest])[k] != null);
     for (const [dest, changes] of Object.entries(looks)) {
       // Standalone planners keep their detailed validation errors. Batch inputs have already passed this check.
       const [invalid] = checkChanges(dest, changes, scope, !("control" in input)).refused;
@@ -481,13 +639,25 @@ export function lookSavePlanner(deps: {
       }
     }
 
+    const shadows = (from: Records, resets: boolean) => {
+      if (row) return;
+      for (const [dest, changes] of Object.entries(looks)) {
+        // Under a Column number the page draws the funnel's own Cards shadow whole (precedence.ts), so it is stored as typed.
+        if (scope === "funnel" && dest === "column" && typeof parseObj(records.theme?.card_defaults).shadow === "string") continue;
+        wholeShadow(dest, changes, resets, scope, parseObj(stored[dest]), input.below, oldSource(from), rows);
+      }
+    };
+    shadows(records, false);
+
     // Clear the old fields mapped to the changed keys. A cleared field may also have drawn other keys (a preset's
     // stored option, a row with several keys): those are carried over as new keys at this scope (S2-lead ruling on
     // 3.6a) unless this save changes them, a new key is already stored here, or they belong to the control being
     // written (its new value replaces the selected source). A carried key is a changed key too: repeat until stable.
     let clear: LookClear[];
     for (;;) {
-      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected);
+      const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, reset, old => !!input.below && "changes" in input
+        && old.look.every(key => key.startsWith(SHADOW)) && !old.binding.fields && !old.companions
+        && shadowStays(old, records[OWNERS[scope][old.binding.owner]!], looks[old.role] ?? {}, parseObj(stored[old.role]), old.role === role ? input.changes : {}));
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };
@@ -498,7 +668,7 @@ export function lookSavePlanner(deps: {
         const own = selected ? selected.fields.filter(f => f.role === dest).map(f => f.key) : row && rowKeys(row, dest);
         const saved = stored[dest];
         for (const [key, value] of Object.entries(before)) {
-          if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && Object.hasOwn(saved, key))
+          if (Object.hasOwn(looks[dest] ?? {}, key) || own?.includes(key) || (isObj(saved) && [key, ...exclusivePartners(key)].some(k => Object.hasOwn(saved, k)))
             || JSON.stringify(after[key]) === JSON.stringify(value)) continue;
           const changes: LookChanges = looks[dest] ??= {};
           changes[key] = value;
@@ -506,6 +676,11 @@ export function lookSavePlanner(deps: {
         }
       }
       if (!carried) break;
+    }
+    shadows(withoutCleared(scope, records, clear), true);
+    for (const [dest, changes] of Object.entries(looks)) {
+      const next = parseObj(mergedLooks(stored, { [dest]: changes })?.[dest]), rest = withoutCleared(scope, records, clear);
+      besideTyped(dest, changes, next, { ...input.below, old: { ...input.below?.old, [scope]: oldSource(rest) }, rows }, rest.node);
     }
     // A reset takes the setting that supplies the value as a whole, nothing of it is carried over. A key that only makes
     // way for another choice of the same save is no reset.
@@ -668,7 +843,7 @@ type BatchOptions = SaveLooksOptions & {
   onResponse?(request: ReadRequest | SaveRequest, status: number, undo: boolean): void;
 };
 type KeysOnly = { scope: LookScope; dryRun: true; fetch?: never };
-type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] } & Pick<LookSaveInput, "behind">;
+type OpenedRecord = KeysOnly & { current: unknown; rows?: readonly MapRow[] } & Pick<LookSaveInput, "behind" | "below">;
 type StylingChange = Pick<LookChange, "scope" | "targetId"> & { customStyling: string | null };
 type SavePreview = { requests: LookSaveRequest[]; refused: SaveLooksResult["refused"] };
 type Edit = { change: LookChange; index: number };
@@ -779,7 +954,7 @@ export function saveLooks(changes: readonly (LookChange | StylingChange)[], o: K
     const change = edits[0]?.change;
     if (!change) return { requests: [], refused };
     const { scope, targetId, role, changes: values, control } = change;
-    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS, behind: o.behind };
+    const target = { scope, targetId, current: o.current, rows: o.rows ?? MAP_ROWS, behind: o.behind, below: o.below };
     if (control) return { requests: lookSaveRequests(planLookSave({ ...target, control })), refused };
     const preview = (changes: LookChanges) => lookSaveRequests(planLookSave({ ...target, role, changes }));
     try {

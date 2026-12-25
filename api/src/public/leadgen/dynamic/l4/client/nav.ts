@@ -81,11 +81,10 @@ function skipQuestion(): void {
     engine.goTo(to);
     if (engine.current() !== from) return;
   }
-  if (!candidates.length) {
-    engine.next();
-    // An accepted Continue can stay on this page while it waits for the server.
-    if (!pageHasErrors()) return;
-  }
+  // No later screen, or every one is hidden by its rule: finish as Continue does.
+  engine.next();
+  // An accepted Continue can stay on this page while it waits for the server.
+  if (!pageHasErrors()) return;
   for (const [input, { draft, recorded }] of cleared) {
     if (recorded !== undefined) writeValue(input, recorded);
     // Restored visits can have a stored answer and a still-blank control.

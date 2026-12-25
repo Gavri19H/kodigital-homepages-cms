@@ -252,12 +252,13 @@ for (const width of WIDTHS) {
       ["button", "button", "button.lg-continue", "14px", null],
       ["get-app", "button", ".lg-get-app-badge", "8px", ".lg-get-app"],
       ["card", "info_card", ".lg-card-panel", "24px", null],
-      ["dropdown", "input", DROPDOWN, "15px", null],
+      // Ruling: the space of a question with a field stands around the whole question, no longer on the field.
+      ["dropdown", "input", DROPDOWN, "15px", ".lg-field-boxed:has(> select.lg-dropdown)"],
     ] as const) {
       it(`${part} keeps its ${padding} top and bottom padding and its height`, async () => {
         const measure = (spaced: boolean) => visit(width, part, spaced ? { [role]: SPACE } : undefined, async page => {
           const box = await visible(page, selector);
-          if (spaced) await checkSpace(page, box, list);
+          if (spaced) await checkSpace(page, box, list, part === "dropdown");
           return { padding: await style(box, "padding-top", "padding-bottom"),
             height: Math.round((await box.boundingBox())!.height) };
         });
@@ -294,10 +295,10 @@ for (const width of WIDTHS) {
 
 // Listed elements put the space above on the list. Check both sides so dropping
 // the whole look cannot pass an inner-space comparison.
-async function checkSpace(page: Page, box: Locator, list: string | null) {
+async function checkSpace(page: Page, box: Locator, list: string | null, question = false) {
   const top = list ? await visible(page, list) : box;
   expect(await style(top, "margin-top")).toEqual(["23px"]);
-  expect(await style(box, "margin-bottom")).toEqual(["29px"]);
+  expect(await style(question ? top : box, "margin-bottom")).toEqual(["29px"]);
 }
 
 it("B7-6 · without a stored look the same parts emit byte-identical CSS", async () => {

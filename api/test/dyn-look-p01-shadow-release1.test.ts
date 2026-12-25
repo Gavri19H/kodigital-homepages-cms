@@ -183,17 +183,70 @@ function pressed(below: LookValues, own: LookValues, [name, desktop]: Press): Lo
   const rest = own[step + end] === "own" ? without(own, end) : own;
   if (name === step) return { ...rest, ...put(typed, end) };
   // A step below reaches this width: the numbers are stored whole. Else a number is stored as it is typed.
-  if (!real(below, end) && !real(below, "")) return { ...own, ...put(typed, end) };
+  // Row 4344: stored with the others of the card's own shadow, when a step below reaches computers only.
+  if (!real(below, end) && !real(below, "")) return { ...own, ...put({ ...inEffect(below, own, end), ...lineOf(own, end), ...typed }, end) };
   return { ...without(own, end), ...put({ ...(real(own, end) ?? lent(below, own, end)), ...lineOf(own, end), ...typed, [step]: "own" }, end) };
 }
 function takenBack(below: LookValues, own: LookValues, [field, desktop]: Press): LookValues {
   const end = desktop && field !== "None" ? desk : "", name = field === "None" ? blur : field;
   const { [name + end]: _gone, ...rest } = own;
+  if (name !== step && own[step + end] !== "own" && whole(lineOf(own, end))) return ruled(below, own, [[field, desktop]], true).own; // no mark, row 4344
   if (name === step || own[step + end] !== "own") return rest;
   const from = lent(below, own, end), line = { ...lineOf(own, end), [name]: from[name]! };
   return keys.every(k => line[k] === from[k]) ? without(own, end) : { ...own, ...put(line, end) };
 }
+/** Row 4344 over a step below: a computer number that lay on this level's whole shadow gets the others of the shadow in effect when that goes. */
+function takenBackWhole(below: LookValues, own: LookValues, press: Press): LookValues {
+  const left = takenBack(below, own, press), line = lineOf(left, desk);
+  if (!Object.keys(line).length || whole(line) || left[step + desk] || whole(lineAt(left, "")) || !whole(lineAt(own, ""))) return left;
+  return { ...left, ...put({ ...inEffect(below, left, desk), ...line }, desk) };
+}
 const paint = (below: LookValues, own: LookValues) => picture(drawn(below, own));
+
+// S0 row 4344 (corners, fcd11b15f): ONE typed number moves the shadow that is there. Release 1 drew it alone, as a hard dark bar: that was the
+// fault. The save takes the numbers nobody typed from the shadow in effect, over none from the card's own (Medium); Reset brings back
+// what was. Only a list of presses with such a number is worked out here from the ruling; every other picture stays as recorded.
+const whole = (line: LookValues) => keys.every(k => line[k] !== undefined);
+const ends = ["", desk];
+/** Every width's shadow without what this level stores for that width. */
+const inEffect = (below: LookValues, own: LookValues, end: string): LookValues => ({
+  ...steps["md"], ...(real(below, "") ?? lineOf(below, "")), ...(end && (real(own, "") ?? lineOf(own, ""))), ...(end && (real(below, end) ?? lineOf(below, end))),
+});
+const lineAt = (own: LookValues, end: string) => real(own, end) ?? lineOf(own, end);
+/** One save: the presses (or one Reset), then each width whose numbers would stand alone gets the others of the shadow in effect.
+ *  `moved` says whether the ruling had a part in it. A step and a number of one width stay as release 1 has them: the step is drawn. */
+function ruled(below: LookValues, before: LookValues, list: Press[], back = false, again = false): { own: LookValues; moved: boolean } {
+  let own = { ...before }, moved = false;
+  // The number that is there, typed again, is no change on the funnel page: nothing is saved. The Themes page saves it (`again`).
+  if (!back && !again && list.every(([name, desktop]) => name !== "None" && before[name + (desktop ? desk : "")] === picks[name])) return { own, moved };
+  for (const [field, desktop] of list) {
+    const end = desktop && field !== "None" ? desk : "", name = back && field === "None" ? blur : field;
+    if (!back) { own = { ...own, ...put(name === "None" ? none : { [name]: picks[name] } as LookValues, end) }; continue; }
+    const { [name + end]: _gone, ...rest } = own, line = lineOf(own, end), from = inEffect(below, own, end);
+    // Numbers for computers that nobody typed came from this step: they go with it, and the typed one moves the shadow then in effect.
+    const lent = name === step && !end ? steps[String(own[step])] : undefined;
+    own = lent ? Object.fromEntries(Object.entries(rest).filter(([k, v]) => !k.endsWith(desk) || lent[k.replace(desk, "") as typeof x] !== v)) as LookValues : rest;
+    if (name === step || !whole(line) || real(own, end)) continue;
+    const next = { ...line, [name]: from[name]! };
+    own = { ...without(own, end), ...(keys.some(k => next[k] !== from[k]) && put(next, end)) };
+    moved = true;
+  }
+  const touched = (end: string) => list.some(([name, desktop]) => name !== step && (desktop && name !== "None" ? desk : "") === end);
+  for (const end of ["", desk]) {
+    const line = lineOf(own, end), left = !!end && whole(lineAt(before, "")) && !whole(lineAt(own, ""));
+    if (!Object.keys(line).length || whole(line) || real(own, end) || end && whole(lineOf(own, "")) && !real(own, "") || !touched(end) && !left) continue;
+    own = { ...own, ...put({ ...inEffect(below, own, end), ...line }, end) };
+    moved = true;
+  }
+  return { own, moved };
+}
+/** The pictures of a list of presses and of the Reset of its last one: from the ruling where it has a part, else as recorded. */
+function wanted(below: LookValues, before: LookValues, list: Press[], after: string, back: string, again = false) {
+  const held = ruled(below, before, list, false, again), taken = ruled(below, held.own, [list.at(-1)!], true);
+  return [held.moved ? paint(below, held.own) : after, held.moved || taken.moved ? paint(below, taken.own) : back];
+}
+/** Two shadows without any ink are one picture. */
+const seen = (picture: string) => picture.replace(/[^|]*#[0-9a-fA-F]{6}00(?= |$)/g, m => (m.startsWith(" ") ? " " : "") + "no ink");
 
 for (const [page, themes] of Object.entries(recorded)) for (const [label, { start, presses }] of Object.entries(themes)) {
   describe(`${page}, theme with ${label}`, () => {
@@ -201,20 +254,20 @@ for (const [page, themes] of Object.entries(recorded)) for (const [label, { star
       const f = await setup(page as Page, lower[label]!, {}), list = say.split(", ").map(press);
       if (overStep(page, lower[label]!)) {
         const held = list.reduce((own, one) => pressed(lower[label]!, own, one), {} as LookValues);
-        [after, back] = [paint(lower[label]!, held), paint(lower[label]!, takenBack(lower[label]!, held, list.at(-1)!))];
-      }
+        [after, back] = [paint(lower[label]!, held), paint(lower[label]!, takenBackWhole(lower[label]!, held, list.at(-1)!))];
+      } else [after, back] = wanted(page === "themes" ? {} : lower[label]!, {}, list, after!, back!) as [string, string];
       expect(picture(drawn(f.below, await f.own()))).toBe(start);
       let p = await f.openKind();
       for (const [name, desktop] of list) edit(p.card, name, false, desktop);
-      expect.soft(picture(drawn(f.below, await p.save())), "while the change holds").toBe(after);
+      expect.soft(seen(picture(drawn(f.below, await p.save()))), "while the change holds").toBe(seen(after));
       p = await f.openKind();
       const [name, desktop] = list.at(-1)!;
       edit(p.card, name, true, desktop);
-      expect.soft(picture(drawn(f.below, await p.save())), "the last field Reset").toBe(back);
+      expect.soft(seen(picture(drawn(f.below, await p.save()))), "the last field Reset").toBe(seen(back));
       p = await f.openKind();
       resetEverything(p.card, true);
       const left = await p.save();
-      expect.soft(picture(drawn(f.below, left)), "every field Reset").toBe(start);
+      expect.soft(seen(picture(drawn(f.below, left))), "every field Reset").toBe(seen(start));
       expect(left).toEqual({});
     });
   });
@@ -235,17 +288,18 @@ for (const [page, themes] of Object.entries(recordedStored)) for (const [label, 
       const f = await setup(page as Page, storedThemes[label]!, storedValues[stored]!), [name, desktop] = press(say);
       if (overStep(page, storedThemes[label]!)) {
         const held = pressed(storedThemes[label]!, storedValues[stored]!, press(say));
-        [after, back] = [paint(storedThemes[label]!, held), paint(storedThemes[label]!, takenBack(storedThemes[label]!, held, press(say)))];
-      }
+        [after, back] = [paint(storedThemes[label]!, held), paint(storedThemes[label]!, takenBackWhole(storedThemes[label]!, held, press(say)))];
+      } else if (page === "editor") [after, back] = wanted(storedThemes[label]!, storedValues[stored]!, [press(say)], after!, back!) as [string, string];
+      else [after, back] = wanted({}, { ...storedThemes[label]!, ...storedValues[stored]! }, [press(say)], after!, back!, true) as [string, string];
       expect(picture(drawn(f.below, await f.own()))).toBe(start);
       for (const visit of ["the first press", "the same press again"]) {
         const p = await f.openKind();
         edit(p.card, name, false, desktop);
-        expect.soft(picture(drawn(f.below, await p.save())), visit).toBe(after);
+        expect.soft(seen(picture(drawn(f.below, await p.save()))), visit).toBe(seen(after));
       }
       let p = await f.openKind();
       edit(p.card, name, true, desktop);
-      expect.soft(picture(drawn(f.below, await p.save())), "that field Reset").toBe(back);
+      expect.soft(seen(picture(drawn(f.below, await p.save()))), "that field Reset").toBe(seen(back));
       p = await f.openKind();
       resetEverything(p.card, true);
       expect(await p.save(), "every field Reset").toEqual({});

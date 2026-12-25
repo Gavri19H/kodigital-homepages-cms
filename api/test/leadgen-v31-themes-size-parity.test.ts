@@ -404,6 +404,7 @@ describeDb("theme_controls threading (v3.1 §7/§12, adversarial review MAJOR-1)
   // 19px = fieldPaddingBlockForPx(60), the same single derivation the theme
   // tier uses. This test's own purpose — theme_controls threading reaches the
   // render on all 3 paths — is unchanged and still proven byte-exactly.
+  // X115 and X116: a stored width over 300 px ends with its place (max-width:100%), on all three paths.
   it("PATH 1/3 — runtime GET /lg/:slug renders the node's custom_px width inline (ctx reaches fieldSizeStyle)", async () => {
     const fx = await seedActivatedFixture("size-runtime", true);
     await assignTheme(fx.h.env, fx.funnelPublicId);
@@ -411,7 +412,7 @@ describeDb("theme_controls threading (v3.1 §7/§12, adversarial review MAJOR-1)
     const res = await app.request(`${TENANT_ORIGIN}/lg/size-runtime`, {}, fx.h.env);
     expect(res.status, await res.clone().text()).toBe(200);
     const html = await res.text();
-    expect(html).toContain('style="width:384px;min-height:60px;padding-top:19px;padding-bottom:19px;display:block;margin-left:auto;margin-right:auto"');
+    expect(html).toContain('style="width:384px;max-width:100%;min-height:60px;padding-top:19px;padding-bottom:19px;display:block;margin-left:auto;margin-right:auto"');
   });
 
   it("PATH 2/3 — POST /sections/preview (section-in-frame) renders the SAME custom_px width", async () => {
@@ -430,7 +431,7 @@ describeDb("theme_controls threading (v3.1 §7/§12, adversarial review MAJOR-1)
     );
     expect(res.status, `preview: ${await res.clone().text()}`).toBe(200);
     const body = (await res.json()) as { preview: { desktop: string } };
-    expect(body.preview.desktop).toContain('style="width:384px;min-height:60px;padding-top:19px;padding-bottom:19px;display:block;margin-left:auto;margin-right:auto"');
+    expect(body.preview.desktop).toContain('style="width:384px;max-width:100%;min-height:60px;padding-top:19px;padding-bottom:19px;display:block;margin-left:auto;margin-right:auto"');
   });
 
   it("PATH 3/3 — POST /variants/:id/preview (composed-variant preview) renders the SAME custom_px width", async () => {
@@ -444,7 +445,7 @@ describeDb("theme_controls threading (v3.1 §7/§12, adversarial review MAJOR-1)
     );
     expect(res.status, `composed preview: ${await res.clone().text()}`).toBe(200);
     const body = (await res.json()) as { preview: { html: string } };
-    expect(body.preview.html).toContain('style="width:384px;min-height:60px;padding-top:19px;padding-bottom:19px;display:block;margin-left:auto;margin-right:auto"');
+    expect(body.preview.html).toContain('style="width:384px;max-width:100%;min-height:60px;padding-top:19px;padding-bottom:19px;display:block;margin-left:auto;margin-right:auto"');
   });
 
   it("REGRESSION — absent design_overrides.size renders NO style attribute on the field, on all 3 paths (byte-identical, strictly additive)", async () => {

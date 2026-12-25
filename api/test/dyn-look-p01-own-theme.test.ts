@@ -636,7 +636,7 @@ it("a field with its own width inherits the theme height", async () => {
     design_overrides: { size: { width: { custom_px: 384 } } } };
   update.run(JSON.stringify({ components: [field] }), section);
   try {
-    const height = (html: string) => html.match(/style="width:384px;min-height:(\d+px)/)?.[1];
+    const height = (html: string) => html.match(/style="width:384px;max-width:100%;min-height:(\d+px)/)?.[1];
     const expected = height(await page(await saved("controls", "field_height", "large")));
     expect(expected).toBeDefined();
     expect(height(await page(own))).not.toBe(expected);

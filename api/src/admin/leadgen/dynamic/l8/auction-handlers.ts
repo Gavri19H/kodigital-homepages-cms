@@ -174,6 +174,9 @@ export async function putMembers(c: AdminContext): Promise<Response> {
   if (!auction) return missingAuction(c);
   const body = await bodyOf(c);
   if (!Array.isArray(body?.members)) return c.json({ error: "Send a list of product offers and their shares." }, 400);
+  if (body.members.length && body.members.every(member => isRecord(member) && member.share === 0)) {
+    return c.json({ error: "Enter a share above 0 for at least one product offer, so visitors can be sent to it." }, 400);
+  }
   const seen = new Set<string>();
   for (const member of body.members) {
     if (!isRecord(member) || typeof member.offer !== "string" || !member.offer.trim() || seen.has(member.offer)) {
@@ -294,7 +297,9 @@ export async function tryVisitor(c: AdminContext): Promise<Response> {
   const winner = result.status === 200 ? result.body.offer : null;
   // Checkout reads the auction separately. A concurrent edit must not pair its new winner
   // with exclusions or a share decision from the older snapshot.
-  const expected = pickBySplit(participating.map(id => ({ id })), shares, visitor);
+  // With every stored share at 0, checkout takes the first offer the rules leave in (l8/resolve.ts).
+  const expected = auction.members.some(m => m.share > 0)
+    ? pickBySplit(participating.map(id => ({ id })), shares, visitor) : participating.length ? { id: participating[0]! } : null;
   if (expected?.id !== winner?.id || (result.status === 200 && (result.body.arm === "only_one") !== (participating.length === 1))) {
     return c.json({ error: "The auction changed during this check. Try the visitor again." }, 409);
   }

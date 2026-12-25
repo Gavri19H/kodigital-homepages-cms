@@ -2,7 +2,9 @@ import { isAnswered } from "../../../runtime/dependencies";
 import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
 import { splitName } from "../shared/picks";
 import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
-import { reportingUrl, type Runners } from "./core";
+import type { Runners } from "./core";
+import { googleWithoutPersonalData } from "../../../google-address";
+import { partnerAddress, partnerRule, partnerValues } from "./page-address";
 import { pickBrowserTemplate } from "./picks";
 
 type Context = Parameters<Runners["pixel"]>[1];
@@ -45,7 +47,7 @@ function resolveField(field: Field, ctx: Context, fbMatching: boolean): unknown 
     switch (source.event) {
       case "event_id": value = ctx.eventId; break;
       case "ts_ms": value = Date.now(); break;
-      case "page_url": value = reportingUrl(window.location.href); break;
+      case "page_url": value = partnerAddress(window.location.href); break;
     }
   }
   for (const transform of field.t ?? []) {
@@ -189,6 +191,7 @@ function googleAds(win: PixelWindow, tag: string, label: string, fields: Fields,
   if (!googleTags.has(tag)) {
     loadScript(googleScript(tag));
     win.gtag("js", new Date());
+    googleWithoutPersonalData(win, partnerRule(), win.gtag);
     win.gtag("config", tag, { send_page_view: false });
     googleTags.add(tag);
   }
@@ -329,7 +332,7 @@ function customPixel(entry: PixelEntry, event: string, fields: Fields): boolean 
 
 export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
   if (ctx.test || !cell.e || cell.c === "s" || cell.c === "app") return [];
-  const read = ctx.values;
+  const read = partnerValues(ctx.values);
   ctx = { ...ctx, values: ref => ref === ECOMMERCE_REF ? read(ref) ?? ecommerceOf(ctx.props) : read(ref) };
   const { plan } = ctx;
   const win = window as PixelWindow;

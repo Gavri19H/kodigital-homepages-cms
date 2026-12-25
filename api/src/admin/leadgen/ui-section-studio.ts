@@ -110,6 +110,7 @@ import { module as outline, plainTypeLabels } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
 import { module as libraryBox } from "./studio/library-box";
 import { PRUNE_DELETED_ANSWER } from "./studio/prune-deleted-answer";
+import { newPopupScript } from "./studio/new-popup";
 import { module as preview } from "./studio/preview";
 import { module as play } from "./studio/play";
 import { differentHereModule, copyLookModule } from "./looks-copy/studio";
@@ -5891,6 +5892,7 @@ ${ENGINE_WAY_SCRIPT}
   ${STUDIO_SCREEN_ACTIONS_SCRIPT}
   ${checkPanelScript}
   ${workspaceScript}
+  ${newPopupScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
 
@@ -10060,7 +10062,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       }
       clearDropClasses();
       dropHint = null;
-      var over = doc.elementFromPoint(fx, fy);
+      var over = doc.elementFromPoint(fx, fy);${inspector ? `
+      // The selection's own marks (its handles, the height handle of m04.ts) lie over the parts: what is under them decides.
+      var marks = '[data-selection-chrome],[data-m04-height-handle]';
+      if (over && over.closest && over.closest(marks)) {
+        over = Array.prototype.filter.call(doc.elementsFromPoint(fx, fy), function (el) { return !el.closest(marks); })[0] || null;
+      }` : ""}
       var host = over && over.closest ? over.closest('[data-question-id]') : null;
       if (!host || host.getAttribute('data-question-id') === qid) {
         // R7 U11a fix-cycle parity restore (conductor-ruled, post-SHIP MINOR

@@ -23,6 +23,7 @@ const WRITERS: Record<string, [Class, string]> = {
   [A + "dynamic/l11/routes.ts::putConnectors"]: [G, "PUT /dyn/l11/quotes/:quote/connectors"],
   [A + "dynamic/l12/flow-routes.ts::putFlow"]: [G, "PUT /dyn/l12/flow"],
   [A + "dynamic/l6/progress-handlers.ts::handler"]: [G, "PUT /dyn/l6/progress"],
+  [A + "dynamic/l7/new-popup-handler.ts::handler"]: [G, "POST /dyn/l7/new-popup/remove"],
   [A + "dynamic/l7/settings-handlers.ts::handler"]: [G, "PUT /dyn/l7/settings"],
   [A + "looks-header/settings.ts::handler"]: [OTHER, "F6: headerDisplayModeIssues refuses classic funnels before engineSwitchRefusal; guard called too"],
   [F + "putFunnelFrameHandler"]: [G, "PUT /funnels/:id/frame"],
@@ -192,6 +193,11 @@ const CASES: Case[] = [
     { counter: { place: "header", format: "number", total: 12, start_offset: 0, hide_on: [] } })],
   ["PUT /dyn/l7/settings", "newer", () => { area("popups", { rules: [], note: "stored by an older editor" });
     return w.call("PUT", "/dyn/l7/settings?quote=" + quote().public_id, { rules: [] }); }],
+  ["POST /dyn/l7/new-popup/remove", "newer", () => {
+    const popup = "lgs_00000000000000000000000NEW";
+    run("INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json, display_mode) VALUES (?, 'New', 'quote_funnel', 'life', '', '{\"components\":[]}', 'popup')", popup);
+    area("popups", { rules: [{ id: "menu-x", popup, trigger: { kind: "manual" }, where: [], once: false }] });
+    return w.call("POST", "/dyn/l7/new-popup/remove", { quote: quote().public_id, popup }); }],
   ["PUT /funnels/:id/frame", "older", () => w.call("PUT", "/funnels/" + fid() + "/frame", { frame_config_json:
     { ...parse(one("SELECT frame_config_json FROM leadgen_funnels WHERE id = ?", older.id).frame_config_json), progress: { style: "dyn_sections" } } })],
   ["PUT /funnels/:id/theme", "older", () => w.call("PUT", "/funnels/" + fid() + "/theme", { theme_json: { theme_id: DYN_THEME } })],

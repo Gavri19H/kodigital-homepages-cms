@@ -1087,6 +1087,17 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       const box = got === null && real === "margin-top" && !pseudo && listed(el) ? w.getComputedStyle(el.parentElement!) : null;
       css[p] = got !== null ? `${Math.round(got) || 0}px`
         : box ? box.getPropertyValue(rowStart.matches(`:nth-child(1 of ${o.shown})`) ? "margin-top" : "row-gap").trim() : cs.getPropertyValue(real).trim();
+      // Ruling: the space above/below of a question with a field stands around the whole question (label, field, help),
+      // no longer on the field (css.ts questionEdges). Read it there; compare() takes it for the two space keys only.
+      if (arg.role === "input" && !pseudo && (real === "margin-top" || real === "margin-bottom")) {
+        const whole = el.closest?.(".lg-field-boxed") ?? el.closest?.(".lg-currency,.lg-address,.lg-name-group") ?? el;
+        const side = real === "margin-top" ? "previousElementSibling" : "nextElementSibling";
+        let next = whole[side];
+        while (next?.matches("style")) next = next[side];
+        next ??= whole.parentElement?.[side] ?? null;
+        const edgeOf = next?.matches(real === "margin-top" ? ".lg-label" : ".lg-field-help") ? next : whole;
+        css[p.replace("--x29-", "--x29-question-")] = w.getComputedStyle(edgeOf).getPropertyValue(real).trim();
+      }
     }
     const roles: Record<string, string> = {};
     for (const r of arg.colourRoles) roles[r] = toRgb(own.getPropertyValue(`--lg-dyn-role-${r}`).trim());
@@ -1972,7 +1983,10 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
         else results.set(key, { ok: true, message: `${what}: unchanged outside the breakpoint on ${els.length} element(s)` });
         continue;
       }
-      const result = compare(role.id, stored(key), check, v, els, c, before, option === undefined ? partLooks : undefined);
+      const asked = (list: typeof els) => role.id !== "input" || (key !== "place.above" && key !== "place.below") ? list
+        : list.map(el => ({ ...el, css: Object.fromEntries(Object.entries(el.css)
+          .map(([p, value]) => [p, el.css[p.replace("--x29-", "--x29-question-")] ?? value])) }));
+      const result = compare(role.id, stored(key), check, v, asked(els), c, asked(before), option === undefined ? partLooks : undefined);
       if (missing) { fail(key, missing + result.message); continue; }
       if (option !== undefined && !result.ok) { fail(key, result.message); continue; }
       // A second option, chart kind or state drawing cannot erase an earlier failure on this key.

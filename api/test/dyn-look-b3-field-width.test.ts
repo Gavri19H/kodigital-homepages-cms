@@ -54,16 +54,17 @@ describe("a part's own width and its place", () => {
   describe.each(Object.entries(PRESETS))("Width %s, %s px", (preset, px) => {
     beforeAll(async () => { await both.show([...ENTRIES.map(entry => part(entry, preset)), next()]); });
     // Preview's phone is 390 px wide, never 320.
-    for (const width of SCREENS) for (const where of PLACES.filter(p => p !== "preview" || width !== 320)) it(`${where}, ${width}: nothing passes its place but the two parts accepted by name`, async () => {
+    for (const width of SCREENS) for (const where of PLACES.filter(p => p !== "preview" || width !== 320)) it(`${where}, ${width}: nothing passes its place but Small on a 320 px phone`, async () => {
       const { place, sideways, seen } = await both.measure(where, width, read, ENTRIES.map(idOf));
-      // S0, rows 3816 and 3817: these are the older stored widths. Answer choices and a plain number field set to more than the place run past a
-      // phone's edge, as on live; accepted by name until their Width row stores a look (then: nothing at all). In the editor as on the page.
-      const asLive = px > place ? ["q_part_choice", "q_part_number"] : [];
+      // Contract X115 and X116: Medium and Large end with the place, Choice and Number with the older stored width included. Small (300 px) keeps
+      // its live drawing on a 320 px phone: 1 px sideways, stored on three live screens.
+      const asLive = px === 300 && px > place ? ["q_part_choice", "q_part_number"] : [];
       const past = Object.entries(seen).flatMap(([id, s]) => s && s.out > 1 ? [`${id}: ${s.out} px past, ${s.what}`] : []), gone = Object.entries(seen).flatMap(([id, s]) => s ? [] : [id]);
       console.log("B3 width", preset, where, width, JSON.stringify({ place, sideways, past, gone, without: place >= px ? Object.entries(seen).flatMap(([id, s]) => s && !s.widths.some(v => Math.abs(v - px) <= 1) ? [`${id} ${s.widths.join("/")}`] : []) : "no room" }));
       expect(gone, "every part is drawn, or this case says nothing").toEqual([]);
       expect.soft(past.map(line => line.split(":")[0]).sort()).toEqual(asLive);
-      if (!asLive.length) expect.soft(sideways).toBeLessThanOrEqual(0);
+      // The editor's canvas is 390 or 1280 wide, never 320: there only its own marks scroll it (55 px on Linux), no part passes its place.
+      if (!asLive.length && !(where === "canvas" && width === 320)) expect.soft(sideways).toBeLessThanOrEqual(0);
     }, 120_000);
   });
 });

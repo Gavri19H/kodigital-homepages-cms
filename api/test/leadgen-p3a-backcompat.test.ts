@@ -165,6 +165,13 @@ describe("P3a back-compat byte gate — no-layout content is byte-identical to p
     const frozen = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, string>;
     expect(Object.keys(actual).sort(), "fixture key set must match").toEqual(Object.keys(frozen).sort());
     for (const k of Object.keys(frozen)) {
+      // X115 and X116: a stored Medium or Large width ends with its place. These 15 bytes alone are new, and only in a part that has such a width.
+      if (k.endsWith("_sized")) {
+        // Only a part's own width: a max-width (the icon card grid's own cap) is not one.
+        const capped = frozen[k]!.replace(/(?<![-\w])width:(\d+)px;/, (at, px) => Number(px) > 300 ? at + "max-width:100%;" : at);
+        expect(actual[k], `${k}: only the width's end is new`).toBe(capped);
+        continue;
+      }
       expect(actual[k], `${k}: no-layout render drifted from the frozen pre-P3a pin`).toBe(frozen[k]);
     }
   });

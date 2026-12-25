@@ -75,6 +75,8 @@
 // stored on the Offer, so whoever runs a test click can read what happened on
 // the Offer page instead of in Workers Logs.
 
+import { personalRule } from "../public/leadgen/personal-address";
+import { linkRows, loadPersonalValues, personalParameters } from "../public/leadgen/personal-answers";
 import type { Env } from "../env";
 import { resolveAllowedOutboundSecretReference } from "../env";
 import { deriveFbc } from "./s2s-dispatch";
@@ -507,6 +509,21 @@ export function clickoutMetaFbp(raw: string | undefined): string {
   return META_FBP_RE.test(t) ? t : "";
 }
 
+// The link parameters that fill a personal answer in the funnel this click came from (Flow > "Fill answers from the link").
+// null: they can't be read.
+async function filledFromLink(db: D1Database, auctionInstanceId: string): Promise<string[] | null> {
+  try {
+    const flow = await db.prepare(`SELECT f.quote_id, s.json FROM leadgen_auction_result_log a JOIN leadgen_funnels f ON f.public_id = a.funnel_id
+      JOIN leadgen_dyn_quote_settings s ON s.quote_id = f.quote_id AND s.area = 'flow' WHERE a.auction_instance_id = ? LIMIT 1`)
+      .bind(auctionInstanceId).first<{ quote_id: number; json: string }>();
+    const rows = linkRows(flow?.json ?? null);
+    if (!flow || personalParameters(rows, null).length === 0) return [];
+    return personalParameters(rows, await loadPersonalValues(db, flow.quote_id).catch(() => null));
+  } catch {
+    return null;
+  }
+}
+
 // Build the Graph API body (exported for the tests that pin its shape).
 export async function buildClickoutMetaBody(
   offer: ClickoutMetaOffer,
@@ -514,7 +531,9 @@ export async function buildClickoutMetaBody(
   auction: ClickoutMetaAuction,
   eventId: string,
   now: number,
+  filled: readonly string[] | null = [],
 ): Promise<Record<string, unknown>> {
+  const page = httpUrlOrNull(click.page_url) ?? `https://${click.host}/`;
   const userData: Record<string, unknown> = {};
   const fbc = clickoutMetaFbc(auction, now);
   if (fbc !== "") userData.fbc = fbc;
@@ -535,7 +554,8 @@ export async function buildClickoutMetaBody(
     event_time: Math.floor(now / 1000),
     event_id: eventId,
     action_source: "website",
-    event_source_url: httpUrlOrNull(click.page_url) ?? `https://${click.host}/`,
+    // Without personal data; without its whole query when nobody can say what this funnel's link parameters fill.
+    event_source_url: filled ? personalRule(filled).clean(page) : personalRule([]).clean(page.split(/[?#]/)[0]!),
     user_data: userData,
   };
   const value = clickoutMetaValue(offer, clickoutMetaClickedBid(auction, offer.public_id, click));
@@ -690,7 +710,8 @@ async function send(
     // who fixes a missing setting does not find the next click eaten.
     if (!(await claimSlot(env, key))) return { status: "deduped", event_id: eventId };
 
-    const body = await buildClickoutMetaBody(offer, click, auction, eventId, now);
+    const filled = /[?#]/.test(click.page_url) ? await filledFromLink(db, click.auction_instance_id) : [];
+    const body = await buildClickoutMetaBody(offer, click, auction, eventId, now, filled);
     const url = new URL(destination.endpoint);
     url.searchParams.set("access_token", destination.token);
     let res: Response;

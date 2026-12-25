@@ -148,7 +148,8 @@ it("finds a trial's renewal price by public product key even when the target has
   const { button, line, tap } = mount("{renews_at} / {period}", { products: ["trial", "month"], picked_first: "trial" });
   expect(button("four")).toBeUndefined();
   expect(button("trial").querySelector("[data-l9-price]")!.textContent).toBe("$4.99");
-  expect(line()!.textContent).toBe("$29.99 / 1 week");
+  // Ruling: the renewal line's rhythm is the one of the plan renewed INTO.
+  expect(line()!.textContent).toBe("$29.99 / 4 weeks");
   tap("month");
   expect(button("month").querySelector("[data-l9-price]")!.textContent).toBe("$9.99");
   expect(line()!.textContent).toBe("$39.99 / 1 month");

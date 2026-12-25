@@ -24,7 +24,7 @@ import { bindingFields, companionTargets, isPartSpacing, isRowMembership, MAX_ME
 import { MAP_ROWS, type MapRow } from "./map/index";
 import { drawnInMarkup, exclusivePartners, bindingHomes, itemMembers, lookSpecOf, oldFieldOf, oldToLook, rowFor, rowLookKey, rowRoles } from "./project";
 import { groupsOfKind, mergedLooks, PART_ENTRIES, rowKeys, saveLooks, withCompanions, type LookChange, type LookSaveRequest } from "./save";
-import { validateLook, type LookValues } from "./shape";
+import { parseLookKey, validateLook, type LookValues } from "./shape";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -44,6 +44,11 @@ function setPath(record: Obj, path: string, value: unknown): Obj {
   for (const k of segs.slice(0, -1)) o = (isObj(o[k]) || Array.isArray(o[k]) ? o[k] : (o[k] = {})) as Obj;
   o[segs.at(-1)!] = value;
   return record;
+}
+
+function dropPath(record: Obj, path: string): void {
+  const segs = path.split("."), parent = at(record, segs.slice(0, -1));
+  if (isObj(parent)) delete parent[segs.at(-1)!];
 }
 
 /** One control a save changed: its row, the node's index path (part scope) and its stored value. */
@@ -252,6 +257,79 @@ export function inForce(row: MapRow, frame: Obj, looks: unknown): string | undef
   return `In force: ${words.join(", ")}.${set.some(other => !other.includes("@")) ? "" : ` ${choice} on other screens.`}`;
 }
 
+/** An old choice of the part that stays stored under a look of one of its values (save.ts stillSupplies). No option means that mix, so
+ *  the view shows none and holds the choice's other values as looks: `paths` its fields, `keys` the typed looks, `carry` the others. */
+function overridden(row: MapRow, record: Obj) {
+  if (row.binding.owner !== "part" || row.look_kind !== "preset" || row.binding.fields || row.companions || row.look.length < 2
+    || isPartSpacing(row)) return;
+  const values = roleLooks(record.look, row.role), own = values && oldFieldOf(row, record);
+  // A choice of a shadow alone still counts beside numbers for one width.
+  const shadow = row.look.every(key => key.startsWith("box.shadow."));
+  if (!own || shadow && !row.look.some(key => values[key] !== undefined)) return;
+  // A transparent card draws no line either, unless a border was picked for it.
+  const lineless = own.look["box.border.style"] === "none" || (own.stored === "transparent" && row.look.includes("box.border.style")
+    && at(record, ["props", "dyn", "card_border"]) == null);
+  const supplied: LookValues = lineless ? { ...own.look, "box.border.width": 0 } : own.look;
+  const keys = Object.keys(values).filter(key => {
+    const base = parseLookKey(key)?.base;
+    return base && !(shadow && base !== key) && [base, ...exclusivePartners(base)].some(k => Object.hasOwn(supplied, k));
+  });
+  if (!keys.length) return;
+  // The line a typed width brought is one thing: its colour goes with it when the choice is pressed again.
+  if (lineless) keys.push(...Object.keys(values).filter(key => key.startsWith("box.border.colour") && !keys.includes(key)
+    && values[key.replace("colour", "width")] !== undefined));
+  const paths = new Set(bindingHomes(row, record).filter(path => at(record, path.split(".")) !== undefined));
+  for (const e of row.binding.valueMap) if (e.path && holdsField(record, { path: e.path, stored: e.stored })) paths.add(e.path);
+  const carry: LookValues = Object.fromEntries(Object.entries(supplied).filter(([key]) =>
+    ![key, ...exclusivePartners(key)].some(k => Object.hasOwn(values, k))));
+  // "Outline only" is the card's own line, and the design draws that without a look; the map's name for its colour is a darker grey.
+  if (row.binding.path === "props.background" && own.stored === "outline") delete carry["box.border.colour"];
+  return { control: row.control, role: row.role, stored: own.stored, paths, keys, values, carry };
+}
+
+/** The old choices that stay stored under the looks of `node` and that its view leaves out: the plan route's reply names them on the part,
+ *  so the save of a part whose stored record has no look yet still finds them. */
+export function keptPresets(node: unknown, rows: readonly MapRow[] = MAP_ROWS): Obj | undefined {
+  if (!isObj(node) || !isObj(node.look)) return;
+  const kept = partLookRows(node, rows).flatMap(row => {
+    const mixed = overridden(row, node);
+    return mixed ? [[row.control, { fields: Object.fromEntries([...mixed.paths].map(path => [path, at(node, path.split("."))])), carry: mixed.carry }]] : [];
+  });
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** `content` (`before` as stored) with those choices back under every control nobody picked an option of since, and without the list and the
+ *  fields the view added on such a part; the same object when there is none. */
+export function partKeptBack(before: unknown, content: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
+  const listed = [...walk(componentsOf(content))].filter(([node]) => Object.hasOwn(node, "kept_presets"));
+  if (!listed.length) return content;
+  const out = structuredClone(content), opened = byQuestion(before);
+  for (const [, nodePath] of listed) {
+    const list = siblingsAt(out, nodePath) as Obj[], node = list[nodePath.at(-1)!]!, kept = node.kept_presets, local = partLookRows(node, rows);
+    const stored: Obj = structuredClone(opened.get(node.question_id as string) ?? { type: node.type });
+    delete node.kept_presets;
+    let back = false;
+    for (const row of local) {
+      const own = isObj(kept) && kept[row.control];
+      if (!isObj(own) || !isObj(own.fields)) continue;
+      const fields = Object.entries(own.fields), looks = roleLooks(node.look, row.role);
+      if (Array.isArray(node.unmatched_presets) && node.unmatched_presets.includes(row.control)) {
+        if (fields.some(([path]) => at(node, path.split(".")) !== undefined)) continue;
+        for (const [path, value] of fields) setPath(node, path, value);
+        back = true;
+      } else if (!fields.every(([path, value]) => same(at(node, path.split(".")), value))) continue;
+      // The same option pressed again takes back what was typed over it.
+      else for (const key of overridden(row, node)?.keys ?? []) delete looks?.[key];
+      for (const [path, value] of fields) setPath(stored, path, value);
+      for (const [key, value] of Object.entries(isObj(own.carry) ? own.carry : {})) if (looks && same(looks[key], value)) delete looks[key];
+      if (looks && !Object.keys(looks).length) delete (node.look as Obj)[row.role];
+      if (isObj(node.look) && !Object.keys(node.look).length) delete node.look;
+    }
+    if (back) list[nodePath.at(-1)!] = withoutEchoes({ ...stored, look: node.look }, node, local.filter(row => !staysInField(row)), node.look) as typeof node;
+  }
+  return out;
+}
+
 /** The editor view distinguishes a custom value from a missing preset (the default). A part carries the controls whose
  *  stored look none of their options means; a frame has its own list (`unmatched`), so no save can store it. */
 function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "part" | "frame" = "part", unmatched = new Set<string>()): Obj {
@@ -285,6 +363,8 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
     if (!compatible) unmatched.add(row.control);
   }
   for (const row of hidden) unmatched.add(row.control);
+  const mixed = rows.flatMap(row => overridden(row, record) ?? []);
+  for (const { control } of mixed) unmatched.add(control);
   const flagged = owner === "part" && unmatched.size > 0, stale = hidden.filter(row => oldFieldOf(row, record));
   if (!shown.length && !flagged && !stale.length) return record;
   const out = structuredClone(record);
@@ -293,6 +373,10 @@ function readBack(record: Obj, rows: readonly MapRow[], looks: unknown, owner: "
     delete (at(out, segs.slice(0, -1)) as Obj)[segs.at(-1)!];
   }
   for (const f of shown) setPath(out, f.path, structuredClone(f.stored));
+  for (const { role, paths, carry } of mixed) {
+    Object.assign(roleLooks(out.look, role)!, carry);
+    for (const path of paths) dropPath(out, path);
+  }
   if (flagged) out.unmatched_presets = [...unmatched];
   return out;
 }
@@ -310,6 +394,19 @@ function withoutEchoes(stored: Obj, now: Obj, rows: readonly MapRow[], looks: un
   let out = now;
   for (const { row, source } of controls(rows, stored)) {
     if (restoresSpacing(row, now, looks)) continue;
+    const mixed = overridden(row, stored);
+    if (mixed) {
+      const field = oldFieldOf(row, now), untouched = Array.isArray(now.unmatched_presets) && now.unmatched_presets.includes(row.control);
+      // A planner's save keeps the old field too; one value of it typed equal to the old one is an edit, no echo of the view.
+      const view = Object.entries(mixed.carry).every(([key, value]) => same(roleLooks(now.look, row.role)?.[key], value));
+      const echo = untouched || (field && (view || !same(field.stored, mixed.stored)));
+      // "Default" takes the control's own values out of the view (inspector dropUnmatchedLook), not what the view added to them.
+      const added = Object.entries(mixed.carry).filter(([key, value]) => (echo || (!field && !row.look.includes(key)))
+        && same(roleLooks(now.look, row.role)?.[key], value));
+      if (out === now && (added.length || (untouched && !field))) out = structuredClone(now);
+      if (untouched && !field) for (const path of mixed.paths) setPath(out, path, structuredClone(at(stored, path.split("."))));
+      for (const [key] of added) delete roleLooks(out.look, row.role)![key];
+    }
     const f = shownField(row, stored, looks, source);
     if (!f || !(source ? holdsField(out, f) : same(oldFieldOf(row, out)?.look, f.look))) continue;
     if (out === now) out = structuredClone(now);
@@ -345,6 +442,13 @@ function editOf(row: MapRow, stored: Obj | undefined, now: Obj, looks: unknown, 
     const kept = [...source.fields, ...companionTargets(row)].every(({ role, key }) =>
       same(roleLooks(looks, role)?.[key], roleLooks(nowLooks, role)?.[key]));
     return kept ? { value: null, selector } : null;
+  }
+  // A copied part brings its old choice and the looks over it along: nobody picked anything.
+  if (!stored && overridden(row, now)) return null;
+  const mixed = resets && stored && overridden(row, stored);
+  if (mixed && same(oldFieldOf(row, now)?.stored, mixed.stored) && mixed.keys.every(key => same(roleLooks(nowLooks, row.role)?.[key], mixed.values[key]))) {
+    // The view showed no option, so the same one here was pressed again: it takes back what was typed over it.
+    return { value: null, prune: { [row.role]: Object.fromEntries(mixed.keys.map(key => [key, null])) } };
   }
   const off = outOfForce(row, looks);
   const own = stored && !off && oldFieldOf(row, stored);

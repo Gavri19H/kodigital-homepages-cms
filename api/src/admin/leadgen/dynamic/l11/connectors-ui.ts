@@ -3,6 +3,7 @@ import { PIXEL_PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/pix
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { escapeHtml } from "../../../templates/layout";
+import { confirmEs5 } from "../../studio/messages";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
 
@@ -117,6 +118,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var save = find('[data-l11-save]');
   var listeners = new Set();
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
+  var confirmStep = ${confirmEs5};
   function vaultPath(id) { return '/api/admin/leadgen/dyn/vault/connector/' + encodeURIComponent(id); }
   // Track attempted key names while a UUID minted here is known to be local.
   var freshKeys = new Map();
@@ -807,13 +809,24 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       var connector = area.connectors.find(function (item) { return item.id === id; });
       if (connector) edit(clone(connector), choiceFor(connector), false);
     } else if (action.hasAttribute('data-l11-remove')) {
-      discardFresh(id, card, function () {
-        access.set(Object.assign({}, area, {
-          connectors: area.connectors.filter(function (item) { return item.id !== id; }),
-          plan: area.plan.map(function (row) {
-            return Object.assign({}, row, { cells: row.cells.filter(function (cell) { return cell.connector_id !== id; }) });
-          })
-        }));
+      var removed = area.connectors.find(function (item) { return item.id === id; });
+      if (!removed) return;
+      confirmStep({
+        title: 'Remove \u201c' + removed.name + '\u201d from this funnel?',
+        body: 'Its settings and what the event plan sends to it go. ' + (freshKeys.has(id)
+          ? 'It was not saved yet: its keys are gone for good at once.'
+          : 'It stops with the next Save. Its keys are then gone for good, unless another funnel uses them.'),
+        confirm: 'Remove', cancel: 'Cancel'
+      }).then(function (yes) {
+        if (!yes || !area.connectors.some(function (item) { return item.id === id; })) return;
+        discardFresh(id, card, function () {
+          access.set(Object.assign({}, area, {
+            connectors: area.connectors.filter(function (item) { return item.id !== id; }),
+            plan: area.plan.map(function (row) {
+              return Object.assign({}, row, { cells: row.cells.filter(function (cell) { return cell.connector_id !== id; }) });
+            })
+          }));
+        });
       });
     }
   });

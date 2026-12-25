@@ -71,7 +71,8 @@ it("excludes nested controls, cards, badges and their contents from the column r
 // Full theme sheets from 58199a345, in key order, for the same responsive gaps and box settings.
 const unchanged = {
   button: "44f62d780dfa44bacac0d781e34851cbe3cda736871e627d0fd54be45e9eb01a",
-  input: "35ae7bb2ca0700f5efc298106867684bd7dfdc35eb894f93ceec98b08265cfd1",
+  // Ruling: the space of a question with a field stands around the whole question; only its space rules moved.
+  input: "8de10b3f04833af1da53ecbbd72f451617db87c0a029200176a50f3227689efc",
   info_card: "adfa706420086996551e4e526a647877de4612dae0c3d7517fcff9ea610f4d0e",
   chip: "5150d45dd7216366771ea2f5348b8d5934f5a1e1adeb618106efc635d169470d",
   answer_card: "87d5aafee91f6534fcc6a0417e85b3f659d4d3ab89c599df6c1dc43f2b1d482b",

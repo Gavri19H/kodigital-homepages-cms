@@ -2,6 +2,7 @@
 import { registerDynInspectorGroup, registerDynQuoteTab, registerDynThemeTab } from "../../../../admin/leadgen/dynamic/slots";
 import { listPopupsRoute } from "../../../../admin/leadgen/dynamic/l7/list-handler";
 import { popupsQuoteTab } from "../../../../admin/leadgen/dynamic/l7/popups-tab";
+import { removeNewPopupRoute } from "../../../../admin/leadgen/dynamic/l7/new-popup-handler";
 import { getPopupSettingsRoute, putPopupSettingsRoute } from "../../../../admin/leadgen/dynamic/l7/settings-handlers";
 import { showAsGroup } from "../../../../admin/leadgen/dynamic/l7/show-as";
 import { popupsThemeTab } from "../../../../admin/leadgen/dynamic/l7/theme-tab";
@@ -36,4 +37,5 @@ export function register(): void {
   registerDynAdminRoute(listPopupsRoute);
   registerDynAdminRoute(getPopupSettingsRoute);
   registerDynAdminRoute(putPopupSettingsRoute);
+  registerDynAdminRoute(removeNewPopupRoute);
 }

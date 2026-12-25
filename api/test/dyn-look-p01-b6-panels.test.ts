@@ -21,6 +21,8 @@ const theme = {
 const fill = { "box.fill.colour": "#7A2E9B" };
 const wide = { "box.border.width": 99 };
 const border = { "box.border.width": 3 };
+// Corners: the save adds a line where a width had none (5757d3fd3), and the other numbers of the shadow there, Medium (S0 row 4344).
+const line = { "box.border.style": "solid" }, medium = { "box.shadow.x": 0, "box.shadow.y": 4, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C0F" };
 const refresh = " Reload the section to refresh the canvas.";
 type Changes = Record<string, string | number>;
 type Reply = { refused?: { key: string; reason: string }[]; error?: string };
@@ -191,9 +193,9 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     await retained(bad);
   }
 
-  async function succeed(changes: Changes, expected: Changes) {
+  async function succeed(changes: Changes, expected: Changes, beside: Changes = {}) {
     await edit(changes);
-    const { message } = await submit(changes, part ? expected : changes);
+    const { message } = await submit(changes, part ? expected : { ...changes, ...beside });
     expect(await stored()).toEqual(expected);
     expect(message).toBe("Saved." + (part ? refresh : ""));
   }
@@ -203,7 +205,7 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
 it.each(widths)("B6 · %i px · Button saves the fill, explains the border refusal and retries only the corrected width", async width => {
   const panel = await openPanel("theme", width);
   await panel.partial(fill, wide);
-  await panel.succeed(border, { ...fill, ...border });
+  await panel.succeed(border, { ...fill, ...border, ...line }, line);
 }, 60_000);
 
 it.each(widths)("B6 · %i px · Different here keeps the headline size for correction, and Save says why it stops", async width => {
@@ -269,7 +271,7 @@ it.each(widths)("B6 · %i px · Button shows both reasons in reply order and an 
   await panel.partial(fill, bad);
   await panel.refusedOnly(bad);
   const corrected = { ...border, "box.shadow.blur": 8 };
-  await panel.succeed(corrected, { ...fill, ...corrected });
+  await panel.succeed(corrected, { ...fill, ...corrected, ...line, ...medium }, { ...line, ...medium });
 }, 60_000);
 
 it.each(widths)("B6 · %i px · Button shows a full refusal, keeps the entries and leaves the theme untouched", async width => {
@@ -282,7 +284,7 @@ it.each(widths)("B6 · %i px · Button shows a full refusal, keeps the entries a
 it.each(widths)("B6 · %i px · Button stores both valid settings and reports Saved.", async width => {
   const panel = await openPanel("theme", width);
   const changes = { ...fill, ...border };
-  await panel.succeed(changes, changes);
+  await panel.succeed(changes, { ...changes, ...line }, line);
 }, 60_000);
 
 it.each(widths)("B6 · %i px · Button names an unnamed border refusal without repeating the shadow name", async width => {

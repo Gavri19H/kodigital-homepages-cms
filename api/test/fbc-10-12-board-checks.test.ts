@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dialogs } from "./helpers/answer-dialog";
 import { createUuidV7 } from "../src/admin/conversions/actor-envelope";
 import type { PixelWarning } from "../src/admin/conversions/native-routes";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
@@ -309,7 +310,14 @@ describe("Facebook pixel changes in Funnel settings", () => {
     const ui = await openEditor();
     ui.document.querySelector('[data-tab="dyn-connectors"]')!.click();
     runInNewContext(CONNECTORS_SCRIPT, { document: ui.document, window: ui.window, fetch: ui.fetch, crypto });
-    ui.document.querySelector("[data-l11-list] [data-l11-remove]")!.click();
+    const asked = dialogs(ui.document), remove = () => ui.document.querySelector("[data-l11-list] [data-l11-remove]")!.click();
+    remove();
+    const [title, body] = await asked.answer(false);
+    expect(title).toMatch(/^Remove “.+” from this funnel\?$/);
+    expect(body).toContain("It stops with the next Save. Its keys are then gone for good, unless another funnel uses them.");
+    expect(ui.document.querySelector("[data-l11-status]")!.textContent).not.toBe("Unsaved changes");
+    remove();
+    await asked.answer(true);
     expect(ui.document.querySelector("[data-l11-status]")!.textContent).toBe("Unsaved changes");
     ui.document.querySelector('[data-tab="builder"]')!.click();
     const { pixel, saveButton } = ui.openSettings();

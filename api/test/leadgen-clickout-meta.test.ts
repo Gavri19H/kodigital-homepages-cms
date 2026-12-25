@@ -41,6 +41,8 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { buildLeadgenClickUrl } from "../src/public/leadgen/auction/banner";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { SEED_FACEBOOK_TEMPLATE } from "../src/leadgen/revenue-recon";
 import {
   CLICKOUT_META_EVENT_NAMES,
@@ -158,6 +160,7 @@ const MIGRATIONS = [
   "0057_leadgen_offer_test_verdict.sql",
   "0058_leadgen_offer_clickout_meta.sql",
   "0064_leadgen_meta_pixel.sql",
+  "0084_dynfunnel_foundation.sql",
 ] as const;
 
 const TENANT_HOST = "one.example.com";
@@ -423,6 +426,69 @@ describeDb("sendClickoutMetaConversion — what reaches Meta", () => {
     });
     // No fixed value, and a CPL offer has no click bid ⇒ no value sent.
     expect(body.data[0]).not.toHaveProperty("custom_data");
+  });
+
+  // S0-0193: the page address without personal data (public/leadgen/personal-address.ts), every other message letter for letter.
+  const page = "https://moneylantern.com/lg/business-loans";
+  async function message(page_url: string, more?: (sdb: SqliteDb) => void): Promise<string> {
+    const h = newHarness();
+    more?.(h.sdb);
+    const { offerPublicId } = ready(h, { testCode: "TEST34567" });
+    const f = stubFetch();
+    await sendClickoutMetaConversion(h.env, h.env.DB, offerRow(h.sdb, offerPublicId), { ...click(), page_url }, { now: 1790500000123 });
+    return String(f.metaCalls()[0]!.init?.body);
+  }
+  const letters = (address: string) => `{"data":[{"event_name":"Lead","event_time":1790500000,"event_id":"lgc_lgl_01TESTCLICK","action_source":"website",` +
+    `"event_source_url":${JSON.stringify(address)},"user_data":{"fbc":"${FBC}","client_ip_address":"203.0.113.7",` +
+    `"client_user_agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",` +
+    `"external_id":["${createHash("sha256").update(META_SNAPSHOT["session_id"]!).digest("hex")}"]}}],"test_event_code":"TEST34567"}`;
+  it.each(["", "?fbclid=x", "?utm_source=News%20Letter&utm_campaign=a+b%2Fc&gclid=Cj0K-_x&fbclid=IwAR", "?plan_name=Gold&a=&&b=%E9&c", "?a=100%", "?", "#", "?a=1#top"])(
+    "sends the message for a page address with %s letter for letter", async rest => { expect(await message(page + rest)).toBe(letters(page + rest)); });
+  it.each(["", "no address", "ftp://moneylantern.com/?email=pat@example.com"])("names the site when the page address is %j", async address => {
+    expect(await message(address)).toBe(letters(`https://${click().host}/`));
+  });
+  it.each([
+    ["?fbclid=x&email=pat%40example.com&utm_source=x", "?fbclid=x&utm_source=x"], ["?First_Name=Pat", ""], ["?ref=pat%40example.com&b=2", "?b=2"], ["?a=1#phone=555", "?a=1"], ["/for/pat%40example.com?a=1", "/for?a=1"],
+  ])("sends %s as %s", async (from, to) => { expect(await message(page + from)).toBe(letters(page + to)); });
+
+  // S0-0201: "Fill answers from the link" can give a personal answer any parameter name.
+  function funnel(prefill: unknown) {
+    return (sdb: SqliteDb) => {
+      sdb.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status) VALUES (7, 'lgq_x', 'Q', 'quote_funnel', '[]', 'active')").run();
+      sdb.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status) VALUES (7, 'lgf_x', 7, 'F', 'active')").run();
+      const part = (type: string, key: string) => ({ type, question_id: "p_" + key, question_key: key, internal_field: key, props: { label: key } });
+      sdb.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json, status)
+        VALUES (7, 'lgs_x', 'S', 'quote_funnel', 'life', 'S', ?, 'active')`).run(JSON.stringify({ components: [part("EmailInputQuestion", "reach"), part("FreeTextQuestion", "goal")] }));
+      sdb.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (7, 7, 1)").run();
+      sdb.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (7, 'flow', ?)").run(JSON.stringify({ v: 1, ...(prefill !== undefined && { prefill }) }));
+    };
+  }
+  const rows = [{ param: "Who", question: "answer:reach" }, { param: "g", question: "answer:goal" }];
+  it("leaves out the link parameters that fill a personal answer, and only those", async () => {
+    expect(await message(page + "?who=Pat&g=walk&fbclid=x", funnel(rows))).toBe(letters(page + "?g=walk&fbclid=x"));
+    expect(await message(page + "?g=walk&fbclid=x", funnel(rows))).toBe(letters(page + "?g=walk&fbclid=x"));
+  });
+  it("knows a name question and a pop-up's mail question too, with the dynamic parts on", async () => {
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+    ensureDynamicRegistered();
+    try {
+      expect(await message(page + "?n=Pat&m=x&g=walk&fbclid=x", sdb => {
+        funnel([{ param: "n", question: "answer:first_name" }, { param: "m", question: "answer:later" }, { param: "g", question: "answer:goal" }])(sdb);
+        const part = (type: string, key: string, props = {}) => ({ type, question_id: "p_" + key, question_key: key, internal_field: key, props: { label: key, ...props } });
+        sdb.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 7").run(JSON.stringify({ components: [part("NameFieldsGroup", "who", { fields: ["given", "family"] }), part("FreeTextQuestion", "goal")] }));
+        sdb.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json, status, display_mode)
+          VALUES (8, 'lgs_pop', 'P', 'quote_funnel', 'life', 'P', ?, 'active', 'popup')`).run(JSON.stringify({ components: [part("EmailInputQuestion", "later")] }));
+        sdb.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (7, 'popups', ?)")
+          .run(JSON.stringify({ rules: [{ id: "r1", popup: "lgs_pop", trigger: { kind: "leave" }, once: true }] }));
+      })).toBe(letters(page + "?g=walk&fbclid=x"));
+    } finally { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); }
+  });
+  it.each([undefined, [], [rows[1]]])("sends every message as before for a funnel whose link fills %j", async prefill => {
+    expect(await message(page + "?who=Pat&g=walk&fbclid=x#top", funnel(prefill))).toBe(letters(page + "?who=Pat&g=walk&fbclid=x#top"));
+  });
+  it("leaves out more, never less, while the funnel's settings or screens can't be read", async () => {
+    expect(await message(page + "?who=Pat&fbclid=x", sdb => sdb.prepare("ALTER TABLE leadgen_dyn_quote_settings RENAME TO gone").run())).toBe(letters(page));
+    expect(await message(page + "?who=Pat&g=walk&b=2", sdb => { funnel(rows)(sdb); sdb.prepare("ALTER TABLE leadgen_funnel_variant_sections RENAME TO gone").run(); })).toBe(letters(page + "?b=2"));
   });
 
   it("records what happened on the Offer, in words, so a tester reads it on the Offer page", async () => {

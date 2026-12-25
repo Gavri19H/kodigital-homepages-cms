@@ -628,7 +628,7 @@ describe("several picks, one save: only the last one is kept", () => {
     await save(p, popup);
     expect(await own()).toEqual({ ...numbers, "box.border.width": 3 });
   });
-  it("the funnel's own numbers and old choice over a theme with its own old choice: Reset takes the number out, as in release 1", async () => {
+  it("the funnel's own numbers and old choice over a theme with its own old choice: Reset of a number gives the older choice's back", async () => {
     const f = await setup({ newer: true });
     const records = await readThemeRecords(f.env.CACHE);
     await writeThemeRecords(f.env.CACHE, { ...records, [f.themeId]: { ...records[f.themeId]!, dyn: { popups: { shadow: "soft" } } } as never });
@@ -637,7 +637,7 @@ describe("several picks, one save: only the last one is kept", () => {
     const p = await bootPanel(f, "editor"), popup = await openKind(p, "popup");
     one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
     await save(p, popup);
-    expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.spread": 2, "box.shadow.colour": "#112233" });
+    expect(storedFunnelTheme(f).looks.popup).toEqual({ "box.shadow.x": 1, "box.shadow.y": 6, "box.shadow.blur": 48, "box.shadow.spread": 2, "box.shadow.colour": "#112233" }); // corners, fcd11b15f: Strong's blur
     expect(storedFunnelTheme(f).dyn?.popups?.shadow).toBeUndefined();
   });
   // The two forms the other way round, and a control that holds more than the shadow. Both stay as the look says.
@@ -686,12 +686,12 @@ describe("several picks, one save: only the last one is kept", () => {
       expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": 40 });
       expect((await now()).dyn?.popups?.shadow).toBeUndefined();
     });
-    it.each(["none", "soft", "strong"])("%s: Reset of a number takes that one away and never stores the old choice", async choice => {
+    it.each(["none", "soft", "strong"])("%s: Reset of a number gives back the older choice's, None's being Medium, and never stores the choice itself", async choice => {
       const { p, popup, now } = await both(choice);
       one(one(popup, "data-look-key", "box.shadow.blur"), "data-look-reset").fire("click");
       await save(p, popup);
-      const { "box.shadow.blur": _, ...rest } = OWN;
-      expect((await now()).looks?.popup).toEqual(rest);
+      // S0 row 4344 and fcd11b15f (corners): the number comes from the shadow in effect under it, so no hard bar is left.
+      expect((await now()).looks?.popup).toEqual({ ...OWN, "box.shadow.blur": choice === "strong" ? 48 : 8 });
       expect((await now()).dyn?.popups?.shadow).toBeUndefined();
     });
     it.each(["none", "soft", "strong"])("%s: a new chip replaces both", async choice => {
@@ -837,11 +837,13 @@ chip: (label: string) => chip(card, "part-card/style/shadow", label).fire("click
           expect(message).not.toMatch(/spread/i);
           const spread = edits[0]![0] === edits[1]![0] ? {} : { [`box.shadow.spread${end}`]: 3 };
           // Over the theme's step the funnel's numbers are stored whole or not at all (S0 row 4143).
-          expect(await at.shadow()).toEqual(below ? {} : { ...own, ...spread });
+          // S0 row 4344 (corners): a number for computers over this level's own step is stored with the step's others.
+          const large = Object.fromEntries(Object.entries({ x: 0, y: 8, blur: 24, spread: 0, colour: "#1B3A5C14" }).map(([name, v]) => [`box.shadow.${name}${end}`, v]));
+          expect(await at.shadow()).toEqual(below ? {} : { ...own, ...(desktop && Object.keys(spread).length && large), ...spread });
           at.type("blur", "30", desktop);
           expect(await at.save()).toBe("Saved.");
           const whole = Object.fromEntries(Object.entries({ x: 0, y: 8, spread: 0, colour: "#1B3A5C14", step: "own" }).map(([name, v]) => [`box.shadow.${name}${end}`, v]));
-          expect(await at.shadow()).toEqual({ ...(below ? whole : own), ...spread, [`box.shadow.blur${end}`]: 30 });
+          expect(await at.shadow()).toEqual({ ...(below ? whole : { ...own, ...(desktop && large) }), ...spread, [`box.shadow.blur${end}`]: 30 });
         }
       });
     it("spread 3 and blur 999 on a shadow with its own five numbers: the spread is stored, the blur stays", async () => {

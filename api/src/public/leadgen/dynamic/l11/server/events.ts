@@ -14,6 +14,7 @@ import { PRESETS } from "../shared/presets";
 import { loadConnectorsArea } from "./area-cache";
 import { buildCellRequests, resolveSource, setPath, type BuiltRequest, type EventContext } from "./build";
 import { markSeen, recordFailure } from "./outbox";
+import { withoutPersonal, withoutPersonalAddresses } from "./personal";
 import { sendBuilt } from "./send";
 import { LOCAL_REASONS, logSend, outcomeOf } from "./send-log";
 import { applyTransforms } from "./transforms";
@@ -294,7 +295,7 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   const loaded = await loadConnectorsArea(c.env.DB, body.envelope.quote_id);
   if (!loaded) return c.json({ accepted: 0 }, 202);
 
-  const { quoteId, area } = loaded;
+  const { quoteId, area, personal } = loaded;
   const now = Date.now();
   const token = c.req.header("x-lg-test") ?? body.test_token;
   const secret = token && await testVisitSecret(c.env);
@@ -324,7 +325,8 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
       if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
     }
   }
-  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, cell, ctx));
+  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
+    withoutPersonalAddresses(connector, ctx, loaded.personalParameters)));
   // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
   for (const note of body.notes ?? []) {
     const cell = area.plan.flatMap(row => row.moment === note.m ? row.cells : []).find(item => item.key === note.k);

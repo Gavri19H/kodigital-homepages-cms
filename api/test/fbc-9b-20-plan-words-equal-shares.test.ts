@@ -184,7 +184,8 @@ it("keeps the remainder within the share range and displays an exact total for l
   const members: Array<{ offer: string; share: number }> = [];
   for (const [count, share, last] of [[6, "16.67", "16.65"], [120, "0.83", "1.23"], [198, "0.50", "1.50"]] as const) {
     while (members.length < count) {
-      members.push({ offer: await postOffer(offer("Offer " + (members.length + 1))), share: 0 });
+      // Ruling: a split with every share at 0 is refused at save, so the first offer carries the share.
+      members.push({ offer: await postOffer(offer("Offer " + (members.length + 1))), share: members.length ? 0 : 100 });
     }
     expect((await call(db, "PUT", membersPath, { members })).status).toBe(200);
     const { boxes, equal, total, fetch } = await splitEditor();

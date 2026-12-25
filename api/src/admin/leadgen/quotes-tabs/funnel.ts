@@ -22,7 +22,7 @@ import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { embedFn } from "../embed-fn";
-import { reasonLine } from "../studio/messages";
+import { confirmCss, confirmEs5, reasonLine } from "../studio/messages";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -562,7 +562,7 @@ function renderBoardMenus(): string {
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-board-guard-title">Can't delete this funnel</h3></div>
       <div class="lg-board-guard-body" data-board-guard-body></div>
-      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button></div>
+      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button><button type="button" class="btn btn-danger" data-board-guard-delete hidden>Delete for good</button></div>
     </div>
   </div>
   <div class="lg-template-menu lg-hidden" data-template-menu role="menu"></div>`;
@@ -827,6 +827,7 @@ export function renderBuilderPanel(
   const pageSections = available.filter(section => section.display_mode !== "popup");
   return `<div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
+  <style data-confirm-step>${confirmCss}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
     ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
     <div class="lg-board-center">
@@ -5063,14 +5064,29 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });${publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();\n        publishBusy = true;" : ""}
+      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();" : ""}
+        // The page reloads afterwards, which would cut off a Save that still runs.
+        var saveWaits = function () {
+          if (!saveBtn || !saveBtn.disabled) { return false; }
+          showMsg('lg-quote-error', 'Your edits are being saved. Press Deactivate again after that.');
+          return true;
+        };
+        if (saveWaits()) { return; }
+        var address = ${publish ? "publishSites[siteId].link" : "row.querySelector('[data-preview-url]')"};
+        (${confirmEs5})({
+          title: 'Turn this funnel off on ' + siteName + '?',
+          body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\\u2019t change.',
+          confirm: 'Turn off', cancel: 'Cancel'
+        }).then(function (yes) {
+        if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
         // money path (the site keeps serving the Quote).
         el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
+          signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
           // a 204/empty body is a SUCCESS, not a parse failure.
           return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
@@ -5080,11 +5096,20 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
             ${publish ? "publishBusy = false;\n            " : ""}showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
             return;
           }
+          // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
+          el.disabled = false;${publish ? `
+          publishBusy = false;
+          publishSites[siteId].toggle.checked = false;
+          acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
+          publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);` : ""}
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
-        }).catch(function (err) {
+        }).catch(function () {
           el.disabled = false;
-          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
+          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', 'No answer from the server. Reload the page to see whether this funnel is still on at ' + siteName + '.');
+        });
         });
       }
     });
@@ -5614,12 +5639,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body, ifMatch) {
+  function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: headers,
+      headers: headers, signal: signal,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -6131,7 +6156,8 @@ ${ENGINE_WAY_SCRIPT}
       reloadPage();
     });
   }
-  function renderGuard(blockers) {
+  // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
+  function renderGuard(blockers, title, remove) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -6144,15 +6170,39 @@ ${ENGINE_WAY_SCRIPT}
       row.appendChild(document.createTextNode(list[i]));
       bodyEl.appendChild(row);
     }
+    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
+    closeBtn.textContent = remove ? 'Cancel' : 'Close';
+    deleteBtn.hidden = !remove;
+    deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
     show(guard);
+    closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
   function deleteFunnel(pub) {
-    req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
+    var f = funnelByPublic(pub), pages = (f && f.pages) || [], screens = 0;
+    if (!f) { return; }
+    function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+    pages.forEach(function (page) { (page.slots || []).forEach(function (slot) { screens += (slot.section_ids || []).length; }); });
+    // Read now, not from the page: the rules beside the board may have changed since it was drawn.
+    req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/routing-rules', undefined, null, AbortSignal.timeout(15000)).then(function (res) {
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      var left = (res.body.items || []).filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
+        .map(function (rule) { return '\\u201c' + rule.rule_name + '\\u201d'; });
+      ask(left.length ? ['Switched-off rules that send visitors here stay, but then lead to no funnel: ' + left.join(', ') + '.'] : []);
+    }, function () { showInlineErr(null, 'No answer from the server. Nothing was deleted. Try again.'); });
+    function ask(more) { renderGuard([
+      'It has ' + count(f.arms || 1, 'version') + '. The version on the board has ' + count(pages.length, 'page') + ' with ' + count(screens, 'screen') + '.',
+      'All versions, their pages, their rules and their A/B tests are gone for good. Nobody can bring them back.',
+      'The screens themselves stay in Sections.'
+    ].concat(more), 'Delete \u201c' + f.name + '\u201d for good?', function () { removeFunnel(pub, f.name); }); }
+  }
+  function removeFunnel(pub, name) {
+    req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
-    });
+    }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether \\u201c' + name + '\\u201d is still there.'); });
   }
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */

@@ -511,6 +511,12 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
 </nav>
   <div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
+  <style data-confirm-step>    .studio-reason,.studio-confirm{font-family:"Inter",ui-sans-serif,system-ui,sans-serif}
+    .studio-confirm{box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
+    .studio-confirm::backdrop{background:rgba(26,31,54,.35)}
+    .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
+    :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+    :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
     <div class="lg-board-left" data-pin="8.2-left-library">
     <div class="lg-lib-head">
@@ -664,7 +670,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-board-guard-title">Can't delete this funnel</h3></div>
       <div class="lg-board-guard-body" data-board-guard-body></div>
-      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button></div>
+      <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-board-guard-close>Close</button><button type="button" class="btn btn-danger" data-board-guard-delete hidden>Delete for good</button></div>
     </div>
   </div>
   <div class="lg-template-menu lg-hidden" data-template-menu role="menu"></div>
@@ -1865,10 +1871,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   // renderPreview/schedulePreview SHAPE (debounce + monotonic seq guard
   // against out-of-order responses), a fresh implementation since that
   // island's closures are not reachable from here. -----------------------
-  function setCanvasDoc(bodyHtml, css) {
+  function setCanvasDoc(bodyHtml, css, pageMargin) {
     var frame = byId('lg-tpl-canvas-iframe');
     if (!frame) { return; }
-    var doc = '<!doctype html><html><head><meta charset="utf-8"><style>' + (css || '') + '</style></head><body>' + (bodyHtml || '') + '</body></html>';
+    var doc = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:' + (pageMargin ? '8px' : '0') + '}' + (css || '') + '</style></head><body>' + (bodyHtml || '') + '</body></html>';
     frame.setAttribute('srcdoc', doc);
     watchCanvasLogo(frame);
   }
@@ -1996,7 +2002,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     if (mySiteId) { body.site_id = mySiteId; }
     fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariant) + '/preview', {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' }, // the first screen as the page has it
       body: JSON.stringify(body)
     }).then(function (res) {
       if (seq !== previewSeq) { return; }
@@ -2019,7 +2025,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         pageHtml = rdPreviewHtml(pageHtml, rdPreview, rdDraft(), rdTokens);
         pageCss = pageCss + RD.preview_css;
       }
-      setCanvasDoc(pageHtml, pageCss);
+      setCanvasDoc(pageHtml, pageCss, res.body.page_margin);
       if (rdPreview !== '') { rdStartTicker(); } else { rdStopTicker(); }
       // Appendix A-9's no-sections copy, VERBATIM (unchanged from the retired
       // client fixture) + what is new: it renders inside the REAL frame.
@@ -3091,9 +3097,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       });
     });
     addItem('Delete', function () {
+      if (!window.confirm('Delete the template “' + (tpl ? tpl.name : '') + '” for good? Its settings are gone and nobody can bring them back.')) { return; }
       hideError('lg-tpl-delete-guard');
       fetchJson(LG_API + '/frame-template-records/' + encodeURIComponent(publicId), {
-        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }
+        method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000)
       }).then(function (res) {
         if (res.status === 409) {
           var body = res.body || {};
@@ -3111,7 +3118,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Delete failed.'); return; }
         hideError('lg-tpl-bar-error');
         loadTemplates();
-      });
+      }, function () { showError('lg-tpl-bar-error', 'No answer from the server. Reload the page to see whether the template is still there.'); });
     });
     document.body.appendChild(menu);
     var rect = anchor.getBoundingClientRect();
@@ -10506,13 +10513,57 @@ if (!document.getElementById('toast-animations')) {
         return;
       }
       if (el.hasAttribute('data-deactivate')) {
+        // The page reloads afterwards, which would cut off a Save that still runs.
+        var saveWaits = function () {
+          if (!saveBtn || !saveBtn.disabled) { return false; }
+          showMsg('lg-quote-error', 'Your edits are being saved. Press Deactivate again after that.');
+          return true;
+        };
+        if (saveWaits()) { return; }
+        var address = row.querySelector('[data-preview-url]');
+        ((function(){var __name=typeof __name==="function"?__name:function(f){return f};return (function confirmStep(step) {
+	return new Promise(function(resolve) {
+		var dialog = document.createElement("dialog");
+		dialog.className = "studio-confirm";
+		dialog.setAttribute("aria-label", step.title);
+		var title = document.createElement("b");
+		title.textContent = step.title;
+		dialog.appendChild(title);
+		var body = document.createElement("p");
+		body.textContent = step.body;
+		dialog.appendChild(body);
+		[false, true].forEach(function(yes) {
+			var button = document.createElement("button");
+			button.type = "button";
+			button.className = "studio-message-button" + (yes ? " is-main" : "");
+			button.textContent = yes ? step.confirm : step.cancel;
+			// The second half of a double click on the button that asked is not an answer.
+			button.addEventListener("click", function(event) {
+				if (!yes || !(event.detail > 1)) dialog.close(yes ? "yes" : "");
+			});
+			dialog.appendChild(button);
+		});
+		dialog.addEventListener("close", function() {
+			dialog.remove();
+			resolve(dialog.returnValue === "yes");
+		});
+		document.body.appendChild(dialog);
+		dialog.showModal();
+	});
+});})())({
+          title: 'Turn this funnel off on ' + siteName + '?',
+          body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\u2019t change.',
+          confirm: 'Turn off', cancel: 'Cancel'
+        }).then(function (yes) {
+        if (!yes || el.disabled || saveWaits()) { return; }
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
         // money path (the site keeps serving the Quote).
         el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
+          signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
           // a 204/empty body is a SUCCESS, not a parse failure.
           return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
@@ -10522,11 +10573,16 @@ if (!document.getElementById('toast-animations')) {
             showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
             return;
           }
+          // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
+          el.disabled = false;
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
-        }).catch(function (err) {
+        }).catch(function () {
           el.disabled = false;
-          showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
+          showMsg('lg-quote-error', 'No answer from the server. Reload the page to see whether this funnel is still on at ' + siteName + '.');
+        });
         });
       }
     });
@@ -10901,12 +10957,12 @@ if (!document.getElementById('toast-animations')) {
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body, ifMatch) {
+  function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: headers,
+      headers: headers, signal: signal,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -11440,7 +11496,8 @@ if (!document.getElementById('toast-animations')) {
       reloadPage();
     });
   }
-  function renderGuard(blockers) {
+  // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
+  function renderGuard(blockers, title, remove) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -11453,15 +11510,39 @@ if (!document.getElementById('toast-animations')) {
       row.appendChild(document.createTextNode(list[i]));
       bodyEl.appendChild(row);
     }
+    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
+    closeBtn.textContent = remove ? 'Cancel' : 'Close';
+    deleteBtn.hidden = !remove;
+    deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
     show(guard);
+    closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
   function deleteFunnel(pub) {
-    req('DELETE', API + '/funnels/' + encodeURIComponent(pub)).then(function (res) {
+    var f = funnelByPublic(pub), pages = (f && f.pages) || [], screens = 0;
+    if (!f) { return; }
+    function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
+    pages.forEach(function (page) { (page.slots || []).forEach(function (slot) { screens += (slot.section_ids || []).length; }); });
+    // Read now, not from the page: the rules beside the board may have changed since it was drawn.
+    req('GET', API + '/quotes/' + encodeURIComponent(quoteId) + '/routing-rules', undefined, null, AbortSignal.timeout(15000)).then(function (res) {
+      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      var left = (res.body.items || []).filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
+        .map(function (rule) { return '\u201c' + rule.rule_name + '\u201d'; });
+      ask(left.length ? ['Switched-off rules that send visitors here stay, but then lead to no funnel: ' + left.join(', ') + '.'] : []);
+    }, function () { showInlineErr(null, 'No answer from the server. Nothing was deleted. Try again.'); });
+    function ask(more) { renderGuard([
+      'It has ' + count(f.arms || 1, 'version') + '. The version on the board has ' + count(pages.length, 'page') + ' with ' + count(screens, 'screen') + '.',
+      'All versions, their pages, their rules and their A/B tests are gone for good. Nobody can bring them back.',
+      'The screens themselves stay in Sections.'
+    ].concat(more), 'Delete “' + f.name + '” for good?', function () { removeFunnel(pub, f.name); }); }
+  }
+  function removeFunnel(pub, name) {
+    req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.status === 409 && res.body && res.body.blockers) { renderGuard(res.body.blockers); return; }
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
-    });
+    }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether \u201c' + name + '\u201d is still there.'); });
   }
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */

@@ -92,7 +92,7 @@ async function openEditor(id: string) {
   const fetch = vi.fn((url: string, init: RequestInit & { credentials: string }) => admin.request(url, init, bindings));
   const assign = vi.fn<(url: string) => void>();
   expect(document.querySelectorAll("script").some(el => el.textContent.includes(OFFER_EDITOR_SCRIPT))).toBe(true);
-  runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch, window: { location: { assign }, addEventListener: vi.fn() } });
+  runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch, window: { location: { assign }, addEventListener: vi.fn(), confirm: () => true } });
   const status = form.querySelector('#l8-offer-status[role="status"]')!;
   return { form, fetch, assign, status };
 }
@@ -258,6 +258,19 @@ describe("product offer admin pages", () => {
     }
     expect(OFFER_EDITOR_SCRIPT.includes("/api/admin/leadgen/dyn/l8/test-link")).toBe(false);
   });
+
+  it.each([["remove-key", "Could not remove the key. Try again.", "is still there"], ["save-key", "Could not save the key. Try again.", "is saved"]])(
+    "a key without an answer (%s): nobody is told that nothing happened; a refusal still says so", async (action, refused, open) => {
+      const { form, fetch } = await openEditor((await seed("active")).id!);
+      const key = form.querySelector("[data-l8-key]")!, status = key.querySelector("[data-l8-key-status]")!;
+      const press = () => key.querySelector(`[data-l8-action="${action}"]`)!.click();
+      fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      press();
+      await vi.waitFor(() => expect(status.textContent).toBe(`No answer from the server. Reload the offer to see whether the key ${open}.`));
+      fetch.mockResolvedValueOnce(new Response("{}", { status: 400 }));
+      press();
+      await vi.waitFor(() => expect(status.textContent).toBe(refused));
+    });
 
   it("renders saved values, every catalog control, settings and keys", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");

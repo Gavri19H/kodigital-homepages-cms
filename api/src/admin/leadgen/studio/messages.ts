@@ -27,7 +27,7 @@ export function reasonLine(message: { text: string; action?: { label: string; ru
 
 /** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
 export function confirmStep(step: { title: string; body: string; confirm: string; cancel: string }): Promise<boolean> {
-  return new Promise(resolve => {
+  return new Promise(function (resolve) {
     const dialog = document.createElement("dialog");
     dialog.className = "studio-confirm";
     dialog.setAttribute("aria-label", step.title);
@@ -37,15 +37,16 @@ export function confirmStep(step: { title: string; body: string; confirm: string
     const body = document.createElement("p");
     body.textContent = step.body;
     dialog.appendChild(body);
-    for (const yes of [false, true]) {
+    [false, true].forEach(function (yes) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "studio-message-button" + (yes ? " is-main" : "");
       button.textContent = yes ? step.confirm : step.cancel;
-      button.addEventListener("click", () => { dialog.close(yes ? "yes" : ""); });
+      // The second half of a double click on the button that asked is not an answer.
+      button.addEventListener("click", function (event: any) { if (!yes || !(event.detail > 1)) dialog.close(yes ? "yes" : ""); });
       dialog.appendChild(button);
-    }
-    dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "yes"); });
+    });
+    dialog.addEventListener("close", function () { dialog.remove(); resolve(dialog.returnValue === "yes"); });
     document.body.appendChild(dialog);
     dialog.showModal();
   });
@@ -55,12 +56,16 @@ export const messagesCss = `
     .studio-reason,.studio-confirm{font-family:"Inter",ui-sans-serif,system-ui,sans-serif}
     .studio-reason{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px;padding:6px 10px;border-radius:8px;background:#EAF0F6;color:#1A1F36;font-size:12px;line-height:1.45}
     .studio-reason>span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}
-    .studio-confirm{box-sizing:border-box;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
+    .studio-confirm{box-sizing:border-box;margin:auto;width:min(360px,calc(100vw - 32px));padding:16px;border:1px solid #E4E8EF;border-radius:12px;background:#fff;color:#1A1F36;font-size:13px;line-height:1.45}
     .studio-confirm::backdrop{background:rgba(26,31,54,.35)}
     .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}
 `;
+
+/** The same question for a page without the Studio: its style, and the function in the ES5 that page scripts keep to. */
+export const confirmCss = messagesCss.split("\n").filter(line => line.includes(".studio-confirm")).join("\n");
+export const confirmEs5 = embedFn(confirmStep).replace(/\bconst /g, "var ");
 
 export const messagesScript = `window.__studio = window.__studio || {};
 window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)} };

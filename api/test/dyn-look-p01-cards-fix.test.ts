@@ -269,5 +269,6 @@ it("lifts only competing keys and leaves the saved phone and desktop choices int
       "border-radius": radius + "px", "box-shadow": "0px 8px 24px 0px #1B3A5C14", "padding-top": "23px",
     })));
   }
-  expect((await f.read()).theme?.looks).toEqual({ column });
+  // S0 row 4344 (corners): the theme's one blur is stored with the other numbers of the column's own shadow.
+  expect((await f.read()).theme?.looks).toEqual({ column: { "box.shadow.x": 0, "box.shadow.y": 8, "box.shadow.spread": 0, "box.shadow.colour": "#1420361A", ...column } });
 });

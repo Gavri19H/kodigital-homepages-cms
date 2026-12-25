@@ -56,6 +56,8 @@ export interface LookCssOptions {
   design?: EffectiveFunnelDesign;
   /** X41 only removes the design's default question-card fill. */
   hasCardBackground?: boolean;
+  /** The part stores an older badge text colour (l9/badge.ts), which its box carries: the badge keeps that one. */
+  badgeText?: boolean;
 }
 /** v2 (@phone): mobileMax is read when given (callers pass the design's breakpoints, which carry it). */
 export interface LookBreakpoints { desktopMin: string; mobileMax?: string }
@@ -80,7 +82,7 @@ export interface LookCssContext {
    *  property (gradient, shadow, corners) keeps the other parts. */
   get(key: string): LookValue | undefined;
 }
-type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground">;
+type Ctx = LookCssContext & Pick<LookCssOptions, "hasCardBackground" | "badgeText">;
 /** One writer: called when any of its keys is stored in the pass. */
 export interface LookCssEntry { keys: readonly string[]; write(c: LookCssContext): LookCssDecl[] }
 type Entry = LookCssEntry;
@@ -496,14 +498,28 @@ function self(el: El, tag = ""): string {
   const end = firstCompoundEnd(el.sel);
   return el.sel.slice(0, end) + tag + el.sel.slice(end);
 }
+/** The editor's own box around the part the maker chose (ui-section-studio.ts ensureSelectionWrap). */
+const CHOSEN = "[data-selection-wrap]";
+/** What a question draws beside its tagged element (presets.ts): the label right before it, or before a tile style, the
+ *  dropdown's box or the editor's; in a text field's box (.lg-field-boxed, one question each) the label and the error
+ *  text, whatever the page scripts put around the field there. No more specificity than an element inside the tagged part. */
+const BESIDE: readonly (readonly [string, (el: string, tag: string) => string[]])[] = [
+  [".lg-label", (el, tag) => [`${el}:has(+ ${tag},+ style + ${tag},+ :where(.lg-field-boxed) ${tag},+ :where(${CHOSEN}) > ${tag},+ style + :where(${CHOSEN}) > ${tag})`,
+    `:where(.lg-field-boxed):has(${tag}) > ${el}`]],
+  ["p.lg-error", (el, tag) => [`:where(.lg-field-boxed):has(${tag}) > ${el}`]],
+];
 /** The selectors of `el`, each starting with the scope and ending with its pseudo-element; `wrap` puts the element in
  *  context (a state pattern part with "&"). A layout box is the tagged element itself or the direct child of its
- *  tagged placement wrapper (presets.ts scopeOnSlot). Other elements can be deeper inside the tagged part. */
+ *  tagged placement wrapper (presets.ts scopeOnSlot). Other elements can be deeper inside the tagged part, and a
+ *  question's label and error text can stand beside it (BESIDE). */
 function forms(scope: string, el: El, partScope: string | undefined, wrap = (s: string) => s): string[] {
   const out = [wrap(self(el, partScope))];
   if (partScope && el.layoutBox !== "slot") {
     const ancestor = el.layoutBox === "root" ? `:where(.lg-el)${partScope} >` : partScope;
     out.push(`${ancestor} ${wrap(self(el))}`);
+  }
+  if (partScope) for (const [sel, places] of BESIDE) {
+    if (el.sel.startsWith(sel)) out.push(...places(wrap(self(el)), partScope));
   }
   // The overlay host can be the scope root itself or a section inside it.
   if (scope && el.pseudo && el.only?.includes("box.overlay.stop")) {
@@ -718,7 +734,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
         const mobileOnly = stored === phones;
         const c: Ctx = {
           role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
-          hasCardBackground: opts.hasCardBackground,
+          hasCardBackground: opts.hasCardBackground, badgeText: opts.badgeText,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
           has: k => allows(k, stored) && stored.has(k),
@@ -808,8 +824,46 @@ function sheetExtraCss(looks: Looks, scope: string, where: "theme" | "part"): st
   })).join("");
 }
 
+/** The boxes presets.ts draws around a question's fields: they are the part, so its own width and place are theirs. */
+const FIELD = ".lg-input";
+const FIELD_BOXES = ":is(.lg-currency,.lg-address,.lg-name-group)";
+const PICKER = ".l1-phone-country";
+const BOXED = ".lg-field-boxed";
+const HELP = ".lg-field-help";
+/** Where the space of a question with a field stands, as the older space of a part finds it (l3/client/place.ts): around
+ *  the box that holds its label, field and error text, or around its field or the box of its fields, with a label right
+ *  before it and a help line right after it. A label's or a help line's own space is the closer one, so it weighs more. */
+function questionEdges(partScope: string | undefined): { top: string[]; bottom: string[] } {
+  const outer = `:where(:not(:is(${BOXED},${FIELD_BOXES}) *))`, any = `:is(${BOXED},${FIELD_BOXES},${FIELD})`;
+  const marked = partScope ? `:is(${any}${partScope},${partScope} ${any})${outer}` : `:is(${FIELD_BOXES},${FIELD})${outer}`;
+  const boxed = `${BOXED} ${partScope ?? FIELD}`; // as it stands inside a :has, which takes no other :has
+  const whole = `:is(${marked},${BOXED}:has(${partScope ?? `:where(${FIELD})`}))`;
+  const label = `${LABEL}:where(:has(${["+ ", "+ style + ", `+ ${CHOSEN} > `].map(way => way + marked).join(",")},+ ${boxed}))`;
+  const help = `:where(${whole},${CHOSEN}:has(> ${marked},> ${boxed}))`;
+  return {
+    top: [`${whole}:where(:not(${LABEL} + *,${LABEL} + style + *,${LABEL} + ${CHOSEN} > *))`, partScope ? label : `:where(${label})`],
+    bottom: [`${whole}:where(:not(:has(+ ${HELP}),${CHOSEN}:has(+ ${HELP}) > *))`, partScope ? `${help} + ${HELP}` : `:where(${help} + ${HELP})`],
+  };
+}
+/** A part's own width and place, on the box around its fields, or around its field and icon. The fields fill that box,
+ *  also past a theme's margins. */
+function fieldBoxRules(out: string[], scope: string, partScope: string, decls: readonly Decl[]): void {
+  const own = decls.filter(([p]) => /^(?:width|max-width|margin-(?:left|right|inline))$/.test(p));
+  if (!own.length) return;
+  const on = (sel: string) => forms(scope, { sel, pseudo: "" }, partScope);
+  const icon = `.lg-field-box:where(:not(${PICKER} *))`;
+  out.push(rule([...on(FIELD_BOXES), scoped(scope, `${icon}:has(${partScope})`), scoped(scope, `${partScope} ${icon}:has([data-component-type])`)], own));
+  // A width in px already ends at the box; a share counts once, on the box.
+  const inside = own.flatMap(([p, v]): Decl[] => !p.endsWith("width") ? [[p, "0"]] : v.endsWith("%") && v !== "100%" ? [[p, "100%"]] : []);
+  if (inside.length) out.push(rule(on(`${FIELD}:where(:is(${FIELD_BOXES},${icon}) *)`), inside));
+  // Country picker and field stand in one row: an alignment moves the row, a side space in px stays on the two (shared/look-mark.ts).
+  const row = own.flatMap(([p, v]): Decl[] => /^margin-(?:left|right)$/.test(p) ? [[p, v === "auto" ? v : "0"]] : []);
+  if (row.length) out.push(rule(on(PICKER), row));
+}
+
 /** answer_text's title spans (look/roles/answer_text.ts CARD_TITLE, BUTTON_TITLE). */
 const ANSWER_TITLES: ReadonlySet<string> = new Set([".lg-card-title", ".lg-tscard-title"]);
+const PLANS = ".l9-plans";
 /** One role's rules for one pass (base, desktop or phone), appended to `out`. */
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
@@ -821,6 +875,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     out.push(rule(els.flatMap(el => forms(scope, el, partScope, resting)), baseDecls.splice(inputBorder, 1)));
   }
   baseDecls.push(...writeBox(c), ...writePlacement(c));
+  // The space above and below a question stands around all of it, never between its label and its field.
+  if (def.id === "input" && els.some(el => el.sel === FIELD)) for (const [side, edge] of Object.entries(questionEdges(partScope))) {
+    const at = baseDecls.findIndex(([p]) => p === `margin-${side}`);
+    if (at >= 0) out.push(rule(edge.map(sel => scoped(scope, sel)), baseDecls.splice(at, 1)));
+  }
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))
@@ -849,6 +908,19 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const lowest = def.id !== "unit_switch" ? [] : ([["size.width", "min-width", "5rem"], ["size.height", "min-height", "36px"]] as const)
     .flatMap(([key, prop, value]): Decl[] => c.has(key) && c.get(key) === "auto" ? [[prop, value]] : []);
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
+  // The colour of the answers' icons (l2/answer-cards.ts iconColor): these stand beside the design's own, hidden one.
+  if (partScope && def.id === "answer_picture" && c.has("text.colour")) {
+    out.push(rule(forms(scope, { sel: ":is(.lg-card-grid,.lg-answer-group) > [data-lg-choice] > [data-l2-media=icon]", pseudo: "" }, partScope),
+      baseDecls.filter(([p]) => p === "color")));
+  }
+  // Plans come in one after another, as from the older place (l9/client/style.ts plans_in).
+  const stagger = partScope && els.some(el => el.sel === PLANS) && c.has("motion.in.stagger_ms") ? Number(c.get("motion.in.stagger_ms")) : 0;
+  if (stagger > 0) {
+    const plan = (nth: string, own: Decl[]) => rule(forms(scope, { sel: `${PLANS} > [data-l9-plan]${nth}`, pseudo: "" }, partScope), own);
+    out.push("@keyframes lg-look-plan-in{from{opacity:0;transform:translateY(.5em)}}", plan("", [["animation", "lg-look-plan-in 360ms ease-out both"]]),
+      ...[2, 3, 4, 5, 6].map(n => plan(`:nth-of-type(${n})`, [["animation-delay", `${(n - 1) * stagger}ms`]])),
+      `@media (prefers-reduced-motion: reduce){${plan("", [["animation", "none"]])}}`);
+  }
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
@@ -874,6 +946,16 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
       if (c.has("box.visible") && c.get("box.visible") === true) decls.push(["display", "revert"]);
     }
+    // A plan badge's words follow its colour: black or white on an own one, on a theme colour the ink the theme works out
+    // for it (theme-dyn.ts themeInks; the ribbon's is the one for the accent), or the button's words where it has none.
+    if (partScope && !c.badgeText && el.sel.endsWith("[data-l9-badge]") && c.has("box.fill.colour")) {
+      const badge = String(c.get("box.fill.colour"));
+      const ink = ownColourInk(badge.replace(/^#/, "own_")) ?? (isFunnelColour(badge) ?
+        `var(--lg-dyn-ink-${badge === "accent" ? "checkout-ribbon" : `on-${badge}`},${funnelColourCss("button_primary_text")})` : undefined);
+      if (ink) decls = [...decls, ["--lg-dyn-ink-checkout-badge", ink]];
+    }
+    // The add-on's button is a block when its width is set (l9/plan-css.ts addonActionStyles): only a block stands in the middle.
+    if (partScope && el.sel === ".lg-btn[data-l9-add]" && (c.has("size.width") || c.has("size.max_width"))) decls = [...decls, ["display", "block"]];
     const edge = el.fixedEdge;
     if (edge && (c.has("place.above") || c.has("place.below"))) {
       // A fixed element measures from its viewport edge, with no flow margin on either side.
@@ -890,6 +972,28 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
       decls = decls.filter(d => !isColour(d));
     }
+    // The "Other" answer is no [data-lg-choice], and has the card colour of the answers beside it.
+    if (partScope && def.id === "answer_card" && el.sel.endsWith("[data-lg-choice]") && c.has("box.fill.colour")) {
+      out.push(rule(forms(scope, { sel: el.sel.replace("[data-lg-choice]", "[data-lg-other-trigger]"), pseudo: "" }, partScope),
+        decls.filter(([p]) => p.startsWith("background"))));
+    }
+    // Plans side by side are equal columns, each heading above its plan (l9/client/style.ts installPlanCardStyle).
+    if (partScope && el.sel === PLANS && c.has("place.layout") && c.get("place.layout") === "row") {
+      const start = out.length;
+      const flow = ([p, v]: Decl) => p === "flex-direction" || p === "flex-wrap" || (p === "display" && v !== "none");
+      const list = decls.filter(flow), cards = `${PLANS}:where(.l9-cards)`;
+      decls = decls.filter(d => !flow(d));
+      const inside = (sel: string, own: Decl[]) => out.push(rule(forms(scope, { sel, pseudo: "" }, partScope), own));
+      // The plain list keeps its row: equal columns are too narrow for its lines.
+      if (list.length) inside(`${PLANS}:where(:not(.l9-cards))`, list);
+      inside(cards, [["display", "grid"], ["grid-template-columns", "none"], ["grid-auto-flow", "column"], ["grid-auto-columns", "minmax(0,1fr)"]]);
+      inside(`${cards} > [data-l9-heading]`, [["grid-row", "1"], ["grid-column", "auto"]]);
+      inside(`${cards}:where(:has(> [data-l9-heading])) > [data-l9-plan]`, [["grid-row", "2"]]);
+      inside(`${cards} .l9-row`, [["grid-template-columns", "minmax(0,1fr)"]]);
+      inside(`${cards} [data-l9-popular]`, [["max-width", "100%"], ["box-sizing", "border-box"], ["overflow-wrap", "anywhere"]]);
+      // On a computer only, unless the phone has a value of its own.
+      if (!c.phone) out.push(`@media (min-width: ${(c.design ?? getFunnelDesign()).breakpoints.desktopMin}){${out.splice(start).join("")}}`);
+    }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
     if (trackHeight !== undefined && trackHeight !== "auto" && el.sel === ".lg-progress-track" && el.container) {
@@ -905,6 +1009,9 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // Pull-up overlaps the preceding part, never the rows of the list (gaps cannot be negative).
     const gap = above[1].startsWith("calc(-") ? "0" : above[1];
     out.push(rule(forms(scope, asList(el), partScope), [above, ["row-gap", gap]]));
+  }
+  if (partScope && def.id === "input" && c.get("place.bleed") === undefined && els.some(el => el.sel === FIELD)) {
+    fieldBoxRules(out, scope, partScope, baseDecls);
   }
   // One role selector can cover several theme rules. Keep their specificity equal so an exact size
   // in a later pass or on a part can still replace the scaled size.
@@ -960,6 +1067,10 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       return c.has(key) ? write(c.get(key)!) : [];
     });
     decls.push(...writeStates(c, name));
+    // A browser paints a native tick in its accent colour, never in its background (r6-p02/binary-css.ts).
+    if (partScope && def.id === "answer_tick" && name === "picked") {
+      decls.push(...decls.filter(([p]) => p === "background-color").map(([, v]) => ["accent-color", v] as const));
+    }
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
     const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
@@ -1006,6 +1117,8 @@ const HIDDEN = ":is([hidden],[type=hidden],script,style,template,:empty:not(img,
 // and out of flow) is not drawn either; X32 skips it right before the block that hides it (a :has cannot go in HIDDEN,
 // which is used inside :has).
 const LABEL = ".lg-label";
+/** A field's box right after its label (a dropdown): the card's gap stands between the two, whichever role spaces the question. */
+const LABELLED_BOX = `${LABEL} + ${BOXED},${LABEL} + style + ${BOXED}`;
 const HIDES_LABEL = "[data-l2-label=hidden]";
 /** What X32 skips between the element drawn above and the next block: [the skipped elements, what that block then is]. */
 const SKIPS: readonly (readonly [string, string])[] =
@@ -1057,6 +1170,14 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;
+  // The space above and below a question goes around all of it (questionEdges): its field, or the box of its fields, is
+  // the first thing after a label and the last one before a help line or an error text.
+  const question = def.id === "input" && els.some(el => el.sel === FIELD);
+  const block = question ? `:is(${[`${FIELD}:where(:not(${FIELD_BOXES} *))`, FIELD_BOXES].flatMap(sel => forms("", { sel, pseudo: "" }, partScope)).join(",")})` : me;
+  const first = question ? FIRST.replace(SHOWN, `${SHOWN}:not(${LABEL})`) : FIRST;
+  const last = question ? LAST.replace(SHOWN, `${SHOWN}:not(${HELP},.lg-error)`) : LAST;
+  const previous = (x: string) => question ? before(x).map(sel => sel.replace("*", `*:not(${LABEL})`)) : before(x);
+  const next = (x: string) => question ? [...after(x).map(sel => `${sel}:not(${HELP})`), `${x} + ${HELP} + *`] : after(x);
   const { open } = boxesOf(registry);
   // `within`: the rule only for the elements of an @scope (X32), still with no specificity past the scope.
   let within = "";
@@ -1080,8 +1201,8 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const levels = Array.from({ length: CLIMB }, (_, i) => i + 1);
   // An empty title's margins collapse into the gap. Follow the same first shown path from the card (above)
   // or the block after the preceding role (above_after), and only clear titles before the card's first shown child.
-  const resetLeadingTitle = (from: string, target = me) => {
-    const paths = levels.map(k => `${path(k, FIRST, target)}:is(${BLEED} *)`);
+  const resetLeadingTitle = (from: string, target = me, edge = FIRST) => {
+    const paths = levels.map(k => `${path(k, edge, target)}:is(${BLEED} *)`);
     zero([`${from}:has(${paths.join(",")}) :is(${EMPTY_TITLE}):has(~ ${FIRST})`], ["margin-top", "margin-bottom"]);
   };
   // A slot or column can reach a padded part through several wrappers. Exclude the part and everything inside it
@@ -1141,12 +1262,12 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   // An element that draws nothing at this level (no fill, border or shadow stored): its own inner space on a side it
   // sets is part of the gap too, unless stored (its look rule wins).
   const draws = DRAWN_BOX_ROLES.includes(def.id) || DRAW_KEYS.some(k => c.get(k) !== undefined);
-  if (above || below) zero([`*:has(> ${me})${visible}`], ["row-gap"]);
+  if (above || below) zero([`*:has(> ${block}${question ? `,> :is(${BOXED},${CHOSEN}) ${block}` : ""})${visible}`], ["row-gap"]);
   if (above) {
     if (firstInFlow) zero([`*:has(> ${firstInFlow})${visible}`], ["padding-top"]);
-    resetLeadingTitle(BLEED);
-    zero(before(me), ["margin-bottom"]);
-    for (const x of before(me)) inside(`${x}${open}`, "bottom", false);
+    resetLeadingTitle(BLEED, block, first);
+    zero(previous(block), ["margin-bottom"]);
+    for (const x of previous(block)) inside(`${x}${open}`, "bottom", false);
   }
   // X32: place.above_after.<role> draws where that role's element is drawn right above (afterScope), so it zeroes only
   // there: the margin of the element (or of the wrapper ending with it) before the block and the margins its last shown
@@ -1201,16 +1322,17 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     });
   }
   if (below) {
-    zero(after(me), ["margin-top"]);
-    for (const x of after(me)) inside(`${x}${open}`, "top", false);
+    zero(next(block), ["margin-top"]);
+    for (const x of next(block)) inside(`${x}${open}`, "top", false);
   }
-  for (const [on, edge, near, far] of [[above, FIRST, "top", "bottom"], [below, LAST, "bottom", "top"]] as const) {
+  for (const [on, edge, near, far] of [[above, first, "top", "bottom"], [below, last, "bottom", "top"]] as const) {
     if (!on) continue;
     answerEdge(near);
-    zero(levels.map(k => `*:has(${path(k, edge)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
-    zero(levels.map(k => `*${open}:has(${path(k, edge)})`), [`margin-${near}`]);
-    zero(levels.flatMap(k => near === "top" ? before(`*${open} ${path(k, edge)}`)
-      : after(`*${open}:has(${path(k, edge)})`)), [`margin-${far}`]);
+    zero(levels.map(k => `*:has(${path(k, edge, block)})${k === 1 ? visible : ""}`), [`padding-${near}`]);
+    const labelled = question && near === "top" ? `:not(${LABELLED_BOX})` : "";
+    zero(levels.map(k => `*${open}${labelled}:has(${path(k, edge, block)})`), [`margin-${near}`]);
+    zero(levels.flatMap(k => near === "top" ? previous(`*${open} ${path(k, edge, block)}`)
+      : next(`*${open}:has(${path(k, edge, block)})`)), [`margin-${far}`]);
     if (!draws) gapPadding(me, near);
   }
   outsideCard = ""; // X41: stored column padding still replaces the design inset.
@@ -1249,13 +1371,17 @@ const partScopeOf = (id: string) => `[data-lg-look="${id}"]`;
 // A part with only a phone or desktop override still needs its scope tag.
 const PROBE_BREAKPOINTS: LookBreakpoints = getFunnelDesign().breakpoints;
 
+const hasBadgeText = ({ props }: Record<string, unknown>) =>
+  isObj(props) && isObj(props.plan_cards_look) && isFunnelColour(props.plan_cards_look.badge_text_colour);
+
 /** The part-scope tag of a section component node: {} when it has no look or nothing in it is drawable (bytes
  *  unchanged); else { "data-lg-look": <12-hex hash of node.look's canonical JSON> } — the same look gives the same id in
  *  every place, so two parts with the same look share rules safely. */
 export function lookAttrs(node: { look?: Looks }, opts: Pick<LookCssOptions, "roles"> = {}): Record<string, string> {
   const look = isObj(node) ? node.look : undefined;
   if (!isObj(look)) return {};
-  const id = lookId(look);
+  // A badge draws differently beside an older text colour, so the same look then has an id of its own.
+  const id = lookId(isObj(look.chip) && hasBadgeText(node as Record<string, unknown>) ? { ...look, badgeText: true } : look);
   // Probe before choosing a design. A conditional alignment alone can require the part tag.
   const probe = { partScope: partScopeOf(id), roles: opts.roles };
   return drawLooks("", look, PROBE_BREAKPOINTS, probe, roleRules, true) ? { "data-lg-look": id } : {};
@@ -1338,6 +1464,32 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
   return page[own] === undefined && page[own + suffix] === undefined;
 }
 
+/** A slot's own space puts a dropdown's label and box in one wrapper, out of reach of the card's gap (styles.ts "> * + *"). */
+function labelledBoxGap(scope: string, partScope: string, look: Looks, design: EffectiveFunnelDesign): string {
+  if (!Object.keys(look.slot ?? {}).some(key => /^place\.(?:above|below)(?:@|$)/.test(key))) return "";
+  const boxes = `${LABELLED_BOX},${LABELLED_BOX.replaceAll(BOXED, ".lg-vehicle-dropdown")}`;
+  const gap = (size: string) => rule([scoped(scope, `${partScope} > :where(${boxes})`)], [["margin-top", size]]);
+  return `${gap(design.spacing.stack)}@media (max-width: ${design.breakpoints.mobileMax}){${gap(design.spacing.stackMobile)}}`;
+}
+
+/** A car question drawn as a drop-down has no answer list: its list's or its field's own space is that of a box around
+ *  fields, and the field in it has none. A slot's own space already goes around the whole question. */
+function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoints: LookBreakpoints, part: { design: EffectiveFunnelDesign } & LookCssOptions & { layoutPart?: boolean }): string {
+  const space = (role: "slot" | "answer_list" | "input") =>
+    Object.entries(look[role] ?? {}).filter(([key]) => /^place\.(?:above|below)(?:@|$)/.test(key));
+  const slot = space("slot").map(([key]) => key.split("@")[0]);
+  const own = [...space("input"), ...space("answer_list")].filter(([key]) => !slot.includes(key.split("@")[0]));
+  const box = { input: Object.fromEntries(own) } as Looks;
+  const field = [`.lg-vehicle-dropdown${partScope} > ${FIELD}${FIELD}`, `${partScope} .lg-vehicle-dropdown > ${FIELD}${FIELD}`];
+  // The field's own rules take the card's gap away between the label and the box: it stands there again.
+  const { stack, stackMobile } = part.design.spacing;
+  const gap = (size: string) => rule([scoped(scope, `${LABEL} + .lg-vehicle-dropdown${partScope}`)], [["margin-top", size]]);
+  return (space("input").length ? rule(field.map(sel => scoped(scope, sel)), [["margin-top", "0"], ["margin-bottom", "0"]]) +
+    `${gap(stack)}@media (max-width: ${part.design.breakpoints.mobileMax}){${gap(stackMobile)}}` : "") +
+    (own.length ? drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part) : "")
+      .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");
+}
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
@@ -1345,6 +1497,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   // A leaf and a layout can share a slot look. Keep first-use order, but restrict the
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
+  const dropdowns = new Set<string>();
   const stack: unknown[] = Array.isArray(nodes) ? [...nodes].reverse() : [nodes];
   while (stack.length) {
     const node = stack.pop();
@@ -1352,16 +1505,19 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const id = lookAttrs(node as { look?: Looks }, opts)["data-lg-look"];
     if (id !== undefined) {
       const layoutPart = L3_CONTAINER_TYPES.some(type => type === node.type);
+      if (node.type === "DropdownQuestion") dropdowns.add(id);
       if (layoutPart || !parts.has(id)) parts.set(id, { node, layoutPart });
     }
     if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
   let css = "";
   for (const [id, { node, layoutPart }] of parts) {
-    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart };
+    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
+    if (dropdowns.has(id)) css += carDropdownCss(scope, part.partScope, node.look as Looks, breakpoints, part);
+    if (dropdowns.has(id)) css += labelledBoxGap(scope, part.partScope, node.look as Looks, part.design);
   }
   return withLocalProperties(css);
 }

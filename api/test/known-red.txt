@@ -3,6 +3,8 @@ test/dyn-look-b3-car-width.test.ts > the car list > the page draws it as wide as
 test/dyn-look-b3-car-width.test.ts > the car list > the page draws it as wide as set, 390
 test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > the page draws it as wide as set, 1280
 test/dyn-look-b3-car-width.test.ts > the text box without a catalogue > the page draws it as wide as set, 390
+test/dyn-look-beside-the-mark.test.ts > 'car as a list, Width Small' > from the look it shows the same, at 1280
+test/dyn-look-beside-the-mark.test.ts > 'car as a list, Width Small' > from the look it shows the same, at 390
 test/dyn-look-check7-actions.test.ts > answer_card canvas 1280 place.variant
 test/dyn-look-check7-actions.test.ts > answer_card canvas 390 place.variant
 test/dyn-look-check7-actions.test.ts > answer_card page 1280 place.variant
@@ -88,3 +90,7 @@ test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on 
 test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps none 390
 test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps theme 1280
 test/dyn-look-i3-editor-save.test.ts > R-a: an existing mapped control saved on a newer-engine funnel draws and is stored once > theme-progress/look/upcoming-steps theme 390
+test/dyn-look-panel.test.ts > several picks, one save: only the last one is kept > themes: an old Shadow choice beside the level's own numbers > strong: Reset of a number gives back the older choice's, None's being Medium, and never stores the choice itself
+test/leadgen-ga4-address-browser.test.ts > S0-0189 what Google receives > Back to the address with ?email= and a # part with one are never silenced (X96 (23)) and report no personal data
+test/leadgen-ga4-address-browser.test.ts > S0-0189 what Google receives > a second push of the landing address with ?email= is never silenced (X96 (23)): its page view and the event report clean
+test/leadgen-ga4-address-browser.test.ts > S0-0189 what Google receives > history.pushState with ?email= is never silenced (X96 (23)): it and the next address, which names it as referrer, report clean

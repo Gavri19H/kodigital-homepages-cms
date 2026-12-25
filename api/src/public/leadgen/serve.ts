@@ -127,6 +127,10 @@ import type { LeadgenComponentNode } from "./components/content-schema";
 // F18 Vehicle database: the live vehicle list for "Vehicle database" questions
 // (read on the cold path only; nothing is read for a funnel without one).
 import { hasVehicleQuestions, loadVehicleRenderData, type VehicleRenderData } from "../../leadgen/vehicles/store";
+import { embedFn } from "../../admin/leadgen/embed-fn";
+import { personalRule } from "./personal-address";
+import { googleWithoutPersonalData } from "./google-address";
+import { personalLinkParameters } from "./personal-answers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 import { metaKeyForFieldName } from "../../leadgen/meta-hash";
 import { botCheckShellScript, botCheckSiteKey } from "./bot-check";
@@ -399,7 +403,14 @@ function jsStringLiteral(value: string): string {
 // Both values become JS string literals in the inline script. The shell sets no CSP, so
 // no host allowlist is required; if one is ever added it MUST allow
 // www.googletagmanager.com.
-function ga4HeadSnippet(measurementId: string | null): string {
+//   (e) Google is given the address and the referrer without personal data, and no visit is silenced for it (S0-0189, contract
+//       X96 (23), X106 (24)). The shell is shared by all visitors, so the browser cleans its own address before the first gtag
+//       call. An address without personal data changes nothing. gtag("set") holds for every later event of every ID on the page:
+//       https://developers.google.com/tag-platform/gtagjs/reference
+//       KNOWN LIMIT: Google also sends a page view by itself after a history change, as each later screen makes one. Its pages
+//       do not say whether that one takes the address set here or reads the address bar; then the raw address goes out:
+//       https://developers.google.com/analytics/devguides/collection/ga4/views
+export function ga4HeadSnippet(measurementId: string | null, filled: readonly string[] = []): string {
   if (measurementId === null) return "";
   const id = measurementId.trim();
   if (id === "") return "";
@@ -407,9 +418,10 @@ function ga4HeadSnippet(measurementId: string | null): string {
   return (
     "<script>window.dataLayer=window.dataLayer||[];" +
     "function gtag(){dataLayer.push(arguments);}" +
-    "gtag('js',new Date());" +
-    `gtag('config',${jsStringLiteral(id)});` +
-    "(function(w,d){var script;function insert(){if(script)return;" +
+    "(function(w,d){var script;" +
+    `gtag("js",new Date());(${embedFn(googleWithoutPersonalData)})(w,${embedFn(personalRule)}(${JSON.stringify(filled)}).clean,gtag);` +
+    `gtag("config",${jsStringLiteral(id)});` +
+    "function insert(){if(script)return;" +
     "script=d.createElement('script');script.async=true;" +
     `script.src=${jsStringLiteral(src)};d.head.appendChild(script);}` +
     "if(w.requestAnimationFrame)d.addEventListener('DOMContentLoaded',function(){" +
@@ -1204,9 +1216,14 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 const STORED_WEIGHT = /weight(?:@desktop)?\\*"\s*:\s*\\*"?(\d{3}(?!\d)|light\b|extra_bold\b|black\b)/g;
 const storedWeight = (w: string) => w in TEXT_WEIGHTS ? TEXT_WEIGHTS[w as keyof typeof TEXT_WEIGHTS] : Number(w);
 const ROBOTS_TAG = '<meta name="robots" content="noindex">';
-function withOnDemandFonts(html: string, families: ReadonlySet<string>, stored: string): string {
-  const weights = new Set(Array.from(stored.matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
-  const faces = Array.from(families, family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+const pageFontFamilies = (design: FunnelDesign | EffectiveFunnelDesign): ReadonlySet<string> =>
+  new Set([design.page.fontFamily, design.page.fontDisplay].map(stack => stack.split(",", 1)[0]!.trim()));
+// Exported so the admin previews list the same files as the page.
+export function onDemandFonts(design: FunnelDesign | EffectiveFunnelDesign, stored: unknown): string {
+  const weights = new Set(Array.from(JSON.stringify(stored).matchAll(STORED_WEIGHT), ([, weight]) => storedWeight(weight!)));
+  return Array.from(pageFontFamilies(design), family => onDemandFontFaceCss(family.replace(/^'|'$/g, ""), weights)).join("");
+}
+function withOnDemandFonts(html: string, faces: string): string {
   return faces ? html.replace(ROBOTS_TAG, `<style>${faces}</style>${fontPreloads(faces)}${ROBOTS_TAG}`) : html;
 }
 
@@ -1383,8 +1400,7 @@ function renderFunnelShell(
   const framePacks = registeredFrameProgressStyle(composition?.frame.progress?.style)?.packs ?? [];
   const effectiveDesign: FunnelDesign | EffectiveFunnelDesign =
     composition === null ? design : composition.effectiveTokens.design;
-  const firstScreenFamilies = new Set([effectiveDesign.page.fontFamily, effectiveDesign.page.fontDisplay]
-    .map(stack => stack.split(",", 1)[0]!.trim()));
+  const firstScreenFamilies = pageFontFamilies(effectiveDesign);
   const chromeCss =
     composition === null
       ? funnelChromeCss(design, scope)
@@ -1557,7 +1573,7 @@ function renderFunnelShell(
     funnelOgLogoTag(siteHostname, resolved.site_branding?.logo_url ?? null) +
     // §28 GA4: the site's measurement id is baked into this per-site-cached shell
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
-    ga4HeadSnippet(resolved.ga4_measurement_id) +
+    ga4HeadSnippet(resolved.ga4_measurement_id, resolved.ga4_measurement_id ? personalLinkParameters(config, resolved) : []) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
     (botCheck !== null ? botCheckShellScript(botCheck.siteKey) : "") +
     `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
@@ -1583,7 +1599,7 @@ function renderFunnelShell(
     `<script>${REDIRECT_PAGE_SCRIPT}</script>` +
     VITALS_BEACON +
     "</body></html>"
-  ), firstScreenFamilies, JSON.stringify([themeRecord, savedTemplateDefaults,
+  ), onDemandFonts(effectiveDesign, [themeRecord, savedTemplateDefaults,
     resolved.header && !config.header ? { ...resolved, header: undefined } : resolved]));
 }
 
