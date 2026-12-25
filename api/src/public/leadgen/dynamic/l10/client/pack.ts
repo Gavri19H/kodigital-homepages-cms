@@ -113,7 +113,7 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
     }
     // No Checkout here to remember it: a later visit on another version must not sell again (l9/client/pack-memory.ts).
     function stands() {
-      try { window.localStorage.setItem("lg_dyn_l9_paid:" + quote, "1"); } catch { /* Storage unavailable. */ }
+      try { /* off */ } catch { /* Storage unavailable. */ }
       say("paypro_already_active");
     }
     const { dyn } = engine.config as { dyn?: { quote?: { flow?: { test_all?: true } } } };

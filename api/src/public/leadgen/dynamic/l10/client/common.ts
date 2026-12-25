@@ -290,7 +290,7 @@ export async function finalizeAway(quote: string, away: AwayReturn, testAll: boo
           if (test) window.sessionStorage.setItem("lgd:test", test);
           else window.sessionStorage.removeItem("lgd:test");
         } catch { /* This page still knows it. */ }
-        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": !!test });
+        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": testAll || !!test });
         return receipt;
       } catch (error) {
         if (!delay || !(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
