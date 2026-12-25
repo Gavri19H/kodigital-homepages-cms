@@ -340,6 +340,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; },
   answer(key) { for (const repaint of numericAnswers) repaint(key); },
+  takenBack(keys) { for (const repaint of numericAnswers) keys.forEach(repaint); },
   decorateComponent(part: InputPart, el) {
     if (part.type === "NumberRangeQuestion") decorateSlider(part, el);
   },
