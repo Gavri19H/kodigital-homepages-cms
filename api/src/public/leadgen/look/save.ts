@@ -391,10 +391,12 @@ function designShadow(role: RoleId): LookValues {
 }
 
 /** X66 for an old choice of a shadow alone: it stays stored, under the numbers, while one of them is still its own; Reset of what was typed
- *  gives it back. A whole shadow chosen in this save, or five numbers that are all others, take its place. */
-function shadowStays(row: MapRow, record: Obj | undefined, changes: LookChanges, stored: Obj, chosen: LookChanges) {
+ *  gives it back, in a theme also when the last number goes. A whole shadow chosen in this save, or five numbers that are all others,
+ *  take its place. */
+function shadowStays(row: MapRow, record: Obj | undefined, changes: LookChanges, stored: Obj, chosen: LookChanges, scope: LookScope) {
   const old = oldFieldOf(row, record)?.look;
   if (!old || SHADOW_NUMBERS.every(name => chosen[name] != null) || chosen[SHADOW + "step"] != null) return false;
+  if (scope === "theme" && SHADOW_NUMBERS.every(name => (changes[name] === undefined ? stored[name] : changes[name]) == null)) return true;
   const lends: LookValues = unseen(old) ? designShadow(row.role) : { ...designShadow(row.role), ...old };
   return SHADOW_NUMBERS.some(name => (stored[name] ?? changes[name]) === lends[name]);
 }
@@ -657,7 +659,7 @@ export function lookSavePlanner(deps: {
     for (;;) {
       const result = clearsFor(rows, scope, records, looks, itemPaths, row, selected, reset, old => !!input.below && "changes" in input
         && old.look.every(key => key.startsWith(SHADOW)) && !old.binding.fields && !old.companions
-        && shadowStays(old, records[OWNERS[scope][old.binding.owner]!], looks[old.role] ?? {}, parseObj(stored[old.role]), old.role === role ? input.changes : {}));
+        && shadowStays(old, records[OWNERS[scope][old.binding.owner]!], looks[old.role] ?? {}, parseObj(stored[old.role]), old.role === role ? input.changes : {}, scope));
       clear = result.clear;
       if (!clear.length) break;
       const cleared = { old: { [scope]: oldSource(withoutCleared(scope, records, clear)) }, rows };

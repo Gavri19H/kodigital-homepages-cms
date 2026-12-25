@@ -35,8 +35,8 @@ const own = { [step]: "own" };
 const at = (values: LookValues, end = desk) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k + end, v])) as LookValues;
 const picture = (v: LookValues) => keys.map(k => v[k]).join(" ");
 
-interface Options { funnel?: LookValues; cards?: string; popups?: string }
-async function setup(role: string, below: LookValues, { funnel, cards, popups }: Options = {}) {
+interface Options { funnel?: LookValues; cards?: string; popups?: string; themePopups?: string }
+async function setup(role: string, below: LookValues, { funnel, cards, popups, themePopups }: Options = {}) {
   const db = seed(), { kv, store } = makeKvStub();
   onTestFinished(() => db.close());
   Object.assign(kv, { list: async () => ({ keys: [], list_complete: true }) });
@@ -44,7 +44,7 @@ async function setup(role: string, below: LookValues, { funnel, cards, popups }:
     id: "sample", name: "Sample",
     roles: { brand_primary: "#357", accent: "#568", page_bg: "#eee", card: "#fff", text: "#222", success: "#070", error: "#900" },
     typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 },
-    controls: { field_height: "medium", button_size: "m", corners: "rounded" }, looks: { [role]: looks },
+    controls: { field_height: "medium", button_size: "m", corners: "rounded" }, looks: { [role]: looks }, ...(themePopups && { dyn: { popups: { shadow: themePopups } } }),
   });
   const themeIs = (looks: LookValues) => { below = looks; store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify({ sample: theme(looks) })); };
   themeIs(below);
@@ -122,7 +122,8 @@ async function setup(role: string, below: LookValues, { funnel, cards, popups }:
     };
   }
   const themeLook = () => JSON.parse(store.get(LEADGEN_THEMES_KV_KEY)!).sample.looks?.[role] ?? {};
-  return { visit, record, themeLook, drawn, stored, call, themeIs, saved: async (v: Awaited<ReturnType<typeof visit>>) => { expect(await v.save()).toBe("Saved."); return record(); } };
+  const themeRecord = () => JSON.parse(store.get(LEADGEN_THEMES_KV_KEY)!).sample;
+  return { visit, record, themeRecord, themeLook, drawn, stored, call, themeIs, saved: async (v: Awaited<ReturnType<typeof visit>>) => { expect(await v.save()).toBe("Saved."); return record(); } };
 }
 type Visit = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["visit"]>>;
 
@@ -409,6 +410,65 @@ it("a pop-up shadow the funnel stored in its old field moves into the look whole
   v.type(blur, 35);
   expect(await f.saved(v)).toEqual({ ...steps.md, [blur]: 35, ...own });
   expect(f.stored().dyn?.popups?.shadow).toBeUndefined();
+});
+
+describe("Themes, a pop-up with its older Shadow and numbers typed over it (N12)", () => {
+  const older = { strong: steps.xl!, soft: steps.md! }, typed = five(3, 5, 30, 7, "#112233");
+  type Old = keyof typeof older;
+  /** What is stored now: the older choice and the look's shadow numbers. */
+  const kept = (f: Awaited<ReturnType<typeof setup>>) => [f.themeRecord().dyn?.popups?.shadow, f.themeLook()];
+  const boxes = (v: Visit) => Object.fromEntries(keys.map(key => [key, v.box(key)]));
+  const text = (values: LookValues) => Object.fromEntries(keys.map(key => [key, String(values[key])]));
+
+  it.each((["strong", "soft"] as Old[]).flatMap(old => [
+    [old, "the softness alone", { [blur]: 30 }], [old, "all five, one of them its own", { ...older[old], [blur]: 30 }],
+  ] as [Old, string, LookValues][]))("%s, stored with %s: Reset shows its own softness at once, Save keeps it alone", async (old, _name, numbers) => {
+    const f = await setup("popup", numbers, { themePopups: old }), v = await f.visit(true);
+    expect(v.box(blur)).toBe("30");
+    v.reset(blur);
+    expect(boxes(v)).toEqual(text(older[old]));
+    expect(await v.save()).toBe("Saved.");
+    expect(kept(f)).toEqual([old, {}]);
+    expect(boxes(await f.visit(true))).toEqual(text(older[old]));
+  });
+  it.each(["strong", "soft"] as Old[])("%s under five other numbers: each Reset gives one back, the last leaves it alone", async old => {
+    const f = await setup("popup", typed, { themePopups: old }), v = await f.visit(true), now = { ...typed };
+    for (const key of keys) {
+      v.reset(key);
+      now[key] = older[old][key]!;
+      expect(boxes(v)).toEqual(text(now));
+    }
+    expect(await v.save()).toBe("Saved.");
+    expect(kept(f)).toEqual([old, {}]);
+  });
+  it("Reset of one of two typed numbers, saved: all five are stored, the other as typed", async () => {
+    const f = await setup("popup", { ...steps.xl, [y]: 20, [blur]: 30 }, { themePopups: "strong" }), v = await f.visit(true);
+    v.reset(blur);
+    expect(v.box(blur)).toBe("48");
+    expect(await v.save()).toBe("Saved.");
+    expect(kept(f)).toEqual(["strong", { ...steps.xl, [y]: 20 }]);
+  });
+  it("a number typed and saved without a Reset keeps Strong's other numbers; typed and reset stores nothing", async () => {
+    const f = await setup("popup", {}, { themePopups: "strong" });
+    let v = await f.visit(true);
+    v.type(blur, 30);
+    v.reset(blur);
+    expect(v.box(blur)).toBe("48");
+    expect(await v.save()).toBe("Saved.");
+    expect(kept(f)).toEqual(["strong", {}]);
+    v = await f.visit(true);
+    v.type(blur, 30);
+    expect(await v.save()).toBe("Saved.");
+    expect(kept(f)).toEqual(["strong", { ...steps.xl, [blur]: 30 }]);
+  });
+  it("without an older Shadow, a softness typed and reset stores nothing", async () => {
+    const f = await setup("popup", {}), v = await f.visit(true);
+    v.type(blur, 30);
+    v.reset(blur);
+    expect(v.box(blur)).toBe("");
+    await v.save();
+    expect(kept(f)).toEqual([undefined, {}]);
+  });
 });
 
 describe("other ways a shadow reaches the funnel", () => {

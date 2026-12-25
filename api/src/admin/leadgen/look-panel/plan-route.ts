@@ -217,6 +217,12 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
       shadow = { own: effectiveLook(role, levels.own), below: effectiveLook(role, levels.below), steps: SHADOW_STEPS,
         ...(cards.length && { cards: Object.fromEntries(cards) }) };
     }
+    if (scope === "theme") {
+      // The older Shadow of the same theme lies under the numbers of its look, as a level below lies under a funnel's.
+      const mine = effectiveLook(role, { savedTheme: src.savedTheme, rows: MAP_ROWS });
+      const older = Object.fromEntries(Object.entries(effectiveLook(role, { old: src.old, rows: MAP_ROWS })).filter(([key]) => key.startsWith("box.shadow.")));
+      if (Object.keys(older).length && mine["box.shadow.step"] === undefined) shadow = { own: mine, below: older, steps: {} };
+    }
     Object.assign(reply, {
       role, model: { ...lookPanelRole(role, partRows, scope), ...(shadow && { levels: shadow }) }, values: effectiveLook(role, own ?? src),
       ...(grey && { grey: effectiveLook(role, grey) }), sources: lookSources(role, src),
