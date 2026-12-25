@@ -100,7 +100,7 @@ const liveAssets = {
   "l10.5a4c893a.js": "l10.9e27b8c8.js",
   "l10.8540f60b.js": "l10.9e27b8c8.js",
   "l10.06839029.js": "l10.9e27b8c8.js",
-  "l10.ebbedf0d.js": "l10.9e27b8c8.js",
+  "l10.8c1f72a5.js": "l10.9e27b8c8.js",
   "l10-addons.50439284.js": "l10-addons.b042b6cd.js",
   "l10-addons.24ca76f3.js": "l10-addons.b042b6cd.js",
   "l10-addons.6f2f290d.js": "l10-addons.b042b6cd.js",

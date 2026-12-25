@@ -259,8 +259,9 @@ runtime.register("l10", { boot(engine) {
     confirmations.find(({ attempt }) => attempt.stripeIntentId === bankId) : undefined;
   if (bank) selected = bank.attempt;
   let away = readAwayReturn(quote, arrival);
-  // A page without a Checkout can't use what this browser remembers either.
-  if (away && soldBy(engine, away.section) && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
+  // What this browser remembers goes first. On a page without a Checkout nothing could use it: there l12 took the address.
+  const byAddress = arrival.searchParams.has(PAY_RETURN);
+  if (away && (byAddress || soldBy(engine, away.section)) && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;
   if (away) {
     keepAwayReturn(quote, away);
     selected = null;
