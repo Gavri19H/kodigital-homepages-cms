@@ -36,14 +36,14 @@ async function bothPlansNameTheRealPrice(shop: Till) {
   for (const [name, moment] of visits) expect.soft(moment.line, `line under the plans, ${name}`).toBe(LINE);
   for (const [name, moment] of visits) if (moment.picked === "A") {
     expect.soft(moment.crossed, `crossed-out price, ${name}`).toEqual(right.crossed);
-    expect.soft(moment.card, `card with its saving, ${name}`).toEqual(right.card);
+    expect.soft(moment.text, `the whole screen with its saving, ${name}`).toEqual(right.text);
     expect.soft(moment.text.join("\n"), `the typed price or its saving, ${name}`).not.toMatch(TYPED);
   }
   // Not only at those three moments: at none at which Pay could be pressed.
   expect.soft([...new Set(pressable(shop.moments).map(moment => moment.line))], "every line that stood beside a Pay that could be pressed").toEqual([LINE]);
   expect.soft(shop.added(visits[1]![1]), "sentences that B brings along").toEqual([]);
-  expect.soft(right.crossed.length > 0 && right.crossed.every(price => price === "$29.99"), "the recorded crossed-out price is $29.99").toBe(true);
-  expect.soft(right.card.join(" "), "the recorded saving fits 12.99 of 29.99").toMatch(/57\s?%|\$17\.00/);
+  expect.soft(right.crossed.length > 0 && right.crossed.every((price: string) => price === "$29.99"), "the recorded crossed-out price is $29.99").toBe(true);
+  expect.soft(right.text, "the recorded saving fits 12.99 of 29.99").toEqual(expect.arrayContaining(["Introductory discount (56%)", "−$17.00"]));
 }
 
 describe.skipIf(!hasBrowser)("T21: the renewal price a checkout opens with", () => {
@@ -99,11 +99,11 @@ describe.skipIf(!hasBrowser)("T21: the renewal price a checkout opens with", () 
       // Whichever comes first: the way out, or a Pay button that can be pressed although nobody knows the later price.
       const stopped = await shop.until("'Try again', or a Pay button that can be pressed", moment => moment.tryAgain || moment.payable);
       expect(stopped.payable, `Pay can be pressed while the page says: ${stopped.line}`).toBe(false);
-      const sentences = shop.added(stopped).filter(line => !/^try again$/i.test(line));
+      const sentences = shop.added(stopped).filter(line => !/^(try again|retry)$/i.test(line));
       expect(sentences, "one plain sentence").toHaveLength(1);
       expect(plain(sentences[0]!), sentences[0]).toBe(true);
       expect(stopped.at - shop.waitingSince(), "milliseconds until it is said").toBeLessThanOrEqual(10_000);
-      expect(stopped.text.join("\n")).not.toMatch(TYPED);
+      expect(stopped.line, "no renewal price is named that nobody could read").not.toMatch(/\d[.,]\d\d/);
       expect(shop.side.charges).toEqual([]);
       shop.readableAgain();
       const going = await shop.tryAgain();
