@@ -160,9 +160,18 @@ export async function seedPopupQuote(rawRequest: APIRequestContext, options: See
   const rules: PopupRule[] = seedRules.map(rule => ({
     ...rule, popup: section(rule.popup).public_id, where: rule.where.map(key => section(key).public_id),
   }));
-  const saved = await request.put(settingsUrl(quote.public_id), { data: { rules } });
-  if (!saved.ok()) throw new Error(`Save pop-up rules returned HTTP ${saved.status()}`);
+  const saveRules = async (next: PopupRule[]) => {
+    const saved = await request.put(settingsUrl(quote.public_id), { data: { rules: next } });
+    if (!saved.ok()) throw new Error(`Save pop-up rules returned HTTP ${saved.status()}: ${await saved.text()}`);
+  };
+  // A pop-up that nothing opens blocks activation. The tests that open theirs by hand get a trigger until it is live.
+  const opened = new Set(rules.filter(rule => rule.trigger.kind !== "manual").map(rule => rule.popup));
+  const starter = [...layoutPopups.values()].filter(popup => !opened.has(popup.public_id)).map((popup, at): PopupRule => ({
+    id: `starter-${at}`, popup: popup.public_id, trigger: { kind: "leave" }, where: [section("start").public_id], once: false,
+  }));
+  await saveRules([...rules, ...starter]);
   await activateQuoteOnSite(request, quote.public_id, siteId, slug);
+  if (starter.length) await saveRules(rules);
   return { slug, host, siteId, quoteId: quote.public_id, variantId, themeId, theme, roles, rules, pages, section };
 }
 

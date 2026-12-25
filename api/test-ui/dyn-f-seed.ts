@@ -46,6 +46,7 @@ async function seedQuote(
     : { text: "Thanks" };
   const sectionB = await createSection(request, `${name} B`, [
     { type: "TextBlock", question_id: "result_text", props: { role: "body", ...textProps } },
+    { type: "ContinueButton", question_id: "result_continue", props: { label: "Continue" } },
   ], { headline_text: "Your answer" });
 
   // Creating the quote also creates its default funnel and active variant.
