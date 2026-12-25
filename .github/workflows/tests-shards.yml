@@ -1,131 +1,57 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: Trial of one piece
+# Trial branch looks/ci/c-t24b-3 only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
+    branches: ['looks/ci/c-t24b-3']
 permissions:
   contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/36
+  types:
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+  trial:
+    name: Trial (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { LOOKS_BASE: '904d8b8855d4ed95018aa87c780f62c72e1ac4c3' }
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - part: r1
+            run: 'test/leadgen-runtime-hydration.test.ts test/dyn-r7-live-render.test.ts test/dyn-look-b1-live-bytes.test.ts test/dyn-look-hydrate.test.ts test/dyn-t08-skip-takes-back-picks.test.ts test/public-change-cited-lines.test.ts test/dyn-f-build.test.ts test/dyn-f-config.test.ts test/dyn-f-copy.test.ts test/dyn-f-serve.test.ts test/dyn-f-slice.test.ts test/dyn-l1-calc-editor.test.ts'
+          - part: r2
+            run: 'test/dyn-l1-client.test.ts test/dyn-l1-formats.test.ts test/dyn-l1-studio.test.ts test/dyn-l1-timers.test.ts test/dyn-look-engine-marker.test.ts test/dyn-look-i2-engine.test.ts test/dyn-look-l1-engine-admin.test.ts test/dyn-look-part-packs.test.ts test/dyn-r7-k4-runtime.test.ts test/dyn-r7-livefix-14.test.ts test/dyn-r7-x4-play.test.ts test/fbc-4-08-popup-question.test.ts'
+          - part: r3
+            run: 'test/fbc-5b-02-same-screen.test.ts test/fbc-5b-04-unknown-codes.test.ts test/fbc-5b-06-exact-units.test.ts test/fbc-5b-09-address-layout.test.ts test/fbc-5b-10-amount.test.ts test/fbc-5b-11b-valid-answers.test.ts test/fbc-5b-12-required-message.test.ts test/fbc-5b-14-no-specific-date.test.ts test/fbc-5b-15-date-order.test.ts test/fbc-5b-16-align-blocked.test.ts test/fbc-5b-17-email-typo.test.ts test/fbc-5b-19-text-box-letters.test.ts'
+          - part: r4
+            run: 'test/fbc-5b-20-name-boxes.test.ts test/fbc-5b-22-live-line.test.ts test/fbc-5b-23-number-stepper.test.ts test/fbc-5b-24-phone-country.test.ts test/fbc-5b-25-picture-tap.test.ts test/fbc-5b-27-rating-tap-slider-drag.test.ts test/fbc-5b-28-slider-format-ruler.test.ts test/fbc-5b-29-slider-value-track.test.ts test/fbc-5b-31-zip-town.test.ts test/fbc-6a-04-progress-header.test.ts test/fbc-6a-10-small-faults.test.ts test/fbc-6a-11-popup-bars.test.ts'
+          - part: r5
+            run: 'test/fbc-6a-12-first-paint.test.ts test/fbc-6a-13-required-margin.test.ts test/fbc-6a-31-screen-header-logo.test.ts test/fbc-6a-32-screen-background-top.test.ts test/fbc-6a-33-progress-fill-steps.test.ts test/fbc-7a-13-plan-stages-bar-next.test.ts test/fbc-7a-14-plan-stages-part.test.ts test/fbc-7b-23-popup-answers-saved.test.ts test/fbc-9a-06-after-pay.test.ts test/fbc-9b-04b-grouped-names.test.ts test/fbc-9b-05-email-order.test.ts test/fbc-9b-07-exit-events.test.ts'
+          - part: r6
+            run: 'test/fbc-9b-24-emit-turns.test.ts test/fbc-int-dyn-legacy.test.ts test/int-eng-maps-pack.test.ts test/int-f9-popup-scratch-saved-as.test.ts test/leadgen-disclosure-popup.test.ts test/leadgen-f11-page-script.test.ts test/leadgen-frame-engine-sim.test.ts test/leadgen-meta-pixel.test.ts test/leadgen-r1-runtime-recording.test.ts test/leadgen-r2-dead-controls-guard.test.ts test/leadgen-rework-runtime.test.ts test/leadgen-routing-present-only.test.ts'
+          - part: r7
+            run: 'test/leadgen-runtime-api.test.ts test/leadgen-runtime-engine.test.ts test/leadgen-runtime-ready-before-attempt.test.ts test/leadgen-runtime-routes.test.ts test/leadgen-runtime-version-pin.test.ts test/leadgen-section-studio-ui.test.ts test/leadgen-vehicle-runtime.test.ts test/x06-funnel-head.test.ts test/dyn-t24-probe.test.ts'
+          - part: base
+            run: 'test/dyn-f-build.test.ts test/fbc-5b-12-required-message.test.ts test/fbc-5b-27-rating-tap-slider-drag.test.ts test/fbc-5b-28-slider-format-ruler.test.ts test/leadgen-f11-page-script.test.ts test/leadgen-r1-runtime-recording.test.ts test/leadgen-rework-runtime.test.ts test/leadgen-runtime-routes.test.ts test/leadgen-runtime-version-pin.test.ts test/leadgen-vehicle-runtime.test.ts'
+            product: 'c80f53eb1fb044b076a4bbeff782fe1834dece4b'
+
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: bash scripts/ci/install-browser.sh
-
-      - name: Tests (shard ${{ matrix.shard }}/36)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-36
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 33: packed by measured seconds, two files at a time (four gave the browser files time-outs and saved 1.6 of 25 minutes, run 51602442746). Parts 34 to 36: files that touch the source folder, one by one.
-          # A long file comes as pieces, "test/x.test.ts#2/3". Vitest gets the file name, piece-runner.mjs the piece (TEST_PIECES).
-          if [ "${{ matrix.shard }}" -gt 33 ]; then part=alone$((${{ matrix.shard }} - 33)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 33 > /tmp/files.txt
-          cp /tmp/files.txt "$report.files"
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]%%#*}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: |
-          node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git cat-file -e "$LOOKS_BASE^{commit}" || git fetch -q origin "$LOOKS_BASE"
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - if: matrix.product
+        run: git checkout -q ${{ matrix.product }} -- src
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run ${{ matrix.run }} --reporter=verbose
