@@ -71,7 +71,7 @@ const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
 };
 
 for (const width of [1280, 390]) describe(`at ${width}`, () => {
-  it("a Button's menu makes a checkout sheet that sells this screen's plans", async () => {
+  it("a Button's menu makes a checkout sheet that sells this screen's plans", { repeats: 9, timeout: 90_000 }, async () => {
     paywall();
     const before = await rules();
     await button(width);
@@ -111,7 +111,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     expect(await sheetOpen.getAttribute("class")).toContain(width === 390 ? "lg-dyn-popup--sheet" : "lg-dyn-popup--card");
     await page.close();
     expect(editor.errors).toEqual([]);
-  }, { timeout: 90_000, repeats: 9 });
+  });
 
   it("a Scratch card's menu makes a reward sheet with nothing written for the visitor", async () => {
     await editor.open("part-scratch", width);
@@ -212,7 +212,7 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     return id;
   };
 
-  it("a link that came back since the line was drawn keeps it", async () => {
+  it("a link that came back since the line was drawn keeps it", { repeats: 9, timeout: 90_000 }, async () => {
     const id = await madeAndLeft(), before = await rules();
     // Undo puts the link back; the press comes from the line as it stood.
     const held = await madeLine().getByRole("button", { name: "Remove it" }).elementHandle();
@@ -227,7 +227,7 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     await press(page);
     await page.getByRole("dialog").waitFor();
     await page.close();
-  }, { timeout: 90_000, repeats: 9 });
+  });
 
   it("a link that is stored keeps it, though the draft has none", async () => {
     const id = await madeAndLeft(), before = await rules();
