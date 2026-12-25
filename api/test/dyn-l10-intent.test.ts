@@ -342,16 +342,26 @@ describe("PayPro card fallback selection", () => {
     reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, firstChargePrice: 650 }] });
   });
 
-  it("charges by card exactly what PayPro's button showed, or starts no payment", async () => {
+  it("charges by card what PayPro's button showed when the card offer has no price of its own", async () => {
     const chosen = { ...selection(), price_list_id: undefined };
-    winner.products[0]!.first_cents = 600;
+    winner.products[0]!.first_cents = 1799;
+    offer.products[0]!.first_cents = undefined;
+    expect(await (await prepare(chosen)).json()).toMatchObject({ provider: "stripe", amountCents: 1799 });
+    expect(await (await intent(chosen)).json()).toMatchObject({ amountCents: 1799 });
+    expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("601");
+    offer.currency_display = "EUR";
     await expectError(await prepare(chosen), 403, "FALLBACK_NOT_ALLOWED");
-    await expectError(await intent(chosen), 403, "FALLBACK_NOT_ALLOWED");
-    expect(stripeCalls()).toHaveLength(0);
-    winner.products[0]!.first_cents = 650;
-    expect(await (await prepare(chosen)).json()).toMatchObject({ provider: "stripe", amountCents: 650 });
-    expect(await (await intent(chosen)).json()).toMatchObject({ amountCents: 650 });
-    expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
+  });
+
+  it("offers the card fallback for equal ISK prices in the two providers' units", async () => {
+    winner.currency_display = offer.currency_display = "ISK";
+    winner.products[0]!.first_cents = 2788;
+    offer.products[0]!.first_cents = 278800;
+    reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, currency: "isk", price: 400000, firstChargePrice: 278800 }] });
+    const chosen = { ...selection(), price_list_id: undefined };
+    const shown = { ...chosen, use_fallback: undefined };
+    expect(await (await prepare(shown)).json()).toMatchObject({ provider: "paypro", amountCents: 2788, fallback: { offerId } });
+    expect(await (await prepare(chosen)).json()).toMatchObject({ provider: "stripe", amountCents: 278800, currency: "isk" });
   });
 
   async function openFrame(reportFailure = false) {
@@ -534,20 +544,20 @@ describe("PayPro card fallback selection", () => {
     ["missing original", undefined, "exit", winnerSale], ["missing fallback", "exit", undefined, winnerSale],
     ["both missing", undefined, undefined, winnerSale], ["no matching key", "exit", "other", winnerSale],
     ["no selected list", "exit", "exit", undefined],
-  ])("uses the fallback regular price for %s, including for a first-time buyer", async (_name, sourceKey, fallbackKey, selectedList) => {
+  ])("uses the card offer's own first price, never its regular price, for %s, including for a first-time buyer", async (_name, sourceKey, fallbackKey, selectedList) => {
     winner.price_lists[0]!.key = sourceKey;
     offer.price_lists[0]!.key = fallbackKey;
     const original = { ...selection(), price_list_id: selectedList };
     const preview = await prepare(original);
     expect(preview.status).toBe(200);
-    expect(await preview.json()).toMatchObject({ provider: "stripe", amountCents: 2400 });
+    expect(await preview.json()).toMatchObject({ provider: "stripe", amountCents: 650 });
     const payment = await intent(original);
     expect(payment.status).toBe(200);
-    expect(await payment.json()).toMatchObject({ amountCents: 2400 });
+    expect(await payment.json()).toMatchObject({ amountCents: 650 });
     const [creation] = stripeCalls("POST", "/v1/subscriptions");
     expect(creation!.form.get("items[0][price]")).toBe(appPlan.stripePriceId);
-    expect(creation!.form.has("discounts[0][coupon]")).toBe(false);
-    expect(stripeCalls("POST", "/v1/coupons")).toHaveLength(0);
+    // S0-0342, S0-0347: the card offer's own price holds, never the regular one.
+    expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("1750");
   });
 
   it.each([["prepare", prepare], ["intent", intent]] as const)("%s verifies the original ticket, product and list before switching", async (_name, send) => {

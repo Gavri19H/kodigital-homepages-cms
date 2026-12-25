@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { chargeUnits, majorAmount } from "../client/money";
 import { serialize } from "hono/utils/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import { readEnvSecret, type Env } from "../../../../../env";
@@ -169,7 +170,7 @@ async function readSelection(c: PaymentContext) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
   if (!useFallback) {
-    return { body, quoteId: quote.id, offer, product, priceListId, samePrice: true, fallbackSource: undefined };
+    return { body, quoteId: quote.id, offer, product, priceListId, samePrice: true, carried: false, fallbackSource: undefined };
   }
   const mapped = await resolveCardFallback(c.env, offer, product, priceListId);
   // A PayPro bearer and its checkout lease belong to the originating app account.
@@ -195,13 +196,16 @@ export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, prod
   if (list && !couponFor(fallback.offer, list.id, fallback.product.id)) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
-  // The card charges exactly what PayPro's button showed, or no payment starts.
-  const today = (from: DynPaymentOffer, item: Product, listId?: string) =>
-    listItemFor(from, listId, item.id)?.price_cents ?? item.first_cents ?? item.regular_cents;
-  const samePrice = today(offer, product, priceListId) === today(fallback.offer, fallback.product, list?.id) &&
-    offer.currency_display.toUpperCase() === fallback.offer.currency_display.toUpperCase();
+  // The card offer's own price holds; the form asks for a new press when it differs. Without one, the amount on
+  // PayPro's button holds. The two providers count some currencies in different units (ISK).
+  const samePrice = offer.currency_display.toUpperCase() === fallback.offer.currency_display.toUpperCase();
+  let card = fallback.product;
+  const shown = chargeUnits(100 * majorAmount(listItemFor(offer, priceListId, product.id)?.price_cents ?? product.first_cents ?? product.regular_cents,
+    offer.currency_display, offer.provider), fallback.offer.currency_display, "stripe");
+  const carried = !list && samePrice && card.first_cents === undefined && shown < card.regular_cents;
+  if (carried) card = { ...card, first_cents: shown };
   return {
-    ...fallback, priceListId: list?.id, samePrice,
+    offer: fallback.offer, product: card, priceListId: list?.id, samePrice, carried,
     fallbackSource: { offerId: offer.id, productId: product.id, priceListId: priceListId ?? null },
   };
 }
@@ -233,7 +237,7 @@ async function preparePrice(env: Env, selection: Selection) {
     };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
-  const plans = await requestedPlans(env, offer, product);
+  const plans = await requestedPlans(env, offer, product, selection.carried);
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: true, checkout: {},
@@ -423,8 +427,9 @@ async function accountCustomer(
   return createCustomer(api, params, userId, legacy);
 }
 
-async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product) {
-  const plan = await resolveOfferPlan(env, offer, product);
+async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, carried = false) {
+  let plan = await resolveOfferPlan(env, offer, product);
+  if (carried) plan = { ...plan, firstChargePrice: product.first_cents };
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
@@ -823,7 +828,7 @@ async function lockedIntent(
   }
   // The account answers first: a member or an open PayPro order hears that. A saved attempt keeps its confirmed amount.
   if (!saved && !selection.samePrice) throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
-  const plans = await requestedPlans(c.env, offer, product);
+  const plans = await requestedPlans(c.env, offer, product, selection.carried);
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,
     trialDays: plans.trialDays ?? 0 };
