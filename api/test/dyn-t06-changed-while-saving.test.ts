@@ -86,6 +86,11 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
         await at("[data-lg-custom-styling]").waitFor({ state: "attached" });
         await at("[data-lg-custom-styling]").evaluate((el: any) => { el.open = true; });
         await poll(() => at("[data-lg-custom-styling-save]").isEnabled()).toBe(true);
+        // The tab it stands in, as a person opens it.
+        for (const tab of await media.page.locator('[data-insp-entry="part-defaults"] [data-insp-tab-btn]').all()) {
+          if (await at("[data-lg-custom-styling-text]").isVisible()) break;
+          await click(tab);
+        }
       },
       one: () => at("[data-lg-custom-styling-text]"), two: () => at("[data-lg-custom-styling-text]"), save: () => at("[data-lg-custom-styling-save]"),
       url: /\/themes\//, first: run => `.a{order:${run}}`, later: ".a{color:blue}", other: ".b{color:green}", stored: async () => [await css()],
@@ -296,6 +301,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       expect(await asks()).toBe(true);
       await place.press!();
       await poll(() => JSON.stringify(place.stored())).toMatch(/ more and ha lf.* more/);
+      await place.done!();
     }, WIDE);
 
     async function twoFunnelSaves(run: number) {
