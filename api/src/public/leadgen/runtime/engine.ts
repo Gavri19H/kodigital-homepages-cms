@@ -894,7 +894,8 @@ export class LgEngine {
           const { answers } = store.state;
           const taken: typeof answers = {};
           const keys = new Set<string>();
-          for (const pick of picks as HTMLInputElement[]) {
+          const all = [...picks] as HTMLInputElement[];
+          for (const pick of all) {
             const { questionEl, component } = this.questionAt(pick);
             const field = pick.closest("[data-lg-field]")?.getAttribute("data-lg-field") || component?.internal_field || "";
             // A Make also saved the list it was picked from (vAns).
@@ -906,6 +907,10 @@ export class LgEngine {
             }
             keys.add(field).add(component?.question_key || field);
             const value = answers[field]?.value;
+            // A Year / Model goes, and comes back, with the Make / Year it hangs on.
+            if ((taken[field] || value !== undefined) && !pick.hasAttribute("data-lg-vehicle")) {
+              all.push(...vehicleQs(root, field) as HTMLInputElement[]);
+            }
             if (questionEl) render.applySelectionClasses(questionEl, value ?? []);
             const sectionEl = pick.closest(render.SECTION_SEL);
             if (value !== undefined && sectionEl) render.setFieldError(sectionEl, field, null);
