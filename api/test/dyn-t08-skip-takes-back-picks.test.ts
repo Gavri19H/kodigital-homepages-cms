@@ -14,7 +14,18 @@ const CASE_MS = 90_000;
 const RECORD = new URL("./fixtures/dyn-t08-continue-662c1adf1.json", import.meta.url);
 
 let t08: T08;
-beforeAll(async () => { t08 = await startT08(); }, 120_000);
+let later: string[] = [];
+beforeAll(async () => {
+  t08 = await startT08();
+  // The later moments that a visitor who went on brings: they must arrive after Skip too, or silence would look right.
+  later = await visiting({ kind: "single choice" }, async (v) => {
+    await picks(v);
+    const from = v.log().length;
+    await v.press("Continue");
+    await v.arrives("2");
+    return moments(await toTheEnd(v, from));
+  });
+}, 120_000);
 afterAll(async () => { await t08?.stop(); });
 
 /** Every place where one of these requests holds the answer: its own field with anything in it, or the value anywhere. */
@@ -29,10 +40,15 @@ function holding(requests: Req[], needles: string[]): string[] {
       }
     }
   }
-  return found;
+  return [...new Set(found)];
 }
 const leads = (requests: Req[]) => requests.filter((r) => r.partner === 2);
-const moments = (requests: Req[]) => [...new Set(requests.filter((r) => r.partner === 1).map((r) => r.moment))].sort();
+/** What partner 1 was told, the answer to screen 1's own question aside: Skip may keep that one to itself. */
+const moments = (requests: Req[]) => requests.filter((r) => r.partner === 1 && !(r.moment === "answer" && r.fields.question === "first")).map((r) => (r.moment === "answer" ? `answer to ${r.fields.question}` : r.moment)).sort();
+function missing(wanted: string[], came: string[]): string[] {
+  const left = [...came];
+  return wanted.filter((m) => { const i = left.indexOf(m); if (i >= 0) left.splice(i, 1); return i < 0; });
+}
 
 async function visiting<T>(options: VisitOptions, walk: (v: Visit) => Promise<T>): Promise<T> {
   const v = await t08.visit(options);
@@ -44,6 +60,7 @@ async function picks(v: Visit, which: "first" | "second" = "first"): Promise<Pic
   const pick = await v.pick(which);
   expect(await v.shown(), "the pick shows on the page").not.toBe(before);
   expect(await v.screen(), "picking alone doesn't move the screen on").toBe("1");
+  await v.picture(`picked-${which}`);
   await v.quiet(1000);
   return pick;
 }
@@ -52,24 +69,15 @@ async function toTheEnd(v: Visit, from: number): Promise<Req[]> {
   await v.answerTheRest();
   expect(await v.screen()).toBe("end");
   await v.leadArrived();
+  await v.quiet(1000);
   await v.leave();
   await v.quiet(1000);
   return v.log().slice(from);
 }
-/** The later moments that a visitor who went on brings: what must arrive here too, or silence would look right. */
-let laterMoments: Promise<string[]> | undefined;
-const expectedLater = () => (laterMoments ??= visiting({ kind: "single choice" }, async (v) => {
-  await picks(v);
-  await v.press("Continue");
-  await v.arrives("2");
-  await v.quiet(1000);
-  return moments(await toTheEnd(v, v.log().length));
-}));
 async function rowOne(v: Visit, from: number, needles: string[]) {
-  const later = await expectedLater();
   const after = await toTheEnd(v, from);
   expect(later.length, "partner 1 is told of later moments").toBeGreaterThan(0);
-  expect(later.filter((m) => !moments(after).includes(m)), "later moments that never came").toEqual([]);
+  expect(missing(later, moments(after)), "later moments that never came").toEqual([]);
   expect(leads(after), "one lead").toHaveLength(1);
   expect(holding(after, needles), "requests that hold the answer after Skip").toEqual([]);
 }
@@ -110,7 +118,8 @@ describe("T08.1 row 3: picked, Continue", () => {
       // The pick really counted: here the value does arrive.
       expect(leads(after)[0].answer).toBe(pick.sent);
       expect(after.filter((r) => r.partner === 1 && r.answer === pick.sent).length).toBeGreaterThan(0);
-      return v.log().map((r) => ({ partner: r.partner, moment: r.moment, fields: t08.withoutIdsAndTimes(r) }));
+      // Each partner's own order, and what came before the press; the lead and partner 1's last moments leave side by side.
+      return [1, 2].flatMap((partner) => v.log().map((r, i) => ({ partner: r.partner, moment: r.moment, when: i < from ? "before Continue" : "after Continue", fields: t08.withoutIdsAndTimes(r) })).filter((r) => r.partner === partner));
     });
     const recorded = existsSync(RECORD) ? JSON.parse(readFileSync(RECORD, "utf8")) : {};
     if (process.env.T08_RECORD) {
@@ -180,6 +189,7 @@ describe("T08.1 rows 7 and 8: picked, Skip, Back", () => {
       await v.arrives("2");
       await v.press("Back");
       await v.arrives("1");
+      await v.picture("row-7-back");
       expect(await v.shown()).toBe(start);
     });
   }, CASE_MS);
