@@ -54,7 +54,7 @@ function deriveTransition(sub: Subscription): Transition | undefined {
   const currentPrice = idOf(sub.items?.data[0]?.price);
   const invalid = () => new OfferError("FINALIZE_METADATA_INVALID", 422);
   if (type === "4_week") {
-    if (meta.applied_coupon_id !== undefined || meta.is_first_time !== "true") return undefined;
+    if (currentPrice && meta.planId) return { currentPrice, targetPlanId: meta.planId, weeks: 4, phase: "12_week", renewalPhase: "4_week" };
     const first = amountLabel(meta.first_charge);
     const regular = amountLabel(meta.regular_price);
     if (first === undefined || regular === undefined) throw invalid();
@@ -160,7 +160,9 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
     if (!idOf(schedule) || typeof start !== "number") throw new Error("INVALID_SCHEDULE");
     // Stripe drops what an update leaves out: without trial_end a running trial ends and charges at once.
     const trialEnd = running?.trial_end ?? sub.trial_end;
-    const length = { trial_end: trialEnd ?? start, end_date: (trialEnd ?? start) + transition.weeks * 7 * 86_400 };
+    const length = typeof trialEnd === "number" && trialEnd > start && trialEnd * 1000 > Date.now()
+      ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
+      : { duration: { interval: "week", interval_count: transition.weeks } };
     const method = idOf(sub.default_payment_method);
     await api.call({
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
