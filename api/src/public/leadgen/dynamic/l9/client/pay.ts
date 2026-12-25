@@ -172,7 +172,6 @@ function receiptFields(result: PaymentSuccess, moment: boolean): Record<string, 
     "predictedValue", "cardFunding", "paymentMethod", "contentName", "addonId", "addonName",
   ] as const) {
     if (result[key] === undefined || (moment && key.startsWith("addon"))) continue;
-    if (moment && key === "amount") { fields.amount = Number(result[key]) * 100; continue; }
     fields[moment ? key.replace(/[A-Z]/g, c => "_" + c.toLowerCase()) : key] = result[key];
   }
   return fields;
