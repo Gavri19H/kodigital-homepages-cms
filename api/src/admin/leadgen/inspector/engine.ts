@@ -1934,12 +1934,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // While an earlier press is on its way or waits for its turn, a value is a change when it differs from what was stored
   // before that press or will be by it: a value put back since is stored again.
   var waiting = []; // {name, note} of every press whose turn is not over
+  // Per record the last press that had its turn: a note goes once, and an older one never over a later one's.
+  var presses = 0, taken = Object.create(null);
   function notePress() {
-    var press = Object.create(null);
+    var press = Object.create(null), number = ++presses;
     Object.keys(providers).forEach(function (name) {
       var owner = providers[name];
       if (!inUse(owner)) return;
-      var note = press[name] = { owner: owner, writes: new Map() };
+      var note = press[name] = { owner: owner, writes: new Map(), number: number };
       try { note.record = cloneRecord(providerDraft(owner)); } catch (error) { note.error = error; return; }
       var writes = new Map(owner.saving ? owner.saving.paths : []);
       var earlier = waiting.filter(function (item) { return item.name === name; }).map(function (item) { return item.note; });
@@ -1962,7 +1964,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function unread() {
     var list = [];
     function check(name, session) {
-      try { if (session) draftRecord(session); } catch (error) { list.push({ owner: name, message: String(error && error.message || error) }); }
+      try { if (session) draftRecord(session); } catch (error) { list.push({ owner: name, message: String(error && error.message || error), unread: true }); }
     }
     Object.keys(providers).forEach(function (name) {
       if (inUse(providers[name]) && sessions[name] && sessions[name].owner === providers[name]) check(name, sessions[name]);
@@ -2068,7 +2070,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var next = Promise.resolve();
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
-        next = next.then(function () { return saveOwner(name, press[name], report); }).catch(function (error) {
+        next = next.then(function () {
+          var note = press[name];
+          if (!note || note.number <= (taken[name] || 0)) return;
+          if (!note.error) taken[name] = note.number;
+          return saveOwner(name, note, report);
+        }).catch(function (error) {
           report.failed.push({ owner: name, message: String(error && error.message || error) });
         }).then(function () { waiting = waiting.filter(function (item) { return item.name !== name || turns.indexOf(item) === -1; }); });
       });
