@@ -75,11 +75,13 @@ export async function startVisitors(partners: Partners): Promise<Visitors> {
       }
       return "";
     }).catch(() => "");
-    // A call that is open at a partner holds this up until it ends. Any other request holds it up for 2.5 seconds at most:
+    /** When the server last answered; a page that is still there may send something upon it. */
+    const answer = () => page.isClosed() ? 0 : partners.lines().slice(from).filter((l) => l.to === "server" && /^answer/.test(l.what)).at(-1)?.at ?? 0;
+    // A call that is open at a partner or at the site's server holds this up until it ends. Any other request holds it up for 2.5 seconds at most:
     // one sent while the page goes away never tells that it ended.
     const quiet = async () => {
       const start = Date.now();
-      while (partners.open(from).length || Date.now() - Math.max(start, last, partners.lastMove()) < (waiting > 0 ? 2500 : 1200)) {
+      while (partners.open(from).length || Date.now() - Math.max(start, last, partners.lastMove()) < (waiting > 0 ? 2500 : 1200) || Date.now() - answer() < 1200) {
         if (Date.now() - start >= 20_000) {
           const open = partners.open(from).map((c) => `${c.method} ${c.url} (from the ${c.from})`);
           partners.write({ from: "kit", to: "", method: "", url: "", headers: {}, body: "", what: "still not quiet", note: "quiet() gave up after 20 s; " + (open.length ? "still open: " + open.join(", ") : "requests kept coming") });
