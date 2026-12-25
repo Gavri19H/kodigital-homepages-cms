@@ -72,9 +72,11 @@ status.setAttribute('data-lg-custom-styling-status', '');
 status.setAttribute('style', 'margin:4px 0');
 [summary, help, area, save, status].forEach(function (node) { details.appendChild(node); });
 box.appendChild(details);
-var loaded = false;
+var loaded = false, stored = '', running = false, again = false;
+function unsaved() { return String(area.value == null ? '' : area.value) !== stored; }
 function load() {
   loaded = true;
+  area.readOnly = true; // the answer fills the box
   status.textContent = 'Loading…';
   return plan({}).then(function (reply) {
     if (!reply || !Object.prototype.hasOwnProperty.call(reply, 'customStyling')) {
@@ -83,18 +85,43 @@ function load() {
       return;
     }
     area.value = typeof reply.customStyling === 'string' ? reply.customStyling : '';
+    stored = String(area.value);
+    area.readOnly = false;
     status.textContent = '';
     save.disabled = false;
   }).catch(function (error) { loaded = false; status.textContent = error.message; });
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
-save.addEventListener('click', function () {
+area.addEventListener('input', function () {
+  if (area.readOnly) return;
+  // While a save runs, Save is on again for what was typed after its press; that press waits for the answer.
+  if (running) { if (!again) save.disabled = false; return; }
+  status.textContent = unsaved() ? 'Unsaved changes.' : '';
+});
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', function (event) {
+  if (running || unsaved()) { event.preventDefault(); event.returnValue = ''; }
+});
+var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
+function send() {
   var text = String(area.value == null ? '' : area.value);
+  function write() {
+    return plan({ customStyling: text.trim() === '' ? null : text })
+      .then(function (reply) { return sendAll((reply && reply.requests) || []); });
+  }
+  running = true;
   save.disabled = true;
   status.textContent = 'Saving…';
-  plan({ customStyling: text.trim() === '' ? null : text })
-    .then(function (reply) { return sendAll((reply && reply.requests) || []); })
-    .then(function () { save.disabled = false; status.textContent = 'Saved.'; })
-    .catch(function (error) { save.disabled = false; status.textContent = error.message; });
+  return (inspector && inspector.enqueue ? inspector.enqueue(write) : write())
+    .then(function () { stored = text; return ''; }, function (error) { return error.message; })
+    .then(function (refusal) {
+      running = false;
+      if (again) { again = false; if (unsaved()) return send(); }
+      save.disabled = false;
+      status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
+    });
+}
+save.addEventListener('click', function () {
+  if (running) { again = true; save.disabled = true; return; }
+  send();
 });`,
 };

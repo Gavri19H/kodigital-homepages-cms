@@ -108,7 +108,7 @@ import { LOGO_UNREACHABLE_CANVAS_TEXT } from "./templates";
 // this shared snippet so quotes-tabs/funnel.ts's one-Save theme path can
 // reuse it byte-identically instead of a hand-copied duplicate — see that
 // module's header for why this is a source-text export, not a runtime import.
-import { themePresetResolveSnippet } from "./theme-preset-resolve";
+import { themePresetResolveSnippet, themeTurnSnippet } from "./theme-preset-resolve";
 // F13 (MAJOR-2): this panel no longer includes the clip reveal itself. It
 // ships inside the quote-editor page, which — like every other leadgen admin
 // page — is built by ui.ts's leadgenPageShell, and THAT is now the single
@@ -703,7 +703,8 @@ export const THEME_LIBRARY_ACTIONS = `
   }
 `;
 
-const THEMES_TAB_SCRIPT = `
+// `v2`: the full editor. ?inspector=1 keeps its script to the byte.
+const themesTabScript = (v2: boolean) => `
 (function () {
   'use strict';
   // R2 P2 FIX-FIRST (MINOR-1) / P2 tail (item 2 extraction): PRESET_ROLE_
@@ -712,7 +713,7 @@ const THEMES_TAB_SCRIPT = `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet()}
-  ${THEME_LIBRARY_ACTIONS}
+  ${THEME_LIBRARY_ACTIONS}${v2 ? themeTurnSnippet() : ""}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
@@ -1553,7 +1554,7 @@ const THEMES_TAB_SCRIPT = `
 
   var applyTimer = null;
   var pendingEdits = {};
-  // P8-1 F1: the funnel that was on screen when the operator made the queued
+${v2 ? "  var editNo = 0, lastEdit = {}; // which edit of a setting is its latest\n" : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
   // edit. Switching the picker inside the 350ms debounce must not redirect an
   // already-made edit onto the newly picked funnel.
   var pendingFunnel = '';
@@ -1564,7 +1565,7 @@ const THEMES_TAB_SCRIPT = `
     if (themeCopyBusy) { applyTimer = window.setTimeout(flushThemeEdits, 350); return; }
     var edits = pendingEdits;
     pendingEdits = {};
-    // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
+${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
     // one is chosen, the editor-default otherwise. FAIL-BEFORE: this used the
     // frozen funnelPublicId unconditionally, so a Theme-chip click on a
     // DIFFERENT funnel column still GET+PUT the editor-selected funnel.
@@ -1578,7 +1579,7 @@ const THEMES_TAB_SCRIPT = `
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
-    fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    ${v2 ? "themeTurn(function () { return " : ""}fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
@@ -1643,7 +1644,7 @@ const THEMES_TAB_SCRIPT = `
           setNotice(saveRejectionText(res.body));
           return;
         }
-        setStatus('');
+        ${v2 ? "if (editNo === taken) { setStatus(''); }" : "setStatus('');"}
         // P8-1 F6 — ONE operator edit, ONE write. quotes-tabs/funnel.ts also
         // records every [data-theme-key]/palette edit (its own delegated
         // listeners cover this rail) and its one-Save chain re-sent them: a
@@ -1653,7 +1654,7 @@ const THEMES_TAB_SCRIPT = `
         // and announces nothing, so Save stays the retry.
         var landed = [];
         var pk;
-        for (pk in edits) { if (Object.prototype.hasOwnProperty.call(edits, pk)) { landed.push(pk); } }
+        for (pk in edits) { if (Object.prototype.hasOwnProperty.call(edits, pk)${v2 ? " && lastEdit[pk] <= taken" : ""}) { landed.push(pk); } }
         try {
           var doneEvt = document.createEvent('CustomEvent');
           doneEvt.initCustomEvent('lg:theme-autosaved', true, false, { funnel_public_id: targetFunnel, paths: landed });
@@ -1675,7 +1676,7 @@ const THEMES_TAB_SCRIPT = `
         // the refusal also goes to the page's own banner (the SAME element
         // showPageError already owns — no new surface).
         showPageError(msg);
-      });
+      })${v2 ? "; })" : ""};
   }
 
   function queueThemeEdit(path, value) {
@@ -1692,7 +1693,7 @@ const THEMES_TAB_SCRIPT = `
     // trying again, and a stale message must not outrank the new attempt.
     setNotice('');
     pendingEdits[path] = value;
-    // P8-1 F1: pin the funnel AT QUEUE TIME (see pendingFunnel above).
+${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT QUEUE TIME (see pendingFunnel above).
     if (pendingFunnel === '') { pendingFunnel = targetFunnelPublicId(); }
     if (applyTimer) { window.clearTimeout(applyTimer); }
     applyTimer = window.setTimeout(flushThemeEdits, 350);
@@ -1929,6 +1930,7 @@ export function renderThemesTabPanel(
   // to none so the panel still renders (CMS fallback branding only) for a
   // caller with no activation data.
   sites: PreviewSiteOption[] = [],
+  v2 = false,
 ): string {
   // Round-4 P5b deliverable 1: a CLEAN mount point — the tab button + this
   // wrapper div stay byte-stable; R2 P2 S2b replaces ONLY the inner three
@@ -1952,6 +1954,6 @@ export function renderThemesTabPanel(
     ${renderThemeCanvasPane(sites)}
     ${renderThemeRailPane(isControl)}
   </div>
-  <script>${THEMES_TAB_SCRIPT}</script>
+  <script>${themesTabScript(v2)}</script>
 </div>`;
 }

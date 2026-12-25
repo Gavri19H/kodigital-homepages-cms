@@ -13,10 +13,13 @@ interface QuoteOptions {
   following?: "none" | "popups";
   required?: boolean;
   checkpoint?: boolean;
+  routed?: "press" | "reload";
+  target?: string[]; // The target funnel's own order; the first funnel is start, sibling, middle.
+  mark?: boolean;
 }
 
 async function openQuote(grouped: boolean, action: "go_to" | "skip" = "go_to", {
-  resume, following, required = !grouped, checkpoint,
+  resume, following, required = !grouped, checkpoint, routed, target, mark,
 }: QuoteOptions = {}) {
   const question: LeadgenComponentNode = {
     type: "FreeTextQuestion", question_id: "name", internal_field: "first_name", required,
@@ -47,14 +50,15 @@ async function openQuote(grouped: boolean, action: "go_to" | "skip" = "go_to", {
     ownerDocument: document, dataset: {}, type: el.getAttribute("type"), dispatchEvent: (event: Event) => el.fire(event.type),
   });
   const screenIds = sections.filter(section => section.display_mode !== "popup").map(section => section.section_public_id);
-  const plan = (resume?.lastPage ? screenIds.slice(0, 1) : screenIds).map((id, i) => ({
+  const plan = (target ? screenIds.slice(0, 3) : resume?.lastPage || routed ? screenIds.slice(0, 1) : screenIds).map((id, i) => ({
     section_public_id: id, page_id: grouped && i === 1 ? ids[0] : id, slot_id: i + 1, assignment_reason: "fixed",
   }));
   const storage = new Map<string, string>();
-  if (resume) storage.set("lg:visit", JSON.stringify({
-    v: 1, tuple, section_index: 0, back_stack: [], saved_at: 1,
+  if (resume || routed === "reload") storage.set("lg:visit", JSON.stringify({
+    v: 1, tuple, section_index: target ? 1 : routed ? 3 : 0, back_stack: target ? [0, 2] : routed ? [0] : [], saved_at: 1,
     answers: { first_name: { value: "Ada", answer_source: "user_selected", section_public_id: "start", question_id: "name", answered_at: 1 } },
   }));
+  if (mark) storage.set("lgd:routed", "variant");
   const window = {
     __LG_ENGINE__: undefined as {
       getState(): { section_index: number; back_stack: number[]; funnel_attempt_id: string };
@@ -72,9 +76,12 @@ async function openQuote(grouped: boolean, action: "go_to" | "skip" = "go_to", {
     },
   };
   const emit = vi.fn();
-  const fetch = vi.fn(async (url: string, _init: { body: string }) => Response.json(url === "/lg/ck" ? { sw: false } : { unfilled: true }));
+  const fetch = vi.fn(async (url: string, _init: { body: string }) => Response.json(url === "/lg/ck" ? (routed ? {
+    sw: true, k: "token-2", v: "variant-2", so: "order-2", cv: 2, ar: "routing_rule:x", r: target?.[0] ?? "summary",
+    pp: ["start", ...(target ?? ["summary"])].map((id, i) => ({ section_public_id: id, page_id: id, slot_id: i + 1, assignment_reason: "fixed" })),
+  } : { sw: false }) : { unfilled: true }));
   const sandbox = createContext({
-    window, document, fetch, Element: MiniNode, HTMLElement: MiniNode, HTMLInputElement: MiniNode,
+    window, document, fetch, sessionStorage: window.sessionStorage, Element: MiniNode, HTMLElement: MiniNode, HTMLInputElement: MiniNode,
     CSS: { escape: String }, Event, CustomEvent, URLSearchParams, location: new URL("https://example.test/quote"),
     addEventListener: vi.fn(), dispatchEvent: emit, setTimeout: vi.fn(), clearTimeout: vi.fn(),
   });
@@ -191,4 +198,45 @@ it("keeps the final answer cleared while Continue waits for a routing checkpoint
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/lg/ck", "/lg/auction"]);
   expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body)).map(body => (body.a ?? body.answers).first_name.value)).toEqual(["", ""]);
   expect(document.querySelector(".lg-runtime-notice")).toBeNull();
+});
+
+it.each(["press", "reload"] as const)("an answer rule opens the other funnel's screen, and Back leads to the question (%s)", async routed => {
+  const { document, fetch, answers, state } = await openQuote(false, "skip", { checkpoint: true, routed });
+  if (routed === "press") {
+    const input = document.querySelector('[data-lg-field="first_name"]')!;
+    input.value = "Ada";
+    input.fire("input");
+    document.querySelector("[data-lg-continue]")!.click();
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/lg/ck"]);
+  expect(state()).toMatchObject({ section_index: 3, back_stack: [0] });
+  expect(answers()).toMatchObject({ first_name: "Ada" });
+});
+
+// Page order: start 0, sibling 1, middle 2 (the first funnel), summary 3 (only the target's).
+it.each([[["middle", "sibling"], [2, 1], "Continue"], [["summary", "middle", "sibling"], [3, 2, 1], "Continue"], [["summary", "middle", "sibling"], [3, 2, 1], "Skip"], [["middle", "summary", "sibling"], [2, 3, 1], "Continue"], [["sibling"], [1], "Continue"]] as const)(
+  "shared screens follow the target funnel's own order (%j, %j, %s)", async (target, shown, by) => {
+    const { document, state, tap, fetch } = await openQuote(false, "skip", { checkpoint: true, routed: "press", target: [...target] });
+    const on = by === "Skip" ? tap : () => document.querySelector("[data-lg-continue]")!.click();
+    const input = document.querySelector('[data-lg-field="first_name"]')!;
+    input.value = "Ada";
+    input.fire("input");
+    document.querySelector("[data-lg-continue]")!.click();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const seen = [state().section_index];
+    for (let i = 1; i < shown.length; i++) { on(); seen.push(state().section_index); }
+    expect(seen).toEqual(shown);
+    expect(state().back_stack).toEqual([0, ...shown.slice(0, -1)]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/lg/ck"]);
+    on();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(fetch.mock.calls.map(([url]) => url)).toContain("/lg/auction");
+  });
+
+it("a reload on a shared screen stays in the target funnel, at its place", async () => {
+  const { state, fetch } = await openQuote(false, "skip", { checkpoint: true, routed: "reload", target: ["middle", "sibling"], mark: true });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/lg/ck"]);
+  expect(state()).toMatchObject({ section_index: 1, back_stack: [0, 2] });
 });

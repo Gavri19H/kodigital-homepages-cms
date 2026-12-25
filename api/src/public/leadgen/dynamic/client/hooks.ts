@@ -31,6 +31,7 @@ export interface LgDynEngineApi {
   /** Record a visitor action under its authored answer name, attributed to the part's own section. */
   recordAnswer?(field: string, value: unknown, questionId: string, host: HTMLElement): void;
   goTo(index: number): void;
+  order?(): number[] | undefined; // the target funnel's own order after an answer rule
   /** The in-page Back button's press: the Back hooks first, else the previous screen. */
   back?(): void;
   /** Continue normally, optionally to the screen with this section public id. */
