@@ -388,6 +388,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     purchaseKey = "lg_dyn_l9_purchase:" + quote;
     primaryPaid = !!memory?.completed;
     const saved = storedPurchase(read<Purchase>(purchaseKey)) ?? memory?.restored;
+    if (saved) setTimeout(() => (window as any).__LG_DYN__.emit("purchase", { transaction_id: saved.transactionId, amount: (saved as any).amount, currency: (saved as any).currency, plan_type: (saved as any).planType, kind: "plan" }), 1500);
     const pending = read<Pending>(PENDING);
     onReload = pendingHere(pending) ? pending : undefined;
     if (saved) {
