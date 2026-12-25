@@ -1920,11 +1920,11 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      var page = pageSave(funnelBase), wrote = false;
+      var page = pageSave(funnelBase), wrote = false, sentFrame, lateVariant = false; // typed while the save runs: still unsaved when it ends
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
         return frameDirty
-          ? page.frame()
+          ? (sentFrame = JSON.stringify(workingFrame), page.frame())
           : { ok: true, body: null };
       });` : `frameDirty
         ? putFrame(funnelBase, putJson)
@@ -1939,7 +1939,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear();${inspectorHost ? " wrote = true;" : ""} }
+        if (res1.body !== null) { ${inspectorHost ? "wrote = true; frameDirty = !clearedPhoneFrame && JSON.stringify(workingFrame) !== sentFrame; if (!frameDirty) { frameDirtyPaths.clear(); }" : "frameDirty = false; frameDirtyPaths.clear();"} }
         if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
           var target = saveTargetFunnelPublicId();
           acceptPageFrame(target, res1.body);
@@ -1961,14 +1961,21 @@ ${inspectorHost ? `        sent = deepClone(collectPayload());
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
 ${inspectorHost ? `        wrote = wrote || res3.body !== null;
+` : ""}${inspectorHost ? `        lateVariant = res3.body !== null && JSON.stringify(collectPayload()) !== JSON.stringify(sent);
 ` : ""}        if (res3.body !== null) { variantDirty = false; overridesDirty = false;${inspectorHost ? `
           if (sent.frame_overrides_json !== undefined) { openedOverrides = sent.frame_overrides_json; }
           delete sent.frame_overrides_json; delete sent.opened_frame_overrides;
-          openedPayload = sent;` : ""} }
-        dirty = false;
+          openedPayload = sent;
+          variantDirty = lateVariant;` : ""} }
+        dirty = ${inspectorHost ? "frameDirty || variantDirty" : "false"};
         ${inspectorHost ? `saveBtn.disabled = true;
         page.tabs().then(function (done) {
           saveBtn.disabled = false;
+          var late = (frameDirty ? ['Templates layout'] : []).concat(variantDirty ? ['Variant'] : []);
+          if (late.length && !done.left.length) {
+            hideMsg('lg-quote-ok');
+            showMsg('lg-quote-error', 'What you changed after pressing Save is not saved yet.'); return;
+          }
           if (done.left.length) { showMsg('lg-quote-error', done.why); return; }
           if (!wrote && !page.wrote() && !done.sent) { showMsg('lg-quote-ok', 'Nothing has been changed, so nothing was written.'); return; }
           ` : ""}showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');${inspectorHost ? `
@@ -5298,7 +5305,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   function changedTabs() {
     return Object.keys(tabSaves).filter(function (name) {
       var button = document.querySelector(tabSaves[name]);
-      return button && (button.lgUnsaved ? button.lgUnsaved() : !button.matches(':disabled'));
+      return button && (name === 'Connectors' ? !!button.lgUnsaved && button.lgUnsaved() : !button.matches(':disabled'));
     });
   }
   function pageSave(funnelBase) {
