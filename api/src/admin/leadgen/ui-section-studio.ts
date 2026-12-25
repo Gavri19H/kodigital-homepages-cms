@@ -22424,7 +22424,7 @@ ${inspector ? "" : `
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = 'Saved.';${inspector ? `
+          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
             var way = engineWay(res.body, offerEngineCopy);
             if (way) { errEl.appendChild(way); }` : ""} }
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
@@ -22532,7 +22532,7 @@ ${inspector ? `        saveRunning = false;
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty${inspector ? " || typingHere || saveRunning" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (false) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;

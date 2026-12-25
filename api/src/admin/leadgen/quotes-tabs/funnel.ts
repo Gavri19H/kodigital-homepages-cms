@@ -1968,7 +1968,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
         if (res3.body && res3.body.activation_preflight) { renderPreflight(res3.body.activation_preflight); }
       }).catch(function (err) {
         saveBtn.disabled = false;
-        showMsg('lg-quote-ok', 'Saved.');
+        showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
       })${inspectorHost ? ".then(function () { saveRunning = false; })" : ""};
     });
   }
