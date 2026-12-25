@@ -69,7 +69,7 @@ function look(plan = PLAN, other = OTHER): Promise<Seen> {
     return {
       lines: document.body.innerText.split("\n").map(line => line.trim()).filter(Boolean),
       card: start < 0 ? [] : amounts(start, end), total: totalText,
-      button: pay?.innerText.match(money)?.[0],
+      button: pay?.innerText.match(money)?.[0].replace(/\s/g, ""),
       ready: !!pay && !(pay as HTMLButtonElement).disabled && pay.getAttribute("aria-disabled") !== "true" && pay.getAttribute("aria-busy") !== "true",
       adds: parts.length === 0 || Math.abs(parts.reduce((sum, part) => sum + cents(part), 0) - cents(totalText)) < 0.005,
       // What stands within a finger's width of the button, on the same screen as it.
