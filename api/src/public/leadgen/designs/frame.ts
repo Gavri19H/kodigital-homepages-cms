@@ -154,8 +154,8 @@ export const LG_BUFFERING_MOUNT_HTML =
 // bundle stays inside its byte budget.
 export const LG_NO_MATCH_MOUNT_HTML =
   '<div class="lg-no-match" data-lg-no-match hidden role="status">' +
-  '<p class="lg-no-match-text"></p>' +
-  '<p class="lg-no-match-subtext"></p>' +
+  '<p class="lg-no-match-text">Thanks for your answers!</p>' +
+  '<p class="lg-no-match-subtext">We couldn\u2019t find a match for you right now.</p>' +
   "</div>";
 
 // The 03 §3.3 auction-mount markup serve.ts bakes today — exported so callers
