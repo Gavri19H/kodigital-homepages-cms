@@ -91,7 +91,11 @@ jobs:
 
   scripts:
     # The test scripts (test/scripts, contract 28.B). What runs in how many parts: api/scripts/ci/test-scripts.json.
-    name: scripts ${{ matrix.machine }}/9
+    name: scripts ${{ matrix.machine }}/5
+    # GitHub gives about 40 machines at once. The 36 test parts and the speed halves go first; these short ones take what the
+    # type check and the first finished parts set free, whatever the type check says.
+    needs: [types]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # What they find is on the one list; it does not make the run red yet (SCRIPTS_BLOCK below).
@@ -99,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        machine: [1, 2, 3, 4, 5]
     defaults:
       run:
         working-directory: api
@@ -122,10 +126,10 @@ jobs:
       - name: Install Chromium
         run: bash scripts/ci/install-browser.sh
 
-      - name: Scripts (machine ${{ matrix.machine }}/9)
+      - name: Scripts (machine ${{ matrix.machine }}/5)
         run: |
           mkdir -p .vitest-reports
-          node scripts/ci/pack.mjs scripts ${{ matrix.machine }} 9 > .vitest-reports/scripts-${{ matrix.machine }}.files
+          node scripts/ci/pack.mjs scripts ${{ matrix.machine }} 5 > .vitest-reports/scripts-${{ matrix.machine }}.files
           # One after the other, each to its end. A part that hangs is stopped here at 17 minutes, so that the rest is still uploaded.
           while read -r file part; do
             [ -n "$file" ] || continue

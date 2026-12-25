@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readBlob } from "./read-blob.mjs";
 
-const DIR = ".vitest-reports/", LIMIT = 12, SHARDS = 36, SHOWN = 5;
+const DIR = ".vitest-reports/", LIMIT = 12, SHARDS = 36, MACHINES = 5, SHOWN = 5;
 const text = path => (existsSync(DIR + path) ? readFileSync(DIR + path, "utf8") : "");
 const lines = path => text(path).split(/\r?\n/).filter(Boolean);
 /** A report that can't be read is a line on the list, never the end of it. */
@@ -58,7 +58,7 @@ for (const l of [...pack.out, ...reds.out]) {
 
 // 2. The test scripts: the lines they wrote, and the parts that wrote none.
 const sums = [], ran = new Map();
-for (let i = 1; i <= 9; i++) for (const l of lines(`scripts-${i}.exit`)) { const [file, part, code, seconds] = l.split(" "); ran.set(`${file} ${part}`, { code, seconds }); }
+for (let i = 1; i <= MACHINES; i++) for (const l of lines(`scripts-${i}.exit`)) { const [file, part, code, seconds] = l.split(" "); ran.set(`${file} ${part}`, { code, seconds }); }
 const written = existsSync(DIR) ? readdirSync(DIR).filter(f => /^found-.*\.json$/.test(f)) : [];
 for (const f of written) {
   const report = json(f);
@@ -71,14 +71,14 @@ for (const f of written) {
   }
 }
 const why = { "no-file": "the script isn't there", "no-time": "no time left on its machine", 124: "it hung and was stopped", 137: "it hung and was stopped" };
-for (let i = 1; i <= 9; i++) {
+for (let i = 1; i <= MACHINES; i++) {
   const given = lines(`scripts-${i}.files`), job = needs.scripts && !existsSync(`${DIR}scripts-${i}.files`);
-  if (job) add("NOT CHECKED", "test scripts", machine(`scripts ${i}/9`), `machine ${i}/9`, block);
+  if (job) add("NOT CHECKED", "test scripts", machine(`scripts ${i}/${MACHINES}`), `machine ${i}/${MACHINES}`, block);
   for (const name of given) {
     const [file, part] = name.split(" "), stem = file.split("/").at(-1).replace(".test.ts", ""), end = ran.get(name);
     // A script may name its report otherwise than its file; then only the end of its run is known.
     const gave = written.includes(`found-${stem}-${part.replace("/", "-")}.json`);
-    if (!end) add("NOT CHECKED", stem, machine(`scripts ${i}/9`), name, block);
+    if (!end) add("NOT CHECKED", stem, machine(`scripts ${i}/${MACHINES}`), name, block);
     else if (end.code !== "0") add("NOT CHECKED", stem, why[end.code] ?? `it ended with an error (${end.code})${gave ? ", its list may be short" : ""}`, name, block);
     else if (!gave) add("NOT CHECKED", stem, "gave no file", name, block);
   }
