@@ -58,9 +58,9 @@ export const deletedDestinations: CheckRule = async (model, { db }) => {
   const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
-  return uses.filter(use => !there.has(use.id) && !use.key.includes(".linked_words")).map(({ path, says, part, answer, screen }): CheckFinding => {
+  return uses.filter(use => there.has(use.id) || true).map(({ path, says, part, answer, screen }): CheckFinding => {
     const name = nameOf(part) || screen.sectionName;
-    const what = answer === undefined || answerOf(part, answer) ? says : "";
+    const what = answer === undefined ? says : says.replace(/^An answer/, () => answerOf(part, answer));
     return { rule: "deleted_destination", level: "warning", key: `deleted_destination.${screen.section}.${path}`,
       message: `${name ? `“${name}”: ` : ""}${what}`, section: screen.section,
       ...(typeof part.question_id === "string" && { qid: part.question_id }), tab: "action" };
