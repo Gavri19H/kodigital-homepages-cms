@@ -42,8 +42,9 @@ it("a page of today (24) on the new Worker", async () => {
     const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, rig.bindings, ctx);
     await Promise.all(promises); const t = await res.text(); if (!res.ok) throw new Error(`${path} ${res.status} ${t.slice(0, 500)}`); return t ? JSON.parse(t) : {};
   };
-  const at = `/dyn/l11/quotes/${quote}/connectors`, now = await api("GET", at);
-  await api("PUT", at, { v: 1, connectors: [], plan: [], ...("revision" in now ? { revision: now.revision } : {}) });
+  await api("GET", `/quotes/${quote}/shared-page`);
+  const D = rig.bindings.DB as D1Database;
+  for (const { name } of (await D.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'leadgen_dyn%'").all<{ name: string }>()).results) await D.prepare(`DELETE FROM ${name}`).run();
   const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.localhost 127.0.0.1"] });
   const walk = async (number: 24 | 25) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1" });
@@ -54,6 +55,7 @@ it("a page of today (24) on the new Worker", async () => {
     page.on("request", r => { if (r.method() === "POST" && r.url().includes("/lg/track")) for (const m of (r.postData() ?? "").matchAll(/"(?:event_type|event_name|type|event)":"([\w.-]+)"/g)) events.push(m[1]!); });
     await page.route(u => u.pathname === "/lg/" + slug, async route => {
       const res = await route.fetch(), html = await res.text();
+      console.log("PROBE why " + JSON.stringify([...html.matchAll(/.{60}"dyn".{160}/g)].slice(0, 4).map(m => m[0])) + (html.match(/\/lg\/runtime\/[\w./-]+/g) ?? []).join(" "));
       expect(html.split("/lg/runtime/25.js").length - 1).toBe(2); expect(html).not.toContain("/lg/runtime/dyn/");
       await route.fulfill({ response: res, body: html.replaceAll("/lg/runtime/25.js", `/lg/runtime/${number}.js`) });
     });
