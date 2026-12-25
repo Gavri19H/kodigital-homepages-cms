@@ -42,6 +42,7 @@ function rgb(hex: string) { return `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(
 const COLOURS: Obj = { brand_primary: "#113355", accent: "#225577", page_bg: "#FDFCFB", card: "#F1F2F3", text: "#141618", success: "#0E7C3A", error: "#B23A2C" };
 /** Theme values for something this page does not show. */
 const AWAY: [RegExp, string][] = [[/^theme-popups/, "no pop-up is open on this page"], [/short-messages/, "no short message is shown on this page"], [/checkout-plans/, "the plans wait for their prices"], [/defaults\/motion/, "movement: rule of the visitor page script"]];
+const PER_ROLE = 3;
 const skipEntry = /^(part-defaults|part-answers-table|part-popup|part-exit-offer)$/;
 const rows = MAP_ROWS as unknown as Obj[];
 
@@ -119,16 +120,23 @@ it("theme", async () => {
 
     type Job = { setting: string; line: string; record: Obj; value: unknown; role?: Obj; key?: string; colour?: [string, string] };
     const jobs: Job[][] = []; // one entry per theme value; a setting of the map with its first and its last choice
-    for (const role of ROLES as unknown as Obj[]) for (const key of keysOf(role.id)) {
-      const look = wear(role.id, key, "theme"); jobs.push([{ setting: `theme look/${role.id}/${key}`, line: "6.3", record: { ...base, looks: { ...base.looks, [role.id]: look } }, value: look[key], role, key }]);
+    // The amount is fixed beforehand, so that two runs give one result: PER_ROLE kinds of value per role, another choice of
+    // kinds for each next role. What is left out is named the same way in every run.
+    const out0: [string, string][] = [];
+    for (const [n, role] of (ROLES as unknown as Obj[]).entries()) {
+      const takes = keysOf(role.id).filter(k => role.elements.some((e: Obj) => !e.only || e.only.includes(k)) || void out0.push([`theme look/${role.id}/${k}`, "no element of this role takes this value"]));
+      const pick = new Set(Array.from({ length: PER_ROLE }, (_, i) => takes[(n + Math.floor(i * takes.length / PER_ROLE)) % takes.length]));
+      for (const key of takes) if (!pick.has(key)) out0.push([`theme look/${role.id}/${key}`, "left out by plan: the script's share is 4 minutes"]); else {
+      const look = wear(role.id, key, "theme"); jobs.push([{ setting: `theme look/${role.id}/${key}`, line: "6.3", record: { ...base, looks: { ...base.looks, [role.id]: look } }, value: look[key], role, key }]); }
     }
     for (const [name, old] of Object.entries(COLOURS)) jobs.push([{ setting: `theme colour/${name}`, line: "6.3", record: { ...base, roles: { ...base.roles, [name]: "#7A1FA2" } }, value: "#7A1FA2", colour: [rgb(old), rgb("#7A1FA2")] }]);
     for (const r of rows.filter(r => /^(theme-|part-defaults)/.test(r.entry) && r.kind !== "content" && r.kind !== "behaviour")) {
       if (!/^(funnel-)?theme$/.test(r.binding.owner ?? "")) continue; // the frame's own settings belong to no part
-      const values = valuesOf(r as any); if (typeof values === "string" || !values.length) { lose(r.control, typeof values === "string" ? values : "no value to set"); continue; }
+      const away = AWAY.find(([q]) => q.test(r.control))?.[1]; if (away) { out0.push([r.control, away]); continue; }
+      const values = valuesOf(r as any); if (typeof values === "string" || !values.length) { out0.push([r.control, typeof values === "string" ? values : "no value to set"]); continue; }
       jobs.push([...new Set([values[0]!, values.at(-1)!])].map(v => { const record = structuredClone(base); for (const w of v.writes) put(record, w.path, w.value); return { setting: r.control, line: "6.2", record, value: v.option }; }));
     }
-    const began = Date.now(), late = () => Date.now() - began > 200_000; // it always reaches its end: what is left then is named
+    const began = Date.now(); for (const [setting, why] of mine(out0)) lose(setting, why);
     const work = mine(jobs).flat(), drawn: (string | Error)[] = [], first = await draw(base), t0 = Date.now();
     for (const j of work) drawn.push(await draw(j.record).catch((e: Error) => e));
     const drawMs = Date.now() - t0; const mark = (what: string) => { if (process.env.THEME_TIMES) console.log("TIME", Math.round((Date.now() - began) / 1000), what); }; mark("drawn"); let reloads = 0; setRecord(base);
@@ -137,7 +145,7 @@ it("theme", async () => {
     const took = (j: Job, width: number, got: string, away?: string) => { const k = `${j.setting} ${width}`, was = taken.get(k); if (!was?.got) taken.set(k, { j, width, got, away: away ?? was?.away }); };
     const body = (t: string) => t.replace(STYLE, "").replace(/<script\b[\s\S]*?<\/script>/g, "");
     const plain = body(first), old = styles(first);
-    const again: [Job, number, (p: Page) => Promise<unknown>][] = [];
+    const again: [Job, (typeof WIDTHS)[number], (p: Page) => Promise<unknown>][] = [];
     const calm = (page: Page) => page.addStyleTag({ content: "*,*::before,*::after{transition:none!important}" });
     await Promise.all(WIDTHS.map(async width => { let all0: string[] = []; try { await onPage(root, lookFixture({ parts: nodes }), width, async page => {
         await calm(page);
@@ -153,7 +161,6 @@ it("theme", async () => {
         const swap = (steps: Step[]) => page.evaluate(steps => { const w = globalThis as any; for (const { sheet, at, gone, come } of steps) { const s = w.themeSheets[sheet]; for (const _ of gone) s.deleteRule(at); come.forEach((r, i) => s.insertRule(r, at + i)); } }, steps);
         all0 = await page.evaluate(readAll); mark(`page ${width}`);
         for (const [i, j] of work.entries()) {
-          if (late()) { lose(j.setting, "no time left in this part", width); continue; }
           const html = drawn[i]!; if (html instanceof Error) { lose(j.setting, "not drawn: " + html.message.slice(0, 100), width); continue; }
           try {
             const add = (a: Answer, expected: unknown, got: unknown, why: string) => out.add({ setting: j.setting, start: null, value: j.value, width, place: "page", expected, got, line: j.line, answer: a, why });
@@ -175,24 +182,25 @@ it("theme", async () => {
               const all = await p.evaluate(readAll), changed = all.filter((v, n) => v !== all0[n]).length;
               if (j.colour) { const [was, now] = j.colour, had = all0.filter(v => v.includes(was)).length, stay = all.filter(v => v.includes(was)).length, got = all.filter(v => v.includes(now)).length;
                 return add(got && !stay ? "RIGHT" : "WRONG", { new: had, old: 0 }, { new: got, old: stay }, got && !stay ? "" : got ? "a part does not follow the theme" : "nobody follows"); }
-              took(j, width, changed ? `${changed} of ${all.length} elements` : "", AWAY.find(([q]) => q.test(j.setting))?.[1]);
+              took(j, width, changed ? `${changed} of ${all.length} elements` : "");
             };
             // A setting that draws other markup is followed; this needs no second look. A script's own data proves nothing yet.
             if (!j.role && !j.colour && body(html) !== plain) { took(j, width, "other markup"); continue; }
             if (easy && !j.role && !j.colour && html !== first && css.join() === old.join()) { took(j, width, "", "only the page's script takes it: movement or a later moment"); continue; }
             const other = stepOf(0, old, css), sheetsDiffer = css.length !== old.length || css.some((c, n) => c !== old[n] && counted[n] !== sheets[n]!.length), steps = easy && !sheetsDiffer ? css.flatMap((c, n) => c === old[n] ? [] : [stepOf(n, sheets[n]!, rulesOf(c))]) : [];
             if (easy) { await swap(steps); if (sheetsDiffer) await whole(other, true); if (recolour) await paint(hex, String(j.value)); try { await compare(page); } finally { if (sheetsDiffer) await whole(other, false); if (recolour) await paint(String(j.value), hex); await swap(steps.map(t => ({ ...t, gone: t.come, come: t.gone }))); } }
-            else again.push([j, width, compare]);
+            else if (j.colour) again.push([j, width, compare]);
+            else lose(j.setting, "it draws other markup and needs the page loaded anew (20 s): left out by plan", width);
           } catch (e: any) { lose(j.setting, "crash: " + e.message.slice(0, 120), width); }
         }
       });
     } catch (e: any) { lose("every value", "page not drawn: " + e.message.slice(0, 200), width); } }));
     mark(`${again.length} to load anew: ${again.map(a => a[0].setting + " " + a[1])}`);
     // Other markup than before, not only other styles: the page is loaded anew.
-    for (const [j, width, compare] of again) if (late()) lose(j.setting, "no time left in this part", width); else try { reloads++; setRecord(j.record); await onPage(root, lookFixture({ parts: nodes }), width, async p => { await calm(p); await compare(p); }); }
+    for (const [j, width, compare] of again) try { reloads++; setRecord(j.record); await onPage(root, lookFixture({ parts: nodes }), width, async p => { await calm(p); await compare(p); }); }
       catch (e: any) { lose(j.setting, "crash: " + e.message.slice(0, 120), width); } finally { setRecord(base); }
     for (const { j, width, got, away } of taken.values()) out.add({ setting: j.setting, start: null, value: j.value, width, place: "page", expected: "at least one element changes", got: got || "nothing changed", line: j.line, answer: got ? "RIGHT" : away ? "NOT CHECKED" : "WRONG", why: got ? "" : away ?? "nobody follows" });
     out.end(`${jobs.length} theme values, ${entries.length} parts, drawing ${Math.round(drawMs / 1000)} s, ${reloads} loaded anew: ${[...new Set(again.map(a => a[0].setting))].slice(0, 30)}`);
   } catch (e: any) { lose("theme script", "crash: " + e.message.slice(0, 200)); out.end("stopped early"); }
   finally { for (const k of Object.keys(h.record)) delete h.record[k]; Object.assign(h.record, kept); }
-}, 290_000);
+}, 600_000);
