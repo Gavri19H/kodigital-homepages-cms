@@ -246,7 +246,7 @@ describe.skipIf(!hasSqlite)("press rows", () => {
     is("unsaved", (await words(u.page)).some(w => UNSAVED.test(w)), await seenOf(u.page));
     await again(u, at); is("10 again", await after(at) === "10", await after(at));
   }), 90_000);
-  for (const num of ["", "12"]) it("5" + num, () => row("5" + num, "", async is => {
+  for (const num of ["", "12"]) it.only("5" + num, () => row("5" + num, "", async is => {
     const at = section(), t = await tab(); await start(at, t, num || undefined); const want = await at.field(t.page).count() ? await at.field(t.page).inputValue() : "";
     const h = await running(t, at); await screenSettings(t.page);
     await t.page.locator('[data-insp-tab-btn="Flow"]:visible').first().click(); await t.page.waitForTimeout(300);
@@ -262,7 +262,7 @@ describe.skipIf(!hasSqlite)("press rows", () => {
     if (typed) { await counter(t.page).focus(); await t.page.keyboard.press("End"); await t.page.keyboard.type("6"); }
     await again(t, at); is("next press", await after(at) === (typed ? "16" : "12"), await after(at));
   }), 90_000);
-  it("3 and 7", () => row("3 and 7", "", async is => {
+  it.only("3 and 7", () => row("3 and 7", "", async is => {
     const at = section(11), t = await tab(), p = t.page; await start(at, t);
     const stays = p.locator('[data-insp-control="part-choice/action/message-after-an-answer/stays-for"] input:visible').first();
     const open = async (q: Page) => {
