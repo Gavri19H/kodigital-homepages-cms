@@ -443,9 +443,9 @@ export function regionValueError(dimension: LeadgenRegionDimension, token: strin
 // Validate one region rule: dimension/action from the DDL CHECK enums,
 // values_json a non-empty array of non-empty strings + per-dimension format
 // (D3). `values` accepts the parsed array or the raw values_json string.
-/** An order or priority a person types: 0 or higher. One already stored below 0 may stay until it is changed. */
+/** An order or priority a person types: a whole number, 0 or higher. The one already stored may stay until it is changed. */
 export function orderProblem(name: string, value: unknown, stored?: number | null): string | null {
-  if (typeof value === "number" && Number.isInteger(value) && (value >= 0 || value === stored)) return null;
+  if (typeof value === "number" && (value === stored || (Number.isInteger(value) && value >= 0))) return null;
   return `${name} must be a whole number, 0 or higher. The lowest number goes first.`;
 }
 
