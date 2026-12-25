@@ -135,6 +135,11 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
         { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }
       ] }
     });
+    // A quote needs a shared first page AND a funnel page, each with a section: a page in words opens, the one question follows.
+    const hello = await api("POST", "/sections", {
+      section_name: "Hello", activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Two steps to your offers", continue_mode: "button",
+      content_json: { components: [{ type: "TextBlock", question_id: "t_hello", props: { role: "body", text: "One question comes next." } }, { type: "ContinueButton", question_id: "b_hello", props: { label: "Start" } }] }
+    });
     const q = await api("POST", "/quotes", { quote_name: "One partner fails", activity: "quote_funnel", verticals: ["life"] });
     const f = q.funnels[0], v = f.variants[0].public_id;
     const auction = await api("POST", "/auctions", { auction_name: "Two partners", quote_id: q.id, status: "active" });
@@ -144,6 +149,8 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
     await api("PUT", "/variants/" + v, { sections: [{ section_id: question.id, position: 0 }] });
     await api("PUT", "/variants/" + v, { auction_id: auction.id });
     await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
+    const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
+    await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: [{ section_id: hello.id }] });
     await api("PUT", `/quotes/${q.public_id}/default-funnel`, { funnel_id: f.public_id });
     await api("PUT", `/quotes/${q.public_id}/activation/visitor`, { enabled: true, slug: "t10" });
 
@@ -198,6 +205,7 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
     page.on("requestfinished", (r) => { if (r.method() === "POST" && /auction/.test(new URL(r.url()).pathname)) answered = true; });
     const res = await page.goto(`${origin}/lg/t10`);
     if (res?.status() !== 200) throw new Error("visitor page: " + res?.status());
+    await page.locator("button:visible, a:visible").filter({ hasText: /^\s*Start\s*$/ }).first().click();
     await page.getByText("Get fit", { exact: true }).first().click();
     const start = await seen(page);
     if (!start.words.includes(QUESTION)) throw new Error("the question isn't on the screen: " + start.words.slice(0, 300));
