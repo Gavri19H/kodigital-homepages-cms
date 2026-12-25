@@ -50,8 +50,10 @@ describe.skipIf(!hasSqlite)("Archive in the open section", () => {
     const back = editor.page.locator(`[data-section-reactivate="${id}"]`);
     expect(await back.count(), "it stands under Archived").toBeGreaterThan(0);
     const sent = editor.page.waitForResponse(r => r.request().method() === "PATCH");
+    const again = editor.page.waitForEvent("load"); // the list loads itself again; the next case may not open its page into that
     await back.first().evaluate(el => (el as unknown as { click(): void }).click());
     expect((await sent).status()).toBe(200);
+    await again;
     same(row(id), was, "active");
   };
 

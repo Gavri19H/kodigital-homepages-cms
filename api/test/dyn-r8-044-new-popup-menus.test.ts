@@ -72,7 +72,8 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     await shot(`button-menu-${width}`);
     await pick("Open checkout sheet");
     await madeLine().getByText("Checkout sheet made").waitFor();
-    expect(await menu().locator("option:checked").textContent()).toBe("Open · Checkout sheet");
+    // The list of pop-ups is read again after the line: the menu has its name when that answer is there.
+    await expect.poll(() => menu().locator("option:checked").textContent()).toBe("Open · Checkout sheet");
     await shot(`button-checkout-made-${width}`);
     await editor.save();
 
