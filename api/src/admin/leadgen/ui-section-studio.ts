@@ -5876,7 +5876,7 @@ ${ENGINE_WAY_SCRIPT}
       // An edit made while a write was in flight still belongs to the operator.
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
-      if (false) {
+      if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
           var reason = failure.message.replace(/[.]$/, '');
           return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 ? '. Save again to retry.' : '.');

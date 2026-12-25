@@ -2041,9 +2041,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       pending.forEach(function (_, path) { writePath(restored, path, readPath(owner.record, path), owner.saving.snapshot); });
       owner.snapshot = owner.saving.snapshot;
       owner.saving = null;
-      owner.record = restored;
-      owner.paths = pending;
-      rebaseProvider(owner, session && session.state.touched);
+      owner.record = cloneRecord(owner.snapshot);
+      owner.paths = new Map();
+      if (session) { session.selectionWrites = new Map(); session.draft = null; }
+      rebaseProvider(owner);
       throw error;
     });
   }
