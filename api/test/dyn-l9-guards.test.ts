@@ -488,5 +488,6 @@ it("applies the remaining price rules when a cached sale has already ended", () 
   expect(todayPrice(answer, "plan")).toMatchObject({ cents: 0, savingPct: 100 });
   answer.price_lists.push({ ...answer.price_lists[0]!, kind: "code", key: "member", items: [{ product: "plan", price_cents: 1500 }] });
   answer.applied.code = { code: "MEMBER", kind: "discount", list: "member" };
-  expect(todayPrice(answer, "plan")).toMatchObject({ cents: 1500, list: { key: "member" } });
+  // S0-0351: a code never raises what a buyer pays, also not a first payment of 0.
+  expect(todayPrice(answer, "plan")).toMatchObject({ cents: 0, savingPct: 100 });
 });

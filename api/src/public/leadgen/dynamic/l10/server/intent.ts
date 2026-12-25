@@ -432,6 +432,8 @@ async function accountCustomer(
 
 async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, carried = false) {
   let plan = await resolveOfferPlan(env, offer, product);
+  // The live checkout treats an app plan's zero first price as plain pricing.
+  if (plan.firstChargePrice === 0 && offer.payment_settings?.plan_source === "app_account") plan = { ...plan, firstChargePrice: undefined };
   // An app plan can bring a first price of its own.
   if (carried && !plan.firstChargePrice) plan = { ...plan, firstChargePrice: product.first_cents };
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;

@@ -72,7 +72,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
     fallbackName = branch === "12wk" ? "12-week" : "1-week trial";
     metadata.transitions_to = renewalPlan.planId;
     // The page shows the lower first payment for a plan that renews into another one too.
-    if (!couponId && isFirstTime && firstPrice && firstPrice < plan.price) {
+    if (!couponId && isFirstTime && firstPrice !== undefined && firstPrice < plan.price) {
       amount = firstPrice;
       metadata.first_charge = String(firstPrice);
       metadata.regular_price = String(plan.price);
@@ -81,8 +81,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
   } else if (couponId) {
     branch = "A";
     metadata.is_first_time = String(isFirstTime);
-  } else if (isFirstTime && firstPrice && firstPrice !== plan.price) {
-    // The live checkout treats a zero first price as plain pricing.
+  } else if (isFirstTime && firstPrice !== undefined && firstPrice !== plan.price) {
     amount = firstPrice;
     metadata.is_first_time = "true";
     metadata.first_charge = String(firstPrice);
