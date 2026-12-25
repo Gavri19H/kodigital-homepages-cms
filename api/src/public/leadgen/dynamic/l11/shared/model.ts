@@ -102,7 +102,7 @@ export interface CellRules {
 }
 
 export function skipsReturningPurchase(rules: CellRules, moment: DynMoment, acquisition: unknown): boolean {
-  return moment === "purchase" && rules.on_existing === SKIP_RETURNING_PURCHASE && acquisition === "nobody";
+  return moment === "purchase" && rules.on_existing === SKIP_RETURNING_PURCHASE && acquisition === "returning";
 }
 
 export const REGISTER_MESSAGE_KEYS = ["signup_failed", "already_has_account", "taking_too_long", "paypro_pending"] as const;

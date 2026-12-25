@@ -46,13 +46,13 @@ export const watchParts: PartWatcher = (_engine, plan, section, el, seen) => {
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       const id = targets.get(entry.target);
-      if (!id || !entry.isIntersecting || entry.intersectionRatio < 0.6) continue;
+      if (!id || !entry.isIntersecting || entry.intersectionRatio < 0.3) continue;
       const name = partName(byId.get(id), id);
       if (!name || viewedNames.has(name)) continue;
       viewedNames.add(name);
       seen(id, name);
     }
-  }, { threshold: 0.6 });
+  }, { threshold: 0.3 });
   // Question wrappers and their controls can carry the same id. Observe
   // the outermost match once, using the ids supplied to the part picker.
   el.querySelectorAll("[" + ATTRS.join("],[") + "]").forEach(node => {

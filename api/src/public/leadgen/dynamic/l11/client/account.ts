@@ -397,7 +397,7 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
           const name = fields.firstName ?? ctx.props.first_name;
           announcingAccount = true;
           try {
-            ctx.emit("account_made", { email: email + fields.password, first_name: typeof name === "string" ? name : "" });
+            ctx.emit("account_made", { email, first_name: typeof name === "string" ? name : "" });
           } finally { announcingAccount = false; }
           return true;
         }
