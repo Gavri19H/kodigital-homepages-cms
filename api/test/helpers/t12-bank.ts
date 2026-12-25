@@ -265,7 +265,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
       const body = Buffer.from(await reply.arrayBuffer());
       side.calls.push(`page ${incoming.method} ${path} ${reply.status}`);
       if (incoming.method === "POST") replies.push({ path, status: reply.status, sent, body: body.toString().slice(0, 4000) });
-      if (trip) { incoming.socket.destroy(); return; }
+      if (trip) {
+        // The line breaks in the middle of the answer. Without a first byte the browser would quietly ask again by itself.
+        outgoing.writeHead(reply.status, { "content-type": "application/json", "content-length": String(body.length) });
+        outgoing.write(body.subarray(0, 1), () => incoming.socket.destroy());
+        return;
+      }
       outgoing.writeHead(reply.status, [...reply.headers].filter(([name]) => name !== "strict-transport-security" && name !== "content-security-policy"));
       outgoing.end(body);
     } catch (error) {

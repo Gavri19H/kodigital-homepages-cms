@@ -64,6 +64,16 @@ async function settle(ms: number, wanted: ("thanks" | "retry" | "pay")[]) {
   return { what: "nothing", ms };
 }
 
+/** A buyer who believes the page: pays wherever Pay is offered and says yes whenever the bank asks, until they are through. */
+async function payOn(ms: number) {
+  const until = Date.now() + ms;
+  while (Date.now() < until && !await thanked()) {
+    if (shop!.page.url().startsWith("https://bank.example.com")) await answer(true);
+    else if (await button(PAY).isEnabled({ timeout: 50 }).catch(() => false)) await press();
+    else await shop!.page.waitForTimeout(50);
+  }
+}
+
 /** What came: read once, printed on one line, then judged. */
 async function came(row: number, setup: Setup, from: number, more: Record<string, unknown> = {}) {
   const { side, shown } = shop!;
@@ -163,12 +173,14 @@ describe.skipIf(!hasBrowser && !process.env.T12_BROWSER)("T12.1 back from the ba
         await shop!.page.mouse.click(x, y);
         await shop!.page.waitForTimeout(150);
         await shop!.page.mouse.click(x, y);
-        await settle(15_000, ["thanks"]);
+        await payOn(15_000);
       }
       await shop!.page.waitForTimeout(500);
-      const seen = await came(5, plain(one), from, { first: first.what, failed: side.tripped });
+      const seen = await came(5, plain(one), from, { first: first.what, failed: side.tripped, made: side.made.length });
       expect(side.tripped).not.toBe("");
+      expect(first.what).toBe("retry"); // Otherwise nobody pressed it, and the case proves nothing.
       bought(seen);
+      expect(side.made.length).toBe(1);
     }, 60_000);
 
   it.each(both)("row 6: as row 1, then the page is reloaded ($way, $who)", async one => {
