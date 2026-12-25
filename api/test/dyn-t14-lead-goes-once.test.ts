@@ -201,4 +201,29 @@ describe("T14.1 The offers request is asked twice, the lead goes once", () => {
     expect.soft(unchanged.status).toBe(200);
     expect.soft(stage.offersIn(unchanged.text).length).toBeGreaterThan(0);
   }, LONG);
+
+  // Not a row of the page; the manager asked for it: a release goes live before its migration.
+  it('before the migration: the table is not there yet, a visit works as before', async () => {
+    await stage.withoutTable('leadgen_auction_replies', async () => {
+      const funnel = await stage.funnel({ partners: ['A', 'B', 'C'], answerAfterMs: 300 });
+      const visitor = await stage.visitor(funnel, 'early@example.com');
+      await visitor.answerAndContinue();
+      const seen = await visitor.seesOffers();
+      await stage.quiet();
+      expect(visitor.line.fates()).toEqual(['answered']);
+      expect.soft(funnel.leadsAt('early@example.com'), 'requests with this lead, per partner').toEqual(ONCE);
+      expect.soft(seen.fromTryOfA).toEqual([1]);
+      expect.soft(seen.hasCardOfB, "B's card is on the page").toBe(true);
+      expect.soft(await funnel.auctionsInLog(), 'auctions in the result log').toBe(1);
+      expect.soft(visitor.line.answerShape(0)).toEqual(recordedAnswer());
+
+      // A lost answer still ends in offers, as before (the partners are asked again: there is nothing to remember it by).
+      const unlucky = await stage.visitor(funnel, 'early-lost@example.com');
+      unlucky.line.plan(['lose the answer']);
+      await unlucky.answerAndContinue();
+      expect.soft((await unlucky.seesOffers()).hasCardOfB).toBe(true);
+      await stage.quiet();
+      expect.soft(unlucky.line.fates()).toEqual(['answer lost', 'answered']);
+    });
+  }, LONG);
 });

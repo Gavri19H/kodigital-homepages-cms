@@ -35,13 +35,16 @@ export interface Visitor {
 }
 export interface Funnel { slug: string; thankYouOfC: string; leadsAt(email: string): Partial<Record<Partner, number>>; auctionsInLog(): Promise<number>; leadsBooked(): Promise<Array<{ partner: string; usd: number }>> }
 export interface Stage {
-  funnel(o: { partners: Partner[]; answerAfterMs: number }): Promise<Funnel>; visitor(f: Funnel, email: string): Promise<Visitor>;
+  funnel(o: { partners: Partner[]; answerAfterMs: number }): Promise<Funnel>; visitor(f: Funnel, email: string, width?: 390 | 1280): Promise<Visitor>;
+  /** The time between a release and its migration: `work` runs while the table isn't there; afterwards it is there again. */
+  withoutTable<T>(name: string, work: () => Promise<T>): Promise<T>;
   meet(v: Visitor[]): void; quiet(): Promise<void>; changedTokens(token: string): string[]; offersIn(text: string): string[];
   sendByHand(first: Try, body: Obj): Promise<{ status: number; text: string }>; close(): Promise<void>;
 }
 
 const HOST = "visitor.localhost";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const UA_DESK = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const CARD_A = ["Harborline Cover", "Fernhill Mutual"], CARD_B = "Birchgate Direct", THANKS = "Tamarack has your details";
 const RECORD = fileURLToPath(new URL("./dyn-t14-answer-662c1adf1.json", import.meta.url));
 
@@ -230,11 +233,11 @@ export async function openStage(): Promise<Stage> {
 
   // ---- a visitor
   const doors = new WeakMap<Visitor, { hold?: Promise<void>; here: () => void }>();
-  async function visitor(at: Funnel, email: string): Promise<Visitor> {
+  async function visitor(at: Funnel, email: string, width: 390 | 1280 = 390): Promise<Visitor> {
     const f = at as Known, tries: Try[] = [];
     let next: Plan[] | "lose every answer" = [], cutHere = false;
     needs.set(email, { ms: f.ms, hold: () => cutHere && tries.length < 2 });
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true });
+    const context = await browser.newContext(width === 390 ? { viewport: { width, height: 844 }, userAgent: UA, hasTouch: true, isMobile: true } : { viewport: { width, height: 800 }, userAgent: UA_DESK });
     const page: Page = await context.newPage();
     page.setDefaultTimeout(60_000);
     await context.route((u) => u.hostname !== HOST, (r) => r.abort());
@@ -327,7 +330,7 @@ export async function openStage(): Promise<Stage> {
       presses: () => pressed.length, msBetweenPresses: () => pressed[1]! - pressed[0]!,
       async picture(name) {
         const to = process.env.T14_PICTURES;
-        if (to) { mkdirSync(to, { recursive: true }); await page.screenshot({ path: `${to}/${name}-390.png`, fullPage: true }); }
+        if (to) { mkdirSync(to, { recursive: true }); await page.screenshot({ path: `${to}/${name}-${width}.png`, fullPage: true }); }
       }
     };
     doors.set(me, door);
@@ -336,6 +339,12 @@ export async function openStage(): Promise<Stage> {
 
   return {
     funnel, visitor,
+    async withoutTable(name, work) {
+      const made = (await plain.prepare("SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL ORDER BY type DESC").bind(name).all()).results as Obj[];
+      if (!made.some((m) => m.type === "table")) throw new Error("no such table to take away: " + name);
+      await plain.prepare(`DROP TABLE ${name}`).run();
+      try { return await work(); } finally { for (const m of made) await plain.prepare(m.sql).run(); }
+    },
     meet(all) {
       let missing = all.length, open!: () => void;
       const hold = new Promise<void>((r) => (open = r));
