@@ -1391,6 +1391,7 @@ describe("rules builder — yes/no questions read their own labels", () => {
     expect(to).toBeGreaterThan(from);
     const ctx: Record<string, unknown> = {
       answerFields,
+      entryFields: [{ internal_field: "ready:language", choices: [{ value: "es", label: "Spanish" }] }],
       isArr: (v: unknown): boolean => Array.isArray(v),
     };
     runInNewContext(QUOTE_RULES_SCRIPT.slice(from, to) + "\nthis.valueTextOut = valueText;", ctx);
@@ -1399,5 +1400,6 @@ describe("rules builder — yes/no questions read their own labels", () => {
     expect(valueText({ op: "eq", value: false }, "homeowner")).toBe("I rent");
     expect(valueText({ op: "eq", value: false }, "smoker")).toBe("No");
     expect(valueText({ op: "eq", value: true }, "rating")).toBe("Yes");
+    expect(valueText({ op: "eq", value: "es" }, "ready:language")).toBe("Spanish");
   });
 });
