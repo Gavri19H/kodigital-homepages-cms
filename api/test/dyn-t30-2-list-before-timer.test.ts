@@ -82,8 +82,17 @@ it("row 2: a visitor pays the plan's own price, without a coupon", async () => {
 it("row 3: another text of the Checkout is changed and saved, and the list still stands there", async () => {
   await listAlone();
   await openCheckout(editor, rig, checkout.public_id, quote.id);
-  const words = editor.locator("#l9-button[data-dyn-spans]");
-  await words.evaluate((el: Obj) => { for (let up = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
+  // 'Button text' of the Checkout: the panel shows it in one of the views of the part.
+  const words = editor.locator("#l9-button[data-dyn-spans]"), ways: string[] = [];
+  const views = await editor.locator("[data-outline-view]").evaluateAll((all: Obj[]) => all.map(el => String(el.dataset.outlineView)));
+  const tabs = await editor.locator("[data-insp-tab-btn]:visible").evaluateAll((all: Obj[]) => all.map(el => String(el.dataset.inspTabBtn)));
+  for (const way of [...tabs.map(name => `[data-insp-tab-btn="${name}"]:visible`), ...views.map(name => `[data-outline-view="${name}"]`)]) {
+    if (await words.isVisible()) break;
+    ways.push(way);
+    await editor.locator(way).first().evaluate((el: Obj) => el.click());
+    await editor.waitForTimeout(400);
+  }
+  if (!await words.isVisible()) { await picture(editor, "2-no-words"); throw new Error("no way to the button's text: " + ways.join(" ")); }
   await words.fill(OTHER_WORDS);
   await editor.waitForTimeout(400);
   await saveSection(editor);
@@ -97,12 +106,18 @@ it("row 4: with a timer of 10 minutes a new visitor sees $12.49 and the purchase
   await editor.locator('[data-tab="dyn-variables"]').click();
   await editor.locator("[data-l1-new-timer]").click();
   await editor.getByLabel("Timer name").locator("visible=true").fill("Ten minutes");
+  const starts = editor.getByLabel("Starts when").locator("visible=true");
+  await expect.poll(() => starts.evaluate((el: Obj) => el.options.length)).toBeGreaterThan(0);
+  console.error("T30.2 starts when: " + await starts.evaluate((el: Obj) => [...el.options].map((o: Obj) => o.value + ":" + o.text).join(" ; ")));
+  await starts.selectOption({ index: await starts.evaluate((el: Obj) => { const at = [...el.options].findIndex((o: Obj) => o.value && /open|start|page|first/i.test(o.text)); return at < 0 ? el.options.length - 1 : at; }) });
   await editor.getByLabel("Minutes", { exact: true }).locator("visible=true").fill("10");
   await editor.getByLabel("Seconds", { exact: true }).locator("visible=true").fill("0");
   const save = editor.locator("[data-l1-save-timer]");
   await picture(editor, "2-timer-form", false);
   await save.click();
   const all = editor.locator("[data-l1-save]");
+  await editor.waitForTimeout(500);
+  await picture(editor, "2-timer-kept", false);
   const sent = editor.waitForResponse(res => res.request().method() !== "GET" && res.ok());
   await all.click();
   await sent;

@@ -25,10 +25,17 @@ beforeEach(async () => {
     // The pixel ID goes in where the operator types it: the funnel's settings.
     const { page, context } = await rig.visitor(1280, false);
     await page.goto(`${rig.origin}/admin/leadgen/quotes/${made.id}/edit`);
-    await page.locator('[data-menu-action="funnel-settings"]').first().evaluate((el: Obj) => el.click());
-    await page.locator("#lg-funnel-meta-pixel").fill(PIXEL);
+    // Funnel settings: from the funnel's menu on the board, or from the panel beside it.
+    const menu = page.locator('[aria-haspopup="menu"]:visible, [data-funnel-menu]:visible, [data-funnel-more]:visible');
+    const box = page.locator('#lg-funnel-meta-pixel:visible, input[aria-label="Facebook pixel ID"]:visible').first(), item = page.locator('[data-menu-action="funnel-settings"]:visible');
+    for (let i = 0; i < await menu.count() && !await item.count(); i++) await menu.nth(i).click().catch(() => {});
+    if (await item.count()) await item.first().click(); else await page.locator('[data-insp-tab-btn="Funnel settings"]:visible').first().click();
+    await box.waitFor().catch(async error => { await picture(page, "4-no-settings"); throw error; });
+    await box.fill(PIXEL);
+    await page.keyboard.press("Tab");
+    await picture(page, "4-settings-" + slug, false);
     const sent = page.waitForResponse(res => res.request().method() !== "GET" && res.request().postData()?.includes(PIXEL) === true);
-    await page.locator("[data-funnel-settings-save]:visible").click();
+    await page.locator("[data-funnel-settings-save]:visible, [data-insp-host-save]:visible").first().click();
     expect((await sent).ok(), "the pixel ID is saved").toBe(true);
     await context.close();
     return made;
