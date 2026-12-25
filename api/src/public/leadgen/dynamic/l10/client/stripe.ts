@@ -8,6 +8,7 @@ import {
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
+import { showWayOn } from "./way-on";
 
 const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
@@ -269,6 +270,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const host = uiHost;
       ui.pay.hidden = true;
       ui.express.hidden = true;
+      if (reason === "already_purchased") return showWayOn(host, ui, ctx.engine, message);
       ui.showError(message, retry && (() => {
         if (!awaitingRetry || busy || !ctx.active() || host !== ctx.el) return;
         awaitingRetry = false;
@@ -408,6 +410,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
     ctx.beginSubmission?.();
     busy = true;
+    let owned = false;
     ui.busy(true);
     ui.status(text("processing"));
     try {
@@ -426,7 +429,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const declined = bankDeclined || isDecline(problem);
       const reason = code === "PURCHASE_ALREADY_ACTIVE" ? "already_purchased" :
         code === "ACCOUNT_MISSING" || code === "ACCOUNT_INVALID" ? "account_missing" : declined ? "declined" : "technical";
-      const terminal = reason === "already_purchased" || code === "FINALIZE_NOT_OWNER" || expired;
+      owned = reason === "already_purchased";
+      const terminal = owned || code === "FINALIZE_NOT_OWNER" || expired;
       const message = text(bankDeclined ? "bank_declined" : declined ? "declined" :
         // After the confirmation the price sentence would be untrue: it says nothing was charged.
         proof && code === "PLANS_UPSTREAM" ? "finalize_failed" : services.paymentErrorKey(code, proof ? "finalize_failed" : "technical"));
@@ -461,7 +465,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       busy = false;
       refreshingWalletTotal = false;
       if (ctx.active() && uiHost === ctx.el) {
-        ui.busy(complete || awaitingRetry);
+        ui.busy(complete || awaitingRetry && !owned);
         ui.status(complete || awaitingRetry ? "" : walletHint);
       }
     }
