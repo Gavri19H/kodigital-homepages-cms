@@ -15,7 +15,7 @@ const NEW_TEXT = "Words and more";
 
 /* ---------- a funnel of its own for every case, live, the message after an answer switched on ---------- */
 
-interface Place { url: string; section: string; funnel: string }
+interface Place { url: string; section: string; funnel: string; ready?: string }
 let made = 0;
 async function liveFunnel(): Promise<Place> {
   const n = ++made;
@@ -80,13 +80,14 @@ async function openTab(at: Place): Promise<Tab> {
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
   });
   await page.goto(at.url);
-  await page.locator("[data-outline-row=part]").first().waitFor();
+  await page.locator(at.ready ?? "[data-outline-row=part]").first().waitFor();
   return t;
 }
 /** Holds the answer of the section's own request. */
-function holdSection(t: Tab): Held {
+const holdSection = (t: Tab) => holdOn(t, "PATCH", new RegExp(`/sections/${t.at.section}$`));
+function holdOn(t: Tab, method: string, path: RegExp): Held {
   let arrive!: () => void, release!: () => void;
-  const h: Held = { method: "PATCH", path: new RegExp(`/sections/${t.at.section}$`), came: new Promise(r => { arrive = r; }), arrive: () => arrive(), gate: new Promise(r => { release = r; }), release: () => release() };
+  const h: Held = { method, path, came: new Promise(r => { arrive = r; }), arrive: () => arrive(), gate: new Promise(r => { release = r; }), release: () => release() };
   t.held.push(h);
   return h;
 }
@@ -302,6 +303,44 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await p.context().close();
   }), T);
 
+  it("row 5, one step further: then a screen is picked and Save pressed", () => run("5 (further)", async c => {
+    const t = await openTab(await liveFunnel()), p = t.page;
+    const back = p.locator('[data-insp-control="screen-settings/flow/back"] [data-insp-option="Back to a chosen screen"]');
+    const flowTab = (q: Page) => async () => { await screenSettings(q); await tabButton(q, "Flow"); };
+    const chosen = (q: Page) => q.locator('[data-insp-control="screen-settings/flow/chosen-screen"] select');
+    await change(t, TEXT, NEW_TEXT);
+    await until(p, back, flowTab(p));
+    const h = holdSection(t);
+    c.ok("the live question did not come at the first press", await press(t));
+    await came(h);
+    await until(p, back, flowTab(p));
+    await back.click();
+    h.release();
+    await quiet(t);
+    c.ok("set-up: 'Choose a screen for Back.' does not stand there", last(t).notes.some(n => /choose a screen/i.test(n)), last(t).notes);
+    const offBefore = await p.locator("#lg-section-save").isDisabled(), from = t.sent.length, seen = t.seen.length;
+    const pick = await chosen(p).locator("option").evaluateAll((all: any[]) => all.map(o => o.value).find(Boolean) as string);
+    await chosen(p).selectOption(pick);
+    await p.waitForTimeout(400);
+    const off = await p.locator("#lg-section-save").isDisabled(), asked = await press(t);
+    await quiet(t);
+    const bodies = t.sent.slice(from).filter(s => COUNTER.path.test(s.path));
+    c.note(`Save off before the pick ${offBefore}, after it ${off}; question ${asked}; sent ${t.sent.slice(from).map(s => `${s.method} ${s.path.slice(API.length)} ${s.status}`).join(", ")}; 'Saved' ${savedShown(t, seen)}, dot ${last(t).dot}, to read ${JSON.stringify(last(t).notes)}`);
+    c.ok("Save is off after the pick", !off);
+    c.ok("the live question did not come", asked);
+    c.ok("the screen was not stored", bodies.length === 1 && bodies[0]!.status === 200 && bodies[0]!.body.includes(pick), bodies.map(b => b.body));
+    c.ok("no 'Saved.'", savedShown(t, seen));
+    c.ok("the dot stands", !last(t).dot);
+    c.is("messages left", last(t).notes, []);
+    const f = await openTab(t.at);
+    await TEXT.show(f.page);
+    const words = await standing(f, TEXT);
+    await until(f.page, chosen(f.page), flowTab(f.page));
+    c.is("after a reload", [words, await chosen(f.page).inputValue()], [NEW_TEXT, pick]);
+    await f.page.context().close();
+    await p.context().close();
+  }), T);
+
   it("row 6: the second request is refused with error 500", () => run("6", async c => {
     const t = await openTab(await liveFunnel()), p = t.page;
     await change(t, TEXT, NEW_TEXT);
@@ -348,4 +387,84 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     c.is("after a reload", await afterReload(t.at, TEXT, COUNTER, STAYS), [NEW_TEXT, "12", "5"]);
     await p.context().close();
   }), T);
+
+  // THEMES PAGE: Save can be pressed while a save runs; what is stored in the end is what stood there at the LAST press.
+  // The library theme that one funnel uses: 'Corners, exact' (Part and motion defaults, Shapes) is stored in the theme,
+  // 'Page frame, Background, Style' in the funnel's frame, which is sent first. This page asks no live question.
+  const CORNERS: Setting = {
+    name: "Corners", path: /\/themes\/[^/]+$/,
+    box: p => p.locator('[data-insp-control^="part-defaults/shapes/corners-exact"] input[type=number]'),
+    show: p => until(p, CORNERS.box(p), async () => { await p.locator("[data-insp-screen=part-defaults]:visible").first().click({ timeout: 2000 }); await tabButton(p, "Shapes"); }),
+    value: (_, body) => JSON.parse(body).dyn?.shape?.radius_px,
+  };
+  const FRAME = /\/funnels\/[^/]+\/frame$/;
+  const brand = (p: Page) => p.locator('[data-insp-control="theme-frame/background/style"] [data-insp-option="Brand"]');
+  const showBrand = (p: Page) => until(p, brand(p), () => p.locator("[data-insp-screen=theme-frame]:visible").first().click({ timeout: 2000 }));
+  const save = (t: Tab) => t.page.locator("[data-insp-host-save]:visible");
+  let themeBody: Obj | null = null;
+  async function themesPage(): Promise<Tab> {
+    const at = await liveFunnel();
+    if (!themeBody) { // the page's own button makes the first theme, the others are copies of it
+      const p = await kit.open(1280, 1000);
+      p.removeAllListeners("dialog");
+      p.on("dialog", d => { d.accept("Press theme").catch(() => {}); });
+      await p.goto(`${EDITOR}/admin/leadgen/themes?funnel=${at.funnel}&tab=this-funnel`);
+      const [r] = await Promise.all([p.waitForRequest(q => q.method() === "POST" && q.url().endsWith(`${API}/themes`)), p.getByText("Save as a new theme").first().click()]);
+      themeBody = JSON.parse(r.postData()!) as Obj;
+      await p.context().close();
+    }
+    const theme = (await kit.send("POST", "/themes", { ...themeBody, name: `Press theme ${made}`, dyn: { ...themeBody.dyn, shape: { radius_px: 10 } } }, { "X-Look-Version": "1" })).item as Obj;
+    await kit.send("PUT", `/funnels/${at.funnel}/theme`, { theme_json: { theme_id: theme.id } });
+    const t = await openTab({ ...at, url: `${EDITOR}/admin/leadgen/themes?theme=${theme.id}&funnel=${at.funnel}`, ready: "[data-insp-screen=part-defaults]" });
+    return t;
+  }
+  const order = (t: Tab) => t.sent.map(s => (CORNERS.path.test(s.path) ? `Corners=${CORNERS.value(t.at, s.body)}` : FRAME.test(s.path) ? `frame=${JSON.parse(s.body).frame_config_json?.background?.style}` : `${s.method} ${s.path.slice(API.length)}`) + (s.status === 200 ? "" : ` (${s.status})`));
+  /** 12 and the frame, Save; while the first request runs each of `more` is typed and Save pressed again. */
+  const presses = (name: string, more: string[], refused = false) => run(name, async c => {
+    const t = await themesPage(), p = t.page, end = more.at(-1) ?? "12";
+    await CORNERS.show(p);
+    c.is("set-up: stored first", await standing(t, CORNERS), "10");
+    await showBrand(p);
+    await brand(p).click();
+    await change(t, CORNERS, "12");
+    if (refused) t.refuse = { path: CORNERS.path };
+    const h = holdOn(t, "PUT", FRAME);
+    await save(t).click();
+    await came(h);
+    for (const words of more) {
+      await CORNERS.show(p);
+      await typeOver(p, CORNERS.box(p), words);
+      await p.waitForTimeout(250);
+      try { await save(t).click({ timeout: 2500 }); } catch { c.note(`Save was off with ${words} in the field`); }
+    }
+    const seen = t.seen.length;
+    h.release();
+    await quiet(t);
+    const field = await standing(t, CORNERS), open = !await save(t).isDisabled(), said = last(t);
+    const f = await openTab(t.at);
+    await CORNERS.show(f.page);
+    const stored = await standing(f, CORNERS);
+    await showBrand(f.page);
+    const style = await brand(f.page).getAttribute("aria-pressed");
+    await f.page.context().close();
+    const asked = t.dialogs.length;
+    await p.reload();
+    const leaves = t.dialogs.slice(asked);
+    c.note(`sent [${order(t).join(", ")}]; stored in the end ${stored}, the field shows ${field}; Save ${open ? "on" : "off"}, 'Saved' ${JSON.stringify(said.saved)} (shown at any moment ${savedShown(t, seen)}), messages ${JSON.stringify(said.notes)}, asked at leaving ${JSON.stringify(leaves)}`);
+    if (refused && !t.sent.some(s => s.status === 500)) c.note("no theme request came, so none was refused");
+    c.is("the field shows what was typed last", field, end);
+    c.is("the frame's setting after a reload", style, "true");
+    const unsaved = open || said.notes.length > 0 || leaves.length > 0;
+    if (refused) c.ok("what is stored and what the page shows don't go together", stored === field ? !unsaved : unsaved && !said.saved, { stored, field, unsaved, said: said.saved });
+    else {
+      c.is("stored in the end", stored, end);
+      c.ok("the page says that something is unsaved", !unsaved, said.notes);
+      c.is("what the page says", said.saved, "Saved.");
+    }
+    await p.context().close();
+  });
+  it("themes page (a): 12, Save, 10 typed back while the first request runs, Save", () => presses("Themes (a)", ["10"]), T);
+  it("themes page (b): three presses 12, 10, 14", () => presses("Themes (b)", ["10", "14"]), T);
+  it("themes page (c): 12, Save, nothing typed back", () => presses("Themes (c)", []), T);
+  it("themes page (d): as (a), the first theme request is refused with error 500", () => presses("Themes (d)", ["10"], true), T);
 });
