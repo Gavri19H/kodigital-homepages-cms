@@ -196,9 +196,10 @@ class Visit {
   close = () => this.page.context().close();
 }
 
-const tell = (row: string, engine: Engine, c: Came, more = "") => console.log(`T24 row ${row} | ${engine} engine | screens ${c.screens.join(">")} | sentences ${JSON.stringify(c.sentences)} | field ${JSON.stringify(c.values)} | stored ${JSON.stringify(c.stored)} | events ${c.events.join(", ")} | page loads ${c.loads}${more && " | " + more}`);
+const tell = (row: string, engine: Engine, c: Came, more = "") => console.log(`T24 row ${row} | ${engine} engine | screens ${c.screens.join(">")} | sentences ${JSON.stringify(c.sentences)} | field ${JSON.stringify(c.values)} | stored ${JSON.stringify(c.stored)} | events by their own time ${[...c.all.keys()].sort((a, b) => c.all[a]!.timestamp - c.all[b]!.timestamp || a - b).map((i) => c.events[i]).join(", ")} | address changes ${c.loads}${more && " | " + more}`);
 const of = (c: Came, type: string) => c.all.filter((e) => e.event_type === type);
-/** Screen 2 without a sentence; the answer is the visitor's, stored and told; one Continue, after the answer. */
+/** Screen 2 without a sentence; the answer is the visitor's, stored and told; one Continue. The table asks no order of the
+ *  events: at c80f53eb1 an answer is told 0.4 s after the field is left, also in an ordinary visit, so after a quick Continue. */
 function goesOnWith(c: Came, field: string, answer: string) {
   expect.soft(c.screen, "screen").toBe(2);
   expect.soft(c.sentences, "sentences the visitor saw").toEqual([]);
@@ -208,11 +209,6 @@ function goesOnWith(c: Came, field: string, answer: string) {
   expect.soft([...new Set(told.map((e) => `${e.internal_field} ${e.answer_value_normalized} ${e.answer_source}`))], "answer_change").toEqual([`${field} ${answer} user_selected`]);
   expect.soft(pressed.length, "Continue events").toBe(1);
   expect.soft(left.length, "screen 1 left").toBe(1);
-  // The events travel in more than one parcel, so their own times tell the order.
-  if (told.length && pressed.length && left.length) {
-    expect.soft(told[0]!.timestamp, "the answer comes no later than Continue").toBeLessThanOrEqual(pressed[0]!.timestamp);
-    expect.soft(pressed[0]!.timestamp, "Continue comes no later than leaving the screen").toBeLessThanOrEqual(left[0]!.timestamp);
-  }
 }
 
 /** The sentence the ZIP gets when the same is typed (or nothing) after the script has run. */
@@ -356,5 +352,5 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     expect.soft(c.sentences, "sentences the visitor saw").toEqual([]);
     expect.soft(c.stored, "stored answers").toEqual({ zip: "10001 user_selected" });
     expect.soft(of(c, "answer_change").filter((e) => e.answer_value_normalized !== "10001"), "no other answer is told").toEqual([]);
-  }), CASE_MS);
+  }, false), CASE_MS);
 });
