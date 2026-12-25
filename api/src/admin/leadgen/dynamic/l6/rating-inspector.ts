@@ -36,7 +36,7 @@ function ratingScript(v2: boolean): string {
     var value = stored === undefined ? fallback : stored;
     if (typeof value === typeof fallback) {
       select.value = String(value);
-      if (select.value !== '') return;
+      if (select.value !== '' || value === '') return;
     }
     kept = select.querySelector('option').cloneNode(false);
     kept.value = '';
@@ -164,7 +164,8 @@ ${v2 ? `  // R5-REV-B: Look "Store badges" draws the badges from Content › Sto
 ${v2 ? "    listenForLook();\n" : ""}    var props = node.props || {};
     var avatar = props.avatar || {};
     if (valueOnly(root)) {
-      if (stars) fillSelect(stars, props.stars, defaults.stars);
+      // X109: a part that started empty shows nothing picked, so 5 can be picked too.
+      if (stars) fillSelect(stars, props.stars, props.dyn && props.dyn.starts_empty === true ? '' : defaults.stars);
     } else selectKeys.forEach(function (key) { fillSelect(field(root, key), props[key], defaults[key]); });
     field(root, 'letter').value = typeof avatar.letter === 'string' ? avatar.letter : '';
     showPicked(root, avatar);
