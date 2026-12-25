@@ -40,6 +40,8 @@ export interface RoleElement {
   sizedItem?: "shrink" | "share" | "pair";
   /** Sibling selector for decorations preceding the first in-flow child. Used only for its parent's top padding. */
   outOfFlowBefore?: string;
+  /** The list keeps the gap between its own rows: the space above and below goes around the list only. */
+  ownRows?: true;
   inner?: boolean;
   ownLayout?: boolean;
   fixedEdge?: "bottom" | "top";

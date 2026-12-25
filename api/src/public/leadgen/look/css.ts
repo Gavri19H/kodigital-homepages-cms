@@ -446,6 +446,7 @@ interface El {
   inner?: boolean; ownLayout?: boolean; fixedEdge?: "bottom" | "top";
   only?: readonly string[]; sizedItem?: "shrink" | "share" | "pair";
   outOfFlowBefore?: string;
+  ownRows?: true;
   listItem?: string;
   layoutBox?: "root" | "slot";
 }
@@ -1001,6 +1002,13 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const marker = `calc(${trackHeight} + var(--lg-progress-overhang) * 2)`;
       out.push(rule(forms(scope, row, partScope), [["--lg-progress-marker", marker]]));
     }
+    if (el.ownRows) {
+      const around = decls.filter(([p]) => p === "margin-top" || p === "margin-bottom");
+      if (around.length) out.push(rule(forms(scope, asList(el), partScope), around));
+      decls = decls.filter(d => !around.includes(d));
+      if (decls.length) out.push(rule(forms(scope, el, partScope), decls));
+      continue;
+    }
     const above = el.list === undefined ? undefined : decls.find(([p]) => p === "margin-top");
     if (!above) { out.push(rule(forms(scope, el, partScope), decls)); continue; }
     // R-k: place.above on a listed element is its container's margin-top (above the first row) and row-gap (between
@@ -1166,7 +1174,7 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const fills = def.id === "column" && (c.has("box.fill.colour") || c.has("box.fill.type"));
   if (!above && !below && !afterRole && !pads.length && !fills) return;
   const els = elements.filter(el => !el.pseudo && !(el.fixedEdge && (above || below)))
-    .map(el => el.listItem ? { ...el, sel: el.listItem } : el);
+    .map(el => el.ownRows ? { ...el, sel: el.list! } : el.listItem ? { ...el, sel: el.listItem } : el);
   if (!els.length) return;
   // The element without the scope (every rule below is already scoped, and the element sits inside the wrapper).
   const me = `:is(${[...new Set(els.flatMap(el => forms("", el, partScope)))].join(",")})`;

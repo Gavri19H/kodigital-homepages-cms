@@ -13,7 +13,7 @@ import type { RoleDef } from "../roles";
 
 const CONTINUE = ".lg-btn.lg-continue";
 const ADD = ".lg-btn[data-l9-add]";
-// R-k: the get-app grid holds the two store buttons side by side (or stacked): above_after spaces its rows.
+// R-k: the get-app grid holds the two store buttons side by side (or stacked), the grid's own gap between them.
 const GET_APP_LIST = ".lg-get-app";
 const BADGE = ".lg-get-app > .lg-get-app-badge";
 const GET_APP_BUTTON = ".lg-get-app > .lg-btn.lg-get-app-button";
@@ -23,8 +23,8 @@ export const role: RoleDef = {
   elements: [
     { part: "part-button", selector: CONTINUE },
     { part: "part-addon-offer", selector: ADD },
-    { part: "part-get-app", selector: BADGE, list: GET_APP_LIST },
-    { part: "part-get-app", selector: GET_APP_BUTTON, list: GET_APP_LIST },
+    { part: "part-get-app", selector: BADGE, list: GET_APP_LIST, ownRows: true },
+    { part: "part-get-app", selector: GET_APP_BUTTON, list: GET_APP_LIST, ownRows: true },
   ],
   states: {
     hover: "&:hover",
