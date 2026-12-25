@@ -328,7 +328,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     if (emitMoments && (!draft || draft.revisedTotal)) {
       runtime.emit(PAYMENT_INFO_ADDED, {
         plan_id: prepared.appPlanId ?? req.planId, plan_type: prepared.planType ?? prepared.productKind,
-        amount: majorAmount(amountCents, currency), currency: currency.toUpperCase(), payment_method: method, provider,
+        amount: amountCents, currency: currency.toUpperCase(), payment_method: method, provider,
       });
     }
     if (!draft || draft.revisedTotal && method === "digital_wallet") {

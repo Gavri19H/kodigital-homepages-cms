@@ -455,7 +455,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   function reportPaymentInfo(current: PayProAttempt, method: "paypro" | "hosted_checkout") {
     runtime.emit(PAYMENT_INFO_ADDED, {
       provider, payment_method: method, plan_id: current.appPlanId, plan_type: current.planType,
-      amount: majorAmount(prepared.amountCents, prepared.currency, provider), currency: prepared.currency.toUpperCase(),
+      amount: prepared.amountCents, currency: prepared.currency.toUpperCase(),
     });
   }
 

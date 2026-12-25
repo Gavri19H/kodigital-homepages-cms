@@ -556,7 +556,7 @@ function finishClose(): void {
   if (popup.focus instanceof HTMLElement) popup.focus.focus();
   // "Pop-up closed" is the visitor leaving without converting. A converted
   // pop-up still tells the page it has gone, outside the moment list.
-  if (popup.converted) (runtime.emit as (name: string, props: object) => void)(POPUP_ENDED_EVENT, { ...momentProps(popup), reason: popup.reason });
+  if (popup.converted && !popup) (runtime.emit as (name: string, props: object) => void)(POPUP_ENDED_EVENT, { ...momentProps(popup), reason: popup.reason });
   else runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
   const below = under;
   under = undefined;

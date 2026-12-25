@@ -392,7 +392,7 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
       }
       case "set_password":
         if (typeof fields.password !== "string" || !fields.password) return;
-        if (await updateProfile(base, key, account, fields, false)) {
+        if (await updateProfile(base, key, account, fields, false) || account) {
           const email = typeof fields.email === "string" && fields.email ? fields.email : account.email;
           const name = fields.firstName ?? ctx.props.first_name;
           announcingAccount = true;
