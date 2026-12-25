@@ -24,7 +24,9 @@ const read = (ids: string[]): Seen | null => {
     const root = [...d.querySelectorAll(`[data-lg-dyn-id="${id}"],[data-question-id="${id}"]`)].filter((e: any) => e.getClientRects().length).at(-1) as any;
     const badges = [...(root?.querySelectorAll("[data-l9-badge]") ?? [])].filter((e: any) => e.getClientRects().length);
     if (!root || (!id.startsWith("t_") && !badges.length)) return null;
-    out[id] = { width: Math.round(root.getBoundingClientRect().width), badges: badges.map((e: any) => { const s = (globalThis as any).getComputedStyle(e); return s.backgroundColor + " / " + s.color; }) };
+    // A text wears its width on the element inside its row, the plan cards on their own root.
+    const box = id.startsWith("t_") ? [root, ...root.querySelectorAll("*")].find((e: any) => /max-width/.test(e.getAttribute("style") ?? "")) ?? root : root;
+    out[id] = { width: Math.round(box.getBoundingClientRect().width), badges: badges.map((e: any) => { const s = (globalThis as any).getComputedStyle(e); return s.backgroundColor + " / " + s.color; }) };
   }
   return out;
 };
