@@ -1,6 +1,7 @@
 import { parseSnapshot } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { POPUP_ENDED_EVENT } from "../../l7/popups-model";
+import { captureStripeReturn, handAwayReturn, keepAwayReturn, readAwayReturn } from "../../l10/client/away";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
 import { base64UrlDecode, type TestTokenClaims } from "../../shared/test-visit";
@@ -94,6 +95,15 @@ function load(): void {
     return;
   }
   if (!config || typeof config !== "object" || Array.isArray(config)) return;
+  // Back from the bank on a version without a Checkout: clean the address before the first event and let l10 finish the purchase.
+  if (!document.querySelector('script[src*="/dyn/l10."]')) {
+    const away = readAwayReturn(config.quote_id, captureStripeReturn());
+    if (away) {
+      keepAwayReturn(config.quote_id, away);
+      handAwayReturn(away);
+      window.__LG_DYN__.loadPack("/lg/dyn/pay/return.js").catch(error => console.warn("l10", error));
+    }
+  }
   const flow = config.dyn?.quote?.flow ?? { v: 1 };
   const local = safeStorage("localStorage");
   const session = safeStorage("sessionStorage");
