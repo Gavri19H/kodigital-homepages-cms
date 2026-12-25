@@ -1,3 +1,4 @@
+import { ANSWER_RULE_PREFIX, READY_RULE_PREFIX } from "../../../public/leadgen/dynamic/l1/rule-refs";
 import type { LeadgenComponentNode } from "../../../public/leadgen/components/content-schema";
 import { projectSectionComponents } from "../../../public/leadgen/config-dto";
 import { evaluateComponents } from "../../../public/leadgen/runtime/dependencies";
@@ -130,6 +131,8 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
       if (field === "dyn:l12:opened_with_back" || field === "dyn:l9:exit_claimed" || field === "dyn:l9:coupon_applied") {
         return overrides?.[field] ?? "no";
       }
+      if (field.startsWith(READY_RULE_PREFIX)) return resolve("ready:" + field.slice(READY_RULE_PREFIX.length));
+      if (field.startsWith(ANSWER_RULE_PREFIX)) return resolve("answer:" + field.slice(ANSWER_RULE_PREFIX.length));
       if (field.startsWith("dyn:l1:calc_")) return resolve("calc:" + field.slice("dyn:l1:calc_".length));
       if (field.startsWith("dyn:l1:timer_")) return resolve("timer:" + field.slice("dyn:l1:timer_".length));
       return resolve(field.startsWith("answer:") ? field : "answer:" + field);

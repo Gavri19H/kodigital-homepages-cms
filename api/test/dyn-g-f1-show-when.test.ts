@@ -293,3 +293,20 @@ describe("F1 R9 plain quote with a ruled container", () => {
     });
   }
 });
+
+describe("B013 show-when on a ready-made value or an answer, without any other dynamic setting", () => {
+  it.each(["TextBlock", "Stack"])("%s follows the browser's language and the number of answers", async (type) => {
+    const language = await openPage([question, part(type, { when: "dyn:l1:ready_language", op: "eq", value: "en-US" })]);
+    expect(language.shown()).toBe(true);
+    const other = await openPage([question, part(type, { when: "dyn:l1:ready_language", op: "eq", value: "fr" })]);
+    expect(other.shown()).toBe(false);
+    const count = await openPage([question, part(type, { when: "dyn:l1:ready_questions_answered", op: "gte", value: 1 })]);
+    expect(count.shown()).toBe(false);
+    await count.choose("fr");
+    expect(count.shown()).toBe(true);
+    const answer = await openPage([question, part(type, { when: "dyn:l1:answer_country_f", op: "eq", value: "es" })]);
+    expect(answer.shown()).toBe(false);
+    await answer.choose("es");
+    expect(answer.shown()).toBe(true);
+  });
+});

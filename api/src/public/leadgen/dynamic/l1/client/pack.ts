@@ -1,9 +1,10 @@
+import { ANSWER_RULE_PREFIX, hasVisitRule, READY_RULE_PREFIX } from "../rule-refs";
 import type { LgComponentConfig, LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, LgDynSection, VarScope } from "../../client/hooks";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { answerRefNames } from "../answer-key";
 import { fillText, formatForRef, textValue, parseTextFragments, renderTextParts, type ScopedVars, type Spans, type TextParts, type TextValue } from "./fill";
-import { createResolver, notifyVars, questionsFor } from "./resolve";
+import { createResolver, notifyVars, questionsFor, readAnswerField } from "./resolve";
 import { changedAnswerKey, reapplyValueRules, usesVariableSettings } from "./rules";
 import { timerDefinitions, timerStorage } from "./timers";
 
@@ -32,6 +33,13 @@ let base: VarScope | undefined;
 let resolver: ReturnType<typeof createResolver> | undefined;
 let hasTimers = false;
 let hasVariables = false;
+let hasVisitRules = false;
+let clock: ReturnType<typeof setInterval> | undefined;
+
+// Show rules on ready-made values follow a value that arrives or changes after the screen opened.
+function reapplyVisitRules(): void {
+  if (hasVisitRules && engine?.current) reapplyValueRules(engine, engine.current());
+}
 
 function decorateText(el: Element, spans: Spans, inSection: boolean, raw?: string): void {
   const rootText = !inSection && !el.children.length ? raw ?? el.textContent : el.textContent;
@@ -138,6 +146,7 @@ window.addEventListener?.(EVENT_DYN_VARS, event => {
   const key = changedAnswerKey(event);
   if (key !== undefined) refreshAnswer(key);
   else refill();
+  if (key === undefined) reapplyVisitRules();
 }, true);
 runtime.register("l1", {
   boot(api) {
@@ -147,6 +156,9 @@ runtime.register("l1", {
     base ??= runtime.vars;
     resolver = createResolver(api, base);
     runtime.vars = resolver;
+    hasVisitRules = hasVisitRule(config.sections);
+    if (clock !== undefined) clearInterval(clock);
+    if (JSON.stringify(config.sections).includes(`"${READY_RULE_PREFIX}seconds_`)) clock = setInterval(reapplyVisitRules, 1000);
     hasTimers = timerDefinitions(config).length > 0;
     if (!hasTimers) timerStorage(Date.now);
     window[DYN_READY_GLOBAL] ??= {};
@@ -197,10 +209,13 @@ runtime.register("l1", {
     else refreshAnswer(key);
   },
   ruleValue(field) {
+    if (field.startsWith(READY_RULE_PREFIX)) return resolver?.("ready:" + field.slice(READY_RULE_PREFIX.length));
+    if (field.startsWith(ANSWER_RULE_PREFIX)) return engine && readAnswerField(engine, field.slice(ANSWER_RULE_PREFIX.length));
     if (!hasTimers && /^dyn:l1:timer_.+_ended$/.test(field)) return false;
   },
   screenEnter() {
     resolver?.screenEnter();
     refill();
+    reapplyVisitRules();
   },
 });

@@ -4,6 +4,7 @@ import type { LgComponentConfig, LgConditional, LgPublicConfig } from "../../../
 import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { matchShowWhen } from "../cond";
 import { numberBounds, VALUE_RULE } from "../bounds";
+import { VISIT_RULE } from "../rule-refs";
 export { numberBounds } from "../bounds";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -56,7 +57,7 @@ export function reapplyValueRules(engine: LgDynEngineApi, index: number, reason?
     if (!conditional) continue;
     const fields = fieldsOf(conditional);
     if (fields.some(field => !field || field.startsWith("__"))) continue;
-    if (!fields.some(field => VALUE_RULE.test(field) || (reason === "answer" && !field.startsWith("dyn:")))) continue;
+    if (!fields.some(field => VALUE_RULE.test(field) || VISIT_RULE.test(field) || (reason === "answer" && !field.startsWith("dyn:")))) continue;
     const values = Object.fromEntries(fields.map(field => [field, valueOf(field)]));
     const signature = JSON.stringify(values);
     if (reason !== "force" && checked.get(component) === signature) continue;

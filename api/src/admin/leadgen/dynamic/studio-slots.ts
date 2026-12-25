@@ -59,12 +59,16 @@ export const STUDIO_DYN_RULE_FIELDS = `
     var numeric = choices.length ? choices.every(function (choice) { return typeof choice.value === 'number'; })
       : field.input === 'date' || field.input === 'time' || field.value_type === 'number';
     dynRuleInfo[field.internal_field] = { label: field.label, type: numeric ? 'number' : 'string', choices: choices.length ? choices : null };
+    if (field.show_when_only) { dynRuleInfo[field.internal_field].showOnly = true; }
   });
 
   function appendDynRuleFields(select, emptyHint) {
     var group = document.createElement('optgroup');
     group.setAttribute('label', 'Dynamic');
-    Object.keys(dynRuleInfo).forEach(function (id) { appendOption(group, id, dynRuleInfo[id].label); });
+    var showWhen = select.getAttribute('data-inspector-cond') === 'when';
+    Object.keys(dynRuleInfo).forEach(function (id) {
+      if (showWhen || !dynRuleInfo[id].showOnly) { appendOption(group, id, dynRuleInfo[id].label); }
+    });
     select.appendChild(group);
     select.hidden = false;
     if (emptyHint) { emptyHint.hidden = true; }

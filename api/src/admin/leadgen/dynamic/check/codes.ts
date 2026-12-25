@@ -7,6 +7,7 @@ import { parseVarRef, SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/s
 import { ENTRY_KNOWN_ROUTING_FIELDS } from "../../../../leadgen/rule-checkpoint";
 import { collectKnownAnswerFields } from "../../../../public/leadgen/components/content-schema";
 import { parseJsonColumn } from "../../offers-handlers";
+import { ANSWER_RULE_PREFIX, READY_RULE_PREFIX } from "../../../../public/leadgen/dynamic/l1/rule-refs";
 import { questionRuleFields } from "../../rule-fields";
 import { isRecord } from "./traps";
 import { walkNodes, type CheckRule, type CheckModel, type CheckContext, type CheckFinding, type CheckNode, type CheckScreen } from "./traps";
@@ -154,7 +155,9 @@ function* spanRefs(spans: unknown): Generator<string> {
 
 function ruleFieldUse(uses: ValueUse[], site: UseSite, ref: unknown): void {
   if (typeof ref !== "string") return;
-  if (ref.startsWith("dyn:") || ref.startsWith("ready:")) uses.push({ site, ref, providerField: true });
+  if (ref.startsWith(READY_RULE_PREFIX)) uses.push({ site, ref: "ready:" + ref.slice(READY_RULE_PREFIX.length) });
+  else if (ref.startsWith(ANSWER_RULE_PREFIX)) uses.push({ site, ref: ref.slice(ANSWER_RULE_PREFIX.length), question: true });
+  else if (ref.startsWith("dyn:") || ref.startsWith("ready:")) uses.push({ site, ref, providerField: true });
   else if (parseVarRef(ref)) uses.push({ site, ref });
   else uses.push({ site, ref, question: true });
 }

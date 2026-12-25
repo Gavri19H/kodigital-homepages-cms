@@ -9,6 +9,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynRuleFieldProvider, registerDynServerRuleEvaluator,
 } from "../src/public/leadgen/dynamic/registry";
+import { L1_READY_VARIABLES, registerL1Ready } from "../src/public/leadgen/dynamic/l1/ready";
 import { checkoutRuleEvaluator, checkoutRuleFields } from "../src/public/leadgen/dynamic/l9/rules";
 import { STUDIO_LIBRARY_SCRIPT } from "../src/admin/leadgen/inspector/studio-library";
 import { miniDocument } from "./helpers/mini-dom";
@@ -133,3 +134,18 @@ it.each([["q_mxeg38zy_angi", "dyn:l9:exit_claimed", "Exit discount claimed"], ["
     ui.collect();
     expect(JSON.stringify(node.conditional)).toBe(stored);
   });
+
+it("B013: Show when offers every ready-made value and the answers of the screens before this one, not of those after", async () => {
+  registerL1Ready();
+  const question = (field: string, label: string) => JSON.stringify({ components: [{ type: "ShortTextQuestion", question_id: "q_" + field,
+    question_key: field, internal_field: field, answer_type: "string", props: { label } }] });
+  db.prepare("UPDATE leadgen_funnel_variant_sections SET position = 1 WHERE section_id = 82").run();
+  for (const [id, field, label, position] of [[90, "goal", "Your goal", 0], [91, "later", "Asked later", 2]] as const) {
+    db.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
+      VALUES (?, ?, ?, 'Walk challenge', 'Walking', '', ?)`).run(id, mintPublicId("section"), label, question(field, label));
+    db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (16, ?, ?)").run(id, position);
+  }
+  const { fields } = await editor("?inspector=2");
+  expect(fields).toEqual(expect.arrayContaining(L1_READY_VARIABLES.map(({ id, label }) => [id.replace("ready:", "dyn:l1:ready_"), label])));
+  expect(fields.filter(([id]) => id!.startsWith("dyn:l1:answer_"))).toEqual([["dyn:l1:answer_goal", "Your goal (earlier answer)"]]);
+});

@@ -1,3 +1,4 @@
+import { hasVisitRule, VISIT_RULE } from "./l1/rule-refs";
 import type { Context } from "hono";
 import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
@@ -328,6 +329,8 @@ function* componentsIn(components: PublicSectionComponent[]): Generator<PublicSe
 
 function carriesDynamicKey(value: unknown): boolean {
   if (value === null || typeof value !== "object") return false;
+  const { when } = value as { when?: unknown };
+  if (typeof when === "string" && VISIT_RULE.test(when)) return true;
   return Object.hasOwn(value, "dyn") || Object.hasOwn(value, "display_mode") ||
     Object.hasOwn(value, "continue_timing") || Object.values(value).some(carriesDynamicKey);
 }
@@ -439,6 +442,8 @@ export function packsFor(
       }
     }
   }
+  // A rule on a ready-made value or an earlier answer reads it through the variables pack.
+  if (hasVisitRule(config.sections)) first.add("l1");
   const always = dynAlwaysPacks();
   if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
     for (const { pack } of always) first.add(pack);

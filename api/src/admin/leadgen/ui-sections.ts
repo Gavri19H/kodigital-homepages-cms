@@ -79,6 +79,7 @@ import { STUDIO_GEOMETRY } from "./studio-tokens";
 // note in the editor (the key value is NEVER embedded; the live geocode is P7).
 import { resolveBrowserMapsKey } from "../../leadgen/maps";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { showWhenFields } from "./dynamic/l1/show-when-fields";
 import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
 import { questionRuleFields, type RuleBuilderField } from "./rule-fields";
 import { studioSectionBootstrap } from "./inspector/studio-records";
@@ -651,6 +652,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const ruleQuoteId = inspectorEnabled && quoteId === 0 && data.section !== null && c.req.query("quote_id") === undefined
     ? await sectionOnlyQuoteId(c.env.DB, data.section.id) : quoteId;
   const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId: ruleQuoteId })))).flat();
+  if (inspectorEnabled) ruleFields.push(...await showWhenFields(c.env.DB, ruleQuoteId, data.section?.id));
   // #14: the default editor only; the classic ?inspector=1 editor makes no extra query and keeps its bytes (X5).
   const mapsFillFields = inspectorEnabled ? await quoteQuestionFields(c.env.DB, ruleQuoteId).catch(() => []) : [];
   const ruleQuoteAttr = ruleQuoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${ruleQuoteId}"` : "";
