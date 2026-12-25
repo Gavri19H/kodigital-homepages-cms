@@ -1,6 +1,6 @@
 import { registerDynAdminPage } from "../../../../admin/leadgen/dynamic/slots";
 import type { Env } from "../../../../env";
-import { registerDynAdminRoute, registerDynPublicRoute, registerDynSiteRootFile, type DynPublicRoute } from "../registry";
+import { registerDynAdminRoute, registerDynPublicRoute, registerDynScheduledTask, registerDynSiteRootFile, type DynPublicRoute } from "../registry";
 import { enforcePaymentRateLimit } from "./server/limit";
 import { APPLE_PAY_FILE_PATH, serveSiteFile } from "./server/site-file";
 import { LG_DYN_PACKS } from "../packs.generated";
@@ -40,6 +40,10 @@ function paymentRoute(method: "GET" | "POST", path: string, handler: DynPublicRo
 }
 
 export function register(): void {
+  registerDynScheduledTask({
+    lane, name: "l10-finalize-open",
+    run: async (env, now) => (await import("./server/finalize")).finalizeOpenAttempts(env, now),
+  });
   paymentRoute("POST", "pay/prepare", async c => (await import("./server/intent")).prepareHandler(c));
   paymentRoute("POST", "pay/stripe/intent", async c => (await import("./server/intent")).intentHandler(c));
   paymentRoute("POST", "pay/stripe/finalize", async c => (await import("./server/finalize")).finalizeHandler(c));

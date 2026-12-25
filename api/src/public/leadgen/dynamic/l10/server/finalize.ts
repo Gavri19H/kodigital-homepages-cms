@@ -438,3 +438,40 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
     return Response.json({ error: { code: failure.code, message } }, { status: failure.status, headers: { "Cache-Control": "no-store" } });
   }
 }
+
+const SWEEP_LIMIT = 10;
+
+// The buyer can close the page right after paying. The minute job finishes those purchases through the page's own
+// finalize step, under the page's own lock. Unpaid attempts stay untouched; the start moves on every minute so that
+// they never hold up a paid one. Stripe drops an unpaid subscription after 23 hours.
+export async function finalizeOpenAttempts(env: Env, now: Date): Promise<void> {
+  const open = `FROM leadgen_dyn_pay_attempts WHERE provider = 'stripe' AND kind = 'plan' AND status = 'requires_payment'
+    AND provider_ref IS NOT NULL AND created_at BETWEEN datetime(?1, '-48 hours') AND datetime(?1, '-2 minutes')`;
+  const at = now.toISOString();
+  const total = (await env.DB.prepare("SELECT COUNT(*) AS n " + open).bind(at).first<{ n: number }>())?.n ?? 0;
+  if (!total) return;
+  const start = Math.floor(now.getTime() / 60_000) * SWEEP_LIMIT % total;
+  const { results } = await env.DB.prepare("SELECT attempt_id AS id " + open + " ORDER BY created_at, attempt_id LIMIT ?2 OFFSET ?3")
+    .bind(at, SWEEP_LIMIT, start).all<{ id: string }>();
+  const pending: Promise<unknown>[] = [];
+  const c = { env, executionCtx: { waitUntil: (work: Promise<unknown>) => { pending.push(work); } } } as unknown as PaymentContext;
+  for (const { id } of results) {
+    try {
+      const attempt = await getAttempt(env.DB, id);
+      const offer = attempt && await loadPaymentOffer(env, attempt.offerId);
+      if (!offer || offer.provider !== attempt.provider || offer.mode !== attempt.mode) continue;
+      const userId = offer.payment_settings?.identity === "app_account" ? attempt.buyerKey : undefined;
+      await withVisitorLock(env.DB, purchaseLockKey({ userId }, id), async () => {
+        const current = await getAttempt(env.DB, id);
+        if (current?.status === "requires_payment" && current.providerRef) await finalizePayment(c, current, offer, userId);
+      }, { ttlMs: 120_000 });
+    } catch (error) {
+      const code = error instanceof OfferError || error instanceof PayLockBusyError ? error.code : "FINALIZE_INTERNAL";
+      // Not paid yet, given up, or the page is finishing it right now.
+      if (code !== "FINALIZE_NOT_ACTIVE" && code !== "FINALIZE_GONE" && !(error instanceof PayLockBusyError)) {
+        console.warn("FINALIZE_SWEEP_FAILED", { attemptId: id, code });
+      }
+    }
+  }
+  await Promise.all(pending);
+}

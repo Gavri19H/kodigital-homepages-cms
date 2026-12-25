@@ -677,3 +677,49 @@ describe("payment proof and authenticated replay", () => {
     expect(stripeCalls("POST").map(call => call.url.pathname)).toEqual([piPath, customerPath]);
   });
 });
+
+describe("the buyer who closes the page right after paying", () => {
+  const sweep = async () => (await import("../src/public/leadgen/dynamic/l10/server/finalize")).finalizeOpenAttempts(env, new Date());
+  const age = (minutes: number) => env.DB.prepare("UPDATE leadgen_dyn_pay_attempts SET created_at = datetime('now', ?)").bind(`-${minutes} minutes`).run();
+  const status = async (id = attemptId) => (await env.DB.prepare("SELECT status FROM leadgen_dyn_pay_attempts WHERE attempt_id = ?").bind(id).first<{ status: string }>())!.status;
+  beforeEach(() => transition(12));
+
+  it("changes to the other plan once when the job runs twice, and the page gets the same receipt later", async () => {
+    await age(5);
+    await sweep();
+    await sweep();
+    expect(stripeCalls("POST", schedules)).toHaveLength(1);
+    expect(stripeCalls("POST", schedules + "/sched_new")).toHaveLength(1);
+    expect(await status()).toBe("succeeded");
+    expect((await post()).status).toBe(200);
+    expect(stripeCalls("POST", schedules)).toHaveLength(1);
+  });
+
+  it("changes once when the page and the job finish at the same time", async () => {
+    await age(5);
+    await Promise.all([post(), sweep()]);
+    expect(stripeCalls("POST", schedules)).toHaveLength(1);
+    expect(await status()).toBe("succeeded");
+  });
+
+  it.each([1, 49 * 60])("leaves an attempt of %s minutes alone", async minutes => {
+    await age(minutes);
+    await sweep();
+    expect(stripeCalls()).toHaveLength(0);
+  });
+
+  it("leaves an unpaid attempt as it is, and one failure stops neither the others nor names a person", async () => {
+    await seed("attempt-broken", "other-buyer");
+    await env.DB.prepare("UPDATE leadgen_dyn_pay_attempts SET provider_ref = 'sub_broken' WHERE attempt_id = 'attempt-broken'").run();
+    await age(5);
+    sub.status = "incomplete";
+    await sweep();
+    expect([await status(), await status("attempt-broken")]).toEqual(["requires_payment", "requires_payment"]);
+    expect(stripeCalls("POST")).toHaveLength(0);
+    sub.status = "active";
+    await sweep();
+    expect([await status(), await status("attempt-broken")]).toEqual(["succeeded", "requires_payment"]);
+    expect(console.warn).toHaveBeenCalledWith("FINALIZE_SWEEP_FAILED", { attemptId: "attempt-broken", code: "FINALIZE_RETRIEVE_FAILED" });
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("other-buyer");
+  });
+});
