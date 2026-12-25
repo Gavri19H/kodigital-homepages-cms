@@ -5,7 +5,6 @@ import {
 } from "./common";
 import { notifyCompleted, payProTokenCheck, refreshAccount } from "./account";
 import { methodChoice } from "./choice";
-import { chargeUnits, majorAmount } from "./money";
 import type { View, Returning } from "./pack";
 import type { CheckoutTools } from "./pack-checkout";
 import type { PaymentLook } from "./ui";
@@ -122,13 +121,9 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
       return choice ? methodChoice(ui, text) : ui;
     };
   }
-  // A page drawn from a PayPro offer counted in PayPro's units. The card form counts in Stripe's (ISK).
-  const cardUnits = useFallback && req.amountCents !== undefined && req.currency ? {
-    amountCents: chargeUnits(100 * majorAmount(req.amountCents, req.currency, "paypro"), req.currency, "stripe"),
-  } : undefined;
   const ctx: Checkout = {
     get el() { return current().el; },
-    req: { ...req, ...cardUnits, quote, texts }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,
+    req: { ...req, quote, texts }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,
     section: () => checkoutSection(current().el, engine),
     active: () => current().active(), whenMounted,
     beginSubmission() { caller = current(); },

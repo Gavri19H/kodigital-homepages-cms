@@ -59,7 +59,7 @@ import { cacheExecutionCtx } from "../html-pipeline";
 import { escapeHtml } from "../../editor/sanitize";
 import { REDIRECT_PAGE_SCRIPT } from "./redirect/page-script";
 import {
-  resolveActivatedFunnel, resolveActivatedFunnelByVariant, routeCandidateSections,
+  resolveActivatedFunnel, resolveActivatedFunnelByVariant,
   resolveEntryRedirect,
   parseUtmFromLandingUrl,
   resolveEffectiveFrameOnly,
@@ -87,7 +87,6 @@ import {
   DYN_ANSWER_PAGE_CSS, dynThemeCss, effectiveThemeDyn, funnelOwnDyn, touchSafeAnswerHover, type ThemeDyn, type ThemeRecordDyn,
 } from "./designs/theme-dyn";
 import { customStickyRow, dynFrameCss } from "./designs/dyn-frame";
-import { sha256Hex } from "./auction/parse";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { timerBarCss } from "./dynamic/l3/timer-bar";
@@ -271,7 +270,6 @@ function leadgenShellEtag(
   contentVersion: number,
   abRev: number,
   activationVersion: number,
-  routeVersion = "",
 ): Promise<string> {
   // Material mirrors leadgenShellKey (variant-scoped + ab_rev'd + activation-
   // versioned, §16.2/§28 + v2.4 03 §3.2) so the ETag changes iff the key would
@@ -282,7 +280,7 @@ function leadgenShellEtag(
   // shell.
   return computeEtag({
     site_id: siteId,
-    path: `/lg/${quoteSlug ?? ""}:${funnelId}:${funnelVariantId}:${abRev}:${activationVersion}${routeVersion && `:${routeVersion}`}`,
+    path: `/lg/${quoteSlug ?? ""}:${funnelId}:${funnelVariantId}:${abRev}:${activationVersion}`,
     content_version: contentVersion,
     template_version: LEADGEN_TEMPLATE_VERSION,
   });
@@ -1533,7 +1531,7 @@ function renderFunnelShell(
           sectionsHtml,
           bannersMountHtml: LG_BANNERS_MOUNT_HTML,
           // 11 §11.1: progress totals = the Funnel Variant's section order.
-          sectionCount: (resolved.own_sections ?? resolved.sections).length,
+          sectionCount: resolved.sections.length,
           headerSlots,
           headerScreen: headerScreenFor(config),
           progressCounter: (config.dyn?.quote?.progress as import("./dynamic/l6/progress-types").ProgressSettings | undefined)?.counter,
@@ -1645,13 +1643,12 @@ function readFunnelVisitor(c: PublicContext) {
 }
 
 export async function loadFunnelShellInputs(env: Env, resolved: ResolvedActivatedFunnel) {
-  const { sections: routeSections, version: routeVersion } = await routeCandidateSections(env, resolved);
   const [answerMapVersions, themeRecord, clickEvents] = await Promise.all([
-    loadAnswerMapVersions(env.DB, [...resolved.sections, ...routeSections]),
+    loadAnswerMapVersions(env.DB, resolved.sections),
     resolveThemeRecordFor(env, frameSourceOf(resolved)),
     funnelOfferClickEventOn(env.DB, resolved.variant.auction_id),
   ]);
-  return { answerMapVersions, themeRecord, clickEvents, ...(routeSections.length > 0 && { routeSections, routeVersion }) };
+  return { answerMapVersions, themeRecord, clickEvents };
 }
 
 // GET /lg (root activation) + GET /lg/:quote_slug — the cacheable funnel shell.
@@ -1664,7 +1661,7 @@ export async function serveFunnelShell(
   const variantKey = c.req.header("x-cms-variant");
   // A null bundle means the selected variant is no longer served at this slug.
   const edgeFunnel = prepared === undefined && variantKey?.startsWith("lg:")
-    ? await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, variantKey.slice(3), { quoteSlug, includeRoutingRules: true }).catch(() => null)
+    ? await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, variantKey.slice(3), { quoteSlug }).catch(() => null)
     : prepared?.resolved ?? null;
   const visitor = edgeFunnel === null ? readFunnelVisitor(c) : null;
   const resolved = visitor === null ? edgeFunnel : await resolveActivatedFunnel(c.env, {
@@ -1696,11 +1693,8 @@ export async function serveFunnelShell(
   // §28 cache correctness: key by the ASSIGNED variant (never the control
   // unconditionally) so a running 2-variant test serves two DISTINCT cached
   // shells — one per assigned variant.
-  // The page also holds the funnels an answer rule can lead to: their versions count too.
-  const routeVersion = prepared ? prepared.shell.routeVersion ?? "" : (await routeCandidateSections(c.env, resolved)).version;
-  const key = leadgenShellKey(siteContext.siteId, slug, funnelId, variantId, contentVersion, abRev, activationVersion) +
-    (routeVersion && `:${sha256Hex(routeVersion)}`);
-  const etag = await leadgenShellEtag(siteContext.siteId, slug, funnelId, variantId, contentVersion, abRev, activationVersion, routeVersion);
+  const key = leadgenShellKey(siteContext.siteId, slug, funnelId, variantId, contentVersion, abRev, activationVersion);
+  const etag = await leadgenShellEtag(siteContext.siteId, slug, funnelId, variantId, contentVersion, abRev, activationVersion);
 
   // A freshly-minted ko_sid rides the RESPONSE (never the cached body) so the
   // assignment is sticky across this session's requests (§16.2).
@@ -1735,23 +1729,22 @@ export async function serveFunnelShell(
     pristine = cached.body;
   } else {
     const savedTemplateDefaults = resolved.saved_template_defaults ?? null;
-    const { answerMapVersions, themeRecord, clickEvents, routeSections } =
-      prepared?.shell ?? await loadFunnelShellInputs(c.env, resolved);
-    const page = routeSections === undefined ? resolved
-      : { ...resolved, own_sections: resolved.sections, sections: [...resolved.sections, ...routeSections] };
-    const pageNodes = page.sections.flatMap((rs) =>
+    const pageNodes = resolved.sections.flatMap((rs) =>
       parseSectionComponents(typeof rs.section.content_json === "string" ? rs.section.content_json : ""),
     );
     // The global vehicle catalogue and its media can publish independently of
     // this site's snapshot. Resolve them at render time as before.
-    const vehicle = await loadVehicleRenderData(c.env, pageNodes).catch(() => null);
+    const [{ answerMapVersions, themeRecord, clickEvents }, vehicle] = await Promise.all([
+      prepared?.shell ?? loadFunnelShellInputs(c.env, resolved),
+      loadVehicleRenderData(c.env, pageNodes).catch(() => null),
+    ]);
     const metaPixel: LeadgenMetaPixelShell = {
       funnel_pixel_id: funnelMetaPixelId(resolved),
       click_events: clickEvents,
       fields: {},
       variant_id: resolved.variant.public_id,
     };
-    if (metaPixel.funnel_pixel_id !== null || metaPixel.click_events) metaPixel.fields = metaMatchFieldMap(page);
+    if (metaPixel.funnel_pixel_id !== null || metaPixel.click_events) metaPixel.fields = metaMatchFieldMap(resolved);
     // F18 Vehicle database — cold path only, like every read above: the live
     // vehicle list for this funnel's "Vehicle database" questions. ONE call for
     // all its Sections; it returns null and reads NOTHING when no Section has a
@@ -1767,7 +1760,7 @@ export async function serveFunnelShell(
     // served, never cached (KV, edge or browser), so the next request retries.
     vehicleDegraded = vehicle === null && hasVehicleQuestions(pageNodes);
     const botKey = botCheckSiteKey(c.env, resolved.funnel);
-    pristine = renderFunnelShell(page, design, answerMapVersions, themeRecord, savedTemplateDefaults, metaPixel, siteContext.hostname, vehicle, botKey === null ? null : { siteKey: botKey });
+    pristine = renderFunnelShell(resolved, design, answerMapVersions, themeRecord, savedTemplateDefaults, metaPixel, siteContext.hostname, vehicle, botKey === null ? null : { siteKey: botKey });
     const ttl = parseNumber(c.env.HTML_CACHE_TTL_SECONDS, DEFAULT_TTL_SECONDS);
     // Write-through stores the PRISTINE shell (visitor-invariant: no Maps key,
     // no per-session assignment dims — only the sentinels).

@@ -5,8 +5,7 @@ import type { Env } from "../../../../../env";
 import type { DynPaymentOffer } from "../../registry";
 import { firstAcquisitionFromSubscriptions, type StripeSubscriptionLike } from "./first-time";
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
-import { testVisitSecret, mintTestToken } from "../../shared/test-visit-server";
-import { finalizeCookieName, finalizeTokenKey, PAYMENT_SECRET, verifyFinalizeToken } from "./intent";
+import { finalizeCookieName, finalizeTokenKey, verifyFinalizeToken } from "./intent";
 import { purchaseMetadata, paymentIntentMetadata } from "./labels";
 import { buildStripeLtv13Stamp, DEFAULT_LTV_PUBLICATION_URL, ltvDiagnostic, ltvEligible, readLtvPublication } from "./ltv";
 import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "./ltv-value";
@@ -372,10 +371,8 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
     planId: sub.metadata.planId ?? attempt.productId, planType: sub.metadata.plan_type ?? "subscription", scheduled,
   };
   try {
-    // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
-    const { paymentId, fallbackSource } = attemptPayment(attempt);
     await updateAttempt(c.env.DB, attempt.attemptId, {
-      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource }),
+      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify(result),
     });
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
@@ -384,36 +381,8 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
 }
 
 function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, ...receipt } =
-    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment;
+  const receipt = JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>>;
   return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
-}
-
-type AttemptPayment = { paymentId?: string; fallbackSource?: { offerId: string; productId: string } };
-function attemptPayment({ resultJson }: PayAttempt): AttemptPayment {
-  const { paymentId, clientSecret, fallbackSource } = JSON.parse(resultJson ?? "{}") as AttemptPayment & { clientSecret?: string };
-  return { paymentId: paymentId ?? PAYMENT_SECRET.exec(clientSecret ?? "")?.[1], fallbackSource };
-}
-
-// The bank's address opened in a browser without the purchase's cookie: the card company's secret is the proof.
-async function checkPaymentSecret(env: Env, offer: DynPaymentOffer, paymentId: string, secret: unknown, denied: () => OfferError) {
-  const api = createStripeApi(await offerKey(env, offer, "stripe_secret_key"), { base: stripeApiBase(env, offer.mode) });
-  const payment = await api.call<{ id: string; client_secret: string; status: string }>({
-    method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(paymentId),
-  }).catch(() => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); });
-  if (payment?.id !== paymentId || !payment.client_secret || payment.client_secret !== secret) throw denied();
-  if (payment.status === "requires_payment_method" || payment.status === "canceled") throw new OfferError("BANK_DECLINED", 409);
-}
-
-// What the paying browser would have remembered. Nothing here names the buyer.
-async function returnedPurchase(env: Env, attempt: PayAttempt) {
-  const source = attemptPayment(attempt).fallbackSource;
-  const secret = attempt.test ? await testVisitSecret(env) : null;
-  return {
-    offerId: source?.offerId ?? attempt.offerId, planId: source?.productId ?? attempt.productId,
-    fallback: source && { offerId: attempt.offerId, productId: attempt.productId },
-    testToken: secret ? await mintTestToken(secret, attempt.quoteId, { test: true }, Math.floor(Date.now() / 1000)) : undefined,
-  };
 }
 
 export async function finalizeHandler(c: PaymentContext): Promise<Response> {
@@ -421,33 +390,25 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
   try {
     const key = await finalizeTokenKey(c.env);
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
-    if (!body || typeof body.quote_id !== "string" || typeof body.attempt_id !== "string" ||
-        typeof body.subscription_id !== "string" && typeof body.client_secret !== "string") {
+    if (!body || typeof body.quote_id !== "string" || typeof body.attempt_id !== "string" || typeof body.subscription_id !== "string") {
       throw new OfferError("VALIDATION_BODY", 400);
     }
     const denied = () => new OfferError("FINALIZE_NOT_OWNER", 403);
     const db = c.env.DB;
     const attempt = await getAttempt(db, body.attempt_id);
-    const secret = body.client_secret;
-    const paymentId = secret !== undefined && attempt?.provider === "stripe" && attempt.kind === "plan" && attempt.providerRef
-      ? attemptPayment(attempt).paymentId : undefined;
     const token = body.finalize_token === undefined ? getCookie(c, finalizeCookieName(body.attempt_id)) : body.finalize_token;
-    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !paymentId || body.payment_intent !== paymentId :
-        attempt.providerRef !== body.subscription_id || !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey))) throw denied();
+    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || attempt.providerRef !== body.subscription_id ||
+        !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey)) throw denied();
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
     if (quote?.public_id !== body.quote_id) throw denied();
     const offer = await loadPaymentOffer(c.env, attempt.offerId);
     if (offer.id !== attempt.offerId || offer.provider !== attempt.provider || offer.mode !== attempt.mode) throw denied();
-    const identity = offer.payment_settings?.identity ?? "email";
-    if (paymentId) await checkPaymentSecret(c.env, offer, paymentId, secret, denied);
-    const returned = paymentId ? await returnedPurchase(c.env, attempt) : undefined;
-    const reply = (receipt: ReturnType<typeof storedReceipt>) => c.json(returned ? { ...receipt, returned } : receipt);
-    const buyer = paymentId ? { userId: identity === "app_account" ? attempt.buyerKey : undefined, email: attempt.buyerKey } : await resolveBuyer({
-      identity, appApiBase: offer.payment_settings?.app_api_base,
+    const buyer = await resolveBuyer({
+      identity: offer.payment_settings?.identity ?? "email", appApiBase: offer.payment_settings?.app_api_base,
       authorization: c.req.header("Authorization"), email: typeof body.email === "string" ? body.email : attempt.buyerKey,
     });
     if ((buyer.userId ?? buyer.email) !== attempt.buyerKey) throw denied();
-    if (attempt.status === "succeeded" && attempt.resultJson) return reply(storedReceipt(attempt.resultJson));
+    if (attempt.status === "succeeded" && attempt.resultJson) return c.json(storedReceipt(attempt.resultJson));
 
     let completed: Response | undefined;
     try {
@@ -456,11 +417,11 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
         const current = await getAttempt(db, attempt.attemptId);
         if (!current || current.buyerKey !== attempt.buyerKey || current.providerRef !== attempt.providerRef) throw denied();
         if (current.status === "succeeded" && current.resultJson) {
-          completed = reply(storedReceipt(current.resultJson));
+          completed = c.json(storedReceipt(current.resultJson));
         } else {
           if (current.status === "canceled") throw new OfferError("FINALIZE_GONE", 410);
           if (current.status !== "requires_payment") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
-          completed = reply(await finalizePayment(c, current, offer, buyer.userId));
+          completed = c.json(await finalizePayment(c, current, offer, buyer.userId));
         }
         return completed;
       }, { ttlMs: 120_000 });
