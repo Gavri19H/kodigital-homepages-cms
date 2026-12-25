@@ -866,7 +866,7 @@ export class LgEngine {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
-      if (drawn && value !== drawn.value && !input.closest("[hidden]")) {
+      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
         early.push([input, value]);
       }
     });
@@ -1005,7 +1005,6 @@ export class LgEngine {
     this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
     this.exposeEngine();
-    this.replayPrehydrateQueue();
 
     // Final flush on page exit (sendBeacon path).
     try {
