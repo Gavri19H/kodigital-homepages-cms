@@ -255,6 +255,12 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
       const validation = validateFrameConfig(stored && frameForValidation(stored, theme));
       if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
     }
+    // A saved theme that does not exist is refused by name, as the theme save does; one the funnel holds already is not judged.
+    const themeId = theme === null ? undefined : parsedJsonRecord(theme)?.["theme_id"];
+    if (typeof themeId === "string" && themeId !== parsedJsonRecord(funnel.theme_json)?.["theme_id"] && !await themeRecordExists(c.env.CACHE, themeId)) {
+      return c.json({ error: "Validation failed", problems: [{ path: "theme_json.theme_id", scope: "theme", severity: "error",
+        message: `Theme '${themeId}' does not exist.` }] }, 400);
+    }
     const next = rowAfterSave(funnel, restore);
     const refused = await checkFunnelChange(c, next);
     if (refused) return c.json(refused, 409);
