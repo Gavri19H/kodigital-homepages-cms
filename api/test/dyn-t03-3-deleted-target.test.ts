@@ -84,7 +84,7 @@ const CHOOSE: Record<string, (p: Page, at: Place) => Promise<void>> = {
     await until(p, s, async () => { await part(p, /Choice/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 }); });
     await pick(p, s, at.spare);
   },
-  async button(p, at) { const s = p.locator("#l4-popup"); await until(p, s, () => part(p, /Button/)); await pick(p, s, at.three); },
+  async button(p, at) { const s = p.locator("#l4-popup").filter({ visible: true }).first(); await until(p, s, () => part(p, /Button/)); await pick(p, s, at.three); },
   async link(p, at) {
     const s = p.locator("[data-insp-entry=part-text] select[data-l2=link-popup]");
     await until(p, s, async () => { await part(p, /Text/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-text] summary").filter({ hasText: /^Linked words$/, visible: true }).first().click({ timeout: 2000 }); });
@@ -128,7 +128,8 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   it("row 2: the answer is newly set to a target that never existed", () => run("T03.3 row 2 never existed", async c => { const at = await place(); await set(c, at, { answer: UNKNOWN, button: at.one, link: at.two }); }), T);
   it("row 2: from no target to a deleted one", () => run("T03.3 row 2 deleted", async c => { const at = await place(["button"]); await takeAway(at); await set(c, at, { answer: at.target, button: at.one }); }), T);
   it("row 2: the older deleted ones stay, the answer is newly set to an unknown one", () => run("T03.3 row 2 beside older ones", async c => { const at = await gone(); await set(c, at, { answer: UNKNOWN, button: at.one, link: at.two }); }), T);
-  it("row 2: another answer is newly set to the deleted target its neighbour holds", () => run("T03.3 row 2 neighbour's target", async c => { const at = await gone(); await set(c, at, { answer: at.target, big: at.target, button: at.one, link: at.two }); }), T);
+  // An edge the page doesn't speak of.
+  it("row 2, edge: another answer is newly set to the deleted target its neighbour holds", () => run("T03.3 row 2 edge neighbour's target", async c => { const at = await gone(); await set(c, at, { answer: at.target, big: at.target, button: at.one, link: at.two }); }), T);
 
   for (const which of ["answer", "button", "link"]) it(`row 3: a new target for the ${which}, chosen in the panel`, () => run(`T03.3 row 3 ${which}`, async c => {
     const at = await gone(), p = await open(at);
