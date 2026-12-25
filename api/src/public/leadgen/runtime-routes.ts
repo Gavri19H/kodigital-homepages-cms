@@ -82,6 +82,7 @@ import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engin
 import { LG_DYN_LEGACY_FILES } from "./dynamic/client/dyn-legacy.generated";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { dynPublicRoutes } from "./dynamic/registry";
+import { withoutReturnWords } from "./dynamic/l10/shared/bank-return";
 import type { LeadgenCapOffer } from "../../leadgen/caps";
 import type { LeadgenParsedCarrier } from "./auction/parse";
 import type { LeadgenEvent } from "../../analytics/leadgen-events";
@@ -163,12 +164,13 @@ function capLandingUrl(url: string): string {
 // (GET /lg/attempt?vid=…&u=<encodeURIComponent(location.href)>), with the
 // SAME-ORIGIN Referer header as the fallback when `u` is absent. Anything
 // unparseable / cross-origin degrades to "" (no attempt context — the token
-// still mints; traffic macros then resolve empty). Capped at 4096 chars (m6).
+// still mints; traffic macros then resolve empty). What the bank's return adds
+// (the payment's secret among it) never enters the token. Capped at 4096 chars (m6).
 function resolveAttemptLandingUrl(c: PublicContext): string {
   const u = c.req.query("u") ?? "";
   if (u !== "") {
     try {
-      return capLandingUrl(new URL(u).toString());
+      return capLandingUrl(withoutReturnWords(new URL(u).toString()));
     } catch {
       /* fall through to the Referer fallback */
     }
@@ -178,7 +180,7 @@ function resolveAttemptLandingUrl(c: PublicContext): string {
     try {
       const parsed = new URL(referer);
       const requestHost = new URL(c.req.url).host;
-      if (parsed.host === requestHost) return capLandingUrl(parsed.toString());
+      if (parsed.host === requestHost) return capLandingUrl(withoutReturnWords(parsed.toString()));
     } catch {
       /* not a usable fallback */
     }
@@ -527,16 +529,31 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // Dedicated try/catch (D1 safety): an unreadable outcomes table degrades to
   // "no prior" (fail-safe — it can only ever suppress a positive match, never
   // fabricate a switch). A refreshed CTA verdict still rides the sticky response.
-  let prior: { plane: string } | null;
+  // One exception (X93): an ANSWER's outcome is decided anew when the visitor
+  // goes back and answers differently, but only for the variant they are in now.
+  let prior: { plane: string; routed_from_variant: string | null; routed_to_variant: string | null; created_at: number } | null;
   try {
     prior = await db
-      .prepare("SELECT plane FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ? LIMIT 1")
+      .prepare("SELECT plane, routed_from_variant, routed_to_variant, created_at FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ? LIMIT 1")
       .bind(faid)
-      .first<{ plane: string }>();
+      .first<NonNullable<typeof prior>>();
   } catch {
     prior = null;
   }
-  if (prior !== null) return noSwitch();
+  if (prior !== null) {
+    if (prior.plane !== "checkpoint" || prior.routed_from_variant === null ||
+        prior.routed_to_variant !== current.variant.public_id) return noSwitch();
+    // After the lead is sent nothing moves.
+    try {
+      const sent = await db
+        .prepare("SELECT 1 AS n FROM leadgen_auction_result_log WHERE created_at >= ? AND session_id = ? AND funnel_attempt_id = ? LIMIT 1")
+        .bind(prior.created_at, sessionId, faid)
+        .first<{ n: number }>();
+      if (sent !== null) return noSwitch();
+    } catch {
+      return noSwitch();
+    }
+  }
 
   // (3b) evaluate the QUOTE's CHECKPOINT-plane routing rules (shared-page or
   // in-funnel, §4.3-3b/c) over entry ctx UNION the re-normalized answers.
@@ -556,14 +573,19 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // identical latent gap but is OUT OF SCOPE for this fix round — see the
   // S6.2 follow-up report's open concern (no defined "matched, no switch, but
   // still record" outcome shape for /lg/ck today).
-  if (match === null || match.target_funnel_id === null) return noSwitch();
+  const targetFunnelId = match?.target_funnel_id ?? null;
+  if (targetFunnelId === null && prior === null) return noSwitch();
 
   // §4.3-8: resolve the target FUNNEL's entry variant (A/B applies at funnel
   // entry), then its full bundle (shared page + variant pages). Same-quote
-  // guard: a quote rule may only route within its own quote's funnels.
-  const targetVariant = await resolveFunnelEntryVariant(db, match.target_funnel_id, sessionId);
-  if (targetVariant === null) return noSwitch();
-  const target = await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, targetVariant.public_id);
+  // guard: a quote rule may only route within its own quote's funnels. A changed
+  // answer that no rule names brings the visitor's first variant back.
+  if (prior !== null && targetFunnelId === current.funnel.id) return noSwitch();
+  const targetVariantId = targetFunnelId === null
+    ? prior!.routed_from_variant
+    : (await resolveFunnelEntryVariant(db, targetFunnelId, sessionId))?.public_id ?? null;
+  if (targetVariantId === null) return noSwitch();
+  const target = await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, targetVariantId);
   if (target === null || target.quote.id !== current.quote.id) return noSwitch();
 
   // (4) re-issue the binding for the target under the SAME attempt id.
@@ -578,7 +600,7 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // required field (else its last page). The shared page's required fields are
   // already answered, so resume lands inside the target funnel — never re-asking
   // the shared page.
-  const resume = computeResumeSection(reissued.page_plan ?? [], target.pages ?? [], answers);
+  const resume = computeResumeSection(reissued.page_plan ?? [], target.pages ?? [], answers, current.pages ?? []);
 
   // The recorded outcome IS the §4.3-5 PK guard + the S2S multiplier + the
   // auction completion-ownership source of truth — a WRITE failure must refuse
@@ -588,10 +610,13 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // assigned variant (§4.3-10); routed_to_funnel = the target funnel public id
   // (F-D); feed_name rides the matched rule (M10/D3).
   try {
-    await recordRoutingOutcome(db, {
+    // Back in the first funnel without a rule = an unrouted visit: no outcome.
+    if (match === null || targetFunnelId === null) {
+      await db.prepare("DELETE FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ?").bind(faid).run();
+    } else await recordRoutingOutcome(db, {
       funnel_attempt_id: faid,
       session_id: sessionId,
-      from: current.variant.public_id,
+      from: prior?.routed_from_variant ?? current.variant.public_id,
       to: target.variant.public_id,
       to_funnel: target.funnel.public_id,
       hash: match.hash,
@@ -624,7 +649,7 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
       v: target.variant.public_id,
       so: computeSectionOrderHash(target),
       cv: target.variant.content_version,
-      ar: `routing_rule:${match.hash}`,
+      ar: match === null || targetFunnelId === null ? target.assignment.assignment_reason : `routing_rule:${match.hash}`,
       pp: reissued.page_plan ?? [],
       r: resume,
       ...(ccTarget.length > 0 ? { cc: ccTarget } : {}),
