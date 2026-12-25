@@ -738,6 +738,22 @@ describe("L10 card and wallet PaymentHost", () => {
     expect(addon.success).toHaveBeenCalledTimes(1);
   });
 
+  it("asks a new press on the add-on's real price and sends one charge for it (S0-0379)", async () => {
+    const fallback = { offerId: "lgpo_card", productId: "mapped-primary" };
+    const p = paymentPage({ addonFallbackOfferId: fallback.offerId });
+    const primary = p.mount({ ...request, use_fallback: true }, fallback);
+    await pay(p, primary.el);
+    await vi.waitFor(() => expect(primary.success).toHaveBeenCalledTimes(1));
+    const addon = p.mount({ ...request, mode: "one_tap" as const, planId: "lgpi_extra", amountCents: prepared.amountCents - 500 });
+    await vi.waitFor(() => expect(addon.fail).toHaveBeenCalledTimes(1));
+    expect(callsTo(p, "one-tap")).toHaveLength(0);
+    const again = button(addon.el, /^Pay \$12\.34$/);
+    again.click();
+    again.click();
+    await vi.waitFor(() => expect(addon.success).toHaveBeenCalledTimes(1));
+    expect(callsTo(p, "one-tap").map(call => call.body.confirmed_cents)).toEqual([prepared.amountCents]);
+  });
+
   it.each(["same", "changed", "missing receipt mapping"])("checks the Stripe offer that charged the primary before an add-on (%s)", async mapping => {
     const same = mapping === "same";
     const fallback = { offerId: "lgpo_card", productId: "mapped-primary" };

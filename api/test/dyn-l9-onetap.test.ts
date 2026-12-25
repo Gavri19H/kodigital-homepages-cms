@@ -121,9 +121,10 @@ class Element extends MiniNode {
 }
 
 type Callbacks = Parameters<PaymentHost["mount"]>[2];
-async function visit(props = settings, withGuards = true, primary?: Receipt, answer = walk) {
+async function visit(props = settings, withGuards = true, primary?: Receipt, answer = walk, lang?: string) {
   vi.resetModules();
   const doc = miniDocument("<html><head></head><body></body></html>");
+  if (lang) Object.assign(doc.documentElement!, { lang });
   doc.createElement = tag => new Element(tag);
   const section = new Element("section");
   section.dataset.lgSection = "";
@@ -231,6 +232,14 @@ describe("one-tap Checkout", () => {
     const v = await visit(own, true, undefined, { ...walk, products: [plan, weekly] });
     expect(v.host.querySelectorAll("[data-l9-renewal]").map(el => el.textContent)).toEqual([said]);
     expect((await visit()).host.querySelectorAll("[data-l9-renewal]")).toEqual([]);
+  });
+
+  // S0-0379
+  it.each([[undefined, "Renews at $10.00 every 1 week."], ["es", "$10.00 / 1 semana"]])("names the add-on's own price and rhythm, not the plan it names as renewal (page language %s)", async (lang, said) => {
+    const monthly = { ...addon("monthly", "Monthly", 4000), kind: "subscription" as const, interval: { unit: "week" as const, count: 4 } };
+    const weekly = { ...addon("coaching", "Coaching", 1000), kind: "subscription" as const, interval: { unit: "week" as const, count: 1 }, renews_into: monthly.key };
+    const v = await visit({ ...settings, products: [weekly.key, monthly.key], picked_first: weekly.key }, true, undefined, { ...walk, products: [plan, weekly, monthly] }, lang);
+    expect(v.host.querySelectorAll("[data-l9-renewal]").map(el => el.textContent)).toEqual([said]);
   });
 
   it("lets No thanks cancel a pending Add before the payment host arrives", async () => {

@@ -8,6 +8,7 @@ import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
 import { purchaseMetadata, checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
 import { checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
+import { withChargedRegular } from "./one-tap-price";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateWithLegacyMetadata, stripeReplayWindowOpen, type StripeApi } from "./stripe-api";
@@ -72,6 +73,7 @@ async function readInput(c: PaymentContext) {
   return {
     quote_id, source, product_id, attempt_id, previous_attempt_id, price_list_id, ticket: body.ticket, labels,
     email: typeof email === "string" ? email : undefined, verifyOnly: body.verify_only === true,
+    confirmedCents: typeof body.confirmed_cents === "number" ? body.confirmed_cents : undefined,
     useFallback: "offer" in source && body.use_fallback === true,
   };
 }
@@ -164,15 +166,19 @@ async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fa
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
   const offer = fallback?.offer ?? source;
-  const product = fallback?.product ?? findProduct(source, input.product_id);
+  const typed = fallback?.product ?? findProduct(source, input.product_id);
   const priceListId = fallback ? fallback.priceListId : input.price_list_id;
-  if (product.addon_route) throw denied();
+  if (typed.addon_route) throw denied();
+  const product = await withChargedRegular(env, offer, typed);
   const signedFirstPrice = input.ticket !== undefined ? product.first_cents : undefined;
   const amount = listItemFor(offer, priceListId, product.id)?.price_cents ?? signedFirstPrice ?? product.regular_cents;
   const coupon = couponFor(offer, priceListId, product.id);
   if (priceListId !== undefined && !coupon) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   const currency = offer.currency_display.toLowerCase();
   if (!Number.isSafeInteger(amount) || amount < 0 || !/^[a-z]{3}$/u.test(currency)) throw new OfferError("INVALID_OFFER_PRICE", 422);
+  // The page named the typed price. Another one is charged only after a new press on that amount.
+  const shown = amount === product.regular_cents ? typed.regular_cents : amount;
+  if ((input.confirmedCents ?? shown) !== amount) throw new OfferError("PRICE_CHANGED", 409);
   return { product, amount, currency, coupon };
 }
 

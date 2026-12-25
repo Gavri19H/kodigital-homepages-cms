@@ -960,6 +960,17 @@ describe("Stripe intent", () => {
     expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("2199");
   });
 
+  it("charges the typed 35.00, not the app's own first price ID of 39.99 (S0-0379)", async () => {
+    offer.products = [{ ...item, first_cents: 3500 }];
+    reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, price: 2999, firstChargePrice: 3999, metadata: { intro_stripe_price_id: "price_intro_3999" } }] });
+    reply("GET", stripe + "/v1/prices/" + appPlan.stripePriceId, { product: "prod_plan" });
+    expect(await (await prepare()).json()).toMatchObject({ amountCents: 3500 });
+    expect(await (await intent()).json()).toMatchObject({ amountCents: 3500 });
+    const form = stripeCalls("POST", "/v1/subscriptions")[0]!.form;
+    expect(form.get("items[0][price]")).toBe(appPlan.stripePriceId);
+    expect(form.get("add_invoice_items[0][price_data][unit_amount]")).toBe("501");
+  });
+
   it("charges the lower first payment of a plan that renews into another plan", async () => {
     const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal" };
     offer.products = [{ ...item, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];

@@ -19,6 +19,7 @@ import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALU
 import {
   cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
 } from "./offer";
+import { withChargedRegular } from "./one-tap-price";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import {
@@ -272,7 +273,10 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
     }
     const [fallback, price] = await Promise.all([
       cardFallback(c.env, offer, product),
-      preparePrice(c.env, selection),
+      preparePrice(c.env, selection).then(async price => {
+        if (selection.body.mode !== "one_tap" || price.amountCents !== product.regular_cents) return price;
+        return { ...price, amountCents: (await withChargedRegular(c.env, offer, product)).regular_cents };
+      }),
     ]);
     const payproPack = offer.provider === "paypro" ? LG_DYN_PACKS["l10-paypro"] : undefined;
     const addonPack = selection.body.mode === "one_tap" ? LG_DYN_PACKS[offer.provider === "paypro" ? "l10-paypro-addons" : "l10-addons"] : undefined;
@@ -434,7 +438,11 @@ async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product
   let plan = await resolveOfferPlan(env, offer, product);
   // The operator's typed first price wins over the app plan's own; a price carried from PayPro's button only fills in.
   const currency = offer.currency_display.toLowerCase();
-  if (product.first_cents !== undefined && plan.currency.toLowerCase() === currency && (!carried || plan.firstChargePrice === undefined)) plan = { ...plan, firstChargePrice: product.first_cents };
+  if (product.first_cents !== undefined && plan.currency.toLowerCase() === currency && (!carried || plan.firstChargePrice === undefined)) {
+    // The app's intro price ID charges the app's first price. Another typed one is charged as a one-time line instead.
+    plan = { ...plan, firstChargePrice: product.first_cents,
+      introStripePriceId: product.first_cents === plan.firstChargePrice ? plan.introStripePriceId : undefined };
+  }
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);

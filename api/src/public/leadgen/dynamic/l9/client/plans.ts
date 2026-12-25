@@ -353,11 +353,13 @@ export function renderPlans(
     });
   });
 
-  // An add-on that renews always says so; a plan's sentence is the operator's own.
-  const template = cardLook?.line_under_button ?? (addon && picked?.kind === "subscription" ? "Renews at {renews_at} every {period}." : undefined);
+  const language = document.documentElement?.lang || undefined;
+  // An add-on that renews always says so; a plan's sentence is the operator's own. Without words for the page's language, the line has none.
+  const template = cardLook?.line_under_button ?? (addon && picked?.kind === "subscription" ? !language || /^en\b/i.test(language) ? "Renews at {renews_at} every {period}." : "{renews_at} / {period}" : undefined);
   if (!template || !picked) return;
   // The visitor offer carries a product key, even when that product has no card in this Checkout.
-  const renewal = answer.products.find(product => product.key === picked.renews_into) ?? picked;
+  // One tap never moves an add-on to another plan.
+  const renewal = !addon && answer.products.find(product => product.key === picked.renews_into) || picked;
   // Price and rhythm are both those of the plan it renews into.
   const { unit, count } = renewal.interval;
   // Match the whole token so {{…}} answer codes reach the visitor formatter intact.
@@ -366,7 +368,7 @@ export function renderPlans(
   const text = template.replace(tokens, token => {
     if (token === "{renews_at}") return money(renewal.regular_cents);
     if (token === "{renews_into}") return renewal.name;
-    if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;
+    if (token === "{period}") return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "long" }).format(count);
     return token;
   });
   // Walk controller.ts:1769–1770 puts centred fine print below the plan buttons.

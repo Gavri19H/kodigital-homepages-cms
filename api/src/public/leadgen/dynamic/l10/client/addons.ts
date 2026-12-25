@@ -241,6 +241,8 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
   if (ctx.stripeAddonReturn) return resumeBank(ctx, ctx.stripeAddonReturn);
   const { feedback, labels, loadAttempt, newAttemptId, postJson } = ctx.services;
   const terms = JSON.stringify([req.priceListId, prepared.amountCents, prepared.currency.toLowerCase(), ctx.selection.use_fallback]);
+  const revised = req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
+    !!req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase();
   let ui: ReturnType<typeof feedback> | undefined;
   el.textContent = "";
 
@@ -275,7 +277,7 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
   async function chargeSavedCard(attempt: Attempt): Promise<Money> {
     // After a price change, only an already-completed original charge can supply a receipt.
     const verifyOnly = attempt.terms !== terms;
-    const body = { ...attempt.direct, attempt_id: attempt.id, labels: attempt.attribution, ...(verifyOnly && { verify_only: true }) };
+    const body = { ...attempt.direct, attempt_id: attempt.id, labels: attempt.attribution, ...(verifyOnly && { verify_only: true }), ...(revised && { confirmed_cents: prepared.amountCents }) };
     const send = () => postJson<DirectResult>("stripe/one-tap", body, { auth: prepared.identity === "app_account" });
     ctx.beginSubmission();
     let result = await send();
@@ -329,10 +331,10 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       contentName: prepared.addonRoute === "special" ? "coaching" : prepared.productName,
     });
   }
-  if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
-      req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) {
+  if (revised) {
     const total = formattedAmount(prepared.amountCents, prepared.currency);
-    feedback(el, ctx.text("retry")).showError(ctx.text("addon_revised_total", { total }));
+    // The new press is on the amount itself. The button takes one press.
+    feedback(el, ctx.text("pay_amount", { amount: total })).showError(ctx.text("addon_revised_total", { total }), prepared.addonRoute ? undefined : () => { void submit(); });
     ctx.fail("technical");
   } else return submit();
 };

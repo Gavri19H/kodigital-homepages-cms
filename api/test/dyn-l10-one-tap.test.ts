@@ -227,6 +227,27 @@ describe("one-tap charges", () => {
       await expectCharged(await post({ product_id: club.id, ticket: listTicket([]) }), "1000");
     });
 
+    // S0-0379 (iii): the page says 24.99, the price ID charges 29.99.
+    const own = (first?: number) => {
+      offer.products = [{ ...club, regular_cents: 2499, first_cents: first }];
+      reply("GET " + stripe + "/v1/prices/price_club", { product: "prod_club", unit_amount: 2999, currency: "eur" });
+    };
+    const created = () => calls.filter(call => call.route === createSub);
+    it("charges nothing on a price the page didn't say, and 29.99 once after the press on 29.99", async () => {
+      own();
+      const body = { product_id: club.id, ticket: listTicket([]) };
+      const refused = await post(body);
+      expect([refused.status, ((await refused.json()) as { error: { code: string } }).error.code, created().length]).toEqual([409, "PRICE_CHANGED", 0]);
+      const presses = await Promise.all([post({ ...body, confirmed_cents: 2999 }), post({ ...body, confirmed_cents: 2999 })]);
+      expect(presses.some(response => response.status === 200)).toBe(true);
+      expect(new Set(created().map(call => call.headers.get("Idempotency-Key"))).size).toBe(1);
+      expect(created()[0]!.form.get("items[0][price]")).toBe("price_club");
+    });
+    it("takes the shown 9.99 today off the real 29.99, never 14.99", async () => {
+      own(999);
+      await expectCharged(await post({ product_id: club.id, ticket: listTicket([]) }), "2000");
+    });
+
     it("charges the shown 25.00 of a 19.99 add-on once and keeps 19.99 as the recurring price", async () => {
       offer.products = [{ ...club, first_cents: 2500 }];
       reply("GET " + stripe + "/v1/prices/price_club", { product: "prod_club" });
