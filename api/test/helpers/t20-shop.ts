@@ -218,7 +218,7 @@ export async function openShop(sold: Name, trialDays = 0): Promise<Shop> {
   const offer = await ok(sqlite, "POST", "/dyn/l8/offers", {
     name: "Card shop", provider: "stripe", mode: "test", status: "active",
     products: names.map((name, i) => { const one = PLANS[name]; return { key: "new_" + (i + 1), name: one.name, kind: "subscription", addon: false, regular_cents: one.price.regular,
-      interval: { unit: "week", count: one.weeks }, period: { unit: "week", count: one.weeks }, app_plan_id: one.appId, provider_ref: one.ref, plan_type_label: one.weeks + "_week", labels: [],
+      interval: { unit: "week", count: one.weeks }, period: { unit: "week", count: one.weeks }, app_plan_id: one.appId, provider_ref: one.ref, plan_type_label: one.weeks === 1 ? "1_week_trial" : one.weeks + "_week", labels: [],
       ...(name !== "four" && { renews_into: "new_1" }), ...(name === sold && trialDays && { [TRIAL_FIELD]: trialDays }) }; }),
     price_lists: [], codes: { from_link: false, items: [] },
     settings: { wallets: { apple_pay: false, google_pay: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
