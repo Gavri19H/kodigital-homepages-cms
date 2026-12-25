@@ -2,6 +2,7 @@ import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hoo
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, GLOBAL_ACCOUNT, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
 import type { PaymentTexts, PaymentText } from "../shared/texts";
+import type { ShownAmount } from "./money";
 import type { CheckoutForm } from "./pack-form";
 import type { CheckoutTools } from "./pack-checkout";
 import type { StripeAddonReturn } from "./addons";
@@ -42,6 +43,7 @@ export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
   texts?: PaymentTexts;
   amountCents?: number;
   currency?: string;
+  shownAmount?: ShownAmount;
   productKey?: string;
   checkoutSource?: string;
   receiptOnly?: boolean;
