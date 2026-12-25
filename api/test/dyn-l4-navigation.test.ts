@@ -85,7 +85,7 @@ async function openQuote(grouped: boolean, action: "go_to" | "skip" = "go_to", {
   expect(window.__LG_ENGINE__?.getState().funnel_attempt_id).toBe("visit");
   const tap = () => document.querySelector('[data-question-id="jump"]')!.click();
   const moments = () => emit.mock.calls.map(([event]) => [event.type, event.detail]);
-  return { document, fetch, state: () => window.__LG_ENGINE__!.getState(), answers: () => window.__LG_ENGINE__!.getAnswers(), tap, moments };
+  return { document, emit, fetch, state: () => window.__LG_ENGINE__!.getState(), answers: () => window.__LG_ENGINE__!.getAnswers(), tap, moments };
 }
 
 it.each([false, true])("M1 keeps Go to a screen on an unanswered page and uses its field error (grouped=%s)", async grouped => {
@@ -191,4 +191,17 @@ it("keeps the final answer cleared while Continue waits for a routing checkpoint
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/lg/ck", "/lg/auction"]);
   expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body)).map(body => (body.a ?? body.answers).first_name.value)).toEqual(["", ""]);
   expect(document.querySelector(".lg-runtime-notice")).toBeNull();
+});
+
+it("N11: the first report of a Skip carries no typed value, Continue keeps it", async () => {
+  for (const action of ["skip", "go_to"] as const) {
+    const { document, emit, tap, answers } = await openQuote(false, action);
+    const input = document.querySelector('[data-lg-field="first_name"]')!;
+    input.value = "Ada";
+    input.fire("input");
+    const reported: unknown[] = [];
+    emit.mockImplementation((event: Event) => { if (event.type === "button_tapped") reported.push([answers().first_name, input.value]); });
+    tap();
+    expect(reported, action).toEqual([action === "skip" ? ["", ""] : ["Ada", "Ada"]]);
+  }
 });
