@@ -27,7 +27,7 @@ function storage() {
 type Options = {
   timed?: boolean; listName?: string; texts?: Record<string, string>; preparedCents?: number; intentCents?: number;
   timedPrepare?: Promise<void>; intentReady?: Promise<void>; provider?: "stripe" | "paypro"; currency?: string;
-  splitSummary?: boolean; plans?: boolean; firstCents?: number; convertDisplay?: boolean;
+  splitSummary?: boolean; plans?: boolean; firstCents?: number; trialDays?: number; convertDisplay?: boolean;
 };
 
 async function checkout(options: Options = {}) {
@@ -113,7 +113,7 @@ async function checkout(options: Options = {}) {
         offer: { id: offerId, name: "Walking plans", provider, mode: "test" }, arm: "fixed", applied: {}, ticket: "signed",
         currency: options.convertDisplay ? { code: "USD", display: "EUR", decimals: 2, rate: 0.9 }
           : { code: "USD", display: "USD", decimals: 2, rate: 1 },
-        products: [{ id: planId, key: "month", name: "Four weeks", kind: "subscription", regular_cents: 2499, first_cents: options.firstCents,
+        products: [{ id: planId, key: "month", name: "Four weeks", kind: "subscription", regular_cents: 2499, first_cents: options.firstCents, trial_days: options.trialDays,
           interval: { unit: "week", count: 4 } }],
         price_lists: [{ id: listId, key: "timer_discount", name: options.listName ?? "Timer discount", kind: "extra",
           items: [{ product: "month", price_cents: 1699 }] }],
@@ -223,6 +223,15 @@ it.each([[false], [true]])("says the charged 8.00 on the card, the discount, the
     .toEqual({ card: "$8.00", discount: "Introductory discount (67%)\u2212$16.99", total: "Total today:$8.00", button: "Pay $8.00" });
   await page.purchase();
   expect([page.pay() === form, page.prepares.length, page.charges]).toEqual([true, 1, [800]]);
+});
+
+// S0-0379 D
+it.each([[false], [true]])("keeps the price of a free trial on the card, asks 0.00 today and says what comes after (summary apart %s)", async splitSummary => {
+  const page = await checkout({ timed: false, plans: true, splitSummary, trialDays: 3, preparedCents: 0 });
+  await flush();
+  expect({ card: page.text("[data-l9-plan] [data-l9-price]"), total: page.summary(), button: page.pay().textContent, line: page.text("[data-l9-trial]"),
+    asked: page.requests.map(req => req.amountCents), notice: page.text(".lg-dyn-pay-total") })
+    .toEqual({ card: "$24.99", total: "Total today:$0.00", button: "Pay $0.00", line: "Free for 3 days, then $24.99 every 4 weeks.", asked: [0], notice: "" });
 });
 
 it.each([[undefined, "Pay $24.99"], [{ pay: "Join now" }, "Join now"]])("names the amount on Pay unless the operator set the words (%j)", async (texts, label) => {

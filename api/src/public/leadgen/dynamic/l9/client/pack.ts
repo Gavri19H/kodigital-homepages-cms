@@ -14,7 +14,7 @@ import {
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { countsPriceChange, createPlanPriceCounter, pickedProduct, renderPlans, shownPlans, type CheckoutProps } from "./plans";
-import { formatMoney, chargedPrice, productPrice, type OfferAnswer, type OfferProduct } from "./price";
+import { formatMoney, chargedPrice, freeTrialDays, productPrice, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook, role } from "./style";
 import type { SummarySettings } from "./summary";
 
@@ -486,7 +486,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const code = answer.applied.code;
     if (code) once("code_applied", { code: code.code, discount_percent: price && price.savingPct, label: code.kind }, "code");
     if (!addon) {
-      const charged = chargeOf(state, product);
+      const trial = !!product && freeTrialDays(answer, product) > 0;
+      const charged = trial ? undefined : chargeOf(state, product);
       const shownPrice = product && charged !== undefined ? chargedPrice(product, charged) : price;
       if (show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
@@ -500,7 +501,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (total && product && shownPrice && show.summary) {
         const summary = checkoutPart(host, "summary");
         let last: string | undefined;
-        total.draw = payable => {
+        total.draw = (payable = trial ? formatMoney(0, answer.currency) : undefined) => {
           if (summary.firstChild && last === payable) return;
           last = payable;
           summary.textContent = "";
@@ -513,7 +514,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
               checkoutPart(summary, { ...part, amount }, "Total today:");
             }
           }
-          if (!submitted) countTotal(summary, shownPrice.cents, answer.currency);
+          if (!submitted) countTotal(summary, trial ? 0 : shownPrice.cents, answer.currency);
         };
       }
       if (retainedSlot) {
@@ -526,9 +527,9 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       const line = guarantee && formatLine(guarantee);
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
       if (!retainedSlot && slot && current() && total && product && price) {
-        const req = payment.request(answer, product, price, engine.config);
+        const req = payment.request(answer, product, trial ? { ...price, cents: 0 } : price, engine.config);
         // A converted price is display only. Pay repeats the card's price and names the real charge beside it.
-        if (answer.currency.display !== answer.currency.code) req.shownAmount = formatMoney(price.cents, answer.currency);
+        if (answer.currency.display !== answer.currency.code) req.shownAmount = formatMoney(trial ? 0 : price.cents, answer.currency);
         const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
         // A timed price is quoted in the charge currency unless the plan cards use a converted currency.
         total.requested = () => formattedAmount(req.amountCents, req.currency, answer.offer.provider);

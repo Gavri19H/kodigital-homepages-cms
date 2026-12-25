@@ -1,7 +1,7 @@
 import { ownColourInk, type FunnelColour } from "../../../designs/colour";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import type { PaymentEngine } from "./pack-payment";
-import { addonComparison, chargedPrice, formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
+import { addonComparison, chargedPrice, formatMoney, freeTrialDays, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, installPlanOverrideStyle, role } from "./style";
 import type { SummarySettings } from "./summary";
 import { pickedProduct, shownPlans } from "../product-picks";
@@ -354,8 +354,26 @@ export function renderPlans(
   });
 
   const language = document.documentElement?.lang || undefined;
+  const english = !language || /^en\b/i.test(language);
+  const units = (count: number, unit: string) => new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "long" }).format(count);
+  const finePrint = (name: string, text: string) => {
+    const formatted = formatLine(text);
+    if (formatted === undefined) return;
+    // Walk controller.ts:1769–1770 puts centred fine print below the plan buttons.
+    const line = appendElement(host, "small");
+    line.setAttribute(name, "");
+    line.className = "lg-legal";
+    line.setAttribute("style", `display:block;text-align:center;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})`);
+    line.textContent = formatted;
+    if (anchor) host.insertBefore(line, anchor);
+  };
+  const trial = !addon && picked ? freeTrialDays(answer, picked) : 0;
+  if (trial && picked) {
+    const free = units(trial, "day"), every = units(picked.interval.count, picked.interval.unit), price = money(picked.regular_cents);
+    finePrint("data-l9-trial", english ? `Free for ${free}, then ${price} every ${every}.` : `${free}: ${money(0)} → ${price} / ${every}`);
+  }
   // An add-on that renews always says so; a plan's sentence is the operator's own. Without words for the page's language, the line has none.
-  const template = cardLook?.line_under_button ?? (addon && picked?.kind === "subscription" ? !language || /^en\b/i.test(language) ? "Renews at {renews_at} every {period}." : "{renews_at} / {period}" : undefined);
+  const template = cardLook?.line_under_button ?? (addon && picked?.kind === "subscription" ? english ? "Renews at {renews_at} every {period}." : "{renews_at} / {period}" : undefined);
   if (!template || !picked) return;
   // The visitor offer carries a product key, even when that product has no card in this Checkout.
   // One tap never moves an add-on to another plan.
@@ -368,16 +386,8 @@ export function renderPlans(
   const text = template.replace(tokens, token => {
     if (token === "{renews_at}") return money(renewal.regular_cents);
     if (token === "{renews_into}") return renewal.name;
-    if (token === "{period}") return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "long" }).format(count);
+    if (token === "{period}") return units(count, unit);
     return token;
   });
-  // Walk controller.ts:1769–1770 puts centred fine print below the plan buttons.
-  const formatted = formatLine(text);
-  if (formatted === undefined) return;
-  const line = appendElement(host, "small");
-  line.setAttribute("data-l9-renewal", "");
-  line.className = "lg-legal";
-  line.setAttribute("style", `display:block;text-align:center;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})`);
-  line.textContent = formatted;
-  if (anchor) host.insertBefore(line, anchor);
+  finePrint("data-l9-renewal", text);
 }

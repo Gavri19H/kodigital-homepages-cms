@@ -82,6 +82,11 @@ export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtra
   return price;
 }
 
+/** A free trial takes nothing today; its price is charged when it ends. PayPro and one tap start without a trial. */
+export function freeTrialDays(answer: OfferAnswer, product: OfferProduct): number {
+  return answer.offer.provider === "stripe" && product.kind === "subscription" && !product.addon ? product.trial_days ?? 0 : 0;
+}
+
 /** The price of a product whose charge the payment step has set (a fallback offer's own price). */
 export function chargedPrice(product: OfferProduct, cents: number): TodayPrice {
   const saved = Math.max(0, product.regular_cents - cents);
