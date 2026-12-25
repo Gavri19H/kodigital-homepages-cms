@@ -5399,7 +5399,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }).then(function (reply) {
         return reply.json().catch(function () { return null; }).then(function (saved) {
           if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
-          if (!reply.ok) {
+          if (!reply.ok && reply.status !== 500) {
             var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
             var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
             error.status = reply.status;
