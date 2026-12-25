@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 import worker from "../src/index";
 import { next, startBoth, type Both, type Obj } from "./helpers/dyn-look-editor-page";
+import { FUNNEL } from "./helpers/dyn-look-s6-apply";
 import { env } from "./helpers/x06-a2-sqlite";
 
 const OFFER = "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -84,4 +85,18 @@ it("canvas: the still payment form keeps the page's space above it; after a fail
   await frame.waitForFunction(() => (globalThis as any).document.querySelector('[data-lg-dyn="Checkout"]').textContent === "new drawing", undefined, { timeout: 10_000 });
   expect(failed).toBeGreaterThan(0);
   expect(await frame.locator("[data-l9-plan-size]").count(), "no mark of the old choice").toBe(0);
+}, 90_000);
+// S0-0395: the stored data of S0's tester, on a funnel whose theme gives the badge a look of its own.
+it.each([
+  ["the funnel's look, ground", { chip: { "box.fill.colour": "accent" } }],
+  ["the funnel's look, ground and words", { chip: { "box.fill.colour": "accent", "text.colour": "button_primary_text" } }],
+  ["the funnel's look, no ground", { chip: { "text.weight": 700 } }],
+])("a badge's own colours win over %s", async (_how, looks) => {
+  await both.show([plan("tester", "list", { ribbon_look: "corner_tag", ribbon_colour: "own_c2185b", badge_look: "square_tag", badge_colour: "own_ffedd5", badge_text_colour: "own_c2410c" }), next()]);
+  const row = both.db.prepare("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?").get(FUNNEL) as { theme_json: string | null };
+  both.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...JSON.parse(row.theme_json ?? "{}"), looks }), FUNNEL);
+  for (const place of ["page", "canvas", "preview"] as const) {
+    const badges = (await both.measure(place, 390, read, ["tester"]) as Seen).tester!.badges;
+    for (const badge of badges) expect(badge, place).toBe("rgb(255, 237, 213) / rgb(194, 65, 12)");
+  }
 }, 90_000);
