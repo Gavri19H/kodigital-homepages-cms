@@ -23,6 +23,9 @@ interface RuntimePlan extends Omit<ResolvedPlan, "planId" | "firstChargePrice" |
 }
 
 const CACHE_TTL_MS = 60_000;
+const PLANS_TIMEOUT_MS = 4000;
+/** Only a preparation or press has a deadline. After the payment a slow app may take its time. */
+export type PlanRead = { deadline?: number; fresh?: boolean };
 const planCache = new Map<string, { expiresAt: number; plans: RuntimePlan[] }>();
 
 export function clearPlanCache(): void {
@@ -53,16 +56,32 @@ function isRuntimePlan(value: unknown): value is RuntimePlan {
       (metadata.intro_stripe_price_id === undefined || typeof metadata.intro_stripe_price_id === "string")));
 }
 
-async function fetchPlans(base: string, fetchImpl: typeof fetch): Promise<RuntimePlan[]> {
+async function fetchPlans(base: string, fetchImpl: typeof fetch, { deadline, fresh }: PlanRead): Promise<RuntimePlan[]> {
   const cached = planCache.get(base);
-  if (cached && cached.expiresAt > Date.now()) return cached.plans;
+  if (!fresh && cached && cached.expiresAt > Date.now()) return cached.plans;
 
   let payload: unknown;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await fetchImpl(`${base}/stripe/plans`, { method: "GET", redirect: "manual" });
-    if (response.ok) payload = await response.json();
+    // An app that never answers, or stops halfway through its answer, must not hold the press.
+    payload = await Promise.race([
+      (async () => {
+        const response = await fetchImpl(`${base}/stripe/plans`, { method: "GET", redirect: "manual", signal: controller.signal });
+        return response.ok ? await response.json() : undefined;
+      })(),
+      new Promise<never>((_, reject) => {
+        if (deadline === undefined) return;
+        timer = setTimeout(() => {
+          reject(new Error("The app account did not answer in time"));
+          controller.abort();
+        }, Math.min(PLANS_TIMEOUT_MS, Math.max(0, deadline - Date.now())));
+      }),
+    ]);
   } catch (cause) {
     throw new PaymentInputError("PLANS_UPSTREAM", { cause });
+  } finally {
+    clearTimeout(timer);
   }
   if (!isRecord(payload) || payload.success !== true || !Array.isArray(payload.data)) {
     throw new PaymentInputError("PLANS_UPSTREAM");
@@ -84,11 +103,11 @@ export function requirePlanId(value: unknown): string {
 }
 
 export async function resolvePlanFromAppAccount(
-  appApiBase: string | undefined, appPlanId: string | undefined, fetchImpl: typeof fetch = fetch,
+  appApiBase: string | undefined, appPlanId: string | undefined, fetchImpl: typeof fetch = fetch, press: PlanRead = {},
 ): Promise<ResolvedPlan> {
   const planId = requirePlanId(appPlanId);
   if (!appApiBase) throw new PaymentInputError("PLANS_UPSTREAM");
-  const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl);
+  const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl, press);
   const plan = plans.find(entry => entry._id === planId);
   if (!plan) throw new PaymentInputError("PLAN_NOT_FOUND");
   return {

@@ -200,6 +200,7 @@ afterEach(async () => {
 
 describe("prepare", () => {
   it("quotes the selected product's list price and publishes only Stripe's public key without a buyer lookup", async () => {
+    reply("GET", stripe + "/v1/coupons/coupon_month", { amount_off: 1600, currency: "usd" });
     const response = await prepare({ price_list_id: sale, amountCents: 1 });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -209,7 +210,9 @@ describe("prepare", () => {
       productKind: "subscription", appPlanId: appPlan._id, productName: "Four weeks", planType: "4_week",
     });
     expect(read).toHaveBeenCalledWith(env.DB, env, offer.id);
-    expect(fetchRouter).not.toHaveBeenCalled();
+    expect(calls.map(call => call.method + " " + call.url.href)).toEqual([
+      "GET " + account + "/stripe/plans", "GET " + stripe + "/v1/coupons/coupon_month",
+    ]);
   });
 
   it("previews the app catalog's first-time charge without requesting a buyer profile", async () => {
@@ -219,6 +222,7 @@ describe("prepare", () => {
     expect(await preview.json()).toMatchObject({ amountCents: 950, currency: "usd" });
     expect(calls.map(call => call.url.href)).toEqual([account + "/stripe/plans"]);
     expect(calls[0]!.headers.has("Authorization")).toBe(false);
+    reply("POST", stripe + "/v1/subscriptions", { ...subscription, latest_invoice: { ...subscription.latest_invoice, total: 950 } });
     const payment = await intent();
     expect(payment.status).toBe(200);
     expect(await payment.json()).toMatchObject({ amountCents: 950, currency: "usd" });
@@ -274,6 +278,7 @@ describe("prepare", () => {
 
   it("omits an unavailable fallback and a credential-bearing app address", async () => {
     offer.payment_settings = { fallback_offer_id: "lgpo_gone", app_api_base: "https://example.test/app?key=fixture" };
+    reply("GET", stripe + "/v1/prices/price_offer", { unit_amount: 2400, currency: "usd" });
     const response = await prepare();
     expect(response.status).toBe(200);
     const data = await response.json();
@@ -476,6 +481,7 @@ describe("PayPro card fallback selection", () => {
       { product_id: productId, provider_ref: "wrong-coupon", price_cents: 10 },
     ] });
     const original = selection();
+    reply("GET", stripe + "/v1/coupons/coupon_month", { amount_off: 1600, currency: "usd" });
     const preview = await prepare(original);
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({ provider: "stripe", amountCents: 800, publishableKey, appPlanId: appPlan._id });
@@ -580,6 +586,7 @@ describe("G5 PayPal through Stripe (walk-fit)", () => {
 
   it("adds PayPal to the subscription and hands the tick and layout to the payment form when the offer picks them", async () => {
     offer.wallets = { apple_pay: false, google_pay: false, paypal: true, layout: "choice" } as typeof offer.wallets;
+    reply("GET", stripe + "/v1/coupons/coupon_month", { amount_off: 1600, currency: "usd" });
     const prepared = await prepare({ price_list_id: sale });
     expect((await prepared.json<{ wallets: unknown }>()).wallets).toEqual({ apple_pay: false, google_pay: false, paypal: true, layout: "choice" });
     expect((await intent()).status).toBe(200);
@@ -880,6 +887,7 @@ describe("Stripe intent", () => {
 
   it("creates a one-time branch-B coupon once under the subscription key's coupon suffix", async () => {
     reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, firstChargePrice: 900 }] });
+    reply("POST", stripe + "/v1/subscriptions", { ...subscription, latest_invoice: { ...subscription.latest_invoice, total: 900 } });
     for (let i = 0; i < 2; i++) {
       const response = await intent();
       expect(response.status).toBe(200);
@@ -1671,6 +1679,7 @@ describe("signed checkout inputs", () => {
     expect(subscriptionForm.has("discounts[0][coupon]")).toBe(false);
     expect(stripeCalls("POST", "/v1/coupons")).toHaveLength(0);
     const signed = { ...selection, ticket: ticket({ pl: [listId] }) };
+    reply("GET", stripe + "/v1/coupons/coupon_" + kind, { amount_off: 1600, currency: "usd" });
     const discountedPreview = await prepare(signed);
     expect(discountedPreview.status).toBe(200);
     expect(await discountedPreview.json()).toMatchObject({ currency: "usd", amountCents: 800 });
@@ -1691,6 +1700,7 @@ describe("signed checkout inputs", () => {
     const preview = await prepare({ ticket: undefined });
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({ amountCents: 1400, planType: "4_week" });
+    reply("POST", stripe + "/v1/subscriptions", { ...subscription, latest_invoice: { ...subscription.latest_invoice, total: 1400 } });
     const payment = await intent({ ticket: undefined });
     expect(payment.status).toBe(200);
     expect(await payment.json()).toMatchObject({ amountCents: 1400 });
@@ -1787,6 +1797,7 @@ describe("link promotion code", () => {
 
   it("prices and charges the plan with the coupon the ticket signed", async () => {
     const signed = ticket({ pl: [linkList] });
+    reply("GET", stripe + "/v1/coupons/coupon_walk40", { percent_off: 40 });
     const preview = await prepare({ price_list_id: linkList, ticket: signed });
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({ amountCents: 1440, currency: "usd" });
