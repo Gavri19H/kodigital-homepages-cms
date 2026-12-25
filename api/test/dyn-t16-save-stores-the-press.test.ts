@@ -26,6 +26,9 @@ async function liveFunnel(): Promise<Place> {
       choices: ["Yes", "No"].map(l => ({ label: l, value: l, analytics_id: `k${i}_${l.toLowerCase()}` })) },
     { type: "ContinueButton", question_id: `b${i}`, props: { label: "Continue" } }] as Obj[] });
   const q = await kit.quote(`Press ${n}`, [1, 2, 3].map(screen));
+  // The funnel's frame shows Back: a press on it in the drawing opens Screen settings.
+  await kit.send("PUT", `/funnels/${q.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" },
+    back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   kit.live(q);
   const section = q.sections[1]!; // the first screen has no Back
   return { section, funnel: q.funnel, url: `${EDITOR}/admin/leadgen/sections/${section}/edit?quote_id=${q.id}&funnel=${q.funnel}` };
