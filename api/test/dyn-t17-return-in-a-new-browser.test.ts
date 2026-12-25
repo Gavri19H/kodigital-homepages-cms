@@ -235,7 +235,8 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     const inner = shop.side as unknown as { subs: Map<string, InPage> };
     const secrets = [...BUYERS.map(one => one.email), ...BUYERS.map(one => one.email.split("@")[0]!), ...shop.side.customers.map(one => String(one.id)),
       ...[...inner.subs.values()].flatMap(sub => [sub.id, sub.intent.client_secret]), PLAN, OTHER, "24.99", "2499", "59.99", "5999", "succeeded", '"paid"', "requires_payment_method", "declined", "refused", '"active"'];
-    const count = (text: string, one: string) => text.split(one).length - 1;
+    // A price in cents stands alone: inside an id or a signed part the same four digits come by chance.
+    const count = (text: string, one: string) => text.split(/^\d+$/.test(one) ? new RegExp(`(?<![\\w-])${one}(?![\\w-])`) : one).length - 1;
     for (const seen of visit.seen.slice(from.seen)) for (const one of secrets) if (seen.text.includes(one) && !plain.seen.some(row => row.text.includes(one))) wrong.push(`the screen shows "${one}"`);
     // Every answer, its headers too. What a visitor who never bought gets from the same address isn't a secret.
     for (const reply of visit.replies.slice(from.replies)) for (const one of secrets) {
