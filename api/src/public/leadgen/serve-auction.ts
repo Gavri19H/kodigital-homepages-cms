@@ -698,7 +698,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
 
   const t10bad = result.explain.providers_responded.filter((p) => p.provider_error_reason !== null || p.status === null || p.status >= 400);
   const t10late = t10bad.some((p) => (p.latency_ms ?? 0) > 2000);
-  if (t10bad.length > 0 && result.banners.length > 0) bannersHtml += "<p>Beta Mutual: error</p>";
+  if (t10late && result.banners.length === 0) return jsonNoStore({ error: "late" }, 500);
   // 03 §3.6 response: banners_html (existing) + auction_result_id +
   // banner_render_id + impressions[] (R7 — the server half the client engine
   // beacons on viewability) + unfilled?:true.
