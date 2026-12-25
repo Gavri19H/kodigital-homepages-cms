@@ -84,7 +84,9 @@ const CHOOSE: Record<string, (p: Page, at: Place) => Promise<void>> = {
     await until(p, s, async () => { await part(p, /Choice/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 }); });
     await pick(p, s, at.spare);
   },
-  async button(p, at) { const s = p.locator("#l4-popup").filter({ visible: true }).first(); await until(p, s, () => part(p, /Button/)); await pick(p, s, at.three); },
+  async button(p, at) { const s = p.locator("#l4-popup").filter({ visible: true }).first(); await until(p, s, async () => {
+    await part(p, /Button/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-button] summary").filter({ hasText: /^Settings for the chosen action$/, visible: true }).first().click({ timeout: 2000 }); });
+    await pick(p, s, at.three); },
   async link(p, at) {
     const s = p.locator("[data-insp-entry=part-text] select[data-l2=link-popup]");
     await until(p, s, async () => { await part(p, /Text/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-text] summary").filter({ hasText: /^Linked words$/, visible: true }).first().click({ timeout: 2000 }); });
