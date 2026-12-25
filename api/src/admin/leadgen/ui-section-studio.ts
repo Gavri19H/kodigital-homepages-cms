@@ -22517,7 +22517,7 @@ ${inspector ? `        saveRunning = false;
         // Only what the page held at that press. Anything else waits for the person's next press.
         var again = stillDraft(saveAgain);
         saveAgain = null;
-        if (again) { saveBtn.click(); }
+        if (again) { if (pressAgain) { pressAgain(); } else { saveBtn.click(); } }
       });
       sentDraft = draftNow()` : ""};
     });
