@@ -287,3 +287,20 @@ describe.each(WIDTHS)("a space around a question leaves the distance between its
     expect({ none, older: await drawn("older"), look: await drawn("look") }).toEqual({ none, older: own, look: own });
   }, TIMEOUT);
 });
+
+describe.each(WIDTHS)("a car question as buttons stands from its look as from its older place, at %i", width => {
+  it.each([["no words", []], ["a label and a help line", ["label", "helper"]]] as [string, string[]][])("%s", async (_name, words) => {
+    const drawn = async (place: "older" | "look") => {
+      const parts = ["part-text", "part-car", "part-text"].map(e => part(e, serial++)), n = parts[1]!;
+      carButtons(n); delete n.props.label; for (const word of words) put(n, `props.${word}`, `Words of ${word}`);
+      if (place === "older") put(n, "props.dyn.spacing.space_above_below", "xl"); else n.look = { answer_list: { "place.above": "xl", "place.below": "xl" } };
+      return onPage([ROOT(n.question_id)], lookFixture({ parts }), width, page => page.evaluate(ids => {
+        const [above, el, below] = ids.map(id => (globalThis as any).document.querySelector(id).getBoundingClientRect());
+        return [el.top - above.bottom, below.top - el.bottom].map(Math.round);
+      }, parts.map(p => ROOT(p.question_id))));
+    };
+    const older = await drawn("older");
+    if (!words.length) expect(older).toEqual([32, 32]);
+    expect(await drawn("look")).toEqual(older);
+  }, TIMEOUT);
+});
