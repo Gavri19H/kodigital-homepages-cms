@@ -432,7 +432,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
     const paymentId = secret !== undefined && attempt?.provider === "stripe" && attempt.kind === "plan" && attempt.providerRef
       ? attemptPayment(attempt).paymentId : undefined;
     const token = body.finalize_token === undefined ? getCookie(c, finalizeCookieName(body.attempt_id)) : body.finalize_token;
-    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !paymentId :
+    if (!attempt || attempt.provider !== "stripe" || attempt.kind !== "plan" || (secret !== undefined ? !paymentId || body.payment_intent !== paymentId :
         attempt.providerRef !== body.subscription_id || !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey))) throw denied();
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
     if (quote?.public_id !== body.quote_id) throw denied();
