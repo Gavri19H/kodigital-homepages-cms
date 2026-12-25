@@ -212,6 +212,32 @@ describe("saved theme looks (themes PATCH / POST)", () => {
   });
 });
 
+it("standing beside the next part is a choice of one part: refused for a theme and a funnel, neighbours kept", async () => {
+  const id = themeIds[0]!, words = "Set row placement on the part itself.";
+  await call("PATCH", `/themes/${id}`, { looks: { slot: { "size.basis": 60 } } });
+  await putTheme(ref, { looks: { slot: { "size.basis": 60 } } });
+  const theme = JSON.stringify(records()[id]), funnel = row(ref);
+  for (const key of ["place.row", "place.row@phone", "place.row@desktop"]) {
+    const looks = { slot: { [key]: "with_next" }, headline: { "box.border.width": 2 } };
+    for (const reply of [
+      await call("PATCH", `/themes/${id}`, { looks }),
+      await call("POST", "/themes", { ...records()[id], name: "Another", looks }),
+      await putTheme(ref, { looks }),
+      await putTheme(ref, { theme_json: { ...(parse(funnel) as Obj), looks } }),
+    ]) {
+      expect(reply.status).toBe(400);
+      expect(reply.json.fields).toEqual({ [`looks.slot.${key}`]: words });
+    }
+  }
+  expect(JSON.stringify(records()[id])).toBe(theme);
+  expect(row(ref)).toBe(funnel);
+  // One stored before this rule: other edits still save, and it can be taken out.
+  setRow(ref, JSON.stringify({ ...(parse(funnel) as Obj), looks: { slot: { "size.basis": 60, "place.row": "own" } } }));
+  expect((await putTheme(ref, { looks: { slot: { "size.basis": 70, "place.row": "own" } } })).status).toBe(200);
+  expect((await putTheme(ref, { looks: { slot: { "place.row": null } } })).status).toBe(200);
+  expect((parse(row(ref)) as Obj).looks).toEqual({ slot: { "size.basis": 70 } });
+});
+
 describe("the funnel's own looks (PUT /funnels/:id/theme {looks})", () => {
   it("beside theme_id: stored, theme_id kept, the page still uses the saved theme", async () => {
     const before = row(ref)!;

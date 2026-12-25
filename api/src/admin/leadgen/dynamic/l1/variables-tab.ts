@@ -132,6 +132,19 @@ ${ENGINE_WAY_SCRIPT}
     select.appendChild(el);
   }
 
+  // R7-269: a refused removal is still stored, so its row comes back where it stood. A new row with the same id keeps its place.
+  function putBack(ref) {
+    var list = ref.startsWith('calc:') ? 'calcs' : ref.startsWith('timer:') ? 'timers' : '';
+    var id = ref.slice(ref.indexOf(':') + 1);
+    var stored = list && removedRows.has(ref) ? vars.data.settings[list] : [];
+    var at = stored.findIndex(function (entry) { return entry.id === id; });
+    if (at < 0 || vars.settings[list].some(function (entry) { return entry.id === id; })) return;
+    var after = vars.settings[list].findIndex(function (entry) { return stored.findIndex(function (old) { return old.id === entry.id; }) > at; });
+    vars.settings[list].splice(after < 0 ? vars.settings[list].length : after, 0, JSON.parse(JSON.stringify(stored[at])));
+    removedRows.delete(ref);
+    vars.refresh();
+  }
+
   function request(method, suffix, payload) {
     var init = { method: method, credentials: 'same-origin' };
     if (payload !== undefined) {
@@ -228,7 +241,7 @@ ${ENGINE_WAY_SCRIPT}
     function showSample() {
       var value = sampleValue();
       if (variable.example !== undefined && (readOnly || samples[id] === variable.sample)) {
-        output.textContent = variable.example;
+        output.textContent = variable.example + (variable.standIn && samples[id] === undefined ? ' (stand-in: type a real example)' : '');
         return;
       }
       var text = String(value);
@@ -246,6 +259,7 @@ ${ENGINE_WAY_SCRIPT}
     if (readOnly) {
       output.setAttribute('data-l1-sample', '');
       output.setAttribute('aria-label', 'Sample value for ' + variable.label);
+      if (id === 'ready:today') parts.item.appendChild(element('span', 'UTC date here. Visitors see their own date.'));
       return;
     }
     var numeric = valueType === 'number' || valueType === 'money';
@@ -619,13 +633,16 @@ ${ENGINE_WAY_SCRIPT}
         return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
-        if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
+        if (result.issues && result.issues.length) return result.issues.map(function (issue) {
+          if (issue.code === 'variable_in_use') putBack(issue.path);
+          return issue.message;
+        });
         // The server says why: a newer save, an older funnel in the way, or something else.
         way = engineWay(result);
         return [result.error || 'Could not save variables.'];
       });
-    }).catch(function () {
-      return ['Could not save variables.'];
+    }).catch(function (error) {
+      return [error.unanswered ? error.message : 'Could not save variables.'];
     }).then(function (messages) {
       saving = false;
       syncSave();

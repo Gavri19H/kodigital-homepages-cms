@@ -122,8 +122,8 @@ type Island = {
   noticeText(): string;
 };
 
-function bootIsland(env: Env, funnel: string, variant: string): Island {
-  const html = renderThemesTabPanel(true);
+function bootIsland(env: Env, funnel: string, variant: string, seen?: object, refuse?: () => boolean): Island {
+  const html = renderThemesTabPanel(true, [], seen !== undefined);
   const script = html.slice(html.lastIndexOf("<script>") + "<script>".length, html.lastIndexOf("</script>"));
   const calls: Array<{ url: string; method: string; body: unknown }> = [];
   const pending: Array<Promise<unknown>> = [];
@@ -159,11 +159,13 @@ function bootIsland(env: Env, funnel: string, variant: string): Island {
   const win = {
     setTimeout(fn: () => void) { timerFn = fn; return 1; },
     clearTimeout() { timerFn = null; },
+    __lgThemeSeen: seen && { [funnel]: structuredClone(seen) }, // the funnel tab's script notes it on opening
   };
   const fetchShim = (url: string, init?: RequestInit): Promise<Response> => {
     const method = (init?.method ?? "GET").toUpperCase();
     calls.push({ url, method, body: typeof init?.body === "string" ? JSON.parse(init.body) : null });
-    const p = Promise.resolve(admin.request(`http://localhost${url}`, init as RequestInit, env));
+    const p = method === "PUT" && refuse?.() ? Promise.resolve(Response.json({ error: "Not saved" }, { status: 400 }))
+      : (method === "PUT" && seen ? new Promise(r => setTimeout(r, 5)) : Promise.resolve()).then(() => admin.request(`http://localhost${url}`, init as RequestInit, env));
     pending.push(p);
     return p;
   };
@@ -369,5 +371,56 @@ describe.skipIf(!hasSqlite)("G-G3 - confirm before the rail save copies a saved 
     await island.settle();
     expect(island.dialog()).toBeNull();
     expect(puts(island)).toHaveLength(1);
+  });
+});
+
+// T-TWO: the rail saves by itself a moment after each edit.
+describe("theme rail in two windows", () => {
+  const CLASH = "Someone else changed this setting. Save again to use yours.", KEY = "palette.brand_primary", OPENED = { version: 1, palette: { brand_primary: "#101010" } };
+  const inline = async () => {
+    const at = await setup(null);
+    await json(await admin.request(`${API}/funnels/${at.funnel}/theme`, req("PUT", { theme_json: OPENED }), at.env), "inline theme");
+    const colour = async () => ((await storedTheme(at.env, at.funnel)).palette as Record<string, string>).brand_primary;
+    const save = async (w: Island, value: string) => { w.edit(KEY, value); w.flushTimer(); await w.settle(); return w.noticeText(); };
+    return { ...at, colour, save };
+  };
+  it("one person alone, edits quicker than the saves: never told that someone else changed it", async () => {
+    const { env, funnel, variant, colour } = await inline();
+    const w = bootIsland(env, funnel, variant, OPENED);
+    await w.settle();
+    for (const value of ["#111111", "#222222", "#333333"]) {
+      const writes = w.calls.filter(c => c.method === "PUT").length;
+      w.edit(KEY, value); w.flushTimer();
+      // The next edit comes while this save is on its way.
+      for (let n = 0; n < 500 && w.calls.filter(c => c.method === "PUT").length === writes; n++) await new Promise(r => setTimeout(r, 1));
+    }
+    await w.settle();
+    expect(w.noticeText()).not.toContain(CLASH);
+    expect(await colour()).toBe("#333333");
+  });
+  it.each([true, false])("two windows, first %s: the later one is told once, then its save counts", async first => {
+    const { env, funnel, variant, colour, save } = await inline();
+    const one = bootIsland(env, funnel, variant, OPENED), two = bootIsland(env, funnel, variant, OPENED);
+    await one.settle(); await two.settle();
+    const [a, b] = first ? [one, two] : [two, one];
+    expect(await save(a, "#111111")).not.toContain(CLASH);
+    expect(await save(b, "#222222")).toContain(CLASH);
+    expect(await colour()).toBe("#111111");
+    expect(await save(b, "#222222")).not.toContain(CLASH);
+    expect(await save(a, "#333333")).toContain(CLASH);
+    expect(await colour()).toBe("#222222");
+  });
+  it("a refused save is not taken for a stored one", async () => {
+    const { env, funnel, variant, colour, save } = await inline();
+    let no = true;
+    const w = bootIsland(env, funnel, variant, OPENED, () => no);
+    await w.settle();
+    w.edit(KEY, "#111111"); w.flushTimer(); w.edit(KEY, "#222222"); w.flushTimer(); // the second while the first is being refused
+    await w.settle();
+    expect(w.noticeText()).not.toContain(CLASH);
+    expect(await colour()).toBe("#101010");
+    no = false;
+    expect(await save(w, "#333333")).not.toContain(CLASH);
+    expect(await colour()).toBe("#333333");
   });
 });

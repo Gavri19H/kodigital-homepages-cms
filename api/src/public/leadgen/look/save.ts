@@ -23,8 +23,7 @@
 // A path whose leaf is such a key is refused.
 // An opened record can be planned without I/O. A batch with a transport reads and versions its own snapshots.
 import { locatePart, restoreRequests } from "../../../admin/leadgen/looks-copy/save-plan";
-import { advanceFrameTag, frameThemeTag, LOOK_VERSION } from "../../../admin/leadgen/record-etag";
-import { sha256Hex } from "../../../leadgen/meta-hash";
+import { advanceFrameTag, frameThemeTag, LOOK_VERSION, lookUndo, snapshotJson, snapshotVersion } from "../../../admin/leadgen/record-etag";
 import { isFunnelColour } from "../designs/colour";
 import { getFunnelDesign } from "../designs/registry";
 import { THEME_OWN_VALUE_KEYS } from "../designs/theme";
@@ -1067,9 +1066,13 @@ function afterRequest(kind: RecordKind, current: Obj, request: LookSaveRequest):
   return next;
 }
 
+/** The only builder of a restore body: a funnel's frame and theme texts, put back exactly as they were read. The section
+ *  editor runs it in the page too (embedFn), so it uses nothing from outside itself. */
+export function frameRestoreBody<T>(record: T): { restore: T } { return { restore: record }; }
+
 function restoreRecord(record: SaveRecord): LookSaveRequest[] {
   const { kind, targetId, before, current, url } = record;
-  if (record.frameRecord) return [{ method: "PUT", url, body: { restore: record.frameRecord } }];
+  if (record.frameRecord) return [{ method: "PUT", url, body: frameRestoreBody(record.frameRecord) }];
   if (kind === "part") return restoreRequests({ scope: kind, targetId }, before, current);
   // Without a versioned frame snapshot, a saved theme still needs a full PUT for dyn changes.
   if (kind === "funnel" && typeof before.theme_id === "string" && JSON.stringify(before.dyn) !== JSON.stringify(current.dyn)) {
@@ -1099,16 +1102,6 @@ function restoreRecord(record: SaveRecord): LookSaveRequest[] {
     if (Object.keys(patch).length) body[group] = patch;
   }
   return Object.keys(body).length ? [{ method: "PATCH", url, body }] : [];
-}
-
-function snapshotJson(body: Obj): string {
-  return JSON.stringify(body, (_, v: unknown) => isObj(v)
-    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
-}
-
-// If a transport omits the ETag, compare fresh snapshots before writing, including on undo.
-async function snapshotVersion(body: Obj): Promise<string> {
-  return `"look-${await sha256Hex(snapshotJson(body))}"`;
 }
 
 // Compression can weaken the same revision on just one of the replies.
@@ -1144,6 +1137,7 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
     const body = recordBody(kind, reply);
     const tag = response.headers.get("ETag");
     const frameRecord = kind === "frame" && tag && isObj(reply.frame_record) ? reply.frame_record : undefined;
+    // If a transport omits the ETag, compare fresh snapshots before writing, including on undo.
     return { body, version: tag || await snapshotVersion(body), tagged: !!tag, frameRecord };
   };
   const load = async (kind: RecordKind, targetId: string, url: string) => {
@@ -1286,7 +1280,10 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
         if (!sameVersion((await read(kind, url, undo)).version, version)) return 412;
       } catch (error) { throw readFailure(error); }
     }
-    const headers = writeHeaders(record);
+    // Today's rules may refuse a value stored before them. The undo names what it read, so the server can put exactly that back.
+    // A part names the fields it puts back: its old values return as they were stored, not as the equal look values.
+    const putBack = undo && (kind === "part" ? parseObj(q.body) : record.frameRecord ?? (kind === "theme" && record.before));
+    const headers = { ...writeHeaders(record), ...(putBack && await lookUndo(putBack)) };
     q.headers = headers;
     let response: Response | undefined;
     try {
@@ -1297,7 +1294,10 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       if (response) o.onResponse?.({ ...q, headers }, status, undo);
       // Read only for accounting. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
-      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
+      // A section's version counts its saves, so it never comes back: there the fields themselves say whether they are back.
+      const isBack = kind === "part" && !!stored
+        && Object.entries(parseObj(q.body)).every(([key, value]) => snapshotJson([stored.body[key]]) === snapshotJson([value]));
+      if (undo) return isBack || sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
       if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
         if (record.frameRecord) {

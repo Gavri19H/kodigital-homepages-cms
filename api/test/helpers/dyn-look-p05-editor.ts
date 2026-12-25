@@ -1,13 +1,14 @@
 // The real editor over the P05 fixture funnel, in one process: a fresh database, the admin router and Chromium.
 // Every request of the page is answered here; nothing leaves this machine.
 import { readFileSync } from "node:fs";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page, type Route } from "playwright";
 import admin from "../../src/admin/router";
 import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type AdminCall, type Fixture, type FixtureIds } from "./dyn-look-p05-fixture-load";
 import { makeKvStub } from "./leadgen-analytics-harness";
 import { saveSection } from "./dyn-look-section-save";
 import { createDb, env, type SqliteDb } from "./x06-a2-sqlite";
+import tabAdmin from "./variables-tab-admin";
 
 const ORIGIN = "https://studio.test";
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="#ccc"/></svg>';
@@ -40,30 +41,34 @@ export async function startEditor(): Promise<Editor> {
   // A theme save empties whole groups of cached pages, found through this list.
   kv.list = async ({ prefix } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix ?? "")).map(name => ({ name })), list_complete: true, cacheStatus: null });
   const bindings = { ...env(db), CACHE: kv };
-  const request = async (path: string, init: RequestInit) => {
+  const request = async (path: string, init: RequestInit, to = admin) => {
     const later: Promise<unknown>[] = [];
-    const res = await admin.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
+    const res = await to.request(path, init, bindings, { waitUntil: (p: Promise<unknown>) => { later.push(p); }, passThroughOnException() {}, props: {},
       exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } } as never);
     await Promise.all(later);
     return res;
   };
-  const call: AdminCall = async (method, path, body) => {
-    const res = await request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const call = async (method: string, path: string, body?: unknown, to = admin) => {
+    const res = await request(`/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, to);
     return { status: res.status, text: await res.text() };
   };
-  const ids = await loadFixture(call, fixture(), id => markOlderEngine(db, id));
+  const ids = await loadFixture((method, path, body) => call(method, path, body, tabAdmin), fixture(), id => markOlderEngine(db, id));
   const browser: Browser = await chromium.launch();
-  const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
+  const context = await browser.newContext(), page = await context.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(10_000);
   page.on("pageerror", e => errors.push(e.message));
-  await page.route("**/*", async route => {
+  const answer = async (route: Route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
     if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
     if (req.method() !== "GET") writes.push({ method: req.method(), path: url.pathname, body: req.postData() ?? "" });
     const res = await request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
-  });
+  };
+  // On the context too: a second window is answered, and so is this one after a case took every page handler away. On the page as
+  // well: without a handler left there, a request a case still holds would go on to the context and be answered twice.
+  await context.route("**/*", answer);
+  await page.route("**/*", answer);
   const section = (entry: string) => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?")
     .get(ids.sections[entry]!) as Obj).content_json) as { components: Obj[] };
   return {

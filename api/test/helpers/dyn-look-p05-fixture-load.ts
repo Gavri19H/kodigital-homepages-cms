@@ -45,6 +45,13 @@ const SETTINGS = {
   flow: "/dyn/l12/flow?quote_id=",
 } as const;
 
+/** The header a save of the Variables tab needs (WORK-24DEC item 15): the version that is stored, read first as the tab does.
+ *  Nothing for other saves, and nothing from a server that gives no version (an older base). */
+export async function variablesStamp(method: string, path: string, get: (path: string) => Response | Promise<Response>): Promise<Record<string, string>> {
+  const stamp = method === "PUT" && path.startsWith(SETTINGS.variables) ? (await get(path)).headers.get("X-L1-Revision") : null;
+  return stamp ? { "X-L1-Revision": stamp } : {};
+}
+
 /** The paths where `got` does not hold what `want` holds (keys the product adds are not a difference). */
 export function missing(want: unknown, got: unknown, path = ""): string[] {
   if (isObj(want) && isObj(got)) return Object.keys(want).flatMap(k => missing(want[k], got[k], path ? `${path}.${k}` : k));
@@ -144,7 +151,8 @@ async function main(argv: string[]): Promise<void> {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) throw new Error("refused: only a local copy (http://127.0.0.1:<port>)");
   const fixture = JSON.parse(readFileSync(arg("fixture"), "utf8")) as Fixture;
   const ids = await loadFixture(async (method, path, body) => {
-    const res = await fetch(`${base}/api/admin/leadgen${path}`, { method, headers: { "content-type": "application/json" },
+    const url = `${base}/api/admin/leadgen`, stamp = await variablesStamp(method, path, p => fetch(url + p));
+    const res = await fetch(url + path, { method, headers: { "content-type": "application/json", ...stamp },
       body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, text: await res.text() };
   }, fixture);

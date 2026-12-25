@@ -39,6 +39,9 @@ async function revisionParts(section: object): Promise<string[]> {
   return Promise.all(SECTION_REVISION_PARTS.map(([, key]) => partHash(record[key])));
 }
 
+// The section routes take the mark of a batch's undo from here, beside the revision they check.
+export { undoesTo } from "./record-etag";
+
 export async function sectionRevision(section: object): Promise<string> {
   return '"s-' + (await revisionParts(section)).join(".") + '"';
 }
@@ -63,6 +66,16 @@ export async function sectionPartsMatch(ifMatch: string, section: object, parts:
     });
   });
 }
+
+// For the Studio: `tag` with the content part of `from`. A save of the content alone never takes over the parts it did
+// not look at, so somebody else's newer headline is still refused later.
+export const SECTION_CONTENT_TAG = `function lgContentTag(tag, from) {
+    var at = ${SECTION_REVISION_PARTS.findIndex(([part]) => part === "content_json")};
+    var to = String(tag || '').split('.'), next = String(from || '').split('.');
+    if (to.length !== next.length || to.length <= at) { return from || tag; }
+    to[at] = next[at];
+    return to.join('.');
+  }`;
 
 // The in-write guard. The PATCH rewrites the whole row from the copy it read, so every
 // stored column (not only the changed ones) must still hold that copy's value when the

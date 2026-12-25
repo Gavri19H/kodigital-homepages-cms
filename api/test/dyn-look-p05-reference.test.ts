@@ -14,7 +14,7 @@ import sharp from "sharp";
 import { afterAll, expect, it } from "vitest";
 import type { Check7Harness, Place, Stage } from "./helpers/dyn-look-check7-pages";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
-import { loadFixture, type Fixture } from "./helpers/dyn-look-p05-fixture-load";
+import { loadFixture, type Fixture, variablesStamp } from "./helpers/dyn-look-p05-fixture-load";
 
 type Row = Record<string, string | number | null>;
 type Index = { sha: string; fixture: string; chromium: string; pictures: Record<string, string> };
@@ -54,7 +54,8 @@ async function world() {
   const ids = await loadFixture(async (method, path, body) => {
     const { ctx, promises } = kit.ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
-    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" },
+    const stamp = await variablesStamp(method, path, p => admin.request("/api/admin/leadgen" + p, {}, h.env, ctx));
+    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json", ...stamp },
       body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
     await kit.settle(promises);
     return { status: res.status, text: await res.text() };

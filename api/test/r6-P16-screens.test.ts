@@ -7,6 +7,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { P16_FORMS } from "../src/admin/leadgen/inspector/widgets/r6/p16-es5.generated";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { miniDocument } from "./helpers/mini-dom";
+import { withOpened } from "./helpers/rule-opened";
 import { runInNewContext } from "node:vm";
 import { vaultDelete, vaultPut } from "../src/leadgen/dyn-vault";
 
@@ -59,8 +60,8 @@ beforeAll(() => {
   db.prepare("INSERT INTO leadgen_dyn_auction_members(auction_id,product_offer_id,share) VALUES(3,1,100)").run();
 });
 
-it("leaves the saved rule byte-identical on untouched Save and PATCHes only the typed name", async () => {
-  const doc=miniDocument(await page(db,prefix + rules + "?section=" + section + "&rule=" + rule));
+type Doc = ReturnType<typeof miniDocument>;
+function ruleForm(doc: Doc) {
   const form=doc.getElementById("p16-rule")!;
   const fields: Record<string,{value:string}>={};
   for (const node of form.querySelectorAll("[name]")) {
@@ -73,6 +74,12 @@ it("leaves the saved rule byte-identical on untouched Save and PATCHes only the 
     if (node.tagName==="SELECT") Object.defineProperty(node,"options",{get:()=>node.querySelectorAll("option")});
   }
   Object.defineProperty(form,"elements",{value:{namedItem:(key:string)=>fields[key]}});
+  return form;
+}
+
+it("leaves the saved rule byte-identical on untouched Save and PATCHes only the typed name", async () => {
+  const doc=miniDocument(await page(db,prefix + rules + "?section=" + section + "&rule=" + rule));
+  const form=ruleForm(doc);
   const fetcher=vi.fn((url:string,init:RequestInit)=>admin.request(url,init,env(db)));
   const location={href:"http://localhost/admin",replace:vi.fn()};
   const src=doc.querySelectorAll("script").find(s=>s.textContent.includes("getElementById('p16-rule')"))!;
@@ -93,15 +100,75 @@ it("leaves the saved rule byte-identical on untouched Save and PATCHes only the 
   const name=form.querySelector('[name="rule_name"]')!;
   name.value="Fundera rename"; name.fire("input"); form.fire("submit");
   expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(fetcher.mock.calls[0]![1].body as string)).toEqual({rule_name:"Fundera rename"});
+  expect(JSON.parse(fetcher.mock.calls[0]![1].body as string)).toEqual({rule_name:"Fundera rename",
+    opened:{rule_name:"Fundera Redirect"}}); // contract X86: with what the page had read (before: the name alone)
   const saved=await fetcher.mock.results[0]!.value as Response;
   expect(saved.status).toBe(200);
   expect(row()).toEqual({...before,rule_name:"Fundera rename"});
   const endpoint="/api/admin/leadgen/variants/"+variant+"/rules/"+rule;
   for (const body of [{status:"other"},{redirect_display:"other"},{redirect_show_seconds:31},{target_offer_id:-1}]) {
-    expect((await call(db,"PATCH",endpoint,body)).status).toBe(400);
+    expect((await call(db,"PATCH",endpoint,await withOpened(env(db).DB,"PATCH",endpoint,body))).status).toBe(400);
   }
-  await call(db,"PATCH",endpoint,{rule_name:before.rule_name});
+  expect((await call(db,"PATCH",endpoint,{rule_name:before.rule_name,opened:{rule_name:"Fundera rename"}})).status).toBe(200);
+});
+
+// Contract X86 at this sender: the page itself and the same form inside the inspector.
+describe.each(["page","inspector panel"])("two windows on one offer rule (%s)", where => {
+  const row=()=>db.prepare("SELECT * FROM leadgen_funnel_rules WHERE id=6").get() as Record<string,unknown>;
+  const open=async()=>{
+    const query="?section="+section+"&rule="+rule, moved=vi.fn();
+    const fetcher=vi.fn((url:string,init:RequestInit)=>admin.request(url,init,env(db)));
+    let doc: Doc;
+    if (where==="page") {
+      doc=miniDocument(await page(db,prefix+rules+query));
+      ruleForm(doc);
+      const src=doc.querySelectorAll("script").find(s=>s.textContent.includes("getElementById('p16-rule')"))!;
+      runInNewContext(src.textContent,{window:{location:{href:"http://localhost/admin",replace:moved}},document:doc,fetch:fetcher,URL,URLSearchParams});
+    } else {
+      const full=miniDocument(await page(db,prefix+rules+query)), opened=await panel(rules,"&rule="+rule);
+      doc=opened.doc;
+      ruleForm(doc);
+      const builder=full.querySelectorAll("script").find(s=>s.textContent.includes("getElementById('p16-rule')"))!.textContent;
+      const window={}, context={window,document:doc,fetch:fetcher,URL,URLSearchParams,slot:doc,data:opened.data,moved};
+      runInNewContext(builder.slice(0,builder.lastIndexOf("(function () {\n  var form = document.getElementById('p16-rule')")),{window,document:full});
+      runInNewContext(P16_FORMS+"\nbindForms(slot,data,'http://localhost/admin',moved);",context);
+    }
+    const lose=()=>fetcher.mockImplementationOnce(async (url,init)=>{await admin.request(url,init,env(db)); throw new TypeError("Failed to fetch");});
+    const input=(name:string)=>doc.querySelector('[name="'+name+'"]')!;
+    return {doc, moved, lose, type:(name:string,value:string)=>{input(name).value=value; input(name).fire("input");}, value:(name:string)=>input(name).value,
+      save:async()=>{doc.getElementById("p16-rule")!.fire("submit"); const first=fetcher.mock.results.at(-1)!.value as Promise<Response>, status=await first.then(reply=>reply.status,()=>0); await vi.waitFor(()=>expect(doc.getElementById("p16-rule-status")!.textContent==="Saving…" && !moved.mock.calls.length).toBe(false)); return status;}};
+  };
+  it("my own change whose answer was lost is no one else's: the next, other value is saved", async () => {
+    const before=row(), mine=await open();
+    try {
+      mine.type("rule_name","Once"); mine.lose();
+      expect(await mine.save()).toBe(0);
+      expect(row().rule_name).toBe("Once");
+      mine.type("rule_name","Twice"); await mine.save();
+      expect([row().rule_name,mine.moved.mock.calls.length]).toEqual(["Twice",1]);
+    } finally { db.prepare("UPDATE leadgen_funnel_rules SET rule_name=? WHERE id=6").run(before.rule_name as string); }
+  });
+  it("another setting changed there stays, the same one is told by name and value, what was typed stays, the next save counts", async () => {
+    const before=row();
+    try {
+      const [mine,theirs,late]=[await open(),await open(),await open()];
+      theirs.type("redirect_pct","40");
+      expect(await theirs.save()).toBe(200);
+      expect(theirs.moved).toHaveBeenCalledTimes(1);
+      mine.type("rule_name","Mine");
+      expect(await mine.save()).toBe(200);
+      expect(row()).toEqual({...before,redirect_pct:40,rule_name:"Mine"});
+      late.type("rule_name","Late");
+      expect(await late.save()).toBe(412);
+      expect(late.doc.getElementById("p16-rule-status")!.textContent).toBe("Someone else changed “Rule name” to “Mine”. Save again to use yours.");
+      expect([late.value("rule_name"),late.moved.mock.calls.length]).toEqual(["Late",0]);
+      expect(row()).toEqual({...before,redirect_pct:40,rule_name:"Mine"});
+      expect(await late.save()).toBe(200);
+      expect(row()).toEqual({...before,redirect_pct:40,rule_name:"Late"});
+    } finally {
+      db.prepare("UPDATE leadgen_funnel_rules SET rule_name=?,redirect_pct=? WHERE id=6").run(before.rule_name as string,before.redirect_pct as number);
+    }
+  });
 });
 
 it("uses the chosen product's write-only vault and keeps the key out of reloaded HTML", async () => {

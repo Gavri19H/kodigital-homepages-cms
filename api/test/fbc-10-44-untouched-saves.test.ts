@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { L1Settings } from "../src/public/leadgen/dynamic/l1/area";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";

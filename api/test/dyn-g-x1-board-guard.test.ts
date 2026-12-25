@@ -98,6 +98,41 @@ describe("server: a board save never silently empties every page", () => {
     expect(pageCount(variant.id)).toBe(2);
   });
 
+  // R7-211 (WORK-24DEC): "A person can save a version with rows the board cannot draw, or gets a clear reason."
+  // A placement without a page slot is never drawn (resolver.ts loadRealCandidateRows), so reloading can't bring it back.
+  describe("with only placements the board cannot draw", () => {
+    const rows = (variantId: number) => sqlite.prepare("SELECT id, section_id, slot_id FROM leadgen_funnel_variant_sections WHERE variant_id = ? ORDER BY id").all(variantId);
+    async function hidden(keepPage: boolean) {
+      const made = await setup();
+      sqlite.prepare(`UPDATE leadgen_funnel_variant_sections SET slot_id = NULL${keepPage ? "" : ", page_id = NULL"} WHERE variant_id = ?`).run(made.variant.id);
+      return { ...made, before: rows(made.variant.id) };
+    }
+    it.each([["no page", false], ["a page but no slot", true]])("saves the board's empty pages and keeps the placements (%s)", async (_name, keepPage) => {
+      const { variant, a, before } = await hidden(keepPage);
+      const empty = await send("PUT", `/variants/${variant.id}`, { pages: [{ slots: [] }, { slots: [] }, { slots: [] }] });
+      expect([empty.status, empty.body.error]).toEqual([200, undefined]);
+      expect(pageCount(variant.id)).toBe(3);
+      expect(rows(variant.id), "nothing was removed without a word").toEqual(before);
+      // The next save places a section again; that one is guarded as before.
+      expect((await send("PUT", `/variants/${variant.id}`, { pages: [{ slots: [{ kind: "fixed", section_id: a.id }] }] })).status).toBe(200);
+      expect(rows(variant.id)).toHaveLength(3);
+      const lost = await send("PUT", `/variants/${variant.id}`, { pages: [{ slots: [] }] });
+      expect([lost.status, lost.body.error]).toEqual([409, EMPTY_MESSAGE]);
+      expect(rows(variant.id)).toHaveLength(3);
+    });
+    it("a version from before pages: the board draws its sections, so a save replaces them", async () => {
+      const { variant, b } = await setup();
+      sqlite.prepare("UPDATE leadgen_funnel_variant_sections SET slot_id = NULL, page_id = NULL WHERE variant_id = ?").run(variant.id);
+      sqlite.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").run(variant.id);
+      const before = rows(variant.id);
+      const emptied = await send("PUT", `/variants/${variant.id}`, { pages: [{ slots: [] }] });
+      expect([emptied.status, emptied.body.error, rows(variant.id)]).toEqual([409, EMPTY_MESSAGE, before]);
+      const one = await send("PUT", `/variants/${variant.id}`, { pages: [{ slots: [{ kind: "fixed", section_id: b.id }] }] });
+      expect(one.status).toBe(200);
+      expect(rows(variant.id)).toEqual([{ id: expect.any(Number), section_id: b.id, slot_id: expect.any(Number) }]);
+    });
+  });
+
   it("a clear_all that is not exactly true does not unlock the empty save", async () => {
     const { variant } = await setup();
     const res = await send("PUT", `/variants/${variant.id}`, { pages: [{ slots: [] }], clear_all: "yes" });

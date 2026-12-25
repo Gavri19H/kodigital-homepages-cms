@@ -18,6 +18,7 @@ import { resolveCheckoutOffer } from "../src/public/leadgen/dynamic/l8/resolve";
 import admin from "../src/admin/router";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { withOpened } from "./helpers/rule-opened";
 
 const hasBrowser = existsSync(chromium.executablePath());
 
@@ -78,7 +79,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
   let savedRule: Rule;
 
   async function request<T>(method: string, path: string, status: number, body?: unknown): Promise<T> {
-    const response = await call(db, method, "/api/admin/leadgen" + path, body);
+    const response = await call(db, method, "/api/admin/leadgen" + path, await withOpened(env(db).DB, method, path, body));
     expect(response.status, JSON.stringify(response.json)).toBe(status);
     return response.json as T;
   }
@@ -365,7 +366,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
         expect(await field("redirect-url").inputValue()).toBe(url);
         expect(await field("allowlisted").isChecked()).toBe(true);
         const refused = await admin.request("/api/admin/leadgen" + rulesPath + "/" + savedRule.public_id, {
-          method:"PATCH", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({redirect_url:"https://other.invalid/"})
+          method:"PATCH", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(await withOpened(environment.DB, "PATCH", rulesPath + "/" + savedRule.public_id, { redirect_url:"https://other.invalid/" }))
         },environment);
         expect(refused.status).toBe(400);
         expect((await resolve("UT")).redirect?.redirect_url).toBe(url);

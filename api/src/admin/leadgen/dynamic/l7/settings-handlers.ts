@@ -24,6 +24,7 @@ interface PlacementRow {
   section_name: string;
   content_json: string | null;
   display_mode: string | null;
+  page_number: number | null;
 }
 
 interface PopupItem {
@@ -133,7 +134,11 @@ async function screenQuestions(screens: PlacementRow[]): Promise<QuestionItem[]>
 
 async function quoteSections(db: D1Database, id: number) {
   const { results } = await db.prepare(`
-    SELECT s.id, s.public_id AS section_public_id, s.section_name, s.content_json, s.display_mode
+    SELECT s.id, s.public_id AS section_public_id, s.section_name, s.content_json, s.display_mode,
+      CASE WHEN page.id IS NOT NULL THEN 1 + (SELECT COUNT(*) FROM leadgen_funnel_pages earlier
+        WHERE (earlier.quote_id = ? AND (page.quote_id IS NULL OR earlier.position < page.position))
+          OR (earlier.variant_id = page.variant_id AND earlier.position < page.position))
+        WHEN p.variant_id IS NULL THEN 1 END AS page_number
     FROM leadgen_funnel_variant_sections p
     JOIN leadgen_sections s ON s.id = p.section_id
     LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
@@ -142,15 +147,29 @@ async function quoteSections(db: D1Database, id: number) {
       AND (s.display_mode IS NOT ? OR s.status = ?)
     ORDER BY p.variant_id IS NOT NULL, p.variant_id, COALESCE(page.position, p.position),
              COALESCE(slot.position, p.position), p.position, s.id
-  `).bind(id, id, "popup", id, "popup", "active").all<PlacementRow>();
+  `).bind(id, id, id, "popup", id, "popup", "active").all<PlacementRow>();
 
   const screens = new Map<string, PlacementRow>();
   const placedPopups = new Map<string, string>();
+  const popupPages = new Map<string, Set<number>>();
   for (const row of results) {
-    if (row.display_mode === "popup") placedPopups.set(row.section_public_id, row.section_name);
-    else screens.set(row.section_public_id, row);
+    if (row.display_mode === "popup") {
+      placedPopups.set(row.section_public_id, row.section_name);
+      // The page's number as the board counts it: the shared first page, then the funnel's own; 0 = no page stored.
+      popupPages.set(row.section_public_id, (popupPages.get(row.section_public_id) ?? new Set<number>()).add(row.page_number ?? 0));
+    } else screens.set(row.section_public_id, row);
   }
-  return { screens: [...screens.values()], placedPopups, placements: results };
+  return { screens: [...screens.values()], placedPopups, popupPages, placements: results };
+}
+
+// "the first page", "page 3", "the first page and pages 2 and 5".
+function placeWords(pages: Set<number>): string {
+  const later = [...pages].filter(page => page > 1).sort((a, b) => a - b);
+  const words = [
+    ...(pages.has(1) ? ["the first page"] : []),
+    ...(later.length ? [(later.length > 1 ? "pages " : "page ") + later.join(", ").replace(/, (\d+)$/, " and $1")] : []),
+  ];
+  return words.join(" and ") || "a page";
 }
 
 type PartScreen = Pick<PlacementRow, "section_public_id" | "section_name" | "content_json">;
@@ -235,7 +254,7 @@ export const getPopupSettingsRoute: DynAdminRoute = {
     const id = await quoteId(c);
     if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const db = c.env.DB;
-    const [stored, { screens, placedPopups: unlistedPlacements, placements }] = await Promise.all([
+    const [stored, { screens, placedPopups: unlistedPlacements, popupPages, placements }] = await Promise.all([
       storedPopupRow(db, id),
       quoteSections(db, id),
     ]);
@@ -259,6 +278,8 @@ export const getPopupSettingsRoute: DynAdminRoute = {
     return c.json({
       rules, popups,
       part_popups: partPopups,
+      placed_popups: [...popups.filter(popup => popup.placed), ...[...unlistedPlacements].map(([section_public_id, name]) => ({ section_public_id, name }))]
+        .map(popup => ({ name: popup.name, where: placeWords(popupPages.get(popup.section_public_id)!) })),
       ...(unlistedPlacements.size ? { otherPlacedPopupNames: [...unlistedPlacements.values()] } : {}),
       screens: screens.map(row => ({ section_public_id: row.section_public_id, name: row.section_name })),
       questions,

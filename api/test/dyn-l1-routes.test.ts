@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerL1AdminRoutes } from "../src/admin/leadgen/dynamic/l1/variables-routes";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
 import { variablesArea, type L1Settings } from "../src/public/leadgen/dynamic/l1/area";

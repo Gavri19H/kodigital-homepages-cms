@@ -87,6 +87,7 @@ import {
   type FunnelBuilderSection,
   type FunnelRuleInput,
 } from "../../leadgen/funnel";
+import { rowAsRead, ruleSaveRefused, staleOpened, staleRecord } from "./record-etag";
 import { sha256Hex } from "../../public/leadgen/auction/parse";
 // Rework §4.3-3: the ONE shared checkpoint-plane derivation (imported read-only;
 // the runtime resolver imports the SAME module — the admin advisory cache can
@@ -1258,14 +1259,25 @@ export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
 
 // PATCH /routing-rules/:rule_id — update (incl. enable/disable via `status`).
 export async function updateQuoteRoutingRuleHandler(c: AdminContext): Promise<Response> {
+  const body = await readJsonBody(c);
+  // Another save can land between the reading and the write: then the rule is read again.
+  for (let tries = 0; tries < 3; tries++) {
+    const saved = await saveQuoteRoutingRule(c, body);
+    if (saved !== null) return saved;
+  }
+  return staleRecord(c);
+}
+
+async function saveQuoteRoutingRule(c: AdminContext, body: Record<string, unknown> | null): Promise<Response | null> {
   const existing = await resolveQuoteRoutingRuleRow(c.env.DB, c.req.param("rule_id") ?? c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
   const quote = await c.env.DB.prepare("SELECT * FROM leadgen_quotes WHERE id = ? LIMIT 1")
     .bind(existing.quote_id)
     .first<LeadgenQuoteRow>();
   if (!quote) return c.json({ error: "Not Found" }, 404);
-  const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const refused = ruleSaveRefused(c, body, quoteRoutingRuleRowToApi(existing));
+  if (refused) return refused;
 
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, existing, redirectAllowlist(c.env));
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
@@ -1285,19 +1297,22 @@ export async function updateQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
   ] as [unknown, unknown][]).every(([a, b]) => sameSql(a, b));
   if (unchanged) return c.json(quoteRoutingRuleRowToApi(existing));
 
-  await c.env.DB.prepare(
+  const asRead = rowAsRead(existing, ["rule_name", "priority", "status", "match_mode", "conditions_json", "target_funnel_id", "feed_name",
+    "value_multiplier", "redirect_pct", "target_offer_id", "redirect_url", "redirect_url_allowlisted", "force_offer_id"]);
+  const written = await c.env.DB.prepare(
     `UPDATE leadgen_quote_routing_rules SET
        rule_name = ?, priority = ?, status = ?, match_mode = ?, conditions_json = ?, conditions_hash = ?,
        checkpoint_page = ?, target_funnel_id = ?, feed_name = ?, value_multiplier = ?, redirect_pct = ?,
        target_offer_id = ?, redirect_url = ?, redirect_url_allowlisted = ?, force_offer_id = ?
-     WHERE id = ?`,
+     WHERE id = ?${asRead.sql}`,
   )
     .bind(
       value.ruleName, value.priority, value.status, value.matchMode, value.conditionsJson, value.conditionsHash,
       value.checkpointPage, value.targetFunnelId, value.feedName, value.valueMultiplier, value.redirectPct,
-      value.targetOfferId, value.redirectUrl, value.redirectUrlAllowlisted, value.forceOfferId, existing.id,
+      value.targetOfferId, value.redirectUrl, value.redirectUrlAllowlisted, value.forceOfferId, existing.id, ...asRead.values,
     )
     .run();
+  if (written.meta.changes === 0) return null;
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.routing-rule.update" });
   const row = await c.env.DB.prepare("SELECT * FROM leadgen_quote_routing_rules WHERE id = ? LIMIT 1")
     .bind(existing.id)
@@ -2215,7 +2230,7 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
   ensureDynamicRegistered();
   const [funnels, sharedPages, settingsTable] = await Promise.all([
     readQuoteFunnels(c.env.DB, src.id),
-    copySections ? loadSharedPages(c.env.DB, src.id) : [],
+    loadSharedPages(c.env.DB, src.id),
     c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
       .bind("leadgen_dyn_quote_settings").first(),
   ]);
@@ -2295,9 +2310,9 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
       return prepareSectionDuplicate(c.env.DB, section, toSectionId);
     }));
     for (const copy of copies) statements.push(...copy.statements);
-    const shared = pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote");
-    counts.sections += shared.candidates;
   }
+  // R6B-27: both copies keep the shared first page. Without own screens the map is empty and the same sections stay on it.
+  counts.sections += pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote").candidates;
 
   // Rework M3/M4: source funnel id -> clone's new funnel public id (for the
   // routing-rule target_funnel_id remap + the default_funnel_id remap below).
@@ -2795,6 +2810,8 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
     return c.json({ error: "Validation failed", fields: { order: "order must be an array of funnel ids" } }, 400);
   }
   const funnels = await readQuoteFunnels(c.env.DB, quote.id);
+  const stale = staleOpened(c, body["opened"], [...funnels].sort((a, b) => (a.display_order ?? a.id) - (b.display_order ?? b.id)).map(f => f.public_id));
+  if (stale) return stale;
   const byId = new Map<number, LeadgenFunnelRow>();
   const byPublic = new Map<string, LeadgenFunnelRow>();
   for (const f of funnels) {
@@ -3126,7 +3143,7 @@ async function sharedPageJson(db: D1Database, quote: LeadgenQuoteRow): Promise<R
   // pages), so the shared chips carry a real mapping status on first paint.
   const wrap = [{ slots }];
   attachMappingStatusToPages(wrap, await sectionMappingStatusMap(db, collectCandidateSectionIds(wrap)));
-  return { page_id: page.public_id, position: page.position, name: page.name, sections, slots };
+  return { page_id: page.public_id, position: page.position, name: page.name, sections, slots, pages_tag: resolvedPagesTag(resolvedShared) };
 }
 
 // §3.1 cache coherence (S5.3): the shared page is part of EVERY active funnel-
@@ -3288,6 +3305,11 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     return c.json({ error: "Validation failed", fields: { slots: "slots and sections cannot both be provided in the same save" } }, 400);
   }
   const existing = await readSharedPageRow(c.env.DB, quote.id);
+  // The board sends the page it shows. Another window's newer page is never replaced.
+  const ifMatch = c.req.header("If-Match");
+  if (ifMatch !== undefined && !pageTagMatches(ifMatch, await loadSharedPages(c.env.DB, quote.id))) {
+    return c.json({ error: "The pages changed. Reload the board and try again." }, 412);
+  }
   const name = submittedPageName(body["name"], existing?.name ?? null);
   const pagePublicId = existing?.public_id ?? mintPublicId("funnel_page");
 
@@ -3809,6 +3831,7 @@ interface PreparedRule {
 function prepareOneRule(
   entry: unknown,
   allowlist: string[],
+  storedPriorities: readonly number[] = [],
 ): { rule: PreparedRule | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   if (!isRecord(entry)) {
@@ -3835,6 +3858,11 @@ function prepareOneRule(
   const redirectAllowlisted = asToggle(entry["redirect_url_allowlisted"]) ?? false;
   const priorityRaw = entry["priority"];
   const priority = typeof priorityRaw === "number" ? priorityRaw : 100;
+  // R8-120: the editor's own field starts at 1. A lower one stored from before is saved back untouched.
+  if (priority < 1 && !storedPriorities.includes(priority)) {
+    errors["priority"] = "Priority must be a whole number from 1 to 100.";
+    return { rule: null, errors };
+  }
 
   // --- v2 envelope (rule_name / status / match_mode) — every rule type ---
   const ruleName = trimmedString(entry["rule_name"]);
@@ -4007,18 +4035,18 @@ async function prepareRules(
   raw: unknown,
   allowlist: string[],
 ): Promise<{ rules: PreparedRule[]; errors: FieldErrors }> {
-  void variantId;
   void funnelId;
-  void db;
   const errors: FieldErrors = {};
   if (!Array.isArray(raw)) {
     errors["rules"] = "rules must be an array";
     return { rules: [], errors };
   }
   const rules: PreparedRule[] = [];
+  const storedPriorities = raw.some(rule => isRecord(rule) && typeof rule["priority"] === "number" && rule["priority"] < 1)
+    ? (await readVariantRules(db, variantId)).map(rule => rule.priority) : [];
 
   for (let i = 0; i < raw.length; i++) {
-    const { rule, errors: oneErrors } = prepareOneRule(raw[i], allowlist);
+    const { rule, errors: oneErrors } = prepareOneRule(raw[i], allowlist, storedPriorities);
     if (Object.keys(oneErrors).length > 0) {
       for (const [key, message] of Object.entries(oneErrors)) {
         // "rule" (whole-entry/whole-rule errors) -> `rules.${i}`; every other
@@ -4800,6 +4828,10 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   // error-severity row (14 §14.3 — an invalid overrides patch is never
   // persisted); warnings persist WITH the save.
   const overridesProvided = body["frame_overrides_json"] !== undefined;
+  if (overridesProvided) {
+    const stale = staleOpened(c, body["opened_frame_overrides"], parseJsonColumn(variant.frame_overrides_json ?? null));
+    if (stale) return stale;
+  }
   let overridesJson: string | null = null;
   const overridesProblems: Problem[] = [];
   if (overridesProvided) {
@@ -4905,10 +4937,11 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   const pagesProvided = body["pages"] !== undefined;
   let preparedPages: PreparedPage[] = [];
   let boardNames: string | null = null;
+  let boardPages: ResolvedFunnelPage[] = [];
   if (pagesProvided && sectionsProvided) {
     errors["pages"] = "pages and sections cannot both be provided in the same save";
   } else if (pagesProvided) {
-    const oldPages = placement?.oldPages ?? await loadVariantPages(c.env.DB, variant.id);
+    const oldPages = boardPages = placement?.oldPages ?? await loadVariantPages(c.env.DB, variant.id);
     const raw = body["pages"];
     const ifMatch = c.req.header("If-Match");
     if (!placement && !pageTagMatches(ifMatch, oldPages)) {
@@ -5059,17 +5092,15 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
   // pages emptied every page of a live quote. A `pages` save that would remove
   // EVERY placement from a variant that has placements is refused unless the
   // request says so explicitly (`clear_all: true`, sent by the board only from
-  // an explicit removal of the last placement).
+  // an explicit removal of the last placement). Only placements the board draws
+  // count: no reload brings back one without a slot (R7-211).
   if (pagesProvided && body["clear_all"] !== true) {
     const kept = preparedPages.reduce(
       (n, page) => n + page.slots.reduce((m, slot) => m + slot.candidateSectionIds.length, 0),
       0,
     );
     if (kept === 0) {
-      const current = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM leadgen_funnel_variant_sections WHERE variant_id = ?")
-        .bind(variant.id)
-        .first<{ n: number }>();
-      if ((current?.n ?? 0) > 0) {
+      if (boardPages.some(page => page.slots.some(slot => slot.candidates.length > 0))) {
         return c.json({ error: "This would empty every page. Reload the board and try again." }, 409);
       }
     }
@@ -5214,8 +5245,22 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     }
     pushLibraryPlacement(c.env.DB, statements, placement);
   } else if (pagesProvided) {
-    statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id));
+    // Placements without a slot. In a version from before pages the board draws
+    // them as its pages, so this save replaces them. Beside real pages nobody
+    // sees them: they stay, off the replaced pages and out of the new positions.
+    const slotless = await c.env.DB.prepare(
+      "SELECT MAX(position) AS last FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND slot_id IS NULL",
+    ).bind(variant.id).first<{ last: number | null }>();
     let sectionRowPosition = 0;
+    if (slotless?.last != null) {
+      if (boardPages.some(page => page.id > 0)) {
+        statements.push(c.env.DB.prepare("UPDATE leadgen_funnel_variant_sections SET page_id = NULL WHERE variant_id = ? AND slot_id IS NULL").bind(variant.id));
+        sectionRowPosition = slotless.last + 1;
+      } else {
+        statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND slot_id IS NULL").bind(variant.id));
+      }
+    }
+    statements.push(c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE variant_id = ?").bind(variant.id));
     for (let pi = 0; pi < preparedPages.length; pi++) {
       const page = preparedPages[pi];
       if (page === undefined) continue;
@@ -5781,12 +5826,22 @@ export async function createVariantRuleHandler(c: AdminContext): Promise<Respons
 // prepareOneRule a POST uses — conditions_hash + the Stage-A verdict are
 // always freshly re-derived from the merged shape, never carried over stale.
 export async function updateVariantRuleHandler(c: AdminContext): Promise<Response> {
+  const body = await readJsonBody(c);
+  for (let tries = 0; tries < 3; tries++) {
+    const saved = await saveVariantRule(c, body);
+    if (saved !== null) return saved;
+  }
+  return staleRecord(c);
+}
+
+async function saveVariantRule(c: AdminContext, body: Record<string, unknown> | null): Promise<Response | null> {
   const variant = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (variant === null) return c.json({ error: "Not Found" }, 404);
   const existing = await resolveVariantRuleRow(c.env.DB, variant.id, c.req.param("rule_id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
-  const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  const refused = ruleSaveRefused(c, body, ruleRowToApi(existing));
+  if (refused) return refused;
 
   const merged: Record<string, unknown> = { ...ruleRowToCandidateEntry(existing), ...body };
   // P4b status/enabled coherence (the SAME rule prepareOneRule enforces on
@@ -5800,7 +5855,7 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   if (body["status"] !== undefined && body["enabled"] === undefined) {
     delete merged["enabled"];
   }
-  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env));
+  const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env), [existing.priority]);
   if (rule === null) return c.json({ error: "Validation failed", fields: errors }, 400);
   // The own-URL check guards choosing a redirect target; a PATCH that does not
   // touch the target or type (Disable, a rename, a priority) must still work on
@@ -5821,20 +5876,24 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   const writeAfter = hasAfterColumns || rule.redirectShowSeconds !== null || rule.redirectDisplay !== null;
   const afterSet = writeAfter ? ", redirect_show_seconds = ?, redirect_display = ?" : "";
   const afterBinds = writeAfter ? [rule.redirectShowSeconds, rule.redirectDisplay] : [];
-  await c.env.DB.batch([
+  const asRead = rowAsRead(existing, ["rule_type", "conditions_json", "target_offer_id", "target_section_id", "redirect_url",
+    "redirect_url_allowlisted", "priority", "enabled", "value_multiplier", "match_mode", "rule_name", "status", "redirect_pct",
+    "redirect_show_seconds", "redirect_display"]);
+  const [written] = await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE leadgen_funnel_rules SET
          rule_type = ?, conditions_json = ?, conditions_hash = ?, target_offer_id = ?, target_section_id = ?,
          redirect_url = ?, redirect_url_allowlisted = ?, priority = ?, enabled = ?, value_multiplier = ?,
          match_mode = ?, rule_name = ?, status = ?, redirect_pct = ?${afterSet}
-       WHERE id = ?`,
+       WHERE id = ?${asRead.sql}`,
     ).bind(
       rule.ruleType, rule.conditionsJson, rule.conditionsHash, rule.targetOfferId, rule.targetSectionId,
       rule.redirectUrl, rule.redirectAllowlisted, rule.priority, rule.enabled, rule.valueMultiplier,
-      rule.matchMode, rule.ruleName, rule.status, rule.redirectPct, ...afterBinds, existing.id,
+      rule.matchMode, rule.ruleName, rule.status, rule.redirectPct, ...afterBinds, existing.id, ...asRead.values,
     ),
     bumpVariantContentVersionStatement(c.env.DB, variant.id),
   ]);
+  if (written?.meta.changes === 0) return null;
   await leadgenPublicChange(c.env, executionContext(c), { variantIds: [variant.id], reason: "leadgen.variant-rule.update" });
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_rules WHERE id = ? LIMIT 1")
     .bind(existing.id)
@@ -9291,6 +9350,10 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // §17.1 validation via the Stage-A engine: at most ONE enabled root (NULL
   // slug) per site; UNIQUE(site_id, quote_id) (self = the row being updated);
   // UNIQUE(site_id, slug). A second enabled root while one is enabled errors.
+  const stale = existingForQuote && staleOpened(c, body["opened"], {
+    enabled: !!existingForQuote.enabled, slug: existingForQuote.slug || null, settings: parseJsonColumn(existingForQuote.settings_overrides_json ?? null),
+  });
+  if (stale) return stale;
   const existingRows: ActivationRowInput[] = siteRows.map((r) => ({
     id: r.id, site_id: r.site_id, quote_id: r.quote_id, enabled: r.enabled, slug: r.slug,
   }));

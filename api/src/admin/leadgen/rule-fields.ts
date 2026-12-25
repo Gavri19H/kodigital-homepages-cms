@@ -150,6 +150,10 @@ const ID_SQL = {
     byId: "SELECT v.id, f.quote_id FROM leadgen_funnel_variants v LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.id = ? LIMIT 1",
     byPublic: "SELECT v.id, f.quote_id FROM leadgen_funnel_variants v LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.public_id = ? LIMIT 1",
   },
+  quote: {
+    byId: "SELECT id FROM leadgen_quotes WHERE id = ? LIMIT 1",
+    byPublic: "SELECT id FROM leadgen_quotes WHERE public_id = ? LIMIT 1",
+  },
   auction: {
     byId: "SELECT id FROM leadgen_auctions WHERE id = ? LIMIT 1",
     byPublic: "SELECT id FROM leadgen_auctions WHERE public_id = ? LIMIT 1",
@@ -191,4 +195,36 @@ export async function auctionRuleFieldsHandler(c: AdminContext): Promise<Respons
     .all<{ id: number }>();
   const questions = questionRuleFields(await sectionsForVariants(c.env.DB, (variants.results ?? []).map((v: { id: number }) => v.id)));
   return c.json({ fields: withVisitorFacts(questions, SERVER_VISITOR_RULE_FIELDS) });
+}
+
+// A ZIP part's "Also fill these questions" picker offers the other screens' questions too: every question of
+// every screen the quote shows, with the plain labels the rule pickers use (#14 D1).
+export async function quoteQuestionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
+  if (quoteId <= 0) return [];
+  const { results } = await db.prepare(
+    `SELECT DISTINCT s.id AS id, s.section_name AS section_name, s.content_json AS content_json
+     FROM leadgen_funnel_variant_sections fvs
+     JOIN leadgen_sections s ON s.id = fvs.section_id
+     LEFT JOIN leadgen_funnel_variants v ON v.id = fvs.variant_id
+     LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+     WHERE fvs.quote_id = ?1 OR f.quote_id = ?1`,
+  ).bind(quoteId).all<{ id: number; section_name: string; content_json: string | null }>();
+  return questionRuleFields(results ?? []);
+}
+
+// The dynamic fields a part's Show when offers for one funnel page's quote (0 = opened from no funnel).
+export async function showWhenFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
+  ensureDynamicRegistered();
+  return (await Promise.all(dynRuleFieldProviders().map(provider => provider.fields({ db, quoteId })))).flat();
+}
+
+// GET /quotes/:id/show-when-fields: the lists the section editor's rules offer once that funnel is chosen in its own
+// Funnel list, the same as when the section is opened from the funnel.
+export async function quoteShowWhenFieldsHandler(c: AdminContext): Promise<Response> {
+  const quote = await ownerQuery(c.env.DB, "quote", c.req.param("id") ?? "").first<{ id: number }>();
+  if (quote === null) return c.json({ error: "Not Found" }, 404);
+  const [fields, fill_fields] = await Promise.all([
+    showWhenFields(c.env.DB, quote.id), quoteQuestionFields(c.env.DB, quote.id).catch(() => []),
+  ]);
+  return c.json({ quote_id: quote.id, fields, fill_fields });
 }

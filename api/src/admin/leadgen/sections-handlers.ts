@@ -56,7 +56,7 @@ import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
 import { copyNames, isCopyId, partsOf, questionNames, renamedColumns, type CopyNames } from "./section-copy-identity";
-import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision } from "./section-revision";
+import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision, undoesTo } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
@@ -1631,9 +1631,9 @@ async function prepareSectionPatch(c: AdminContext) {
   if (body["image_json"] === null || body["image"] === null) merged["image_json"] = null;
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
-  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
+  // Checked with its look values in place; a batch's own undo is stored as it was read (preparePatch, at the end).
 
-  const prepared = await prepareSave(c, merged, stored);
+  const prepared = await preparePatch(c, existing, body, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
   const mode = prepared.value.display_mode === undefined ? existing.display_mode : prepared.value.display_mode;
   if (mode === "header") {
@@ -4606,4 +4606,16 @@ export async function funnelEngineHandler(c: AdminContext): Promise<Response> {
   const dyn = await funnelRunsDynEngine(c.env.DB, c.env.CACHE, c.req.param("id") ?? "");
   if (dyn === null) return c.json({ error: "Not Found" }, 404);
   return c.json({ dyn_engine: dyn });
+}
+
+/** A PATCH as it is checked and stored. The undo of a batch puts back what the batch had read: its old values are checked
+ *  as the equal look values, the form today's rules know for every part, and stored in the old form they were read in. */
+async function preparePatch(c: AdminContext, existing: LeadgenSectionRow, body: Record<string, unknown>, merged: Record<string, unknown>,
+  stored: StoredSectionMappings): Promise<SaveOutcome> {
+  const read = await undoesTo(c, body) ? merged["content_json"] : undefined;
+  await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1");
+  const prepared = await prepareSave(c, merged, stored);
+  if (!isRecord(read) || "errors" in prepared) return prepared;
+  merged["content_json"] = read;
+  return { ...prepared, value: { ...prepared.value, content: read as unknown as typeof prepared.value.content, content_json: JSON.stringify(read) } };
 }

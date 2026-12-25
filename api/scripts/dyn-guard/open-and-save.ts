@@ -380,7 +380,8 @@ async function drive(io: OpenSaveIO, snapshot: Dump, only?: Only): Promise<Route
       await save("PATCH", "/routing-rules/" + escaped(rid), rid, () => {
         const rule = rules.items.find(r => r.public_id === rid);
         assert(rule, "Stored routing rule missing from editor");
-        return routingBody(rule, owned);
+        const body = routingBody(rule, owned);
+        return { ...body, opened: Object.fromEntries(Object.keys(body).map(key => [key, rule[key] ?? null])) }; // contract X86
       });
     }
     const activation = await get<{ sites: Row[] }>(path + "/activation", id);

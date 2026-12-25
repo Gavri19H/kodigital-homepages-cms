@@ -454,6 +454,38 @@ it("sends the removal when a new timer takes the old timer's ID before Save vari
   expect(status.textContent).toBe(message);
 });
 
+// R7-269: after a refused save the tab kept the locally removed rows until a reload.
+it("brings a refused removal back where it stood, and keeps a removal that was not refused", async () => {
+  const calcs = ["One", "Two", "Three"].map((label, i) => ({ id: "c" + (i + 1), label, tree: weight }));
+  const { root, fetch, status, bodies, vars } = await boot({ calcs });
+  click(row(root, "calc:c1"), "Remove");
+  click(row(root, "calc:c2"), "Remove");
+  click(row(root, "timer:t3"), "Remove");
+  const message = "Two is used in: Offer screen text";
+  fetch.mockResolvedValueOnce(Response.json({ issues: [{ path: "calc:c2", code: "variable_in_use", message }] }, { status: 409 }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe(message);
+  expect(vars.settings.calcs.map(calc => calc.id)).toEqual(["c2", "c3"]);
+  expect(row(root, "calc:c2").textContent).toContain("Two");
+  expect(row(root, "calc:c1")).toBeNull();
+  expect(vars.settings.timers).toEqual([]);
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe("Saved");
+  expect(bodies("PUT").at(-1).calcs.map((calc: L1Calc) => calc.label)).toEqual(["Two", "Three"]);
+});
+
+it("shows the shared sentence when the save gets no answer", async () => {
+  const { root, fetch, status, vars } = await boot();
+  click(row(root, "timer:t3"), "Remove");
+  fetch.mockRejectedValueOnce(Object.assign(new Error("No answer."), { unanswered: true }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe("No answer.");
+  expect(vars.settings.timers).toEqual([]);
+});
+
 it("keeps an unavailable calculation kind incomplete and cancellable", async () => {
   const { root, vars } = await boot({ calcs: [] });
   const editor = root.querySelector("[data-l1-calc-editor]")!;

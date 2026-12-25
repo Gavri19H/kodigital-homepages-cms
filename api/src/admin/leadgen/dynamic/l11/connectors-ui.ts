@@ -851,12 +851,13 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
-      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(submitted)
+      method: 'PUT', credentials: 'same-origin', body: JSON.stringify(submitted),
+      headers: { 'Content-Type': 'application/json', 'If-Match': panel.getAttribute('data-l11-tag') || '*' }
     });
-    // Input, access and missing-quote rejections precede the write. Every other
+    // Input, access, missing-quote and older-window rejections precede the write. Every other
     // outcome, including a lost response, may already have committed.
     var ownership = request.then(function (response) {
-      return [400, 401, 403, 404].indexOf(response.status) < 0;
+      return [400, 401, 403, 404, 412].indexOf(response.status) < 0;
     }, function () { return true; }).then(function (mayBeSaved) {
       localIds.forEach(function (id) {
         if (mayBeSaved) freshKeys.delete(id);
@@ -866,6 +867,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     localIds.forEach(function (id) { submitting.set(id, ownership); });
     return ownership.then(function () { return request; }).then(function (response) {
       if (response.ok) {
+        panel.setAttribute('data-l11-tag', response.headers.get('ETag') || '');
         savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
         return;
@@ -882,8 +884,8 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     if (applyEditor && !applyEditor()) return;
     save.disabled = true;
     showStatus('Saving\u2026');
-    Promise.resolve().then(saveArea).catch(function () {
-      showStatus('Could not save the connectors. Try again.');
+    Promise.resolve().then(saveArea).catch(function (error) {
+      showStatus(error.unanswered ? error.message : 'Could not save the connectors. Try again.');
     }).finally(function () {
       save.disabled = false;
     });

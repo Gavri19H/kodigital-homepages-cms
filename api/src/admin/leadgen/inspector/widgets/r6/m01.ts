@@ -195,7 +195,8 @@ registerInspectorWidget({
         var payload = lookOf(record);
         payload.name = title;
         say('Saving…');
-        load().catch(function () { return []; }).then(function (list) {
+        looks = null; // someone else may have saved a look of this name since
+        load().then(function (list) {
           var taken = list.filter(function (look) { return look && look.name === title; })[0];
           if (taken && !window.confirm('A saved look named “' + title + '” already exists'
               + (taken.component_type === record.type ? '' : ' for another kind of part') + '. Replace it?')) {

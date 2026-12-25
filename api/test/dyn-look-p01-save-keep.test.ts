@@ -19,7 +19,7 @@ const large = { [x]: 0, [y]: 8, [blur]: 24, [spread]: 0, [colour]: "#1B3A5C14" }
 const tick = (ms = 0) => new Promise<void>(resolve => setTimeout(resolve, ms));
 type Changes = Record<string, string | number | null>;
 
-async function panel(innerWidth: number, delay: "plan" | "write" | "network" | "stale" | "reload" | "none" = "plan", here = false) {
+async function panel(innerWidth: number, delay: "plan" | "write" | "network" | "stale" | "lost" | "reload" | "none" = "plan", here = false) {
   const db = here ? seed() : createDb();
   onTestFinished(() => db.close());
   if (here) await markNewerEngine(db, FUNNEL);
@@ -46,6 +46,10 @@ async function panel(innerWidth: number, delay: "plan" | "write" | "network" | "
         await tick(700);
         if (delay === "network") throw new Error("Connection lost.");
         return Response.json({ error: "The theme changed." }, { status: 412 });
+      }
+      if (writes.length === 1 && delay === "lost") {
+        await admin.request(url, init, bindings);
+        throw new Error("Connection lost.");
       }
     } else if (delay === "reload" && writes.length === 1) await tick(700);
     return admin.request(url, init, bindings);
@@ -130,7 +134,13 @@ async function panel(innerWidth: number, delay: "plan" | "write" | "network" | "
     await settle();
     return open("answer_card");
   }
-  return { ...await reload(), document, plans, writes, stored, settle, reload, open };
+  // Another window's save of one setting of the same theme.
+  async function elsewhere(key: string, value: number) {
+    const now = JSON.parse(store.get(LEADGEN_THEMES_KV_KEY)!);
+    now.sample.looks.answer_card[key] = value;
+    store.set(LEADGEN_THEMES_KV_KEY, JSON.stringify(now));
+  }
+  return { ...await reload(), document, plans, writes, stored, settle, reload, open, elsewhere };
 }
 
 describe.each([390, 1280])("Themes at %i", width => {
@@ -237,6 +247,44 @@ it.each(["network", "stale"] as const)("keeps sent and newer edits on %s failure
   const expected = { [corners]: 8, [border]: 3, "box.pad.top": 12 };
   expect(p.plans[1]).toEqual(expected);
   expect(await p.stored()).toEqual({ answer_card: { [step]: "lg", ...expected } });
+});
+
+// After a partly refused save, or one whose answer got lost, the panel's own value is not somebody else's.
+const CLASH = "Someone else changed this setting. Save again to use yours.";
+describe.each(["partly refused", "answer lost"])("after a save that was %s", outcome => {
+  const lost = outcome === "answer lost";
+  async function first() {
+    const p = await panel(390, lost ? "lost" : "none");
+    p.edit(corners, 8);
+    p.edit(border, lost ? 2 : 99);
+    p.save.click();
+    await p.settle();
+    expect(p.writes).toHaveLength(1);
+    expect((await p.stored())!.answer_card).toMatchObject({ [corners]: 8 });
+    p.edit(border, 3);
+    return p;
+  }
+  it.each(["another number", "Reset"])("%s of what was taken is saved at the first press", async action => {
+    const p = await first();
+    if (action === "Reset") p.row(corners).querySelector("[data-look-reset]")!.click(); else p.edit(corners, 12);
+    p.save.click();
+    await p.settle();
+    expect(p.status()).toBe("Saved.");
+    expect(await p.stored()).toEqual({ answer_card: { [step]: "lg", [border]: 3, ...(action !== "Reset" && { [corners]: 12 }) } });
+  });
+  it("another window's change of it since is told once, and stays until the second press", async () => {
+    const p = await first();
+    await p.elsewhere(corners, 20);
+    p.edit(corners, 12);
+    p.save.click();
+    await p.settle();
+    expect(p.status()).toBe(CLASH);
+    expect((await p.stored())!.answer_card).toMatchObject({ [corners]: 20 });
+    p.save.click();
+    await p.settle();
+    expect(p.status()).toBe("Saved.");
+    expect(await p.stored()).toEqual({ answer_card: { [step]: "lg", [border]: 3, [corners]: 12 } });
+  });
 });
 
 it("leaves a second kind editable and reports Saved for the untouched first kind", async () => {

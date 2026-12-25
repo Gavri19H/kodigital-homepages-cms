@@ -20,7 +20,9 @@ const otherQuote = mintPublicId("quote");
 const endpoint = "/api/admin/leadgen/dyn/l7/settings";
 const url = (id: string | number = quote) => endpoint + "?quote=" + encodeURIComponent(id);
 const section = (name: string) => ({ section_public_id: mintPublicId("section"), name });
-const placementWarning = (name: string) => name + " is also placed on a page. Remove it from the page; pop-ups open from these rules.";
+// R7-422 (WI-23): the warning names the page as the board counts it, the shared first page being page 1.
+const places: Record<string, string> = { "Welcome back": "the first page", "Exit discount": "pages 2 and 3", "Sale ended": "page 4" };
+const placementWarning = (name: string, where = places[name]) => name + " is also placed on " + where + ". Remove it from there; pop-ups open from these rules.";
 const email = section("Email");
 const paywall = section("Paywall");
 const checkout = section("Checkout");
@@ -116,6 +118,9 @@ it("lists the active library for both quote IDs, flags this quote's placements, 
   const expected = {
     rules: [],
     part_popups: [], // contract fn-popups, L10-16
+    placed_popups: [
+      { name: ended.name, where: "page 4" }, { name: discount.name, where: "pages 2 and 3" }, { name: welcome.name, where: "the first page" },
+    ],
     popups: [
       { ...libraryPopup, placed: false }, { ...otherPopup, placed: false },
       { ...ended, placed: true }, { ...discount, placed: true }, { ...welcome, placed: true },
@@ -153,7 +158,7 @@ it("keeps this quote's attached pop-ups ahead of newer library entries at the 20
   expect((json.otherPlacedPopupNames as string[]).sort()).toEqual([discount.name, ended.name].sort());
   const ui = await startTab();
   await vi.waitFor(() => expect(ui.document.querySelectorAll("[data-l7-warnings] p").map(line => line.textContent).sort())
-    .toEqual(placedNames.map(placementWarning).sort()));
+    .toEqual(placedNames.map(name => placementWarning(name)).sort()));
 });
 
 it("recognizes direct placements by their slotless shared page and preserves the screen picker", async () => {
@@ -177,7 +182,7 @@ it("recognizes direct placements by their slotless shared page and preserves the
   const rule = { ...exitRule, popup: libraryPopup.section_public_id, where: [libraryScreen.section_public_id] };
   const ui = await openTab([rule]);
   expect(ui.document.querySelectorAll("[data-l7-warnings] p").map(line => line.textContent))
-    .toContain(placementWarning(libraryPopup.name));
+    .toContain(placementWarning(libraryPopup.name, "page 2"));
   const check = ui.rows()[0]!.querySelector(`[name="where"][value="${libraryScreen.section_public_id}"]`)!;
   expect(check.checked).toBe(true);
   expect(check.parentNode?.textContent.trim()).toBe("Saved screen no longer listed");
@@ -360,7 +365,7 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   const warnings = ui.document.querySelector("[data-l7-warnings]")!;
   expect(warnings.children.map(line => line.textContent)).toEqual([
     "Sale ended", "Exit discount", "Welcome back",
-  ].map(placementWarning));
+  ].map(name => placementWarning(name)));
   // INT-F10 ruling: no-op save writes nothing — an untouched Save stays off, sends nothing, and the rules stay intact.
   expect(ui.save.disabled).toBe(true);
   ui.save.click();

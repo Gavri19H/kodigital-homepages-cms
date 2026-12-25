@@ -450,16 +450,28 @@ export function validateLook(v: unknown, where: LookScope, apart?: boolean): Dyn
   return SHIPPED.validate(v, where, apart);
 }
 
+/** Which parts share a row is a part's own choice (OL-47, ST-220), so a theme or a funnel never gets it. Only a save asks
+ *  this: validateLook also reads what is stored, and a value stored before the rule keeps drawing as it did (X71). */
+export const isPartOnly = (role: string, key: string): boolean => role === "slot" && parseLookKey(key)?.base === "place.row";
+
+/** `issues` (validateLook's answer about `v`) with what a save at this place refuses on top. */
+export function saveIssues(issues: DynIssue[], v: unknown, where: LookScope): DynIssue[] {
+  const slot = where !== "part" && isObj(v) && isObj(v.slot) ? v.slot : {};
+  const own = Object.keys(slot).filter(key => isPartOnly("slot", key))
+    .map((key): DynIssue => ({ path: `slot.${key}`, code: "invalid_look", message: "Set row placement on the part itself." }));
+  return own.length ? [...issues.filter(issue => !own.some(({ path }) => path === issue.path)), ...own] : issues;
+}
+
 /** `held`: nothing is wrong with this setting; it was held back because of another one, whose reason it carries. */
 export interface Refused { role: RoleId; key: LookKey; reason: string; held?: true }
 
-/** Check each setting independently so one refusal never removes a valid sibling. */
+/** Check each setting of a save independently so one refusal never removes a valid sibling. */
 export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; refused: Refused[] } {
   const kept: Looks = {};
   const refused: Refused[] = [];
   if (!isObj(looks)) {
     const issue = validateLook(looks, scope)[0]!;
-    return { kept, refused: [{ role: "", key: "", reason: issue.message }] };
+    return { kept, refused: [{ role: "looks", key: "looks", reason: issue.message }] };
   }
   for (const [role, settings] of Object.entries(looks)) {
     // Validate the whole entry when it has no individual settings to check.
@@ -472,7 +484,8 @@ export function checkLookKeys(looks: Looks, scope: LookScope): { kept: Looks; re
     const entries = Object.entries(settings);
     if (!entries.length) kept[role] = {};
     for (const [key, value] of entries) {
-      const [issue] = validateLook({ [role]: { [key]: value } }, scope, true);
+      const one = { [role]: { [key]: value } };
+      const [issue] = saveIssues(validateLook(one, scope, true), one, scope);
       if (issue) refused.push({ role, key, reason: issue.message });
       else (kept[role] ??= {})[key] = value;
     }

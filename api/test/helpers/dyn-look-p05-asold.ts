@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import sharp from "sharp";
 import admin from "../../src/admin/router";
+import tabAdmin from "./variables-tab-admin";
 import { entryForNode, inspectorBootstrapJson } from "../../src/admin/leadgen/inspector/engine";
 import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
 import { studioDrawing } from "../../src/admin/leadgen/studio/dynamic-preview";
@@ -189,15 +190,15 @@ export async function world() {
     [vehicleMakesKey(snapshot)]: { snapshot, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
   Object.assign(h.env, { MEDIA: { get: async (k: string) => files[k] ? { text: async () => JSON.stringify(files[k]), httpEtag: '"1"' } : null } });
   const fixture = JSON.parse(readFileSync(join(API, "test/fixtures", process.env.P05_FIXTURE ?? "dyn-look-p05-allparts.json"), "utf8")) as Fixture;
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, to = admin) => {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
-    const res = await admin.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" },
+    const res = await to.request("/api/admin/leadgen" + path, { method, headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body) }, h.env, ctx);
     await settle(promises);
     return { status: res.status, text: await res.text() };
   };
-  const ids = await loadFixture(call, fixture, id => markOlderEngine(h.db, id));
+  const ids = await loadFixture((method, path, body) => call(method, path, body, tabAdmin), fixture, id => markOlderEngine(h.db, id));
   const row = (table: string, id: string) => h.db.prepare(`SELECT * FROM ${table} WHERE public_id=?`).get(id) as Row;
   const themes = () => JSON.parse(h.store.get(THEMES_KEY)!) as Record<string, Obj>;
   const quote = row("leadgen_funnels", ids.funnel).quote_id!;

@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lookHeldControls } from "../src/admin/leadgen/look-panel/model";
-import admin from "../src/admin/router";
+import admin from "./helpers/variables-tab-admin";
 import { LOOK_ROLES, LOOK_SHAPE } from "../src/public/leadgen/look/index";
 import { MAP_ROWS, type MapRow } from "../src/public/leadgen/look/map/index";
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";

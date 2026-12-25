@@ -14,7 +14,7 @@
 // (§10 defines no such gate), so plain field errors are the right shape here.
 
 import { readJsonBody, type AdminContext } from "./offers-handlers";
-import { guardRecord, recordJson, staleRecord, wantsLookVersion } from "./record-etag";
+import { guardRecord, recordJson, staleRecord, undoesTo, wantsLookVersion } from "./record-etag";
 import {
   THEME_BUTTON_LAYOUTS,
   THEME_BUTTON_SELECTED_STYLES,
@@ -45,6 +45,7 @@ import {
 } from "../../public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import { validateLook, type Looks } from "../../public/leadgen/look";
+import { isPartOnly, saveIssues } from "../../public/leadgen/look/shape";
 import { engineSwitchRefusal } from "../../public/leadgen/look/engine-guard";
 import {
   LEADGEN_THEMES_KV_KEY,
@@ -226,14 +227,17 @@ export function mergeThemeDyn(
 // stored ones. A value set to null is removed (an entry set to null — a whole element, or custom_styling — too), an
 // element left with no values is removed, and looks left empty are removed (undefined). What is set is checked by
 // validateLook at its place; nothing else is touched. Also the funnel's own looks (frame-handlers.ts
-// PUT /funnels/:id/theme) — one rule for both places.
+// PUT /funnels/:id/theme) — one rule for both places. `held`: the looks stored today. A value sent back as it is
+// stored is no new choice, so an old one the rules no longer allow never stops the save of another setting.
 export function mergeLooks(
   patch: unknown,
   current: unknown,
   where: "theme" | "funnel",
   errors: FieldErrors,
+  held: unknown = current,
 ): Looks | undefined {
   const stored = isRecord(current) ? (current as Looks) : undefined;
+  const same = (a: unknown, b: unknown) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
   if (patch === undefined) return stored;
   if (!isRecord(patch)) {
     errors.looks = "Looks must be a set of page elements, each with its own look settings.";
@@ -241,10 +245,12 @@ export function mergeLooks(
   }
   const set: Record<string, unknown> = {};
   for (const [role, values] of Object.entries(patch)) {
-    if (values === null) continue;
-    set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
+    const old = isRecord(held) ? held[role] : undefined;
+    if (values === null || same(values, old)) continue;
+    set[role] = isRecord(values)
+      ? Object.fromEntries(Object.entries(values).filter(([key, v]) => v !== null && !(isRecord(old) && same(v, old[key])))) : values;
   }
-  for (const issue of validateLook(set, where, true)) {
+  for (const issue of saveIssues(validateLook(set, where, true), set, where)) {
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   const merged: Record<string, unknown> = { ...stored };
@@ -270,13 +276,27 @@ export function mergeLooks(
   return Object.keys(merged).length > 0 ? (merged as Looks) : undefined;
 }
 
+/** Looks for a new theme made from stored ones. A row placement stored on a theme or funnel before OL-47 is left out: no
+ *  page draws it from there (dyn-look-slot-row-check7), and a new theme may not store it. */
+export function looksForCopy(looks: unknown): Looks | undefined {
+  if (!isRecord(looks)) return;
+  const copy: Record<string, unknown> = {};
+  for (const [role, values] of Object.entries(looks)) {
+    const kept = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([key]) => !isPartOnly(role, key))) : values;
+    if (!isRecord(kept) || Object.keys(kept).length || !Object.keys(values as object).length) copy[role] = kept;
+  }
+  return Object.keys(copy).length ? (copy as Looks) : undefined;
+}
+
 // Validate a create/update BODY (id is assigned/kept separately — never part
 // of the body). On update, validate the merged base theme and only the dynamic
 // groups supplied by this caller. Other groups keep their stored values. Looks
 // merge per element and key (mergeLooks); a body without looks keeps them.
+// `held`: the look values that are no new choice (mergeLooks), the stored ones by default.
 export function validateThemeBody(
   body: unknown,
   current?: ThemeRecord & ThemeRecordDyn,
+  held: unknown = current?.looks,
 ): { value: (Omit<ThemeRecord, "id"> & ThemeRecordDyn) | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   if (!isRecord(body)) {
@@ -284,7 +304,7 @@ export function validateThemeBody(
   }
   const raw = current ? mergeThemeBody(current, body) : body;
   const dyn = mergeThemeDyn(body.dyn, current, errors);
-  const looks = mergeLooks(body.looks, current?.looks, "theme", errors);
+  const looks = mergeLooks(body.looks, current?.looks, "theme", errors, held);
 
   const name = raw["name"];
   if (typeof name !== "string" || name.trim() === "") {
@@ -755,6 +775,10 @@ export async function getThemeHandler(c: AdminContext): Promise<Response> {
 export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  if (typeof body.id === "string" && isRecord(body.looks)) {
+    body.looks = looksForCopy(body.looks);
+    if (body.looks === undefined) delete body.looks;
+  }
   const { value, errors } = validateThemeBody(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
@@ -802,7 +826,13 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const guarded = wantsLookVersion(c) && await guardRecord(c, current);
   if (guarded instanceof Response) return guarded;
 
-  const { value, errors } = validateThemeBody(body, current);
+  const { value: checked, errors } = validateThemeBody(body, current);
+  let value = checked;
+  if (value === null) {
+    // A batch that takes its own save back may bring back the looks it read, also ones a new save can't choose any more.
+    const before = validateThemeBody(body, current, body.looks).value;
+    if (before !== null && await undoesTo(c, { id, ...before })) value = before;
+  }
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
   const record: ThemeRecord = Object.keys(body).length === 1 && body.name !== undefined
