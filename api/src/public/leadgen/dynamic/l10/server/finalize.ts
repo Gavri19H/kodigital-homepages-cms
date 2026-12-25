@@ -19,7 +19,7 @@ import { createStripeApi, stripeApiBase, type StripeApi } from "./stripe-api";
 type PaymentContext = Context<{ Bindings: Env }>;
 type Metadata = Record<string, string>;
 type Ref = string | { id: string } | null;
-type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number }[] };
+type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number; trial_end?: number | null }[] };
 type Invoice = {
   id: string; amount_paid: number; currency: string;
   payments?: { data: { payment: { type: string; payment_intent?: Ref } }[] };
@@ -28,6 +28,7 @@ type Subscription = {
   id: string; status: string; customer: Ref; created: number; metadata: Metadata;
   items?: { data: { price: Ref }[] }; schedule?: string | Schedule | null;
   default_payment_method?: string | { id: string; card?: { funding?: string } } | null;
+  trial_end?: number | null;
   latest_invoice: Invoice;
 };
 type Transition = {
@@ -154,13 +155,19 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
         method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix,
       });
     }
-    const start = schedule.phases?.[0]?.start_date;
+    const running = schedule.phases?.[0];
+    const start = running?.start_date;
     if (!idOf(schedule) || typeof start !== "number") throw new Error("INVALID_SCHEDULE");
+    // Stripe drops what an update leaves out: without trial_end a running trial ends and charges at once.
+    const trialEnd = running?.trial_end ?? sub.trial_end;
+    const length = typeof trialEnd === "number" && trialEnd > start && trialEnd * 1000 > Date.now()
+      ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
+      : { duration: { interval: "week", interval_count: transition.weeks } };
     const method = idOf(sub.default_payment_method);
     await api.call({
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
       params: { phases: [
-        { items: [{ price: transition.currentPrice }], start_date: start, duration: { interval: "week", interval_count: transition.weeks },
+        { items: [{ price: transition.currentPrice }], start_date: start, ...length,
           default_payment_method: method, metadata: { phase_type: transition.phase } },
         { items: [{ price }], billing_cycle_anchor: "phase_start", proration_behavior: "none",
           default_payment_method: method, metadata: { phase_type: transition.renewalPhase } },
