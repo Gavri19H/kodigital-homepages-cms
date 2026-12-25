@@ -53,10 +53,10 @@ export async function startEditor(): Promise<Editor> {
   };
   const ids = await loadFixture(call, fixture(), id => markOlderEngine(db, id));
   const browser: Browser = await chromium.launch();
-  const page = await browser.newPage(), writes: Editor["writes"] = [], errors: string[] = [];
+  const page = await (await browser.newContext()).newPage(), writes: Editor["writes"] = [], errors: string[] = [];
   page.setDefaultTimeout(10_000);
   page.on("pageerror", e => errors.push(e.message));
-  await page.route("**/*", async route => {
+  await page.context().route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname.startsWith("/media/")) return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
     if (url.origin !== ORIGIN || !url.pathname.includes("/admin/leadgen/")) return route.abort();
