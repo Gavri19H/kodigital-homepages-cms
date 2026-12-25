@@ -560,15 +560,14 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
   return out ?? content;
 }
 
-/** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). `readBack`: false for a
- *  save that is not the Studio's: a part it sends without any look keeps its fields, or their value would be stored nowhere. */
-export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS, readBack = true): Obj {
+/** S2-B4: `after` without the shown fields the save sent back unchanged (the same object when none). */
+export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly MapRow[] = MAP_ROWS): Obj {
   const opened = byQuestion(before);
   const old = groups(before, rows), next = groups(after, rows, true);
   let out: Obj | undefined;
   for (const [node, nodePath] of walk(componentsOf(after))) {
     const was = typeof node.question_id === "string" ? opened.get(node.question_id) : undefined;
-    let kept = was && isObj(was.look) && (readBack || isObj(node.look)) ? withoutEchoes(was, node, partLookRows(was, rows).filter(row => !staysInField(row)), was.look) : node;
+    let kept = was && isObj(was.look) ? withoutEchoes(was, node, partLookRows(was, rows).filter(row => !staysInField(row)), was.look) : node;
     if (Object.hasOwn(kept, "unmatched_presets")) {
       kept = { ...kept };
       delete kept.unmatched_presets;
