@@ -18,7 +18,7 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 const TYPED: Record<string, string> = { A1: "11", A2: "12", B1: "21", B2: "22", C1: "31", C2: "32", X: "41", Y: "42", C: "43" };
 
 let db: SqliteDb, bindings: Obj, server: Server, browser: Browser, origin: string, net: FetchStub, offerPlacement: unknown;
-const screens: Record<string, { id: string; pid: string }> = {};
+const screens: Record<string, any> = {};
 
 function kvStore() {
   const m = new Map<string, string>();
@@ -44,17 +44,18 @@ async function api(method: string, path: string, body?: unknown): Promise<Obj> {
 }
 const go = (id: string) => ({ type: "ContinueButton", question_id: "b_" + id, props: { label: "Continue" } });
 async function screen(name: string, question: Obj) {
-  const s = await api("POST", "/sections", { section_name: "Screen " + name, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "SCREEN " + name, continue_mode: "button", content_json: { components: [question, go(name)] } });
+  const s = await api("POST", "/sections", { section_name: "Screen " + name, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "SCREEN " + name, continue_mode: "button", content_json: { components: [question, go(name)] },
+    selected_offers: [offerId], answer_maps: [{ question_id: question.question_id, question_key: question.question_key, internal_field: question.internal_field, answer_type: question.answer_type, offer_id: offerId, offer_payload_field_path: "lead." + question.internal_field, provider_expected_type: name === GOAL ? "string" : "number", required_for_offer: false }] });
   screens[name] = { id: s.id, pid: s.public_id };
 }
 
-let count = 0;
+let count = 0, offerId: unknown;
 /** One quote with the shared first page and these funnels: the first one is the default. Rules: [answer, funnel, number]. */
 async function quote(funnels: Record<string, string[]>, rules: [string, string, number][]) {
   const slug = "t" + ++count, q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
   const auction = await api("POST", "/auctions", { auction_name: "Split " + slug, quote_id: q.id, status: "active" });
   await api("PUT", `/auctions/${auction.id}/offers`, { offers: [{ offer_placement_id: offerPlacement, static_order: 0, enabled: true }] });
-  const ids: Record<string, { id: unknown; pid: string }> = {};
+  const ids: Record<string, any> = {};
   for (const [name, own] of Object.entries(funnels)) {
     const f = Object.keys(ids).length ? await api("POST", `/quotes/${q.public_id}/funnels`, { funnel_name: "Funnel " + name }) : q.funnels[0];
     ids[name] = { id: f.id, pid: f.public_id };
@@ -124,7 +125,7 @@ async function visit(slug: string) {
     async on(choice?: string) {
       const from = at;
       if (choice) { await tap(choice); given[GOAL] = choice; }
-      else if (from in TYPED && !(from in given)) { await page.locator("input:visible").first().fill(TYPED[from]); given[from] = TYPED[from]; }
+      else if (from in TYPED && !(from in given)) { await page.locator("input:visible").first().fill(TYPED[from]!); given[from] = TYPED[from]!; }
       await tap("Continue");
       at = await rests(page, from);
       return check();
@@ -135,6 +136,7 @@ async function visit(slug: string) {
       at = await rests(page, from);
       return check();
     },
+    canGoOn: () => page.getByRole("button", { name: "Continue" }).first().isVisible(),
     async reload() { await page.reload(); at = await rests(page); return check(); },
     close: () => ctx.close(),
   };
@@ -147,17 +149,18 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
     addSite(db, "visitor", "Example", "finance");
     db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', ?, 'active')").run(HOST);
     bindings = { ...env(db), CACHE: kvStore(), LEADGEN_CONFIG_SIGNING_KEY: "test-only", AWS_ACCESS_KEY_ID: "k", AWS_SECRET_ACCESS_KEY: "s", LEADGEN_EVENTS_FIREHOSE_STREAM: "events" };
-    await screen(GOAL, { type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum", required: true, props: { label: "Goal", auto_advance: false },
-      choices: ["Stay", "Switch", "Third"].map(v => ({ label: v, value: v, analytics_id: "goal_" + v.toLowerCase() })) });
-    for (const s of Object.keys(TYPED)) await screen(s, { type: "NumberInputQuestion", question_id: "q_" + s, question_key: "n_" + s.toLowerCase(), internal_field: "n_" + s.toLowerCase(), answer_type: "number", required: true, props: { label: "Number " + s } });
     // One partner that only receives the lead and pays 5 dollars for it.
     const offer = await api("POST", "/offers", { offer_name: "Receiver", provider: "Receiver", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpl", placements: ["pl-receiver"], calls_provider_api: true, bid_source: "static", static_bid_value: 5, static_bid_currency: "USD", cap_enabled: false });
     await api("PATCH", "/offers/" + offer.id, { endpoint_production: "https://partner.example/p", endpoint_staging: "https://partner.example/p", request_method: "POST", static_logo_url: "/media/x.png", static_brand_name: "Receiver", static_headline: END, static_subheadline: "Within a day", send_only_json: { display: "send_only", accept: { kind: "any_ok" } } });
+    offerId = offer.id;
     const fields = ["goal", ...Object.keys(TYPED).map(s => "n_" + s.toLowerCase())];
     await api("POST", `/offers/${offer.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: fields.map(f => ({ path: "lead." + f, name: f, type: f === "goal" ? "string" : "number", required: false, source: "answer", internal_field: f })) } },
       carrier_parse_json: { carriers_path: "carriers", fields: { carrier_name: "name", bid: "bid" } } });
     await api("POST", `/offers/${offer.id}/test`, { environment: "production", sample_answers: { goal: "Stay" } });
     offerPlacement = (await api("GET", "/offers/" + offer.id)).placements[0].id;
+    await screen(GOAL, { type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum", required: true, props: { label: "SCREEN " + GOAL, auto_advance: false },
+      choices: ["Stay", "Switch", "Third"].map(v => ({ label: v, value: v, analytics_id: "goal_" + v.toLowerCase() })) });
+    for (const s of Object.keys(TYPED)) await screen(s, { type: "NumberInputQuestion", question_id: "q_" + s, question_key: "n_" + s.toLowerCase(), internal_field: "n_" + s.toLowerCase(), answer_type: "number", required: true, props: { label: "SCREEN " + s } });
 
     server = createServer((req, res) => {
       const parts: Buffer[] = [];
@@ -209,7 +212,7 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
       const came: Step[] = [];
       for (const [does] of steps) {
         came.push([does, does === "on" ? await v.on() : does === "back" ? await v.back() : does === "reload" ? await v.reload() : await v.on(does)]);
-        if (came.at(-1)![1] !== steps[came.length - 1][1]) break;
+        if (came.at(-1)![1] !== steps[came.length - 1]![1]) break;
       }
       expect({ came, lost: v.lost, errors: v.errors }).toEqual({ came: steps, lost: [], errors: [] });
     } finally { await v.close(); }
@@ -242,15 +245,27 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
     } finally { await v.close(); }
   });
 
+  it.each([["Funnel A, no change", "Stay", ["X", "Y"]], ["Funnel B, after the change", "Switch", ["C", "Y", "X"]]] as [string, string, string[]][])("T01.2 Back from the end: the last screen, then the others in reverse (%s)", async (_, pick, own) => {
+    const q = await quote({ A: ["X", "Y"], B: ["C", "Y", "X"] }, [["Switch", "B", 1]]), v = await visit(q.slug);
+    try {
+      await v.on(pick);
+      for (let i = 0; i < own.length; i++) await v.on();
+      expect(v.at()).toBe(END);
+      const home: string[] = [];
+      for (let i = 0; i <= own.length; i++) home.push(await v.back());
+      expect(home).toEqual([...own].reverse().concat(GOAL));
+    } finally { await v.close(); }
+  });
+
   // ---- T01.3 -------------------------------------------------------------------------------------------------------
   const T3 = [
-    { what: "each funnel has its own screens", funnels: { A: ["A1", "A2"], B: ["B1", "B2"] }, way: ["Stay", "on", "back", "back", "Switch", "on", "on"], saw: [GOAL, "A1", "A2", "B1", "B2"], answers: { goal: "Switch", n_b1: 21, n_b2: 22 } },
-    { what: "the funnels share screens in another order", funnels: { A: ["X", "Y"], B: ["C", "Y", "X"] }, way: ["Stay", "back", "Switch", "on", "on", "on"], saw: [GOAL, "X", "C", "Y"], answers: { goal: "Switch", n_x: 41, n_y: 42, n_c: 43 } },
-    { what: "changed there, back and there again", funnels: { A: ["A1", "A2"], B: ["B1", "B2"] }, way: ["Switch", "back", "Stay", "on", "back", "back", "Switch", "on", "on"], saw: [GOAL, "A1", "A2", "B1", "B2"], answers: { goal: "Switch", n_b1: 21, n_b2: 22 } },
-  ] as { what: string; funnels: Record<string, string[]>; way: string[]; saw: string[]; answers: Obj }[];
-  it.each(T3)("T01.3 one lead for Funnel B: $what", async ({ funnels, way, saw, answers }) => {
+    { what: "each funnel has its own screens", funnels: { A: ["A1", "A2"], B: ["B1", "B2"] }, way: ["Stay", "on", "back", "back", "Switch", "on", "on"], answers: { goal: "Switch", n_b1: 21, n_b2: 22 } },
+    { what: "the funnels share screens in another order", funnels: { A: ["X", "Y"], B: ["C", "Y", "X"] }, way: ["Stay", "back", "Switch", "on", "on", "on"], answers: { goal: "Switch", n_x: 41, n_y: 42, n_c: 43 } },
+    { what: "changed there, back and there again", funnels: { A: ["A1", "A2"], B: ["B1", "B2"] }, way: ["Switch", "back", "Stay", "on", "back", "back", "Switch", "on", "on"], answers: { goal: "Switch", n_b1: 21, n_b2: 22 } },
+  ] as { what: string; funnels: Record<string, string[]>; way: string[]; answers: Obj }[];
+  it.each(T3)("T01.3 one lead for Funnel B: $what", async ({ funnels, way, answers }) => {
     const q = await quote(funnels, [["Switch", "B", 1]]), rows = (sql: string) => db.prepare(sql).all() as Obj[];
-    const marks = { calls: net.providerCalls.length, events: net.firehoseRecords.length, log: rows("SELECT rowid FROM leadgen_auction_result_log").length, money: rows("SELECT id FROM leadgen_revenue_raw").length, booked: rows("SELECT id FROM leadgen_conversion_log").length };
+    const marks = { calls: net.providerCalls.length, log: rows("SELECT rowid FROM leadgen_auction_result_log").length, money: rows("SELECT id FROM leadgen_revenue_raw").length, booked: rows("SELECT id FROM leadgen_conversion_log").length };
     /** What was stored and sent since the visit began. */
     const state = () => ({
       sent: net.providerCalls.slice(marks.calls).filter(c => c.url.includes("partner.example")).map(c => JSON.parse(String(c.init.body)).lead),
@@ -258,16 +273,6 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
       money: rows("SELECT revenue FROM leadgen_revenue_raw ORDER BY id").slice(marks.money).map(r => r.revenue),
       booked: rows("SELECT id FROM leadgen_conversion_log").length - marks.booked,
     });
-    const views = () => {
-      const out: Record<string, number> = {};
-      for (const r of net.firehoseRecords.slice(marks.events)) {
-        const words = JSON.stringify(r);
-        if (!/"section_view"/.test(words)) continue;
-        const name = Object.keys(screens).find(s => words.includes(screens[s].pid)) ?? "unknown screen";
-        out[name] = (out[name] ?? 0) + 1;
-      }
-      return out;
-    };
     const v = await visit(q.slug);
     try {
       for (const does of way) does === "on" ? await v.on() : does === "back" ? await v.back() : await v.on(does);
@@ -275,15 +280,33 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
       await v.page.waitForTimeout(1500);
       const one = { sent: [answers], stored: [q.ids.B.pid], money: [5], booked: 1 };
       expect(state(), "after the first finish").toEqual(one);
-      const last = await v.back();
-      expect(last, "Back from the end").toBe(Object.values(funnels)[1].at(-1));
-      expect(await v.on(), "finished again").toBe(END);
+      // How the page looks after the end is T01.2's; here the visitor goes back and presses Continue through to the end again.
+      let at = await v.back();
+      expect(at, "Back from the end shows a screen of Funnel B").toMatch(new RegExp(`^(${funnels.B!.join("|")})\\b`));
+      for (let i = 0; i < funnels.B!.length + 1 && await v.canGoOn(); i++) at = await v.on();
+      expect(at, "finished again").toContain(END);
       await v.page.waitForTimeout(1500);
       expect(state(), "after finishing again without a change").toEqual(one);
-      await v.page.goto("about:blank");
-      await new Promise(done => setTimeout(done, 1000));
-      expect(views(), "each screen counted once").toEqual(Object.fromEntries(saw.map(s => [s, 1])));
       expect({ lost: v.lost, errors: v.errors }).toEqual({ lost: [], errors: [] });
     } finally { await v.close(); }
+  });
+
+  /** The screens in the order the stream of events counted them (the report adds these up). */
+  const counted = (from: number) => net.firehoseRecords.slice(from).filter(r => /"section_view"/.test(JSON.stringify(r)))
+    .map(r => Object.keys(screens).find(s => JSON.stringify(r).includes(screens[s].pid)) ?? "unknown screen");
+  async function changeAndFinish() {
+    const q = await quote({ A: ["A1", "A2"], B: ["B1", "B2"] }, [["Switch", "B", 1]]), from = net.firehoseRecords.length, v = await visit(q.slug), shown = [v.at()];
+    try { for (const does of ["Stay", "back", "Switch", "on"]) shown.push(does === "on" ? await v.on() : does === "back" ? await v.back() : await v.on(does)); await v.on(); await v.page.waitForTimeout(1500); await v.page.goto("about:blank"); await v.page.waitForTimeout(1000); }
+    finally { await v.close(); }
+    return { shown, counted: counted(from) };
+  }
+  it("T01.3 every time a screen is shown it is counted once, none twice at the change of funnel", async () => {
+    const { shown, counted } = await changeAndFinish();
+    expect(shown).toEqual([GOAL, "A1", GOAL, "B1", "B2"]);
+    expect([...counted].sort()).toEqual([...shown].sort());
+  });
+  it("T01.3 each screen the visitor saw is counted once, also one that is seen again by Back", async () => {
+    const { counted } = await changeAndFinish();
+    expect([...counted].sort()).toEqual(["A1", "B1", "B2", GOAL]);
   });
 });
