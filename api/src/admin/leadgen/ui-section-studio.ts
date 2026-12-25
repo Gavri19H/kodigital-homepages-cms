@@ -4875,6 +4875,8 @@ ${ENGINE_WAY_SCRIPT}
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
   var saveWaits = false;
+  // From the press until every record of it is answered. Save is off that long; what is typed meanwhile waits for the next press.
+  var saveRunning = false;
   function sayWaiting(message) {
     var status = document.querySelector('[data-insp-save-status]');
     if (status) { status.textContent = message; status.hidden = !message; }
@@ -4882,6 +4884,11 @@ ${ENGINE_WAY_SCRIPT}
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
+      if (saveRunning) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       emitStudioEvent('before-save', { cancel: function (message) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -5026,7 +5033,7 @@ ${ENGINE_WAY_SCRIPT}
   // INT-M18b ruling: Save is also disabled while nothing changed (R1-b2). Only a save in
   // flight is "busy"; "Edit a copy" and the live question still work on an untouched form.
   function saveBusy() {
-    return studioSaveButton.disabled && !(typeof saveOffUnchanged !== 'undefined' && saveOffUnchanged);
+    return (typeof saveRunning !== 'undefined' && saveRunning) || studioSaveButton.disabled && !(typeof saveOffUnchanged !== 'undefined' && saveOffUnchanged);
   }
   function installInspectorSaveGuard() {
     // A partial mount without the V2 engine keeps the classic usage reader and Save.
@@ -22471,7 +22478,8 @@ ${inspector ? "" : `
         // case reasoning it was now redundant — 4 pre-existing Playwright
         // specs explicitly wait on a page load event right after clicking
         // Save and broke immediately. Restored.)
-${inspector ? `        // The page loads again and would lose what is typed until then, so it takes no more text.
+${inspector ? `        saveRunning = false;
+        // The page loads again and would lose what is typed until then, so it takes no more text.
         if (document.body) {
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
@@ -22487,7 +22495,8 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
       }).catch(function () {
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
-      });
+      })${inspector ? `.then(function () { saveRunning = false; });
+      saveRunning = saveBtn.disabled = true` : ""};
     });
   }
   var archiveBtn = document.getElementById('lg-section-archive');
@@ -22523,7 +22532,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty${inspector ? " || typingHere" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere || saveRunning" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
@@ -22565,7 +22574,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
     }
   }
   function refreshSaveEnabled() {
-    if (!saveBtn || !state.public_id || saveInFlight) { return; }
+    if (!saveBtn || !state.public_id || saveInFlight || saveRunning) { return; }
     saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
