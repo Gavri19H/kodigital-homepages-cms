@@ -49,6 +49,20 @@ const visitor = async (width: number) => {
   await page.goto("https://visitor.test/");
   return page;
 };
+/** A visitor's press on the Button, which floats without end: as soon as it has come in and its place differs between two frames,
+ *  the mouse presses where it is at that moment. Only the button itself may lie there. */
+const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
+  const button = page.locator('[data-question-id="q_allparts_1"]').first();
+  const floating = await page.waitForFunction((el: any) => { // asked once a frame
+    const floats = el.getAttribute("data-lg-motion") === "done" && el.getAnimations().some((run: any) => run.animationName === "lg-dyn-float" && run.playState === "running");
+    const box = el.getBoundingClientRect(), before = el.topBefore;
+    el.topBefore = floats ? box.top : undefined;
+    return before !== undefined && floats && box.top !== before ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+  }, await button.elementHandle(), { polling: "raf", timeout: 10_000 });
+  const at = (await floating.jsonValue())!;
+  expect(await button.evaluate((el: any, { x, y }) => el.contains((globalThis as any).document.elementFromPoint(x, y)), at), "the button lies under the press").toBe(true);
+  await page.mouse.click(at.x, at.y);
+};
 
 for (const width of [1280, 390]) describe(`at ${width}`, () => {
   it("a Button's menu makes a checkout sheet that sells this screen's plans", async () => {
@@ -79,7 +93,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     // And a tap opens it, over the page.
     const page = await visitor(width);
     await page.locator('[data-lg-dyn-id="q_plans_here"]').getByText("Option A").click();
-    await page.locator('[data-question-id="q_allparts_1"]').first().click();
+    await press(page);
     const sheetOpen = page.getByRole("dialog");
     await sheetOpen.locator("[data-l9-summary]").waitFor();
     await page.waitForTimeout(800); // it slides in
@@ -204,7 +218,7 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     await editor.save();
     expect(editor.part("part-button").props.dyn.button_action).toMatchObject({ do: "popup_open", popup: id });
     const page = await visitor(width);
-    await page.locator('[data-question-id="q_allparts_1"]').first().click();
+    await press(page);
     await page.getByRole("dialog").waitFor();
     await page.close();
   }, 90_000);
