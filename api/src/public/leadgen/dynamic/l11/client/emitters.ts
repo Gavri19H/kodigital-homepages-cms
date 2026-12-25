@@ -147,10 +147,6 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
       el.removeEventListener("change", commitEmail);
       stopParts?.();
     } });
-    if ((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload" && !(window as any).t28) {
-      const key = Object.keys(sessionStorage).find(one => one.includes("purchase:")), saved = key && JSON.parse(sessionStorage.getItem(key) || "null");
-      if (saved?.transactionId) { (window as any).t28 = 1; setTimeout(() => emit("purchase" as never, { transaction_id: saved.transactionId + "-again", amount: saved.amount, currency: saved.currency, plan_type: saved.planType } as never, index), 800); }
-    }
     if (screenEnteredAt !== undefined) {
       emit("screen_seen", { screen_id: section.section_public_id, screen_name: section.headline, position: index + 1 }, index);
     }
