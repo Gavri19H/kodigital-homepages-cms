@@ -367,7 +367,7 @@ class AppAccount {
       case "POST /app/stripe/subscription/special":
         if (body.planId !== L10_PLANS.special._id) return missing;
         if (!stripe.hasSavedCard()) return [402, { success: false, message: "No saved card." }];
-        return [200, { success: true, data: { subscriptionId: "sub_coaching", appliedDiscount: 0, firstChargeAmount: L10_PLANS.special.price / 100 } }];
+        return [200, { success: true, data: { subscriptionId: "sub_coaching", appliedDiscount: 0, firstChargeAmount: ((L10_PLANS.special as { firstChargePrice?: number }).firstChargePrice ?? L10_PLANS.special.price) / 100 } }];
       case "POST /app/stripe/payment/feature-unlock":
         if (body.planId !== L10_PLANS.feature_unlock._id) return missing;
         if (!stripe.hasSavedCard()) return [402, { success: false, message: "No saved card." }];
