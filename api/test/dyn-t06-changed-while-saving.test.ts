@@ -147,4 +147,46 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       await poll(async () => (await place.two().inputValue()).toLowerCase()).toBe(both.toLowerCase());
     }, WIDE);
   });
+
+  it("the funnel page: text still being typed when the save is answered is named, and kept", async () => {
+    const place = PLACES["the funnel page's own Save"]!, field = place.one();
+    await place.open();
+    await put(field, "Open 7 days");
+    hold = url => place.url.test(url);
+    await click(place.save());
+    await poll(() => held.length).toBe(1);
+    // As the keyboard does it: the box hasn't been left yet.
+    await field.evaluate((el: any) => { el.value = "Open 7 nights"; el.dispatchEvent(new el.ownerDocument.defaultView.Event("input", { bubbles: true })); });
+    answer();
+    await poll(place.says).toMatch(/Unsaved changes in the field you are typing in/);
+    expect([await field.inputValue(), await asks()]).toEqual(["Open 7 nights", true]);
+    await put(field, "Open 7 nights");
+    await click(place.save());
+    await poll(place.says).toMatch(/^Saved\./);
+    expect(row("leadgen_funnels", FUNNEL).frame_config_json).toContain("Open 7 nights");
+    expect(await asks()).toBe(false);
+  }, WIDE);
+
+  it.each(["the same", "another"])("the funnel page's Themes tab saves by itself: %s setting changed while it does", async which => {
+    await PLACES["the funnel page's own Save"]!.open();
+    const box = (n: number) => media.page.locator("#lg-theme-rail select[data-theme-key]").nth(n);
+    const keys = await Promise.all([0, 1].map(n => box(n).getAttribute("data-theme-key"))) as string[];
+    const choices = await Promise.all([0, 1].map(n => box(n).locator("option").evaluateAll(all => all.map(el => (el as any).value).filter(Boolean))));
+    const stored = (n: number) => keys[n]!.split(".").reduce((at: any, key) => at?.[key], JSON.parse(row("leadgen_funnels", FUNNEL).theme_json ?? "{}"));
+    const first = choices[0]!.find(value => value !== stored(0))!, n = which === "the same" ? 0 : 1;
+    const later = choices[n]!.find(value => value !== stored(n) && (n === 1 || value !== first))!;
+    hold = url => url.endsWith("/theme");
+    await put(box(0), first);
+    await poll(() => held.length).toBe(1);
+    await put(box(n), later);
+    await new Promise(done => setTimeout(done, 800));
+    expect(await asks()).toBe(true);
+    held.shift()!(); // the first is answered, the later one still waits
+    await poll(() => stored(0)).toBe(first);
+    await poll(() => held.length).toBe(1);
+    expect(await asks(), "the later change isn't stored yet").toBe(true);
+    answer();
+    await poll(() => [stored(0), stored(n)]).toEqual([n ? first : later, later]);
+    await poll(asks).toBe(false);
+  }, WIDE);
 });
