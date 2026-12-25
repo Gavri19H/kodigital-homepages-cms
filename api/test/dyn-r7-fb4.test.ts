@@ -395,7 +395,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     if (await pick.evaluate(el => el.tagName) === "SELECT") await pick.selectOption("5");
     else await pick.fill("5");
     await save();
-    expect(stored(103).find(node => node.type === "Rating")!.props).toMatchObject({ stars: 5 });
+    expect(stored(103).find(node => (node.type as string) === "Rating")!.props).toMatchObject({ stars: 5 });
   }, 30000);
 
   it("saves the theme's sheet defaults and reopens without pending changes", async () => {

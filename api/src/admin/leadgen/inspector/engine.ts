@@ -1212,6 +1212,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       return;
     }
     var path = bindField(id, session);
+    if (binding.startsEmpty && own(session.bindings, id)) binding = session.bindings[id];
     if (binding.kind === 'widget') {
       if (binding.forTypes) {
         // A row for other part types stays hidden and unbound, so it is never collected.
