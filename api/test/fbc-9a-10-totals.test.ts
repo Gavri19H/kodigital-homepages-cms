@@ -73,6 +73,11 @@ async function checkout(options: Options = {}) {
       mutation(this);
       return added;
     }
+    insertBefore(child: MiniNode, before: MiniNode) {
+      this.appendChild(child);
+      this.childNodes.splice(this.childNodes.indexOf(before), 0, this.childNodes.pop()!);
+      return child;
+    }
     override setAttribute(key: string, value: string) { super.setAttribute(key, value); if (key === "hidden") mutation(this); }
     override removeAttribute(key: string) { super.removeAttribute(key); if (key === "hidden") mutation(this); }
   }
@@ -266,6 +271,26 @@ it("shows the actual charge currency in a separate summary while the plan uses d
   expect([page.summary(), page.pay().textContent]).toEqual(["Total today:$12.99", "Pay $12.99"]);
   await page.purchase();
   expect(page.charges).toEqual([1299]);
+});
+
+it.each(["stripe", "paypro"] as const)("repeats the card's converted price on Pay and names the %s charge directly above it", async provider => {
+  const page = await checkout({ provider, timed: false, convertDisplay: true });
+  expect([page.summary(), page.pay().textContent]).toEqual(["Total today:€22.49", "Pay €22.49"]);
+  const charge = page.find(".lg-dyn-pay-charge")!;
+  expect(charge.textContent).toBe("$24.99 USD");
+  const beside = charge.parentNode!.childNodes;
+  expect(beside[beside.indexOf(charge) + 1]).toBe(page.pay());
+  if (provider === "stripe") {
+    await page.purchase();
+    expect(page.charges).toEqual([2499]);
+  }
+});
+
+it("shows no charge line without a converted price, and none beside a revised total", async () => {
+  expect((await checkout({ timed: false })).find(".lg-dyn-pay-charge")).toBeNull();
+  const page = await checkout({ timed: false, convertDisplay: true, preparedCents: 1299 });
+  expect(page.pay().textContent).toBe("Pay $12.99");
+  expect(page.find(".lg-dyn-pay-charge")?.textContent || "").toBe("");
 });
 
 it("keeps the operator's confirmation wording and displays the revised amount when no placeholder was supplied", async () => {

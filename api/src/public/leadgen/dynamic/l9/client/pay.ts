@@ -14,7 +14,7 @@ const STORAGE = "lg_dyn_l9_";
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
-  emit_moments?: boolean; checkoutSource?: string;
+  emit_moments?: boolean; checkoutSource?: string; shownAmount?: string;
 };
 type PaymentSuccessExtra = {
   planName?: string;
@@ -68,10 +68,10 @@ export function buildPaymentRequest(
   return req;
 }
 
-function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime): PaymentTexts | undefined {
+function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime, converted: boolean): PaymentTexts | undefined {
   if (!component) return;
   const texts = component.props.texts as (PaymentTexts & { payment_retry?: string }) | undefined;
-  const timed = (component.props.timed_list as CheckoutProps["timed_list"])?.timer && component.props.mode !== "one_tap";
+  const timed = (converted || (component.props.timed_list as CheckoutProps["timed_list"])?.timer) && component.props.mode !== "one_tap";
   if (!texts && !timed) return;
   const overrides: PaymentTexts = {};
   for (const key of Object.keys(paymentTextDefaults) as PaymentTextKey[]) {
@@ -349,7 +349,7 @@ export function mountPayment(
   }
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
-    const texts = checkoutPaymentTexts(component, runtime);
+    const texts = checkoutPaymentTexts(component, runtime, req.shownAmount !== undefined);
     const look = component?.props.pay_look as PaymentLook | undefined;
     const checkoutSource = "offer" in source ? source.offer : source.auction;
     // Older Checkout companions supplied a hard-coded false and no source. The mounted part owns that request too.

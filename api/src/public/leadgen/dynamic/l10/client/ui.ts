@@ -155,6 +155,7 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   pay.setAttribute("data-lg-pay-confirm", "true");
   // Walk controller.ts:2937 draws Pay full width and about 49px tall; here in theme sizes.
   if (look?.pay_button === "full_width_large") pay.style.cssText += ";inline-size:100%;min-block-size:var(--lg-space-xxl);font-size:1.125em";
+  let charge: HTMLElement | undefined;
   const messages = above ?? feedback(form, text("retry"));
   return {
     express, payment: card, pay, ...messages,
@@ -167,6 +168,16 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
     showTotal(message: string) {
       total.textContent = message;
       total.hidden = false;
+    },
+    // The amount and currency really charged, directly above Pay. Absent unless the page shows a converted price.
+    showCharge(message = "") {
+      if (!charge) {
+        charge = document.createElement("div");
+        charge.className = "lg-dyn-pay-charge";
+        form.insertBefore(charge, pay);
+      }
+      charge.textContent = message;
+      charge.hidden = !message;
     },
     busy(on: boolean) {
       pay.disabled = on;

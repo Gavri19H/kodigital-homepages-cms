@@ -42,6 +42,8 @@ export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
   texts?: PaymentTexts;
   amountCents?: number;
   currency?: string;
+  /** The converted price on the plan card, when it differs from the charge currency. */
+  shownAmount?: string;
   productKey?: string;
   checkoutSource?: string;
   receiptOnly?: boolean;

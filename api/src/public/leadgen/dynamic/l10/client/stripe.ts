@@ -246,6 +246,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const total = formattedAmount(amountCents, currency);
     const message = text("revised_total", { total });
     ui.showTotal(message);
+    if (req.shownAmount) ui.showCharge();
     ui.pay.textContent = text("pay_amount", { amount: total });
     return message;
   }
@@ -613,7 +614,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   if (requiresSignUp) ui.pay.disabled = true;
   ui.express.hidden = true;
   if (!returned) {
-    ui.pay.textContent = text("pay", { amount: formattedAmount(amountCents, currency) });
+    const charged = formattedAmount(amountCents, currency);
+    ui.pay.textContent = text("pay", { amount: req.shownAmount ?? charged });
+    if (req.shownAmount) ui.showCharge(charged + " " + currency.toUpperCase());
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();
     }

@@ -565,6 +565,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
         addon.revised(ui, total, ctx);
         return;
       }
+      if (req.shownAmount && "showCharge" in ui) ui.showCharge();
       ui.showTotal(text("revised_total", { total }));
       button(text("pay_amount", { amount: total }), () => { void mint(replaces); }, true);
     });
@@ -575,5 +576,9 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   else if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
-  else present(() => button(text("pay", { amount: formattedAmount(prepared.amountCents, prepared.currency, provider) }), () => { void mint(); }, true));
+  else present(() => {
+    const charged = formattedAmount(prepared.amountCents, prepared.currency, provider);
+    button(text("pay", { amount: req.shownAmount ?? charged }), () => { void mint(); }, true);
+    if (req.shownAmount && "showCharge" in ui) ui.showCharge(charged + " " + prepared.currency.toUpperCase());
+  });
 };
