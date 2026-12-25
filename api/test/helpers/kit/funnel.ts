@@ -148,7 +148,8 @@ export async function startFunnels(partners: Partners): Promise<Funnels> {
       const url = new URL(req.url!, origin), body = Buffer.concat(parts), { ctx, promises } = context();
       const headers = Object.entries(req.headers).filter(([k]) => k !== "connection").map(([k, v]) => [k, String(v)] as [string, string]);
       const call: Call = { from: "page", to: "server", method: req.method!, url: url.href, headers: Object.fromEntries(headers), body: bodyText(body, req.headers["content-type"]) };
-      partners.write({ ...call, what: "arrived", note: "" });
+      // Open until its answer is out and everything handed to waitUntil is done, also what that work hands in itself.
+      const ended = partners.opens(call), sent = new Promise<void>((gone) => { res.on("finish", gone); res.on("close", gone); });
       const ask = new Request(url, { method: req.method, headers, body: body.length ? body : undefined });
       Object.defineProperty(ask, "cf", { value: { country: "US", region: "Texas", regionCode: "TX", city: "Austin", postalCode: "78701", timezone: "America/Chicago" } });
       let done = false, note = "the page was gone before there was an answer";
@@ -168,7 +169,9 @@ export async function startFunnels(partners: Partners): Promise<Funnels> {
         if (does !== "works") res.setHeader("connection", "close");
         res.writeHead(out.status).end(bytes);
       }
-      await Promise.allSettled(promises);
+      await sent;
+      for (let i = 0; i < promises.length; i++) await promises[i]!.catch(() => undefined);
+      ended();
     });
   });
   server.prependListener("connection", (s: Socket) => { if (does === "is cut") s.destroy(); });

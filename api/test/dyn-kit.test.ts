@@ -2,6 +2,7 @@
 // time. Row 4: each fault happens as named, seen from the sender's and from the receiver's side. Row 5: an address the kit
 // doesn't know is answered by nobody, and closing names it.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { startFunnels, type Funnel, type FunnelPlan, type Funnels } from "./helpers/kit/funnel";
 import { startPartners, type Does, type Line, type Partners } from "./helpers/kit/partners";
 import { startVisitors, type Visit, type Visitors } from "./helpers/kit/visitor";
@@ -227,6 +228,61 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
         await visit.quiet();
         expect(gaveUp().map((l) => [l.from, l.note])).toEqual([["kit", expect.stringContaining(`GET ${url} (from the server)`)]]);
       } finally { stop.abort(); await call; }
+    });
+
+    const BUSY = "/lg/kit-busy", wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+    /** The site's own server does `work` on the path BUSY; everything else goes on as usual. */
+    const busy = (work: (ctx: ExecutionContext) => Promise<Response>) => {
+      const usual = leadgenPublicRouter.fetch;
+      return vi.spyOn(leadgenPublicRouter, "fetch").mockImplementation((ask, env, ctx) => new URL(ask.url).pathname === BUSY ? work(ctx as ExecutionContext) : usual(ask, env, ctx));
+    };
+    const lead = () => fetch(address(kit.partners, "buyer"), { method: "POST", body: VALUE });
+    const works: [string, (ctx: ExecutionContext) => Promise<Response>][] = [
+      ["before it answers", async () => { await lead(); await wait(3500); await lead(); return new Response("ok"); }],
+      ["after its answer, in work that hands in more", async (ctx) => {
+        await lead();
+        ctx.waitUntil(Promise.reject(new Error("one that fails")));
+        ctx.waitUntil(wait(1700).then(() => { ctx.waitUntil(wait(1800).then(lead)); }));
+        return new Response("ok");
+      }]
+    ];
+    for (const tab of ["the page open", "the tab closed"] as const) for (const [name, work] of works) {
+      it(`a second lead 3.5 s after the first, the server busy ${name}, ${tab}`, async () => {
+        const own = await kit.visitors.open(kit.funnel), spy = busy(work);
+        try {
+          await own.quiet(); begin();
+          await own.page.evaluate((to) => { void fetch(to, { method: "POST" }).catch(() => undefined); }, kit.funnels.origin + BUSY);
+          await told("buyer", "got");
+          if (tab === "the tab closed") await own.page.close();
+          await own.quiet();
+          const leads = () => own.arrived("buyer").length, seen = leads();
+          await vi.waitFor(() => { if (leads() < 2) throw new Error("no second lead"); }, 5000);
+          expect([seen, gaveUp()]).toEqual([2, []]);
+        } finally { spy.mockRestore(); await own.close(); }
+      });
+    }
+    it("a call that the page sends upon a late answer of the server", async () => {
+      const spy = busy(async () => { await wait(3500); return new Response("ok"); });
+      try {
+        await visit.quiet(); begin();
+        await visit.page.evaluate(([to, then]) => { void fetch(to!).then(() => setTimeout(() => void fetch(then!), 300)); }, [kit.funnels.origin + BUSY, address(kit.partners, "third")]);
+        await told("server", "arrived"); await visit.quiet();
+        expect([came(), gaveUp()]).toEqual([1, []]);
+      } finally { spy.mockRestore(); }
+    });
+    it("gives up on a server that never answers, and the log says so", async () => {
+      const own = await kit.visitors.open(kit.funnel);
+      let free = () => {};
+      const spy = busy(() => new Promise((done) => { free = () => done(new Response("ok")); }));
+      try {
+        await own.quiet(); begin();
+        const url = kit.funnels.origin + BUSY;
+        await own.page.evaluate((to) => { void fetch(to).catch(() => undefined); }, url);
+        await told("server", "arrived");
+        const start = Date.now(); await own.quiet(); const took = Date.now() - start;
+        expect(gaveUp().map((l) => [l.from, l.note])).toEqual([["kit", expect.stringContaining(`still open: GET ${url} (from the page)`)]]);
+        expect(took).toBeGreaterThanOrEqual(20_000); expect(took).toBeLessThan(21_500);
+      } finally { free(); spy.mockRestore(); await own.close(); }
     });
   });
 

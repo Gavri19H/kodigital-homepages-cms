@@ -36,7 +36,9 @@ export interface Partners {
   list: Partner[]; port: number; whose(url: string): string; write(l: Omit<Line, "at">): void;
   /** When a call last arrived at a partner or ended there. */
   lastMove(): number;
-  /** Calls a partner hasn't finished with yet, of those that arrived after the first `from` lines of the log. */
+  /** Writes that a call arrived and counts it as open; gives what to call when it has ended (true the first time). */
+  opens(call: Call): () => boolean;
+  /** Calls a partner or the site's server hasn't finished with yet, of those that arrived after the first `from` lines of the log. */
   open(from: number): Call[];
 }
 
@@ -62,10 +64,11 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
     const d = doing.get(name) ?? "answers", o = typeof d === "object" ? d : {};
     return { d, after: o.after ?? 0, status: o.status ?? 200, type: o.type ?? "application/json", body: o.body ?? '{"status":"ok"}' };
   };
-  /** Gives what to call when this call has ended. */
+  const opens = (call: Call) => { write({ ...call, what: "arrived", note: "" }); running.set(call, log.length - 1); return () => running.delete(call); };
+  /** The same for a call at a partner, which is also a move. */
   const arrives = (call: Call) => {
-    write({ ...call, what: "arrived", note: "" }); last = Date.now(); running.set(call, log.length - 1);
-    return () => { if (running.delete(call)) last = Date.now(); };
+    const ends = opens(call); last = Date.now();
+    return () => { if (ends()) last = Date.now(); };
   };
 
   // ---- what the site's server sends: it runs in this process, so its fetch is taken over
@@ -151,7 +154,7 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
   const known = (name: string) => { if (!list.some((p) => p.name === name)) throw new Error(`no partner "${name}"; there are: ${list.map((p) => p.name).join(", ")}`); };
   const unknown = () => [...new Set(log.filter((l) => l.what === "answered by nobody" && l.from !== "browser").map((l) => `${l.url} (from the ${l.from})`))];
   return {
-    list, port: (plain.address() as AddressInfo).port, whose, write, unknown, lastMove: () => last, open: (from) => [...running].filter(([, n]) => n >= from).map(([call]) => call),
+    list, port: (plain.address() as AddressInfo).port, whose, write, opens, unknown, lastMove: () => last, open: (from) => [...running].filter(([, n]) => n >= from).map(([call]) => call),
     tell(name, does) { known(name); doing.set(name, does); },
     lines: () => [...log], events: () => [...records],
     arrived(name) { if (name !== undefined) known(name); return log.filter((l) => l.what === "arrived" && (name === undefined ? list.some((p) => p.name === l.to) : l.to === name)); },
