@@ -112,7 +112,7 @@ export async function loadPreparedFunnelBundle(
   const markIncomplete = () => { complete = false; };
   const readEnv = { ...env, DB: bundleReadDb(session, markIncomplete) };
   try {
-    const resolved = await resolveActivatedFunnelByVariant(readEnv, siteId, variantId, { quoteSlug, includeRoutingRules: key !== null });
+    const resolved = await resolveActivatedFunnelByVariant(readEnv, siteId, variantId, { quoteSlug, includeRoutingRules: true });
     if (resolved === null) return null;
     const frame = resolveFrameComposition(frameSourceOf(resolved, resolved.saved_template_defaults),
       getFunnelDesign(resolved.variant.funnel_design_id))?.frame ?? null;

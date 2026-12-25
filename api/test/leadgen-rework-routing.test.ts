@@ -567,6 +567,29 @@ describeDb("R-05/R-06 (§4.3-5/6) — one outcome per attempt (PK guard) + stick
     expect(n).toBe(1);
   });
 
+  it("a changed answer decides anew, the same one never does, and nothing moves after the lead", async () => {
+    const { sdb, env } = newHarness();
+    const { q, f1, f2 } = seedCheckpointQuote(sdb);
+    const f3 = seedFunnelWithSections(sdb, q.id, "F3", 3, [{ field: "a3" }]);
+    insertQuoteRule(sdb, q.id, { conditions: { groups: [{ field: "q_shared", op: "eq", value: "maybe" }] }, targetFunnelId: f3.funnel.id, priority: 2 });
+    let { token, faid } = await attemptFor(env, f1.variant.public_id, "sess-anew");
+    let at = f1.variant.public_id;
+    const answer = async (value: string) => {
+      const ck = (await (await httpPostJson(env, "/lg/ck", { k: token, f: faid, v: at, s: "sess-anew", a: { q_shared: value } })).json()) as { sw: boolean; k: string; v: string };
+      if (ck.sw) { token = ck.k; at = ck.v; }
+      return ck.sw;
+    };
+    const record = () => sdb.prepare("SELECT routed_from_variant AS a, routed_to_variant AS b FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ?").all(faid);
+    for (const [value, moves, arm] of [["yes", true, f2], ["yes", false, f2], ["maybe", true, f3], ["no", true, f1], ["no", false, f1], ["yes", true, f2]] as const) {
+      expect(await answer(value)).toBe(moves);
+      expect(at).toBe(arm.variant.public_id);
+      expect(record()).toEqual(arm === f1 ? [] : [{ a: f1.variant.public_id, b: at }]);
+    }
+    sdb.prepare("INSERT INTO leadgen_auction_result_log (auction_instance_id, auction_result_id, auction_config_id, session_id, funnel_attempt_id) VALUES ('sent', 'r', 'c', 'sess-anew', ?)").run(faid);
+    expect(await answer("maybe")).toBe(false);
+    expect(record()).toEqual([{ a: f1.variant.public_id, b: f2.variant.public_id }]);
+  });
+
   it("R-06: an ENTRY outcome makes the attempt sticky — a later /lg/ck does NOT re-route (back-nav answer change never re-routes)", async () => {
     const { sdb, env } = newHarness();
     const q = insertQuote(sdb, "StickyEntry");
@@ -588,6 +611,40 @@ describeDb("R-05/R-06 (§4.3-5/6) — one outcome per attempt (PK guard) + stick
     expect(ck.sw).toBe(false);
     const planes = sdb.prepare("SELECT plane FROM leadgen_routing_outcomes WHERE funnel_attempt_id = ?").all(body.funnel_attempt_id) as { plane: string }[];
     expect(planes).toEqual([{ plane: "entry" }]); // still exactly the one entry outcome
+  });
+});
+
+describeDb("an answer rule: the page already holds the funnel it leads to", () => {
+  it.each([true, false])("holds every screen the switch can name, keeps its own binding, and drops a funnel that is off (its question required=%s)", async required => {
+    const { sdb, env } = newHarness();
+    const q = insertQuote(sdb, "AnswerRule");
+    seedSharedPage(sdb, q.id, [{ field: "q_shared", required: true }]);
+    const f1 = seedFunnelWithSections(sdb, q.id, "F1", 1, [{ field: "a1", required: true }]);
+    const f2 = seedFunnelWithSections(sdb, q.id, "F2", 2, [{ field: "a2", required }, { field: "a3", required: true }]);
+    setDefault(sdb, q.id, f1.funnel.id);
+    activate(sdb, q.id);
+    const Cookie = "ko_sid=sess-answer";
+    const page = async () => {
+      const html = await (await httpGet(env, "/lg", { Cookie })).text();
+      const config = JSON.parse(/<script[^>]*id="lg-config"[^>]*>([\s\S]*?)<\/script>/.exec(html)![1]!) as { section_order_hash: string; sections: { section_public_id: string }[] };
+      return { html, hash: config.section_order_hash, ids: config.sections.map(s => s.section_public_id) };
+    };
+    const before = await page();
+    insertQuoteRule(sdb, q.id, { conditions: { groups: [{ field: "q_shared", op: "eq", value: "yes" }] }, targetFunnelId: f2.funnel.id, priority: 1 });
+    const drawn = await page();
+    const attempt = (await (await httpGet(env, `/lg/attempt?vid=${f1.variant.public_id}`, { Cookie })).json()) as { signed_config_token: string; funnel_attempt_id: string; page_plan: { section_public_id: string }[] };
+    const ck = (await (await httpPostJson(env, "/lg/ck", { k: attempt.signed_config_token, f: attempt.funnel_attempt_id, v: f1.variant.public_id, s: "sess-answer", a: { q_shared: "yes" } })).json()) as { sw: boolean; v: string; r: string; pp: { section_public_id: string }[] };
+    expect(ck).toMatchObject({ sw: true, v: f2.variant.public_id });
+    expect(before.ids).not.toContain(ck.r);
+    const own = ck.pp.map(p => p.section_public_id).filter(id => !before.ids.includes(id));
+    expect(own).toHaveLength(2);
+    expect(ck.r).toBe(own[0]);
+    expect(drawn.ids).toEqual([...before.ids, ...own]);
+    for (const { section_public_id } of ck.pp) expect(drawn.html).toContain(`data-lg-section-id="${section_public_id}"`);
+    expect(drawn.hash).toBe(before.hash);
+    expect(attempt.page_plan.map(p => p.section_public_id)).toEqual(before.ids);
+    sdb.prepare("UPDATE leadgen_funnels SET status = 'archived' WHERE id = ?").run(f2.funnel.id);
+    expect((await page()).html).toBe(before.html);
   });
 });
 
