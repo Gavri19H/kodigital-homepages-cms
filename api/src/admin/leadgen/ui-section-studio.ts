@@ -1328,12 +1328,13 @@ function canvasDynRoleCss(nodes: readonly LeadgenComponentNode[], roles: Effecti
   ensureDynamicRegistered();
   const config = { sections: [{ components: canvasPackComponents(nodes) }] } as unknown as EngineInput["config"];
   const levels = { saved: looks };
+  const at = { place: "canvas" as const, reduce: (page?.themeDyn?.motion as { reduce?: unknown } | undefined)?.reduce !== false };
   // The first paint draws the stored section, which the page's live config already carries: the page's engine.
   return decideEngine({ config: page?.config ?? config, themeDyn: page?.themeDyn, framePacks: page?.framePacks ?? 0,
     marker: page?.marker }) === "dyn"
     ? dynRoleVarsCss(roles) + dynamicPartCss(packsFor(config).first) +
-      themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design }) +
-      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels })
+      themeLookSheet(LOOK_SCOPE, levels, design.breakpoints, { design, ...at }) +
+      partLookSheet(LOOK_SCOPE, nodes, design.breakpoints, { design, levels, ...at })
     : undefined;
 }
 

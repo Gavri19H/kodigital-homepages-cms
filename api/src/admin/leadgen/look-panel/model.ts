@@ -239,13 +239,14 @@ function playedOnly(role: RoleId, key: string, control: LookControl): LookContro
   if (control.kind === "select") return { ...control, options: motionChoices(role, key, control.options) };
   if (control.kind !== "switch") return control;
   const alts = control.alts.map(alt => playedOnly(role, key, alt)).filter(alt => alt.kind !== "select" || alt.options.length > 0);
+  if (alts.length === 1) return alts[0]!;
   // Two lists of one value are one list to a person.
   return alts.every(alt => alt.kind === "select") ? { kind: "select", options: alts.flatMap(alt => alt.options) } : { kind: "switch", alts };
 }
 
 /** Markup needs a drawing row. The renderer reads row membership only from the part itself. */
 export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "part"): boolean {
-  if (!lookKeyOffered(role, key)) return false;
+  if (!lookKeyOffered(role, key) || /^state\.\w+\.(?:effect|spinner)\b/.test(key)) return false; // RQ-P04-05: written, not played yet (PLAN-P04).
   if (key.startsWith("motion.") && !motionPlayed(role, key, rowsForKey(role, key).some(row => row.kind === "look"), scope)) return false;
   // While pinned, a bar has a fill, a border colour and a shadow of its own (order 211); the progress row also its three old sizes.
   // Other values would change the bar's height or its words under the visitor's thumb, or draw nothing (the tick).

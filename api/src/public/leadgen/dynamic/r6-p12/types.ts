@@ -9,7 +9,7 @@ export type LoadingFill = {
   seconds?: number; show?: "percent" | "none"; counts?: "with_bar" | "off";
   messages?: string[]; curve?: "steady" | "slows_end" | "stops_starts_like_real";
 };
-export type LoadingBars = { thickness?: "thin" | "medium" | "thick"; order?: "sequence" | "together"; tick?: boolean };
+export type LoadingBars = { thickness?: "thin" | "medium" | "thick"; order?: "sequence" | "together"; tick?: boolean; words?: "under"; percent?: "bold_dark"; height_px?: number };
 
 const timerUnits = ["hours", "minutes", "seconds"] as const;
 // The three standard combinations share the Values format IDs. The remaining chip combinations

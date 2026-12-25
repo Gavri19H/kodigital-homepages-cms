@@ -59,10 +59,11 @@ function visit(items: Item[], reduced = false, hooks = motionHooks, ...following
   const original = root.innerHTML;
   const entries = hosts.map((): number[] => []);
   const theme = motionThemeCssVars({});
+  // The pack l5-look hands each --lg-look-play-* value over as --lg-look-motion-* (RQ-P04-31).
   // Mini DOM has no cascade. Read the actual role declarations written for each part.
   const styles = screens.flat().map(({ list, look }) => {
     const css = lookCss(LOOK_SCOPE, { [list ?? "button"]: look ?? {} }, { desktopMin: "640px" });
-    return Object.fromEntries(Array.from(css.matchAll(/(--lg-look-motion-[\w-]+):([^!]+)!important/g), m => [m[1]!, m[2]!]));
+    return Object.fromEntries(Array.from(css.matchAll(/--lg-look-play-([\w-]+):([^!]+)!important/g), m => ["--lg-look-motion-" + m[1]!, m[2]!]));
   });
   for (const section of roots) Object.assign(section, { contains: (el: MiniNode) => section.all().includes(el) });
   for (const el of hosts.flatMap(host => [host, ...host.all()])) {

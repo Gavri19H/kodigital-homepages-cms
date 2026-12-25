@@ -211,14 +211,14 @@ for (const after of ROLE_IDS) {
 }
 
 const UNKNOWN_KEYS = ["box.nope", "box", "box.fill", "box.fill.colour.x", "text.size.px", "Text.size", "text.size ",
-  "nope.size", "state.focus.fill", "state.picked", "state.picked.nope", "state.picked.fill.x", "state.Picked.fill",
+  "nope.size", "state.focused.fill", "state.picked", "state.picked.nope", "state.picked.fill.x", "state.Picked.fill",
   "motion.mid.type", "motion.in", "motion.in.nope", "motion.in.type.x", "place.above_after", "place.above_after.",
   "place.above_after.<role>", "place.above_after.nope", "place.above_after.headline.x", "place.above_after.Headline",
   "text.size@mobile", "text.size@desktop@desktop", "text.size@Desktop", "@desktop", "", "custom_styling", "dyn",
   "display_mode", "continue_timing", "constructor", "toString", "hasOwnProperty", "states.picked.fill",
   // v2: a value outside its only_on / only_on_phase, and doubled or crossed suffixes.
   "state.hover.marker", "state.picked.pad_y", "state.hover.visible", "motion.loop.type", "motion.in.effect",
-  "motion.loop.curve", "motion.out.start", "text.size@phone@phone", "text.size@desktop@phone", "text.size@phone@desktop", "@phone"];
+  "motion.loop.curve", "motion.loop.start", "text.size@phone@phone", "text.size@desktop@phone", "text.size@phone@desktop", "@phone"];
 for (const key of UNKNOWN_KEYS) {
   TABLE.push({ group: "unknown keys", name: `unknown key ${show(key)}`, input: one("headline", key, 1), where: "theme", valid: false, path: `headline.${key}` });
 }
@@ -325,16 +325,16 @@ describe("shape file and constants", () => {
     expect(new Set(LOOK_ROLES).size).toBe(LOOK_ROLES.length);
     expect(G1_ROLES).toEqual(RAW.g1_roles);
     for (const r of G1_ROLES) expect(LOOK_ROLES).toContain(r);
-    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step"]);
+    expect(STATE_NAMES).toEqual(["picked", "hover", "pressed", "off", "wrong", "stuck", "upcoming", "no_step", "open", "focus", "valid", "done", "busy"]);
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 179 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 253 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(179);
-    expect(lookKeyCount()).toBe(179);
-    expect(RAW.count.total).toBe(179);
+    expect(KEYS).toHaveLength(253);
+    expect(lookKeyCount()).toBe(253);
+    expect(RAW.count.total).toBe(253);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;

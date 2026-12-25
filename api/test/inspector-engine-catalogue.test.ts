@@ -87,9 +87,9 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
     "part-yes-no/content/question-label", "part-tick-box/content/question-label", "part-bars-chart/content/changing-messages-under-it-up-to-8",
     "part-bars-chart/animation/all-bars-take", "part-bars-chart/action/pause-while-any-pop-up-is-open"];
   expect(controls.map(c => c.id).filter(id => b5.includes(id)).sort()).toEqual([...b5].sort());
-  expect(controls).toHaveLength(3658); // the eight above; +1 the Icon list's space between icon and words, +1 the progress row's width on desktop (S0, 24 Dec); CR-S8-10 (CONTRACT §8 F8): +5 "when-picked-set"; +1 CRB-006, Choice's answer type (S0, REQUESTS.csv line 2190)
+  expect(controls).toHaveLength(3661); // the eight above; +3 Loading steps (card 025); +1 the Icon list's space between icon and words, +1 the progress row's width on desktop (S0, 24 Dec); CR-S8-10 (CONTRACT §8 F8): +5 "when-picked-set"; +1 CRB-006, Choice's answer type (S0, REQUESTS.csv line 2190)
   const added = controls.filter(c => c.isNew);
-  expect(added).toHaveLength(710); // CR-S8-10 (CONTRACT §8 F8)
+  expect(added).toHaveLength(713); // CR-S8-10 (CONTRACT §8 F8)
   expect(added.map(c => c.id)).toEqual(expect.arrayContaining([
     ...["choice", "picture-answers", "multi-select", "yes-no", "car"].flatMap(part =>
       ["exact-card-width", "exact-card-height", "card-colour"].map(row => "part-" + part + "/style/" + row)),

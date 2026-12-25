@@ -18,18 +18,18 @@ const values: [string, LookValue, string][] = [
   ["text.scale", 2.5, "font-size:37.5px"],
   ["place.columns", "3:2", "grid-template-columns:3fr 2fr"],
   ["place.columns", "1:9", "grid-template-columns:1fr 9fr"],
-  ["motion.loop.duration_ms", 60000, "--lg-look-motion-loop-duration_ms:60000ms"],
-  ["motion.count.curve", [0.25, 0.1, 0.25, 1], "--lg-look-motion-count-curve:cubic-bezier(0.25,0.1,0.25,1)"],
+  ["motion.loop.duration_ms", 60000, "--lg-look-play-loop-duration_ms:60000ms"],
+  ["motion.count.curve", [0.25, 0.1, 0.25, 1], "--lg-look-play-count-curve:cubic-bezier(0.25,0.1,0.25,1)"],
 ];
 for (const step of ["sm", "md", "lg", "xl"]) values.push(["box.shadow.step", step, `box-shadow:var(--lg-shadow-${step})`]);
 for (const step of ["xs", "sm", "md", "lg", "xl", "xxl"]) {
   values.push(["place.above", `-${step}`, `margin-top:calc(-1 * var(--lg-space-${step}))`],
     ["place.gap", step, `gap:var(--lg-space-${step})`], ["size.height", step, `height:var(--lg-space-${step})`]);
 }
-for (const effect of ["zoom", "wiggle", "marquee"]) values.push(["motion.loop.effect", effect, `--lg-look-motion-loop-effect:${effect}`]);
-for (const type of ["grow", "words"]) values.push(["motion.in.type", type, `--lg-look-motion-in-type:${type}`]);
+for (const effect of ["zoom", "wiggle", "marquee"]) values.push(["motion.loop.effect", effect, `--lg-look-play-loop-effect:${effect}`]);
+for (const type of ["grow", "words"]) values.push(["motion.in.type", type, `--lg-look-play-in-type:${type}`]);
 for (const curve of ["linear", "ease", "ease-in", "ease-out", "ease-in-out"]) {
-  values.push(["motion.count.curve", curve, `--lg-look-motion-count-curve:${curve}`]);
+  values.push(["motion.count.curve", curve, `--lg-look-play-count-curve:${curve}`]);
 }
 it.each(values)("writes %s = %j only when stored", (key, value, declaration) => {
   expect(draw({ [key]: value })).toContain(`.root p.lg-subheadline{${declaration}!important}`);
@@ -115,7 +115,7 @@ it("cancels wrapping when a responsive layout chooses a single row or stack", ()
 
 it.each(["once", "forever", "until_touch"])("limits %s to the active loop, including shine", repeat => {
   const css = draw({ "motion.loop.repeat": repeat });
-  expect(css).toContain(`.root p.lg-subheadline{--lg-look-motion-loop-repeat:${repeat}!important}`);
+  expect(css).toContain(`.root p.lg-subheadline{--lg-look-play-loop-repeat:${repeat}!important}`);
   expect(css).toContain(".root p.lg-subheadline[data-lg-loop]:not([data-lg-loop=shine],[data-lg-stick-motion],[data-lg-stick-arriving])," +
     `.root p.lg-subheadline[data-lg-loop=shine]::after{animation-iteration-count:${repeat === "once" ? 1 : "infinite,1" /* the button's turn-on effect after the loop plays once */}!important}`);
   expect(draw({ "motion.in.type": "grow" })).not.toContain("iteration-count");
@@ -170,7 +170,7 @@ it("leaves theme, part and scope bytes alone without a valid stored value", () =
   expect(lookAttrs({})).toEqual({});
   expect(partLookSheet(".root", [{ children: [{ look: {} }] }], bp)).toBe("");
   const invalid = { "box.fit": "fill", "place.columns": "3:0", "place.above": "-bad", "text.scale": 2.51,
-    "box.fill.colour": { colour: "#123456", strength: 101 }, "motion.out.type": "words", "motion.loop.repeat": 3 };
+    "box.fill.colour": { colour: "#123456", strength: 101 }, "motion.out.type": "fly", "motion.loop.repeat": 3 };
   expect(lookAttrs({ look: { picture: invalid } })).toEqual({});
   expect(draw({ ...invalid, "text.weight": 500 })).toBe(draw({ "text.weight": 500 }));
 });

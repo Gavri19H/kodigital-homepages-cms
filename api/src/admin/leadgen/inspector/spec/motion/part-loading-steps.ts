@@ -41,6 +41,14 @@ export const part: EntrySpecPart = {
     [entry + "/content/accessibility/described-for-screen-readers-as"]: loading("props.title", { absentOption: "" }),
     [entry + "/style/bar-thickness"]: loading("props.bars.thickness", choices("Medium", { Thin: "thin", Medium: "medium", Thick: "thick" })),
     [status]: partWidget(status, "r6-p12-2", "status", ["props.fill.show", "props.bars.tick"]),
+    // Wins over the thickness; empty = the thickness. The ring and the tick circle have no bar.
+    [entry + "/style/exact-bar-height"]: loading("props.bars.height_px", { number: { min: 1, max: 40, step: 1 }, absentOption: "",
+      showIf: { control: entry + "/style/look", equals: ["Bar under label"] } }),
+    // Only the look with a bar has a place under it. Above = nothing stored.
+    [entry + "/style/words-and-percent"]: loading("props.bars.words", { ...choices("Above the bar", { "Under the bar": "under" }),
+      clears: { "Above the bar": ["props.bars.words"] }, showIf: { control: entry + "/style/look", equals: ["Bar under label"] } }),
+    [entry + "/style/percent"]: loading("props.bars.percent", { ...choices("Like the words", { "Bold and dark": "bold_dark" }),
+      clears: { "Like the words": ["props.bars.percent"] } }),
     [entry + "/style/bar-colour"]: loading("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Success" }),
     [more + "label-size"]: loading("props.label_size", choices("Medium", { Small: "small", Medium: "medium" })),
     [more + "pull-up-over-the-part-above"]: loading("props.dyn.pull_up.step", {

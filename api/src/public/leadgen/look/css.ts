@@ -37,7 +37,7 @@ import { snapHeightPx } from "../dynamic/r6-m04/height";
 import { write as writeBox } from "./css-v2/box";
 import { write as writeMotion } from "./css-v2/motion";
 import { write as writePlacement } from "./css-v2/placement";
-import { write as writeStates } from "./css-v2/states";
+import { spinnerRing, write as writeStates } from "./css-v2/states";
 import { lookRoleExtras, lookSheetExtras, validateLook as validateWithExtras, type LookRoleExtra } from "./extras";
 import { rowsForKey } from "./map/index";
 import { effectiveLook, exclusivePartners } from "./project";
@@ -47,7 +47,12 @@ import {
   type LookValue, type LookValues, type Looks, type RoleId,
 } from "./shape";
 
+/** Where a look sheet is drawn (RQ-P04-32): the visitor page, the Studio canvas, Play or a script-free preview. */
+export type LookPlace = "page" | "canvas" | "play" | "preview";
 export interface LookCssOptions {
+  place?: LookPlace;
+  /** The theme's Reduce motion: false only when the theme or the funnel turned it off. */
+  reduce?: boolean;
   /** `[data-lg-look="<id>"]` (lookAttrs): the rules apply only inside / on that part. Absent = theme scope. */
   partScope?: string;
   /** The role registry; default the shipped one (look/roles/index.ts). Tests pass synthetic roles. */
@@ -66,6 +71,10 @@ export type LookCssDecl = readonly [property: string, value: string];
 type Decl = LookCssDecl;
 export interface LookCssContext {
   role: RoleId;
+  /** Unset only in a sheet with no place, such as the part tag probe. */
+  place?: LookPlace;
+  /** False = the theme moves also on a phone that asks for less movement. */
+  reduce?: boolean;
   /** Only the part tag probe can draw conditional text without knowing the design. */
   design?: EffectiveFunnelDesign;
   /** One role can draw elements with different theme sizes, even in the same pass. */
@@ -140,7 +149,7 @@ const SHADOW = ["box.shadow.x", "box.shadow.y", "box.shadow.blur", "box.shadow.s
 
 /** @internal The v1 value → CSS table, in shape order. `values` covers every v1 `values` key (place.above_after.<role>
  *  is drawn in its own @scope, X32), `states` every state value (key state.<name>.<value>), `motion` every motion
- *  value (custom property --lg-look-motion-<phase>-<value>). The L1 test enumerates the shape against it. */
+ *  value (custom property --lg-look-play-<phase>-<value>). The L1 test enumerates the shape against it. */
 export const LOOK_CSS_TABLE: {
   values: readonly Entry[];
   states: Readonly<Record<string, (v: LookValue) => Decl[]>>;
@@ -733,7 +742,7 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const pass = (out: string[], stored: Map<string, LookValue>) => {
         const mobileOnly = stored === phones;
         const c: Ctx = {
-          role, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
+          role, place: opts.place, reduce: opts.reduce !== false, design: opts.design, phone: mobileOnly || undefined, textBase: sel => textBase(sel, mobileOnly),
           hasCardBackground: opts.hasCardBackground, badgeText: opts.badgeText,
           baseWrap: allows("place.layout") && base.get("place.layout") === "wrap",
           ownMaxWidth: stored.has("size.max_width") || base.has("size.max_width"),
@@ -1077,6 +1086,11 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     }
     const selectors = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p, partScope)));
     if (decls.length && selectors.length) out.push(rule(selectors, decls));
+    const spinner = `state.${name}.spinner`;
+    if (c.has(spinner)) {
+      const rings = els.flatMap(el => el.pseudo ? [] : parts.flatMap(p => stateForms(scope, el, p, partScope)));
+      if (rings.length) out.push(rule(rings.map(s => s + "::after"), spinnerRing(c.get(spinner) === "show")));
+    }
     const tick = c.has(`state.${name}.tick`) ? TICK[String(c.get(`state.${name}.tick`))] : undefined;
     const labels = tick ? els.flatMap(el => el.tick ? parts.flatMap(p => stateForms(scope, el, p, partScope)).map(s => s + el.tick) : []) : [];
     if (tick && labels.length) out.push(rule(labels.map(s => s + "::before"), tick.before) + rule(labels.map(s => s + "::after"), tick.after));
@@ -1084,7 +1098,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const motion = PHASES.flatMap(phase => {
     const decls = MOTION_ENTRIES.flatMap(([value, css]): Decl[] => {
       const key = `motion.${phase}.${value}`;
-      return c.has(key) ? [[`--lg-look-motion-${phase}-${value}`, css(c.get(key)!)]] : [];
+      return c.has(key) ? [[`--lg-look-play-${phase}-${value}`, css(c.get(key)!)]] : [];
     });
     decls.push(...writeMotion(c, phase));
     return decls;
@@ -1437,19 +1451,19 @@ export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {
 // name once per sheet, outside responsive blocks. With "*" and no initial value an
 // unset property still reads as "" and var() keeps its fallback.
 function withLocalProperties(css: string): string {
-  const names = css.match(/(?<=[{;])--lg-look-(?:motion-[\w-]+|off)(?=:)/g);
+  const names = css.match(/(?<=[{;])--lg-look-(?:play-[\w-]+|effect|spinner|off)(?=:)/g);
   if (!names) return css;
   return [...new Set(names)].map(name => `@property ${name}{syntax:"*";inherits:false}`).join("") + css;
 }
 
 /** The theme look sheet of a place: the saved theme's looks overlaid by the funnel's own (mergeThemeLooks), drawn. */
 export function themeLookSheet(scope: string, looks: LookLevels | undefined,
-  breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design"> = {}): string {
+  breakpoints: LookBreakpoints, opts: Pick<LookCssOptions, "roles" | "design" | "place" | "reduce"> = {}): string {
   const merged = mergeThemeLooks(looks?.saved, looks?.funnel);
   const own = looks?.funnelTheme;
   const hasCardBackground = isFunnelColour(looks?.theme?.card_defaults?.background_role)
     || (isObj(own) && isObj(own.card_defaults) && isFunnelColour(own.card_defaults.background_role));
-  const theme = { roles: opts.roles, design: opts.design, hasCardBackground };
+  const theme = { ...opts, hasCardBackground };
   return withLocalProperties(lookCss(scope, merged, breakpoints, theme)) + lookSideCss(scope, merged, breakpoints, theme);
 }
 
@@ -1497,7 +1511,7 @@ function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoin
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
-  opts: Pick<LookCssOptions, "roles" | "design"> & { levels?: LookLevels } = {}): string {
+  opts: Pick<LookCssOptions, "roles" | "design" | "place" | "reduce"> & { levels?: LookLevels } = {}): string {
   // A leaf and a layout can share a slot look. Keep first-use order, but restrict the
   // shared box selectors whenever any instance is a layout, even if the leaf came first.
   const parts = new Map<string, { node: Record<string, unknown>; layoutPart: boolean }>();
@@ -1516,7 +1530,8 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   }
   let css = "";
   for (const [id, { node, layoutPart }] of parts) {
-    const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };
+    const part = { partScope: partScopeOf(id), roles: opts.roles, place: opts.place, reduce: opts.reduce,
+      design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);

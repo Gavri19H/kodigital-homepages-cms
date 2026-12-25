@@ -31,8 +31,8 @@ it("keeps all 11 row fields, the SC14 inventory and legacy X64 conversions", () 
   expect(Object.keys(shape.mapping_row.binding["fields?"][0]!)).toEqual(["path", "role", "key", "options?"]);
   expect(census.problems).toEqual([]);
   expect(census.original).toHaveLength(734);
-  // 1,717: Width on desktop (S0 row 3153) and the icon list's gap (3147) are controls of their own.
-  expect(census.controls.size).toBe(1717);
+  // 1,720: Width on desktop (S0 row 3153), the icon list's gap (3147) and three of Loading steps are controls of their own.
+  expect(census.controls.size).toBe(1720);
   for (const c of census.controls.values()) {
     const mapped = c.row!;
     assertBindingFields(mapped);

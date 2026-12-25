@@ -95,7 +95,7 @@ import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
-import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "./look/index";
+import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookPlace, type Looks } from "./look/index";
 import { hasStoredLooks, type LookLevels } from "./look/css";
 import { stuckRowPacks } from "./dynamic/looks-css/stuck-now";
 import { MAP_ROWS } from "./look/map/index";
@@ -1055,7 +1055,7 @@ function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): L
 }
 
 type PageMarkup = { nodes: LeadgenComponentNode[]; answers?: ReturnType<typeof projectSectionComponents> };
-type PageLooks = LookLevels & { frame?: EffectiveFrameConfig; parts?: readonly unknown[] };
+type PageLooks = LookLevels & { frame?: EffectiveFrameConfig; parts?: readonly unknown[]; place?: LookPlace };
 
 // partLookSheet walks every child. At the renderer's depth limit only leaves still draw.
 // Trim corrupt trees for CSS alone, keeping the pack and hydration inputs untouched.
@@ -1265,7 +1265,7 @@ export function dynamicPageCss(
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel);
   const visible = withHeaderParts(config);
-  const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker);
+  const packs = packsFor(visible, dyn, markupPackParts(config, markup), marker, mergeThemeLooks(looks?.saved, looks?.funnel), { first: markup?.[0]?.nodes, all: looks?.parts });
   const first = [...new Set([...packs.first, ...framePacks])];
   // W2-G2: the source walk funnel dims a waiting Continue to 0.4. Only pages that load the dyn runtime get it; classic
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
@@ -1274,6 +1274,7 @@ export function dynamicPageCss(
   const themeCss = dynThemeCss(themeRecord, roles, funnelDyn, looks?.funnel, looks?.frame, config.dyn?.quote?.flow);
   const { breakpoints, spacing } = design ?? getFunnelDesign();
   // S2-T3d: the picked card colours follow the effective look tick (funnel look first, then the saved theme's).
+  const place = { place: looks?.place ?? "page" as const, reduce: dyn?.motion?.reduce !== false };
   const tick = mergeThemeLooks(looks?.saved, looks?.funnel).answer_card?.["state.picked.tick"];
   // Saved slots share one row by default. Keep the frame markup unchanged and let explicit looks win.
   const headerSlots = config.header?.slots.length
@@ -1292,9 +1293,9 @@ export function dynamicPageCss(
     frameCss + (first.includes("l3-prefetch") ? dynamicControlCss : "") +
     iconListItemsCss(visible.sections.flatMap(section => section.components)) +
     dynamicPartCss([...first, ...packs.later]) + DYN_DIMMED_BUTTON_CSS + timerBarCss(config) + headerSlots +
-    themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design }) +
+    themeLookSheet(LOOK_SCOPE, looks, breakpoints, { design, ...place }) +
     partLookSheet(LOOK_SCOPE, looks?.parts ? drawnParts(looks.parts) : visible.sections.flatMap(section => section.components),
-      breakpoints, { design, levels: looks });
+      breakpoints, { design, levels: looks, ...place });
 }
 
 function dynamicRuntimeTags(
@@ -1309,7 +1310,7 @@ function dynamicRuntimeTags(
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
   const packs = packsFor(withHeaderParts(config), effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel),
-    markupPackParts(config, markup), marker);
+    markupPackParts(config, markup), marker, mergeThemeLooks(looks?.saved, looks?.funnel), { first: markup?.[0]?.nodes, all: looks?.parts });
   const first = [...new Set([...packs.first, ...framePacks])];
   const later = packs.later.filter(pack => !first.includes(pack));
   const packUrls = (names: string[]) => names

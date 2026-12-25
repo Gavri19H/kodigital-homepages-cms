@@ -95,7 +95,7 @@ const look = { word_middle_line: "or", line: "thick", line_width: "short_centred
 it.each([
   ["content/word-in-the-middle-of-the-line", "word_middle_line", "or", "and", "and"],
   ["style/line", "line", "Thick", "Dashed", "dashed"],
-  ["style/line-width", "line_width", "Short, centred", "Full", undefined],
+  ["style/line-width", "line_width", "Short, centred", "Full", "full"],
   ["style/line-colour", "line_colour", "success", "text_muted", "text_muted"],
 ] as const)("opens and changes just the stored divider setting %s", (id, key, current, pick, expected) => {
   const node = { ...divider, props: { ...divider.props, dyn: { divider_look: look } } };
@@ -116,7 +116,6 @@ it.each([
     row.querySelector('[data-insp-option="' + pick + '"]')!.click();
   }
   const next: Record<string, unknown> = { ...look, [key]: expected };
-  if (expected === undefined) delete next[key];
   expect(ui.result()).toEqual({ ...node, props: { ...node.props, dyn: { divider_look: next } } });
   const invalid = { ...node, props: { ...node.props, dyn: { divider_look: { ...look, [key]: [] } } } };
   expect(validateSectionContent({ components: [invalid] }).errors.some(e => e.path.endsWith(key))).toBe(true);

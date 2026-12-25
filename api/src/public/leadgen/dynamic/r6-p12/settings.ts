@@ -39,7 +39,9 @@ export function loadingFill(value: unknown, issues: DynIssue[]) {
 }
 export function loadingBars(value: unknown, issues: DynIssue[]) {
   return readFields<LoadingBars>(value, { thickness: oneOf("thin", "medium", "thick"),
-    order: oneOf("sequence", "together"), tick: flag => typeof flag === "boolean" }, "props.bars", issues);
+    order: oneOf("sequence", "together"), tick: flag => typeof flag === "boolean",
+    words: oneOf("under"), percent: oneOf("bold_dark"),
+    height_px: px => Number.isInteger(px) && Number(px) >= 1 && Number(px) <= 40 }, "props.bars", issues);
 }
 export function featureColour(node: { design_overrides?: unknown }, issues?: DynIssue[]): string | undefined {
   if (!isObject(node.design_overrides)) return;

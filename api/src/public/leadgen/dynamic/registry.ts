@@ -3,7 +3,7 @@ import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import { decideEngine } from "../look/engine";
-import { hasPartMotion } from "../look/motion-played";
+import { elementMoves, hasPartMotion } from "../look/motion-played";
 import type { Looks, RoleId } from "../look/shape";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
@@ -400,11 +400,38 @@ function* sectionPacks(
   }
 }
 
+// The scripts a stored look needs, by its keys (RQ-P04-33). A name without a client/pack-<name>.ts yet loads nothing.
+const LOOK_PACKS: readonly (readonly [key: RegExp, pack: string])[] = [
+  [/^(?:motion\.|state\.\w+\.effect\b)/, "l5-look"],
+  [/^motion\.loop\./, "l5-look-loop"],
+  [/^motion\.out\./, "l5-look-leave"],
+  [/^motion\.count\./, "l5-look-count"],
+  [/^state\.(?:\w+\.effect\b|(?:open|busy|done|ending)\.)/, "l5-look-effects"],
+];
+
+function* lookPacks(looks: Looks | undefined): Generator<string> {
+  if (!isRecord(looks)) return;
+  for (const [role, values] of Object.entries(looks)) {
+    if (!isRecord(values)) continue;
+    // null = cleared at this level. A movement stored on an element that nothing moves asks for no script.
+    const keys = Object.keys(values).filter(key => values[key] !== null && (elementMoves(role) || !/^motion\.(?:in|out|loop)\./.test(key)));
+    for (const [key, pack] of LOOK_PACKS) if (keys.some(name => key.test(name))) yield pack;
+    // Today's player reads the entrance and the loop of the element that is the part. The page's own entrance comes with its
+    // theme group (withPageMotion), the pop-up's with the pop-up: on any other element the player would move the wrong thing.
+    if (hasPartMotion({ [role]: Object.fromEntries(keys.map(key => [key, values[key]])) } as Looks)) yield "l5";
+    if (role === "page" && keys.some(key => key.startsWith("motion."))) yield "l5-look-screen";
+  }
+}
+
 export function packsFor(
   config: LeadgenPublicConfig,
   themeDyn?: Record<string, unknown> | null,
   markupParts?: readonly (PublicSectionComponent[] | undefined)[],
   marker?: boolean,
+  // The theme's and the funnel's looks, merged. A part's own look comes with the part.
+  themeLooks?: Looks,
+  // The drawn part tree, first screen and whole page: a projection drops a plain layout box, and its look with it.
+  tree: { first?: readonly unknown[]; all?: readonly unknown[] } = {},
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
@@ -412,6 +439,7 @@ export function packsFor(
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
     for (const pack of sectionPacks(section, themeDyn, markupParts?.[index])) target.add(pack);
+    for (const component of componentsIn(section.components)) for (const pack of lookPacks(component.look)) target.add(pack);
     // Choices share the container limit setting but draw the reveal in l2-choice.
     if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
       for (const component of componentsIn(section.components)) {
@@ -438,6 +466,10 @@ export function packsFor(
         for (const pack of group.packs) first.add(pack);
       }
     }
+  }
+  for (const pack of lookPacks(themeLooks)) first.add(pack);
+  for (const [nodes, target] of [[tree.first, first], [tree.all, later]] as const) {
+    for (const node of componentsIn((nodes ?? []) as PublicSectionComponent[])) for (const pack of lookPacks(node.look)) target.add(pack);
   }
   const always = dynAlwaysPacks();
   if (always.length > 0 && decideEngine({ config, themeDyn, marker }) === "dyn") {
