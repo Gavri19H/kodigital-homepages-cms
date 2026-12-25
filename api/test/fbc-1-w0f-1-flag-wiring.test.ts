@@ -136,7 +136,7 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     collectSection: () => body, confirmSaveMigrationLoss: () => true,
     renderSaveProblems() {}, renderZeroOffersWarning() {}, renderDirtyIndicator() {},
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
-    historyReset() {}, loadOffers() {},
+    historyReset() {}, historySaved() {}, historyCarry: () => true, loadOffers() {},
   });
   const save = document.getElementById("lg-section-save")!;
   save.click();

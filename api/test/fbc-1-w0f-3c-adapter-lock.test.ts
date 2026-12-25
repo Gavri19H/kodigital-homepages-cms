@@ -77,7 +77,7 @@ function studio() {
     document, window: { confirm }, fetch, selectedQuestionId: choice.question_id, console: { error: vi.fn() },
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     confirmSaveMigrationLoss: () => true, renderSaveProblems() {}, renderZeroOffersWarning() {},
-    renderDirtyIndicator() {}, historyReset() {}, loadOffers() {},
+    renderDirtyIndicator() {}, historyReset() {}, historySaved() {}, historyCarry: () => true, loadOffers() {},
     studioMeta: { types: {} }, // walkTree asks which types hold parts; the one part here holds none
   }) as {
     state: { content: { components: (typeof choice)[] } };
