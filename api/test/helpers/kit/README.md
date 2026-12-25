@@ -54,3 +54,5 @@ it("a visitor answers and the buyer gets one lead", async () => {
 - `arrived(name?)`, `lines()`: the log since this visit began; with two visits open at once both stand in it. `story()`: what the person did, and errors of the page. `began`, `page`: the start time, and Playwright's own page for all else. `close()`: ends the visit without the page noticing.
 
 Making a funnel sends the buyer one sample lead, so ask the visit, not `partners`, for its leads.
+
+Without a case of its own in `dyn-kit.test.ts`: the 2.5 s for a request without an end; that the end of a partner's call starts the pause anew; `answered` for a partner whose caller has gone; the note `the server crashed`.

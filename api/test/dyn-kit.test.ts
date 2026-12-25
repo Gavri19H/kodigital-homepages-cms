@@ -270,6 +270,21 @@ describe.skipIf(!hasSqlite)("the test kit", { timeout: 60_000 }, () => {
         expect([came(), gaveUp()]).toEqual([1, []]);
       } finally { spy.mockRestore(); }
     });
+    // The browser never tells the end of an unread answer with no-store. So when it comes, 3.5 s after the last event, nothing
+    // but the answer itself can hold quiet(); the second lead comes 0.6 s later, half of the 1.2 s quiet() gives it.
+    it("a second lead upon a late answer that the page never reads", async () => {
+      const spy = busy(async () => { await wait(3500); return new Response("ok", { headers: { "cache-control": "no-store" } }); });
+      const own = await kit.visitors.open(kit.funnel);
+      try {
+        await own.quiet(); begin();
+        await own.page.evaluate(([to, buyer]) => {
+          const lead = () => void fetch(buyer!, { method: "POST", body: "lead" });
+          lead(); void fetch(to!).then((unread) => { (globalThis as any).unread = unread; setTimeout(lead, 600); });
+        }, [kit.funnels.origin + BUSY, address(kit.partners, "buyer")]);
+        await told("server", "arrived"); await own.quiet();
+        expect([own.arrived("buyer").length, gaveUp()]).toEqual([2, []]);
+      } finally { spy.mockRestore(); await own.close(); }
+    });
     it("gives up on a server that never answers, and the log says so", async () => {
       const own = await kit.visitors.open(kit.funnel);
       let free = () => {};
