@@ -89,7 +89,7 @@ import {
   TRAFFIC_SHARE_ROUTING_FIELD,
   type ReadyRoutingFacts,
 } from "../../leadgen/rule-checkpoint";
-import { parseClientUa, readCfSignals } from "../../analytics/listicle-quality";
+import { geoFromCf, parseClientUa, readCfSignals } from "../../analytics/listicle-quality";
 
 // One ordered section of the resolved variant (position + the full section
 // row). Ordered ascending by position; the auction runs after the MAX position
@@ -1165,8 +1165,9 @@ export interface EntryKnownContext {
   ready?: ReadyRoutingFacts;
 }
 
-export function readyRoutingFacts(request: Request): ReadyRoutingFacts {
-  const { country, city } = readCfSignals(request);
+/** The edge gateway hands its own cf values; the shell and the later calls read them from the request. */
+export function readyRoutingFacts(request: Pick<Request, "headers">, cf = readCfSignals(request as Request)): ReadyRoutingFacts {
+  const { country, city } = geoFromCf(cf);
   const language = request.headers.get("Accept-Language")?.split(",")[0]!.split(";")[0]!.trim();
   return {
     ...(country ? { "ready:visitor_country": country } : {}),

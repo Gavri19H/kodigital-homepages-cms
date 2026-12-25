@@ -8,6 +8,7 @@ import {
   offerEntryRedirectLocation,
   parseQuoteRoutingRule,
   parseUtmFromLandingUrl,
+  readyRoutingFacts,
   selectEntryRedirectTarget,
   selectFunnelEntryVariant,
   selectQuoteEntryFunnel,
@@ -221,6 +222,7 @@ export function selectLeadgenEntry(entry: unknown, input: GatewayRequestInput): 
     state: geoFromCf(input.cf).state,
     device: parseClientUa(ua).device,
     os: deriveOs(ua),
+    ready: readyRoutingFacts(input, input.cf),
     ...parseUtmFromLandingUrl(input.url.href),
   };
   const match = evaluateQuoteEntryRouting(entry.rules, ctx, { quote_public_id: entry.quoteId, session_id: input.sid });

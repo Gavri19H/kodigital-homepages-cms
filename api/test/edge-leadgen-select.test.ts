@@ -16,8 +16,8 @@ const time = (day: number, hour: number) => Date.UTC(2026, 10, day, hour);
 function input(overrides: Partial<GatewayRequestInput> = {}): GatewayRequestInput {
   return {
     url: new URL(baseUrl),
-    headers: new Headers({ "User-Agent": "Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X)" }),
-    cf: { regionCode: "CA", region: "California", timezone: "Pacific/Honolulu" },
+    headers: new Headers({ "User-Agent": "Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X)", "Accept-Language": "en-US,en;q=0.9" }),
+    cf: { country: "US", city: "Fresno", regionCode: "CA", region: "California", timezone: "Pacific/Honolulu" },
     cookies: {}, sid: "visitor", nowMs: time(24, 14), ...overrides,
   };
 }
@@ -58,6 +58,10 @@ const conditions: Array<{ condition: LeadgenRuleConditionGroup; miss: Partial<Ga
   { condition: { field: "hour", op: "gte", value: 14 }, miss: { nowMs: time(24, 13) } },
   { condition: { field: "weekday", op: "lte", value: 2 }, miss: { nowMs: time(25, 14) } },
   { condition: { field: "hour", op: "range", from: 13, to: 14 }, miss: { nowMs: time(24, 15) } },
+  { condition: { field: "ready:visitor_country", op: "eq", value: "US" }, miss: { cf: { country: "CA" } } },
+  { condition: { field: "ready:visitor_city", op: "eq", value: "Fresno" }, miss: { cf: { country: "US" } } },
+  { condition: { field: "ready:language", op: "eq", value: "en-US" }, miss: { headers: new Headers({ "Accept-Language": "es-MX,en-US" }) } },
+  { condition: { field: "ready:user_agent", op: "neq", value: "chrome" }, miss: { headers: new Headers({ "User-Agent": "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" }) } },
 ];
 
 describe("leadgen snapshot selection", () => {
