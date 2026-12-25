@@ -988,6 +988,7 @@ export class LgEngine {
         let value = input.value;
         fresh.innerHTML = input.outerHTML;
         /*LG_DYN*/ if (early.has(input)) [value, fresh.innerHTML] = early.get(input)!; /*END_LG_DYN*/
+        if (value === (fresh.firstChild as HTMLInputElement).value || /^\W*_[\W_]*$/.test(value)) return;
         /*LG_DYN*/ input.value = value; /*END_LG_DYN*/
         this.handleInputEvent(input);
       });

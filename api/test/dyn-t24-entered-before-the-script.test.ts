@@ -33,7 +33,11 @@ const slider = (start: number) => question("NumberRangeQuestion", "slider", "num
 const FIRST = {
   zip: [zip(true)], list: [list(true)], phone: [phone(true)],
   "all four": [zip(false), list(false), slider(45), phone(false)], "all four, slider on a step": [zip(false), list(false), slider(50), phone(false)],
-  "two sections": [zip(true)]
+  "two sections": [zip(true)],
+  other: [question("ButtonAnswerGroup", "car", "enum", true, { auto_advance: true, other: { enabled: true, label: "Other", choices: [["Motorcycle", "motorcycle"], ["Tractor", "tractor"]].map(([label, value]) => ({ label, value, analytics_id: value })) } }, { choices: [["Sedan", "sedan"], ["Truck", "truck"]].map(([label, value]) => ({ label, value, analytics_id: value })) })],
+  "from to": [question("NumberRangeQuestion", "amt", "object", false, { min: 0, max: 50000, step: 10000, slider_type: "from_to" })],
+  town: [question("ZIPInputQuestion", "zip", "string", true, { maps: { enabled: true, jobs: { validate: true, autocomplete: true }, fills: { city: "town" } } }), question("FreeTextQuestion", "town", "string", false)],
+  amount: [question("CurrencyInputQuestion", "sum", "currency", false, { default: 1500 })]
 };
 type First = keyof typeof FIRST;
 
@@ -53,11 +57,11 @@ async function api(method: string, path: string, body?: unknown): Promise<Obj> {
 async function make(engine: Engine, first: First): Promise<string> {
   const slug = `t24-${++made}`;
   const screen = (no: number, components: Obj[], button = true) => api("POST", "/sections", {
-    section_name: `${slug} screen ${no}`, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Screen " + no, continue_mode: "button",
+    section_name: `${slug} screen ${no}`, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "Screen " + no, continue_mode: button || first === "two sections" ? "button" : "auto_advance",
     content_json: { components: [...components, ...(button ? [{ type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }] : [])] }
   });
   // "two sections": the ZIP stands in a section of its own, the list and Continue in the next one, both on the first screen.
-  const together = first === "two sections", ones = [await screen(1, FIRST[first], !together), ...(together ? [await screen(1, [list(true)])] : [])];
+  const together = first === "two sections", ones = [await screen(1, FIRST[first], !together && first !== "other"), ...(together ? [await screen(1, [list(true)])] : [])];
   const two = await screen(2, [question("FreeTextQuestion", "two", "string", true, { label: "SCREEN 2" })]);
   const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
   const f = q.funnels[0];
@@ -65,6 +69,8 @@ async function make(engine: Engine, first: First): Promise<string> {
   await api("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   const shared = await api("GET", `/quotes/${q.public_id}/shared-page`);
   await api(shared.shared_page ? "PUT" : "POST", `/quotes/${q.public_id}/shared-page`, { sections: ones.map((s) => ({ section_id: s.id })) });
+  // The town fills itself by the ZIP where the funnel shows earlier answers (its setting, newer engine only).
+  if (first === "town") await api("PATCH", "/funnels/" + f.public_id, { show_prior_answers: true });
   if (engine === "older") await markOlderEngine(rig.bindings.DB, f.public_id);
   await api("PUT", `/quotes/${q.public_id}/activation/visitor`, { enabled: true, slug });
   return slug;
@@ -100,6 +106,7 @@ class Visit {
   all: Obj[] = [];
   errors: string[] = [];
   asked = 0;
+  posts: string[] = [];
   private lastTrack = Date.now();
   private known: string[] = [];
   private hold: boolean;
@@ -116,6 +123,7 @@ class Visit {
     page.on("pageerror", (e) => v.errors.push(String(e)));
     page.on("framenavigated", (f) => { if (f === page.mainFrame()) v.loads++; });
     page.on("request", (r) => {
+      if (r.method() === "POST" && !/\/lg\/track$/.test(r.url())) v.posts.push(new URL(r.url()).pathname);
       if (new URL(r.url()).pathname !== "/lg/track") return;
       v.lastTrack = Date.now();
       try { v.all.push(...JSON.parse(r.postData() ?? "{}").events); } catch { v.errors.push("a /lg/track nobody can read"); }
@@ -126,6 +134,8 @@ class Visit {
       if (MAIN[engine].test(new URL(route.request().url()).pathname)) { v.asked++; if (v.hold) await v.gate; }
       await route.fallback();
     });
+    // The stand-in for the ZIP's town.
+    await page.route("**/lg/dyn/l1/zip-town**", (route) => route.fulfill({ json: { city: "New York", state: "NY" } }));
     const answer = await page.goto(`${rig.origin}/lg/${slug}`, { waitUntil: "commit" });
     if (answer?.status() !== 200) throw new Error("visitor page: " + answer?.status());
     await v.standsThere(first);
@@ -134,11 +144,11 @@ class Visit {
   }
   /** The first screen is on the page: its field can be seen and its words are the page's own. While the script is held it has done nothing. */
   async standsThere(first: First) {
-    await this.page.locator(first === "list" ? "select:visible" : "input:visible").first().waitFor();
+    await this.page.locator(first === "list" ? "select:visible" : first === "other" ? "button:visible" : "input:visible").first().waitFor();
     await this.until("the main script's request", () => this.asked > 0);
     await this.page.waitForTimeout(250);
     this.known = [...new Set([...this.known, ...this.frames.at(-1) ?? []])];
-    expect(this.known, "set-up: screen 1 is what stands there").toContain("Continue");
+    expect(this.known, "set-up: screen 1 is what stands there").toContain(first === "other" ? "Other" : "Continue");
     expect(this.known, "set-up: screen 1 is what stands there").not.toContain("SCREEN 2");
   }
   async until(what: string, done: () => boolean | Promise<boolean>, ms = 10_000) {
@@ -170,17 +180,20 @@ class Visit {
   async started() { await this.until("the script's first word", () => this.all.some((e) => e.event_type === "section_view")); await this.page.waitForTimeout(300); }
   async arrives() { await this.stillHeld(); this.open(); await this.started(); }
   /** A new load of the page, the script held again; what came before stays in `before`. */
-  async reloadsHeld(): Promise<Obj[]> {
+  reloadsHeld = (first: First = "zip") => this.comesHeld(first, async () => { await this.page.reload({ waitUntil: "commit" }); });
+  /** Away and Back without the page cache (the test browser has none): the browser loads the page anew and puts its fields back. */
+  async returnsHeld(first: First) { await this.quiet(); await this.page.goto("about:blank"); return this.comesHeld(first, async () => { await this.page.goBack({ waitUntil: "commit" }); }); }
+  private async comesHeld(first: First, how: () => Promise<void>): Promise<Obj[]> {
     await this.quiet();
-    const before = this.all; this.all = []; this.asked = 0; this.hold = true; this.shut(); this.frames = [];
-    await this.page.reload({ waitUntil: "commit" });
-    await this.standsThere("zip");
+    const before = this.all; this.all = []; this.asked = 0; this.hold = true; this.shut(); this.frames = []; this.posts = [];
+    await how();
+    await this.standsThere(first);
     this.all = this.all.filter((e) => { const late = Object.is(e.page_view_id, before[0]?.page_view_id); if (late) before.push(e); return !late; });
     return before;
   }
   async quiet() { const from = Date.now(); while (Date.now() - from < 10_000 && (Date.now() - from < 900 || Date.now() - this.lastTrack < 1200)) await this.page.waitForTimeout(50); }
   screens(): number[] { const out: number[] = []; for (const f of this.frames) { const s = f.includes("SCREEN 2") ? 2 : 1; if (f.length && out.at(-1) !== s) out.push(s); } return out; }
-  sentences(): string[] { return [...new Set([...this.native, ...this.frames.flat().filter((w) => !this.known.includes(w) && !SCREEN_2.includes(w))])]; }
+  sentences(): string[] { return [...new Set([...this.native, ...this.frames.flat().filter((w) => !this.known.includes(w) && !SCREEN_2.includes(w) && !/^[\d,.$ ]+$/.test(w))])]; }
   /** How often a sentence came up, and how many of it stood there at once. */
   cameUp(sentence: string) {
     const each = this.frames.map((f) => f.filter((w) => w === sentence).length);
@@ -358,9 +371,9 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
   }, false), CASE_MS);
 
   // Two cases more than the table has, asked for by the manager.
-  it(`more 1, ${engine}: 10001 typed; reload, the browser puts it back; script arrives; Continue`, () => visiting(engine, "zip", async (v) => {
+  it(`more 1, ${engine}: 10001 typed; away and Back, the browser puts it back; script arrives; Continue`, () => visiting(engine, "zip", async (v) => {
     await v.types("zip", "10001"); await v.leaves();
-    await v.reloadsHeld();
+    await v.returnsHeld("zip");
     expect(await v.value("zip"), "set-up: the browser itself put the text back").toBe("10001");
     await v.arrives();
     const after = await v.value("zip");
@@ -373,6 +386,7 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
 
   it(`more 2, ${engine}: two sections on the first screen, one field each, both filled; script arrives; Continue`, () => visiting(engine, "two sections", async (v) => {
     await v.types("zip", "10001");
+    await v.leaves();
     await v.box("list").focus();
     await v.page.keyboard.type("Mead", { delay: 25 });
     expect([await v.value("zip"), await v.value("list")], "set-up: both filled before the script").toEqual(["10001", "bramble"]);
@@ -386,4 +400,107 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     expect.soft([...new Set(of(c, "answer_change").map((e) => `${e.internal_field} ${e.answer_value_normalized} ${e.answer_source}`))].sort(), "answer_change").toEqual(["list bramble user_selected", "zip 10001 user_selected"]);
     expect.soft(of(c, "continue_click").length, "Continue events").toBe(1);
   }), CASE_MS);
+
+  // Rows 9 to 12, from the manager's words. "As when typed later" is the same case with the script let through first ("later").
+  it(`row 9, ${engine}: picked from the Other list, went on, came back; the browser restores the page; script arrives`, () => visiting(engine, "other", async (v) => {
+    const list = v.page.locator("select").first();
+    await v.page.locator("button:visible").filter({ hasText: /^\s*Other\s*$/ }).first().tap();
+    await list.focus();
+    await v.page.keyboard.press("t");
+    await v.until("screen 2", () => v.screens().at(-1) === 2);
+    await v.page.waitForTimeout(300);
+    await v.page.locator("[data-lg-back]:visible").first().tap();
+    await v.until("screen 1 again", () => v.screens().at(-1) === 1);
+    const before = await v.returnsHeld("other");
+    expect(before.some((e) => e.event_type === "answer_change" && e.answer_value_normalized === "tractor"), "set-up: Tractor was answered").toBe(true);
+    let by = "the browser itself";
+    if (await list.inputValue() !== "tractor") { by = "the test, as a browser would"; await list.evaluate((el: any) => { el.value = "tractor"; }); }
+    await v.arrives();
+    await v.page.waitForTimeout(1500);
+    const c = await v.came(1, []);
+    tell("9", engine, c, `list put back by ${by}; other requests ${JSON.stringify(v.posts)}`);
+    expect.soft(c.screens, "stays on that screen").toEqual([1]);
+    expect.soft(c.events.filter((e) => /^(answer_change|continue_click|section_continue)/.test(e)), "no event of an answer or a going on").toEqual([]);
+    expect.soft(v.posts, "no auction asked").toEqual([]);
+    expect.soft(c.stored, "stored answers").toEqual({ car: "tractor user_selected" });
+  }, false), CASE_MS);
+
+  for (const when of ["later", "before the script"] as const) {
+    const later = when === "later", let_ = async (v: Visit) => { if (!later) await v.arrives(); };
+    it(`row 10, ${engine}, typed ${when}: 42000 in the To box, the rail holds only 40000; Continue`, () => visiting(engine, "from to", async (v) => {
+      const to = v.page.locator('[data-lg-field="amt_max"] input[type="number"]'), rail = v.page.locator('[data-lg-field="amt_max"] input[type="range"]');
+      await to.tap(); await v.page.keyboard.press("ControlOrMeta+a"); await v.page.keyboard.type("42000", { delay: 25 }); await v.leaves();
+      expect(await to.inputValue(), "set-up: typed").toBe("42000");
+      await let_(v);
+      const after = [await to.inputValue(), await rail.inputValue()];
+      await v.continues();
+      const c = await v.came(2, []);
+      tell(`10 (${when})`, engine, c, `To box and rail ${after}, after Continue ${await to.inputValue()}`);
+      expect.soft(after[0], "42000 stands there").toBe("42000");
+      expect.soft(await to.inputValue(), "42000 stands there after Continue").toBe("42000");
+      expect.soft(c.screen, "screen").toBe(2);
+      expect.soft(c.sentences, "sentences the visitor saw").toEqual([]);
+      expect.soft(c.stored, "stored answers").toEqual({ amt_max: "42000 user_selected" });
+      expect.soft([...new Set(c.events.filter((e) => /^answer_change/.test(e)))], "answer_change").toEqual(["answer_change amt_max 42000 user_selected"]);
+    }, !later), CASE_MS);
+
+    // The older engine has no town that fills itself: rows 11 (town) and 12 exist on the newer one only.
+    if (engine === "newer") it(`row 11, ${engine}, typed ${when}: ZIP typed and left, the town fills itself; Continue`, () => visiting(engine, "town", async (v) => {
+      await v.types("zip", "10001"); await v.leaves();
+      await let_(v);
+      const end = Date.now() + 3000;
+      while (!await v.value("town") && Date.now() < end) await v.page.waitForTimeout(50);
+      const town = await v.value("town");
+      await v.continues();
+      const c = await v.came(2, ["zip", "town"]);
+      tell(`11 (${when})`, engine, c, "town before Continue " + JSON.stringify(town));
+      expect.soft(town, "the town stands there").toBe("New York");
+      expect.soft(c.screen, "screen").toBe(2);
+      expect.soft(c.stored.zip, "stored ZIP").toBe("10001 user_selected");
+      expect.soft(c.stored.town?.split(" ").slice(0, 2).join(" "), "stored town").toBe("New York");
+    }, !later), CASE_MS);
+
+    it(`row 11, ${engine}, an amount with a default, 2500 typed ${when}; Continue`, () => visiting(engine, "amount", async (v) => {
+      const box = v.page.locator('[data-lg-question="q_sum"] input, input[data-lg-question="q_sum"]').first();
+      await box.tap(); await v.page.keyboard.press("ControlOrMeta+a"); await v.page.keyboard.type("2500", { delay: 25 }); await v.leaves();
+      await let_(v);
+      const shown = await box.inputValue();
+      await v.continues();
+      const c = await v.came(2, []);
+      tell(`11, amount (${when})`, engine, c, "box shows " + JSON.stringify(shown));
+      expect.soft(shown.replace(/\D/g, ""), "the box shows what was typed").toBe("2500");
+      expect.soft(c.screen, "screen").toBe(2);
+      expect.soft(c.stored, "what the box shows is what is stored").toEqual({ sum: "2500 user_selected" });
+    }, !later), CASE_MS);
+  }
+
+  // At c80f53eb1 the untouched box is empty while the default 1500 is stored: held to the record, and told to the manager.
+  it(`row 11, ${engine}, an amount with a default, untouched; script arrives; Continue`, () => visiting(engine, "amount", async (v) => {
+    const box = v.page.locator('[data-lg-question="q_sum"] input, input[data-lg-question="q_sum"]').first();
+    await v.arrives();
+    const shown = await box.inputValue();
+    await v.continues();
+    const c = await v.came(2, []);
+    tell("11, amount (untouched)", engine, c, "box shows " + JSON.stringify(shown));
+    expect({ shown, screen: c.screen, stored: c.stored }).toEqual({ shown: "", screen: 2, stored: { sum: "1500 default_applied" } });
+  }), CASE_MS);
+
+  if (engine === "newer") it(`row 12, ${engine}: a town typed over the filled-in one, then reload; script arrives; Continue`, () => visiting(engine, "town", async (v) => {
+    await v.types("zip", "10001"); await v.leaves();
+    await v.until("the filled-in town", async () => await v.value("town") === "New York");
+    await v.box("town").tap(); await v.page.keyboard.press("ControlOrMeta+a"); await v.page.keyboard.type("Yonkers", { delay: 25 }); await v.leaves();
+    await v.page.waitForTimeout(600);
+    expect((await v.stored()).town, "set-up: the hand-typed town is stored").toBe("Yonkers user_selected");
+    await v.reloadsHeld("town");
+    await v.arrives();
+    await v.page.waitForTimeout(1500);
+    const shown = await v.value("town"), kept = (await v.stored()).town;
+    await v.continues();
+    const c = await v.came(2, ["zip", "town"]);
+    tell("12", engine, c, `town after the reload: field ${JSON.stringify(shown)}, stored ${JSON.stringify(kept)}`);
+    expect.soft(["", "Yonkers"], "no other town stands there").toContain(shown);
+    expect.soft(kept, "stored after the reload").toBe("Yonkers user_selected");
+    expect.soft(c.screen, "screen").toBe(2);
+    expect.soft(c.stored.town, "stored after Continue").toBe("Yonkers user_selected");
+  }, false), CASE_MS);
 });
