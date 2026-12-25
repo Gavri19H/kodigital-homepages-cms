@@ -491,6 +491,9 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
     { dryRun: false },
   );
 
+  const t10bad = result.explain.providers_responded.filter((p) => p.provider_error_reason !== null || p.status === null || p.status >= 400);
+  const t10late = t10bad.some((p) => (p.latency_ms ?? 0) > 2000);
+  if (t10bad.length > 0) result = { ...result, status: "unfilled", banners: [], banners_html: "" };
   // RED LINE 2: a tampered binding is 422 + tampered flag, NO writes.
   if (result.status === "tampered") {
     return jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422, clearBotToken);
