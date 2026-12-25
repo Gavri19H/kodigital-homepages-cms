@@ -4,6 +4,7 @@ import {
   cleanPayProReturnUrl, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
   type Checkout, type CheckoutError, type PayProAttempt, type PayProReturn, type ProviderMount,
 } from "./common";
+import { showWayOn } from "./way-on";
 
 const provider = "paypro";
 const storeOrigin = "https://store.payproglobal.com";
@@ -448,7 +449,11 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     const active = error.code === "PURCHASE_ALREADY_ACTIVE" || error.code === "UPSELL_ALREADY_OWNED";
     ended = true;
     if (attempt) clearAttempt(quote, attempt.attemptId, key);
-    present(() => { button(); ui.showError(text(active ? addon ? "addon_owned" : "paypro_already_active" : paymentErrorKey(error.code, "open_failed"))); });
+    present(() => {
+      button();
+      if (active && !addon) showWayOn(uiHost, ui, ctx.engine, text("paypro_already_active"));
+      else ui.showError(text(active ? "addon_owned" : paymentErrorKey(error.code, "open_failed")));
+    });
     ctx.fail(active ? "already_purchased" : "technical");
   }
 
