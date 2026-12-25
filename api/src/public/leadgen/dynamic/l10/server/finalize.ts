@@ -136,12 +136,15 @@ async function resolveRenewalPrice(env: Env, offer: DynPaymentOffer, productId: 
   }
 }
 
-async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, productId: string) {
+async function scheduleRenewal(
+  api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, productId: string, confirm?: () => Promise<void>,
+) {
   const state = await scheduleAlreadyExists(api, sub);
   if (state.kind === "already") return "already";
   const transition = deriveTransition(sub);
   if (!transition) return state.kind === "partial" ? "already" : "none-needed";
   const price = await resolveRenewalPrice(env, offer, productId, transition);
+  await confirm?.();
   try {
     let schedule: Schedule;
     if (state.kind === "partial") {
@@ -314,8 +317,52 @@ async function stampSubscription(
   report(c, attempt, reason);
 }
 
-async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
+type Confirmation = Omit<Subscription, "latest_invoice"> & {
+  cancel_at?: number | null; cancel_at_period_end?: boolean; canceled_at?: number | null; pending_setup_intent?: Ref;
+  latest_invoice?: Invoice & { status?: string; billing_reason?: string; post_payment_credit_notes_amount?: number };
+};
+type FirstPayment = {
+  status: string; latest_charge?: { paid?: boolean; amount_refunded?: number; refunded?: boolean; disputed?: boolean } | string | null;
+};
+
+// Without the page nobody vouches for the buyer. Stripe calls a trial or a first payment of 0 "trialing" or "active"
+// before any card is given, and a refund changes neither the subscription nor its invoice. Anything unclear is a no.
+async function confirmPurchase(api: StripeApi, id: string): Promise<void> {
+  const refuse = () => new OfferError("FINALIZE_NOT_CONFIRMED", 409);
+  const unread = () => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); };
+  const sub = await api.call<Confirmation>({
+    method: "GET", path: "/v1/subscriptions/" + encodeURIComponent(id), params: { expand: ["latest_invoice.payments"] },
+  }).catch(unread);
+  const invoice = sub?.latest_invoice;
+  if (sub?.id !== id || sub.status !== "active" && sub.status !== "trialing" ||
+      sub.cancel_at || sub.cancel_at_period_end || sub.canceled_at || sub.pending_setup_intent ||
+      invoice?.status !== "paid" || invoice.billing_reason !== "subscription_create" || invoice.post_payment_credit_notes_amount) throw refuse();
+  if (invoice.amount_paid === 0) {
+    if (!idOf(sub.default_payment_method)) throw refuse();
+    return;
+  }
+  const payments = (invoice.payments?.data ?? []).map(({ payment }) => idOf(payment.payment_intent));
+  if (!payments.length) throw refuse();
+  let paid = false;
+  for (const payment of payments) {
+    if (!payment) throw refuse();
+    const intent = await api.call<FirstPayment>({
+      method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(payment), params: { expand: ["latest_charge"] },
+    }).catch(unread);
+    const charge = intent?.latest_charge;
+    // An attempt that didn't go through can stay beside the one that did.
+    if (intent?.status !== "succeeded") continue;
+    // A partial refund counts as a refund.
+    if (!charge || typeof charge === "string" || !charge.paid || charge.amount_refunded !== 0 || charge.refunded || charge.disputed) throw refuse();
+    paid = true;
+  }
+  if (!paid) throw refuse();
+}
+
+async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string, unattended = false) {
   const api = createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, attempt.mode) });
+  const confirm = unattended ? () => confirmPurchase(api, attempt.providerRef!) : undefined;
+  await confirm?.();
   const sub = await api.call<Subscription>({
     method: "GET", path: "/v1/subscriptions/" + encodeURIComponent(attempt.providerRef!),
     params: { expand: ["latest_invoice", "default_payment_method", "schedule"] },
@@ -325,14 +372,18 @@ async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: Dy
   if (sub.status === "canceled" || sub.status === "incomplete_expired") throw new OfferError("FINALIZE_GONE", 410);
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
   try {
-    return await finalizeActiveSubscription(c, attempt, offer, api, sub);
+    // The buyer can cancel while we work, so the job asks again right before the plan change.
+    return await finalizeActiveSubscription(c, attempt, offer, api, sub, confirm);
   } catch (error) {
+    if (error instanceof OfferError && error.code === "FINALIZE_NOT_CONFIRMED") throw error;
     report(c, attempt, error instanceof OfferError ? error.code : "FINALIZE_INTERNAL", "paid-failure");
     throw error;
   }
 }
 
-async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, api: StripeApi, sub: Subscription) {
+async function finalizeActiveSubscription(
+  c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, api: StripeApi, sub: Subscription, confirm?: () => Promise<void>,
+) {
   if (!sub.metadata) throw new OfferError("FINALIZE_METADATA_INVALID", 422);
   const invoice = sub.latest_invoice;
   if (!Number.isSafeInteger(invoice?.amount_paid) || invoice.amount_paid < 0 ||
@@ -340,7 +391,7 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
     throw new OfferError("FINALIZE_INVOICE_INVALID", 502);
   }
   const hint = await firstAcquisition(api, sub);
-  const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt.productId);
+  const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt.productId, confirm);
   const method = sub.default_payment_method;
   const cardFunding = typeof method === "object" ? method?.card?.funding ?? null : null;
   try {
@@ -441,18 +492,33 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
 
 const SWEEP_LIMIT = 10;
 
+/** The moment of the release; undefined when the setting is missing or no ISO time with its zone. */
+export function finalizeSince(setting: unknown): Date | undefined {
+  if (typeof setting !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(setting)) return undefined;
+  const since = new Date(setting);
+  return Number.isNaN(since.getTime()) ? undefined : since;
+}
+
 // The buyer can close the page right after paying. The minute job finishes those purchases through the page's own
 // finalize step, under the page's own lock. Unpaid attempts stay untouched; the start moves on every minute so that
-// they never hold up a paid one. Stripe drops an unpaid subscription after 23 hours.
+// they never hold up a paid one. Stripe drops an unpaid subscription after 23 hours. Only attempts made after
+// DYN_FINALIZE_SINCE are taken; without a readable ISO time there, the job does nothing.
 export async function finalizeOpenAttempts(env: Env, now: Date): Promise<void> {
+  const since = finalizeSince(env.DYN_FINALIZE_SINCE);
+  if (since === undefined) {
+    console.error("DYN_FINALIZE_SINCE is missing or not an ISO time, so purchases with a closed page are not finished.");
+    return;
+  }
+  const from = since.toISOString();
   const open = `FROM leadgen_dyn_pay_attempts WHERE provider = 'stripe' AND kind = 'plan' AND status = 'requires_payment'
-    AND provider_ref IS NOT NULL AND created_at BETWEEN datetime(?1, '-48 hours') AND datetime(?1, '-2 minutes')`;
+    AND provider_ref IS NOT NULL AND created_at BETWEEN datetime(?1, '-48 hours') AND datetime(?1, '-2 minutes')
+    AND created_at > datetime(?2)`;
   const at = now.toISOString();
-  const total = (await env.DB.prepare("SELECT COUNT(*) AS n " + open).bind(at).first<{ n: number }>())?.n ?? 0;
+  const total = (await env.DB.prepare("SELECT COUNT(*) AS n " + open).bind(at, from).first<{ n: number }>())?.n ?? 0;
   if (!total) return;
   const start = Math.floor(now.getTime() / 60_000) * SWEEP_LIMIT % total;
-  const { results } = await env.DB.prepare("SELECT attempt_id AS id " + open + " ORDER BY created_at, attempt_id LIMIT ?2 OFFSET ?3")
-    .bind(at, SWEEP_LIMIT, start).all<{ id: string }>();
+  const { results } = await env.DB.prepare("SELECT attempt_id AS id " + open + " ORDER BY created_at, attempt_id LIMIT ?3 OFFSET ?4")
+    .bind(at, from, SWEEP_LIMIT, start).all<{ id: string }>();
   const pending: Promise<unknown>[] = [];
   const c = { env, executionCtx: { waitUntil: (work: Promise<unknown>) => { pending.push(work); } } } as unknown as PaymentContext;
   for (const { id } of results) {
@@ -463,12 +529,12 @@ export async function finalizeOpenAttempts(env: Env, now: Date): Promise<void> {
       const userId = offer.payment_settings?.identity === "app_account" ? attempt.buyerKey : undefined;
       await withVisitorLock(env.DB, purchaseLockKey({ userId }, id), async () => {
         const current = await getAttempt(env.DB, id);
-        if (current?.status === "requires_payment" && current.providerRef) await finalizePayment(c, current, offer, userId);
+        if (current?.status === "requires_payment" && current.providerRef) await finalizePayment(c, current, offer, userId, true);
       }, { ttlMs: 120_000 });
     } catch (error) {
       const code = error instanceof OfferError || error instanceof PayLockBusyError ? error.code : "FINALIZE_INTERNAL";
-      // Not paid yet, given up, or the page is finishing it right now.
-      if (code !== "FINALIZE_NOT_ACTIVE" && code !== "FINALIZE_GONE" && !(error instanceof PayLockBusyError)) {
+      // Not confirmed or paid, given up or back, or the page is finishing it right now.
+      if (code !== "FINALIZE_NOT_CONFIRMED" && code !== "FINALIZE_NOT_ACTIVE" && code !== "FINALIZE_GONE" && !(error instanceof PayLockBusyError)) {
         console.warn("FINALIZE_SWEEP_FAILED", { attemptId: id, code });
       }
     }

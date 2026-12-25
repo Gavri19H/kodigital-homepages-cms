@@ -67,6 +67,8 @@ export interface Env {
   LEADGEN_CONFIG_SIGNING_KEY?: string;
   /** Optional API base URL read only by test-mode Stripe calls. */
   DYN_STRIPE_API_BASE?: string;
+  /** ISO time with its zone. The minute job finishes only payment attempts made after it; unset turns the job off. */
+  DYN_FINALIZE_SINCE?: string;
 
   OPENAI_API_KEY?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;

@@ -682,7 +682,42 @@ describe("the buyer who closes the page right after paying", () => {
   const sweep = async () => (await import("../src/public/leadgen/dynamic/l10/server/finalize")).finalizeOpenAttempts(env, new Date());
   const age = (minutes: number) => env.DB.prepare("UPDATE leadgen_dyn_pay_attempts SET created_at = datetime('now', ?)").bind(`-${minutes} minutes`).run();
   const status = async (id = attemptId) => (await env.DB.prepare("SELECT status FROM leadgen_dyn_pay_attempts WHERE attempt_id = ?").bind(id).first<{ status: string }>())!.status;
-  beforeEach(() => transition(12));
+  beforeEach(() => {
+    transition(12);
+    env.DYN_FINALIZE_SINCE = "2020-01-01T00:00:00Z";
+    Object.assign(sub.latest_invoice, { status: "paid", billing_reason: "subscription_create" });
+    charge = { paid: true, amount_refunded: 0 };
+    routes.set("GET " + stripe + piPath, () => Response.json({ id: "pi_initial", status: "succeeded", latest_charge: charge }));
+  });
+  let charge: { paid: boolean; amount_refunded: number };
+
+  it.each([undefined, "", "soon", "5", "2020-01-01"])("does nothing with the setting %s", async setting => {
+    env.DYN_FINALIZE_SINCE = setting;
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await age(5);
+    await sweep();
+    expect(stripeCalls()).toHaveLength(0);
+    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("DYN_FINALIZE_SINCE"));
+  });
+
+  it("treats a part of the first payment given back as a refund", async () => {
+    charge.amount_refunded = 1;
+    await age(5);
+    await sweep();
+    expect(stripeCalls("POST")).toHaveLength(0);
+    expect(await status()).toBe("requires_payment");
+  });
+
+  it("leaves a buyer alone who cancels while the job is working", async () => {
+    await age(5);
+    routes.set("GET " + stripe + schedules, () => {
+      Object.assign(sub, { cancel_at_period_end: true });
+      return Response.json({ data: [], has_more: false });
+    });
+    await sweep();
+    expect(stripeCalls("POST")).toHaveLength(0);
+    expect(slack.postDynAlert).not.toHaveBeenCalled();
+  });
 
   it("changes to the other plan once when the job runs twice, and the page gets the same receipt later", async () => {
     await age(5);
