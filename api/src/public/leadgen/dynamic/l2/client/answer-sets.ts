@@ -31,10 +31,6 @@ export const hooks: Partial<LgDynHooks> = {
   answer(key, value) {
     apply(key, value);
   },
-  takenBack(keys) {
-    const saved = engine?.answers() ?? {};
-    for (const key of keys) apply(key, saved[questions.get(key)?.field ?? ""]);
-  },
 };
 
 function apply(key: string, value: unknown): void {

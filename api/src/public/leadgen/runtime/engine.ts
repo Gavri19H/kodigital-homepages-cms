@@ -784,19 +784,6 @@ export class LgEngine {
   // one has fired, so an emptied `ckpts` is both the resume-navigation input
   // AND the switched signal.
   private ckpts: string[] = [];
-  /*LG_DYN*/ // After a switch: the first variant, its checkpoints, the pages passed and the answers they gave.
-  private route: { from: string; ckpts: string[]; passed: string[]; answers: string } | undefined;
-  // After a switch the target plan's order leads, not the page's (funnels can share screens).
-  private order: number[] | undefined;
-  private reloaded: number | undefined; // The screen a reload interrupted, until the rule is asked again.
-  private inOrder(indices: number[]): number[] {
-    const { order } = this;
-    return order ? indices.sort((a, b) => order.indexOf(a) - order.indexOf(b)) : indices;
-  }
-  private answersOf(sections: string[]): string {
-    return JSON.stringify(Object.entries(this.store.state.answers)
-      .filter(([, entry]) => sections.includes(entry.section_public_id)).map(([field, entry]) => [field, String(entry.value)]).sort());
-  } /*END_LG_DYN*/
 
   constructor(root: HTMLElement, config: LgPublicConfig, preview: boolean) {
     this.root = root;
@@ -890,42 +877,6 @@ export class LgEngine {
           dynamic.c("answer", field, value);
           this.afterAnswerMutation();
         },
-        takeBack: (picks, saved) => {
-          const { answers } = store.state;
-          const taken: typeof answers = {};
-          const keys = new Set<string>();
-          const all = [...picks] as HTMLInputElement[];
-          for (const pick of all) {
-            const { questionEl, component } = this.questionAt(pick);
-            const field = pick.closest("[data-lg-field]")?.getAttribute("data-lg-field") || component?.internal_field || "";
-            // A Make also saved the list it was picked from (vAns).
-            for (const name of config.vehicle ? [field, field + "_snapshot"] : [field]) {
-              const entry = answers[name];
-              if (entry) taken[name] = entry;
-              delete answers[name];
-              if (saved?.[name]) answers[name] = saved[name]!;
-            }
-            keys.add(field).add(component?.question_key || field);
-            const value = answers[field]?.value;
-            // A Year / Model goes, and comes back, with the Make / Year it hangs on.
-            if ((taken[field] || value !== undefined) && !pick.hasAttribute("data-lg-vehicle")) {
-              all.push(...vehicleQs(root, field) as HTMLInputElement[]);
-            }
-            if (questionEl) render.applySelectionClasses(questionEl, value ?? []);
-            const sectionEl = pick.closest(render.SECTION_SEL);
-            if (value !== undefined && sectionEl) render.setFieldError(sectionEl, field, null);
-            if (!pick.matches(INPUT_SEL)) continue;
-            pick.value = String(value ?? pick.getAttribute("value") ?? "");
-            // An Other list can't show a main choice.
-            if ((pick as unknown as HTMLSelectElement).selectedIndex < 0) pick.value = "";
-            // Draw a slider once, when its last control stands: a rail alone would round a typed box.
-            const controls = pick.closest(".lg-range")?.querySelectorAll(INPUT_SEL);
-            if (controls && controls[controls.length - 1] === pick && syncSlider(pick) === null) render.updateRangeDisplay(pick);
-          }
-          dynamic.c("takenBack", [...keys], !!saved);
-          this.afterAnswerMutation();
-          return taken;
-        },
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
         sectionValid: index => {
@@ -946,7 +897,6 @@ export class LgEngine {
           if (destination && section && !this.paidNextPending()) this.paidNext = { section, destination };
           this.handleContinue(root);
         },
-        order: () => this.order,
         goTo: i => {
           if (this.finalized || i === this.si || !this.visibleIndexes().includes(i)) return;
           store.pushBack(this.si);
@@ -1061,17 +1011,6 @@ export class LgEngine {
     }
     this.applyDrafts(true);
 
-    /*LG_DYN*/ // A reload on a screen of the funnel an answer led to: ask the rule again from its page.
-    const shown = this.currentSection() as PopupSection | null;
-    // A screen both funnels hold does not tell them apart: the switch left a mark.
-    const asked = config.sections.findIndex(s => s.section_public_id === this.ckpts[this.ckpts.length - 1]);
-    const marked = this.routeMark() === config.funnel_variant_id && state.back_stack.includes(asked);
-    const routed = __LG_DYN__ && restored && this.planMeta && this.ckpts.length > 0 && shown &&
-      (marked || !this.planMeta.has(shown.section_public_id)) && !shown.lgPopupOpened;
-    if (!restored) this.routeMark("");
-    this.reloaded = routed ? this.si : undefined;
-    if (routed) store.setSectionIndex(Math.max(0, asked));
-    /*END_LG_DYN*/
     normalizeSection();
     this.enterPage(null, false, this.si !== start);
     /*LG_DYN*/ if (__LG_DYN__) this.dynRecheck?.forEach(cb => cb()); /*END_LG_DYN*/
@@ -1085,7 +1024,6 @@ export class LgEngine {
     this.resume = undefined;
     if (go) go();
     if (!attempt) render.showRuntimeNotice(this.currentSectionEl() || root, FRIENDLY_ERROR);
-    /*LG_DYN*/ if (routed) void this.maybeSwitch(); /*END_LG_DYN*/
   }
 
   // Defer attribution, including the Meta hook, until the session, bucket and
@@ -1296,7 +1234,6 @@ export class LgEngine {
     const { sections } = this.config;
     const all = visibleSectionIndexes(sections, this.evalAnswers());
     const meta = this.planMeta;
-    /*LG_DYN*/ if (__LG_DYN__ && meta && this.order) return this.inOrder(all.filter(i => meta.has(sections[i]!.section_public_id))); /*END_LG_DYN*/
     // visibleSectionIndexes returns only indexes of existing sections.
     return meta ? all.filter((i) => meta.has(sections[i]!.section_public_id)) : all;
   }
@@ -1773,7 +1710,6 @@ export class LgEngine {
       const slot = meta.get(section.section_public_id);
       if (slot && slot[0] === anchor[0]) out.push(index);
     });
-    /*LG_DYN*/ if (__LG_DYN__) return this.inOrder(out); /*END_LG_DYN*/
     return out;
   }
 
@@ -1834,14 +1770,6 @@ export class LgEngine {
   // wire keys (k/f/v/s/a request; sw/k/v/so/cv/pp/r response) — the P4a
   // /lg/ck protocol is server+engine-internal; short keys keep the
   // client leg inside its byte budget (esbuild does not mangle object keys).
-  /*LG_DYN*/ private routeMark(from?: string): string | null {
-    try {
-      if (from !== undefined) sessionStorage.setItem("lgd:routed", from);
-      return sessionStorage.getItem("lgd:routed");
-    } catch {
-      return null;
-    }
-  } /*END_LG_DYN*/
   private async maybeSwitch(): Promise<void> {
     const store = this.store;
     const cfg = this.config;
@@ -1863,13 +1791,7 @@ export class LgEngine {
     // failure throws (caught). Any failure (gate/network/parse/non-switch) =>
     // out stays null => the ONE fallback below fires the unchanged
     // synchronous advance (fail-open).
-    /*LG_DYN*/ const { route, reloaded } = this;
-    this.reloaded = undefined;
-    const same = route !== undefined && route.answers === this.answersOf(route.passed); /*END_LG_DYN*/
-    if (
-      /*LG_DYN*/ !same && /*END_LG_DYN*/
-      sec !== null && this.ckpts.includes(sec.section_public_id)
-    ) {
+    if (sec !== null && this.ckpts.includes(sec.section_public_id)) {
       /*LG_DYN*/ if (paid) paid.checking = true; /*END_LG_DYN*/
       try {
         const res = await fetch("/lg/ck", {
@@ -1913,7 +1835,6 @@ export class LgEngine {
     // copies it through to the actual wire payload unchanged (TS types never
     // affect what a plain object spread actually carries at runtime).
     this.beacons.setEnvelope({ funnel_variant_id: out.v, assignment_reason: out.ar, routed_from_variant: ov } as Partial<LgEnvelopeBase>);
-    /*LG_DYN*/ if (route) this.beacons.setEnvelope({ routed_from_variant: route.from === out.v ? undefined : route.from } as Partial<LgEnvelopeBase>); /*END_LG_DYN*/
     // Overwrite config's binding fields IN PLACE with the target's so the
     // auction (buildAuctionRequest) re-validates against the TARGET; the
     // re-issued token rides the store (a plain field write — memory-only, sent
@@ -1923,45 +1844,13 @@ export class LgEngine {
     cfg.section_order_hash = out.so;
     cfg.content_version = out.cv;
     st.signed_config_token = out.k;
-    /*LG_DYN*/ if (__LG_DYN__) {
-      const from = route?.from ?? ov, ckpts = route?.ckpts ?? this.ckpts;
-      const { back_stack } = st, at = back_stack.indexOf(this.si);
-      const shown = new Set([...(at < 0 ? back_stack : back_stack.slice(0, at)), this.si].flatMap(i => this.pageIndicesFor(cfg.sections[i]!.section_public_id)));
-      const passed = [...shown].map(i => cfg.sections[i]!.section_public_id);
-      const { pp } = out;
-      // Pages passed come first, so Back finds them and none is shown twice.
-      const kept = [...(this.planMeta ?? [])].filter(([id]) => passed.includes(id))
-        .map(([id, [page, slot, reason]]) => ({ section_public_id: id, page_id: this.pageIds[page]!, slot_id: slot, assignment_reason: reason }) as unknown as LgPlanWinner);
-      const plan = [...kept, ...pp.filter(w => !passed.includes(w.section_public_id))];
-      this.applyPlan(plan);
-      this.order = plan.map(w => cfg.sections.findIndex(s => s.section_public_id === w.section_public_id));
-      this.applyDrafts(false);
-      const home = out.v === from;
-      this.route = home ? undefined : { from, ckpts, passed, answers: this.answersOf(passed) };
-      this.ckpts = home ? ckpts : ckpts.filter(id => passed.includes(id));
-      this.routeMark(home ? "" : from);
-      if (home) { this.advance(); return; }
-      const visible = this.visibleIndexes(), idOf = (i: number) => cfg.sections[i]!.section_public_id;
-      if (reloaded !== undefined && visible.includes(reloaded)) {
-        store.setSectionIndex(reloaded);
-        this.enterPage(null);
-        this.persist();
-        return;
-      }
-      // A screen answered here before (Back, another answer) is shown again in its place, as Continue would.
-      const given = new Set(Object.values(st.answers).map(entry => entry.section_public_id));
-      const again = visible.find(i => !passed.includes(idOf(i)) && (idOf(i) === out.r || given.has(idOf(i))));
-      if (again !== undefined) out.r = idOf(this.pageIndicesFor(idOf(again)).find(i => visible.includes(i))!);
-    } else { /*END_LG_DYN*/
     this.applyPlan(out.pp);
     this.applyDrafts(false);
     this.ckpts = []; // ≤1-hop: no further checkpoint is ever evaluated after a switch
-    /*LG_DYN*/ } /*END_LG_DYN*/
     if (out.r === "") {
       void this.finalize();
       return;
     }
-    /*LG_DYN*/ if (__LG_DYN__ && st.back_stack[st.back_stack.length - 1] !== this.si) store.pushBack(this.si); /*END_LG_DYN*/
     // `r` is a server-guaranteed WINNING section of the target plan (so it is in
     // planMeta → walkable); jump straight to it (a defensive Math.max clamps
     // a -1 "not found" up to 0 — the first — same as an explicit ternary,
@@ -2249,8 +2138,7 @@ export class LgEngine {
 
     const pageIndices = this.currentPageIndices();
     const lastOfPage = pageIndices[pageIndices.length - 1] ?? current;
-    /*LG_DYN*/ const { order } = this; /*END_LG_DYN*/
-    const nextIndex = this.visibleIndexes().find((i) => /*LG_DYN*/ __LG_DYN__ && order ? order.indexOf(i) > order.indexOf(lastOfPage) : /*END_LG_DYN*/ i > lastOfPage);
+    const nextIndex = this.visibleIndexes().find((i) => i > lastOfPage);
 
     if (nextIndex === undefined) {
       // §3.5.6: advancing past the LAST visible PAGE — and never before —

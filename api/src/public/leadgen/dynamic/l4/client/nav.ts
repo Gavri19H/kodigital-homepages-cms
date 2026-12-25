@@ -1,4 +1,4 @@
-import type { LgAnswerEntry, LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
+import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import { showRuntimeNotice } from "../../../runtime/render";
 import { groupSubfields } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
@@ -36,7 +36,9 @@ function notice(message: string): void {
 function writeValue(input: HTMLInputElement, value: string): void {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new Event("change", { bubbles: true }));
+  // The input event already records an Other selection. Its change event also
+  // auto-advances, which would compete with the navigation chosen here.
+  if (!input.closest("[data-lg-other-panel]")) input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 function inputField(input: HTMLInputElement, section: LgSectionConfig): string | undefined {
@@ -52,47 +54,29 @@ function inputField(input: HTMLInputElement, section: LgSectionConfig): string |
   return component?.internal_field;
 }
 
-type Cleared = {
-  typed: Map<HTMLInputElement, { draft: string; recorded?: string }>;
-  picks: HTMLElement[];
-  taken?: Record<string, LgAnswerEntry>;
-};
-
-// Choices, lists, ticks and sliders. A list's options answer through the list.
-function isPick(el: HTMLInputElement): boolean {
-  if (el.hasAttribute("data-lg-choice")) return el.localName !== "option";
-  return el.localName === "select" || el.type === "range" || !!el.closest(".lg-range");
-}
-
-// Skipped values go before the tap is reported: no call may carry them.
-function clearPage(): Cleared {
+function skipQuestion(): void {
   const page = pageSections();
-  const picks = page.flatMap(({ el }) =>
-    Array.from(el.querySelectorAll<HTMLInputElement>("[data-lg-choice],[data-lg-input]")).filter(isPick));
-  // Picks go first: clearing a typed value is reported to the packs.
-  // They leave the store silently, as writing a value into them would send one.
-  const cleared: Cleared = { typed: new Map(), picks, taken: engine.takeBack?.(picks) };
+  const from = engine.current();
+  const after = page[page.length - 1]?.index ?? from;
+  const candidates = engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
   const answers = engine.answers();
+  const cleared = new Map<HTMLInputElement, { draft: string; recorded?: string }>();
   for (const { el, index } of page) el.querySelectorAll<HTMLInputElement>("[data-lg-input]").forEach(input => {
-    // A checkbox records its checked bit, not a value.
-    if (picks.includes(input) || input.type === "checkbox" || input.type === "radio") return;
+    // A range cannot represent an empty value. Dispatching its reset would
+    // submit the midpoint as an answer. A checkbox records its checked bit.
+    if (input.type === "range" || input.type === "checkbox" || input.type === "radio") return;
     const field = inputField(input, engine.config.sections[index]!);
     const answer = field ? answers[field] : input.value;
     const recorded = typeof answer === "string" || typeof answer === "number" ? String(answer) : undefined;
     if (!input.value && !recorded) return;
-    cleared.typed.set(input, { draft: input.value, recorded });
+    // An Other selector shares its field with the question's main choices.
+    // A separate choice cannot be cleared or restored through this selector.
+    if (input.hasAttribute("data-lg-other-panel") && recorded &&
+        !Array.from(input.querySelectorAll<HTMLOptionElement>("option")).some(option => option.value === recorded)) return;
+    cleared.set(input, { draft: input.value, recorded });
     if (recorded !== undefined) writeValue(input, "");
     else input.value = "";
   });
-  return cleared;
-}
-
-function skipQuestion(cleared: Cleared): void {
-  const page = pageSections();
-  const from = engine.current();
-  const after = page[page.length - 1]?.index ?? from;
-  const order = engine.order?.(); // Set once an answer led to another funnel.
-  const candidates = order ? order.slice(order.indexOf(after) + 1) : engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
   for (const to of candidates) {
     engine.goTo(to);
     if (engine.current() !== from) return;
@@ -101,8 +85,7 @@ function skipQuestion(cleared: Cleared): void {
   engine.next();
   // An accepted Continue can stay on this page while it waits for the server.
   if (!pageHasErrors()) return;
-  engine.takeBack?.(cleared.picks, cleared.taken);
-  for (const [input, { draft, recorded }] of cleared.typed) {
+  for (const [input, { draft, recorded }] of cleared) {
     if (recorded !== undefined) writeValue(input, recorded);
     // Restored visits can have a stored answer and a still-blank control.
     if (input.value !== draft) input.value = draft;
@@ -161,7 +144,7 @@ function scrollToPart(part: string | undefined, from: HTMLElement): void {
   target.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
 }
 
-function perform(action: PublishedAction, el: HTMLElement, cleared?: Cleared): void {
+function perform(action: PublishedAction, el: HTMLElement): void {
   switch (action.do) {
     case "continue":
       // The engine's next() calls handleContinue, including validation and moments.
@@ -174,7 +157,7 @@ function perform(action: PublishedAction, el: HTMLElement, cleared?: Cleared): v
       goToScreen(action.screen);
       break;
     case "skip":
-      skipQuestion(cleared!);
+      skipQuestion();
       break;
     case "popup_open":
       runtime.actions[ACTION_OPEN_POPUP]?.({ section: action.popup, via: "button" });
@@ -283,17 +266,14 @@ export const hooks: Partial<LgDynHooks> = {
     // A pop-up button belongs to the decorated section even while the engine
     // has a different screen selected behind the pop-up.
     const section = sectionId;
-    // Keep the field focused: leaving it would report a typed email before the tap can clear it.
-    if (action.do === "skip") el.addEventListener("mousedown", event => event.preventDefault());
     el.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
       jump = undefined;
-      const cleared = action.do === "skip" ? clearPage() : undefined;
       runtime.emit("button_tapped", {
         section, part: comp.question_id, action: action.do, label: authoredLabel,
       });
-      perform(action, el, cleared);
+      perform(action, el);
     });
   },
 };
