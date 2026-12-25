@@ -320,3 +320,22 @@ it("checks a new section on its first save, retries a failed read, and ignores a
   expect(read.mock.calls.every(([path, init]) => path === api + "/dyn/check/section/" + s.public_id + "?scope=quotes"
     && (init.method ?? "GET") === "GET")).toBe(true);
 });
+
+it("names the question, the answer and the deleted screen it leads to, with a link to fix it, and never blocks", async () => {
+  const kept = await section("Kept", copy, next), gone = await section("Gone", copy, next);
+  const goal = await section("Goal", { type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum",
+    props: { label: "Your goal", dyn: { after_answer: { then: "go_to", go_to: { yes: gone.public_id, no: kept.public_id } } } },
+    choices: [{ label: "Yes, please", value: "yes", analytics_id: "a" }, { label: "No", value: "no", analytics_id: "b" }] });
+  await place([goal, kept]);
+  const rows = async () => (await checkQuoteProblems(env.DB, { id: quote.id, public_id: quote.public_id, quote_name: quote.quote_name })) as unknown as Row[];
+  const named = async () => (await rows()).filter(row => /no longer exists/.test(row.message));
+  expect(await named()).toEqual([]);
+  db.prepare("DELETE FROM leadgen_sections WHERE public_id = ?").run(gone.public_id);
+  const response = await admin.request(api + "/dyn/check/section/" + goal.public_id, {}, env);
+  const found = (JSON.stringify(await response.json()).match(/“Your goal”: The answer “Yes, please” goes to a screen that no longer exists/g) ?? []);
+  expect(found).toHaveLength(1);
+  const [row, ...more] = await named();
+  expect(more).toEqual([]);
+  expect(JSON.stringify(row)).toMatch(/warning/);
+  expect(JSON.stringify(row)).not.toMatch(/block/);
+});

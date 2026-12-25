@@ -13,6 +13,7 @@
 // content and derived indexes in one batch. An existing answer map keeps its
 // schema pin until its mapping inputs change.
 
+import { destinationsOf } from "./dynamic/check/destinations";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
@@ -974,40 +975,6 @@ function pausedOfferWarning(path: string): Problem {
     path, scope: "mapping", severity: "warning",
     message: "This offer is paused — it receives nothing until you turn it back on.",
   };
-}
-
-interface Destination { path: string; key: string; id: string; says: string }
-
-/** Every place in a part that leads to a screen or pop-up. The settings keep it in the same few names, at any depth
- *  (dynamic/check/popups.ts reads the pop-ups the same way): answers, buttons, scratch cards, linked words. */
-function destinationsOf(components: unknown): Destination[] {
-  const found: Destination[] = [];
-  const parts = (nodes: unknown, base: string) => {
-    if (!Array.isArray(nodes)) return;
-    nodes.forEach((node, i) => {
-      if (!isRecord(node)) return;
-      const at = `${base}[${i}]`, dyn = isRecord(node.props) ? node.props.dyn : undefined;
-      const settings = (value: unknown, path: string, key: string) => {
-        if (typeof value !== "object" || value === null) return;
-        const list = Array.isArray(value), answers = key.endsWith(".go_to");
-        for (const [name, entry] of Object.entries(value)) {
-          const here = list ? `${path}[${name}]` : `${path}.${name}`;
-          // The answers of a question and the entries of a list share a key: a renamed or moved one is still the stored one.
-          const same = list || answers ? key : `${key}.${name}`;
-          if (typeof entry !== "string") { settings(entry, here, same); continue; }
-          const popup = name === "popup" || name === "then_popup";
-          if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
-          const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
-          found.push({ path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
-            says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
-        }
-      };
-      settings(dyn, `${at}.props.dyn`, "");
-      parts(node.children, `${at}.children`);
-    });
-  };
-  parts(components, "components");
-  return found;
 }
 
 /** Destinations that were deleted: a visitor would get stuck there. A new one is refused. One the part already had is
