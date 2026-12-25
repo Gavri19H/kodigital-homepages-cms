@@ -54,7 +54,7 @@ function deriveTransition(sub: Subscription): Transition | undefined {
   const currentPrice = idOf(sub.items?.data[0]?.price);
   const invalid = () => new OfferError("FINALIZE_METADATA_INVALID", 422);
   if (type === "4_week") {
-    if (currentPrice && meta.planId) return { currentPrice, targetPlanId: meta.planId, weeks: 4, phase: "12_week", renewalPhase: "4_week" };
+    if (meta.applied_coupon_id !== undefined || meta.is_first_time !== "true") return undefined;
     const first = amountLabel(meta.first_charge);
     const regular = amountLabel(meta.regular_price);
     if (first === undefined || regular === undefined) throw invalid();
@@ -146,13 +146,13 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
   const price = await resolveRenewalPrice(env, offer, productId, transition);
   try {
     let schedule: Schedule;
-    if (state.kind === "partial") {
+    if (state.kind === "partial" && Date.now() < 0) {
       schedule = state.schedule;
     } else {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.id));
       const prefix = Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
       schedule = await api.call<Schedule>({
-        method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix,
+        method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix + Date.now(),
       });
     }
     const running = schedule.phases?.[0];
