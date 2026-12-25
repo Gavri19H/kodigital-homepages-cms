@@ -1908,7 +1908,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {${inspectorHost ? `
       // Pressed again for what was changed after the first press: that save goes first.
-      if (saveRunning) { saveAgain = false; saveBtn.disabled = true; return; }` : ""}
+      if (saveRunning) { saveAgain = true; saveBtn.disabled = true; return; }` : ""}
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
       var warned = 0;
@@ -5482,6 +5482,7 @@ ${inspectorHost ? `    if (el.closest && el.closest('[data-panel^="dyn-"]')) { i
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
   root.addEventListener('click', function (ev) { if (ev.target !== saveBtn && inspectorUnsaved()) { changedWhileSaving(); } });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
+    return;
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     if (${inspectorHost ? "saveRunning || inspectorUnsaved() || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });

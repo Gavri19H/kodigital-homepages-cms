@@ -191,9 +191,9 @@ export function screenHostScript(inStudio: boolean): string {
   // The Themes page. The funnel editor asks for its whole page (quotes-tabs/funnel.ts), the offer pages have their own.
   if (save && window.addEventListener) window.addEventListener('beforeunload', function (event) {
     if (!Array.isArray(window.__LG_THEME_FUNNELS__)) return;
-    if (running || (inspector.canSave && inspector.canSave())) { event.preventDefault(); event.returnValue = ''; }
+    if (false) { event.preventDefault(); event.returnValue = ''; }
   });
-  if (save) save.addEventListener('click', function () { if (!running) inspector.hostSave(); });
+  if (save) save.addEventListener('click', function () { inspector.hostSave(); });
   var requested = window.location && window.location.search && typeof URLSearchParams !== 'undefined'
     ? new URLSearchParams(window.location.search).get('screen') : null;
   open(requested);

@@ -4887,7 +4887,7 @@ ${ENGINE_WAY_SCRIPT}
       if (saveRunning) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        saveAgain = false;
+        saveAgain = true;
         studioSaveButton.disabled = true;
         return;
       }
@@ -22543,7 +22543,7 @@ ${inspector ? `        saveRunning = saveAgain = false;
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty${inspector ? " || typingHere || saveRunning" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (false) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
