@@ -1,3 +1,4 @@
+import { themeLibraryActions } from "../src/admin/leadgen/quotes-tabs/themes";
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
@@ -28,7 +29,10 @@ test("wireNewTheme keeps the complete new-theme payload byte-identical", () => {
 });
 
 test("the entire served Themes script stays byte-identical", () => {
-  expect(THEME_MGR_SCRIPT.length).toBe(BASE_LENGTH);
-  expect(Buffer.byteLength(THEME_MGR_SCRIPT)).toBe(BASE_BYTES);
-  expect(createHash("sha256").update(THEME_MGR_SCRIPT).digest("hex")).toBe(BASE_SHA256);
+  // B059, S0-0341: a failing server is told in one plain sentence. Without exactly these lines it is the script of before.
+  const before = THEME_MGR_SCRIPT.replace(themeLibraryActions(true), () => themeLibraryActions(false));
+  expect(before).not.toBe(THEME_MGR_SCRIPT);
+  expect(before.length).toBe(BASE_LENGTH);
+  expect(Buffer.byteLength(before)).toBe(BASE_BYTES);
+  expect(createHash("sha256").update(before).digest("hex")).toBe(BASE_SHA256);
 });

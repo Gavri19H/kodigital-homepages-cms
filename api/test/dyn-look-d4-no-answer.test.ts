@@ -107,11 +107,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
 
   // S0-0371 (b): release 3's own line at the version stays. The page looks whether the version is still there; without an
   // answer to that either, nobody knows, and the line says so.
-  it.each([["still there", false], ["not known", true]] as const)("Delete version, no answer: %s", async (_name, lookFails) => {
+  it.each(["no answer", "a page with status 200", "a page with status 502", "a text with status 500"].flatMap(kind =>
+    [[kind, "still there", false], [kind, "not known", true]] as const))("Delete version, %s: %s", async (kind, _name, lookFails) => {
     await twoVersions();
     await open("ab");
-    fail = { method: "DELETE", path: /\/variants\/[^/]+$/, answer: route => route.abort() };
-    if (lookFails) await page.route(/\/variants$/, route => route.request().method() === "GET" ? route.abort() : route.fallback());
+    fail = { method: "DELETE", path: /\/variants\/[^/]+$/, answer: answers[kind]! };
+    if (lookFails) await page.route(/\/variants$/, route => route.request().method() === "GET" ? answers[kind]!(route) : route.fallback());
     await page.locator("[data-delete-variant]").first().evaluate((el: any) => el.click());
     const line = page.locator("[data-delete-variant-err]").first();
     await expect.poll(() => line.textContent()).toMatch(lookFails ? /^The server did not answer\. Reload the page to see whether variant .+ is still here\.$/ : /^The server did not answer, and variant .+ is still here\. Try again\.$/);
