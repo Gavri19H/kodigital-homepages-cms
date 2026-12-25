@@ -330,6 +330,14 @@ function offerEditorScript(searchIds: boolean): string {
     if (name === 'provider' || name === 'mode' || name === 'app_api_base') resetIdReads();
     else if (input.closest(idInputs) || name === 'list_name' || name === 'product_name') clearIdCheck();
   }
+  function warnZeroFirst() {
+    all(form, '[data-l8-product]').forEach(function (row) {
+      row.querySelector('[data-l8-zero-first]').hidden = radio('provider') !== 'paypro' || cents(row, 'first') !== 0;
+    });
+  }
+  warnZeroFirst();
+  form.addEventListener('input', warnZeroFirst);
+  form.addEventListener('change', warnZeroFirst);
   function toggleKeyRows() {
     if (!keyRows) return;
     var changed = keyContextChanged(radio('provider'), radio('mode'));

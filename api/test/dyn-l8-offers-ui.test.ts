@@ -209,6 +209,23 @@ describe("product offer admin pages", () => {
     expect(saved[1]!.querySelectorAll(dates)).toHaveLength(0);
   });
 
+  it("warns beside a PayPro plan's first price of 0 only, while typing and after a reload", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id!);
+    const row = form.querySelector("[data-l8-product]")!;
+    const first = row.querySelector('[name="first"]')!;
+    const warned = () => row.querySelectorAll(".form-help").filter(el => !el.closest("[hidden]")).map(el => el.textContent)
+      .includes("A first payment of 0 through PayPro isn't proven to work. Try it once before you use it.");
+    const type = (text: string) => { first.value = text; first.fire("input"); return warned(); };
+    expect([warned(), type("4.99"), type("0"), type(""), type("0.00")]).toEqual([true, false, true, false, true]);
+    const pick = (provider: string) => {
+      for (const radio of form.querySelectorAll('[name="provider"]')) radio.checked = radio.getAttribute("value") === provider;
+      form.querySelector(`[name="provider"][value="${provider}"]`)!.fire("change");
+      return warned();
+    };
+    expect([pick("stripe"), pick("paypro")]).toEqual([false, true]);
+  });
+
   it("requires an in-page confirmation to archive an active offer and keeps its record", async () => {
     const offer = await seed("active");
     const before = (await loadProductOffer(bindings.DB, offer.id!))!;
