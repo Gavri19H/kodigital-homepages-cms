@@ -5304,7 +5304,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   var tabPanels = ['quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
   var tabSaves = { Variables: '[data-l1-save]', 'Pop-ups': '[data-l7-save]', Flow: '[data-l12-save]', Connectors: '[data-l11-save]', 'A/B': '#lg-save-allocations' };
   function tabNames() { return Object.keys(tabSaves); }
-  function tabButton(name) { return document.querySelector(tabSaves[name]); }
+  function tabButton(name) { return root.querySelector(tabSaves[name]); }
   // Marks a tab's Save as running until it ends.
   function tabBusy(event) {
     var name = tabNames().find(function (one) { return event.target.closest && event.target.closest(tabSaves[one]); });
@@ -5318,7 +5318,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   function changedTabs() {
     return tabNames().filter(function (name) {
       var button = tabButton(name);
-      return button && (name === 'A/B' ? allocDirty : name === 'Connectors' ? !!button.lgUnsaved && button.lgUnsaved() : !button.matches(':disabled'));
+      return button && (name === 'A/B' ? allocDirty : name === 'Connectors' ? !!button.lgUnsaved && button.lgUnsaved() : !button.disabled && !button.closest('fieldset[disabled]'));
     });
   }
   // Going live is asked beside the site, never here: a change on Activation is only named.
@@ -5373,7 +5373,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
             return button.lgRun;
           }).then(function (waits) {
             var said = waits !== 'waits' && button && changedTabs().indexOf(name) !== -1 &&
-              (name === 'A/B' ? byId('lg-quote-error') : document.querySelector(tabSaves[name].replace('save', 'status')));
+              (name === 'A/B' ? byId('lg-quote-error') : root.querySelector(tabSaves[name].replace('save', 'status')));
             if (said && said.textContent) add(name + ': ' + said.textContent);
           });
         }, Promise.resolve());
