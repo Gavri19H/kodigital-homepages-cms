@@ -1005,6 +1005,7 @@ export class LgEngine {
     this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
     this.exposeEngine();
+    this.replayPrehydrateQueue();
 
     // Final flush on page exit (sendBeacon path).
     try {
