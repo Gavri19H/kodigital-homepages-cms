@@ -42,7 +42,7 @@ export function forgetAwayReturn(quote: string, attemptId: string): void {
 export function captureStripeReturn(): URL {
   const original = new URL(window.location.href);
   const keys = RETURN_WORDS.filter(word => word !== "redirect_status");
-  if (keys.some(key => original.searchParams.has(key))) {
+  if (keys.length) {
     const clean = new URL(original.href);
     for (const key of [...keys, "redirect_status"]) clean.searchParams.delete(key);
     window.history.replaceState(window.history.state, "", clean.href);
