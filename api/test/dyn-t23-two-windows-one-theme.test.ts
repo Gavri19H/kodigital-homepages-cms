@@ -44,9 +44,10 @@ async function savedTheme(start: Values = START, used = true): Promise<Place> {
 }
 const themes = async (): Promise<Obj[]> => (await kit.send("GET", "/themes")).items;
 const WEIGHTS: Obj = { 400: "Regular", 500: "Medium", 600: "Semi-bold", 700: "Bold", 800: "Extra bold" };
+const record = async (at: Place): Promise<Obj> => { const got = await kit.send("GET", `/themes/${at.theme}`); return got.item ?? got.theme ?? got; };
 /** What the store holds. */
 async function stored(at: Place): Promise<Values> {
-  const got = await kit.send("GET", `/themes/${at.theme}`), t: Obj = got.item ?? got.theme ?? got;
+  const t = await record(at);
   const s = (v: unknown) => v === null || v === undefined ? "" : String(v), pop = t.dyn?.popups ?? {}, w = t.typography.headline_weight;
   return { brand: s(t.roles.brand_primary).toUpperCase(), accent: s(t.roles.accent).toUpperCase(), success: s(t.roles.success).toUpperCase(), size: s(t.typography.base_px),
     font: s(t.typography.body_font), weight: w ? WEIGHTS[w] ?? s(w) : "", width: s(pop.width_desktop), backdrop: s(pop.backdrop) };
@@ -203,9 +204,14 @@ function same(c: Case, what: string, got: Values, want: Values) {
   const off = (Object.keys(want) as Key[]).filter(k => got[k] !== want[k]);
   c.ok(what, off.length === 0, off.map(k => `${k} ${got[k] || "not set"}, not ${want[k] || "not set"}`));
 }
+/** The store. The page's "One colour (button follows brand)" stands in every case: Brand is stored with the button's colour. */
+async function inStore(c: Case, when: string, at: Place, want: Values) {
+  same(c, `${when}, in the store`, await stored(at), want);
+  c.is(`${when}, the button's colour in the store`, String((await record(at)).extra_roles?.button_primary_bg).toUpperCase(), want.brand);
+}
 /** In the store, and on a page opened afresh. */
 async function stands(c: Case, when: string, at: Place, want: Values) {
-  same(c, `${when}, in the store`, await stored(at), want);
+  await inStore(c, when, at, want);
   const w = await openWindow(at), got = {} as Values;
   for (const k of Object.keys(want) as Key[]) got[k] = await read(w.page, k);
   same(c, `${when}, after a reload`, got, want);
@@ -232,17 +238,19 @@ async function again(c: Case, b: Win, want: Values) {
 }
 const close = async (...all: Win[]) => { for (const w of all) await w.page.context().close(); };
 
-/** What the preview draws: the Continue button's colour (brand) and the accent colour that the drawing uses. */
-async function drawn(at: Place, want: { button: string; accent: string }) {
+/** What the preview draws: the Continue button's colour, and the brand and accent colours that the drawing uses. */
+interface Drawn { button: string; brand: string; accent: string }
+async function drawn(at: Place, want: Drawn) {
   const w = await openWindow(at);
-  let got = { button: "", accent: "" };
+  let got: Drawn = { button: "", brand: "", accent: "" };
   for (let i = 0; i < 50 && JSON.stringify(got) !== JSON.stringify(want); i++) {
     await w.page.waitForTimeout(100);
     for (const f of w.page.frames().slice(1)) {
       if (!await f.frameElement().then(e => e.isVisible()).catch(() => false)) continue;
       got = await f.evaluate(`(() => { const all = [...document.querySelectorAll('body, body *')], b = all.find(e => /^(BUTTON|A)$/.test(e.tagName) && e.textContent.trim() === 'Continue' && e.checkVisibility());
         const hex = c => '#' + (c.match(/\\d+/g) || []).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('').toUpperCase();
-        return { button: b ? hex(getComputedStyle(b).backgroundColor) : 'no button', accent: all.map(e => getComputedStyle(e).getPropertyValue('--lg-accent').trim()).find(Boolean)?.toUpperCase() || 'none' }; })()`).catch(() => got) as typeof got;
+        const used = name => all.map(e => getComputedStyle(e).getPropertyValue(name).trim()).find(Boolean)?.toUpperCase() || 'none';
+        return { button: b ? hex(getComputedStyle(b).backgroundColor) : 'no button', brand: used('--lg-primary'), accent: used('--lg-accent') }; })()`).catch(() => got) as Drawn;
     }
   }
   await close(w);
@@ -253,7 +261,7 @@ async function drawn(at: Place, want: { button: string; accent: string }) {
 async function bothStay(c: Case, a: Win, b: Win, was: Values, ofA: Partial<Values>, ofB: Partial<Values>): Promise<Values> {
   await change(a, ofA);
   took(c, "A", await press(a));
-  same(c, "after A's save, in the store", await stored(a.at), { ...was, ...ofA });
+  await inStore(c, "after A's save", a.at, { ...was, ...ofA });
   await change(b, ofB);
   const from = b.sent.length, s = await press(b), want = { ...was, ...ofA, ...ofB };
   c.note(`B sent [${sent(b, from)}], B says ${JSON.stringify(s.fresh)}`);
@@ -269,7 +277,8 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
   row("1: Brand in A, then Accent in B", async c => {
     const at = await savedTheme(), [a, b] = await two(at, c);
     await bothStay(c, a, b, START, { brand: RED }, { accent: GREEN });
-    c.is("the preview after a reload", await drawn(at, { button: RED, accent: GREEN }), { button: RED, accent: GREEN });
+    const want: Drawn = { button: RED, brand: RED, accent: GREEN };
+    c.is("the preview after a reload", await drawn(at, want), want);
     await close(a, b);
   });
 
@@ -338,7 +347,7 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     took(c, "A", await press(a));
     await change(b, { accent: GREEN });
     took(c, "B, with Accent,", await press(b));
-    same(c, "after row 1, in the store", await stored(at), { ...START, brand: RED, accent: GREEN });
+    await inStore(c, "after row 1", at, { ...START, brand: RED, accent: GREEN });
     c.note(`B's page shows Brand ${await read(b.page, "brand")} before it is typed`);
     await change(b, { brand: BLUE });
     await refused(c, b, await press(b), { brand: BLUE });
@@ -416,7 +425,7 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     for (const brand of [RED, BLUE, START.brand]) {
       await change(w, { brand });
       took(c, `the save of ${brand}`, await press(w));
-      same(c, `after the save of ${brand}, in the store`, await stored(at), { ...START, brand });
+      await inStore(c, `after the save of ${brand}`, at, { ...START, brand });
     }
     await stands(c, "after three saves", at, START);
     c.note(`sent [${sent(w, 1)}]`);
