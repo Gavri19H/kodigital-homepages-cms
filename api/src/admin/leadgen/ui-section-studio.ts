@@ -22495,7 +22495,7 @@ ${inspector ? `        saveRunning = false;
       }).catch(function () {
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
-      })${inspector ? `.then(function () { saveRunning = false; });
+      })${inspector ? `.then(function () { });
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
@@ -22532,7 +22532,7 @@ ${inspector ? `        saveRunning = false;
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (false) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere || saveRunning" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
