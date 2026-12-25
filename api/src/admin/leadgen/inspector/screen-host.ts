@@ -223,7 +223,7 @@ export function savedThemeProviderScript(themeId: string): string {
     if (value === undefined) delete record[last]; else record[last] = value;
   }
   function request(options, tag) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
+    return fetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, {}) }, options || {}))
       .then(function (reply) {
         return reply.text().then(function (text) {
           var body = null;
@@ -270,7 +270,6 @@ export function savedThemeProviderScript(themeId: string): string {
         return refused[path] >= turn; // a press from before the refusal is no second one
       }).length) throw clash;
       var next = JSON.parse(JSON.stringify(stored.item));
-      (function fill(to, from) { Object.keys(from || {}).forEach(function (key) { if (to[key] === undefined || to[key] === null) to[key] = from[key]; else if (typeof to[key] === 'object' && !Array.isArray(to[key])) fill(to[key], from[key]); }); }(next, loaded));
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
       return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
