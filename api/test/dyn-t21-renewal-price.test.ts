@@ -7,6 +7,9 @@ import { asRecorded, closeBrowser, hasBrowser, openTill, plain, type Moment, typ
 const LINE = "Renews at $29.99 every 4 weeks";
 const LATER = { cents: 2999, currency: "usd", weeks: 4 };
 const TYPED = /24[.,]99|\$12\.00|48\s?%/; // the typed price, and the two savings that would follow from it
+/** What a5be20646, the version before T21, asks for in the two layouts with Pay in a section of its own: one preparation
+ *  at the opening and one for each plan tapped since. */
+const PREPARATIONS = 1;
 const minute = 60_000;
 
 let till: Till | undefined;
@@ -92,6 +95,45 @@ describe.skipIf(!hasBrowser)("T21: the renewal price a checkout opens with", () 
     await buysWithOnePress(shop, 699);
     expect(await shop.laterCharge()).toEqual(LATER);
   }, 3 * minute);
+
+  /** Pay stands there, and the page has asked for no more preparations than before T21, however long nobody touches it. */
+  async function asksNoMore(shop: Till, tapped = 0) {
+    await shop.untouched();
+    const asked = shop.preparations();
+    expect.soft(asked, "preparations so far").toBeLessThanOrEqual(PREPARATIONS + tapped);
+    await shop.untouched();
+    expect.soft(shop.preparations(), "preparations while nothing is touched").toBe(asked);
+    expect.soft(shop.moments.at(-1)!.payable, "Pay can still be pressed").toBe(true);
+  }
+
+  for (const [name, weekTyped] of [["its own price typed right", undefined], ["its own price typed 5.99, really 6.99", 599]] as const) {
+    it(`row 3: plans and line in one section, Pay in another of the same page: B, ${name}`, async () => {
+      const shop = await open({ picked: "B", apart: "section", weekTyped });
+      const first = await shop.firstPayable();
+      expect(first.picked).toBe("B");
+      expect.soft(first.line, "line").toBe(LINE);
+      expect.soft(first.card.join(" "), "card").toContain("$6.99");
+      expect.soft(first.button, "button").toContain("$6.99");
+      await asksNoMore(shop);
+      for (const plan of ["A", "B"] as const) expect.soft((await shop.pick(plan)).line, `line, ${plan} tapped`).toBe(LINE);
+      await asksNoMore(shop, 2);
+      await buysWithOnePress(shop, 699);
+      expect.soft([...new Set(pressable(shop.moments).map(moment => moment.line))], "every line that stood beside a Pay that could be pressed").toEqual([LINE]);
+      expect(await shop.laterCharge()).toEqual(LATER);
+    }, 3 * minute);
+
+    it(`next screen, as before T21: plans and line on one screen, Pay on the next: B, ${name}`, async () => {
+      const shop = await open({ picked: "A", apart: "screen", weekTyped });
+      await shop.page.getByText("One week", { exact: true }).click();
+      await shop.until("B picked", moment => moment.picked === "B");
+      await shop.page.getByText("On to the payment").click();
+      const first = await shop.firstPayable();
+      expect.soft(first.button, "button").toContain("$6.99");
+      await asksNoMore(shop);
+      await buysWithOnePress(shop, 699);
+      expect(await shop.laterCharge()).toEqual(LATER);
+    }, 3 * minute);
+  }
 
   for (const [name, renewal] of [["error 500", "fails"], ["no answer", "silent"]] as const) {
     it(`row 4: B, the renewal price can't be read at the opening (${name})`, async () => {

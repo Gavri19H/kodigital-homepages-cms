@@ -421,13 +421,14 @@ export interface Setup {
   prices?: Mood;
   width?: number;
   /** T21, each optional: the line under the plans; a one-week plan at this price, in place of the twelve weeks, that renews
-   *  into the four weeks and has no plan type label; it is picked first; it is the only plan on the page; plans in one
-   *  Checkout and Pay in another; the state of the four weeks' regular price alone; a hand on the page before it opens. */
+   *  into the four weeks and has no plan type label; the price typed for it, where it isn't that one; it is picked first; it is the only plan on the page; plans in one
+   *  Checkout and Pay in another, in the same section, in another section of the page or on the next screen; the state of the four weeks' regular price alone; a hand on the page before it opens. */
   line?: string;
   week?: number;
+  weekTyped?: number;
   weekFirst?: boolean;
   weekAlone?: boolean;
-  apart?: boolean;
+  apart?: boolean | "section" | "screen";
   renewal?: Mood;
   before?: (page: Page) => Promise<void>;
 }
@@ -483,7 +484,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       provider_ref: provider === "stripe" ? row.ref : "9900000" + row.weeks, ...(row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: provider + " shop", provider, mode: "test", status: "active",
-      products: [product(plan, typed, "new_1"), product(other, { regular: setup.week ?? OTHER_TYPED }, "new_2"),
+      products: [product(plan, typed, "new_1"), product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2"),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
@@ -510,14 +511,20 @@ export async function openShop(setup: Setup): Promise<Shop> {
     props: { source: { offer: shown }, mode: "buy", show: { plans: true, summary: true, payment: !setup.apart, guarantee: false }, plans_look: "theme", price_shown: "total",
       picked_first: await keyOf(setup.weekFirst ? WEEK : PLAN),
       ...(setup.line && { plan_cards_look: { line_under_button: setup.line } }), ...(setup.weekAlone && { products: [await keyOf(WEEK)] }) } };
-  const checkout = await screen("Choose your plan", [buy, ...(setup.apart ? [{ type: "Checkout", question_id: "shop_pay",
-    props: { source: { offer: shown }, mode: "buy", show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total" } }] : [])]);
+  const pay = { type: "Checkout", question_id: "shop_pay",
+    props: { source: { offer: shown }, mode: "buy", show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total",
+      ...(setup.apart !== true && { picked_first: buy.props.picked_first }) } };
+  const checkout = await screen("Choose your plan", [buy, ...(setup.apart === true ? [pay] : []),
+    ...(setup.apart === "screen" ? [{ type: "ContinueButton", question_id: "shop_on", props: { label: "On to the payment" } }] : [])]);
+  const payPart = typeof setup.apart === "string" && await screen("Pay for your plan", [pay]);
   const upsell = setup.addon && await screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: shown }, mode: "one_tap",
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
   const thanks = await screen("Thank you", [words("shop_thanks", THANKS)]);
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
-  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [checkout, ...(upsell ? [upsell] : []), thanks].map((section_id, position) => ({ section_id, position })) });
+  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, payPart ? {
+    pages: (setup.apart === "section" ? [[checkout, payPart], [thanks]] : [[checkout], [payPart], [thanks]]).map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
+  } : { sections: [checkout, ...(upsell ? [upsell] : []), thanks].map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
   // Put on the site directly: the checks before publishing aren't part of this batch.
   const row = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };

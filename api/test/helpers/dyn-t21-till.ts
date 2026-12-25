@@ -10,7 +10,9 @@ export interface Order {
   picked: Letter; source?: "offer" | "app_account";
   /** The regular price in the editor's box, in cents; 2499 where nothing is said. The card company always has 2999. */
   typed?: number;
-  /** Plans and line in one Checkout, Pay in another. */ apart?: boolean;
+  /** Plans and line in one Checkout, Pay in another: in the same section, in another section of the page, on the next screen. */
+  apart?: true | "section" | "screen";
+  /** The price typed for B, where it isn't the real one. */ weekTyped?: number;
   /** Only the picked plan is offered. */ alone?: boolean;
   line?: false; yen?: boolean; renewal?: "ok" | "fails" | "silent"; width?: number;
 }
@@ -23,10 +25,12 @@ export interface Said { crossed: string[]; card: string[]; line: string; button:
 export interface Till {
   page: import("playwright").Page; side: PriceSide; moments: Moment[];
   until(name: string, test: (moment: Moment) => boolean, from?: number): Promise<Moment>;
-  firstPayable(): Promise<Moment>; pick(plan: Letter): Promise<Moment>; press(): Promise<"bought" | "asked again">;
+  /** Ends with an error when the page stops with 'Try again' or has asked for more preparations than this. */ firstPayable(most?: number): Promise<Moment>; pick(plan: Letter): Promise<Moment>; press(): Promise<"bought" | "asked again">;
   /** Lines with words the page says beyond those of the same screen when all is well, or beyond those before the press. */
   added(moment: Moment): string[];
   laterCharge(): Promise<unknown>;
+  /** How often the page has asked the server to prepare a payment. */ preparations(): number;
+  /** Nobody touches anything while the page draws pictures and reaches the server many times over. */ untouched(): Promise<void>;
   /** When the page began to wait for the renewal price. */ waitingSince(): number;
   readableAgain(): void; tryAgain(): Promise<Moment>;
   record(name: string, moment: Moment): Said; recordLines(name: string, moments: Moment[]): string[];
@@ -104,7 +108,7 @@ export async function openTill(order: Order): Promise<Till> {
   const first = four === "A" ? { first: FIRST } : {};
   const shop = await openShop({
     typed: { regular: typed, ...first }, charged: { regular: REAL, ...first }, source: order.source ?? "offer",
-    ...(four === "A" && { week: ONE_WEEK }), weekFirst: order.picked === "B", weekAlone: order.alone, apart: order.apart,
+    ...(four === "A" && { week: ONE_WEEK, weekTyped: order.weekTyped }), weekFirst: order.picked === "B", weekAlone: order.alone, apart: order.apart,
     ...(order.line !== false && { line: "Renews at {renews_at} every {period}" }), renewal: order.renewal, width: order.width,
     ...(order.yen && { country: { code: "JP", currency: "JPY", rate: 155, decimals: 0 } }),
     async before(page) {
@@ -121,6 +125,11 @@ export async function openTill(order: Order): Promise<Till> {
     await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
   }
   let beforePress: Moment | undefined;
+  // What a wait is about can also be the server being asked once more.
+  const call = side.calls.push.bind(side.calls);
+  side.calls.push = (...lines) => { const length = call(...lines); for (const go of waiting) go(); return length; };
+
+  const preparations = () => side.calls.filter(line => /^page POST \S*\/prepare \d+$/.test(line)).length;
 
   const until: Till["until"] = (name, test, from = 0) => new Promise((resolve, reject) => {
     const net = setTimeout(() => {
@@ -145,9 +154,20 @@ export async function openTill(order: Order): Promise<Till> {
 
   return {
     page, side, moments, until, added, picture,
-    async firstPayable() {
-      const moment = await until("a Pay button that can be pressed", row => row.payable);
-      await picture(["open", order.picked, order.source, order.apart && "apart", order.yen && "yen", order.line === false && "no-line",
+    preparations,
+    async untouched() {
+      await page.evaluate(async () => {
+        const g = globalThis as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        for (let i = 0; i < 40; i++) {
+          await g.fetch("/untouched-" + i).then((reply: any) => reply.text()); // eslint-disable-line @typescript-eslint/no-explicit-any
+          await new Promise(done => g.requestAnimationFrame(() => g.requestAnimationFrame(done)));
+        }
+      });
+    },
+    async firstPayable(most = 10) {
+      const moment = await until("a Pay button that can be pressed", row => row.payable || row.tryAgain || preparations() > most);
+      if (!moment.payable) throw new Error(`Pay can't be pressed after ${preparations()} preparations. The page says: ${moments.at(-1)!.text.join(" | ")}`);
+      await picture(["open", order.picked, order.source, order.apart && "apart-" + order.apart, order.weekTyped && "typed-" + order.weekTyped, order.yen && "yen", order.line === false && "no-line",
         order.renewal, order.typed, order.width ?? 390].filter(Boolean).join("-"));
       return moment;
     },
