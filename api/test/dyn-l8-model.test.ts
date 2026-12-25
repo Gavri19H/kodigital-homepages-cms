@@ -222,6 +222,17 @@ function expectIssues(input: unknown, paths: string[]) {
 }
 
 describe("product offer documents", () => {
+  it("refuses a PayPro offer in a currency PayPro does not charge", () => {
+    const offer = (provider: "paypro" | "stripe", code: string) => {
+      const doc = walkOffer();
+      return { ...doc, provider, settings: { ...doc.settings, promo_from_link: undefined, currency: { ...doc.settings.currency, code, show: "offer", rates: [] } } };
+    };
+    expectIssues(offer("paypro", "XAF"), ["settings.currency.code"]);
+    expect(validateOfferDoc(offer("paypro", "XAF")).issues[0]!.message).toBe("PayPro doesn't charge in XAF. Choose another currency.");
+    expect(validateOfferDoc(offer("paypro", "EUR")).issues).toEqual([]);
+    expect(validateOfferDoc(offer("stripe", "XAF")).issues).toEqual([]);
+  });
+
   it("F6 saves, reopens and clears PayPro test user IDs through the offer editor", async () => {
     const bindings = env(openDb());
     const offer = await createProductOffer(bindings.DB, { ...walkOffer(), provider: "paypro" });

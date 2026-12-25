@@ -135,7 +135,7 @@ function parseMint(body: Record<string, unknown>) {
 
 interface CheckoutUrlInput {
   productId: string; planId: string; userId: string; email: string; attemptId: string; kind: Kind;
-  signingKey: string; testMode: boolean; secretKey?: string;
+  signingKey: string; testMode: boolean; secretKey?: string; currency?: string;
   locale?: string; parentDomain?: string; pageTemplate?: string; couponCode?: string; variant?: string;
   attribution?: Readonly<Record<string, string>>; summary?: Summary;
 }
@@ -154,7 +154,7 @@ export async function buildPayProCheckoutUrl(input: CheckoutUrlInput): Promise<s
   const params = url.searchParams;
   const prefix = input.locale?.trim().toLowerCase().split(/[-_]/u)[0];
   params.set("products[1][id]", input.productId);
-  params.set("currency", "USD");
+  params.set("currency", input.currency?.toUpperCase() ?? "USD");
   params.set("language", prefix === "jp" || prefix === "ja" ? "ja" : prefix === "es" ? "es" : "en");
   params.set("billing-email", input.email);
   if (input.parentDomain?.trim()) params.set("parent-domain", input.parentDomain.trim());
@@ -544,7 +544,7 @@ async function mintCheckout(
     ...input, productId: product.provider_ref, planId: configuredAppPlanId(product.app_plan_id) ?? product.id,
     variant: product.paypro_variant,
     userId: buyer.userId, email: buyer.email, parentDomain: paypro?.parent_domain, pageTemplate: paypro?.page_template,
-    attribution, couponCode, testMode, signingKey, secretKey,
+    attribution, couponCode, testMode, signingKey, secretKey, currency: offer.currency_display,
   });
   // Keep the trusted identity authority with the minted plan even if the offer later changes or is archived.
   await issueCheckout(db, attempt, retire, lock, entitlementKey === null

@@ -166,6 +166,12 @@ describe("PayPro account handlers", () => {
     sqlite.close();
   });
 
+  it("sends the offer's own currency to the store", async () => {
+    offer.currency_display = "EUR";
+    const { url } = await checkout({ price_list_id: exit });
+    expect(url.searchParams.getAll("currency")).toEqual(["EUR"]);
+  });
+
   it("mints the auction product and exit coupon for the authenticated buyer under the buyer lock", async () => {
     offer.payment_settings!.paypro = { parent_domain: "  wallet.example.test ", page_template: "Quote template", delivery: "redirect" };
     routes.set("GET " + statusUrl, async request => {

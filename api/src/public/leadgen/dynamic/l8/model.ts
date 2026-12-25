@@ -509,6 +509,12 @@ function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | 
   if (stripe && product.plan_type_label !== undefined && product.plan_type_label !== planType) return "plan_type_label";
 }
 
+// The codes PayPro's checkout accepts in its link (developers.payproglobal.com, URL parameters).
+const payproCurrencies = new Set(("AFN DZD AED ARS AMD AUD AZN BSD BHD BDT BBD BYN BZD BMD BOB BWP BRL GBP BND BGN CAD CVE KYD XOF CLP " +
+  "COP CRC HRK CZK DKK DJF DOP XCD EGP EUR FJD GEL GTQ HNL HKD HUF ISK INR IDR ILS JOD KHR KZT KES BAM KRW KWD KGS LAK LBP MOP MKD MYR " +
+  "MVR MXN MDL MNT MAD NAD TRY NZD NGN NOK OMR PKR PAB PGK PYG PEN PHP PLN QAR RON RUB SAR RSD SGD ZAR LKR SEK CHF TWD TZS THB TMT TTD " +
+  "TND TJS UAH USD UYU UZS YER CNY JPY").split(" "));
+
 // `couponRule: false` reads an offer as it was saved before the coupon rule (used only to tell an untouched Save).
 export function validateOfferDoc(value: unknown, options: { couponRule?: boolean } = {}): { doc?: OfferDoc; issues: DynIssue[] } {
   const issues: DynIssue[] = [];
@@ -546,6 +552,9 @@ export function validateOfferDoc(value: unknown, options: { couponRule?: boolean
   }, ({ products, provider, payment_settings, settings: read, price_lists }, _path, issues) => {
     if (provider === "paypro" && read?.promo_from_link) {
       issue(issues, "settings.promo_from_link", "Promotion codes from the link work only with Stripe offers.");
+    }
+    if (options.couponRule !== false && provider === "paypro" && read?.currency && !payproCurrencies.has(read.currency.code)) {
+      issue(issues, "settings.currency.code", `PayPro doesn't charge in ${read.currency.code}. Choose another currency.`);
     }
     // The payment step charges a sale or extra price only through its coupon (l10/server/intent.ts readSelection).
     if (options.couponRule !== false && price_lists && Array.isArray(value.price_lists) && price_lists.length === value.price_lists.length) {
