@@ -171,7 +171,7 @@ export function screenHostScript(inStudio: boolean): string {
   function paintSave() { if (save) save.disabled = !(inspector.canSave && inspector.canSave()); }
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
-    if (status) { status.textContent = 'Saving…'; status.hidden = false; }
+    if (status) status.hidden = true;
     running++;
     return inspector.saveOwners().then(function (report) {
       running--;
@@ -186,7 +186,7 @@ export function screenHostScript(inStudio: boolean): string {
       }
       paintSave();
       return report;
-    }, function (error) { running--; if (status) status.hidden = true; throw error; });
+    }, function (error) { running--; throw error; });
   };
   // The Themes page. The funnel editor asks for its whole page (quotes-tabs/funnel.ts), the offer pages have their own.
   if (save && window.addEventListener) window.addEventListener('beforeunload', function (event) {
