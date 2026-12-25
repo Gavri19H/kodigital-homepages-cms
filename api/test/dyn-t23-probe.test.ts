@@ -84,7 +84,7 @@ it("9", async () => {
 it("held: a third press once the sentence stands", async () => { await set(A, "brand", RED); await save(A); await set(B, "brand", BLUE); expect(await save(B)).toBe(NO); await B.waitForTimeout(350); expect(await save(B)).toBe("Saved."); }, T);
 it("10", async () => { for (const v of [RED, BLUE, START]) { await set(A, "brand", v); expect(await save(A)).toBe("Saved."); expect((await theme()).roles.brand_primary).toBe(v); } expect(e.errors).toEqual([]); }, T);
 
-const only = async (p: Obj | null) => { await patch({ dyn: { popups: null, messages: null } }).catch(() => {}); await set(A, "width", "500"); expect(await save(A)).toBe("Saved."); if (p) { await set(A, "back", "70"); expect(await save(A)).toBe("Saved."); } await open(A); await open(B); };
+const only = async (p: Obj | null) => { const d = (await theme()).dyn ?? {}; if (Object.keys(d).length) await patch({ dyn: Object.fromEntries(Object.keys(d).map(k => [k, null])) }); expect((await theme()).dyn).toBeUndefined(); await open(A); await set(A, "width", "500"); expect(await save(A)).toBe("Saved."); if (p) { await set(A, "back", "70"); expect(await save(A)).toBe("Saved."); } await open(A); await open(B); };
 const vals = (t: Obj) => Object.values(t.dyn?.popups ?? {}).map(Number).sort((a, b) => a - b);
 // step 2: a refused person presses again
 const insist = async (p: any) => { const s = await save(p); return s === NO ? [s, await save(p)] : [s]; };
@@ -105,7 +105,7 @@ it("new 3: emptied, another panel, a new width", async () => {
   await set(A, "width", "600"); const s = await insist(A); expect(vals(await theme())).toEqual([70, 600]); expect(s).toEqual(["Saved."]);
 }, T);
 it("new 4: nobody else, the group goes", async () => {
-  await only(null); await set(A, "width", ""); expect(await save(A)).toBe("Saved."); const t = await theme(); console.log("SEEN-N4", JSON.stringify(t.dyn)); expect(t.dyn ?? {}).not.toHaveProperty("popups");
+  await only(null); await set(A, "width", ""); expect(await save(A)).toBe("Saved."); const t = await theme(); console.log("SEEN-N4", JSON.stringify(t.dyn)); expect(t).not.toHaveProperty("dyn");
   await only({}); await set(A, "width", ""); await set(A, "back", ""); expect(await save(A)).toBe("Saved."); expect((await theme()).dyn ?? {}).not.toHaveProperty("popups");
 }, T);
 it("new 5: the same width changed by B is still a clash", async () => {
