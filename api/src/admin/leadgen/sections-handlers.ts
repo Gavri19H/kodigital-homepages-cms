@@ -988,7 +988,7 @@ async function missingDestinations(db: D1Database, content: LeadgenSectionConten
   const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
   const missing = uses.filter(use => !there.has(use.id));
   return {
-    refused: Object.fromEntries(missing.filter(use => use.key === "").map(use => [`content.${use.path}`, use.says])),
+    refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
     kept: missing.filter(use => stored.has(use.key)).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
   };
 }
