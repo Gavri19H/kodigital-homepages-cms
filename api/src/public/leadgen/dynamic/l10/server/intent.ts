@@ -468,7 +468,7 @@ function confirmationResult(sub: Subscription, attemptId: string, firstPurchase:
   }
   // Stripe charges what is on the invoice. The page compares it with what it showed before confirming.
   const paymentSecret = invoice?.confirmation_secret?.client_secret;
-  const amountCents = undefined as number | undefined;
+  const amountCents = invoice?.total;
   const currency = invoice?.currency;
   if (typeof amountCents !== "number" || !Number.isSafeInteger(amountCents) || amountCents < 0 || typeof currency !== "string" || !currency) {
     throw new OfferError(paymentSecret ? "SUBSCRIPTION_INVOICE_INVALID" : "SUBSCRIPTION_SECRET_MISSING", 502);

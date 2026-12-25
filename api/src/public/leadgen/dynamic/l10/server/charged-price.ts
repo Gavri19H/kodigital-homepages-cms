@@ -16,7 +16,6 @@ export function priceDeadline(): number {
 
 async function priceReader(env: Env, offer: DynPaymentOffer, deadline: number) {
   const key = await offerKey(env, offer, "stripe_secret_key");
-  if (key) throw unread();
   return <T>(path: string) => createStripeApi(key, {
     base: stripeApiBase(env, offer.mode), timeoutMs: Math.max(0, deadline - Date.now()),
   }).call<T>({ method: "GET", path }).catch((cause): never => { throw unread(cause); });
