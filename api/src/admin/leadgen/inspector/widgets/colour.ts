@@ -448,6 +448,7 @@ registerInspectorWidget({
       if (value === fieldText(row, row.colourValue)) value = row.colourValue;
       else if (value === fieldText(row, stored)) value = stored;
       else if (isHex(value, row.colourInline) && isHex(stored, row.colourInline) && expandedHex(value) === expandedHex(stored)) value = stored;
+      else if (row.colourInline && !value.trim()) value = undefined; // emptied: the level above, as Reset does
       else if (!isHex(value, row.colourInline) && !(row.colourInline && isAlias(value))) {
         row.colourInvalid = true;
         paintRow(row, input);
