@@ -264,7 +264,7 @@ async function startAttempt(f: Fixture, session: string): Promise<Attempt> {
 async function postAuction(
   f: Fixture,
   attempt: Attempt,
-  opts: { cookie?: string; referer?: string } = {},
+  opts: { cookie?: string; referer?: string; pageViewId?: string } = {},
 ): Promise<{ reply: Reply; drain: () => Promise<void> }> {
   const config = (await (await app.request(`${TENANT_ORIGIN}/lg/config/${f.variant.public_id}`, {}, f.env)).json()) as { section_order_hash: string };
   const promises: Promise<unknown>[] = [];
@@ -281,7 +281,7 @@ async function postAuction(
         section_order_hash: config.section_order_hash,
         signed_config_token: attempt.signed_config_token,
         session_id: attempt.session_id,
-        page_view_id: "pv-1",
+        page_view_id: opts.pageViewId ?? "pv-1",
         answers: {},
       }),
     }),
@@ -380,7 +380,31 @@ describeDb("Send-only Offers — POST /lg/auction", () => {
     expect(first.reply.status).toBe("ok");
     expect(retry.reply.status).toBe("ok");
     expect(retry.reply.banners_html).toContain("lg-lead-sent");
-    // both posts reached the Providers (a retry re-runs the auction)…
+    // X93 (13): the same body again gets the first reply, each Provider is asked once…
+    expect(net.called.sort()).toEqual(["provider-a", "provider-b"]);
+    // …and money and the lead_sent report happen once per attempt and Offer
+    expect(revenueRows(f).map((r) => r.offer_public_id)).toEqual([a.public_id]);
+    const leadSent = net.stream.filter((r) => r.event_type === "lead_sent");
+    expect(leadSent.map((r) => [r.offer_id, r.revenue]).sort()).toEqual([[a.public_id, 30], [b.public_id, 0]].sort());
+  });
+
+  it("a reload in the same funnel attempt (new page_view_id) asks the Providers again, but books once and sends lead_sent once", async () => {
+    const f = seed();
+    const a = providerOffer(f, { name: "Provider A", host: "provider-a", order: 0, sendOnly: ANY_OK });
+    const b = providerOffer(f, { name: "Provider B", host: "provider-b", order: 1, sendOnly: ANY_OK, offerType: "cpa", staticBid: 50 });
+    const net = stubNetwork({
+      "provider-a": () => new Response("{}", { status: 200 }),
+      "provider-b": () => new Response("{}", { status: 200 }),
+    });
+    const attempt = await startAttempt(f, "s-2r");
+    const first = await postAuction(f, attempt);
+    await first.drain();
+    const reload = await postAuction(f, attempt, { pageViewId: "pv-2" });
+    await reload.drain();
+    expect(first.reply.status).toBe("ok");
+    expect(reload.reply.status).toBe("ok");
+    expect(reload.reply.banners_html).toContain("lg-lead-sent");
+    // a new page view runs a new auction: both Providers are asked again…
     expect(net.called.sort()).toEqual(["provider-a", "provider-a", "provider-b", "provider-b"]);
     // …but money and the lead_sent report happen once per attempt and Offer
     expect(revenueRows(f).map((r) => r.offer_public_id)).toEqual([a.public_id]);

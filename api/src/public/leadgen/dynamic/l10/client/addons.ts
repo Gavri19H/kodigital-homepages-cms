@@ -1,9 +1,10 @@
 import { formattedAmount, majorAmount } from "./money";
 import { GLOBAL_ACCOUNT } from "../../shared/actions";
 import {
-  PAY_RETURN, PAYMENT_FAILED, PAYMENT_RETRIED, firstTouchLabels, readAttemptRecord, runtime,
+  PAYMENT_FAILED, PAYMENT_RETRIED, firstTouchLabels, readAttemptRecord, runtime,
   type Checkout, type PaymentResult, type Prepared, type ProviderMount, type Selection,
 } from "./common";
+import { PAY_RETURN } from "../shared/bank-return";
 import { loadStripe } from "./stripe";
 import type { PaymentTexts, PaymentTextKey } from "../shared/texts";
 

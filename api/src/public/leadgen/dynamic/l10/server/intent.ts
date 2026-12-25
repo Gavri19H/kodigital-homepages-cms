@@ -30,7 +30,7 @@ import {
 type PaymentContext = Context<{ Bindings: Env }>;
 const UUID_V4 = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/iu;
 const ISO_8601 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/u;
-const PAYMENT_SECRET = /^(pi_[A-Za-z0-9_]+)_secret_[A-Za-z0-9_]+$/u;
+export const PAYMENT_SECRET = /^(pi_[A-Za-z0-9_]+)_secret_[A-Za-z0-9_]+$/u;
 const SUBSCRIPTION_REQUEST_EVENT = "subscription_request";
 const selectionMessage = "Checkout is unavailable for this selection. Please go back and choose your plan again.";
 const shopperMessages: Record<string, string> = {

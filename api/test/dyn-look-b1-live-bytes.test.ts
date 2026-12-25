@@ -34,8 +34,9 @@ async function both(frame: Obj | null, theme: Obj | null): Promise<[string, stri
   return [await draw(base), await draw(today)];
 }
 
-// Two wanted differences: the page script's file name changes with every build, and the editor's "No logo" hint no longer reaches a page.
-const plain = (html: string) => html.replace(/\/engine\.[0-9a-f]{8}\.js/g, "/engine.js");
+// Two wanted differences: the file names of the page script and of the visit's script (l12) change with their build, and the editor's
+// "No logo" hint no longer reaches a page.
+const plain = (html: string) => html.replace(/\/(engine|l12)\.[0-9a-f]{8}\.js/g, "/$1.js");
 const noHint = (html: string) => plain(html).replace(/<span class="lg-frame-logo-fallback"[^>]*><svg[\s\S]*?<\/svg><span>No logo — set it in Site settings\.<\/span><\/span>/, "");
 
 describe("B1: a funnel without a written-back look value keeps its bytes", () => {
