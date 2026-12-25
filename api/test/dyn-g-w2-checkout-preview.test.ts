@@ -2,10 +2,11 @@
 // 12-Week although "Show 1-Week" was ticked. The Studio canvas must list what the visitor
 // will see: the offer's plans in offer order, without the unticked ones.
 import { runInNewContext } from "node:vm";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { chromium, type Browser } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import * as l9 from "../src/public/leadgen/dynamic/l9";
-import { renderCheckoutSkeleton } from "../src/public/leadgen/dynamic/l9/model";
+import { ADDON_PREVIEW_CSS, projectCheckout, renderCheckoutSkeleton, renderPricedCheckout } from "../src/public/leadgen/dynamic/l9/model";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 
@@ -88,4 +89,66 @@ it("lists the add-ons for a One-tap Checkout and repaints after the canvas is re
   ui.observers.forEach(run => run());
   expect(ui.rows().map(([name]) => name)).toEqual(["1-Week Plan", "4-Week Plan", "12-Week Plan"]);
   expect(ui.fetch).toHaveBeenCalledTimes(1);
+});
+
+// The canvas and Preview follow the page: the picked plan's look and the add-on's own looks (60-offers.js Picked plan, Skip as).
+const prices = { picked: "4_week", version: "", products: [["1_week", "1-Week"], ["4_week", "4-Week"], ["12_week", "12-Week"]]
+  .map(([key, name]) => ({ key: key!, name: name!, total: "$20.00", price: "$1.00" })) };
+const priced = (props: Record<string, unknown>, theme?: Record<string, unknown>) => renderPricedCheckout(
+  projectCheckout({ type: "Checkout", question_id: "plans", props: { source: { offer }, ...props } }).props, { ...prices, theme } as never);
+const unpriced = async (props: Record<string, unknown>) => {
+  const drawn = studio({ picked_first: "4_week", ...props });
+  await vi.waitFor(() => expect(drawn.rows().length).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(drawn.fetch).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const css = drawn.canvas.getElementById("lg-l9-preview-looks")?.textContent ?? "";
+  return `<style>${css}</style><div class="studio-canvas-render">${drawn.canvas.querySelector('[data-lg-dyn="Checkout"]')!.innerHTML}</div>`;
+};
+let browser: Browser;
+beforeAll(async () => { browser = await chromium.launch(); }, 60_000);
+afterAll(async () => { await browser?.close(); });
+async function read(html: string, width: number) {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  try {
+    await page.setContent(`<body style="--lg-space-xs:4px;--lg-space-sm:8px;--lg-space-md:12px;--lg-radius-md:10px;font:16px/18px Arial">${html}</body>`);
+    return await page.evaluate(() => {
+      const w = globalThis as any, all = (sel: string) => [...w.document.querySelectorAll(sel)] as any[];
+      const skip = all("[data-l9-skip]")[0] ?? all('[data-l9-preview-part="payment"] > span')[0], box = skip && w.getComputedStyle(skip);
+      return {
+        marks: all("[data-l9-preview-plan]").map(row => w.getComputedStyle(row, "::after").content),
+        skip: skip && { height: skip.getBoundingClientRect().height, corner: box.borderRadius, line: box.borderTopWidth },
+      };
+    });
+  } finally { await page.close(); }
+}
+const ticks = ["none", '"✓"', "none"];
+for (const width of [390, 1280]) {
+  it(`Picked plan Tick: only the picked card has the tick, ${width}`, async () => {
+    const own = { plan_cards_look: { selected: "tick" }, picked_first: "4_week" };
+    expect((await read(priced(own), width)).marks).toEqual(ticks);
+    expect((await read(priced({}, { selected: "tick" }), width)).marks).toEqual(ticks);
+    expect((await read(priced({ plan_cards_look: { selected: "outline" } }, { selected: "tick" }), width)).marks).toEqual(["none", "none", "none"]);
+    expect((await read(await unpriced(own), width)).marks).toEqual(ticks);
+  });
+  it(`Skip as Button: a box 36 px high with 10 px corners; without it a plain text, ${width}`, async () => {
+    const own = { mode: "one_tap", addon_look: { skip_as: "button" } };
+    for (const html of [priced(own), await unpriced(own)])
+      expect((await read(html, width)).skip).toEqual({ height: 36, corner: "10px", line: "1px" });
+    expect((await read(priced({ mode: "one_tap" }), width)).skip.line).toBe("0px");
+  });
+}
+it("the line under the button and Plain price lines also reach the canvas, with the page's own rules", async () => {
+  const html = priced({ mode: "one_tap", addon_look: { under_button: "One payment", lines_look: "plain" } });
+  expect(html).toContain("<p data-l9-under-button>One payment</p>");
+  expect(html).toContain('data-l9-addon-lines="plain"');
+  const { installAddonLookStyle } = await vi.importActual<{ installAddonLookStyle(): void }>("../src/public/leadgen/dynamic/l9/client/style");
+  const doc = miniDocument("<html><head></head><body></body></html>");
+  vi.stubGlobal("document", doc);
+  try { installAddonLookStyle(); } finally { vi.unstubAllGlobals(); }
+  expect(doc.getElementById("lg-l9-addon-look")!.textContent).toBe(ADDON_PREVIEW_CSS);
+});
+it("the skeleton in the visitor's page carries none of the editor's looks", () => {
+  const html = renderCheckoutSkeleton({ type: "Checkout", question_id: "plans", props: { mode: "one_tap", source: { offer },
+    plan_cards_look: { selected: "tick" }, addon_look: { skip_as: "button", under_button: "One payment" } } });
+  expect(html).not.toMatch(/data-l9-(preview-selected|skip-button|under-button)/);
 });

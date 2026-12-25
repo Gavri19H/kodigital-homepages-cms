@@ -5,7 +5,7 @@ import { isFunnelColour, type FunnelColour } from "../../designs/colour";
 import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
 import type { DynIssue } from "../registry";
 import { parseVarRef } from "../shared/variables";
-import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, type AddonActionLook } from "./plan-css";
+import { addonActionStyles, addonRadioCss, checkoutLayoutCss, oneTapCss, role, type AddonActionLook } from "./plan-css";
 import { CHECKOUT_THEME_FIELDS, checkoutThemeValue } from "./theme";
 import { badgeColours } from "./badge";
 import type { AddonValueSettings } from "./addon-value";
@@ -663,6 +663,27 @@ export function isTerminalPaidCheckout(
 
 // Studio uses the server render without running visitor packs or resolving an offer.
 // Show the configured copy there and reserve the original space until a visitor's prices arrive.
+// Editor only: the picked plan's look on the simple plan rows, drawn as the page draws it on its cards (plan-css.ts).
+// It is not part of PREVIEW_CSS, because the skeleton with PREVIEW_CSS is also in the visitor's page.
+const PICKED_ROW = "[data-l9-preview-plan][data-picked]";
+const lookRow = (look: string) => `[data-l9-preview-selected=${look}] ${PICKED_ROW}`;
+const CIRCLE_ROW = "[data-l9-preview-selected=circle_left] [data-l9-preview-plan]";
+export const PICKED_PREVIEW_CSS = `
+[data-l9-preview-selected] ${PICKED_ROW}{position:relative;border-color:${role("border")}}
+${lookRow("outline")},${lookRow("circle_left")}{border-color:${role("accent")};box-shadow:inset 0 0 0 1px ${role("accent")}}
+${lookRow("filled")}{background:${role("button_secondary_bg")};color:var(--lg-dyn-ink-on-button_secondary_bg,inherit)}
+${lookRow("tick")}{padding-inline-end:calc(1em + 2 * var(--lg-space-xs))}
+${lookRow("tick")}::after{content:"\\2713";position:absolute;inset-inline-end:var(--lg-space-xs);inset-block-end:0}
+${CIRCLE_ROW}{position:relative;padding-inline-start:calc(1.15em + 2 * var(--lg-space-sm))}
+${CIRCLE_ROW}::before{content:"";position:absolute;inset-inline-start:var(--lg-space-sm);top:50%;transform:translateY(-50%);box-sizing:border-box;width:1.15em;height:1.15em;border:2px solid ${role("border")};border-radius:var(--lg-radius-full)}
+${CIRCLE_ROW}[data-picked]::before{border-color:${role("accent")};background:radial-gradient(${role("accent")} 45%,transparent 50%)}
+`;
+// Editor only: the add-on's own looks. The page adds the same rules with its script (client/style.ts installAddonLookStyle).
+export const ADDON_PREVIEW_CSS = `
+[data-l9-skip][data-l9-skip-button]{box-sizing:border-box;padding:var(--lg-space-sm) var(--lg-space-md);border:1px solid ${role("border")};border-radius:var(--lg-radius-md);background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit);text-decoration:none}
+[data-l9-under-button]{margin:var(--lg-space-xs) 0 0;text-align:center;font-size:.8em;overflow-wrap:anywhere;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
+[data-l9-addon-lines=plain] [data-l9-plan]{border-width:0 0 1px;border-radius:0;background:none;box-shadow:none}
+`;
 const PREVIEW_CSS = `
 .studio-canvas-render [data-l9-spacer]{display:none}
 .studio-canvas-render [data-l9-preview][hidden]{display:grid;gap:var(--lg-space-md);overflow-wrap:anywhere}
@@ -739,10 +760,10 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
   const customActions = actions.add || actions.skip || actions.above;
   function previewActions() {
     const style = (css: string) => css ? ` style="${escapeHtml(css)}"` : "";
-    const under = customActions && props.addon_look?.under_button;
+    const under = (prices || customActions) && props.addon_look?.under_button;
     const button = `<button type="button" class="lg-btn" data-l9-add${style(actions.add)}>${escapeHtml(texts.button ?? "Add to my plan")}</button>` +
       (under ? `<p data-l9-under-button>${escapeHtml(under)}</p>` : "");
-    const skip = `<button type="button" data-l9-skip${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
+    const skip = `<button type="button" data-l9-skip${prices && props.addon_look?.skip_as === "button" ? " data-l9-skip-button" : ""}${style(actions.skip)}>${escapeHtml(texts.skip ?? "No thanks")}</button>`;
     return actions.above ? skip + button : button + skip;
   }
   if (oneTap && prices) {
@@ -753,7 +774,7 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
     const oldPrice = props.plan_cards_look?.crossed ?? theme("crossed");
     // The visitor sets the authored badge colours on the offer host; the canvas scopes them to this offer.
     const badge = badgeColours(props.plan_cards_look).map(([key, value]) => value ? `${key}:${value};` : "").join("");
-    return `<div data-l9-preview data-l9-priced data-l9-mode="one_tap" data-l9-selected="${pickedLook}" data-l9-crossed-look="${oldPrice}"${badge ? ` style="${badge}"` : ""}>` +
+    return `<div data-l9-preview data-l9-priced data-l9-mode="one_tap" data-l9-selected="${pickedLook}" data-l9-crossed-look="${oldPrice}"${props.addon_look?.lines_look === "plain" ? ' data-l9-addon-lines="plain"' : ""}${badge ? ` style="${badge}"` : ""}>` +
       `<div data-l9-preview-part="plans" class="l9-plans l9-${look}" role="radiogroup" aria-label="${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}">${rows}</div>${finePrint}` +
       previewActions() + "</div>";
   }
@@ -769,10 +790,12 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
 
 export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPricing): string {
   if (props.mode === "one_tap") {
-    return `<style>${checkoutLayoutCss()}${oneTapCss()}${addonRadioCss}[data-l9-preview-plan] .l9-amount{white-space:nowrap}</style>` +
+    return `<style>${checkoutLayoutCss()}${oneTapCss()}${addonRadioCss}${ADDON_PREVIEW_CSS}[data-l9-preview-plan] .l9-amount{white-space:nowrap}</style>` +
       renderCheckoutPreview(props, prices);
   }
-  return `<style>${PREVIEW_CSS}[data-l9-priced]{display:grid;gap:var(--lg-space-md)}[data-l9-priced] [data-l9-preview-plan]{align-items:center}</style><div data-l9-preview data-l9-priced>${renderCheckoutPreview(props, prices)}</div>`;
+  const picked = props.plan_cards_look?.selected ??
+    checkoutThemeValue(CHECKOUT_THEME_FIELDS.find(field => field.key === "selected")!, prices.theme?.selected);
+  return `<style>${PREVIEW_CSS}${PICKED_PREVIEW_CSS}[data-l9-priced]{display:grid;gap:var(--lg-space-md)}[data-l9-priced] [data-l9-preview-plan]{align-items:center}</style><div data-l9-preview data-l9-priced data-l9-preview-selected="${picked}">${renderCheckoutPreview(props, prices)}</div>`;
 }
 
 export function renderCheckoutSkeleton(node: Record<string, unknown>): string {

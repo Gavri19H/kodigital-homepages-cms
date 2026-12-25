@@ -1,4 +1,4 @@
-import { CHECKOUT_DEFAULTS, CHECKOUT_PAYMENT_TEXT_FIELDS, CHECKOUT_TEXT_DEFAULTS, type CheckoutProps } from "../../../../public/leadgen/dynamic/l9/model";
+import { ADDON_PREVIEW_CSS, CHECKOUT_DEFAULTS, CHECKOUT_PAYMENT_TEXT_FIELDS, CHECKOUT_TEXT_DEFAULTS, PICKED_PREVIEW_CSS, type CheckoutProps } from "../../../../public/leadgen/dynamic/l9/model";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton } from "../var-picker";
@@ -274,14 +274,32 @@ const scriptFor = (v2: boolean) => `(function () {
     });
     return row;
   }
-  function paintPreview(doc, preview) {${v2 ? `
+${v2 ? `  // A canvas without the offer's prices shows the server's plain rows: draw the part's own looks on them as the page does.
+  var lookCss = ${JSON.stringify(PICKED_PREVIEW_CSS + ADDON_PREVIEW_CSS +
+    "span[data-l9-skip-button]{display:block;text-align:center}")};
+  function paintLooks(doc, preview, props) {
+    var picked = props.mode !== 'one_tap' && props.plan_cards_look && props.plan_cards_look.selected;
+    var button = props.mode === 'one_tap' && props.addon_look && props.addon_look.skip_as === 'button';
+    if (!picked && !button) return;
+    if (!doc.getElementById('lg-l9-preview-looks')) {
+      var style = doc.createElement('style');
+      style.setAttribute('id', 'lg-l9-preview-looks');
+      style.textContent = lookCss;
+      (doc.head || doc.documentElement).appendChild(style);
+    }
+    if (picked) preview.setAttribute('data-l9-preview-selected', picked);
+    var skip = button && (preview.querySelector('[data-l9-skip]') || preview.querySelector('[data-l9-preview-part="payment"] > span'));
+    if (skip) { skip.setAttribute('data-l9-skip', ''); skip.setAttribute('data-l9-skip-button', ''); }
+  }
+` : ""}  function paintPreview(doc, preview) {${v2 ? `
     if (preview.hasAttribute('data-l9-priced')) return;` : ""}
     var host = preview.closest('[data-lg-dyn]');
     var node = canvasNode(host && host.getAttribute('data-lg-dyn-id'));
     var part = preview.querySelector('[data-l9-preview-part="plans"]');
     if (!node || !part) return;
     var props = node.props || {};
-    var source = props.source || {};
+${v2 ? `    paintLooks(doc, preview, props);
+` : ""}    var source = props.source || {};
     var products = sourceProducts(source.auction ? 'auction:' + source.auction : 'offer:' + source.offer, props.mode || 'buy');
     if (!products) return;
 ${v2 ? `    // The stored list is also the order the visitor sees ("Order: as listed above").
