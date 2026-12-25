@@ -21,7 +21,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
   ui.busy(false);
   if (!laterScreens(engine).length) return ui.showError(message);
   ui.showError(message, () => {
-    localStorage.setItem("lg_dyn_l9_paid:" + engine.config.quote_id, "1");
+    window.__LG_DYN__.emit("purchase", { transaction_id: "t26", amount: 24.99, currency: "USD" });
     const from = engine.current();
     for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.
