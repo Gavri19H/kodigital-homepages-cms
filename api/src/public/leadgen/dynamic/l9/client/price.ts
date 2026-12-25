@@ -82,8 +82,22 @@ export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtra
   return price;
 }
 
+/** What the payment step charges now, in cents as the offer counts them. */
+export type Charge = { cents: number; currency: string };
+
+/** A charge in another currency than the offer's is written in its own. */
+export function chargedCurrency(own: OfferCurrency, charge: Charge | undefined): OfferCurrency {
+  if (!charge || charge.currency === own.code) return own;
+  const { currency } = charge;
+  const decimals = new Intl.NumberFormat(undefined, { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  return { code: currency, display: currency, rate: 1, decimals };
+}
+
 /** The price of a plan whose charge the payment step has set. Only a saving the page already showed is crossed out. */
-export function chargedPrice(answer: OfferAnswer, typed: TodayPrice, cents: number): TodayPrice {
+export function chargedPrice(answer: OfferAnswer, typed: TodayPrice, charge: Charge | undefined): TodayPrice {
+  if (!charge) return typed;
+  const { cents } = charge;
+  if (charge.currency !== answer.currency.code) return { cents, savingPct: 0 };
   if (cents === typed.cents) return typed;
   const price: TodayPrice = { cents, savingPct: 0, ...(typed.list && { list: typed.list }) };
   const saved = Math.max(0, (typed.crossed ?? cents) - cents);

@@ -6,7 +6,7 @@ import { paymentText, paymentTextDefaults, type PaymentTextKey, type PaymentText
 import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
 import type { CheckoutProps } from "./plans";
-import type { productPrice, OfferAnswer, OfferProduct } from "./price";
+import type { Charge, productPrice, OfferAnswer, OfferProduct } from "./price";
 import { appendElement } from "./style";
 
 export const PAYMENT_READY = "lg-dyn:payment";
@@ -211,7 +211,7 @@ function totalPrompt(child: HTMLElement): string | null | undefined {
 
 // Stripe and PayPro publish the formatted charge in this prompt at prepare or confirmation.
 // Use L10's own template so translated copy, repeated placeholders and currency precision survive.
-function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, draw: (total?: string, cents?: number) => void): void {
+function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, draw: (total?: string, charge?: Charge) => void): void {
   const format = paymentText(texts);
   const parts = format("revised_total", { total: "{total}" }).split("{total}");
   const literalLength = parts.join("").length;
@@ -238,8 +238,9 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
     if (total !== previous) {
       previous = total;
       // L10 states the charge beside the message in whole currency units. The offer counts every price times 100.
-      const charge = total && child.querySelector(".lg-dyn-pay-submit")?.getAttribute("data-lg-pay-charge");
-      draw(total, charge ? Math.round(Number(charge) * 100) : undefined);
+      const pay = child.querySelector(".lg-dyn-pay-submit");
+      const amount = total && pay?.getAttribute("data-lg-pay-charge"), currency = pay?.getAttribute("data-lg-pay-currency");
+      draw(total, amount && currency ? { cents: Math.round(Number(amount) * 100), currency } : undefined);
     }
   });
   observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
@@ -309,7 +310,7 @@ export function mountPayment(
   slot: HTMLElement, runtime: LgDynRuntime, engine: LgDynEngineApi, state: OfferState, source: OfferSource,
   req: ReturnType<typeof buildPaymentRequest>, receivedAt: number, sectionIndex: number,
   entered: () => boolean, redrawOnReady: () => void, facts: Record<string, unknown>, onSubmit?: () => void,
-  onRevisedTotal?: (total?: string, cents?: number) => void,
+  onRevisedTotal?: (total?: string, charge?: Charge) => void,
 ): void {
   if (!runtime.payment) {
     // Each Checkout supplies the same callback on every draw while waiting.
