@@ -218,10 +218,13 @@ export function lookPanelScript(): string {
           if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? '' : 'Saved.'; });
           // What was taken is stored by this panel: another edit of it is no clash, and only what is still open is sent again.
           Object.keys(changes).forEach(function (key) { if (!(key in refused.pending)) seen[key] = changes[key] === null ? undefined : changes[key]; });
+          // That save can also have written out a step as its numbers: what stands there now is this panel's own.
+          return plan({ role: k.role }).then(function (reply) { seen = Object.assign({}, reply.values || seen); }, function () {}).then(function () {
           sent = {};
           pending = Object.assign(refused.pending, pending);
           unsure = true;
           status.textContent = refused.message;
+          });
         });
       }).catch(function (error) {
         pending = Object.assign(changes, pending);
