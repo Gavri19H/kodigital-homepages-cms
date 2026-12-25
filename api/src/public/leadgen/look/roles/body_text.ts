@@ -22,6 +22,8 @@ export const role: RoleDef = {
     { part: "part-table", selector: 'table.lg-dyn-table thead th[scope="col"]' },
     { part: "part-trust", selector: "span.lg-trustbar-text" },
     { part: "part-trust", selector: "span.lg-badge-text" },
+    // The badge around the words, so its icon follows their size and weight. Its place and box stay the words' own.
+    { part: "part-trust", selector: "div.lg-badge", only: ["text.size", "text.weight", "text.line_height", "text.colour"] },
     { part: "part-trust", selector: "span.lg-secure-badge-text" },
   ],
 };

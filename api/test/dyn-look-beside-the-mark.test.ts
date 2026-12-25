@@ -9,6 +9,10 @@ import { closePages, onPage, part, put, ROOT, WIDTHS } from "./helpers/dyn-look-
 import { setup } from "./helpers/dyn-look-check7-pages";
 import { parts as withPlans } from "./helpers/dyn-look-check7-surfaces";
 import { lookFixture } from "./helpers/dyn-look-places";
+import { partLookSheet } from "../src/public/leadgen/look/css";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { resolveTokens } from "../src/public/leadgen/designs/theme";
+import { MAP_ROWS } from "../src/public/leadgen/look/map";
 
 type Obj = Record<string, any>;
 type Width = (typeof WIDTHS)[number];
@@ -179,7 +183,7 @@ describe.each(WIDTHS)("a yes/no question's own space wins over the funnel's look
     expect(await around(own, { slot: FUNNEL })).toBe(await around(own)), TIMEOUT);
 });
 
-type Case = { name: string; entry: string; on?: (n: Obj) => void; old: [path: string, value: unknown]; look: Obj; selector: string; css: string; prices?: true; only?: Width; readable?: true };
+type Case = { name: string; entry: string; on?: (n: Obj) => void; old: [path: string, value: unknown]; look: Obj; selector: string; css: string; prices?: true; only?: Width; readable?: true; asPlain?: true };
 const small = (n: Obj) => put(n, "design_overrides.size.width", "s");
 const RIGHT: [string, unknown] = ["layout.align", "end"], TO_THE_RIGHT = { input: { "place.left": "auto", "place.right": 0 } };
 const WIDE_S: [string, unknown] = ["design_overrides.size.width", "s"];
@@ -187,7 +191,23 @@ const carButtons = (n: Obj) => { Object.assign(n, { type: "ButtonAnswerGroup", a
 const other = (n: Obj) => { n.props.other = { enabled: true, label: "Other", choices: [{ label: "More", value: "more", analytics_id: "more" }] }; };
 const checkIcons = (n: Obj) => { n.props.dyn = { answer_media: { place: "left", size: "m", items: Object.fromEntries(n.choices.map((c: Obj) => [c.value, { kind: "icon", icon: "check" }])) } }; };
 const badge = (n: Obj) => { for (const key of n.props.products as string[]) put(n, `props.items.${key}.badge`, "Popular"); };
+/** A named step: its older value beside the look that the panel saves under the same name (look/map). */
+const step = (control: string, stored: string, selector: string, css: string, more: Partial<Case> = {}): Case => {
+  const row = MAP_ROWS.find(r => r.control === control)!;
+  return { name: `${control}, ${stored}`, entry: row.entry, old: [row.binding.path, stored], look: { [row.role]: row.options[stored] }, selector, css, asPlain: true, ...more };
+};
+const badgeText = (n: Obj) => { n.type = "TextBlock"; n.props = { role: "reassurance", text: "Checked" }; };
+const filled = (n: Obj) => { n.children = [{ type: "QuestionHeadline", question_id: `${n.question_id}_title`, props: { text: "Example" } }]; };
+const STEPS = ["small", "medium", "large"];
 const CASES: Case[] = [
+  // A name draws the number that it has in the older place.
+  ...STEPS.flatMap(s => [".lg-badge", ".lg-badge-icon"].map(sel => step("part-trust/style/size", s, sel, "font-size", { on: badgeText, name: `trust badge, Size ${s}, ${sel}` }))),
+  ...["s", "m", "l"].map(s => step("part-picture-answers/style/answer-text-size", s, ".lg-card-title", "font-size")),
+  ...["outline", "card"].map(s => step("part-card/style/background", s, ".lg-card-panel", "border-top-color", { on: filled })),
+  { name: "card, exact width 2000", entry: "part-card", on: n => { filled(n); put(n, "props.width", "m"); }, old: ["props.dyn.card_detail.width_px", 2000], look: { info_card: { "size.width": "2000px" } }, selector: ".lg-card-panel", css: "width", asPlain: true },
+  { name: "picture, Corners 40 cut it", entry: "part-picture", old: ["props.dyn.picture_radius_px", 40], look: { picture: { "box.corners.all": 40 } }, selector: ".lg-image-block", css: "overflow-x" },
+  { name: "car answers one after another, 0.1 s between", entry: "part-car", on: n => { carButtons(n); put(n, "props.dyn.limit.reveal", "one_by_one"); }, old: ["props.dyn.limit.gap_s", 0.1], look: { answer_list: { "motion.in.stagger_ms": 100 } }, selector: "[data-lg-choice]:nth-of-type(2)", css: "animation-delay" },
+  ...["cards", "list"].map(look => step("part-plan-cards/style/columns-on-desktop", "side_side", ".l9-plans", "height", { name: `plans as ${look}, Side by side on the phone`, on: n => put(n, "props.plans_look", look), prices: true, only: 390 })),
   // The wrapper around the box: the look moves the inner box only.
   ...[["address", ".lg-address"], ["amount", ".lg-currency"]].map(([kind, selector]): Case => ({ name: `${kind}, Alignment Right`, entry: `part-${kind}`, on: small, old: RIGHT, look: TO_THE_RIGHT, selector: selector!, css: "left" })),
   // An inline box: the look gives it a width, but side margins of "auto" do not place it.
@@ -198,6 +218,7 @@ const CASES: Case[] = [
     ["zip with an older Alignment Right", n => put(n, "layout.align", "end")]] as [string, Case["on"]][]).map(([name, on]): Case =>
     ({ name: `${name}, Width Small stands as before`, entry: `part-${name.split(" ")[0]}`, on, old: WIDE_S, look: { input: { "size.width": "300px" } }, selector: name === "name" ? ".lg-name-group" : name === "amount" ? ".lg-currency" : name === "address" ? ".lg-address" : ".lg-input", css: "left" })),
   { name: "add-on offer, Button width stands in the middle", entry: "part-addon-offer", old: ["props.addon_look.button_width_px", 120], look: { button: { "size.width": "fill", "size.box_sizing": "border", "place.left": "auto", "place.right": "auto", "size.max_width": 120 } }, selector: "button.lg-btn", css: "left", prices: true },
+  { name: "car as a list, Width Large", entry: "part-car", old: ["design_overrides.size.width", "l"], look: { answer_list: { "size.width": "480px" } }, selector: ".lg-vehicle-dropdown", css: "width" },
   { name: "car as a list, Width Small", entry: "part-car", old: WIDE_S, look: { answer_list: { "size.width": "300px" } }, selector: ".lg-vehicle-dropdown", css: "width" },
   { name: "tick box, Ticked colour", entry: "part-tick-box", old: ["props.dyn.binary_look.tick_role", "accent"], look: { answer_tick: { "state.picked.fill": "accent" } }, selector: "[data-l2-tick]", css: "pixels" },
   { name: "choice with icons on the answers, Icon colour", entry: "part-choice", on: checkIcons, old: ["design_overrides.iconColor", "accent"], look: { answer_picture: { "text.colour": "accent" } }, selector: ".lg-l2-media", css: "color" },
@@ -221,7 +242,7 @@ describe.each(CASES)("$name", c => {
         return [...await read(page, ids, c.selector, c.css), ...c.readable ? await read(page, ids, c.selector, "background-color") : []];
       });
     })();
-    it(`from its older place it shows, at ${width}`, async () => { const [plain, old] = await three(); expect(old).not.toBe("not on the page"); expect(old).not.toBe(plain); }, TIMEOUT);
+    it(`from its older place it shows, at ${width}`, async () => { const [plain, old] = await three(); expect(old).not.toBe("not on the page"); if (!c.asPlain) expect(old).not.toBe(plain); }, TIMEOUT);
     if (c.readable) it(`from the look its words are at least 4.5:1 where the theme works the colour out, at ${width}`, async () => {
       const all = await three(), light = (css: string) => css.match(/[\d.]+/g)!.slice(0, 3).map(v => Number(v) / 255)
         .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
@@ -258,3 +279,25 @@ it.each(["row", "row@desktop"])("plans as a plain list, Side by side (%s), stay 
   expect(drawn).not.toContain("l9-cards");
   expect(drawn).toBe(await sizes(plain, ".l9-plans{display:flex!important;flex-direction:row!important}"));
 }, TIMEOUT);
+
+// Medium is the design's own step: the older place draws the theme's exact height, and leaves the answer text to the design.
+it("Medium of a button and of the answer text is the design's own number in the sheet", () => {
+  const design = (resolveTokens(getFunnelDesign(), null, null, { button_defaults: { min_height_px: 56 } } as any) as any).design, levels = {};
+  const sheet = (type: string, look: Obj, own: Obj = levels) => partLookSheet("#x", [{ type, look }], design.breakpoints, { design, levels: own });
+  const size = (n: number) => ({ button: { "size.min_height": n, "size.box_sizing": "border" } });
+  expect(sheet("ContinueButton", size(52))).toContain("min-height:56px");
+  expect(sheet("ContinueButton", size(60))).toContain("min-height:60px");
+  expect(sheet("IconCardGrid", { answer_text: { "text.scale": 1 } })).not.toContain("font-size");
+  expect(sheet("IconCardGrid", { answer_text: { "text.scale": 1 } }, { funnel: { answer_text: { "text.scale": 1.1 } } })).toContain("font-size");
+});
+describe.each(WIDTHS)("button, Size, at %i", width => {
+  it.each([["small", 44], ["medium", 52], ["large", 60]] as const)("%s", async (size, px) => {
+    const row = MAP_ROWS.find(r => r.control === "part-button/style/size")!, drawn: string[] = [];
+    for (const own of ["older", "look"]) {
+      const n = part("part-button", serial++); if (own === "older") put(n, row.binding.path, size); else n.look = { button: row.options[size] };
+      drawn.push(await onPage([ROOT(n.question_id)], lookFixture({ parts: [n] }), width, page =>
+        page.evaluate(() => { const w = globalThis as any; return w.getComputedStyle([...w.document.querySelectorAll(".lg-continue")].find((e: any) => e.getClientRects().length)).minHeight; })));
+    }
+    expect(drawn).toEqual([`${px}px`, `${px}px`]);
+  }, TIMEOUT);
+});

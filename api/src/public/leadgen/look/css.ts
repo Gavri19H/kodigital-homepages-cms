@@ -29,7 +29,7 @@
 import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour";
 import { getFunnelDesign } from "../designs/registry";
 import {
-  THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
+  THEME_RECORD_BUTTON_SIZE_TO_MIN_HEIGHT as BUTTON_HEIGHT, THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, readComponentPx, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
   scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
@@ -254,7 +254,7 @@ export const LOOK_CSS_TABLE: {
       write: c => {
         const width = pick({ fill: "100%", fit: "fit-content" })(c.get("size.width")!);
         return [["width", width],
-          ...((c.role === "input" || c.role === "answer_list") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []),
+          ...((c.role === "input" || c.role === "answer_list" || c.role === "info_card") && width.endsWith("px") && !c.ownMaxWidth ? [["max-width", "100%"] as const] : []),
           ...(c.role === "unit_switch" ? [["min-width", width === "auto" ? "auto" : "0"] as const] : [])];
       },
     },
@@ -646,6 +646,8 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
       const info = bad.has(`${role}.${key}`) ? null : parseLookKey(key);
       if (info) (info.desktop ? twins : info.phone ? phones : base).set(info.base, stepped(info.base, value));
     }
+    // The step that the theme has itself is no number of its own in the older place: it draws what the design draws there.
+    if (levels) for (const stored of [base, twins, phones]) themeStep(role, stored, levels, opts.design);
     if (!base.size && !twins.size && !phones.size) continue;
     // Automatic values follow the surface and the column count at the drawing width.
     if (base.get("text.colour") === "auto") {
@@ -765,6 +767,10 @@ function drawLooks(scope: string, looks: Looks, breakpoints: LookBreakpoints, op
           if (decls.length) out.push(rule(layers, decls));
         }
       };
+      // Plans side by side on a computer stand one under another below it, as from the older place.
+      if (opts.partScope && role === "answer_list" && [base, twins].some(s => s.get("place.layout") === "row") && !(twins.has("place.layout") && base.has("place.layout")) && !phones.has("place.layout")) {
+        mobile.push(`@media not all and (min-width: ${(opts.design ?? getFunnelDesign()).breakpoints.desktopMin}){${rule(forms(scope, { sel: PLANS, pseudo: "" }, opts.partScope), [["display", "grid"], ["grid-template-columns", "minmax(0,1fr)"]])}}`);
+      }
       pass(mobile, base);
       pass(desktop, twins);
       if (phones.size || (base.size && breakpoints?.mobileMax)) pass(phone, phones);
@@ -941,6 +947,8 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
         (c.has("size.width") || (c.has("place.bleed") && c.get("place.bleed") === true))) {
       decls = [...decls, ["flex", "none"]];
     }
+    // The box round a picture cuts it at its corners, as the older settings do (r6-p05/picture-display.ts, l3/options.ts).
+    if (def.id === "picture" && el.sel === ".lg-image-block" && decls.some(([p]) => p.endsWith("radius"))) decls = [...decls, ["overflow", "hidden"]];
     // Keep the element's own grid or flex flow. Visibility still owns hide and restore.
     if (el.ownLayout && c.get("place.layout") !== undefined) {
       decls = decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"));
@@ -1450,6 +1458,17 @@ export function themeLookSheet(scope: string, looks: LookLevels | undefined,
 }
 
 export type LookLevels = { saved?: Looks; funnel?: Looks; theme?: ThemeRecord | null; funnelTheme?: unknown };
+
+/** A part's own Medium: the older place leaves the answer text to the design (presets.ts choiceTextPlan) and the button to the
+ *  theme's exact height (withButtonHeight). A size of the funnel's or the theme's look keeps the step a number, which beats it. */
+function themeStep(role: RoleId, stored: Map<string, LookValue>, { saved, funnel, theme }: LookLevels, design?: EffectiveFunnelDesign): void {
+  if (role === "answer_text" && stored.get("text.scale") === 1 &&
+      ![saved, funnel].some(l => Object.keys(l?.answer_text ?? {}).some(k => /^text\.(?:size|scale)(?:@|$)/.test(k)))) stored.delete("text.scale");
+  if (role !== "button" || !design) return;
+  const exact = Number.parseFloat(readComponentPx(design).minHeight ?? "");
+  const size = (theme as { controls?: { button_size?: keyof typeof BUTTON_HEIGHT } } | null | undefined)?.controls?.button_size ?? "m";
+  if (exact && `${stored.get("size.min_height")}px` === BUTTON_HEIGHT[size]) stored.set("size.min_height", exact);
+}
 
 /** A stored look competes only in its own pass. A mapped default applies at every width
  *  until a stored height choice replaces it. The design's built-in size never competes. */

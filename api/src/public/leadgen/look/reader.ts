@@ -1,3 +1,4 @@
+import { readVehicleSource, VEHICLE_CARD_TYPES } from "../../../leadgen/vehicles/props";
 import { isPartSpacing, isRowMembership } from "./binding-fields";
 import type { MapRow } from "./map/index";
 import { bindingHomes, lookSpecOf, oldFieldOf, replacedBy, rowLookKey } from "./project";
@@ -58,6 +59,17 @@ export const MARGIN_SPACING = new Set(["address", "amount", "button", "car", "ca
   "free-text", "get-app", "headline", "multi-select", "name", "number", "phone", "picture-answers", "question-group", "slider",
   "text", "yes-no", "zip"].map(part => "part-" + part));
 
+/** The width of a car question drawn as a list (every Model, and a Make or Year that is no buttons or cards) from the part's own look:
+ *  only the older place draws its steps. A width that is no step is one that was dragged. */
+function carListWidth(row: MapRow, { type, props, look }: Obj): unknown {
+  if (row.control !== "part-car/style/width" || typeof type !== "string") return;
+  if (VEHICLE_CARD_TYPES.has(type) && readVehicleSource(type, props)?.asks !== "model") return;
+  const own = isObj(look) && look[row.role], width = isObj(own) ? own["size.width"] : undefined;
+  if (width == null) return;
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(String(width));
+  return Object.keys(row.options).find(step => same(row.options[step]!["size.width"], width)) ?? (px ? { custom_px: Number(px[1]) } : undefined);
+}
+
 /** T-d2: pass the resolved looks and this record's rows after the engine decision.
  *  Only the renderer receives the result. Keep the original for decisions and saves. */
 export function markupRecord<T>(record: T, looks: Looks | undefined, rows: readonly MapRow[]): T {
@@ -77,6 +89,8 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
       continue;
     }
     if (!Object.hasOwn(looks, row.role)) continue;
+    const listWidth = carListWidth(row, record);
+    if (listWidth !== undefined) { setField(copy ??= structuredClone(record), "design_overrides.size.width", listWidth); continue; }
     // A whole part spacing preset owns the visible edges, including labels and row
     // neighbours. Only invert an exact pair on this part. Independent edges and
     // responsive overrides keep their ordinary look drawing.

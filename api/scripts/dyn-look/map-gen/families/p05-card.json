@@ -29,7 +29,7 @@
      "box.fill.colour": "#00000000",
      "box.border.width": 1,
      "box.border.style": "solid",
-     "box.border.colour": "border"
+     "box.border.colour": "#E8ECF2"
     },
     "transparent": {
      "box.fill.colour": "#00000000"

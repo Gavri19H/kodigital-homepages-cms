@@ -1074,7 +1074,7 @@
 "part-line-chart/style/end-marker-colour":{"kind":"","owner":"S3","why":"Colour of the last point marker: data-mark colour with no role. Not mapped yet. Owner: P02."},
 "part-line-chart/style/point-tag-colour":{"kind":"","owner":"S3","why":"Colour of point label bubbles: data-mark colour with no role. Not mapped yet. Owner: P02."},
 "part-line-chart/style/running-value-position":{"kind":"","owner":"S3","why":"Running value under the chart vs on the dot: label placement in the drawing; drawer must read a variant. Not mapped yet. Owner: P06."},
-"part-line-chart/style/running-value-size":{"kind":"look","owner":"S3"},
+"part-line-chart/style/running-value-size":{"kind":"","owner":"S3", "why": "Keeps its own save: it sizes the running value alone (dynamic/l6/client/line.ts); the chart label look sizes every word of the chart."},
 "part-line-chart/style/point-labels":{"kind":"","owner":"S3","why":"Bubble vs plain point labels: presentation variant; drawer must read a variant. Not mapped yet. Owner: P06."},
 "part-line-chart/style/height":{"kind":"","owner":"S3","why":"Plot height inside the SVG (120/168/232): the plot area is not a role element; host size would not change it. Not mapped yet. Owner: P03/P06."},
 "part-line-chart/style/grid-lines":{"kind":"","owner":"S3","why":"None / light / dashed grid lines: guide marks with no role. Not mapped yet. Owner: P06."},
