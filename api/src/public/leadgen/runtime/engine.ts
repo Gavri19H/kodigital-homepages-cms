@@ -866,7 +866,7 @@ export class LgEngine {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
-      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value)) {
+      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
         early.push([input, value]);
       }
     });
@@ -2062,6 +2062,7 @@ export class LgEngine {
       }
     }
 
+    if (early && "" + this.store.answerValues()[internalField] === "" + value) return true;
     const meta = this.answerMeta(questionId, section);
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
