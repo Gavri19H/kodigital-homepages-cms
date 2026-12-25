@@ -179,12 +179,13 @@ describe("T20.1 trial, first plan, next plan", () => {
     charges("told, 10 free days");
   }, 120_000);
   for (const who of ["page's requests", "the schedule's update"] as const) {
-    it(`told: finished only 8 days later, after the 7 free days (${who} failed)`, async () => { await late(who, 8 * 24, "told, 8 days later"); }, 150_000);
+    // 5 free days and 6 days later, because the test's visit itself ends after 7 days.
+    it(`told: finished only on day 6, after 5 free days (${who} failed)`, async () => { await late(who, 6 * 24, "told, 5 free days, finished on day 6", 5); }, 150_000);
   }
 
-  /** Plan A with 7 free days; from the payment on `who` fails for so many hours, then the buyer presses 'Try again'. */
-  async function late(who: NonNullable<Shop["side"]["failAfterPay"]>, hours: number, row: string) {
-    await buy("A", 7, ({ side }) => { side.failAfterPay = who; });
+  /** Plan A; from the payment on `who` fails for so many hours, then the buyer presses 'Try again'. */
+  async function late(who: NonNullable<Shop["side"]["failAfterPay"]>, hours: number, row: string, freeDays = 7) {
+    await buy("A", freeDays, ({ side }) => { side.failAfterPay = who; });
     const { side, page } = shop!;
     await expect.poll(() => side.failed.length, { timeout: 20_000, message: "a finishing request that fails" }).toBeGreaterThan(0);
     await page.waitForTimeout(3000);
