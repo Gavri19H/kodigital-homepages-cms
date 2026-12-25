@@ -273,6 +273,7 @@ export function savedThemeProviderScript(themeId: string): string {
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
       return request({ method: 'PATCH', body: JSON.stringify(patchBody(next, stored.item, changed)) }, stored.tag).then(function (saved) {
+        changed.forEach(function (path) { put(loaded, path, saved.item || next); });
         dropEmpty(loaded);
       }, function (error) {
         // Stored by someone else since the reading: read and compare again, up to 5 times.
