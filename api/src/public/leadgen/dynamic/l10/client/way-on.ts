@@ -28,7 +28,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
       if (engine.current() === from) continue;
       // The second tap of a double press must not land on the new screen.
       const swallow = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
-      if (to < 0) window.addEventListener("click", swallow, true);
+      window.addEventListener("click", swallow, true);
       setTimeout(() => window.removeEventListener("click", swallow, true), SECOND_TAP_MS);
       return;
     }
