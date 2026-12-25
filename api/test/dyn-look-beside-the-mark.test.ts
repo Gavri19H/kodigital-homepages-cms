@@ -149,6 +149,21 @@ describe.each([[390, 12], [1280, 18]] as const)("a dropdown keeps the gap betwee
   }, TIMEOUT);
 });
 
+// A car question drawn as a drop-down: three places can store its space, and more than one never doubles it.
+describe.each([[390, 12], [1280, 18]] as const)("a car drop-down's own space goes around its label and its box, at %i", (width, gap) => {
+  it.each([["answer_list"], ["input"], ["slot"], ["answer_list", "input", "slot"], ["answer_list", "input"], ["input", "slot"]])("set on %s %s %s", async (...roles) => {
+    const parts = ["part-text", "part-car", "part-text"].map(entry => part(entry, serial++)), n = parts[1]!;
+    put(n, "props.label", "Words of label");
+    n.look = Object.fromEntries(roles.filter(role => typeof role === "string").map(role => [role, { "place.above": "xl", "place.below": "xl" }]));
+    expect(await onPage([ROOT(n.question_id)], lookFixture({ parts }), width, page => page.evaluate(ids => {
+      const d = (globalThis as any).document, [above, el, below] = ids.map(id => d.querySelector(id));
+      const box = (e: any) => e.getBoundingClientRect(), field = box(el.querySelector("select") ?? el);
+      const words = box([...d.querySelectorAll(".lg-label")].find((e: any) => e.textContent === "Words of label"));
+      return [words.top - box(above).bottom, field.top - words.bottom, box(below).top - field.bottom].map(Math.round).join(" / ");
+    }, parts.map(p => ROOT(p.question_id))))).toBe(`32 / ${gap} / 32`);
+  }, TIMEOUT);
+});
+
 // A funnel's look for the same setting is the wider one: a part's own space wins, from its look and from its older place.
 describe.each(WIDTHS)("a yes/no question's own space wins over the funnel's look, at %i", width => {
   const FUNNEL = { "place.above": 60, "place.below": 60 };
@@ -190,7 +205,7 @@ const CASES: Case[] = [
   ...([["car", carButtons], ["choice", undefined], ["picture-answers", undefined]] as const).map(([kind, first]): Case => ({ name: `${kind}, Card colour on the Other answer`, entry: `part-${kind}`, on: n => { first?.(n); other(n); }, old: ["props.dyn.choice_look.card_colour", "accent"], look: { answer_card: { "box.fill.colour": "accent" } }, selector: "[data-lg-other-trigger]", css: "background-color" })),
   { name: "plan cards, Plans come in one after another", entry: "part-plan-cards", old: ["props.plan_cards_look.plans_in", "one_by_one"], look: { answer_list: { "motion.in.stagger_ms": 120 } }, selector: "[data-l9-plan]:nth-of-type(2)", css: "animation-delay", prices: true },
   { name: "plan cards, Badge colour changes its words too", entry: "part-plan-cards", on: badge, old: ["props.plan_cards_look.badge_colour", "accent"], look: { chip: { "box.fill.colour": "accent" } }, selector: "[data-l9-badge]", css: "color", prices: true, readable: true },
-  { name: "plan cards, Side by side on a computer", entry: "part-plan-cards", old: ["props.plan_cards_look.columns_desktop", "side_side"], look: { answer_list: { "place.layout@desktop": "row" } }, selector: "[data-l9-plan]:nth-of-type(2)", css: "left", prices: true, only: 1280 },
+  { name: "plan cards, Side by side on a computer", entry: "part-plan-cards", on: n => put(n, "props.plans_look", "cards"), old: ["props.plan_cards_look.columns_desktop", "side_side"], look: { answer_list: { "place.layout@desktop": "row" } }, selector: ".l9-plans", css: "grid-auto-flow", prices: true, only: 1280 },
 ];
 describe.each(CASES)("$name", c => {
   for (const width of c.only ? [c.only] : WIDTHS) {
@@ -227,4 +242,19 @@ it("plan cards, Side by side on a computer leaves the phone as it is, at 390", a
   };
   const old = await drawn(n => put(n, "props.plan_cards_look.columns_desktop", "side_side"));
   expect({ desktop: await drawn(n => { n.look = { answer_list: { "place.layout@desktop": "row" } }; }), every: await drawn(n => { n.look = { answer_list: { "place.layout": "row" } }; }) }).toEqual({ desktop: old, every: old });
+}, TIMEOUT);
+
+// The plain list is no row of equal columns: it keeps the flowing row that the setting always drew there.
+it.each(["row", "row@desktop"])("plans as a plain list, Side by side (%s), stay a row that wraps its lines, at 1280", async key => {
+  const n = part("part-plan-cards", serial++); withPlans["part-plan-cards"]!(n); n.props.plans_look = "list"; delete n.props.plan_cards_look;
+  const plain = structuredClone(n); n.look = { answer_list: { [key === "row" ? "place.layout" : "place.layout@desktop"]: "row" } };
+  const sizes = (node: Obj, css: string) => onPage([ROOT(node.question_id)], lookFixture({ parts: [node] }), 1280, async page => {
+    await withPrices(page, node.question_id, node);
+    if (css) await page.addStyleTag({ content: css });
+    return page.evaluate(root => { const d = (globalThis as any).document; return [d.querySelector(root + " .l9-plans").className, ...[...d.querySelectorAll(root + " [data-l9-plan]")]
+      .map((e: any) => { const b = e.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; })].join(" "); }, ROOT(node.question_id));
+  });
+  const drawn = await sizes(n, "");
+  expect(drawn).not.toContain("l9-cards");
+  expect(drawn).toBe(await sizes(plain, ".l9-plans{display:flex!important;flex-direction:row!important}"));
 }, TIMEOUT);

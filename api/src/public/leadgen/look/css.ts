@@ -980,13 +980,17 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     // Plans side by side are equal columns, each heading above its plan (l9/client/style.ts installPlanCardStyle).
     if (partScope && el.sel === PLANS && c.has("place.layout") && c.get("place.layout") === "row") {
       const start = out.length;
-      decls = [...decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"))];
+      const flow = ([p, v]: Decl) => p === "flex-direction" || p === "flex-wrap" || (p === "display" && v !== "none");
+      const list = decls.filter(flow), cards = `${PLANS}:where(.l9-cards)`;
+      decls = decls.filter(d => !flow(d));
       const inside = (sel: string, own: Decl[]) => out.push(rule(forms(scope, { sel, pseudo: "" }, partScope), own));
-      inside(PLANS, [["display", "grid"], ["grid-template-columns", "none"], ["grid-auto-flow", "column"], ["grid-auto-columns", "minmax(0,1fr)"]]);
-      inside(`${PLANS} > [data-l9-heading]`, [["grid-row", "1"], ["grid-column", "auto"]]);
-      inside(`${PLANS}:where(:has(> [data-l9-heading])) > [data-l9-plan]`, [["grid-row", "2"]]);
-      inside(`${PLANS}:where(.l9-cards) .l9-row`, [["grid-template-columns", "minmax(0,1fr)"]]);
-      inside(`${PLANS}:where(.l9-cards) [data-l9-popular]`, [["max-width", "100%"], ["box-sizing", "border-box"], ["overflow-wrap", "anywhere"]]);
+      // The plain list keeps its row: equal columns are too narrow for its lines.
+      if (list.length) inside(`${PLANS}:where(:not(.l9-cards))`, list);
+      inside(cards, [["display", "grid"], ["grid-template-columns", "none"], ["grid-auto-flow", "column"], ["grid-auto-columns", "minmax(0,1fr)"]]);
+      inside(`${cards} > [data-l9-heading]`, [["grid-row", "1"], ["grid-column", "auto"]]);
+      inside(`${cards}:where(:has(> [data-l9-heading])) > [data-l9-plan]`, [["grid-row", "2"]]);
+      inside(`${cards} .l9-row`, [["grid-template-columns", "minmax(0,1fr)"]]);
+      inside(`${cards} [data-l9-popular]`, [["max-width", "100%"], ["box-sizing", "border-box"], ["overflow-wrap", "anywhere"]]);
       // On a computer only, unless the phone has a value of its own.
       if (!c.phone) out.push(`@media (min-width: ${(c.design ?? getFunnelDesign()).breakpoints.desktopMin}){${out.splice(start).join("")}}`);
     }
@@ -1463,17 +1467,27 @@ function hasHeightPartner({ saved, funnel, theme, funnelTheme }: LookLevels, rol
 /** A slot's own space puts a dropdown's label and box in one wrapper, out of reach of the card's gap (styles.ts "> * + *"). */
 function labelledBoxGap(scope: string, partScope: string, look: Looks, design: EffectiveFunnelDesign): string {
   if (!Object.keys(look.slot ?? {}).some(key => /^place\.(?:above|below)(?:@|$)/.test(key))) return "";
-  const gap = (size: string) => rule([scoped(scope, `${partScope} > :where(${LABELLED_BOX})`)], [["margin-top", size]]);
+  const boxes = `${LABELLED_BOX},${LABELLED_BOX.replaceAll(BOXED, ".lg-vehicle-dropdown")}`;
+  const gap = (size: string) => rule([scoped(scope, `${partScope} > :where(${boxes})`)], [["margin-top", size]]);
   return `${gap(design.spacing.stack)}@media (max-width: ${design.breakpoints.mobileMax}){${gap(design.spacing.stackMobile)}}`;
 }
 
-/** A car question drawn as a drop-down has no answer list: its list's own space is that of a box around fields. */
-function carDropdownCss(scope: string, look: Looks, breakpoints: LookBreakpoints, part: LookCssOptions & { layoutPart?: boolean }): string {
-  const own = Object.entries(look.answer_list ?? {}).filter(([key]) => /^place\.(?:above|below)(?:@|$)/.test(key));
-  if (!own.length) return "";
+/** A car question drawn as a drop-down has no answer list: its list's or its field's own space is that of a box around
+ *  fields, and the field in it has none. A slot's own space already goes around the whole question. */
+function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoints: LookBreakpoints, part: { design: EffectiveFunnelDesign } & LookCssOptions & { layoutPart?: boolean }): string {
+  const space = (role: "slot" | "answer_list" | "input") =>
+    Object.entries(look[role] ?? {}).filter(([key]) => /^place\.(?:above|below)(?:@|$)/.test(key));
+  const slot = space("slot").map(([key]) => key.split("@")[0]);
+  const own = [...space("input"), ...space("answer_list")].filter(([key]) => !slot.includes(key.split("@")[0]));
   const box = { input: Object.fromEntries(own) } as Looks;
-  return (drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part))
-    .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");
+  const field = [`.lg-vehicle-dropdown${partScope} > ${FIELD}${FIELD}`, `${partScope} .lg-vehicle-dropdown > ${FIELD}${FIELD}`];
+  // The field's own rules take the card's gap away between the label and the box: it stands there again.
+  const { stack, stackMobile } = part.design.spacing;
+  const gap = (size: string) => rule([scoped(scope, `${LABEL} + .lg-vehicle-dropdown${partScope}`)], [["margin-top", size]]);
+  return (space("input").length ? rule(field.map(sel => scoped(scope, sel)), [["margin-top", "0"], ["margin-bottom", "0"]]) +
+    `${gap(stack)}@media (max-width: ${part.design.breakpoints.mobileMax}){${gap(stackMobile)}}` : "") +
+    (own.length ? drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part) : "")
+      .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");
 }
 
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
@@ -1502,7 +1516,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
-    if (dropdowns.has(id)) css += carDropdownCss(scope, node.look as Looks, breakpoints, part);
+    if (dropdowns.has(id)) css += carDropdownCss(scope, part.partScope, node.look as Looks, breakpoints, part);
     if (dropdowns.has(id)) css += labelledBoxGap(scope, part.partScope, node.look as Looks, part.design);
   }
   return withLocalProperties(css);
