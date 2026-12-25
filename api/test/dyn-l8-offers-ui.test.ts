@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
+import { clearPlanCache } from "../src/public/leadgen/dynamic/l10/server/plans";
 import { OFFER_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l8/ui-offer-script";
 import * as l8 from "../src/public/leadgen/dynamic/l8";
 import { DEFAULT_OFFER_SETTINGS, type OfferDoc } from "../src/public/leadgen/dynamic/l8/model";
@@ -224,6 +225,33 @@ describe("product offer admin pages", () => {
       return warned();
     };
     expect([pick("stripe"), pick("paypro")]).toEqual([false, true]);
+  });
+
+  // S0-0383 (ii), S0-0389
+  it.each([
+    ["the app charges more", { "app-a": 2999, "app-b": 4500 }, ["You typed 24.99, the app charges 29.99 at the renewal. The payment form shows the app's price.",
+      "You typed 40.00, the app charges 45.00 at the renewal. The payment form shows the app's price."]],
+    ["the app agrees", { "app-a": 2499, "app-b": 4000 }, []],
+    ["the app is silent", undefined, Array(2).fill("The app didn't answer, so this price couldn't be compared.")],
+  ] as const)("compares the typed prices once at saving: %s", async (_name, prices, notes) => {
+    clearPlanCache();
+    const plan = { kind: "subscription" as const, addon: false, interval: { unit: "week" as const, count: 4 }, labels: [] };
+    const offer = await createProductOffer(bindings.DB, { name: "Plans", provider: "stripe", mode: "test", status: "active", products: [
+      { ...plan, key: "a", name: "A", regular_cents: 2499, provider_ref: "price_a", app_plan_id: "app-a", renews_into: "b", interval: { unit: "week", count: 1 } },
+      { ...plan, key: "b", name: "B", regular_cents: 4000, provider_ref: "price_b", app_plan_id: "app-b" },
+    ], price_lists: [], codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
+      payment_settings: { identity: "app_account", plan_source: "app_account", app_api_base: "https://app.example.test" } });
+    const app = vi.fn(async () => prices ? Response.json({ success: true, data: Object.entries(prices).map(([_id, price]) => ({ _id, price,
+      name: _id, type: "primary", category: "", currency: "usd", interval: "week", intervalCount: 4, stripePriceId: "price_x" })) }) : new Response("", { status: 503 }));
+    vi.stubGlobal("fetch", app);
+    try {
+      const { form, status } = await openEditor(offer.id!);
+      app.mockClear();
+      form.fire("submit");
+      await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+      expect(form.querySelectorAll("[data-l8-app-price]").filter(el => !el.closest("[hidden]")).map(el => el.textContent)).toEqual(notes);
+      expect(app).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("requires an in-page confirmation to archive an active offer and keeps its record", async () => {

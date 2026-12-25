@@ -808,6 +808,11 @@ function offerEditorScript(searchIds: boolean): string {
         if (offerId && !duplicate) {
           refreshProducts(savedKeys('[data-l8-product]', saved.products, showSavedProductPayment));
           refreshCodeLists(savedKeys('[data-l8-pricelist]', saved.price_lists));
+          all(form, '[data-l8-product]').forEach(function (row) {
+            var note = row.querySelector('[data-l8-app-price]');
+            note.textContent = (saved.price_notes || {})[rowKey(row)] || '';
+            note.hidden = !note.textContent;
+          });
           var payment = saved.payment_settings || {};
           savedAppBase = payment.app_api_base || '';
           resetIdReads();

@@ -10,6 +10,7 @@ import {
 } from "../../../../public/leadgen/dynamic/l8/store";
 import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server/identity";
 import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
+import { chargeUnits, majorAmount } from "../../../../public/leadgen/dynamic/l10/client/money";
 import { createStripeApi, stripeApiBase, StripeApiError, type StripeApi } from "../../../../public/leadgen/dynamic/l10/server/stripe-api";
 import type { AdminContext } from "../../offers-handlers";
 
@@ -379,7 +380,9 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
     const id = c.req.param("id");
     if (id === undefined) return c.json(await createProductOffer(c.env.DB, input), 201);
     const doc = await saveProductOffer(c.env.DB, id, input);
-    return doc ? c.json(doc) : missingOffer(c);
+    if (!doc) return missingOffer(c);
+    const price_notes = await appPriceNotes(doc);
+    return c.json({ ...doc, ...(Object.keys(price_notes).length && { price_notes }) });
   } catch (error) {
     if (error instanceof InvalidProductOffer) return c.json({ error: error.message, issues: error.issues }, 400);
     throw error;
@@ -505,4 +508,27 @@ export async function listOfferReadyHandler(c: AdminContext): Promise<Response> 
     items.push({ id: offer.id, check });
   }
   return c.json({ items });
+}
+
+// The app charges its own regular price. The offer saves either way; the editor names both numbers beside the price.
+async function appPriceNotes({ provider, products, payment_settings, settings }: OfferDoc): Promise<Record<string, string>> {
+  const notes: Record<string, string> = {};
+  if (provider !== "stripe" || payment_settings?.plan_source !== "app_account") return notes;
+  const { code } = settings.currency;
+  const plans = products.filter(product => product.kind === "subscription" && !product.addon && product.app_plan_id);
+  const text = (minor: number) => majorAmount(minor, code).toFixed(chargeUnits(100, code, "stripe") === 1 ? 0 : 2);
+  for (const product of plans) {
+    try {
+      const plan = await resolvePlanFromAppAccount(payment_settings.app_api_base, product.app_plan_id);
+      const typed = chargeUnits(product.regular_cents, code, "stripe");
+      if (plan.currency.toUpperCase() !== code || plan.price === typed) continue;
+      notes[product.key!] = `You typed ${text(typed)}, the app charges ${text(plan.price)} at the renewal. The payment form shows the app's price.`;
+    } catch (error) {
+      // An unknown plan ID has its own check in the editor.
+      if (error instanceof PaymentInputError && error.code === "PLAN_NOT_FOUND") continue;
+      // Ask a silent app once, not once per plan.
+      return Object.fromEntries(plans.map(row => [row.key!, "The app didn't answer, so this price couldn't be compared."]));
+    }
+  }
+  return notes;
 }

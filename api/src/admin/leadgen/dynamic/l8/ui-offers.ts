@@ -169,6 +169,7 @@ function productCard(products: OfferProduct[], builder: boolean, product?: Offer
       ${checkbox("Add-on", "addon", product?.addon ?? false)}
       ${money("Regular price", "regular", product?.regular_cents)}
       ${money("First price", "first", product?.first_cents)}
+      <p class="form-help" data-l8-app-price hidden></p>
       <p class="form-help" data-l8-zero-first hidden>A first payment of 0 through PayPro isn't proven to work. Try it once before you use it.</p>${builder ? `
     </div>
     ${rule?.brief ? `<p class="form-help">${escapeHtml(rule.brief)}</p>` : ""}
