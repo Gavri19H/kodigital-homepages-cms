@@ -140,7 +140,7 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
         const refused = code === "BANK_DECLINED";
         if (!refused && code !== "FINALIZE_NOT_OWNER" && code !== "FINALIZE_GONE") return say("finalize_failed", ask);
         forgetAwayReturn(quote, away.attemptId);
-        if (code !== "FINALIZE_NOT_OWNER" && !refused) say(refused ? "bank_declined" : "finalize_gone");
+        if (code !== "FINALIZE_NOT_OWNER") say(refused ? "bank_declined" : "finalize_gone");
       }
       done();
     }

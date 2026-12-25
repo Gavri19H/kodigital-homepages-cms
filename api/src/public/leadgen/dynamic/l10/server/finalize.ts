@@ -375,7 +375,7 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
     // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
     const { paymentId, fallbackSource } = attemptPayment(attempt);
     await updateAttempt(c.env.DB, attempt.attemptId, {
-      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource }),
+      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify(result),
     });
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
