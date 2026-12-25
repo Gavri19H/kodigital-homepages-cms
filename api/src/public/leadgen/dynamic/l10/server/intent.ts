@@ -226,7 +226,8 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
   const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
   const oneTap = selection.body.mode === "one_tap";
-  if (oneTap && listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
+  // The word of a return only leaves out the reading. What is charged is decided in the intent.
+  if (selection.body.returning === true || oneTap && listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
     return { amountCents: listItem?.price_cents ?? productPrice, currency, planType: offerPlanType };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
@@ -264,7 +265,7 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
     const deadline = priceDeadline();
     const [fallback, price] = await Promise.all([
       cardFallback(c.env, offer, product),
-      preparePrice(c.env, selection, deadline).then(price => selection.body.mode !== "one_tap" ? price :
+      preparePrice(c.env, selection, deadline).then(price => selection.body.mode !== "one_tap" || selection.body.returning === true ? price :
         // The charge itself refuses when Stripe's price can't be read.
         oneTapCharge(c.env, offer, product, price.amountCents, couponFor(offer, selection.priceListId, product.id), deadline)
           .then(({ amount }) => ({ ...price, amountCents: amount }), () => price)),

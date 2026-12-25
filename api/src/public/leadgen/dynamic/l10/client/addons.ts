@@ -26,8 +26,7 @@ type Attempt = {
   id: string; key: string; terms: string; attribution: Record<string, string>;
   /** `shown` is the total this attempt was pressed under. */
   direct?: Selection & { previous_attempt_id: string; shown?: { amountCents: number; currency: string } };
-  /** `sent`: a request may have charged without its answer reaching this page. */
-  busy?: boolean; sent?: boolean; unconfirmed?: boolean; challenge?: AppResult["data"];
+  busy?: boolean; unconfirmed?: boolean; challenge?: AppResult["data"];
 };
 // L9 can mount a fresh control for the same purchase. Keep its request and bank challenge in this document only.
 const pendingAttempts = new Map<string, Attempt>();
@@ -92,13 +91,13 @@ function failureReason(error: unknown): Failure {
   return problem.reason === "no_saved_card" ? "no_saved_card" : "declined";
 }
 
-function failureText(ctx: Checkout, error: unknown, reason: Failure, fallback: PaymentTextKey, sent?: boolean) {
+function failureText(ctx: Checkout, error: unknown, reason: Failure, fallback: PaymentTextKey) {
   if (reason === "declined") return ctx.text("addon_declined");
   if (reason === "no_saved_card") return ctx.text("addon_no_card");
   if (reason === "account_missing") return ctx.text("addon_sign_in");
   const code = error instanceof ctx.services.CheckoutError ? error.code : undefined;
-  // Once an attempt was sent the price sentence would be untrue: it says nothing was charged.
-  return ctx.text(sent && code === "PLANS_UPSTREAM" ? fallback : ctx.services.paymentErrorKey(code, fallback));
+  // The price sentence says nothing was charged. That is untrue after a paid plan.
+  return ctx.text(code === "PLANS_UPSTREAM" ? "addon_failed" : ctx.services.paymentErrorKey(code, fallback));
 }
 
 async function stripeForAction(prepared: Prepared) {
@@ -311,7 +310,6 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       try { await stripe.handleNextAction({ clientSecret: result.clientSecret }); }
       catch { /* A lost SDK response can hide a completed bank check. */ }
       finally { clearMarker(ctx.selection.quote_id, attempt.id); }
-      attempt.sent = true;
       // The original intent's server-side status decides both success and decline.
       result = await send();
     }
@@ -341,9 +339,7 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       }
       const checkPurchase = attempt && (attempt.unconfirmed || attempt.terms !== terms) ||
         (error instanceof ctx.services.CheckoutError && error.code === "ADDON_UNCONFIRMED");
-      const message = checkPurchase ? ctx.text("addon_unconfirmed") : failureText(ctx, error, reason, "addon_failed", attempt?.sent);
-      // The server answers this code before it asks for any money.
-      if (attempt && !(error instanceof ctx.services.CheckoutError && error.code === "PLANS_UPSTREAM")) attempt.sent = true;
+      const message = checkPurchase ? ctx.text("addon_unconfirmed") : failureText(ctx, error, reason, "addon_failed");
       if (ctx.active()) {
         ui ??= feedback(el, ctx.text("retry"));
         ui.showError(message, checkPurchase || reason === "no_saved_card" ? undefined : () => {
