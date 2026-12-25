@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { launch, quoteEditor, type QuoteEditor } from "./helpers/quote-editor-page";
-import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { addSite, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const KEYS = ["builder", "templates", "themes", "ab", "activation", "analytics", "dyn-variables", "dyn-flow", "dyn-popups", "dyn-connectors"];
 const LONG = "Harbour walking challenge for the early summer with a second landing page and a long name";
@@ -38,7 +38,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   };
 
   it("‹ Quotes, the name, the state; then ▶ Preview, Publish, Save; what has no place is behind ⋯", async () => {
-    editor.db.prepare("UPDATE leadgen_quotes SET status = 'active'").run();
+    addSite(editor.db, "second", "Second", "finance");
+    for (const site of ["main", "second"]) editor.db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) SELECT ?, id, 1, 'harbour' FROM leadgen_quotes").run(site);
     await editor.open();
     const seen = await bar(), parts = seen.rows.flat(), words = parts.map(part => part.words);
     await picture("bar");
@@ -46,6 +47,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(words.slice(-4)).toEqual(["⋯", "▶ Preview", "Publish", "Save"]);
     expect(words).toHaveLength(8);
     expect(parts.slice(-3).map(part => [part.h, part.radius])).toEqual([[25, "7px"], [25, "7px"], [23, "7px"]]);
+    const check = at(".lg-editor-head [data-checklist-show]");
+    expect((await check.boundingBox())!.height).toBe(25);
+    expect(await check.evaluate((el: any) => { const c = (globalThis as any).getComputedStyle(el); return [c.fontSize, c.borderRadius]; })).toEqual(["11.5px", "7px"]);
     if (width === 1280) expect(seen.rows).toHaveLength(1); else expect(seen.rows.length).toBeLessThanOrEqual(3);
     orderly(seen);
     await at(".lg-editor-head .builder-context > summary").click();

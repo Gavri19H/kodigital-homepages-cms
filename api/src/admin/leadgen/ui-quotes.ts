@@ -908,7 +908,7 @@ const QUOTE_BAR_STYLE = `<style>
     [data-builder] .lg-qbar .lg-editor-spacer{flex:1}
     [data-builder] .lg-qbar-state{border-radius:999px;padding:2px 8px;background:var(--a-tint);color:var(--a-muted);font:600 10.5px/14px var(--a-font)}
     [data-builder] .lg-qbar-state[data-state=active]{background:#e3f4ec;color:#1f8a5b}
-    [data-builder] .lg-qbar>button,[data-builder] .lg-qbar>.builder-context>summary{box-sizing:border-box;height:25px;min-height:0;padding:0 12px;border:1px solid #e4e8ef;border-radius:7px;
+    [data-builder] .lg-qbar>button,[data-builder] #lg-quote-editor .lg-qbar [data-checklist-show],[data-builder] .lg-qbar>.builder-context>summary{box-sizing:border-box;height:25px;min-height:0;padding:0 12px;border:1px solid #e4e8ef;border-radius:7px;
       background:#fff;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
     [data-builder] .lg-qbar>.builder-context>summary{display:flex;align-items:center;padding:0 8px}
     [data-builder] .lg-qbar>#lg-variant-save{height:23px;border-color:var(--a-navy);background:var(--a-navy);color:#fff}
