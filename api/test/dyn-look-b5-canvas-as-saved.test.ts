@@ -1,7 +1,7 @@
 // B5, REQUESTS 4028 (B) and the reader's finding of 24 December: the canvas draws a change before it is saved the way it draws it after.
 // Expected value: the drawing of the same section once this change is saved (S0 3344: canvas = Preview = page). The panel is given the
 // older field beside the look it is stored as; neither the field nor the look may win over what was just picked.
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, describe } from "vitest";
 import { SEC } from "./helpers/dyn-look-s6-apply";
 import { next, startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import admin from "../src/admin/router";
@@ -72,6 +72,7 @@ it("the editor's canvas shows Small over a stored Large before it is saved", asy
 
 // B080: the inner space above a Highlight number pushes the number down in the editor as far as on the page.
 describe("the inner space above a Highlight number", () => {
+  const WIDTHS = [390, 1280] as const;
   const LOOKS = ["plain", "card", "circle", "tiles_row", "number_and_tiles", undefined] as const;
   const highlight = (id: string, look: string | undefined, pad: Record<string, number>) => [text("t_" + id, "Words before " + id), {
     type: "BigNumber", question_id: id, look: { big_number: pad },
