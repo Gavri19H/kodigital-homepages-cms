@@ -1427,7 +1427,12 @@ export function computeResumeSection(
   winners: readonly ResolvedSlotWinner[],
   pages: readonly ResolvedFunnelPage[],
   answers: Readonly<Record<string, unknown>>,
+  // The pages of the funnel the visitor comes from. A page outside them that
+  // asks nothing required (a text, an optional question) is new to the visitor
+  // and must be shown: it can't count as already answered.
+  from?: readonly Pick<ResolvedFunnelPage, "public_id">[],
 ): string {
+  const known = from && new Set(from.map(page => page.public_id));
   const reqBySection = new Map<string, string[]>();
   for (const page of pages) {
     for (const slot of page.slots) {
@@ -1463,6 +1468,7 @@ export function computeResumeSection(
   }
   for (const pid of order) {
     const sids = byPage.get(pid) ?? [];
+    if (known && !known.has(pid) && sids.every(sid => !reqBySection.get(sid)?.length)) return sids[0]!;
     for (const sid of sids) {
       const req = reqBySection.get(sid) ?? [];
       if (req.some((f) => !answered(f))) return sids[0] ?? sid;

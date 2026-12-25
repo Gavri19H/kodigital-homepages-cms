@@ -592,12 +592,12 @@ describeDb("R-05/R-06 (§4.3-5/6) — one outcome per attempt (PK guard) + stick
 });
 
 describeDb("an answer rule: the page already holds the funnel it leads to", () => {
-  it("holds every screen the switch can name, keeps its own binding, and drops a funnel that is off", async () => {
+  it.each([true, false])("holds every screen the switch can name, keeps its own binding, and drops a funnel that is off (its question required=%s)", async required => {
     const { sdb, env } = newHarness();
     const q = insertQuote(sdb, "AnswerRule");
     seedSharedPage(sdb, q.id, [{ field: "q_shared", required: true }]);
     const f1 = seedFunnelWithSections(sdb, q.id, "F1", 1, [{ field: "a1", required: true }]);
-    const f2 = seedFunnelWithSections(sdb, q.id, "F2", 2, [{ field: "a2", required: true }]);
+    const f2 = seedFunnelWithSections(sdb, q.id, "F2", 2, [{ field: "a2", required }, { field: "a3", required: true }]);
     setDefault(sdb, q.id, f1.funnel.id);
     activate(sdb, q.id);
     const Cookie = "ko_sid=sess-answer";
@@ -613,7 +613,10 @@ describeDb("an answer rule: the page already holds the funnel it leads to", () =
     const ck = (await (await httpPostJson(env, "/lg/ck", { k: attempt.signed_config_token, f: attempt.funnel_attempt_id, v: f1.variant.public_id, s: "sess-answer", a: { q_shared: "yes" } })).json()) as { sw: boolean; v: string; r: string; pp: { section_public_id: string }[] };
     expect(ck).toMatchObject({ sw: true, v: f2.variant.public_id });
     expect(before.ids).not.toContain(ck.r);
-    expect(drawn.ids).toEqual([...before.ids, ck.r]);
+    const own = ck.pp.map(p => p.section_public_id).filter(id => !before.ids.includes(id));
+    expect(own).toHaveLength(2);
+    expect(ck.r).toBe(own[0]);
+    expect(drawn.ids).toEqual([...before.ids, ...own]);
     for (const { section_public_id } of ck.pp) expect(drawn.html).toContain(`data-lg-section-id="${section_public_id}"`);
     expect(drawn.hash).toBe(before.hash);
     expect(attempt.page_plan.map(p => p.section_public_id)).toEqual(before.ids);

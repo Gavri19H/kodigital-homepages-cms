@@ -578,7 +578,7 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // required field (else its last page). The shared page's required fields are
   // already answered, so resume lands inside the target funnel — never re-asking
   // the shared page.
-  const resume = computeResumeSection(reissued.page_plan ?? [], target.pages ?? [], answers);
+  const resume = computeResumeSection(reissued.page_plan ?? [], target.pages ?? [], answers, current.pages ?? []);
 
   // The recorded outcome IS the §4.3-5 PK guard + the S2S multiplier + the
   // auction completion-ownership source of truth — a WRITE failure must refuse
