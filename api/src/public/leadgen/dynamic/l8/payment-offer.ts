@@ -10,9 +10,9 @@ function catalogId(id: string | undefined): string {
   return id;
 }
 
-export async function readPaymentOffer(db: D1Database, _env: Env, offerId: string): Promise<DynPaymentOffer | null> {
+export async function readPaymentOffer(db: D1Database, _env: Env, offerId: string, bought = false): Promise<DynPaymentOffer | null> {
   const offer = await loadProductOffer(db, offerId);
-  if (!offer || offer.status === "archived") return null;
+  if (!offer || offer.status === "archived" && !bought) return null;
 
   const productIds = new Map(offer.products.map(product => [product.key, product.id]));
   const { currency, wallets, ltv } = offer.settings;

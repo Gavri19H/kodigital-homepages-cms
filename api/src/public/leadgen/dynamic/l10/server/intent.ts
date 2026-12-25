@@ -460,7 +460,8 @@ async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product
 }
 
 type CheckoutPlans = Awaited<ReturnType<typeof requestedPlans>>;
-type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
+// The two Stripe prices are what was bought: finalize keeps to them when the offer changes afterwards.
+type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number; firstPrice?: string; nextPrice?: string };
 
 function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: CheckoutPlans) {
   // Finalize schedules one- and twelve-week purchases into a distinct four-week price.
@@ -876,6 +877,10 @@ async function lockedIntent(
     return saved;
   }
   const result = await createSubscription(c, api, selection, input, buyer, plans, created ? undefined : attempt, audit);
+  if (audit.branch) {
+    plan.firstPrice = audit.branch === "C" ? plans.plan.introStripePriceId : plans.plan.stripePriceId;
+    plan.nextPrice = (plans.renewalPlan ?? plans.plan).stripePriceId;
+  }
   await updateAttempt(c.env.DB, input.attemptId, {
     status: "requires_payment", providerRef: result.subscriptionId, amountCents: result.amountCents,
     currency: result.currency, resultJson: JSON.stringify({ ...result, ...pricing, plan }),

@@ -7,7 +7,7 @@ const pages = () => import("../../../../admin/leadgen/dynamic/l8/ui-offers");
 const auctions = () => import("../../../../admin/leadgen/dynamic/l8/auction-handlers");
 
 export function register(): void {
-  registerDynProductOfferReader({ lane: "l8", read: (db, env, id) => import("./payment-offer").then(m => m.readPaymentOffer(db, env, id)) });
+  registerDynProductOfferReader({ lane: "l8", read: (db, env, id, bought) => import("./payment-offer").then(m => m.readPaymentOffer(db, env, id, bought)) });
   const offers = "l8/offers";
   const offer = "l8/offers/:id";
   registerDynOfferKind({ lane: "l8", key: "product", label: "Product offers", href: "/admin/leadgen/dyn/l8/offers" });

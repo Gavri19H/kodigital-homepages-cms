@@ -117,7 +117,8 @@ export interface DynPaymentOffer extends Pick<ProductOffer, "id" | "provider" | 
 
 export interface DynProductOfferReader {
   lane: DynLane;
-  read(db: D1Database, env: Env, offerId: string): Promise<DynPaymentOffer | null>;
+  /** `bought` also reads an archived offer, to finish what was bought on it. */
+  read(db: D1Database, env: Env, offerId: string, bought?: boolean): Promise<DynPaymentOffer | null>;
 }
 
 export interface DynRuleFieldProvider {

@@ -41,6 +41,8 @@ let sent: { method: string; path: string; form: URLSearchParams }[];
 let unknown: string[];
 /** What the running phase carries besides its price. */
 let running: Json;
+let archived: boolean;
+let offer: registry.DynPaymentOffer;
 
 // ---- What the buyer did, as the company tells it ----
 function base(status: string, paid: number): Purchase {
@@ -205,12 +207,12 @@ beforeEach(async () => {
     buyerKey: buyer.id, providerRef: "sub_1", status: "requires_payment", amountCents: 1300, currency: "eur" });
   await vaultPut(env.DB, env, { kind: "product_offer", id: "lgpo_job" }, "stripe_secret_key", "fixture-key");
   const product = { id: "lgpi_start", kind: "subscription", regular_cents: 9000, provider_ref: "price_offer", app_plan_id: plan._id } as const;
-  const offer: registry.DynPaymentOffer = {
+  offer = {
     id: "lgpo_job", provider: "stripe", mode: "test", currency_display: "EUR", label_settings: {}, price_lists: [],
     products: [{ ...product, renews_into: "lgpi_renewal" }, { ...product, id: "lgpi_renewal", app_plan_id: renewal._id, provider_ref: "price_other" }],
     payment_settings: { identity: "app_account", app_api_base: account, plan_source: "app_account" },
   };
-  vi.spyOn(registry, "dynProductOfferReader").mockReturnValue({ lane: "l8", read: async (_db, _env, id) => id === offer.id ? offer : null });
+  vi.spyOn(registry, "dynProductOfferReader").mockReturnValue({ lane: "l8", read: async (_db, _env, id, bought) => id === offer.id && (bought || !archived) ? offer : null });
   vi.spyOn(slack, "postDynAlert").mockResolvedValue(true);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   clearPlanCache();
@@ -221,6 +223,7 @@ beforeEach(async () => {
   sent = [];
   unknown = [];
   running = {};
+  archived = false;
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (resource, init) => {
     const url = new URL(typeof resource === "string" || resource instanceof URL ? resource : resource.url);
     if (url.origin === account && url.pathname === "/users/profile") return Response.json({ success: true, data: { user: buyer } });
@@ -268,6 +271,29 @@ describe.each(ways)("the change of plan, written by %s", (_way, finish) => {
       "phases[0][description]": "Membership", "phases[0][automatic_tax][enabled]": "true", "phases[0][automatic_tax][liability][type]": "self",
       "phases[0][items][0][price]": "price_charged", "phases[0][items][0][quantity]": "2", "phases[0][items][0][tax_rates][]": "txr_1",
       "phases[0][items][0][metadata][seat]": "a" });
+  });
+});
+
+const agreed = { plan: { id: plan._id, type: "12_week", renewalId: renewal._id, trialDays: 0, firstPrice: "price_charged", nextPrice: "price_recurring" } };
+const lines = (name: string) => vi.mocked(console.warn).mock.calls.filter(([first]) => first === name);
+describe.each(ways)("what was bought, finished by %s", (_way, finish) => {
+  it.each(["archived", "changed"])("stays bought when the offer is %s after the payment", async how => {
+    await age(5);
+    await record(agreed);
+    if (how === "archived") archived = true;
+    else offer.products = [{ ...offer.products[0]!, renews_into: undefined }];
+    await finish();
+    await finishedOnce();
+  });
+
+  it("leaves a subscription alone that no longer runs on the bought first price", async () => {
+    await age(5);
+    await record(agreed);
+    (bought.sub.items as { data: { price: Json }[] }).data[0]!.price = { id: "price_by_hand" };
+    await finish();
+    await job();
+    expect(movedOrCharged()).toEqual([]);
+    expect([...lines("FINALIZE_PRICE_MOVED"), ...lines("FINALIZE_SWEEP_REFUSED")]).toHaveLength(1);
   });
 });
 

@@ -122,7 +122,8 @@ async function scheduleAlreadyExists(api: StripeApi, sub: Subscription): Promise
   }
 }
 
-async function resolveRenewalPrice(env: Env, offer: DynPaymentOffer, productId: string, transition: Transition) {
+async function resolveRenewalPrice(env: Env, offer: DynPaymentOffer, productId: string, transition: Transition, agreed?: AgreedPlan) {
+  if (agreed?.nextPrice) return agreed.nextPrice;
   try {
     const product = findProduct(offer, productId);
     // A four-week introductory price renews on its own plan unless the offer names a renewal product.
@@ -170,13 +171,20 @@ function runningPhase(phase: Phase, price: string): Record<string, unknown> {
 }
 
 async function scheduleRenewal(
-  api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, productId: string, confirm?: () => Promise<void>,
+  api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, attempt: PayAttempt, confirm?: () => Promise<void>,
 ) {
   const state = await scheduleAlreadyExists(api, sub);
   if (state.kind === "already") return "already";
   const transition = deriveTransition(sub);
   if (!transition) return state.kind === "partial" ? "already" : "none-needed";
-  const price = await resolveRenewalPrice(env, offer, productId, transition);
+  const agreed = (JSON.parse(attempt.resultJson ?? "{}") as JobRecord).plan;
+  if (agreed?.firstPrice && agreed.firstPrice !== transition.currentPrice) {
+    // Somebody moved this subscription by hand.
+    if (confirm) throw new OfferError("FINALIZE_NOT_CONFIRMED", 409, { cause: "PRICE_MOVED" });
+    console.warn("FINALIZE_PRICE_MOVED", { attemptId: attempt.attemptId });
+    return "none-needed";
+  }
+  const price = await resolveRenewalPrice(env, offer, attempt.productId, transition, agreed);
   await confirm?.();
   try {
     let schedule: Schedule;
@@ -364,7 +372,8 @@ type FirstPayment = {
   status: string; latest_charge?: { paid?: boolean; amount_refunded?: number; refunded?: boolean; disputed?: boolean } | string | null;
 };
 
-type JobRecord = { type?: string; clientSecret?: string; jobRefusal?: string };
+type AgreedPlan = { firstPrice?: string; nextPrice?: string };
+type JobRecord = { type?: string; clientSecret?: string; plan?: AgreedPlan; jobRefusal?: string; };
 
 // Without the page nobody vouches for the buyer. Stripe calls a trial or a first payment of 0 "trialing" or "active"
 // before any card is given, and a refund changes neither the subscription nor its invoice. Anything unclear is a no.
@@ -453,7 +462,7 @@ async function finalizeActiveSubscription(
     throw new OfferError("FINALIZE_INVOICE_INVALID", 502);
   }
   const hint = await firstAcquisition(api, sub);
-  const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt.productId, confirm);
+  const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt, confirm);
   const method = sub.default_payment_method;
   const cardFunding = typeof method === "object" ? method?.card?.funding ?? null : null;
   try {
@@ -514,7 +523,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
         !await verifyFinalizeToken(key, token, attempt.attemptId, attempt.buyerKey)) throw denied();
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
     if (quote?.public_id !== body.quote_id) throw denied();
-    const offer = await loadPaymentOffer(c.env, attempt.offerId);
+    const offer = await loadPaymentOffer(c.env, attempt.offerId, true);
     if (offer.id !== attempt.offerId || offer.provider !== attempt.provider || offer.mode !== attempt.mode) throw denied();
     const buyer = await resolveBuyer({
       identity: offer.payment_settings?.identity ?? "email", appApiBase: offer.payment_settings?.app_api_base,
@@ -586,7 +595,7 @@ export async function finalizeOpenAttempts(env: Env, now: Date): Promise<void> {
   for (const { id } of results) {
     try {
       const attempt = await getAttempt(env.DB, id);
-      const offer = attempt && await loadPaymentOffer(env, attempt.offerId);
+      const offer = attempt && await loadPaymentOffer(env, attempt.offerId, true);
       if (!offer || offer.provider !== attempt.provider || offer.mode !== attempt.mode) continue;
       const userId = offer.payment_settings?.identity === "app_account" ? attempt.buyerKey : undefined;
       await withVisitorLock(env.DB, purchaseLockKey({ userId }, id), async () => {

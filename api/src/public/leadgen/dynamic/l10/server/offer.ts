@@ -14,8 +14,8 @@ export class OfferError extends Error {
   }
 }
 
-export async function loadPaymentOffer(env: Env, offerId: string): Promise<DynPaymentOffer> {
-  const offer = await dynProductOfferReader()?.read(env.DB, env, offerId);
+export async function loadPaymentOffer(env: Env, offerId: string, bought = false): Promise<DynPaymentOffer> {
+  const offer = await dynProductOfferReader()?.read(env.DB, env, offerId, bought);
   if (!offer) throw new OfferError("OFFER_NOT_FOUND", 404);
   return offer;
 }
