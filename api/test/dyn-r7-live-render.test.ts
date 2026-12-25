@@ -32,7 +32,7 @@ if (probe.error) throw probe.error;
 // the changed asset filenames, in the generated modules, before rendering.
 // Script selection, order and every byte of the resulting tags remain covered.
 const liveAssets = {
-  "engine.ad2bda71.js": "engine.bbd5ca1c.js",
+  "engine.4d1064f9.js": "engine.bbd5ca1c.js",
   "engine.5a30f6b1.js": "engine.bbd5ca1c.js",
   "engine.104b4b6f.js": "engine.bbd5ca1c.js",
   "l4.ec286f7e.js": "l4.ac8e0270.js",
@@ -80,6 +80,7 @@ const liveAssets = {
   "engine.921ca1d6.js": "engine.bbd5ca1c.js",
   "highlight.9f8691e8.js": "highlight.c2d56779.js",
   "l1.bbd57fa7.js": "l1.6caa1ef8.js",
+  "l1-inputs.9d9ebcf0.js": "l1-inputs.c2cff0db.js",
   "l1-inputs.1136e84f.js": "l1-inputs.c2cff0db.js",
   "l1-slider.1b08030a.js": "l1-slider.a6411cc7.js",
   "l1-stepper.fe44c21d.js": "l1-stepper.e520a419.js",

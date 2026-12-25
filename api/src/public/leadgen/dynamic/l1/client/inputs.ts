@@ -566,7 +566,7 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   if (!input.closest("[hidden]")) sync();
 }
 
-function mountSeveralLines(input: HTMLInputElement): void {
+function mountSeveralLines(part: InputPart, input: HTMLInputElement): void {
   const box = document.createElement("textarea");
   for (const { name, value } of Array.from(input.attributes)) box.setAttribute(name, value);
   box.rows = 3;
@@ -577,6 +577,13 @@ function mountSeveralLines(input: HTMLInputElement): void {
   const focused = document.activeElement === input;
   const { selectionStart, selectionEnd, selectionDirection } = input;
   input.replaceWith(box);
+  // The engine noted an entry from before the script ran on the drawn field (runtime/engine.ts init): the box records it.
+  input.removeAttribute("data-lg-input");
+  input.addEventListener("change", () => {
+    box.value = input.value;
+    if (inputEngine.answers()[part.internal_field ?? ""] === box.value) return;
+    for (const type of ["input", "change"]) box.dispatchEvent(new Event(type, { bubbles: true }));
+  });
   if (focused) {
     box.focus({ preventScroll: true });
     box.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
@@ -887,7 +894,7 @@ export const hooks: Partial<LgDynHooks> = {
       if (input) mountZipTown(part, input);
     } else if (part.type === "FreeTextQuestion" && part.dyn?.input_look?.box_size === "several_lines") {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
-      if (input) mountSeveralLines(input);
+      if (input) mountSeveralLines(part, input);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);

@@ -38,7 +38,7 @@ function wireZipFills(): void {
   document.querySelectorAll<HTMLInputElement>('input[data-component-type="ZIPInputQuestion"][data-lg-maps]').forEach(input => {
     const fills = parseMapsConfig(input.getAttribute("data-lg-maps"))?.fills;
     if (!fills?.city && !fills?.state && !fills?.zip) return;
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", async event => {
       const zip = input.value.trim();
       const town = await zipTown(zip);
       if (!town || input.value.trim() !== zip) return;
@@ -53,6 +53,8 @@ function wireZipFills(): void {
           continue; // a fill name that is not a valid selector fills nothing
         }
         if (!(box instanceof HTMLInputElement || box instanceof HTMLSelectElement)) continue;
+        // Typed by hand before the script ran, together with this ZIP (runtime/engine.ts init): it stays.
+        if ((event as CustomEvent<[Element, string][] | undefined>).detail?.some(([field]) => field === box)) continue;
         // A town never goes into a slider, number or date box. A dropdown takes the option that lists the code or the full
         // name; with neither it keeps the visitor's answer. A box that already shows it records nothing (two ZIP parts
         // that fill each other stop here).

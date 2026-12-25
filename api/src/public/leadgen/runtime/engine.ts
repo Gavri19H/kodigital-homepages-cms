@@ -748,7 +748,7 @@ export class LgEngine {
   private readonly store: LgStateStore;
   private readonly beacons: LgBeaconClient;
   private readonly firedImpressions = new Set<string>();
-  private readonly debounceTimers: Record<string, unknown> = {};
+  private readonly debounceTimers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
   private finalized = false;
   // Only during the one mint: hold attribution and one page action until the
   // shared await in init has installed the binding and authoritative page.
@@ -855,7 +855,20 @@ export class LgEngine {
       ...storage, remove: (key) => staleKeys.push(key),
     }, tuple);
     if (hit) store.adoptSnapshot(hit.snapshot);
-    /*LG_DYN*/ const early = new Map<Element, [string, string]>(); /*END_LG_DYN*/
+    // What the visitor entered before this script ran: noted here, because packs
+    // and slider pairs rewrite fields. serve.ts draws only the first section
+    // visible, so a changed field in hidden markup was restored by the browser.
+    // Changed = the value differs from a fresh copy of the field as drawn. An
+    // empty phone pattern a reload brought back is no entry.
+    const early: Array<[HTMLInputElement, string]> = [];
+    const fresh = document.createElement("p");
+    root.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach((input) => {
+      const { value } = input;
+      fresh.innerHTML = input.outerHTML;
+      if (value !== (fresh.firstChild as HTMLInputElement).value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
+        early.push([input, value]);
+      }
+    });
     /*LG_DYN*/ if (__LG_DYN__) {
       if (usesVariableSettings(config)) {
         // Resolve picker references for the engine's own dependency and Continue
@@ -957,8 +970,6 @@ export class LgEngine {
         },
         back: () => this.handleBack(),
       };
-      // Packs rewrite fields at boot: note what stands in each one, and how the server drew it.
-      root.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach(el => early.set(el, [el.value, el.outerHTML]));
       dynamic.c("boot", api);
       addEventListener("popstate", () => dynamic.c("back"));
     } /*END_LG_DYN*/
@@ -979,19 +990,16 @@ export class LgEngine {
       (dynamic as LgDynRuntime & { maps?: typeof wireMapsFields }).maps?.(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
     } else /*END_LG_DYN*/
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
-    // What the visitor entered before this script ran counts like an entry made
-    // now. Changed = the value differs from a fresh copy of the field as drawn.
-    // An empty phone pattern a reload brought back is no entry.
-    const fresh = document.createElement("p");
-    for (const i of this.visiblePageIndices()) {
-      render.sectionElementAt(root, i)?.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach((input) => {
-        let value = input.value;
-        fresh.innerHTML = input.outerHTML;
-        /*LG_DYN*/ if (early.has(input)) [value, fresh.innerHTML] = early.get(input)!; /*END_LG_DYN*/
-        if (value === (fresh.firstChild as HTMLInputElement).value || /^\W*_[\W_]*$/.test(value)) return;
-        /*LG_DYN*/ input.value = value; /*END_LG_DYN*/
-        this.handleInputEvent(input);
-      });
+    // The noted entries count like entries made now, on their own screen only.
+    if (this.visiblePageIndices().includes(0)) for (const [input, value] of early) {
+      input.value = value;
+      /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
+      if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
+      if (this.handleInputEvent(input, true)) continue;
+      /*LG_DYN*/ if (__LG_DYN__) {
+        // The packs hear of it as of a later entry. A ZIP lookup leaves the noted fields alone.
+        for (const type of ["input", "change"]) input.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: early }));
+      } /*END_LG_DYN*/
     }
     this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
@@ -1975,7 +1983,8 @@ export class LgEngine {
     this.persist();
   }
 
-  private handleInputEvent(target: Element): void {
+  // `early` = entered before the script ran: true when that is the stored answer already.
+  private handleInputEvent(target: Element, early?: boolean): boolean | void {
     const input = target.closest(INPUT_SEL) || target;
     const fieldEl = input.closest("[data-lg-field]");
     const { questionEl, questionId, section, component } = this.questionAt(input);
@@ -2001,12 +2010,8 @@ export class LgEngine {
     }
     if (internalField === "") return;
 
-    let value: unknown = "";
-    if (input instanceof HTMLInputElement) {
-      value = input.type === "checkbox" ? input.checked : input.value;
-    } else if ("value" in input && typeof (input as { value: unknown }).value === "string") {
-      value = (input as { value: string }).value;
-    }
+    const { type, checked, value: text } = input as HTMLInputElement;
+    let value: unknown = type === "checkbox" ? checked : text || "";
 
     // §6.8 (S4b): a slider moves its own type-specific visuals here — BEFORE
     // the answer is recorded, so a from_to/dual handle dragged past its
@@ -2056,6 +2061,7 @@ export class LgEngine {
       }
     }
 
+    if (early && "" + this.store.answerValues()[internalField] === "" + value) return true;
     const meta = this.answerMeta(questionId, section);
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
@@ -2088,12 +2094,8 @@ export class LgEngine {
     this.afterAnswerMutation();
 
     // Debounced answer_change (§3.5.3).
-    const pending = this.debounceTimers[internalField];
-    if (pending !== undefined && pending !== null) {
-      clearTimeout(pending as ReturnType<typeof setTimeout>);
-    }
+    clearTimeout(this.debounceTimers[internalField]);
     this.debounceTimers[internalField] = setTimeout(() => {
-      this.debounceTimers[internalField] = null;
       this.enqueue("answer_change", section, {
         question_id: questionId,
         question_key: component?.question_key ?? "",
