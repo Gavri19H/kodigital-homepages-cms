@@ -241,7 +241,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
-    amountCents: expectedFirstCharge.amount ?? listItem!.price_cents!,
+    amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan.price, plans.plan.currency, deadline),
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
   };
 }
@@ -431,7 +431,7 @@ async function requestedPlans(
   env: Env, offer: DynPaymentOffer, product: Product, { deadline, fresh = false, charged = false }: { deadline: number; fresh?: boolean; charged?: boolean },
 ) {
   let plan = await resolveOfferPlan(env, offer, product, { deadline, fresh });
-  if (charged && deadline < 0 && !product.trial_days && offer.payment_settings?.plan_source !== "app_account") plan = await stripePlan(env, offer, plan, deadline);
+  if (charged && !product.trial_days && offer.payment_settings?.plan_source !== "app_account") plan = await stripePlan(env, offer, plan, deadline);
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, { deadline });
@@ -468,7 +468,7 @@ function confirmationResult(sub: Subscription, attemptId: string, firstPurchase:
   }
   // Stripe charges what is on the invoice. The page compares it with what it showed before confirming.
   const paymentSecret = invoice?.confirmation_secret?.client_secret;
-  const amountCents = invoice?.total;
+  const amountCents = undefined as number | undefined;
   const currency = invoice?.currency;
   if (typeof amountCents !== "number" || !Number.isSafeInteger(amountCents) || amountCents < 0 || typeof currency !== "string" || !currency) {
     throw new OfferError(paymentSecret ? "SUBSCRIPTION_INVOICE_INVALID" : "SUBSCRIPTION_SECRET_MISSING", 502);

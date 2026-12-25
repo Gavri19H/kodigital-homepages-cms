@@ -460,7 +460,6 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   }
 
   async function mint(replaces?: string, refresh = false) {
-    refresh = false;
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
     present(() => button(text("processing")));

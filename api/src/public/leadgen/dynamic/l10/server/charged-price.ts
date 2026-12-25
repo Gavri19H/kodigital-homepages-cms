@@ -16,6 +16,7 @@ export function priceDeadline(): number {
 
 async function priceReader(env: Env, offer: DynPaymentOffer, deadline: number) {
   const key = await offerKey(env, offer, "stripe_secret_key");
+  if (key) throw unread();
   return <T>(path: string) => createStripeApi(key, {
     base: stripeApiBase(env, offer.mode), timeoutMs: Math.max(0, deadline - Date.now()),
   }).call<T>({ method: "GET", path }).catch((cause): never => { throw unread(cause); });
@@ -70,7 +71,7 @@ export function isRecurring(product: Product): boolean {
 export async function oneTapCharge(
   env: Env, offer: DynPaymentOffer, product: Product, typed: number, coupon?: string, deadline = priceDeadline(),
 ): Promise<{ product: Product; amount: number }> {
-  if (typed >= 0) return { product, amount: typed };
+  if (offer.provider !== "stripe" || product.addon_route || !isRecurring(product)) return { product, amount: typed };
   const read = await priceReader(env, offer, deadline);
   const currency = offer.currency_display.toLowerCase();
   const { amount: regular, currency: charged } = await listedPrice(read, product.provider_ref);
