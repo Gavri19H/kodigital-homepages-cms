@@ -179,8 +179,8 @@ describe("own check", () => {
     expect(t.val()).toBe(id === "B" ? "77" : "10");
   });
   it("any order of typing, pressing and answers, some refused", async () => {
-    let seed = 7; const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 65536 | 0) % n;
-    const bad: string[] = [];
+    let seed = 7; const rnd = (n: number) => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+    const bad: string[] = []; let lastLog = "";
     for (let run = 0; run < 40; run++) {
       const t = setup(); t.s.hold = true; t.block(); let log = "", pressed = "10", typed = "10", opened = false;
       for (let i = 1; i < 20; i++) if (rnd(4) === 0) t.s.refuse.push(i);
@@ -196,9 +196,9 @@ describe("own check", () => {
       const un = t.unsaved();
       if (!over || (t.val() !== pressed && !lastRefused) || t.field() !== typed || (typed === t.val() ? un.length : un[0] !== typed))
         bad.push(`${log}| refuse ${t.s.refuse} | tries ${t.s.tries} | server ${t.val()} pressed ${pressed} field ${t.field()} typed ${typed} unsaved ${un} over ${over}`);
-      vi.restoreAllMocks();
+      lastLog = log; vi.restoreAllMocks();
     }
-    console.log("bad", bad.length, bad.slice(0, 5).join("\n"));
+    console.log("bad", bad.length, "log", lastLog, bad.slice(0, 5).join("\n"));
     expect(bad).toEqual([]);
   }, 120000);
 });
