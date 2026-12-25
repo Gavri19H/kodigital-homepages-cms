@@ -982,6 +982,7 @@ export class LgEngine {
     // What the visitor entered before this script ran counts like an entry made
     // now. Changed = the value differs from a fresh copy of the field as drawn.
     // An empty phone pattern a reload brought back is no entry.
+    this.enterPage(null, false, true, savedPage);
     const fresh = document.createElement("p");
     for (const i of this.visiblePageIndices()) {
       render.sectionElementAt(root, i)?.querySelectorAll<HTMLInputElement>(INPUT_SEL).forEach((input) => {
@@ -990,9 +991,9 @@ export class LgEngine {
         /*LG_DYN*/ if (early.has(input)) [value, fresh.innerHTML] = early.get(input)!; /*END_LG_DYN*/
         if (value === (fresh.firstChild as HTMLInputElement).value || /^\W*_[\W_]*$/.test(value)) return;
         /*LG_DYN*/ input.value = value; /*END_LG_DYN*/
+        this.handleInputEvent(input);
       });
     }
-    this.enterPage(null, false, true, savedPage);
     root.setAttribute("data-lg-ready", "1");
     this.exposeEngine();
     this.replayPrehydrateQueue();
