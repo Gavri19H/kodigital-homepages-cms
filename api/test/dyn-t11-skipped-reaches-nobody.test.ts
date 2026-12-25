@@ -1,7 +1,7 @@
 // T11.1: once a visitor presses Skip, what was typed on that question reaches no partner, to the end of the visit.
 // One funnel: screen 1 = one plain box with Continue and Skip; screens 2 and 3 = a question that must be answered, Continue only.
 // Partner 1 is told of every moment the editor offers; partner 2 gets the lead. Each request carries the answer as an optional field.
-// Both partners are made up: a server in this process that writes down every request. The visit is a real browser at 390.
+// Both partners are made up; every request the site sends them is written down as it leaves. The visit is a real browser at 390.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startRig, type Kind, type PartnerRequest, type Rig, type Visit } from "./helpers/dyn-t11-rig";
@@ -164,7 +164,7 @@ describe("T11.1 what was typed and skipped reaches no partner", () => {
       await toTheEnd(visit);
       const seen = visit.story();
       expect(seen.filter((line) => line.includes(first)).length, "the answer is told").toBeGreaterThan(0);
-      expect(seen).toEqual(rig.recordedAtBase(kind));
+      expect(seen).toEqual(rig.recordedAtBase(kind, first));
     }, kind, { skip: false });
   }
 });
