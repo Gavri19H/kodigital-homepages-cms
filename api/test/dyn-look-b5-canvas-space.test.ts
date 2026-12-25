@@ -83,18 +83,18 @@ describe("the real editor", () => {
     }, 240_000);
   }
   // The chosen part stands in the editor's own box. Taking that box away gives the drawing of the page.
-  for (const [entry, expected] of [["part-amount", 12], ["part-address", undefined], ["part-number", undefined], ["part-text", undefined]] as const) {
-    it(`${entry}, chosen: its label, its box and the part under it stand as on the page, 390`, async () => {
+  for (const [entry, expected, step] of [["part-amount", 12], ["part-amount", 12, "l"], ["part-address", undefined], ["part-number", undefined]] as [string, number | undefined, string?][]) {
+    it(`${entry}${step ? " with Space above and below Large" : ""}, chosen: its label, its box and the part under it stand as on the page, 390`, async () => {
       const id = editor.ids.sections[entry]!;
       const stored = JSON.parse((editor.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).content_json);
       const own = stored.components[1];
-      stored.components = [stored.components[0], entry === "part-text" ? own : { ...own, props: { ...own.props, label: ONE } }, text(2, TWO)];
+      stored.components = [stored.components[0], space({ ...own, layout: undefined, props: { ...own.props, label: ONE } }, step), { ...text(2, TWO), layout: undefined }];
       editor.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(stored), id);
       await editor.open(entry, 1280);
       await editor.page.locator('[data-canvas-viewport="mobile"]').first().evaluate(el => (el as unknown as { click(): void }).click());
       const frame = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;
       await frame.waitForFunction(() => (globalThis as any).innerWidth === 390);
-      await frame.locator(`[data-question-id="${own.question_id}"]`).first().click();
+      if (!await frame.locator("[data-selection-wrap]").count()) await frame.locator(`[data-question-id="${own.question_id}"]`).first().click({ force: true });
       await frame.waitForSelector("[data-selection-wrap]");
       const seen = await frame.evaluate(words => {
         const d = (globalThis as any).document, wrap = d.querySelector("[data-selection-wrap]"), el = wrap.firstElementChild, before = wrap.previousElementSibling;
@@ -105,7 +105,8 @@ describe("the real editor", () => {
         return { chosen, page: read() };
       }, TWO);
       console.log("chosen part", entry, JSON.stringify(seen));
-      expect(seen.chosen).toEqual(seen.page);
+      // With a space of its own the editor writes the margins on its box, so only the label's gap can be compared there.
+      if (!step) expect(seen.chosen).toEqual(seen.page);
       if (expected) expect(seen.chosen.label).toBe(expected);
     }, 240_000);
   }

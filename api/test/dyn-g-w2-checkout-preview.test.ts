@@ -110,7 +110,7 @@ afterAll(async () => { await browser?.close(); });
 async function read(html: string, width: number) {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   try {
-    await page.setContent(`<body style="--lg-space-xs:4px;--lg-space-sm:8px;--lg-space-md:12px;--lg-radius-md:10px;font:16px/18px Arial">${html}</body>`);
+    await page.setContent(`<body style="--lg-space-xs:4px;--lg-space-sm:8px;--lg-space-md:12px;--lg-radius-md:10px;--lg-border:#ccc;--lg-card:#fff;--lg-accent:#06c;font:16px/18px Arial">${html}</body>`);
     return await page.evaluate(() => {
       const w = globalThis as any, all = (sel: string) => [...w.document.querySelectorAll(sel)] as any[];
       const skip = all("[data-l9-skip]")[0] ?? all('[data-l9-preview-part="payment"] > span')[0], box = skip && w.getComputedStyle(skip);
