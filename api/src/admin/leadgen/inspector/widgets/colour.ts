@@ -426,7 +426,7 @@ registerInspectorWidget({
     var code = row.querySelector('[data-colour-code]');
     if (code !== origin) code.value = text;
     var custom = value !== undefined && !text;
-    code.placeholder = custom ? 'Hex code' : 'Theme default';
+    code.placeholder = row.colourKept ? 'Empty: the colour stays as it was' : custom ? 'Hex code' : 'Theme default';
     var kept = row.querySelector('[data-insp-custom-kept]');
     kept.hidden = !custom || row.colourInvalid;
     if (custom) kept.setAttribute('title', typeof value === 'string' ? value : JSON.stringify(value));
@@ -440,6 +440,7 @@ registerInspectorWidget({
     var input = event.target, value = input.value;
     var code = row.querySelector('[data-colour-code]');
     var stored = row.colourStored;
+    row.colourKept = false;
     if (input.hasAttribute('data-colour-picker')) {
       if (!row.colourInvalid && value === row.colourPickerValue) return;
       var originalHex = swatchColour(row, stored);
@@ -449,6 +450,7 @@ registerInspectorWidget({
       else if (value === fieldText(row, stored)) value = stored;
       else if (isHex(value, row.colourInline) && isHex(stored, row.colourInline) && expandedHex(value) === expandedHex(stored)) value = stored;
       else if (row.colourInline && !value.trim()) value = undefined; // emptied: the level above, as Reset does
+      else if (!value.trim() && row.colourGroup === 'extra_roles') { value = stored; row.colourKept = true; } // a saved theme's further colour can't be taken out
       else if (!isHex(value, row.colourInline) && !(row.colourInline && isAlias(value))) {
         row.colourInvalid = true;
         paintRow(row, input);
@@ -522,6 +524,7 @@ registerInspectorWidget({
     collect: function (scratch, slot) {
       if (slot.hidden) return;
       var edits = colourRoles.map(function (role) { return slot.colourRows[role]; }).filter(function (row) {
+        if (row.colourInvalid && !row.querySelector('[data-colour-code]').value.trim()) throw new Error(row.getAttribute('data-role-label') + ' can\\u2019t be empty: a saved theme needs this colour, nothing stands above it.');
         if (row.colourInvalid) throw new Error('Enter a hex colour such as #1B3A5C for ' + row.getAttribute('data-role-label') + '.');
         return row.colourValue !== row.colourStored;
       });
