@@ -151,22 +151,23 @@ export async function startFunnels(partners: Partners): Promise<Funnels> {
       partners.write({ ...call, what: "arrived", note: "" });
       const ask = new Request(url, { method: req.method, headers, body: body.length ? body : undefined });
       Object.defineProperty(ask, "cf", { value: { country: "US", region: "Texas", regionCode: "TX", city: "Austin", postalCode: "78701", timezone: "America/Chicago" } });
-      let done = false;
-      res.on("close", () => { if (!done) partners.write({ ...call, what: "answer lost", note: String(res.statusCode) }); });
+      let done = false, note = "the page was gone before there was an answer";
+      res.on("finish", () => { done = true; partners.write({ ...call, what: "answered", note }); });
+      res.on("close", () => { if (!done) partners.write({ ...call, what: "answer lost", note }); });
+      let out: Response, bytes: Buffer;
       try {
         const page = req.method === "GET" && !url.pathname.startsWith("/lg/runtime/");
         const from = url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/admin") ? admin : leadgenPublicRouter;
-        const out = await from.fetch(ask, { ...bindings, ...(page && { EDGE_INNER: "1" }) } as never, ctx), bytes = Buffer.from(await out.arrayBuffer());
-        res.statusCode = out.status;
-        if (does === "loses the answer" && (only === undefined || url.pathname === only)) req.socket.destroy();
-        else {
-          out.headers.forEach((v, k) => { if (k !== "set-cookie") res.setHeader(k, v); });
-          if (out.headers.getSetCookie().length) res.setHeader("set-cookie", out.headers.getSetCookie());
-          if (does !== "works") res.setHeader("connection", "close");
-          res.on("finish", () => { done = true; partners.write({ ...call, what: "answered", note: String(out.status) }); });
-          res.writeHead(out.status).end(bytes);
-        }
-      } catch (e) { if (!res.headersSent) res.writeHead(500).end(String(e)); }
+        out = await from.fetch(ask, { ...bindings, ...(page && { EDGE_INNER: "1" }) } as never, ctx); bytes = Buffer.from(await out.arrayBuffer());
+        note = String(out.status);
+      } catch (e) { out = new Response(null, { status: 500 }); bytes = Buffer.from(String(e)); note = "500, the server crashed: " + e; }
+      if (does === "loses the answer" && (only === undefined || url.pathname === only)) req.socket.destroy();
+      else {
+        out.headers.forEach((v, k) => { if (k !== "set-cookie") res.setHeader(k, v); });
+        if (out.headers.getSetCookie().length) res.setHeader("set-cookie", out.headers.getSetCookie());
+        if (does !== "works") res.setHeader("connection", "close");
+        res.writeHead(out.status).end(bytes);
+      }
       await Promise.allSettled(promises);
     });
   });

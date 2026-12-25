@@ -12,12 +12,12 @@ import { join } from "node:path";
 export type PartnerKind = "moments" | "lead" | "other";
 export type Does = "answers" | "breaks off" | "never answers" | { after?: number; status?: number; type?: string; body?: string };
 export interface Partner { name: string; kind: PartnerKind; url: string }
-/** `from` "browser": a call the browser makes for itself, whatever page is open; nobody answers it and `unknown` leaves it out. */
-export interface Call { from: "page" | "server" | "browser"; to: string; method: string; url: string; headers: Record<string, string>; body: string }
+/** `from` "browser": a call the browser makes for itself, whatever page is open; nobody answers it and `unknown` leaves it out. "kit": a remark of the kit, no call. */
+export interface Call { from: "page" | "server" | "browser" | "kit"; to: string; method: string; url: string; headers: Record<string, string>; body: string }
 /** One line of the log. The sender's side: sent, got, got nothing. The receiver's side: arrived, answered, ... `note`: the status or the error. */
 export interface Line extends Call {
   at: number;
-  what: "sent" | "got" | "got nothing" | "arrived" | "answered" | "answer lost" | "broke off" | "stays silent" | "answered by nobody";
+  what: "sent" | "got" | "got nothing" | "arrived" | "answered" | "answer lost" | "broke off" | "stays silent" | "answered by nobody" | "still not quiet";
   note: string;
 }
 export interface Partners {
@@ -33,7 +33,11 @@ export interface Partners {
   /** Ends the partners; throws if an unknown address was called, and names it. */
   close(): Promise<void>;
   // For the other parts of the kit.
-  list: Partner[]; port: number; lastArrival(): number; whose(url: string): string; write(l: Omit<Line, "at">): void;
+  list: Partner[]; port: number; whose(url: string): string; write(l: Omit<Line, "at">): void;
+  /** When a call last arrived at a partner or ended there. */
+  lastMove(): number;
+  /** Calls a partner hasn't finished with yet, of those that arrived after the first `from` lines of the log. */
+  open(from: number): Call[];
 }
 
 const STREAM = /^https:\/\/firehose\.[\w-]+\.amazonaws\.com\//, NOBODY = "nobody";
@@ -46,7 +50,11 @@ export function bodyText(bytes: Uint8Array, type = "no type"): string {
 
 export async function startPartners(own: Record<string, { kind: PartnerKind; url?: string }>): Promise<Partners> {
   const list: Partner[] = Object.entries(own).map(([name, p]) => ({ name, kind: p.kind, url: p.url ?? `https://${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.example/${p.kind}` }));
-  const doing = new Map<string, Does>(), log: Line[] = [], records: Record<string, any>[] = [];
+  for (const [i, p] of list.entries()) {
+    const other = list.slice(0, i).find((o) => new URL(o.url).host === new URL(p.url).host);
+    if (other) throw new Error(`partners "${other.name}" and "${p.name}" are both on ${new URL(p.url).host}; give each a host of its own`);
+  }
+  const doing = new Map<string, Does>(), log: Line[] = [], records: Record<string, any>[] = [], running = new Map<Call, number>();
   let last = Date.now();
   const write = (l: Omit<Line, "at">) => { log.push({ at: Date.now(), ...l }); };
   const whose = (url: string) => STREAM.test(url) ? "event stream" : list.find((p) => new URL(p.url).host === new URL(url).host)?.name ?? NOBODY;
@@ -54,7 +62,11 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
     const d = doing.get(name) ?? "answers", o = typeof d === "object" ? d : {};
     return { d, after: o.after ?? 0, status: o.status ?? 200, type: o.type ?? "application/json", body: o.body ?? '{"status":"ok"}' };
   };
-  const arrives = (call: Call) => { write({ ...call, what: "arrived", note: "" }); last = Date.now(); };
+  /** Gives what to call when this call has ended. */
+  const arrives = (call: Call) => {
+    write({ ...call, what: "arrived", note: "" }); last = Date.now(); running.set(call, log.length - 1);
+    return () => { if (running.delete(call)) last = Date.now(); };
+  };
 
   // ---- what the site's server sends: it runs in this process, so its fetch is taken over
   async function serve(call: Call, signal: AbortSignal): Promise<Response> {
@@ -65,7 +77,10 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
       write({ ...call, what: "answered", note: "200" });
       return new Response('{"FailedPutCount":0,"RequestResponses":[]}', { status: 200, headers: { "content-type": "application/json" } });
     }
-    arrives(call);
+    const ended = arrives(call);
+    try { return await partner(call, signal); } finally { ended(); }
+  }
+  async function partner(call: Call, signal: AbortSignal): Promise<Response> {
     const { d, after, status, type, body } = orders(call.to);
     if (d === "breaks off") { write({ ...call, what: "broke off", note: "" }); throw new TypeError("Network connection lost."); }
     if (d === "never answers") write({ ...call, what: "stays silent", note: "" });
@@ -96,7 +111,8 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
     const parts: Buffer[] = [];
     req.on("data", (d) => parts.push(d));
     req.on("end", () => {
-      const url = /^http:/.test(req.url!) ? req.url! : `${scheme}://${req.headers.host}${req.url}`, to = whose(url), sock = req.socket, h = req.headers;
+      const named = /^http:/.test(req.url!) ? req.url! : `${scheme}://${req.headers.host}${req.url}`;
+      const url = /^websocket$/i.test(req.headers.upgrade ?? "") ? named.replace(/^http/, "ws") : named, to = whose(url), sock = req.socket, h = req.headers;
       // On https a page's call always says so in sec-fetch-site.
       const itself = scheme === "https" && /^(none)?$/.test(String(h["sec-fetch-site"] ?? "")) && !h.origin && !h.referer;
       const call: Call = { from: itself ? "browser" : "page", to, method: req.method!, url, headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])), body: bodyText(Buffer.concat(parts), req.headers["content-type"]) };
@@ -107,7 +123,7 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
         res.writeHead(204, { ...open, "access-control-allow-methods": req.headers["access-control-request-method"], "access-control-allow-headers": req.headers["access-control-request-headers"] ?? "" }).end();
         return;
       }
-      arrives(call);
+      res.on("close", arrives(call));
       const { d, after, status, type, body } = orders(to);
       if (d === "breaks off") { write({ ...call, what: "broke off", note: "" }); sock.destroy(); return; }
       if (d === "never answers") { write({ ...call, what: "stays silent", note: "" }); return; }
@@ -121,15 +137,21 @@ export async function startPartners(own: Record<string, { kind: PartnerKind; url
     execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "k"), "-out", join(dir, "c"), "-days", "2", "-subj", "/CN=test-kit"], { stdio: "ignore" });
     pair = { key: readFileSync(join(dir, "k")), cert: readFileSync(join(dir, "c")) };
   } finally { rmSync(dir, { recursive: true, force: true }); }
-  const plain = httpServer(fromPage("http")), secure = httpsServer(pair, fromPage("https")), sockets = new Set<Socket>();
+  // Node turns away more than 16 KB of address and headers; a browser sends an address of up to 2 MB.
+  const room = { maxHeaderSize: 4 * 1024 * 1024 };
+  const plain = httpServer(room, fromPage("http")), inside = httpServer(room, fromPage("http")), secure = httpsServer({ ...pair, ...room }, fromPage("https")), sockets = new Set<Socket>();
   plain.on("connection", (c: Socket) => { sockets.add(c); c.on("close", () => sockets.delete(c)); c.on("error", () => undefined); });
-  plain.on("connect", (_req, c: Socket) => { c.write("HTTP/1.1 200 OK\r\n\r\n"); secure.emit("connection", c); });
+  plain.on("connect", (_req, c: Socket) => {
+    c.write("HTTP/1.1 200 OK\r\n\r\n");
+    // Inside is https (its first byte is 22) or, for ws://, plain http.
+    c.once("data", (first: Buffer) => { c.pause(); c.unshift(first); if (first[0] === 22) secure.emit("connection", c); else { inside.emit("connection", c); c.resume(); } });
+  });
   await new Promise<void>((done) => plain.listen(0, "127.0.0.1", done));
 
   const known = (name: string) => { if (!list.some((p) => p.name === name)) throw new Error(`no partner "${name}"; there are: ${list.map((p) => p.name).join(", ")}`); };
   const unknown = () => [...new Set(log.filter((l) => l.what === "answered by nobody" && l.from !== "browser").map((l) => `${l.url} (from the ${l.from})`))];
   return {
-    list, port: (plain.address() as AddressInfo).port, whose, write, unknown, lastArrival: () => last,
+    list, port: (plain.address() as AddressInfo).port, whose, write, unknown, lastMove: () => last, open: (from) => [...running].filter(([, n]) => n >= from).map(([call]) => call),
     tell(name, does) { known(name); doing.set(name, does); },
     lines: () => [...log], events: () => [...records],
     arrived(name) { if (name !== undefined) known(name); return log.filter((l) => l.what === "arrived" && (name === undefined ? list.some((p) => p.name === l.to) : l.to === name)); },
