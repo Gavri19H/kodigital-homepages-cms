@@ -99,7 +99,7 @@ const CONNECT = (): Obj => ({
 });
 
 /** Not yet seen to open, save by hand and stand after a reload; every other screen has been. */
-const UNPROVEN = ["scr-answer-offer-map"];
+const UNPROVEN = ["scr-answer-offer-map", "screen-settings"];
 export const SCREENS: Screen[] = ([
   theme("theme-colours", "roles.brand_primary", "#C2185B", [ctl("theme-colours/main/brand-and-buttons", "[data-colour-code]"), "#C2185B"]), theme("theme-fonts", "typography.base_px", 18, [ctl("theme-fonts/sizes/body-text-size-exact"), "18"]),
   theme("theme-popups", "dyn.popups.corner", "large", [option("theme-popups/pop-up-frame/corners", "Large"), "on"]), theme("theme-charts", "dyn.visuals.good", "accent", [ctl("theme-charts/charts/good", "select"), "accent"]),
