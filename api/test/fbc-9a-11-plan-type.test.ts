@@ -13,6 +13,7 @@ const checkout = new Hono<{ Bindings: Env }>().post("/lg/dyn/pay/prepare", prepa
 const quote = "lgq_plans";
 const offer = "lgpo_plans";
 const account = "https://plans.example.test";
+const stripe = "https://stripe.example.test";
 const fetchStub = vi.fn<typeof fetch>();
 let sqlite: SqliteDb;
 let env: Env;
@@ -25,7 +26,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", fetchStub);
 
   sqlite = createDb();
-  env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "plan-type-fixture", DYN_STRIPE_API_BASE: "https://stripe.example.test" };
+  env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "plan-type-fixture", DYN_STRIPE_API_BASE: stripe };
   sqlite.prepare("INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json) VALUES (?, 'Plans', 'walk', '[]')")
     .run(quote);
   const row = sqlite.prepare(`INSERT INTO leadgen_dyn_product_offers (public_id, name, provider, mode, settings_json)
@@ -54,6 +55,7 @@ beforeEach(async () => {
     insert.run(row.lastInsertRowid, "lgpi_" + key, key, key, kind, addon, unit, count, renewal, "price_" + key);
   }
   await vaultPut(env.DB, env, { kind: "product_offer", id: offer }, "stripe_publishable_key", "pk_test_fixture");
+  await vaultPut(env.DB, env, { kind: "product_offer", id: offer }, "stripe_secret_key", "fixture-processor-key");
 });
 
 afterEach(() => {
@@ -83,6 +85,13 @@ async function prepare(product: { id: string; kind: string }, ticket: string) {
 }
 
 it("gives each product in the stored offer the same type in the public offer and Stripe prepare", async () => {
+  // Card plans are charged by their price at the card company, so prepare reads exactly these.
+  const readings = ["labelled", "trial", "four", "twelve", "self", "no_period"].map(key => "GET " + stripe + "/v1/prices/price_" + key);
+  const asked = () => fetchStub.mock.calls.map(([url, init]) => init?.method + " " + url);
+  fetchStub.mockImplementation(async () => {
+    if (!readings.includes(asked().at(-1)!)) throw new Error("Unexpected checkout fetch");
+    return Response.json({ unit_amount: 1200, currency: "usd" });
+  });
   const result = await resolveOffer();
   expect(result).toMatchObject({ offer: { id: offer }, arm: "fixed" });
   expect(Object.fromEntries(result.products.map(p => [p.key, p.plan_type]))).toEqual({
@@ -92,7 +101,7 @@ it("gives each product in the stored offer the same type in the public offer and
   for (const product of result.products) {
     expect(await prepare(product, result.ticket), product.key).toMatchObject({ planType: product.plan_type });
   }
-  expect(fetchStub).not.toHaveBeenCalled();
+  expect(asked().sort()).toEqual([...readings].sort());
 });
 
 it("uses the app's billing interval for a missing period and retains the authored type for a self-renewal", async () => {

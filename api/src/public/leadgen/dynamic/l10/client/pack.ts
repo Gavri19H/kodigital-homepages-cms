@@ -111,7 +111,11 @@ async function mount(view: View, recovery?: Returning): Promise<void> {
   const texts = req.texts ?? returning?.attempt.texts;
   let tools: CheckoutTools | undefined;
   let form: CheckoutForm | undefined;
-  const prepare = (input: Selection = selection) => postJson<Prepared>("prepare", req.mode === "one_tap" ? { ...input, mode: req.mode } : input, {
+  const prepare = (input: Selection = selection) => postJson<Prepared>("prepare", {
+    ...input, ...(req.mode === "one_tap" && { mode: req.mode }),
+    // Paid or refused at the bank already: no price has to be read to finish it.
+    ...(returning && { returning: true }),
+  }, {
     async onResponse(response) {
       tools = await loadProviderPack("checkout", response.headers.get("X-Lg-Checkout-Pack") ?? undefined, () => host.checkoutTools);
       if (response.ok) form = await loadForm(response);
@@ -132,7 +136,7 @@ async function mount(view: View, recovery?: Returning): Promise<void> {
     const code = error instanceof CheckoutError ? error.code : undefined;
     const retry = () => { if (view.active()) void mount(view, recovery); };
     view.el.textContent = "";
-    if (tools) tools.setupFailure(view, code, texts, prepared?.provider, !!useFallback, retry);
+    if (tools) tools.setupFailure(view, code, texts, prepared?.provider, !!useFallback, retry, !!returning);
     else {
       feedback(view.el, hostText(texts, "retry")).showError(hostText(texts, code === "PACK_LOAD" ? "load_failed" : "open_failed"), retry);
       view.cb.fail("technical");
