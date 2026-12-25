@@ -389,6 +389,13 @@ async function claimRequest(db: D1Database, once: OnceRequest, bodyText: string)
   }
 }
 
+// Partners are asked in parallel, but a waterfall's tiers run one after another, each with the full timeout.
+// A timeout of 0 means 2.5 s to the partner call (auction/fetch.ts, DEFAULT_TIMEOUT_MS).
+function longestPartnerWait(timeoutMs: number, waterfalls: AuctionBundle["waterfalls"]): number {
+  const tiers = Math.max(0, ...(waterfalls ?? []).map((w) => w.tiers.filter((t) => t.offer_ids.length > 0).length));
+  return Math.max(timeoutMs, tiers * (timeoutMs || 2500));
+}
+
 // The first try's reply, or null = run the auction here.
 async function earlierReply(db: D1Database, once: OnceRequest, bodyText: string, waitMs: number): Promise<string | null> {
   const until = Date.now() + waitMs;
@@ -561,8 +568,12 @@ async function answerAuction(c: PublicContext, once: OnceRequest): Promise<Respo
 
   const pendingCards = dynamicCardBundle(env, resolved, bundle);
   const dynamicCards = pendingCards && await pendingCards;
-  // T14: the longest partner wait this auction can have (a share may carry its own timeout), plus 5 s.
-  const longest = Math.max(auction.timeout_ms, ...bundleShares(bundle).map((share) => share.settings.timeout_ms));
+  // T14: the longest partner wait this auction can have (a share may carry its own timeout and waterfall), plus 5 s.
+  const shares = bundleShares(bundle);
+  const longest = Math.max(
+    longestPartnerWait(auction.timeout_ms, shares.length === 0 ? bundle.waterfalls : undefined),
+    ...shares.map((share) => longestPartnerWait(share.settings.timeout_ms, bundle.buckets?.share_rules[String(share.id)]?.waterfalls)),
+  );
   const earlier = await earlierReply(c.env.DB, once, bodyText, longest + REPLY_WAIT_EXTRA_MS);
   if (earlier !== null) return jsonNoStore(JSON.parse(earlier), 200, clearBotToken);
   let result = await runAuction(
