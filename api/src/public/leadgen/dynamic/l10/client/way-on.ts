@@ -19,7 +19,7 @@ function laterScreens(engine: LgDynEngineApi): number[] {
 export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineApi, message: string): void {
   // No payment runs any more. A busy form would dim the button and hold the plan choice.
   ui.busy(false);
-  if (!laterScreens(engine).length) return ui.showError(message);
+  
   ui.showError(message, () => {
     const from = engine.current();
     for (const to of laterScreens(engine)) {
@@ -27,7 +27,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
       engine.goTo(to);
       if (engine.current() === from) continue;
       // The second tap of a double press must not land on the new screen.
-      const swallow = () => { const next = engine.config.sections.length - 1; if (engine.current() < next) engine.goTo(next); };
+      const swallow = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
       window.addEventListener("click", swallow, true);
       setTimeout(() => window.removeEventListener("click", swallow, true), SECOND_TAP_MS);
       return;
