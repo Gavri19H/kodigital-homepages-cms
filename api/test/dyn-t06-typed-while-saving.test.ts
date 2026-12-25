@@ -16,7 +16,7 @@ const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 let browser: Browser, context: BrowserContext, db: ReturnType<typeof seed>, theme = "";
 
 // ---- the server: every save is worked off at once; `hold` says how long its answer stays away
-type Save = { n: number; what: string; status: number; answered: boolean };
+type Save = { n: number; what: string; status: number; refused: string; answered: boolean };
 let saves: Save[] = [], order: number[] = [], hold: ((n: number) => Promise<unknown>) | null = null;
 const fresh = () => { saves = []; order = []; hold = null; };
 const asked = async (n: number, ms = 4_000) => { for (let t = 0; saves.length < n && t < ms; t += 50) await sleep(50); return saves.length >= n; };
@@ -54,13 +54,13 @@ beforeAll(async () => {
     if (url.origin !== HOST) return route.abort();
     // Previews, checks and plans are posted too, but store nothing.
     const save = req.method() !== "GET" && !/\/(preview|check-save|plan|validate)$/.test(url.pathname);
-    const mine: Save | null = save ? { n: saves.length + 1, what: req.method() + " " + url.pathname.split("/").slice(4).join("/"), status: 0, answered: false } : null;
+    const mine: Save | null = save ? { n: saves.length + 1, what: req.method() + " " + url.pathname.split("/").slice(4).join("/"), status: 0, refused: "", answered: false } : null;
     const list = saves, late = hold;
     if (mine) list.push(mine);
     const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
     const body = Buffer.from(await res.arrayBuffer());
-    if (mine) { mine.status = res.status; if (late) await late(mine.n); }
-    await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body }).catch(() => {}); // the page may be gone
+    if (mine) { mine.status = res.status; mine.refused = res.ok ? "" : body.toString().slice(0, 200); if (late) await late(mine.n); }
+    await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {}); // the page may be gone
     if (mine) { mine.answered = true; if (list === saves) order.push(mine.n); }
   });
 }, 120_000);
@@ -108,7 +108,7 @@ async function open(place: Place): Promise<Page> {
   fresh();
   const p = await context.newPage();
   await p.goto(HOST + place.url());
-  await place.save(p).waitFor({ state: "attached" });
+  await (place.saveB ?? place.save)(p).waitFor({ state: "attached" });
   await p.waitForTimeout(REST);
   return p;
 }
@@ -125,37 +125,39 @@ async function press(p: Page, button: Locator) {
   await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
 }
 const read = async (p: Page, field: Field) => { await field.show(p); return field.at(p).inputValue(); };
-/** What the page says in visible words. */
+/** What the page says on the screen, without scrolling. The later words are not saved yet: a bare "Saved." that still stands there
+ *  covers them, also beside a list of changes. "Saved, newer changes are not saved yet" in one sentence would be right. */
 const says = async (p: Page) => {
   const words = await p.evaluate(() => {
     const d = (globalThis as any).document, w = d.createTreeWalker(d.body, 4), out: string[] = [];
+    const onScreen = (el: any) => { const r = el.getBoundingClientRect(), top = d.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && (el.contains(top) || top.contains(el)); };
     while (w.nextNode()) {
       const el = w.currentNode.parentElement;
-      if (!/^(SCRIPT|STYLE|TEMPLATE|OPTION)$/.test(el.tagName) && w.currentNode.data.trim() && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) out.push(w.currentNode.data.trim());
+      if (!/^(SCRIPT|STYLE|TEMPLATE|OPTION)$/.test(el.tagName) && w.currentNode.data.trim() && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && onScreen(el)) out.push(w.currentNode.data.trim());
     }
     return out;
   });
   const open = words.filter(t => /unsaved|not (yet )?saved|not been saved|^save \d+ changes?$/i.test(t)), done = words.filter(t => /^\W*(all )?(changes )?saved\W*$/i.test(t));
-  return { unsaved: open.length > 0, savedOnly: done.length > 0 && !open.length, words: [...open, ...done].join(" / ") };
+  return { unsaved: open.length > 0, saved: done.length > 0, words: [...open, ...done].join(" / ") };
 };
 async function reload(p: Page, place: Place): Promise<Page> {
   p.on("dialog", d => d.accept().catch(() => {}));
   await p.goto(HOST + place.url());
-  await place.save(p).waitFor({ state: "attached" });
+  await (place.saveB ?? place.save)(p).waitFor({ state: "attached" });
   await p.waitForTimeout(REST);
   return p;
 }
-const tell = (name: string, demand: string, seen: object) => console.log(`T06 | ${name} | ${demand} | ${JSON.stringify(seen)} | saves ${saves.map(s => `${s.n} ${s.what} ${s.status}`).join(", ")} | answered ${order.join(",")}`);
+const tell = (name: string, demand: string, seen: object) => console.log(`T06 | ${name} | ${demand} | ${JSON.stringify(seen)} | saves ${saves.map(s => `${s.n} ${s.what} ${s.status} ${s.refused}`).join(", ")} | answered ${order.join(",")}`);
 
 /** First text, Save, and while its answer is away `then` types on; then the answer comes. */
 async function typedDuring(name: string, demand: string, later: "a" | "b") {
-  const place = PLACES[name], p = await open(place), first = place.a.value(++count), second = place[later].value(++count);
+  const place = PLACES[name]!, p = await open(place), first = place.a.value(++count), second = place[later].value(++count);
   await type(p, place.a, first);
   const go = holdAll();
   await press(p, place.save(p));
   const went = await asked(1);
   await type(p, place[later], second);
-  const during = saves.length === 1 && !saves[0].answered;
+  const during = saves.length === 1 && !saves[0]!.answered;
   go();
   await quiet();
   const said = await says(p), stays = await place[later].at(p).inputValue(), sent = saves.length;
@@ -166,20 +168,20 @@ async function typedDuring(name: string, demand: string, later: "a" | "b") {
   const stored = { a: await read(p, place.a), b: later === "b" ? await read(p, place.b) : "" };
   tell(name, demand, { went, during, first, second, stays, said, stored });
   expect({ "the save ran while the words were typed": went && during }, "set-up").toEqual({ "the save ran while the words were typed": true });
-  expect({ "stays in the field": plain(stays), "says unsaved": said.unsaved, "only 'Saved' stands there": said.savedOnly, "stored by the next save": [plain(stored.a), plain(stored.b)] })
-    .toEqual({ "stays in the field": plain(second), "says unsaved": true, "only 'Saved' stands there": false, "stored by the next save": later === "a" ? [plain(second), ""] : [plain(first), plain(second)] });
+  expect({ "stays in the field": plain(stays), "says unsaved": said.unsaved, "'Saved' covers it": said.saved, "stored by the next save": [plain(stored.a), plain(stored.b)] })
+    .toEqual({ "stays in the field": plain(second), "says unsaved": true, "'Saved' covers it": false, "stored by the next save": later === "a" ? [plain(second), ""] : [plain(first), plain(second)] });
 }
 
 /** Two presses on Save, a change before each; the first answer comes last (or after 5 seconds, when the second save waits for it). */
 async function pressedTwice(name: string, demand: string) {
-  const place = PLACES[name], p = await open(place), first = place.a.value(++count), other = place.twice ?? place.b;
+  const place = PLACES[name]!, p = await open(place), first = place.a.value(++count), other = place.twice ?? place.b;
   const second = place.twice ? first + " " + place.a.value(++count) : other.value(++count);
   await type(p, place.a, first);
   hold = async n => { if (n === 1) for (let t = 0; t < SLOW && !saves[1]?.answered; t += 50) await sleep(50); if (n === 1) await sleep(300); };
   await press(p, place.save(p));
   const went = await asked(1);
   await type(p, other, second);
-  const during = saves.length === 1 && !saves[0].answered;
+  const during = saves.length === 1 && !saves[0]!.answered;
   await press(p, place.save(p));
   await quiet();
   const said = await says(p);
@@ -204,7 +206,7 @@ async function leave(p: Page, place: Place, way: "link" | "close"): Promise<stri
   return question || (dialog !== before && /leav|unsaved|discard|not saved/i.test(dialog)) ? "asked" : "nothing happened";
 }
 async function leaving(name: string, demand: string) {
-  const place = PLACES[name], seen: Record<string, string> = {};
+  const place = PLACES[name]!, seen: Record<string, string> = {};
   for (const way of ["link", "close"] as const) for (const state of ["untouched", "save runs", "unsaved"] as const) {
     const p = await open(place);
     let go = () => {};
@@ -212,7 +214,7 @@ async function leaving(name: string, demand: string) {
     else await type(p, place.a, place.a.value(++count));
     if (state === "save runs") { go = holdAll(); await press(p, place.save(p)); if (!await asked(1)) seen[`${state}, set-up`] = "no save went out"; }
     seen[`${state}, ${way}`] = await leave(p, place, way);
-    if (state === "save runs" && (saves.length !== 1 || saves[0].answered)) seen[`${state}, set-up`] = "the save was over";
+    if (state === "save runs" && (saves.length !== 1 || saves[0]!.answered)) seen[`${state}, set-up`] = "the save was over";
     go();
   }
   tell(name, demand, seen);
