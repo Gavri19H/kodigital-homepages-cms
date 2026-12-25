@@ -282,7 +282,7 @@ it.each(["row", "row@desktop"])("plans as a plain list, Side by side (%s), stay 
 
 // Medium is the design's own step: the older place draws the theme's exact height, and leaves the answer text to the design.
 it("Medium of a button and of the answer text is the design's own number in the sheet", () => {
-  const design = (resolveTokens(getFunnelDesign(), null, null, { button_defaults: { min_height_px: 56 } } as any) as any).design, levels = {};
+  const design = (resolveTokens(getFunnelDesign(), null, null, { roles: {}, typography: {}, controls: { button_size: "m" }, button_defaults: { min_height_px: 56 } } as any) as any).design, levels = {};
   const sheet = (type: string, look: Obj, own: Obj = levels) => partLookSheet("#x", [{ type, look }], design.breakpoints, { design, levels: own });
   const size = (n: number) => ({ button: { "size.min_height": n, "size.box_sizing": "border" } });
   expect(sheet("ContinueButton", size(52))).toContain("min-height:56px");
