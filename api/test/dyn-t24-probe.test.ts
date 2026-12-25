@@ -71,9 +71,10 @@ async function visit(dyn: boolean, screens: Part[][], before: string, mode = "bu
     answers: () => page.evaluate("window.__LG_ENGINE__.getAnswers()") as Promise<Part>,
     at: () => page.evaluate("window.__LG_ENGINE__.getState().section_index"),
     async again(js: string) {
-      events.length = 0; zips.length = 0;
       held = new Promise<void>(r => { release = r; });
       await page.reload({ waitUntil: "commit" });
+      await page.waitForTimeout(500); // the old page's last beacons
+      events.length = 0; zips.length = 0;
       await run(js);
     },
   };
