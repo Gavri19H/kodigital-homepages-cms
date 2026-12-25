@@ -126,7 +126,7 @@ export async function openStage(): Promise<Stage> {
     const ask = new Request(url, { method: o.method, headers: Object.entries(o.headers).filter(([k]) => !/^(connection|content-length|host|:.*)$/i.test(k)), body: o.body?.length ? new Uint8Array(Buffer.from(o.body as string)) : undefined });
     Object.defineProperty(ask, "cf", { value: { country: "US", region: "Texas", regionCode: "TX", city: "Austin", postalCode: "78701", timezone: "America/Chicago" } });
     const page = o.method === "GET" && !url.pathname.startsWith("/lg/runtime/");
-    const answer = inside.run(me, async () => machines[machine].fetch(ask, { ...bindings, ...(page && { EDGE_INNER: "1" }) } as never, ctx as never));
+    const answer = inside.run(me, async () => machines[machine]!.fetch(ask, { ...bindings, ...(page && { EDGE_INNER: "1" }) } as never, ctx as never));
     void answer.catch(() => undefined).then(() => rest(me)).then(() => running.delete(me));
     return { me, answer };
   }
@@ -291,7 +291,7 @@ export async function openStage(): Promise<Stage> {
     const me: Visitor = {
       line: {
         plan: (p) => { next = p === "lose every answer" ? p : [...p]; }, tries, fates: () => tries.map((t) => t.fate),
-        sameAnswersAs: (o) => JSON.stringify(tries[0].body.answers) === JSON.stringify(o.tries[0].body.answers),
+        sameAnswersAs: (o) => JSON.stringify(tries[0]!.body.answers) === JSON.stringify(o.tries[0]!.body.answers),
         answerShape(i) {
           const fields = new Set<string>();
           const walk = (v: unknown, at: string): void => {
@@ -299,8 +299,8 @@ export async function openStage(): Promise<Stage> {
             else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k);
             else fields.add(`${at}: ${v === null ? "null" : typeof v}`);
           };
-          walk(JSON.parse(tries[i].answer!), "");
-          const shape = { status: tries[i].serverStatus, fields: [...fields].sort() };
+          walk(JSON.parse(tries[i]!.answer!), "");
+          const shape = { status: tries[i]!.serverStatus, fields: [...fields].sort() };
           if (process.env.T14_RECORD) writeFileSync(process.env.T14_RECORD, JSON.stringify(shape, null, 2) + "\n");
           return shape;
         }
@@ -324,7 +324,7 @@ export async function openStage(): Promise<Stage> {
         await until("the page's error sentence", async () => await auctionState() === "error" && await s.count() > 0);
         return (await s.first().innerText()).trim();
       },
-      presses: () => pressed.length, msBetweenPresses: () => pressed[1] - pressed[0],
+      presses: () => pressed.length, msBetweenPresses: () => pressed[1]! - pressed[0]!,
       async picture(name) {
         const to = process.env.T14_PICTURES;
         if (to) { mkdirSync(to, { recursive: true }); await page.screenshot({ path: `${to}/${name}-390.png`, fullPage: true }); }

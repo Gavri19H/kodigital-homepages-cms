@@ -40,7 +40,7 @@ describe("T14.1 The offers request is asked twice, the lead goes once", () => {
 
     // The row really happened: the first try was worked off and lost, the page asked again by itself.
     expect(visitor.line.fates().slice(0, 2)).toEqual(['answer lost', 'answered']);
-    expect(visitor.line.tries[0].serverStatus).toBe(200);
+    expect(visitor.line.tries[0]!.serverStatus).toBe(200);
     expect(visitor.presses()).toBe(1);
     // What the row asks.
     expect.soft(funnel.leadsAt('row1@example.com'), 'requests with this lead, per partner').toEqual(ONCE);
@@ -60,8 +60,8 @@ describe("T14.1 The offers request is asked twice, the lead goes once", () => {
 
     expect(visitor.line.fates().slice(0, 2)).toEqual(['cut', 'answered']);
     // At the cut all three partners had the lead and none had answered; the second try came before they did.
-    expect(visitor.line.tries[0].atCut).toEqual({ asked: ['A', 'B', 'C'], answered: [] });
-    expect(visitor.line.tries[1].partnersAnsweredAtArrival, 'the first try still runs').toEqual([]);
+    expect(visitor.line.tries[0]!.atCut).toEqual({ asked: ['A', 'B', 'C'], answered: [] });
+    expect(visitor.line.tries[1]!.partnersAnsweredAtArrival, 'the first try still runs').toEqual([]);
     expect(visitor.presses()).toBe(1);
     expect.soft(funnel.leadsAt('row2@example.com'), 'requests with this lead, per partner').toEqual(ONCE);
     expect.soft(seen.fromTryOfA, "A's offers on the page come from its answer number").toEqual([1]);
@@ -79,7 +79,7 @@ describe("T14.1 The offers request is asked twice, the lead goes once", () => {
     await visitor.picture('row-3');
 
     expect(visitor.line.fates().slice(0, 2)).toEqual(['answer lost', 'answered']);
-    expect(visitor.line.tries[0].serverStatus).toBe(200);
+    expect(visitor.line.tries[0]!.serverStatus).toBe(200);
     expect(visitor.presses()).toBe(1);
     expect.soft(funnel.leadsAt('row3@example.com'), 'requests with this lead, per partner').toEqual({ C: 1 });
     expect.soft(banner, "C's thank-you banner").toContain(funnel.thankYouOfC);
@@ -104,7 +104,7 @@ describe("T14.1 The offers request is asked twice, the lead goes once", () => {
     expect(sentence.length).toBeGreaterThan(0);
     expect(lostTries.length, 'the page asked more than once by itself').toBeGreaterThan(1);
     expect(new Set(lostTries)).toEqual(new Set(['answer lost']));
-    expect(visitor.line.tries[0].serverStatus).toBe(200);
+    expect(visitor.line.tries[0]!.serverStatus).toBe(200);
     expect(visitor.line.fates().length, 'the second press asked again').toBeGreaterThan(lostTries.length);
     expect(visitor.presses()).toBe(2);
     expect.soft(funnel.leadsAt('row4@example.com'), 'requests with this lead, per partner').toEqual(ONCE);
@@ -184,7 +184,7 @@ describe("T14.1 The offers request is asked twice, the lead goes once", () => {
     expect(visitor.line.fates().slice(0, 2)).toEqual(['answer lost', 'answered']);
 
     const before = funnel.leadsAt('row8@example.com');
-    const first = visitor.line.tries[0];
+    const first = visitor.line.tries[0]!;
     // One letter changed in the middle of each part of the token (a last letter may carry no bits).
     const changed = stage.changedTokens(first.body.signed_config_token as string);
     expect(changed.length).toBeGreaterThan(0);
