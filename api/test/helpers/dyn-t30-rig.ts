@@ -166,7 +166,7 @@ export async function startRig(plans: Plan[]) {
     return { id: made.public_id as string, row: id, funnel: funnel.public_id as string, variant, address: `${origin}/lg/${slug}`, test: async () => `${origin}/lg/${slug}?lg_test=${await mark()}` };
   }
   const product = (one: Plan, key: string, more: Obj = {}) => ({ key, name: one.name, kind: "subscription", addon: false, regular_cents: one.price.regular, interval: { unit: "week", count: one.weeks },
-    period: { unit: "week", count: one.weeks }, app_plan_id: one.appId, provider_ref: one.ref, plan_type_label: one.weeks + "_week", labels: [], ...more });
+    period: { unit: "week", count: one.weeks }, app_plan_id: one.appId, provider_ref: one.ref, labels: [], ...more });
   async function offer(name: string, provider: "stripe" | "paypro", products: Obj[], more: Obj = {}, payment: Obj = {}) {
     const saved = await api("POST", "/dyn/l8/offers", { name, provider, mode: "live", status: "active", products, price_lists: [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: false, google_pay: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
