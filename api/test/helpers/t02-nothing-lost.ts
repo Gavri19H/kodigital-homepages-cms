@@ -21,11 +21,11 @@ export const WIDTHS = [390, 1280] as const;
 export interface Sent { method: string; path: string; status: number; body: Obj | null }
 type Refuse = ((r: { method: string; path: string; body: string | null }) => Response | "lost" | null) | null;
 
-export async function openKit() {
+export async function openKit({ seedOffers = true } = {}) {
   (globalThis as Obj).__LG_DYN_LANES_OFF__ = false; // test/setup-dyn-lanes.ts turns the parts off for files not named dyn-*
   ensureDynamicRegistered();
   const database = createDb() as unknown as Obj;
-  database.exec(snapshotToSql(PROD_CONFIG_DIR)); // the committed fixture, for its product offer with three plans
+  if (seedOffers) database.exec(snapshotToSql(PROD_CONFIG_DIR)); // the committed fixture, for its product offer with three plans
   database.prepare("INSERT INTO media(filename,storage_key,mime_type) VALUES ('hero.webp','hero.webp','image/webp')").run();
   const { kv, store } = makeKvStub();
   Object.assign(kv, { async list({ prefix = "" } = {}) {
@@ -58,16 +58,17 @@ export async function openKit() {
   }
 
   let browser: Browser | null = null;
-  async function open(width: number, height = 900): Promise<Page> {
+  async function open(width: number, height = 900, editorOrigin?: string): Promise<Page> {
     browser ??= await chromium.launch();
-    const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
+    const editor = editorOrigin ?? EDITOR;
+    const context = await browser.newContext({ baseURL: editorOrigin, viewport: { width, height }, serviceWorkers: "block" });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on("dialog", d => { d.accept().catch(() => {}); });
     await context.route("**/*", async route => {
       const r = route.request(), url = new URL(r.url()), method = r.method();
       const path = url.pathname + url.search;
-      if (url.origin === EDITOR && /^\/(api\/)?admin\//.test(url.pathname)) {
+      if (url.origin === editor && /^\/(api\/)?admin\//.test(url.pathname)) {
         if (/double-count-check/.test(path)) return route.fulfill({ json: { warnings: [] } });
         const forced = rule.refuse?.({ method, path, body: r.postData() }) ?? null;
         if (forced === "lost") return route.abort("connectionreset");
@@ -91,7 +92,7 @@ export async function openKit() {
       }
       if (r.resourceType() === "image" && /hero/.test(url.href)) return route.fulfill({ contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#7aa7c7"/></svg>' });
-      if (/^https?:/.test(url.protocol) && url.origin !== EDITOR && url.origin !== VISITOR) partner.push(`browser ${method} ${url.href} ${r.postData() ?? ""}`);
+      if (/^https?:/.test(url.protocol) && url.origin !== editor && url.origin !== VISITOR) partner.push(`browser ${method} ${url.href} ${r.postData() ?? ""}`);
       return route.abort();
     });
     return page;
