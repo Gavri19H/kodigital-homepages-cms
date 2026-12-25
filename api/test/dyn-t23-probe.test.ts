@@ -4,11 +4,12 @@ let e: Editor, id: string, A: any, B: any;
 const RED = "#aa0000", BLUE = "#0000aa", ACC = "#00aa00", START = "#123456";
 const NO = "Could not save: Someone else changed this setting. Save again to use yours.";
 const F: Record<string, string> = {
+  stays: '[data-insp-control="part-defaults/short-messages/stays-for"] input',
   brand: '[data-colour-role="brand_primary"] [data-colour-code]', accent: '[data-colour-role="accent"] [data-colour-code]',
   size: '[data-insp-control="theme-fonts/sizes/body-text-size-exact"] input', font: '[data-insp-control="theme-fonts/fonts/body-font"] select, [data-insp-control="theme-fonts/fonts/body-font"] input',
   weight: '[data-insp-control="theme-fonts/fonts/heading-weight"]',
   width: '[data-insp-control="theme-popups/pop-up-frame/width-on-desktop"] input', back: '[data-insp-control="theme-popups/pop-up-frame/backdrop-darkness"] input' };
-const S: Record<string, string> = { brand: "theme-colours", accent: "theme-colours", size: "theme-fonts", font: "theme-fonts", weight: "theme-fonts", width: "theme-popups", back: "theme-popups" };
+const S: Record<string, string> = { brand: "theme-colours", accent: "theme-colours", size: "theme-fonts", font: "theme-fonts", weight: "theme-fonts", width: "theme-popups", back: "theme-popups", stays: "part-defaults" };
 const patch = async (body: Obj, at = id) => expect((await e.call("PATCH", `/themes/${at}`, body)).status).toBe(200);
 const theme = async (at = id): Promise<Obj> => JSON.parse((await e.call("GET", `/themes/${at}`)).text).item;
 async function open(p: any, at = id) { await p.goto("about:blank"); await p.goto("https://studio.test/admin/leadgen/themes?theme=" + at); await p.locator("[data-insp-host-save]").waitFor({ state: "attached" }); }
@@ -82,3 +83,37 @@ it("9", async () => {
 }, T);
 it("held: a third press once the sentence stands", async () => { await set(A, "brand", RED); await save(A); await set(B, "brand", BLUE); expect(await save(B)).toBe(NO); await B.waitForTimeout(350); expect(await save(B)).toBe("Saved."); }, T);
 it("10", async () => { for (const v of [RED, BLUE, START]) { await set(A, "brand", v); expect(await save(A)).toBe("Saved."); expect((await theme()).roles.brand_primary).toBe(v); } expect(e.errors).toEqual([]); }, T);
+
+const only = async (p: Obj | null) => { await patch({ dyn: { popups: null, messages: null } }).catch(() => {}); await set(A, "width", "500"); expect(await save(A)).toBe("Saved."); if (p) { await set(A, "back", "70"); expect(await save(A)).toBe("Saved."); } await open(A); await open(B); };
+const vals = (t: Obj) => Object.values(t.dyn?.popups ?? {}).map(Number).sort((a, b) => a - b);
+// step 2: a refused person presses again
+const insist = async (p: any) => { const s = await save(p); return s === NO ? [s, await save(p)] : [s]; };
+it("new 1: width emptied, B's backdrop", async () => {
+  await only(null); await set(B, "back", "70"); expect(await save(B)).toBe("Saved."); await set(A, "width", ""); expect(await save(A)).toBe("Saved."); expect(vals(await theme())).toEqual([70]);
+  await set(A, "width", "600"); expect(await save(A)).toBe("Saved."); expect(vals(await theme())).toEqual([70, 600]);
+  await set(A, "width", ""); expect(await save(A)).toBe("Saved."); expect(vals(await theme())).toEqual([70]);
+}, T);
+it("new 2: pressed until stored, B's backdrop stands", async () => {
+  await only(null); await set(B, "back", "70"); await save(B); await set(A, "width", ""); const s = await insist(A); const t = await theme(); console.log("SEEN-N2", s, JSON.stringify(t.dyn)); expect(s.at(-1)).toBe("Saved."); expect(vals(t)).toEqual([70]);
+}, T);
+it("new 2b: another group of B stands", async () => {
+  await only(null); const was = JSON.stringify((await theme()).dyn); await set(B, "stays", "7"); expect(await save(B)).toBe("Saved."); const mid = (await theme()).dyn; await set(A, "width", ""); const s = await insist(A); const t = await theme(); console.log("SEEN-N2b", was, s, JSON.stringify(mid), JSON.stringify(t.dyn));
+  const { popups: _p, ...rest } = mid; expect(Object.keys(rest).length).toBeGreaterThan(0); expect(t.dyn).toEqual(rest); expect(s).toEqual(["Saved."]);
+}, T);
+it("new 3: emptied, another panel, a new width", async () => {
+  await only(null); await set(B, "back", "70"); await save(B); await set(A, "width", ""); await A.locator('[data-insp-screen="theme-fonts"]').first().evaluate((el: any) => el.click()); await A.waitForTimeout(400);
+  await set(A, "width", "600"); const s = await insist(A); expect(vals(await theme())).toEqual([70, 600]); expect(s).toEqual(["Saved."]);
+}, T);
+it("new 4: nobody else, the group goes", async () => {
+  await only(null); await set(A, "width", ""); expect(await save(A)).toBe("Saved."); const t = await theme(); console.log("SEEN-N4", JSON.stringify(t.dyn)); expect(t.dyn ?? {}).not.toHaveProperty("popups");
+  await only({}); await set(A, "width", ""); await set(A, "back", ""); expect(await save(A)).toBe("Saved."); expect((await theme()).dyn ?? {}).not.toHaveProperty("popups");
+}, T);
+it("new 5: the same width changed by B is still a clash", async () => {
+  await only(null); await set(B, "width", "600"); await save(B); await set(A, "width", ""); expect(await save(A)).toBe(NO); expect(vals(await theme())).toEqual([600]); expect(await save(A)).toBe("Saved."); expect(vals(await theme())).toEqual([]);
+}, T);
+it("new 6: an answer without item", async () => {
+  await set(B, "brand", BLUE); const was = await theme(); let patches = 0;
+  await B.route("**/themes/*", async (r: any) => { if (r.request().method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: "{}" }); patches++; await r.fallback(); });
+  const s = await save(B); await B.unroute("**/themes/*"); expect(patches).toBe(0); expect(s).toBe("Could not save: The theme could not be read. Try again."); expect(await theme()).toEqual(was); expect(await B.locator(F.brand).first().inputValue()).toBe(BLUE);
+  expect(await save(B)).toBe("Saved.");
+}, T);
