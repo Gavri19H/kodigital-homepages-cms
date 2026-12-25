@@ -952,6 +952,14 @@ describe("Stripe intent", () => {
     expect(form.get("add_invoice_items[0][price_data][unit_amount]")).toBe(extra);
   });
 
+  it.each([[1799], [undefined]])("shows and charges the typed 8.00 over the app plan's own price (its first %s)", async firstChargePrice => {
+    offer.products = [{ ...item, first_cents: 800 }];
+    reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, price: 2999, firstChargePrice }] });
+    expect(await (await prepare()).json()).toMatchObject({ amountCents: 800 });
+    expect(await (await intent()).json()).toMatchObject({ amountCents: 800 });
+    expect(stripeCalls("POST", "/v1/coupons")[0]!.form.get("amount_off")).toBe("2199");
+  });
+
   it("charges the lower first payment of a plan that renews into another plan", async () => {
     const renewal = { ...item, id: "lgpi_renewal", app_plan_id: "app_renewal" };
     offer.products = [{ ...item, renews_into: renewal.id, plan_type_label: "1_week_trial" }, renewal];

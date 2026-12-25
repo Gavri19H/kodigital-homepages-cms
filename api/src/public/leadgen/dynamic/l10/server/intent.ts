@@ -432,8 +432,9 @@ async function accountCustomer(
 
 async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product, carried = false) {
   let plan = await resolveOfferPlan(env, offer, product);
-  // An app plan can bring a first price of its own.
-  if (carried && plan.firstChargePrice === undefined) plan = { ...plan, firstChargePrice: product.first_cents };
+  // The operator's typed first price wins over the app plan's own; a price carried from PayPro's button only fills in.
+  const currency = offer.currency_display.toLowerCase();
+  if (product.first_cents !== undefined && plan.currency.toLowerCase() === currency && (!carried || plan.firstChargePrice === undefined)) plan = { ...plan, firstChargePrice: product.first_cents };
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
