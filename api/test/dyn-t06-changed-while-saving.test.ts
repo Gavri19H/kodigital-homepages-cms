@@ -1,5 +1,6 @@
 // A change made while a save still runs is not lost: it stays in its field, the page says it is unsaved, "Saved" does not
-// cover it, leaving asks, and the next press stores it. Save pressed again while the first runs: both changes are stored.
+// cover it, leaving asks, and the next press stores it. Save is off while a save runs (X121, dyn-t13-save-off-while-saving);
+// only the theme editor's own Save still takes a second press.
 // The real pages in Chromium over a database in memory; the test holds the server's answer back.
 import type { Locator, Route } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -131,7 +132,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       expect(media.errors).toEqual([]);
     }, WIDE);
 
-    it("Save pressed again while the first runs: both are stored, and there after a reload", async () => {
+    it.runIf(name === "the theme editor")("Save pressed again while the first runs: both are stored, and there after a reload", async () => {
       const first = await saving(5), box = name.includes("box");
       // The case before may have stored the other field's value: a new one.
       const both = box ? first + place.other : place.other === "37" ? "38" : place.other + " now";
@@ -255,7 +256,8 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
     await poll(asks).toBe(false);
   }, WIDE);
 
-  // Save pressed again while the first runs means what the page held at that press. Mouse and keyboard, as a person does it.
+  // Save pressed again while the first runs is not remembered (X121). Mouse and keyboard, as a person does it; `force`: the
+  // mouse presses the button also when it is off.
   describe("a second press on Save", () => {
     const type = async (field: Locator, text: string) => { await field.click(); await media.page.keyboard.press("End"); await media.page.keyboard.type(text); };
     const quiet = () => new Promise(done => setTimeout(done, 1200));
@@ -272,18 +274,10 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       await at("[data-insp-save-all]").click();
       await poll(() => held.length).toBe(1);
       await type(place.two(), " " + mark);
-      await place.save().click();
+      await place.save().click({ force: true });
       sent = [];
       return place;
     }
-    it("section editor: goes by itself with the yes already given", async () => {
-      const place = await twoSectionSaves("again");
-      let asked = false;
-      answer();
-      await poll(async () => { asked ||= await question(); return JSON.stringify(place.stored()); }).toMatch(/ again.* again/);
-      expect(asked).toBe(false);
-      await place.done!();
-    }, WIDE);
     it("section editor: typing on, no question comes, the focus stays and nothing half-written is sent", async () => {
       const place = await twoSectionSaves("more");
       await type(place.one(), " and ha");
@@ -312,7 +306,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       await place.save().click();
       await poll(() => held.length).toBe(1);
       await put(place.two(), `Second ${run}`);
-      await place.save().click();
+      await place.save().click({ force: true });
       return place;
     }
     const frame = (id: string) => String(row("leadgen_funnels", id).frame_config_json);
@@ -361,7 +355,7 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       await poll(place.says).toMatch(/^Saved\./);
     }, WIDE);
 
-    it("custom styling: stores the text it was pressed on; what was typed later stays unsaved", async () => {
+    it("custom styling: what was typed while a save runs stays unsaved", async () => {
       const place = PLACES["the custom styling box"]!;
       await place.open();
       await place.one().fill(".p{order:1}");
@@ -369,13 +363,12 @@ describe.skipIf(!hasSqlite)("changed while a save runs", () => {
       await place.save().click();
       await poll(() => held.length).toBe(1);
       await type(place.one(), ".q{order:2}");
-      await place.save().click();
       await type(place.one(), ".r{ord");
       answer();
-      await poll(css).toBe(".p{order:1}.q{order:2}");
+      await poll(css).toBe(".p{order:1}");
       await poll(place.says).toMatch(place.unsaved);
       await quiet();
-      expect(await css()).toBe(".p{order:1}.q{order:2}");
+      expect(await css()).toBe(".p{order:1}");
       expect([await place.one().inputValue(), await focused(place.one()), await place.save().isEnabled(), await asks()]).toEqual([".p{order:1}.q{order:2}.r{ord", true, true, true]);
     }, WIDE);
     it("custom styling: after a lost answer it counts as unsaved until one comes, also with the old text back", async () => {

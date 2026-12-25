@@ -222,14 +222,16 @@ async function leaving(name: string, demand: string) {
   expect(seen).toEqual({ "untouched, link": "left", "untouched, close": "left", "save runs, link": "asked", "save runs, close": "asked", "unsaved, link": "asked", "unsaved, close": "asked" });
 }
 
+/** Only the theme editor's Save takes a second press while the first runs (X121). */
+const SECOND = "a second press on Save while the first runs";
 const DEMANDS = {
   "typed on in the SAME field during the save": (n: string, d: string) => typedDuring(n, d, "a"),
   "typed in ANOTHER field during the save": (n: string, d: string) => typedDuring(n, d, "b"),
-  "a second press on Save while the first runs": pressedTwice,
+  [SECOND]: pressedTwice,
   "leaving asks first": leaving,
 };
-// ---- what a second press means: what the page held at that press. The same still there when the first answer comes: it is saved
-// by itself, the yes already given. Something else typed, or another funnel picked, by then: nothing is sent by itself.
+// ---- a second press while a save runs: something else typed, or another funnel picked, by then: nothing is sent by itself.
+// Save is off then and no press is remembered (X121): dyn-t13-save-off-while-saving.
 const yes = (p: Page) => p.getByRole("button", { name: /^Save for all$/ }).locator("visible=true").first();
 /** Does a live funnel use the section? Then its Save asks first. */
 const live = (on: boolean) => {
@@ -251,16 +253,6 @@ async function twoPresses(place: Place, asks: boolean) {
   await type(p, place.a, second);
   await press(p, place.save(p));
   return { p, first, second, go, ran: () => went && saves.length === 1 && !saves[0]!.answered };
-}
-async function heldTheSame(name: string, demand: string) {
-  const place = PLACES[name]!, { p, first, second, go, ran } = await twoPresses(place, true), during = ran();
-  go();
-  await quiet();
-  const question = await yes(p).count() > 0, sent = saves.length;
-  await reload(p, place);
-  const stored = await read(p, place.a);
-  tell(name, demand, { during, first, second, question, stored });
-  expect({ during, sent, question, stored }).toEqual({ during: true, sent: 2, question: false, stored: second });
 }
 async function typedAfter(name: string, demand: string, asks: boolean) {
   const place = PLACES[name]!, { p, first, second, go, ran } = await twoPresses(place, asks), third = place.a.value(++count);
@@ -298,15 +290,16 @@ async function otherFunnel(name: string, demand: string) {
   tell(name, demand, { during, picked, first, second, sent, said, stored, other });
   expect({ during, picked, sent, stored, "the other funnel has it": [first, second].includes(other) }).toEqual({ during: true, picked: true, sent: 1, stored: first, "the other funnel has it": false });
 }
-const SAME = "a second press, the same still there at the answer", ON = "typed on after the second press", PICKED = "another funnel picked after the second press";
+const ON = "typed on after the second press", PICKED = "another funnel picked after the second press";
 const PRESSES: [string, string, boolean, (n: string, d: string, asks: boolean) => Promise<void>][] = [
-  ["section editor", SAME, true, heldTheSame], ["section editor", ON, true, typedAfter],
-  ...["section editor", "theme editor", "funnel page, name", "funnel page, layout", "custom styling box"].map(n => [n, ON, false, typedAfter] as [string, string, boolean, typeof typedAfter]),
+  ["section editor", ON, true, typedAfter],
+  ...["section editor", "funnel page, name", "funnel page, layout", "custom styling box"].map(n => [n, ON, false, typedAfter] as [string, string, boolean, typeof typedAfter]),
   ["funnel page, layout", PICKED, false, otherFunnel],
 ];
 
 describe.skipIf(!hasSqlite)("T06.1 a change typed while a save runs isn't lost", () => {
-  it.each(Object.keys(PLACES).flatMap(place => Object.keys(DEMANDS).map(demand => [place, demand] as const)))("%s: %s", async (place, demand) => {
+  it.each(Object.keys(PLACES).flatMap(place => Object.keys(DEMANDS)
+    .filter(demand => place === "theme editor" || demand !== SECOND).map(demand => [place, demand] as const)))("%s: %s", async (place, demand) => {
     await DEMANDS[demand as keyof typeof DEMANDS](place, demand);
   }, 150_000);
   it.each(PRESSES)("%s: %s (used by a live funnel: %s)", async (place, demand, asks, run) => {
