@@ -572,7 +572,7 @@ async function serveLeadgenCheckpoint(c: PublicContext): Promise<Response> {
   // S6.2 follow-up report's open concern (no defined "matched, no switch, but
   // still record" outcome shape for /lg/ck today).
   const targetFunnelId = match?.target_funnel_id ?? null;
-  if (targetFunnelId === null || prior === null) return noSwitch();
+  if (targetFunnelId === null && prior === null) return noSwitch();
 
   // §4.3-8: resolve the target FUNNEL's entry variant (A/B applies at funnel
   // entry), then its full bundle (shared page + variant pages). Same-quote
