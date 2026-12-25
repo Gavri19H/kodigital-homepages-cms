@@ -3,7 +3,9 @@
 // company was asked for; see helpers/t17-new-browser.ts. The return address is taken as the page gives it to the card company.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
-import { BUYERS, CLAIM, closeBrowsers, GO, openShop, OTHER, PAID, PLAN, THANKS, type Setup, type Shop, type Trouble, type Visit, type Way, type Who } from "./helpers/t17-new-browser";
+import { createHash } from "node:crypto";
+import { request } from "node:http";
+import { BUYERS, CLAIM, closeBrowsers, GO, NEXT, openShop, OTHER, PAID, PLAN, SECOND as SECOND_PLAN, THANKS, type Setup, type Shop, type Trouble, type Visit, type Way, type Who } from "./helpers/t17-new-browser";
 
 type InPage = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 declare const sessionStorage: InPage, localStorage: InPage, location: InPage, globalThis: InPage;
@@ -14,6 +16,8 @@ const REFUSED = /declin|refus|reject|(didn.t|did not|wasn.t|was not|not) (approv
 const RETRY = /^(try again|retry|check again|try once more)/i;
 const PAY = /\b(pay|buy|subscribe|purchase|paypal)\b/i;
 const FIRST = BUYERS[0]!, SECOND = BUYERS[1]!;
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 
 let shop: Shop;
 afterEach(async () => { const last = shop as Shop | undefined; shop = undefined!; await last?.close(); }, 30_000);
@@ -63,7 +67,7 @@ async function claimDiscount(visit: Visit) {
 async function atTheBank(setup: Setup, yes = true) {
   shop = await openShop(setup);
   const visit = await shop.browser(setup.who === "signed in" ? FIRST : undefined);
-  await visit.page.goto(shop.address);
+  await visit.page.goto(setup.test ? shop.testAddress : shop.address);
   await until(visit, 15_000, () => ready(visit, GO));
   await visit.page.waitForTimeout(300);
   shop.usual = new Set(visit.replies.map(one => one.path));
@@ -283,5 +287,130 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     const address = how === "the payment's id alone" ? `${a.origin}${a.pathname}?payment_intent=${id}` : a.href.slice(0, a.href.indexOf(secret) + secret.length - 4);
     const { wrong, note } = await stranger(address);
     line("7", `${name(setup)}, ${how}`, wrong, note);
+  }, LONG);
+
+  /** The tellings of the purchase that partner one got. */
+  const told = () => shop.side.partners.filter(one => one.body.includes('"moment":"purchase"'));
+  const STANDS = /\b(payment|purchase|order|plan)\b.{0,40}\b(received|went through|gone through|confirmed|successful|complete[d]?|active|on its way|is yours|stands)\b/i;
+  it.each(["another offer", "no paywall"] as const)("row 1a: the new browser gets a version with %s", async other => {
+    const setup: Setup = { way: "bank check", who: "email only", other, partners: true };
+    const { address } = await atTheBank(setup);
+    shop.versionB();
+    // The set-up holds only if an ordinary visitor really gets the other version now.
+    const plain = await shop.browser();
+    await plain.page.goto(shop.address);
+    await until(plain, 10_000, () => ready(plain, GO));
+    await plain.page.locator("input[type=email]:visible").first().fill("visitor@example.com");
+    await button(plain, GO).click();
+    const b = await until(plain, 10_000, async () => now(plain).includes(other === "another offer" ? SECOND_PLAN : "Nothing is sold here."));
+    if (b === undefined) throw new Error("SET-UP: an ordinary visitor doesn't get version B: " + now(plain).slice(0, 300));
+    shop.side.partners.length = 0;
+    const fresh = await shop.browser(), from = await back(fresh, address), wrong: string[] = [];
+    const ms = await until(fresh, 10_000, async () => await thanked(fresh) || STANDS.test(now(fresh)));
+    await fresh.page.waitForTimeout(2500);
+    if (ms === undefined) wrong.push(`never told that the purchase stands; it says "${now(fresh).slice(0, 160)}"`);
+    else if (!await thanked(fresh) && !STANDS.test(now(fresh))) wrong.push("the word that the purchase stands went away");
+    wrong.push(...neverShown(fresh, from), ...oneCharge());
+    if (told().length !== 1) wrong.push(`purchase told ${told().length} times`);
+    line("1a", `${name(setup)}, version with ${other}`, wrong, `it says "${now(fresh).slice(0, 120)}"; ${money()}; told ${told().length}`);
+  }, LONG);
+
+  /** The text and whatever is packed in it: percent signs and signed or packed parts are opened, so that nothing hides there. */
+  const opened = (text: string) => {
+    let all = text;
+    for (let i = 0; i < 3; i++) { try { all += "\n" + decodeURIComponent(all.split("\n").at(-1)!.replace(/%(?![0-9a-f]{2})/gi, "%25")); } catch { break; } }
+    for (const part of text.match(/[\w-]{24,}/g) ?? []) all += "\n" + Buffer.from(part, "base64url").toString("latin1");
+    return all;
+  };
+  /** Everything that left after the return, but for the page's own first load, its request for the attempt and the finishing requests. */
+  function carried(visit: Visit, from: number, secrets: string[]) {
+    const wrong: string[] = [];
+    const look = (where: string, text: string) => { for (const one of secrets) if (new RegExp(one + "(?!\\d)").test(opened(text))) wrong.push(`${where.replace(/\/lg\/runtime\/\S+/, "the page's script files")} carries ${one}`); };
+    visit.asked.slice(from).forEach((one, i) => {
+      if (i === 0 && one.from.endsWith("(page)") || shop.aboutMoney.has(one.from) || one.from === "GET /lg/attempt") return;
+      const event = one.from === "POST /lg/dyn/events" ? " " + (/"moment":"(\w+)"/.exec(one.body)?.[1] ?? "") : "";
+      look(one.from + event + ", address", one.url); look(one.from + event + ", Referer", one.referer); look(one.from + event + ", body", one.body);
+    });
+    for (const one of visit.replies.filter(row => row.path === "GET /lg/attempt")) look("the answer to GET /lg/attempt", one.body);
+    for (const one of shop.side.partners) look(`partner ${new URL(one.url).hostname}`, one.url + "\n" + one.referer + "\n" + one.body);
+    for (const [table, row] of shop.holding(secrets)) if (!/pay/.test(table)) look("the table " + table, row);
+    return [...new Set(wrong)];
+  }
+  // Once in the same browser, where the purchase is finished on every version, so that the events and the later step are seen.
+  it.each([["a new browser", "the payment's id and secret"], ["the same browser", "the payment's id and secret"], ["a new browser", "the purchase's id"], ["the same browser", "the purchase's id"]] as const)("row 1b: %s, %s", async (where, what) => {
+    const setup: Setup = { way: "bank check", who: "email only", partners: true };
+    const { visit: old, address, payment } = await atTheBank(setup);
+    const visit = where === "a new browser" ? await shop.browser() : old, from = visit.asked.length;
+    shop.side.partners.length = 0; visit.replies.length = 0;
+    await back(visit, address);
+    const done = await until(visit, 10_000, () => thanked(visit)), wrong: string[] = [];
+    if (done === undefined) wrong.push("not finished, so nothing after the purchase could be looked at");
+    else { await visit.page.waitForTimeout(500); await button(visit, NEXT).click(); await until(visit, 5000, async () => shop.side.partners.some(one => one.url.includes("partner-two"))); }
+    await visit.page.waitForTimeout(1500);
+    if (done !== undefined && !shop.side.partners.some(one => one.url.includes("partner-two"))) throw new Error("SET-UP: the later step asked no partner");
+    const sub = String(shop.side.owner(payment)!.id);
+    wrong.push(...carried(visit, from, what === "the purchase's id" ? [sub] : [payment]));
+    line("1b", `${name(setup)}, ${where}, ${what}`, wrong, `${visit.asked.length - from} requests of the page, ${shop.side.partners.length} to partners looked at`);
+  }, LONG);
+
+  const marks = () => shop.side.partners.filter(one => one.url.includes("partner-one")).map(one => `${/"moment":"(\w+)"/.exec(one.body)?.[1]} ${/"test":(\w+)/.exec(one.body)?.[1]}`);
+  it.each([["a test purchase", "a new browser"], ["a test purchase", "the same browser"], ["a real purchase", "a tab with an old test mark"]] as const)("row 1c: %s, %s", async (what, where) => {
+    const test = what === "a test purchase", setup: Setup = { way: "bank check", who: "email only", partners: true, test };
+    const { visit: old, address, payment } = await atTheBank(setup);
+    const visit = where === "the same browser" ? old : await shop.browser(), wrong: string[] = [];
+    if (!test) {
+      shop.side.partners.length = 0;
+      await visit.page.goto(shop.testAddress);
+      await until(visit, 10_000, () => ready(visit, GO));
+      if (await until(visit, 5000, async () => marks().some(one => one.endsWith(" true"))) === undefined) throw new Error("SET-UP: the tab has no test mark");
+      await visit.page.waitForTimeout(500);
+    }
+    shop.side.partners.length = 0;
+    await back(visit, address);
+    if (await until(visit, 10_000, () => thanked(visit)) === undefined) wrong.push("not finished");
+    await visit.page.waitForTimeout(1500);
+    const first = marks();
+    await visit.page.reload();
+    await visit.page.waitForTimeout(2500);
+    const after = marks().slice(first.length);
+    if (!first.some(one => one.startsWith("purchase"))) wrong.push("no purchase event");
+    if (!after.length) wrong.push("no event after the reload");
+    const bad = [...first.filter(one => !one.endsWith(" " + test)), ...after.filter(one => !one.endsWith(" " + test)).map(one => "after the reload: " + one)];
+    if (bad.length) wrong.push(`${test ? "without the" : "with a"} test mark: ${[...new Set(bad)].join(", ")}`);
+    const kept = shop.holding([String(shop.side.owner(payment)!.id)]).filter(([table]) => /pay/.test(table)).map(([, row]) => /"test":(\d)/.exec(row)?.[1]);
+    if (kept.some(one => one !== (test ? "1" : "0"))) wrong.push("the shop's own record has test " + kept.join(", "));
+    line("1c", `${what}, ${where}`, wrong, `purchase event: ${first.find(one => one.startsWith("purchase")) ?? "none"}; ${first.length} events before and ${after.length} after the reload; own record test ${kept.join(", ") || "-"}`);
+  }, LONG);
+
+  // Every ordinary visitor: what the attempt keeps of twenty ordinary addresses, as recorded at 780741974.
+  const page = "http://shop.t17.test/lg/plans";
+  const ordinary = ["", "?", "?utm_source=fb&utm_medium=cpc&utm_campaign=winter&utm_content=ad1", "?utm_source=&utm_medium=&fbclid=", "?utm_source", "?utm_source=one&utm_source=two", "?sub1=a&sub1=&sub1=b",
+    "?utm_campaign=M%C3%BCnchen%20Gr%C3%B6%C3%9Fe", "?utm_campaign=M\u00fcnchen", "?utm_campaign=100%", "?utm_campaign=50%25%20off&x=%zz", "?utm_campaign=a+b+c&utm_content=a%2Bb", "?utm_source=fb#plans", "#utm_source=fb",
+    "?fbclid=" + "IwAR0".repeat(100), "?utm_campaign=" + "long%20".repeat(700), "?utm_source=a;b&utm_medium=c%26d%3De", "?UTM_SOURCE=Fb&utm_Source=x&sub2=%0A%09", "?payment=1&intent=2&status=ok&redirect=no&secret=x&session_id=9&token=t", "/?gclid=1&cpc=0.35&placement=Feed&sub5=%F0%9F%98%80&&=&x"];
+  // For each address the mark of all that is kept (the answer and what is packed in its token): as `u`, then as Referer.
+  const RECORDED = "f4e1ae693685 fb7c458ff422 017f30758566 fb7c458ff422 d406eb120b0f fb7c458ff422 365454b8379e fb7c458ff422 3a5e9a6a03ce fb7c458ff422 decfc2c07923 fb7c458ff422 c070e35e7d3b fb7c458ff422 d03d5e5bd77d fb7c458ff422 619b1d68b5d8 fb7c458ff422 d88423c1bebf fb7c458ff422 cca1ea77bf8a fb7c458ff422 7f490ec47179 fb7c458ff422 e3e1b7b87c0c fb7c458ff422 d5e5e693ff71 fb7c458ff422 6636be200d37 fb7c458ff422 28df07ae14f0 fb7c458ff422 f47d89ab6c80 fb7c458ff422 423c50541a03 fb7c458ff422 79f57abd64a1 fb7c458ff422 cc0bbe74b421 fb7c458ff422";
+  it("row 1d: twenty ordinary addresses, what the attempt keeps", async () => {
+    shop = await openShop({ way: "bank check", who: "email only" });
+    const plain = await shop.browser();
+    await plain.page.goto(shop.address);
+    await until(plain, 10_000, () => ready(plain, GO));
+    const vid = new URLSearchParams(plain.asked.find(one => one.from === "GET /lg/attempt")!.url.split("?")[1]).get("vid")!, home = new URL(shop.address);
+    const ask = (query: string, referer?: string) => new Promise<string>((done, fail) => request({ host: "127.0.0.1", port: home.port, path: "/lg/attempt?" + query, headers: { host: home.host, "user-agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36", ...(referer && { referer }) } }, answer => {
+      let body = ""; answer.on("data", chunk => { body += chunk; }).on("end", () => done(answer.statusCode + " " + body));
+    }).on("error", fail).end());
+    // Numbers that are new for each visit or each shop are taken out; every other byte stays.
+    const kept = (answer: string) => {
+      const token = /"signed_config_token":"v2\.([\w-]+)/.exec(answer)?.[1];
+      const inside = token ? JSON.parse(Buffer.from(token, "base64url").toString()) as Record<string, unknown> : {};
+      return JSON.stringify([answer.replace(/"signed_config_token":"[^"]+"/, ""), inside]).replace(/\b[a-z]+_01[0-9A-Z]{24}/g, "#").replace(/\b01[0-9A-Z]{24}\b/g, "#").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "#").replace(/\b1[78]\d{8}(\d{3})?\b/g, "#").replaceAll(home.port, "#").replace(/\b[0-9a-f]{32,}\b/g, "#");
+    };
+    const rows: string[] = [];
+    for (const one of ordinary) {
+      rows.push(kept(await ask(`vid=${vid}&u=${encodeURIComponent(page + one)}`)), kept(await ask(`vid=${vid}`, page + one)));
+    }
+    if (process.env.T17_LOG) for (const one of [rows[0], rows[4], rows[5], rows[17]]) console.error("KEPT " + one!.slice(0, 2500));
+    const wrong = rows.flatMap((one, i) => hash(one) === RECORDED.split(" ")[i] ? [] : [`${i % 2 ? "Referer" : "u"} ${ordinary[i >> 1]!.slice(0, 40)} keeps ${/"landing_url":"[^"]{0,120}/.exec(one)?.[0]}`]);
+    const same = rows.filter((one, i) => i % 2 === 0 && one.includes(`"landing_url":${JSON.stringify(page + ordinary[i >> 1]!)}`)).length;
+    line("1d", "twenty ordinary addresses, as u and as Referer", wrong.length ? ["not as recorded: " + wrong.join(" | ")] : [], `${same} of 20 given as u are kept as they are; ${new Set(rows).size} different; ${rows.map(hash).join(" ")}`);
   }, LONG);
 });
