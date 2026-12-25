@@ -380,9 +380,9 @@ describeDb("Send-only Offers — POST /lg/auction", () => {
     expect(first.reply.status).toBe("ok");
     expect(retry.reply.status).toBe("ok");
     expect(retry.reply.banners_html).toContain("lg-lead-sent");
-    // both posts reached the Providers (a retry re-runs the auction)…
-    expect(net.called.sort()).toEqual(["provider-a", "provider-a", "provider-b", "provider-b"]);
-    // …but money and the lead_sent report happen once per attempt and Offer
+    // X93 (13): the same body again gets the first reply, each Provider is asked once…
+    expect(net.called.sort()).toEqual(["provider-a", "provider-b"]);
+    // …and money and the lead_sent report happen once per attempt and Offer
     expect(revenueRows(f).map((r) => r.offer_public_id)).toEqual([a.public_id]);
     const leadSent = net.stream.filter((r) => r.event_type === "lead_sent");
     expect(leadSent.map((r) => [r.offer_id, r.revenue]).sort()).toEqual([[a.public_id, 30], [b.public_id, 0]].sort());

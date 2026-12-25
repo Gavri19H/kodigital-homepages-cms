@@ -101,10 +101,11 @@ it("serves signed dynamic requests with the saved timing, exclusions and matchin
   const { providerCalls } = stubLeadgenFetch(url => new Response(carrierBody(url.startsWith("https://second.invalid/")
     ? [{ name: "W-in-ner", bid: 9 }, { name: "Clicked", bid: 7 }, { name: "Available", bid: 2 }]
     : [{ name: "Winner", bid: 20 }, { name: "Other", bid: 8 }])));
-  async function serve() {
+  async function serve(pageViewId = "pv-1") {
     const { ctx, promises } = ctxCapture();
     const raw = new Request("https://site.invalid/lg/auction", { method: "POST", body: JSON.stringify({
       ...attempt, funnel_variant_id: resolved.variant.public_id, section_order_hash: computeSectionOrderHash(resolved),
+      page_view_id: pageViewId,
     }) });
     const response = await serveLeadgenAuction({
       req: { raw, url: raw.url, header: () => undefined, json: () => raw.json() },
@@ -119,7 +120,7 @@ it("serves signed dynamic requests with the saved timing, exclusions and matchin
     expect(ordinary.banners).toHaveLength(1);
     expect(ordinary.banners_html).not.toMatch(/data-lg-(reserve|dismiss-card|progressive)|lg-card-in/);
     db.prepare("UPDATE leadgen_auctions SET dyn_settings_json=? WHERE id=?").run('{"dynamic_cards":true}', auction.id);
-    const page = await serve();
+    const page = await serve("pv-2");
     expect(providerCalls).toHaveLength(4);
     expect(page.banners).toMatchObject([{ source: "winner", bid: 20 }, { source: "backfill", bid: 2 }]);
     expect(page.banners_html).toContain('data-lg-reserve="dismiss" hidden');
