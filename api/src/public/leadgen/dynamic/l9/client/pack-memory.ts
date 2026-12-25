@@ -111,12 +111,12 @@ window.__LG_DYN__.register("l9-memory", {
             return source.auction === checkoutSource;
           }
           // A new browser can be shown a version that sells another offer. The server named this purchase.
-          return (away || source.offer === offerId) && (checkoutSource === undefined || checkoutSource === source.offer);
+          return source.offer === offerId && (checkoutSource === undefined || checkoutSource === source.offer);
         });
         if (matches) return { quote, sectionIndex, offerId, planId, mode };
         // Old attempts predate the source ID. Finalize verifies the primary belongs to the quote,
         // but it cannot attribute that payment to an auction that may since have changed.
-        if (legacyAuction || away) return "paid";
+        if (legacyAuction) return "paid";
       },
     };
     engine.l9PurchaseMemory = memory;

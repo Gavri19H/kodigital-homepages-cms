@@ -109,7 +109,7 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
       // A question that stays open stands above every screen. A final answer belongs to this one.
       if (retry) screen?.before(note);
       else screen?.prepend(note);
-      feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); retry(); }));
+      feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); }));
     }
     // No Checkout here to remember it: a later visit on another version must not sell again (l9/client/pack-memory.ts).
     function stands() {
