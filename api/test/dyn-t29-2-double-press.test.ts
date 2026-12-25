@@ -35,6 +35,7 @@ describe("T29.2 two presses on 'Pagar'", () => {
     expect(await visitor.payTwice("Pagar")).toBeLessThan(300);
     await visitor.atPayPro();
     expect(shop.payproOrders()).toHaveLength(1);
+    expect(shop.payproAddresses()).toHaveLength(1);
     expect(shop.unknown).toEqual([]);
     await visitor.close();
   }, LONG);

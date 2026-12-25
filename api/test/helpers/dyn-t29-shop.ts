@@ -102,6 +102,8 @@ export interface Shop {
   charges(): Charge[];
   /** PayPro orders: how often a visitor was sent to PayPro's order page. */
   payproOrders(): Told[];
+  /** PayPro addresses our own server handed out: each one is an order of its own, whether or not the visitor got there. */
+  payproAddresses(): string[];
   /** Purchases our own server recorded as paid. */
   purchases(): Promise<number>;
   /** Times the app account was asked to sell the extra offer. */
@@ -153,7 +155,7 @@ const PLAN = { appId: "100000000000000000000001", ref: "price_t29plana", introRe
 const EXTRA = { appId: "100000000000000000000003", ref: "price_t29extra", introRef: "price_t29extraunused", name: "Extra B", weeks: 4, price: { regular: 999 } };
 export const WIDTH = Number(process.env.T29_WIDTH ?? 390);
 const PICTURES = process.env.T29_PICTURES;
-const WAIT = 90_000;
+const WAIT = Number(process.env.T29_WAIT ?? 90_000);
 
 function flat(value: unknown, at = ""): [string, string][] {
   if (Array.isArray(value)) return value.flatMap((one, index) => flat(one, `${at}[${index}]`));
@@ -262,7 +264,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
   const sqlite = createDb();
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t29-fixture", CACHE: memoryKv() } as unknown as Env;
   const context = { waitUntil() {}, passThroughOnException() {}, props: {} } as never;
-  const told: Told[] = [], unknown: string[] = [], trouble: string[] = [];
+  const told: Told[] = [], unknown: string[] = [], trouble: string[] = [], addresses: string[] = [];
   let side = new Companies([PLAN, EXTRA]), extraReply: { status: number; body: unknown } | undefined, pressed = false, serial = 0, attemptsBefore = 0;
 
   // ---- the companies: who waits, and until when
@@ -325,8 +327,8 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     const saved = await send("GET", "/dyn/l8/offers/" + offer.id);
     return { id: String(offer.id), keys: Object.fromEntries(saved.products.map((one: Fields) => [one.name, one.key])) as Record<string, string> };
   }
-  const screen = async (name: string, components: unknown[]) => send("POST", "/sections", { section_name: name, activity: "quote_funnel",
-    vertical: "life", headline_text: name, status: "active", continue_mode: "button", content_json: { components } });
+  const screen = async (name: string, components: unknown[], mode = "button") => send("POST", "/sections", { section_name: name, activity: "quote_funnel",
+    vertical: "life", headline_text: name, status: "active", continue_mode: mode, content_json: { components } });
   const words = (id: string, text: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
   const go = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   let question = "";
@@ -346,7 +348,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     if (options.priceCountry) {
       const asked = await screen(FIRST, [{ type: "ButtonAnswerGroup", question_id: "t29_country", question_key: "country", internal_field: "country", answer_type: "enum", required: true,
         props: { label: FIRST, auto_advance: true, dyn: { answer_sets: { uk: [{ var: "ready:price_country", value: "GB" }] } } },
-        choices: [["UK", "uk"], ["US", "us"]].map(([label, value]) => ({ label, value, analytics_id: "country_" + value })) }]);
+        choices: [["UK", "uk"], ["US", "us"]].map(([label, value]) => ({ label, value, analytics_id: "country_" + value })) }], "auto_advance");
       question = String(asked.public_id);
       first = [asked, await email()];
     } else first = [await email()];
@@ -375,6 +377,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
         const request = new Request(`http://${host}${incoming.url}`, { method: incoming.method, headers, ...body });
         Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
         reply = await worker.fetch(request as never, env as never, context);
+        if (/json/.test(reply.headers.get("content-type") ?? "")) addresses.push(...(await reply.clone().text()).match(/https:\/\/store\.payproglobal\.com[^"\\]*/g) ?? []);
         if (reply.status >= 400) trouble.push(`${incoming.method} ${incoming.url!.split("?")[0]} ${reply.status} ${(await reply.clone().text()).slice(0, 200)}`);
       }
       outgoing.writeHead(reply.status, [...reply.headers].filter(([name]) => name !== "strict-transport-security" && name !== "content-security-policy"));
@@ -431,9 +434,11 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     });
     const payButton = page.locator('[data-lg-pay-confirm="true"]').filter({ visible: true });
     const button = (text: string) => page.getByRole("button", { name: text, exact: true }).filter({ visible: true });
+    const choice = (text: string) => page.getByText(text, { exact: true }).filter({ visible: true }).first();
     const usable = async () => await payButton.count() === 1 && await payButton.isEnabled();
     const me: Visitor = {
-      async pick(answer) { await button(answer).click(); await until(page, "the email screen", () => page.locator("input[type=email]:visible").isVisible()); },
+      ...({ page } as object),
+      async pick(answer) { await choice(answer).click(); await until(page, "the email screen", () => page.locator("input[type=email]:visible").isVisible()); },
       async email() {
         const field = page.locator("input[type=email]:visible");
         await field.waitFor();
@@ -445,11 +450,11 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
       async reload() { await page.reload(); },
       async backToFirst() {
         await until(page, "screen 1 again", async () => {
-          if (await button("US").count()) return true;
+          if (await choice("US").count()) return true;
           const before = plain(await page.locator("body").innerText());
           await page.evaluate(() => (globalThis as unknown as Fields).history.back());
           await until(page, "the screen before", async () => plain(await page.locator("body").innerText()) !== before);
-          return (await button("US").count()) > 0;
+          return (await choice("US").count()) > 0;
         });
       },
       async card(kind) {
@@ -525,6 +530,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     told, unknown, visitor,
     charges: () => [...side.declined, ...side.charges.map(one => ({ cents: one.cents, currency: one.currency, outcome: "paid" as const }))],
     payproOrders: () => told.filter(one => one.company === "paypro"),
+    payproAddresses: () => addresses,
     async purchases() {
       return (sqlite.prepare("SELECT COUNT(*) AS n FROM leadgen_dyn_pay_attempts WHERE status = 'succeeded' AND rowid > ?").get(attemptsBefore) as { n: number }).n;
     },
@@ -542,7 +548,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     offerEditor: async offer => openOfferEditor(await openPage(), offers[offer]),
     funnelEditor: async () => openFunnelEditor(await openPage()),
     fresh() {
-      told.length = 0; unknown.length = 0; trouble.length = 0; pressed = false; extraReply = undefined;
+      told.length = 0; addresses.length = 0; unknown.length = 0; trouble.length = 0; pressed = false; extraReply = undefined;
       side = new Companies([PLAN, EXTRA]);
       attemptsBefore = (sqlite.prepare("SELECT COALESCE(MAX(rowid), 0) AS n FROM leadgen_dyn_pay_attempts").get() as { n: number }).n;
     },
@@ -567,7 +573,10 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     page.on("response", heard);
     await page.locator("button:visible").filter({ hasText: /^\s*Save\s*$/ }).first().click();
     const body = page.locator("body");
+    const forAll = page.locator("button:visible").filter({ hasText: /^\s*Save for all\s*$/ });
     const said = await until(page, `an answer to Save (${name})`, async () => {
+      // A screen a live funnel uses asks once more, and a person says yes.
+      if (await forAll.count()) { await forAll.click(); return undefined; }
       const text = plain(await body.innerText());
       return /could not save|can.t be saved|not saved/i.test(text) || status >= 400 ? "refused" : status >= 200 && status < 300 && !/Saving/.test(text) ? "saved" : undefined;
     });
