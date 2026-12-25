@@ -1990,6 +1990,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     return saveQueue.then(function () { publishChanges(); return report; });
   }
+  // The one queue of the page: a save with a record of its own (the look panel, custom styling) waits for the one before it,
+  // so that it is built from what that one stored.
+  function enqueue(save) {
+    var run = saveQueue.then(save);
+    saveQueue = run.catch(function () {});
+    return run;
+  }
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
@@ -2310,7 +2317,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners, saving: function () { return saveQueue; }, overtake: overtake,
+    collectOwners: collectOwners, saveOwners: saveOwners, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };

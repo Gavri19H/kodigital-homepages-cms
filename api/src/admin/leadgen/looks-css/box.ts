@@ -28,7 +28,11 @@ function read(reply) {
   return reply.text().then(function (text) {
     var body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
-    if (!reply.ok) throw new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+    if (!reply.ok) {
+      var error = new Error((body && body.error) || ('The save failed (HTTP ' + reply.status + ').'));
+      error.refused = reply.status >= 400 && reply.status < 500; // an answer: nothing was stored
+      throw error;
+    }
     return body;
   });
 }
@@ -72,9 +76,13 @@ status.setAttribute('data-lg-custom-styling-status', '');
 status.setAttribute('style', 'margin:4px 0');
 [summary, help, area, save, status].forEach(function (node) { details.appendChild(node); });
 box.appendChild(details);
-var loaded = false;
+// unsure: a save got no answer, so what is stored is not known.
+var loaded = false, stored = '', running = false, unsure = false;
+function typed() { return String(area.value == null ? '' : area.value); }
+function unsaved() { return unsure || typed() !== stored; }
 function load() {
   loaded = true;
+  area.readOnly = true; // the answer fills the box
   status.textContent = 'Loading…';
   return plan({}).then(function (reply) {
     if (!reply || !Object.prototype.hasOwnProperty.call(reply, 'customStyling')) {
@@ -83,18 +91,36 @@ function load() {
       return;
     }
     area.value = typeof reply.customStyling === 'string' ? reply.customStyling : '';
+    stored = String(area.value);
+    area.readOnly = false;
     status.textContent = '';
     save.disabled = false;
   }).catch(function (error) { loaded = false; status.textContent = error.message; });
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
+area.addEventListener('input', function () {
+  if (area.readOnly || running) return;
+  status.textContent = unsaved() ? 'Unsaved changes.' : '';
+});
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', function (event) {
+  if (running || unsaved()) { event.preventDefault(); event.returnValue = ''; }
+});
+var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
 save.addEventListener('click', function () {
-  var text = String(area.value == null ? '' : area.value);
+  var text = typed();
+  function write() {
+    return plan({ customStyling: text.trim() === '' ? null : text })
+      .then(function (reply) { return sendAll((reply && reply.requests) || []); });
+  }
+  running = true;
   save.disabled = true;
   status.textContent = 'Saving…';
-  plan({ customStyling: text.trim() === '' ? null : text })
-    .then(function (reply) { return sendAll((reply && reply.requests) || []); })
-    .then(function () { save.disabled = false; status.textContent = 'Saved.'; })
-    .catch(function (error) { save.disabled = false; status.textContent = error.message; });
+  (inspector && inspector.enqueue ? inspector.enqueue(write) : write())
+    .then(function () { stored = text; unsure = false; return ''; }, function (error) { if (!error.refused) unsure = true; return error.message; })
+    .then(function (refusal) {
+      running = false;
+      save.disabled = false;
+      status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
+    });
 });`,
 };
