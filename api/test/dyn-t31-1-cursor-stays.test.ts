@@ -12,7 +12,7 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
   afterEach(async () => { await b?.close(); });
 
   /** Headline changed, Save pressed, the save stands held at the server's door. */
-  async function saveHeld(headline = "Made up headline A") {
+  async function saveHeld(headline = "Made up headline A", atTheDoor = true) {
     b = await openSectionBench();
     await b.pick("first");
     await b.openStyle();
@@ -21,7 +21,7 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
     await b.openStyle();
     const save = await b.holdNextSave();
     await b.pressSave();
-    await save.arrived;
+    if (atTheDoor) await save.arrived;
     return save;
   }
   /** The second save, then what the store and a freshly loaded editor say. */
@@ -67,11 +67,12 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
     expect(after.headline).toBe("Made up headline AB");
   }, LONG);
 
-  it("row 3: '12' typed and left with Tab while the save runs: not in the first request, stored by the next", async () => {
-    const save = await saveHeld();
+  for (const [when, atTheDoor] of [["while the save runs", true], ["right after the press, whether its request is out yet or not", false]] as const) it(`row 3: '12' typed and left with Tab ${when}: not in the first request, stored by the next`, async () => {
+    const save = await saveHeld(undefined, atTheDoor);
     await b.corner().click();
     await b.keys("12");
     await b.page.keyboard.press("Tab");
+    await save.arrived;
     expect(save.corner(), "the number in the first save's request").toBeUndefined();
     expect(save.headline()).toBe("Made up headline A");
     await save.release();
@@ -102,8 +103,8 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
     const before = await b.otherValues();
     expect(before.length, "set-up: the other fields of the area").toBeGreaterThan(3);
     await b.pressUndo();
-    // How far one press goes back over typing the page doesn't say: to '1' or to the empty field.
-    expect(["", "1"], "the number after one press of Undo").toContain(await b.corner().inputValue());
+    // One press gives the empty field: the number as it stood before the person typed, not the '1' it was cut at.
+    expect(await b.corner().inputValue(), "the number after one press of Undo").toBe("");
     expect(await b.otherValues(), "everything but the number").toEqual(before);
     await b.pick("second");
     await b.openStyle();
@@ -111,12 +112,28 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
     expect(await b.headlineShown(), "the headline").toBe("Made up headline A");
   }, LONG);
 
-  it("row 5, all the way: X97 'every step since the editor was opened': Undo brings the number back to the empty field", async () => {
-    await row1();
-    expect(await b.corner().inputValue(), "the field after typing straight on").toBe("12");
-    for (let i = 0; i < 4 && await b.corner().inputValue() !== "" && await b.canUndo(); i++) await b.pressUndo();
-    expect(await b.corner().inputValue(), "the number when Undo is off or it stands as at the opening").toBe("");
-    expect(await b.headlineShown(), "the headline").toBe("Made up headline A");
+  it("row 6, nothing loaded again because the headline grew meanwhile: the area still shows the stored values", async () => {
+    b = await openSectionBench();
+    await b.pick("first");
+    await b.openStyle();
+    await b.corner().click();
+    await b.keys("7");
+    await b.typeHeadline("Made up headline C");
+    await b.openStyle();
+    const save = await b.holdNextSave();
+    await b.pressSave();
+    await save.arrived;
+    await b.headlineEnd();
+    await b.keys("D");
+    await b.openStyle();
+    await save.release();
+    await b.saveAnswered(save);
+    expect(await b.stored()).toEqual({ corner: 7, headline: "Made up headline C" });
+    expect(await b.corner().inputValue(), "the area after the save").toBe("7");
+    await b.pick("second");
+    await b.openStyle();
+    expect(await b.corner().inputValue(), "the other part after the save").toBe(b.secondCorner);
+    expect(await b.headlineShown(), "the headline").toBe("Made up headline CD");
   }, LONG);
 
   it("row 6: Save with the cursor outside: the area shows the stored values", async () => {

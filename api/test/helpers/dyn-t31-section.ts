@@ -18,13 +18,13 @@ export async function startSectionBench() {
 }
 export async function closeSectionBench() { await kit?.close(); }
 
-export async function openSectionBench() {
+export async function openSectionBench(width?: number) {
   const q = await kit.quote(`Made up ${++made}`, [1, 2].map(i => ({ headline: `Screen ${i}`, parts: [
     { type: "TextBlock", question_id: `t${i}`, props: { role: "body", text: "Words" } },
     answers(`k${i}`, { answer_card: { "box.corners.all": 5 } }),
     { type: "ContinueButton", question_id: `b${i}`, props: { label: "Continue" } }] })));
   kit.live(q);
-  const id = q.sections[1]!, t: Tab = await openTab(kit), page = t.page;
+  const id = q.sections[1]!, t: Tab = await openTab(kit, width), page = t.page;
   const module = page.locator('[data-studio-module="different-here"]:visible');
   const corner = () => module.locator('[data-look-key="box.corners.all"] input[type="number"]').first();
   const headline = page.locator("#lg-section-headline"), save = page.locator("#lg-section-save"), yes = page.locator("[data-insp-save-all]:visible");

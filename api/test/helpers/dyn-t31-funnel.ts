@@ -10,7 +10,7 @@ export async function startFunnelBench() {
 }
 export async function closeFunnelBench() { await kit?.close(); }
 
-export async function openFunnelBench() {
+export async function openFunnelBench(width?: number) {
   const n = ++made;
   const q = await kit.quote(`Made up funnel ${n}`, [1, 2].map(i => ({ headline: `Screen ${i}`, parts: [answers(`k${i}`), { type: "ContinueButton", question_id: `b${i}`, props: { label: "Continue" } }] })));
   const popup = String((await kit.send("POST", "/sections", { section_name: `Made up pop-up ${n}`, activity: "quote_funnel", vertical: "life", headline_text: "Wait", status: "active",
@@ -18,7 +18,7 @@ export async function openFunnelBench() {
   await kit.send("PUT", `/dyn/l7/settings?quote=${q.id}`, { rules: [{ id: "exit", popup, trigger: { kind: "back_press" }, where: [q.sections[1]], once: true }] });
   kit.live(q);
   kit.rule.refuse = null;
-  const t: Tab = await openTab(kit), page = t.page;
+  const t: Tab = await openTab(kit, width), page = t.page;
   const rules = page.locator("[data-l7-rows] [data-l7-rule]"), often = () => page.locator('[data-l7-rows] select[aria-label="How often"]').first();
   const tableSave = page.locator("[data-l7-save]"), tableSays = page.locator("[data-l7-status]");
   const reportName = page.locator('input[aria-label^="Name in reports"]').first();

@@ -11,8 +11,8 @@ export const answers = (key: string, look?: Obj): Obj => ({ type: "ButtonAnswerG
   choices: ["Yes", "No"].map(l => ({ label: l, value: l, analytics_id: `${key}_${l.toLowerCase()}` })) });
 
 export interface Tab { page: Page; dialogs: string[]; settled(): Promise<void> }
-export async function openTab(kit: Kit): Promise<Tab> {
-  const page = await kit.open(1280, 1000), dialogs: string[] = [], open = new Set<unknown>();
+export async function openTab(kit: Kit, width = 1280): Promise<Tab> {
+  const page = await kit.open(width, 1000), dialogs: string[] = [], open = new Set<unknown>();
   page.setDefaultTimeout(MOST);
   page.removeAllListeners("dialog");
   page.on("dialog", d => { dialogs.push(d.type()); d.accept().catch(() => {}); });
