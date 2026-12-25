@@ -60,26 +60,38 @@ export async function startEditor() {
     const original = await section(`Shared ${made}`, "The headline at first");
     const quote = await kit.send("POST", "/quotes", { quote_name: `Boats ${made}`, funnel_name: names.a, activity: "quote_funnel", verticals: ["life"], status: "active" });
     const funnels = [quote.funnels[0], await kit.send("POST", `/quotes/${quote.public_id}/funnels`, { funnel_name: names.b })] as Obj[];
+    const starts: string[] = [], ends: string[] = [];
     for (const [i, f] of funnels.entries()) {
-      const start = await section(`Start ${made}.${i}`, "Start"); // the first page of a funnel has no Back
-      await kit.send("PUT", `/variants/${f.variants[0].public_id}`, { pages: [start, original].map((section_id, n) => ({ name: `Page ${n + 1}`, slots: [{ kind: "fixed", section_id }] })) });
+      const start = await section(`Start ${made}.${i}`, "Start"), end = await section(`End ${made}.${i}`, "End"); // the first page of a funnel has no Back
+      starts.push(start); ends.push(end);
+      await kit.send("PUT", `/variants/${f.variants[0].public_id}`, { pages: [start, original, end].map((section_id, n) => ({ name: `Page ${n + 1}`, slots: [{ kind: "fixed", section_id }] })) });
       await kit.send("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
       const { token } = await kit.send("GET", `/dyn/looks-move/${f.public_id}/compare`);
       await kit.send("POST", `/dyn/looks-move/${f.public_id}`, { token });
     }
+    // What the quote already holds about the original's screen: funnel B shows it, so all of this is funnel B's too.
+    await kit.send("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, screens: [
+      { section: original, counter_number: 2, logo_align: "left", report_name: "Roof" }, { section: ends[1]!, back: original, report_name: "End of B" }] });
+    await kit.send("PUT", `/dyn/l6/progress?quote=${quote.id}`, { sections: { hide_unmapped: false, hide_on: [ends[1]!],
+      segments: [{ label: "Begin", screens: starts }, { label: "Roof", screens: [original] }, { label: "End", screens: ends }] } });
     kit.live({ id: quote.public_id });
     const usage = await kit.send("GET", `/sections/${original}/usage`);
     if (usage.live_funnels !== 2) throw new Error("set-up: not two live funnels: " + JSON.stringify(usage).slice(0, 400));
     const last = Number(all("SELECT MAX(id) AS n FROM leadgen_sections")[0]!.n);
 
-    // What differs on one screen ("Screen settings") is stored per quote, by section. Funnel B shows the original section, so
-    // an entry for that one is funnel B's too; funnel A's is the one of the copy.
-    const screens = () => all("SELECT json FROM leadgen_dyn_quote_settings").flatMap(s => (JSON.parse(s.json).screens ?? []) as Obj[]);
+    // The quote's settings are stored by section, one record per area. Funnel B shows the original section, so every entry that
+    // names it is funnel B's too. Only what belongs to the copy itself is left out: its own entries and its place in a list.
+    const settings = (copyId?: string): Obj => {
+      const without = (v: any): any => Array.isArray(v) ? v.filter(x => !copyId || x !== copyId && x?.section !== copyId).map(without)
+        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, without(x)])) : v;
+      return Object.fromEntries(all("SELECT s.area, s.json FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id WHERE q.public_id = ?", quote.public_id)
+        .map(s => [s.area, without(JSON.parse(s.json))]));
+    };
     const stored = async () => {
       const row = all("SELECT * FROM leadgen_sections WHERE public_id = ?", original)[0]!, copy = (await copies())[0];
-      return { original: plain(row), originalHead: words(row).head,
-        funnelB: { ...funnelRows(funnels[1]!.public_id), itsScreens: screens().filter(s => s.section === original) },
-        frameA: String(screens().find(s => copy && s.section === copy.id)?.counter_number ?? "") };
+      const copyScreen: Obj | null = copy ? (settings().flow?.screens ?? []).find((s: Obj) => s.section === copy.id) ?? null : null;
+      return { original: plain(row), originalHead: words(row).head, funnelB: funnelRows(funnels[1]!.public_id), settings: settings(copy?.id),
+        copyScreen, frameA: String(copyScreen?.counter_number ?? "") };
     };
     const copies = async () => all("SELECT * FROM leadgen_sections WHERE id > ? ORDER BY id", last).map(row => ({ id: row.public_id as string, ...words(row) }));
 
@@ -128,8 +140,12 @@ export async function startEditor() {
       } finally { running--; }
     });
 
-    /** The words that stand on the screen now, outside the fields; what lies under something else or is clipped away doesn't count. */
-    const seen = (): Promise<string[]> => page.evaluate(() => [...(globalThis as any).document.querySelectorAll("body *")]
+    /** The words that stand on the screen now, outside the fields; what lies under something else or is clipped away doesn't count.
+     *  A page that takes no input may be `inert`: a person still sees it, elementFromPoint doesn't. It is lifted for the reading only. */
+    const seen = (): Promise<string[]> => page.evaluate(() => {
+      const off = [...(globalThis as any).document.querySelectorAll("[inert]")];
+      for (const e of off) e.inert = false;
+      try { return [...(globalThis as any).document.querySelectorAll("body *")]
       .filter((e: any) => !/^(SCRIPT|STYLE|TEMPLATE|OPTION|TEXTAREA|SELECT|INPUT)$/.test(e.tagName) && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
       .filter((e: any) => {
         const own = [...e.childNodes].find((n: any) => n.nodeType === 3 && n.data.trim());
@@ -139,7 +155,8 @@ export async function startEditor() {
         const b = range.getClientRects()[0], top = b && e.ownerDocument.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
         return !!top && (e === top || e.contains(top) || (globalThis as any).getComputedStyle(top).display === "contents");
       })
-      .map((e: any) => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").replace(/\s+/g, " ").trim()).filter(Boolean));
+      .map((e: any) => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").replace(/\s+/g, " ").trim()).filter(Boolean); } finally { for (const e of off) e.inert = true; }
+    });
     const fresh = async (like: RegExp) => (await seen()).filter(w => !before.includes(w) && like.test(w) && w !== "Internal Server Error").join(" | ");
 
     const css: Record<Which, string> = { head: "#lg-section-headline", sub: '[data-insp-entry="part-text"] textarea' };
@@ -222,12 +239,12 @@ export async function startEditor() {
         return await field(w).isVisible() ? field(w).inputValue() : null;
       },
       keys: (value: string) => page.keyboard.type(value, { delay: 15 }),
-      async changeFrame() {
+      async changeFrame(value = FRAME) {
         const back = page.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first();
         await reach("this page's frame settings", () => back.click(), () => counter().isVisible());
         await counter().click();
         await page.keyboard.press("ControlOrMeta+A");
-        await page.keyboard.type(FRAME);
+        await page.keyboard.type(value);
         await page.keyboard.press("Tab");
       },
       async tryToLeave() {

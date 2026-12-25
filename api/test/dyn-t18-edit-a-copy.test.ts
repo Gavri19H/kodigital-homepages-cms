@@ -45,7 +45,11 @@ async function asBefore(e: Editor) {
   await e.quiet()
   const now = await e.stored()
   expect(now.original, 'the original section in the store').toEqual(e.before.original)
-  expect(now.funnelB, 'funnel B in the store').toEqual(e.before.funnelB)
+  expect.soft(now.funnelB, 'funnel B in the store').toEqual(e.before.funnelB)
+  // Every record of the quote that names the original's screen, or another screen of B: entry by entry.
+  for (const area of new Set([...Object.keys(e.before.settings), ...Object.keys(now.settings)]))
+    expect.soft(now.settings[area], `ROW 8: the quote's stored settings, area ${area}`).toEqual(e.before.settings[area])
+  console.log('the copy\'s own screen settings:', JSON.stringify(now.copyScreen))
 }
 
 /** The one copy, as stored. */
@@ -58,6 +62,7 @@ async function theCopy(e: Editor) {
 /** While `held` is held: at least 5 seconds of real typing in both texts; none may be taken (null: no way to the field). */
 async function typeWhileHeld(e: Editor, held: { since: number }) {
   const says = await e.saysWorking()
+  console.log('while held it says:', says)
   const sub = await e.typeInto('sub', LATE_SUB)
   const head = await e.typeInto('head', LATE_HEAD)
   while (Date.now() - held.since < 5_000) await e.keys('x')
@@ -139,6 +144,21 @@ describe('T18.1 Edit a copy: changed before, typed during', () => {
     expect.soft(copy.head, 'headline in the copy').toBe(HEAD)
     expect.soft(copy.sub, 'text changed after staying, in the copy').toBe('Typed after staying')
     expect.soft((await e.stored()).frameA, 'the frame setting of page A in the store').toBe(e.frameChosen)
+  }), LONG)
+
+  it('row 4: after staying the same setting is changed again; Save stores the last value, for the copy only', () => row('row4-again', async (e) => {
+    await e.write('head', HEAD)
+    await e.changeFrame()
+    e.answerLeaving('stay')
+    await e.chooseA()
+    await e.askedOrGone()
+    expect(e.questions(), 'the browser asked, so there is a staying').toEqual(['beforeunload'])
+    await e.changeFrame('4')
+    const question = await e.save()
+    expect.soft(question, 'the live question names funnel A').toContain(e.names.a)
+    expect.soft(question, 'the live question does not name funnel B').not.toContain(e.names.b)
+    expect.soft((await theCopy(e)).head, 'headline in the copy').toBe(HEAD)
+    expect.soft((await e.stored()).frameA, 'the last value, stored for the copy').toBe('4')
   }), LONG)
 
   it('row 5: making the copy is refused; fields stay, a second press makes one copy', () => row('row5', async (e) => {
