@@ -258,3 +258,30 @@ it.each(["row", "row@desktop"])("plans as a plain list, Side by side (%s), stay 
   expect(drawn).not.toContain("l9-cards");
   expect(drawn).toBe(await sizes(plain, ".l9-plans{display:flex!important;flex-direction:row!important}"));
 }, TIMEOUT);
+
+// The distance between a question's label and its box is the question's own: a space around the question leaves it as it is.
+describe.each(WIDTHS)("a space around a question leaves the distance between its label and its box, at %i", width => {
+  const asCars = (type: string) => (n: Obj) => { carButtons(n); n.type = type; };
+  const KINDS: [name: string, entry: string, role: string, on?: (n: Obj) => void][] = [
+    ...["date", "number", "email", "phone", "zip", "free-text", "amount"].map((kind): [string, string, string] => [kind, `part-${kind}`, "input"]),
+    ["car, drop-down", "part-car", "answer_list"], ["car, buttons", "part-car", "answer_list", asCars("ButtonAnswerGroup")], ["car, cards", "part-car", "answer_list", asCars("IconCardAnswerGrid")],
+    ["car model, drop-down", "part-car", "answer_list", n => put(n, "props.vehicle_asks", "model")], ["car model, field", "part-car", "input", n => put(n, "props.vehicle_asks", "model")],
+  ];
+  it.each(KINDS)("%s", async (_name, entry, role, on) => {
+    const drawn = async (place: "none" | "older" | "look") => {
+      const parts = ["part-text", entry, "part-text"].map(e => part(e, serial++)), n = parts[1]!;
+      on?.(n); put(n, "props.label", "Words of label");
+      if (place === "older") put(n, "props.dyn.spacing.space_above_below", "xl");
+      if (place === "look") n.look = { [role]: { "place.above": "xl", "place.below": "xl" } };
+      return onPage([ROOT(n.question_id)], lookFixture({ parts }), width, page => page.evaluate(ids => {
+        const d = (globalThis as any).document, [above, el, below] = ids.map(id => d.querySelector(id)), box = (e: any) => e.getBoundingClientRect();
+        const words = [...d.querySelectorAll(".lg-label")].find((e: any) => e.textContent === "Words of label" && e.getClientRects().length);
+        if (!words) return ["no label"];
+        const inner = box([...el.querySelectorAll("select,input,.lg-answer-group,.lg-card-grid")].find((e: any) => box(e).height > 1) ?? el);
+        return [box(words).top - box(above).bottom, inner.top - box(words).bottom, box(below).top - inner.bottom].map(Math.round);
+      }, parts.map(p => ROOT(p.question_id))));
+    };
+    const none = await drawn("none"), own = [32, none[1], 32];
+    expect({ none, older: await drawn("older"), look: await drawn("look") }).toEqual({ none, older: own, look: own });
+  }, TIMEOUT);
+});
