@@ -12,7 +12,7 @@ beforeEach(async () => {
   rig = await startRig([]);
   const offer = await rig.api("POST", "/offers", { offer_name: "Harbor", provider: "Harbor", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpc", placements: ["pl-harbor"],
     calls_provider_api: false, bid_source: "static", static_bid_value: 5, static_bid_currency: "USD", cap_enabled: false });
-  await rig.api("PATCH", "/offers/" + offer.id, { static_logo_url: "/media/x.png", static_brand_name: "Harbor Cover", static_headline: BANNER, static_subheadline: "Within a day", static_cta_text: "Get my price", static_click_url: "https://partner-one.example/go" });
+  await rig.api("PATCH", "/offers/" + offer.id, { static_logo_url: "/media/x.png", static_brand_name: "Harbor Cover", static_headline: BANNER, static_subheadline: "Within a day" });
   const placement = (await rig.api("GET", "/offers/" + offer.id)).placements[0].id;
   const make = async (slug: string) => {
     const question = await rig.screen(slug + " question", [{ type: "ButtonAnswerGroup", question_id: "q_home", question_key: "home", internal_field: "home", answer_type: "enum", required: true,

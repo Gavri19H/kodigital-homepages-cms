@@ -8,7 +8,7 @@ B.ref = "9900001"; EXTRA.ref = "9900002";
 const GREEN = "rgb(14, 122, 75)", PLUM = "rgb(122, 14, 75)", WHITE = "rgb(255, 255, 255)";
 let rig: Rig, theme: Obj, quote: Awaited<ReturnType<Rig["quote"]>>;
 const look = { name: "Shop theme", roles: { brand_primary: "#0E7A4B", accent: "#1f4e79", page_bg: "#f7f8fa", card: "#ffffff", text: "#1b2733", success: "#2e7d4f", error: "#b3261e" },
-  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, controls: { button_size: "m", corners: "rounded" } };
+  typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded", field_look: "filled", field_label: "above", field_focus_role: "accent" } };
 beforeEach(async () => {
   rig = await startRig([B, EXTRA]);
   rig.side.payproPlan = B.appId;

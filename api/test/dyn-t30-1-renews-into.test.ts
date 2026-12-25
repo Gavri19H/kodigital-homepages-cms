@@ -1,6 +1,6 @@
 // T30.1: what a plan can renew into. The real offer editor in a real browser, 390 wide; the store is read back after each save.
 import type { Page } from "playwright";
-import { afterAll, beforeEach, afterEach, expect, it } from "vitest";
+import { beforeEach, afterEach, expect, it } from "vitest";
 import { picture, plan, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
 
 const REFUSED = "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks.";
@@ -8,12 +8,13 @@ const B = plan(1, "Plan B", 4, 2499), A = plan(2, "Plan A", 1, 999), C = plan(3,
 let rig: Rig, offer: Obj, page: Page;
 beforeEach(async () => {
   rig = await startRig([B, A, C, D]);
-  offer = await rig.offer("Card shop", "stripe", [rig.product(B, "new_1"), rig.product(A, "new_2", { renews_into: "new_1" }), rig.product(C, "new_3", { renews_into: "new_1" }), rig.product(D, "new_4")]);
+  // Sold by e-mail address: a plan needs its price ID and no app plan ID.
+  const own = (one: typeof A, key: string, more: Obj = {}) => rig.product(one, key, { app_plan_id: undefined, ...more });
+  offer = await rig.offer("Card shop", "stripe", [own(B, "new_1"), own(A, "new_2", { renews_into: "new_1" }), own(C, "new_3", { renews_into: "new_1" }), own(D, "new_4")], {}, { identity: "email" });
   page = (await rig.visitor(390, false)).page;
   await page.goto(`${rig.origin}/admin/leadgen/dyn/l8/offers/${offer.id}`);
 }, 120_000);
 afterEach(() => rig.stop());
-afterAll(() => {});
 
 const stored = () => rig.api("GET", "/dyn/l8/offers/" + offer.id);
 /** The place of a plan in the editor, by the name that stands in its name box. */
@@ -86,6 +87,7 @@ it("row 3: a new plan with only name, price and price ID is saved, 4 weeks and r
   await (await field("Plan E", "provider_ref")).fill("price_fixture5");
   await save();
   await page.waitForTimeout(2500);
+  await picture(page, "1-new-plan", false);
   expect(await page.locator("body").innerText()).not.toContain("Payments support");
   await page.reload();
   await more("Plan E");

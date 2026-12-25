@@ -82,7 +82,7 @@ it("row 2: a visitor pays the plan's own price, without a coupon", async () => {
 it("row 3: another text of the Checkout is changed and saved, and the list still stands there", async () => {
   await listAlone();
   await openCheckout(editor, rig, checkout.public_id, quote.id);
-  const words = editor.locator("#l9-button");
+  const words = editor.locator("#l9-button[data-dyn-spans]");
   await words.evaluate((el: Obj) => { for (let up = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
   await words.fill(OTHER_WORDS);
   await editor.waitForTimeout(400);
@@ -96,9 +96,9 @@ it("row 4: with a timer of 10 minutes a new visitor sees $12.49 and the purchase
   await editor.goto(`${rig.origin}/admin/leadgen/quotes/${quote.id}/edit`);
   await editor.locator('[data-tab="dyn-variables"]').click();
   await editor.locator("[data-l1-new-timer]").click();
-  await editor.getByLabel("Timer name").fill("Ten minutes");
-  await editor.getByLabel("Minutes", { exact: true }).fill("10");
-  await editor.getByLabel("Seconds", { exact: true }).fill("0");
+  await editor.getByLabel("Timer name").locator("visible=true").fill("Ten minutes");
+  await editor.getByLabel("Minutes", { exact: true }).locator("visible=true").fill("10");
+  await editor.getByLabel("Seconds", { exact: true }).locator("visible=true").fill("0");
   const save = editor.locator("[data-l1-save-timer]");
   await picture(editor, "2-timer-form", false);
   await save.click();
