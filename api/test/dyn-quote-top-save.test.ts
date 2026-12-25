@@ -127,7 +127,9 @@ async function open(tab?: string) {
 /** Opens the tab and waits until its script put it on the top Save's list, or, before there was one, its fields are on. */
 async function show(tab: string) {
   await page.locator(`.lg-qareas [data-tabs~="${tab}"]`).click();
-  await page.locator(`.lg-qtab[data-tab="${tab}"]`).click();
+  const button = page.locator(`.lg-qtab[data-tab="${tab}"]`);
+  if (await button.isVisible()) await button.click();
+  await page.locator(`.lg-qpanel.active[data-panel="${tab}"]`).waitFor({ state: "visible" });
   await page.locator({ "dyn-variables": "[data-l1-new-timer]:enabled", "dyn-popups": '[data-l7-rule] [name="once"]:enabled', "dyn-connectors": "[data-l11-add]:enabled",
     "dyn-flow": "[data-l12-screen]" }[tab] ?? `[data-panel="${tab}"]`).first().waitFor({ state: "attached" });
   if (tab === "dyn-flow") await page.locator("[data-l12-flow] > fieldset:not([disabled])").waitFor({ state: "attached" });
