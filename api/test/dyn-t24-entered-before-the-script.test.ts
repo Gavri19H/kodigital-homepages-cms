@@ -368,6 +368,30 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     expect.soft(of(c, "answer_change").filter((e) => e.answer_value_normalized !== "10001"), "no other answer is told").toEqual([]);
   }, false), CASE_MS);
 
+  // Row 8 with a phone number: after the reload the browser puts back the bare pattern, which is no entry.
+  it(`row 8, ${engine}, phone number: answered, Back, reload, the bare pattern stands there; script arrives; Continue`, () => visiting(engine, "phone", async (v) => {
+    await v.types("phone", "2025550123");
+    await v.continues();
+    await v.until("screen 2", () => v.screens().at(-1) === 2);
+    await v.page.waitForTimeout(600);
+    await v.page.locator("[data-lg-back]:visible").first().tap();
+    await v.until("screen 1 again", () => v.screens().at(-1) === 1);
+    await v.reloadsHeld("phone");
+    expect(await v.stored(), "set-up: the number is stored").toEqual({ phone: "2025550123 user_selected" });
+    await v.box("phone").evaluate((el: any) => { el.value = "(___) ___-____"; });
+    await v.arrives();
+    await v.page.waitForTimeout(1000);
+    const kept = await v.stored();
+    await v.continues();
+    const c = await v.came(2, ["phone"]);
+    tell("8, phone", engine, c, "stored before Continue " + JSON.stringify(kept));
+    expect.soft(kept, "stored after the reload").toEqual({ phone: "2025550123 user_selected" });
+    expect.soft(c.screen, "screen").toBe(2);
+    expect.soft(c.sentences, "sentences the visitor saw").toEqual([]);
+    expect.soft(c.stored, "stored answers").toEqual({ phone: "2025550123 user_selected" });
+    expect.soft(of(c, "answer_change"), "nothing is told again").toEqual([]);
+  }, false), CASE_MS);
+
   // A case more than the table has, asked for by the manager.
   it(`more 1, ${engine}: 10001 typed; away and Back, the browser puts it back; script arrives; Continue`, () => visiting(engine, "zip", async (v) => {
     await v.types("zip", "10001"); await v.leaves();
@@ -482,6 +506,46 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     await v.continues();
     const c = await v.came(2, ["zip", "town"]);
     tell("12", engine, c, `town after the reload: field ${JSON.stringify(shown)}, stored ${JSON.stringify(kept)}`);
+    expect.soft(["", "Yonkers"], "no other town stands there").toContain(shown);
+    expect.soft(kept, "stored after the reload").toBe("Yonkers user_selected");
+    expect.soft(c.screen, "screen").toBe(2);
+    expect.soft(c.stored.town, "stored after Continue").toBe("Yonkers user_selected");
+  }, false), CASE_MS);
+
+  // Row 12 with the text put back, as a visitor's browser does it: what equals the stored answer is not sent out again.
+  it(`row 12, ${engine}, put back: 10001 answered, reload, the browser puts it back; script arrives; Continue`, () => visiting(engine, "zip", async (v) => {
+    await v.types("zip", "10001"); await v.leaves();
+    await v.page.waitForTimeout(600);
+    expect(await v.stored(), "set-up: 10001 is stored").toEqual({ zip: "10001 user_selected" });
+    const before = await v.reloadsHeld();
+    expect(of({ all: before } as Came, "answer_change").length, "set-up: 10001 was told").toBe(1);
+    await v.box("zip").evaluate((el: any) => { el.value = "10001"; });
+    await v.arrives();
+    await v.page.waitForTimeout(1500);
+    const shown = await v.value("zip");
+    await v.continues();
+    const c = await v.came(2, ["zip"]);
+    tell("12, put back", engine, c, "field after the script " + shown);
+    expect.soft(shown, "nothing typed is wiped").toBe("10001");
+    expect.soft(c.screen, "screen").toBe(2);
+    expect.soft(c.sentences, "sentences the visitor saw").toEqual([]);
+    expect.soft(c.stored, "stored answers").toEqual({ zip: "10001 user_selected" });
+    expect.soft(of(c, "answer_change"), "nothing is told again").toEqual([]);
+  }, false), CASE_MS);
+
+  if (engine === "newer") it(`row 12, ${engine}, ZIP put back, the town box empty: the hand-typed town stays stored`, () => visiting(engine, "town", async (v) => {
+    await v.types("zip", "10001"); await v.leaves();
+    await v.until("the filled-in town", async () => await v.value("town") === "New York");
+    await v.box("town").tap(); await v.page.keyboard.press("ControlOrMeta+a"); await v.page.keyboard.type("Yonkers", { delay: 25 }); await v.leaves();
+    await v.page.waitForTimeout(600);
+    await v.reloadsHeld("town");
+    await v.box("zip").evaluate((el: any) => { el.value = "10001"; });
+    await v.arrives();
+    await v.page.waitForTimeout(1500);
+    const shown = await v.value("town"), kept = (await v.stored()).town;
+    await v.continues();
+    const c = await v.came(2, ["zip", "town"]);
+    tell("12, ZIP put back", engine, c, `town field ${JSON.stringify(shown)}, stored ${JSON.stringify(kept)}`);
     expect.soft(["", "Yonkers"], "no other town stands there").toContain(shown);
     expect.soft(kept, "stored after the reload").toBe("Yonkers user_selected");
     expect.soft(c.screen, "screen").toBe(2);
