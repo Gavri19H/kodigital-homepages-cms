@@ -119,9 +119,10 @@ async function goOn(times: Presses, wanted: Screen, never: Screen[]) {
 }
 
 /** Another buyer, without a membership, opens the funnel in this browser and pays. Gives what was seen. */
-async function otherBuyer(by: Way, tab: "the same tab" | "a new tab", wrong: string[]) {
+async function otherBuyer(by: Way, tab: "the same tab" | "a new tab" | "an emptied browser", wrong: string[]) {
   await shop.become(BUYERS[1]);
   if (tab === "a new tab") await shop.newTab();
+  if (tab === "an emptied browser") await shop.empty();
   const before = money(), from = shop.painted.length;
   await shop.page.goto(shop.address);
   await until(10_000, () => shop.painted.length > from && now().screens.length > 0);
@@ -133,7 +134,7 @@ async function otherBuyer(by: Way, tab: "the same tab" | "a new tab", wrong: str
     backs++;
     await shop.page.evaluate(() => { (globalThis as unknown as { history: { back(): void } }).history.back(); }).catch(() => {});
   }
-  if (!await until(15_000, async () => now().screens.join() === "checkout" && await payable())) wrong.push(`the checkout doesn't ask for payment; it stands on ${stands()}: "${now().text.slice(0, 200)}"`);
+  if (!await until(15_000, async () => now().screens.join() === "checkout" && await payable())) wrong.push(`the checkout doesn't ask for payment; it stands on ${stands()}: "${now().text.slice(0, 200)}" [${now().buttons.join(" | ")}] ${shop.side.unknown.join(", ")} ${shop.pageErrors().join("; ")} last asked: ${shop.side.calls.slice(-6).join(", ")}`);
   else {
     if (now().text.includes(PAYPRO_SENTENCE)) wrong.push("this buyer is told of a membership");
     await wait(500);
@@ -253,6 +254,13 @@ describe.runIf(hasBrowser)("T26 a buyer who already has the membership", () => {
   }, 120_000);
 
   // What the cases above stand on, shown on its own: true on the version before the build too.
+  it("control: another buyer in an emptied browser is asked for payment, and pays once", async () => {
+    await member({ after: FULL });
+    const wrong: string[] = [];
+    const note = await otherBuyer("card", "an emptied browser", wrong);
+    judge("control", "another buyer in an emptied browser", wrong, note);
+  }, 120_000);
+
   it.each([["No", "last"], ["Yes", "get the app"]] as const)("control: the rule of row 4 for a new buyer who answers %s", async (answer, wanted) => {
     await member({ after: ["get the app", "last"], onlyForYes: ["get the app"] }, answer, true);
     judge("control", `the rule, ${answer}`, now().screens.join() === wanted ? [] : [`it stands on ${stands()}`]);
