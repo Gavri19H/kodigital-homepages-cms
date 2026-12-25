@@ -5318,6 +5318,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
+    showMsg('lg-quote-ok', 'Saved.');
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
       'quote-area:check_preferences': 'Check before publishing' };
     var failed = [];
