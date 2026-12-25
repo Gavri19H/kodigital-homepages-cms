@@ -37,7 +37,7 @@ interface Seen { lines: string[]; card: string[]; total: string | undefined; but
 function look(plan = PLAN, other = OTHER): Promise<Seen> {
   return shop!.page.evaluate(({ plan, other }) => {
     const money = /[−-]?\s?(?:US)?[$¥€£]\s?\d[\d.,]*\d|[−-]?\s?(?:US)?[$¥€£]\s?\d/g;
-    const words: { text: string; box: { left: number; top: number; bottom: number; width: number; height: number } }[] = [];
+    const words: { text: string; parent: InPage; box: { left: number; top: number; bottom: number; width: number; height: number } }[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.textContent!.replace(/\s+/g, " ").trim();
@@ -49,7 +49,7 @@ function look(plan = PLAN, other = OTHER): Promise<Seen> {
       if (box.width < 2 || box.height < 2) continue;
       let struck = false;
       for (let el = parent; el; el = el.parentElement) struck ||= getComputedStyle(el).textDecorationLine.includes("line-through");
-      if (!struck) words.push({ text, box });
+      if (!struck) words.push({ text, parent, box });
     }
     const texts = words.map(word => word.text);
     const amounts = (from: number, to: number) => texts.slice(from, to).join(" ").match(money)?.map(text => text.replace(/\s/g, "")) ?? [];
@@ -76,8 +76,9 @@ function look(plan = PLAN, other = OTHER): Promise<Seen> {
       button: pay?.innerText.match(money)?.[0].replace(/\s/g, ""),
       ready: !!pay && !pay.disabled && pay.getAttribute("aria-disabled") !== "true" && pay.getAttribute("aria-busy") !== "true",
       adds: parts.length === 0 || Math.abs(parts.reduce((sum, part) => sum + cents(part), 0) - cents(totalText)) < 0.005,
-      // What stands within a finger's width of the button, on the same screen as it.
-      beside: at ? words.filter(({ box }) => box.bottom > at.top - 90 && box.top < at.bottom + 90).map(word => word.text).join(" ") : "",
+      // What stands within a finger's width of the button, not on it, and is seen without scrolling.
+      beside: at ? words.filter(({ box, parent }) => !pay.contains(parent) && box.bottom > at.top - 90 && box.top < at.bottom + 90 &&
+        box.top >= 0 && box.bottom <= document.documentElement.clientHeight).map(word => word.text).join(" ") : "",
     };
   }, { plan, other });
 }
@@ -148,7 +149,6 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
       ["a first price at the payment side that isn't typed", high, lowFirst, "app_account", 390],
       ["plans from the offer, typed 24.99, charged 29.99", low, high, "offer", 390],
       ["plans from the offer, typed 29.99, charged 24.99", high, low, "offer", 390],
-      ["plans from the offer, lower first price, typed 12.99, charged 14.99", lowFirst, highFirst, "offer", 390],
     ])("%s", async (name, typed, charged, source, width) => {
       await open({ typed, charged, source, width });
       await picture("differs-" + name.replace(/\W+/g, "-"));
@@ -163,6 +163,16 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
       await shows("$24.99");
       await press();
       expect(charges()).toEqual(one(2499));
+    });
+
+    // With plans from the offer nobody but the offer holds the lower first price: whatever is taken off the card company's
+    // regular price, the page and the charge have to be the same amount, and that is the first price of the offer.
+    it("plans from the offer, first price 12.99 off a regular price typed 24.99 and really 29.99", async () => {
+      await open({ typed: lowFirst, charged: high, source: "offer" });
+      await shows("$12.99");
+      const { before } = await press();
+      expect(charges()).toEqual([before.total + " usd"]);
+      expect(charges()).toEqual(one(1299));
     });
 
     it("the other plan, picked by the buyer", async () => {
@@ -247,6 +257,33 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
     });
   });
 
+  describe("plans from the offer: the card company's price at the opening", () => {
+    it.each(["fails", "blank"] as const)("can't be read (%s): nothing is charged under an unread price", async mood => {
+      await open({ typed: low, charged: high, source: "offer", prices: mood });
+      await picture("offer-unreadable-" + mood);
+      const { before } = await press(4000, 1, false);
+      expect(charges()).toEqual([]);
+      plain(sentences((await look()).lines));
+      expect(before.lines.join(" "), "a price that nobody could read").not.toMatch(/Pay \$?24\.99/);
+    });
+
+    it("never comes: nothing is charged and the page doesn't hang", async () => {
+      await open({ typed: high, charged: high, source: "offer", prices: "silent" });
+      await expect.poll(async () => sentences((await look()).lines), { timeout: FEW_SECONDS - 3000 }).not.toEqual([]);
+      await picture("offer-silent");
+      await press(FEW_SECONDS, 1, false);
+      expect(charges()).toEqual([]);
+      plain(sentences((await look()).lines));
+    });
+
+    it("comes after four seconds, the same: the form still comes, one press, one charge", async () => {
+      await open({ typed: high, charged: high, source: "offer", slow: 4000 });
+      const { said, paid } = await press(20_000);
+      expect(charges()).toEqual(one(2999));
+      expect({ said, paid }).toEqual({ said: [], paid: true });
+    });
+  });
+
   describe("the app gives no answer at all", () => {
     it.each([["its price list", false], ["everything", true]] as const)("%s, at the press: nothing is charged and the page doesn't hang", async (name, all) => {
       const { side } = await open({ typed: high, charged: high });
@@ -303,27 +340,41 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
   });
 
   describe("a price shown in the visitor's own currency", () => {
-    it("the page names the amount and currency really charged beside the button; one press charges it once", async () => {
-      await open({ typed: high, charged: high, country: yen });
-      await picture("yen");
+    const really = (cents: number) => new RegExp("(US ?)?\\$ ?" + (cents / 100).toFixed(2) + "|" + (cents / 100).toFixed(2) + " ?(USD|US dollars)|USD ?" + (cents / 100).toFixed(2));
+
+    it.each([390, 1280])("the amount and currency really charged stand beside the button, seen without scrolling (%i wide); one press charges it once", async width => {
+      await open({ typed: high, charged: high, country: yen, width });
+      await picture("yen-" + width);
       const { before } = await press();
       expect(charges()).toEqual(one(2999));
       expect(before.card).toEqual([inYen(2999)]);
-      expect(before.beside).toMatch(/(\$\s?29\.99|29\.99\s?(USD|US dollars)|USD\s?29\.99)/);
+      expect(before.beside).toMatch(really(2999));
     });
 
-    it("the button shows the same price as the card above it", async () => {
+    it("card, total and button show the same price", async () => {
       await open({ typed: high, charged: high, country: yen });
-      await expect.poll(async () => { const { card, button } = await look(); return { card, button }; }, { timeout: 5000 })
-        .toEqual({ card: [inYen(2999)], button: inYen(2999) });
+      await shows(inYen(2999));
     });
 
     it("typed 24.99, charged 29.99: the converted price is that of the charged one", async () => {
       await open({ typed: low, charged: high, country: yen });
-      await expect.poll(async () => (await look()).card, { timeout: 8000 }).toEqual([inYen(2999)]);
-      expect((await look()).beside).toContain("29.99");
+      await shows(inYen(2999));
+      expect((await look()).beside).toMatch(really(2999));
       await press();
       expect(charges()).toEqual(one(2999));
+    });
+
+    it("the price rises while the page stands open: card, total and button change together, and so does the real amount", async () => {
+      const { plan } = await open({ typed: high, charged: high, country: yen });
+      plan.price = { regular: 3499 };
+      const first = await press();
+      await picture("yen-changed");
+      expect(charges()).toEqual([]);
+      plain(first.said);
+      await shows(inYen(3499));
+      expect((await look()).beside).toMatch(really(3499));
+      await press();
+      expect(charges()).toEqual(one(3499));
     });
   });
 

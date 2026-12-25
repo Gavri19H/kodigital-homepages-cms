@@ -45,6 +45,10 @@ export class PriceSide {
   readonly walletSheets: number[] = [];
   prices: Mood = "ok";
   account: Mood = "ok";
+  /** How long the card company thinks before it tells a price, in milliseconds. */
+  slow = 0;
+  /** What nobody here could answer: an address this fixture doesn't know. */
+  readonly unknown: string[] = [];
   /** How long the app thinks before it answers, in milliseconds. */
   delay = 0;
   private sleepers: Array<() => void> = [];
@@ -86,7 +90,7 @@ export class PriceSide {
     const url = new URL(request.url);
     const path = url.pathname;
     this.calls.push(request.method + " " + url.host.split(".")[0] + path);
-    const readsPrice = path.includes("/stripe/plans") || /^\/v1\/(prices|plans|products)/.test(path);
+    const readsPrice = path.includes("/stripe/plans") || (request.method === "GET" && /^\/v1\/(prices|plans|products|coupons)/.test(path)) || /^\/v1\/invoices\/create_preview/.test(path);
     const mood = readsPrice && this.prices !== "ok" ? this.prices : url.origin === this.home ? this.account : "ok";
     if (mood === "silent") {
       return new Promise((resolve, reject) => {
@@ -101,11 +105,13 @@ export class PriceSide {
       return this.app(request, url);
     }
     if (url.origin === CARDS) {
+      if (readsPrice && this.slow) await new Promise(done => setTimeout(done, this.slow));
       const body = Object.fromEntries(new URLSearchParams(await request.text()));
       const key = request.headers.get("Idempotency-Key");
       const seen = key ? this.replies.get(path + key) : undefined;
       const [status, reply] = seen ?? this.cards(request.method, path.split("/").slice(2), url.searchParams, body);
       if (key && status === 200) this.replies.set(path + key, [status, structuredClone(reply)]);
+      if (status >= 300) this.unknown.push(`${status} ${request.method} ${path}`);
       return Response.json(reply, { status });
     }
     return Response.json({ error: "Not part of this fixture" }, { status: 404 });
@@ -176,7 +182,8 @@ export class PriceSide {
     switch (kind) {
       case "prices": {
         const price = id && this.priceObject(id);
-        if (id) return price ? [200, price] : missing;
+        // A price sold in tiers has no amount of its own.
+        if (id) return price ? [200, this.prices === "blank" ? { ...price, unit_amount: null, unit_amount_decimal: null } : price] : missing;
         return [200, list(this.plans.flatMap(plan => [this.priceObject(plan.ref), this.priceObject(plan.introRef)]).filter(Boolean))];
       }
       case "customers": {
@@ -376,6 +383,8 @@ export interface Setup {
   sale?: { typed: number; off: number };
   /** What the payment side holds for the twelve weeks; the editor always says OTHER_TYPED. */
   otherCharged?: Price;
+  /** The card company tells its prices only after this many milliseconds. */
+  slow?: number;
   /** The payment side's state while the page opens. */
   prices?: Mood;
   width?: number;
@@ -411,6 +420,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const other: Plan = { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
   const side = new PriceSide([plan, other]);
   if (setup.sale) side.coupon(SALE, setup.sale.off);
+  side.slow = setup.slow ?? 0;
   side.prices = setup.prices ?? "ok";
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
 
