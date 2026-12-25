@@ -8,6 +8,11 @@ function chargeDigits(currency: string, provider: "stripe" | "paypro") {
   return stripeWholeUnits.has(code) ? 0 : stripeThousandths.has(code) ? 3 : 2;
 }
 
+// The offer editor stores every price times 100. A charge counts in the currency's own smallest unit.
+export function chargeUnits(cents: number, currency: string, provider: "stripe" | "paypro"): number {
+  return Math.round(cents * 10 ** chargeDigits(currency, provider) / 100);
+}
+
 export function majorAmount(minor: number, currency: string, provider: "stripe" | "paypro" = "stripe"): number {
   return minor / 10 ** chargeDigits(currency, provider);
 }

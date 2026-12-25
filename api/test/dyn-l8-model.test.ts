@@ -222,6 +222,15 @@ function expectIssues(input: unknown, paths: string[]) {
 }
 
 describe("product offer documents", () => {
+  it("hands the payment step yen in whole yen", async () => {
+    const bindings = env(openDb());
+    const doc = walkOffer();
+    doc.settings.currency = { code: "JPY", show: "offer", rates: [] };
+    doc.products[0]!.regular_cents = 278800;
+    const saved = await createProductOffer(bindings.DB, doc);
+    expect((await readPaymentOffer(bindings.DB, bindings, saved.id!))!.products[0]!.regular_cents).toBe(2788);
+  });
+
   it("refuses a PayPro offer in a currency PayPro does not charge", () => {
     const offer = (provider: "paypro" | "stripe", code: string) => {
       const doc = walkOffer();

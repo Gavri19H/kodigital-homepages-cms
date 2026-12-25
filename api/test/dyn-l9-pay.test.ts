@@ -74,6 +74,11 @@ describe("the Walk order summary and payment request", () => {
     });
   });
 
+  it("asks for 2,788 yen when the offer itself charges in yen", () => {
+    const answer = { ...walk, currency: { code: "JPY", display: "JPY", decimals: 0, rate: 1 } };
+    expect(buildPaymentRequest(answer, four, { cents: 278800, savingPct: 0 }, config).amountCents).toBe(2788);
+  });
+
   it.each([undefined, 0, 1399])("omits the list id outside a sale with first_cents=%s", first_cents => {
     const plan = { ...four, first_cents };
     const answer = { ...walk, products: [plan], applied: {} };

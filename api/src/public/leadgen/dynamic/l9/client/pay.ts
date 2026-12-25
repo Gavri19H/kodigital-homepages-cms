@@ -1,6 +1,7 @@
 import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hooks";
 import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import type { PaymentLook } from "../../l10/client/ui";
+import { chargeUnits } from "../../l10/client/money";
 import { paymentText, paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
 import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
@@ -62,7 +63,7 @@ export function buildPaymentRequest(
 ) {
   const req: Parameters<PaymentHost["mount"]>[1] & PaymentReqExtra = {
     offerId: answer.offer.id, planId: product.id, ...(list && { priceListId: list.id }), mode,
-    ticket: answer.ticket, amountCents: cents, currency: answer.currency.code, productKey: product.key,
+    ticket: answer.ticket, amountCents: chargeUnits(cents, answer.currency.code, answer.offer.provider), currency: answer.currency.code, productKey: product.key,
     variantLabel: config.variant_label, quote: config.quote_id, emit_moments: true, checkoutSource: answer.offer.id,
   };
   return req;
