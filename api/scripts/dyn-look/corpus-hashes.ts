@@ -168,9 +168,9 @@ const INLINE_CODE = /(<script data-lg-(dyn-engine|dyn-pack=\\?"[\w-]*\\?"|runtim
 export function maskCode(html: string): { text: string; code: Map<string, string> } {
   const code = new Map<string, string>();
   const text = normalise(html)
-    // The page script's number moved from 23 to 24 with release 2; BASE's recorded drawings hold 23. Its bytes are pinned elsewhere
+    // The page script's number moved from 23 to 24 with release 2 and to 25 with T24; BASE's recorded drawings hold 23. Its bytes are pinned elsewhere
     // (leadgen-runtime-version-pin.test.ts).
-    .replaceAll("/lg/runtime/24.js", "/lg/runtime/23.js").replace(/(data-lg-runtime-version=\\?")24(\\?")/g, (_all, open: string, close: string) => open + "23" + close)
+    .replaceAll("/lg/runtime/25.js", "/lg/runtime/23.js").replace(/(data-lg-runtime-version=\\?")25(\\?")/g, (_all, open: string, close: string) => open + "23" + close)
     .replace(HASHED_FILE, (_all, dir: string, name: string, hash: string, ext: string) => {
       code.set(dir + name + ext, `${name}.${hash}${ext}`);
       return `${dir}${name}.__HASH__${ext}`;

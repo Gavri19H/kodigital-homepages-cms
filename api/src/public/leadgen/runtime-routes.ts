@@ -77,6 +77,7 @@ import { readCfSignals, geoFromCf, parseClientUa, computeTrafficQuality } from "
 import { buildLeadgenRuntimeContext } from "../../leadgen/runtime-context";
 import { LEADGEN_PREVIOUS_TEMPLATE_VERSION, LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { LEADGEN_RUNTIME_JS } from "./runtime/engine-bundle.generated";
+import { LEADGEN_PREVIOUS_RUNTIME_JS } from "./runtime/engine-bundle-previous";
 import { ensureDynamicRegistered } from "./dynamic";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engine.generated";
 import { LG_DYN_LEGACY_FILES } from "./dynamic/client/dyn-legacy.generated";
@@ -1195,11 +1196,10 @@ function runtimeScript(js: string | undefined): Response {
   });
 }
 
-// The page script by number. A page of the previous release keeps the script it was made with: the same bytes but for the number it
-// reports (leadgen-runtime-version-pin.test.ts holds the digest of what that release served; once the script itself changes, that turns red).
+// The page script by number. A page of the previous release keeps the script it was made with (leadgen-runtime-version-pin.test.ts: its digest).
 export const RUNTIME_FILES: Readonly<Record<string, string>> = {
   [`${LEADGEN_TEMPLATE_VERSION}.js`]: LEADGEN_RUNTIME_JS,
-  [`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`]: LEADGEN_RUNTIME_JS.replace(`="${LEADGEN_TEMPLATE_VERSION}",`, `="${LEADGEN_PREVIOUS_TEMPLATE_VERSION}",`),
+  [`${LEADGEN_PREVIOUS_TEMPLATE_VERSION}.js`]: LEADGEN_PREVIOUS_RUNTIME_JS,
 };
 leadgenPublicRouter.get("/lg/runtime/:version_js", c => {
   const file = c.req.param("version_js");

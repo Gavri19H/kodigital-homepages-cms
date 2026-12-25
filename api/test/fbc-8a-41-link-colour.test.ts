@@ -136,7 +136,7 @@ it("serves the link stylesheet when the saved colour is the page's only dynamic 
     return serveFunnelShell(c, null, { resolved, shell: { answerMapVersions: {}, themeRecord: record, clickEvents: false } });
   });
   const before = await (await app.request("/lg", {}, env)).text();
-  expect(before).toContain("/lg/runtime/24.js");
+  expect(before).toContain("/lg/runtime/25.js");
   expect(before).not.toContain('id="lg-dyn-theme"');
   record = withLinks({ colour: "#FF6B6B" });
   const after = await (await app.request("/lg", {}, env)).text();

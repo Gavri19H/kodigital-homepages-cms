@@ -302,8 +302,8 @@ it("pins the complete shell when neither pixel nor a logo is configured", async 
   const html = await renderShell();
   // Includes the attempt kickoff, v23 runtime retry, Continue spinner, iOS picker guard, offer feedback resets, inline vitals beacon
   // and the redirect script whose "Stay here" never empties the results box.
-  // Release 2 only raised the page script's number: with 23 in its place the page is the recorded one, letter for letter.
-  expect(createHash("sha256").update(html.replaceAll("/lg/runtime/24.js", "/lg/runtime/23.js")).digest("hex")).toBe("6f62cf4507566a0541c3e5a0bc59586eb94ff57ee1568a2530eb0371220b267b");
+  // Release 2 and T24 only raised the page script's number: with 23 in its place the page is the recorded one, letter for letter.
+  expect(createHash("sha256").update(html.replaceAll("/lg/runtime/25.js", "/lg/runtime/23.js")).digest("hex")).toBe("6f62cf4507566a0541c3e5a0bc59586eb94ff57ee1568a2530eb0371220b267b");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

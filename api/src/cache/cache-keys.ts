@@ -260,9 +260,11 @@ export function listicleCandidateKey(
 // reason as v6; the engine differs only by the version it reports. 22 is
 // skipped: the closed perf/p5-at branch (PR #254) used it on perfstage.
 // v24 (24 Dec 2026, looks release 2): frames, looks and theme sheets draw anew; the engine differs only by the version it
-// reports. Pages of release 1 that are still open or stored keep getting /lg/runtime/23.js (LEADGEN_PREVIOUS_TEMPLATE_VERSION).
-export const LEADGEN_TEMPLATE_VERSION = 24 as const;
-export const LEADGEN_PREVIOUS_TEMPLATE_VERSION = 23 as const;
+// reports.
+// v25 (25 Dec 2026, looks T24): the engine itself changes (entries made before the page's script runs are kept). Pages of
+// release 3 that are still open or stored keep getting /lg/runtime/24.js, its own bytes (runtime/engine-bundle-previous.ts).
+export const LEADGEN_TEMPLATE_VERSION = 25 as const;
+export const LEADGEN_PREVIOUS_TEMPLATE_VERSION = 24 as const;
 
 const NS_LG_SHELL = "lg-shell";
 const NS_LG_CONFIG = "lg-config";

@@ -519,9 +519,9 @@ describe("F11 page script — ships in the shell, outside the visitor bundle", (
   });
 
   // The page script never rides the visitor bundle: the bundle's exact size is
-  // pinned at 57,320 bytes for v20 with in-page dropdowns.
-  it("the v20 visitor bundle is exactly 57,320 bytes and carries no redirect code", () => {
-    expect(LEADGEN_RUNTIME_JS.length).toBe(57320);
+  // pinned at 57,339 bytes for v25.
+  it("the v25 visitor bundle is exactly 57,339 bytes and carries no redirect code", () => {
+    expect(LEADGEN_RUNTIME_JS.length).toBe(57339);
     expect(LEADGEN_RUNTIME_JS).not.toContain("lg_rc");
     expect(LEADGEN_RUNTIME_JS).not.toContain("data-lg-redirect");
   });

@@ -28,9 +28,9 @@ function expectPack(name: string, pack: (typeof LG_DYN_PACKS)[string]): void {
 }
 
 describe("dynfunnel runtime build", () => {
-  it("rebuilds the 57,320-byte plain engine byte-for-byte and keeps the hooks in the dynamic engine", async () => {
+  it("rebuilds the 57,339-byte plain engine byte-for-byte and keeps the hooks in the dynamic engine", async () => {
     expect((await buildRuntimeBundle()).moduleSource).toBe(readCommittedBundleSource());
-    expect(LEADGEN_RUNTIME_JS_BYTES).toBe(57320);
+    expect(LEADGEN_RUNTIME_JS_BYTES).toBe(57339);
     expect(LEADGEN_RUNTIME_JS).not.toContain("__LG_DYN__");
     expect(LG_DYN_ENGINE_JS).toContain("window.__LG_DYN__");
     expect(LG_DYN_ENGINE_JS).toContain('"beforeNext"');

@@ -701,12 +701,12 @@ describeDb("GET /lg/runtime/:version.js — committed bundle route (03 §3.2)", 
     expect(new TextEncoder().encode(body).byteLength).toBe(LEADGEN_RUNTIME_JS_BYTES);
   });
 
-  it("a page of release 1 still gets its script: 23.js answers with release 1's own bytes", async () => {
+  it("a page of release 3 still gets its script: 24.js answers with release 3's own bytes", async () => {
     const { env } = newHarness();
-    const res = await reqTenant(env, "/lg/runtime/23.js");
+    const res = await reqTenant(env, "/lg/runtime/24.js");
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
-    expect(createHash("sha256").update(await res.text(), "utf8").digest("hex")).toBe("902a37f6c23e221bc53aa1b68a1a0efdd0fbb1930265c2392021fc70548903fc");
+    expect(createHash("sha256").update(await res.text(), "utf8").digest("hex")).toBe("1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f");
   });
 
   it("404 no-store for any other version and for non-.js paths (never a stale engine)", async () => {
@@ -716,6 +716,7 @@ describeDb("GET /lg/runtime/:version.js — committed bundle route (03 §3.2)", 
       "/lg/runtime/1.js",
       "/lg/runtime/2.js", // the pre-v2.5 engine URL — MUST 404 after the 2→3 bump
       "/lg/runtime/22.js",
+      "/lg/runtime/23.js",
       "/lg/runtime/3.mjs",
       "/lg/runtime/3",
     ]) {

@@ -64,13 +64,13 @@ describe("C-37 visitor page: own dyn group never switches the engine", () => {
     const without = await page(null);
     const withOwn = await page(JSON.stringify({ dyn: ownDyn }));
     expect(withOwn).toBe(without);
-    expect(withOwn).toMatch(/\/lg\/runtime\/24\.js/);
+    expect(withOwn).toMatch(/\/lg\/runtime\/25\.js/);
     expect(withOwn).not.toContain("data-lg-dyn-engine");
   });
 
   it("a saved theme WITH dyn still makes the page dynamic", async () => {
     const html = await page(JSON.stringify({ theme_id: savedWithDyn.id }), savedWithDyn);
-    expect(html).not.toMatch(/\/lg\/runtime\/24\.js/);
+    expect(html).not.toMatch(/\/lg\/runtime\/25\.js/);
     expect(html).toContain("lg-dyn-theme");
     expect(html).not.toBe(await page(JSON.stringify({ theme_id: savedWithDyn.id }), { ...savedWithDyn, dyn: undefined }));
   });

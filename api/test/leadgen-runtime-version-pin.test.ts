@@ -82,10 +82,11 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // never empties the results box). The engine's version string is its only change
 // from v21 (0ce719aa…); 22 is skipped (closed perf/p5-at, PR #254).
 // v24 (2026-12-24, looks release 2): shell markup and sheets change; the engine's version string is its only change from v23.
-const RUNTIME_BUNDLE_SHA256 = "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f";
-const RUNTIME_BUNDLE_VERSION = 24;
-// What the release before serves under its own number (release 1, adc461aa). Its open and stored pages still ask for it.
-const PREVIOUS_BUNDLE_SHA256 = "902a37f6c23e221bc53aa1b68a1a0efdd0fbb1930265c2392021fc70548903fc";
+// v25 (2026-12-25, looks T24): the engine itself changes: entries made before the page's script runs are kept.
+const RUNTIME_BUNDLE_SHA256 = "b86a685e00888bd21dfb4989b9a624ebf4161aec83dd79d9759beff419f31633";
+const RUNTIME_BUNDLE_VERSION = 25;
+// What the release before serves under its own number (release 3, a79bca325). Its open and stored pages still ask for it.
+const PREVIOUS_BUNDLE_SHA256 = "1a49fa1e361999f6d0c4163fe1c78484b4051859fe610753a2acedb18f51655f";
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {
