@@ -5482,7 +5482,6 @@ ${inspectorHost ? `    if (el.closest && el.closest('[data-panel^="dyn-"]')) { i
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
   root.addEventListener('click', function (ev) { if (ev.target !== saveBtn && inspectorUnsaved()) { changedWhileSaving(); } });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
-    return;
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     if (${inspectorHost ? "saveRunning || inspectorUnsaved() || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });

@@ -99,7 +99,7 @@ area.addEventListener('input', function () {
   status.textContent = unsaved() ? 'Unsaved changes.' : '';
 });
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', function (event) {
-  if (false) { event.preventDefault(); event.returnValue = ''; }
+  if (running || unsaved()) { event.preventDefault(); event.returnValue = ''; }
 });
 var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
 function send() {
