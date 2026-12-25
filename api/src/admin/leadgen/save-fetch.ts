@@ -2,9 +2,13 @@ export const SAVE_TIMEOUT = "The server gives no answer. Check your connection a
 
 // Each request in a queued save gets its own deadline. A missing answer has no HTTP status.
 export const SAVE_FETCH = `function saveFetch(url, options) {
-  var signal = window.AbortSignal?.timeout?.(15000);
-  return fetch(url, signal ? Object.assign({}, options, { signal: signal }) : options).catch(function (error) {
-    if (error && error.name === 'TimeoutError') throw new Error('${SAVE_TIMEOUT}');
+  var signal = window.AbortSignal && typeof window.AbortSignal.timeout === 'function' && window.AbortSignal.timeout(15000);
+  return fetch(url, signal ? Object.assign({}, options, { signal: signal }) : options).then(function (reply) {
+    // Fetch resolves at the headers. Wait for the body before callers can treat it as a success.
+    if (!signal || typeof reply.clone !== 'function') return reply;
+    return reply.clone().arrayBuffer().then(function () { return reply; });
+  }).catch(function (error) {
+    if ((signal && signal.aborted) || (error && error.name === 'TimeoutError')) throw new Error('${SAVE_TIMEOUT}');
     throw error;
   });
 }`;

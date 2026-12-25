@@ -108,6 +108,7 @@ import { LOGO_UNREACHABLE_CANVAS_TEXT } from "./templates";
 // this shared snippet so quotes-tabs/funnel.ts's one-Save theme path can
 // reuse it byte-identically instead of a hand-copied duplicate — see that
 // module's header for why this is a source-text export, not a runtime import.
+import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { themePresetResolveSnippet, themeTurnSnippet } from "./theme-preset-resolve";
 // F13 (MAJOR-2): this panel no longer includes the clip reveal itself. It
 // ships inside the quote-editor page, which — like every other leadgen admin
@@ -713,7 +714,7 @@ const themesTabScript = (v2: boolean) => `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet()}
-  ${THEME_LIBRARY_ACTIONS}${v2 ? themeTurnSnippet() : ""}
+  ${THEME_LIBRARY_ACTIONS}${v2 ? themeTurnSnippet() + SAVE_FETCH : ""}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
@@ -1475,7 +1476,7 @@ const themesTabScript = (v2: boolean) => `
 
   // Read the preset once so the warning and the inline copy use the same record.
   function presetRecordOrAbort(themeId) {
-    return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+    return ${v2 ? "saveFetch" : "fetch"}('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
       credentials: 'same-origin', headers: { 'Accept': 'application/json' }
     }).then(function (rp) {
       if (!rp.ok) { throw presetLoadError(); }
@@ -1483,7 +1484,7 @@ const themesTabScript = (v2: boolean) => `
         if (!pb || !pb.item) { throw presetLoadError(); }
         return pb.item;
       }, function () { throw presetLoadError(); });
-    }, function () { throw presetLoadError(); });
+    }, function (${v2 ? "err" : ""}) { ${v2 ? `if (err && err.message === '${SAVE_TIMEOUT}') throw err; ` : ""}throw presetLoadError(); });
   }
   var themeCopyDialog = null;
   var themeCopyAnswer = null;
@@ -1579,7 +1580,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
-    ${v2 ? "themeTurn(function () { return " : ""}fetch(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    ${v2 ? "themeTurn(function () { return saveFetch" : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
@@ -1625,7 +1626,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
           railDraftTheme = merged;
           refreshCanvas();
         }
-        return fetch(base, {
+        return ${v2 ? "saveFetch" : "fetch"}(base, {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ theme_json: merged })
@@ -1668,7 +1669,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.
-        var msg = (err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.';
+        var msg = ${v2 ? `(err && err.message === '${SAVE_TIMEOUT}') ? err.message : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.';
         setNotice(msg);
         // P8-1 J1 (F-1/F-7): a REFUSED edit is page-level news. The rail's
         // status line lives at the top of the canvas column, which was
