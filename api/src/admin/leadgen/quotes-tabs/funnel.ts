@@ -1972,6 +1972,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }).catch(function (err) {
         saveBtn.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
+        frameDirty = false; frameDirtyPaths.clear();
       })${inspectorHost ? ".then(function () { saveRunning = false; })" : ""};
     });
   }
