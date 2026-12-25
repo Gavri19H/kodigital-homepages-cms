@@ -399,6 +399,7 @@ export interface Setup {
   /** The payment side's state while the page opens. */
   prices?: Mood;
   width?: number;
+  after?: string[];
 }
 
 export interface Shop {
@@ -479,8 +480,15 @@ export async function openShop(setup: Setup): Promise<Shop> {
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
   const thanks = await screen("Thank you", [words("shop_thanks", THANKS)]);
+  const extras: number[] = [];
+  for (const name of setup.after ?? []) {
+    const dyn = name.startsWith("hidden") ? { dyn: { hidden: true } } : {};
+    extras.push(await screen(name, [{ ...words("w_" + extras.length, "Text of " + name), ...dyn },
+      ...(name.includes("app") ? [{ type: "GetApp", question_id: "g_" + extras.length, props: { badge_look: "rating", ios_link: "https://apps.apple.com/app/id1", android_link: "https://play.google.com/store/apps/details?id=a.b" }, ...dyn }] : []),
+      { type: "ContinueButton", question_id: "c_" + extras.length, props: { label: "Go on" }, ...dyn }]));
+  }
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
-  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [checkout, ...(upsell ? [upsell] : []), thanks].map((section_id, position) => ({ section_id, position })) });
+  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: (setup.after ? [checkout, ...extras] : [checkout, ...(upsell ? [upsell] : []), thanks]).map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
   // Put on the site directly: the checks before publishing aren't part of this batch.
   const row = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
