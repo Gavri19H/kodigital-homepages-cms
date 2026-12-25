@@ -146,13 +146,13 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
   const price = await resolveRenewalPrice(env, offer, productId, transition);
   try {
     let schedule: Schedule;
-    if (state.kind === "partial" && Date.now() < 0) {
+    if (state.kind === "partial") {
       schedule = state.schedule;
     } else {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.id));
       const prefix = Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
       schedule = await api.call<Schedule>({
-        method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix + Date.now(),
+        method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix,
       });
     }
     const running = schedule.phases?.[0];
@@ -161,7 +161,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
     // Stripe drops what an update leaves out: without trial_end a running trial ends and charges at once.
     const trialEnd = running?.trial_end ?? sub.trial_end;
     const length = typeof trialEnd === "number" && trialEnd > start && trialEnd * 1000 > Date.now()
-      ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
+      ? { trial_end: trialEnd + Math.floor(Date.now() / 1000) - start, end_date: trialEnd + Math.floor(Date.now() / 1000) - start + transition.weeks * 7 * 86_400 }
       : { duration: { interval: "week", interval_count: transition.weeks } };
     const method = idOf(sub.default_payment_method);
     await api.call({
