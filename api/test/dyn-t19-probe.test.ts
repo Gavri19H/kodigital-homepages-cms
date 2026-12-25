@@ -166,7 +166,7 @@ describe.skipIf(!hasSqlite)("probe T19", () => {
       return "";
     });
     expect(broke).toBe("");
-    const count = '[data-insp-control^="theme-header/tagline"] input, [data-insp-control^="theme-header/tagline"] textarea, [data-insp-control^="theme-header/tagline"] select';
+    const count = '[data-insp-control^="theme-header/extras/tagline"] input, [data-insp-control^="theme-header/extras/tagline"] textarea, [data-insp-control^="theme-header/extras/tagline"] select';
     await poll(() => at(count).count(), String(await media.page.evaluate(() => [...(globalThis as any).document.querySelectorAll('[data-insp-control^="theme-header/"]')].map((e: any) => e.dataset.inspControl).join()))).toBe(1);
     await at(count).evaluate((el: any) => { for (const kind of ["input", "change"]) el.dispatchEvent(new el.ownerDocument.defaultView.Event(kind, { bubbles: true })); el.click(); });
     await media.page.evaluate(() => { const i = (globalThis as any).__LG_INSPECTOR__; console.log(i.unread().length); });
