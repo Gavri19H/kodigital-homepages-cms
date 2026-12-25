@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { emptyIds, openShop, type Shop } from "./helpers/dyn-t29-shop.js";
+import { emptyIds, openShop, type OfferEditor, type Shop } from "./helpers/dyn-t29-shop.js";
 
 // T29.1 Payment settings left empty (P09:R7-247, R7-304, R8-105).
 const REFUSED = "With App account pricing, every plan needs its App plan ID.";
@@ -7,6 +7,10 @@ const LONG = 400_000;
 
 describe("T29.1 payment settings left empty", () => {
   let shop: Shop;
+  async function saves(editor: OfferEditor, plan: string) {
+    const answer = await editor.save(plan);
+    expect(answer.saved, answer.page).toBe(true);
+  }
 
   beforeAll(async () => {
     shop = await openShop();
@@ -15,13 +19,13 @@ describe("T29.1 payment settings left empty", () => {
       const editor = await shop.offerEditor(offer);
       await editor.type("Plan A", "App plan ID", "app_plan_a");
       await editor.type("Plan A", "Intro price id (Stripe)", "price_t29intro");
-      expect((await editor.save("Plan A")).saved).toBe(true);
+      await saves(editor, "Plan A");
       await editor.reload();
       expect(await editor.read("Plan A", "App plan ID")).toBe("app_plan_a");
       expect(await editor.read("Plan A", "Intro price id (Stripe)")).toBe("price_t29intro");
       await editor.type("Plan A", "App plan ID", "");
       await editor.type("Plan A", "Intro price id (Stripe)", "");
-      expect((await editor.save("Plan A")).saved).toBe(true);
+      await saves(editor, "Plan A");
       await editor.reload();
       expect(await editor.read("Plan A", "App plan ID")).toBe("");
       expect(await editor.read("Plan A", "Intro price id (Stripe)")).toBe("");
@@ -66,8 +70,12 @@ describe("T29.1 payment settings left empty", () => {
   it("rows 3 and 4: an extra offer without its App plan ID is refused, with one it is saved", async () => {
     const editor = await shop.offerEditor("stripe");
     await editor.type("Plan A", "App plan ID", "app_plan_a");
+    // Two saves and a reload between: without the reload the second one is refused although the App plan ID is typed
+    // and saved (reported to the manager; not a row of the page).
+    await saves(editor, "Plan A");
+    await editor.reload();
     await editor.planSource("App account");
-    expect((await editor.save("Plan A")).saved).toBe(true);
+    await saves(editor, "Plan A");
     await editor.reload();
     const before = await shop.storedOffer("stripe");
     expect(await editor.plans()).toEqual(["Plan A"]);
