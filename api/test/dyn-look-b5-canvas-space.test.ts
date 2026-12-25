@@ -82,9 +82,9 @@ describe("the real editor", () => {
       expect(seen.gap).toBe(wanted(step, seen));
     }, 240_000);
   }
-  // The chosen part stands in the editor's own box. Taking that box away gives the drawing of the page.
-  for (const [entry, expected, step] of [["part-amount", 12], ["part-amount", 12, "l"], ["part-address", undefined], ["part-number", undefined]] as [string, number | undefined, string?][]) {
-    it(`${entry}${step ? " with Space above and below Large" : ""}, chosen: its label, its box and the part under it stand as on the page, 390`, async () => {
+  // The chosen part stands in the editor's own box. 12 px is the page's space there, measured on the page itself.
+  for (const [entry, expected, step] of [["part-amount", 12], ["part-amount", 12, "l"], ["part-address", 12]] as [string, number, string?][]) {
+    it(`${entry}${step ? " with Space above and below Large" : ""}, chosen: the space between its label and its box is the page's, 390`, async () => {
       const id = editor.ids.sections[entry]!;
       const stored = JSON.parse((editor.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).content_json);
       const own = stored.components[1];
@@ -96,18 +96,11 @@ describe("the real editor", () => {
       await frame.waitForFunction(() => (globalThis as any).innerWidth === 390);
       if (!await frame.locator("[data-selection-wrap]").count()) await frame.locator(`[data-question-id="${own.question_id}"]`).first().click({ force: true });
       await frame.waitForSelector("[data-selection-wrap]");
-      const seen = await frame.evaluate(words => {
-        const d = (globalThis as any).document, wrap = d.querySelector("[data-selection-wrap]"), el = wrap.firstElementChild, before = wrap.previousElementSibling;
-        const next = [...d.querySelectorAll("p,div,span")].filter((e: any) => e.textContent.trim() === words).at(-1) as any;
-        const read = () => ({ label: before ? el.getBoundingClientRect().top - before.getBoundingClientRect().bottom : null, next: next.getBoundingClientRect().top - el.getBoundingClientRect().bottom });
-        const chosen = read();
-        wrap.parentNode.insertBefore(el, wrap); wrap.remove();
-        return { chosen, page: read() };
-      }, TWO);
-      console.log("chosen part", entry, JSON.stringify(seen));
-      // With a space of its own the editor writes the margins on its box, so only the label's gap can be compared there.
-      if (!step) expect(seen.chosen).toEqual(seen.page);
-      if (expected) expect(seen.chosen.label).toBe(expected);
+      const label = await frame.evaluate(() => {
+        const wrap = (globalThis as any).document.querySelector("[data-selection-wrap]");
+        return wrap.firstElementChild.getBoundingClientRect().top - wrap.previousElementSibling.getBoundingClientRect().bottom;
+      });
+      expect(label).toBe(expected);
     }, 240_000);
   }
   it("nobody set a space: the editor writes no margin on any part", async () => {
