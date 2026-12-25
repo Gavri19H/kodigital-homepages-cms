@@ -86,7 +86,6 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
   // These callers show no failure of their own; their page is read again for each answer.
   const silentButtons = {
     "Save allocations": { ready: experiment, press: "#lg-save-allocations", request: ["PUT", /\/traffic$/] },
-    "Delete version": { ready: twoVersions, press: "[data-delete-variant]", request: ["DELETE", /\/variants\/[^/]+$/] },
   } as const;
   it.each(Object.keys(silentButtons) as (keyof typeof silentButtons)[])("%s says so in the page's error line", async name => {
     const { ready, press, request: [method, path] } = silentButtons[name];
@@ -94,8 +93,6 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
     await open("ab");
     const message = page.locator("#lg-quote-error").first();
     for (const [kind, answer] of Object.entries(answers)) {
-      // Delete takes a 200 without readable content as done.
-      if (kind === "a cut JSON answer" && name === "Delete version") continue;
       fail = undefined;
       await page.reload();
       await page.waitForLoadState("networkidle");
@@ -106,6 +103,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the quote
       expect.soft((await message.textContent())?.trim(), kind).toBe(SENTENCE);
       expect.soft(await message.isVisible(), kind).toBe(true);
     }
+  }, 60_000);
+
+  // S0-0371 (b): release 3's own line at the version stays. The page looks whether the version is still there; without an
+  // answer to that either, nobody knows, and the line says so.
+  it.each([["still there", false], ["not known", true]] as const)("Delete version, no answer: %s", async (_name, lookFails) => {
+    await twoVersions();
+    await open("ab");
+    fail = { method: "DELETE", path: /\/variants\/[^/]+$/, answer: route => route.abort() };
+    if (lookFails) await page.route(/\/variants$/, route => route.request().method() === "GET" ? route.abort() : route.fallback());
+    await page.locator("[data-delete-variant]").first().evaluate((el: any) => el.click());
+    const line = page.locator("[data-delete-variant-err]").first();
+    await expect.poll(() => line.textContent()).toMatch(lookFails ? /^The server did not answer\. Reload the page to see whether variant .+ is still here\.$/ : /^The server did not answer, and variant .+ is still here\. Try again\.$/);
+    expect(await line.isVisible()).toBe(true);
   }, 60_000);
 
   it.each(Object.keys(buttons) as (keyof typeof buttons)[])("%s says so, keeps what was typed and works again", async name => {
