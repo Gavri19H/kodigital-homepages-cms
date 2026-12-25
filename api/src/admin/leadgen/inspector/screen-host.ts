@@ -263,7 +263,7 @@ export function savedThemeProviderScript(themeId: string): string {
       parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
     }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
-    return request().then(function (stored) {
+    return Promise.resolve({ item: loaded, tag: null }).then(function (stored) {
       if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;
         if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
