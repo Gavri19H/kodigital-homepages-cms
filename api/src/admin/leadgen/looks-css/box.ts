@@ -99,6 +99,7 @@ function load() {
 }
 details.addEventListener('toggle', function () { if (details.open && !loaded) load(); });
 area.addEventListener('input', function () {
+  if (running) save.disabled = false;
   if (area.readOnly || running) return;
   status.textContent = unsaved() ? 'Unsaved changes.' : '';
 });
