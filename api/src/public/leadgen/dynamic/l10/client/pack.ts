@@ -114,7 +114,6 @@ async function mount(view: View, recovery?: Returning): Promise<void> {
   const prepare = (input: Selection = selection) => postJson<Prepared>("prepare", {
     ...input, ...(req.mode === "one_tap" && { mode: req.mode }),
     // Paid or refused at the bank already: no price has to be read to finish it.
-    ...(returning && { returning: true }),
   }, {
     async onResponse(response) {
       tools = await loadProviderPack("checkout", response.headers.get("X-Lg-Checkout-Pack") ?? undefined, () => host.checkoutTools);
