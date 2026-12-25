@@ -1928,10 +1928,78 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       Object.keys(fields).forEach(function (id) { if (recordOwner(data.bindings[id]) === primaryOwner) bindField(id, session); });
     }
   }
-  function saveOwner(owner, report) {
-    if (!owner.record || (owner.name === primaryOwner && (!primary || primary.owner !== owner))) return;
-    var change = collectOwner(owner);
-    if (!change) return;
+  function inUse(owner) { return !!owner.record && (owner.name !== primaryOwner || (!!primary && primary.owner === owner)); }
+  function sameAt(left, path, right, at) { return JSON.stringify(readPath(left, path)) === JSON.stringify(readPath(right, at)); }
+  // What stands there at a press on Save: every record's changed settings with their values, or why it can't be read.
+  // While an earlier write is on its way, a value is a change when it differs from what was stored before it or by it.
+  function notePress() {
+    var press = Object.create(null);
+    Object.keys(providers).forEach(function (name) {
+      var owner = providers[name];
+      if (!inUse(owner)) return;
+      var note = press[name] = { writes: new Map() };
+      try { note.record = cloneRecord(providerDraft(owner)); } catch (error) { note.error = error; return; }
+      var writes = new Map(owner.saving ? owner.saving.paths : []);
+      owner.paths.forEach(function (write, initial) { writes.set(initial, write); });
+      writes.forEach(function (write, initial) {
+        var path = pathForRecord(owner.record, write.path, write.bound);
+        if (path === undefined || (sameAt(owner.snapshot, initial, note.record, path) &&
+            (!owner.saving || sameAt(owner.saving.snapshot, initial, note.record, path)))) return;
+        note.writes.set(initial, { path: path, write: write });
+      });
+    });
+    return press;
+  }
+  // The records with a field that can't be read now (a half-filled choice): unsaved, though it is in no list of changes.
+  function unread() {
+    var list = [];
+    function check(name, session) {
+      try { if (session) draftRecord(session); } catch (error) { list.push({ owner: name, message: String(error && error.message || error) }); }
+    }
+    Object.keys(providers).forEach(function (name) {
+      if (inUse(providers[name]) && sessions[name] && sessions[name].owner === providers[name]) check(name, sessions[name]);
+    });
+    if (primary && !own(providers, primary.owner.name)) check(primary.owner.name, primary);
+    return list;
+  }
+  function saveOwner(name, note, report) {
+    var owner = providers[name];
+    if (!note) return;
+    if (note.error) throw note.error;
+    if (!note.writes.size) return;
+    if (!owner.record) {
+      // Registered again since the press: what was noted goes on top of what the server has now.
+      providerSession(name);
+      if (owner.loading) return owner.loading.then(function () {
+        if (!owner.record) throw new Error(owner.provider.why || 'Its settings could not be read.');
+        return saveOwner(name, note, report);
+      });
+    }
+    if (!inUse(owner)) return;
+    var sent = cloneRecord(owner.snapshot), paths = [], writes = new Map(owner.paths);
+    note.writes.forEach(function (item, initial) {
+      var path = item.path;
+      if (name === popupOwner) initial = path = rulePath(path, note.record, owner.snapshot);
+      if (path === undefined || sameAt(owner.snapshot, initial, note.record, item.path)) return;
+      writePath(sent, path, readPath(note.record, item.path), owner.snapshot, initial);
+      paths.push(path);
+      if (!writes.has(initial)) writes.set(initial, name === popupOwner ? { control: item.write.control, path: path } : item.write);
+    });
+    if (!paths.length) return;
+    paths.sort();
+    var change;
+    try { change = collectOwner(owner); } catch (_) { /* Half filled since the press: the note goes, the field stays unsaved. */ }
+    var typed = !change || JSON.stringify(change.paths) !== JSON.stringify(paths) ||
+      paths.some(function (path) { return !sameAt(change.record, path, sent, path); });
+    if (typed) {
+      // Changed since the press: the fields and the record stay as they stand, compared from now on with what is sent.
+      var open = sessions[name] && sessions[name].owner === owner ? sessions[name] : null;
+      owner.saving = { snapshot: owner.snapshot, paths: writes };
+      owner.snapshot = cloneRecord(sent);
+      owner.paths = writes;
+      if (open) { open.selectionWrites = writes; open.draft = null; }
+      return writeOwner(owner, { record: sent, paths: paths }, report);
+    }
     // New edits (including a revert) are relative to the submitted record.
     // Keep the old baseline until the provider acknowledges this write.
     owner.saving = { snapshot: owner.snapshot, paths: owner.paths };
@@ -1939,6 +2007,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     owner.record = cloneRecord(change.record);
     owner.paths = new Map();
     rebaseProvider(owner);
+    return writeOwner(owner, change, report);
+  }
+  function writeOwner(owner, change, report) {
     return Promise.resolve().then(function () {
       var record = change.record;
       // A page-frame setting stored as a look: a missing field is no reset to the server, null is (write-through.ts takeCleared).
@@ -1977,16 +2048,22 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function saveOwners(options) {
     var except = (options && options.except) || [];
+    var press = (options && options.press) || notePress();
     var report = { saved: [], failed: [] };
     saveQueue = saveQueue.then(function () {
       var next = Promise.resolve();
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
-        next = next.then(function () { return saveOwner(providers[name], report); }).catch(function (error) {
+        next = next.then(function () { return saveOwner(name, press[name], report); }).catch(function (error) {
           report.failed.push({ owner: name, message: String(error && error.message || error) });
         });
       });
-      return next;
+      return next.then(function () {
+        unread().forEach(function (item) {
+          if (!own(providers, item.owner) || except.indexOf(item.owner) !== -1) return;
+          if (!report.failed.some(function (failure) { return failure.owner === item.owner; })) report.failed.push(item);
+        });
+      });
     });
     return saveQueue.then(function () { publishChanges(); return report; });
   }
@@ -2317,7 +2394,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
     draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
-    collectOwners: collectOwners, saveOwners: saveOwners, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
+    collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn };

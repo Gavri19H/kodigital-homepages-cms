@@ -5526,8 +5526,11 @@ ${ENGINE_WAY_SCRIPT}
       function (error) { settled(); throw error; });
     return saveEnds;
   }
+  // What stood in every record at the press: the section goes first, the others follow with it ('saved' below).
+  var ownersPress;
   function submitInspectorSectionNow(url, options) {
     var sectionEdit = pendingSectionEdit();
+    ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send() {
       var body = collectSection();
       var submitted = JSON.stringify(body);
@@ -5581,7 +5584,7 @@ ${ENGINE_WAY_SCRIPT}
       });
     };
     var otherOwners = Object.keys(recordLabels).filter(function (owner) { return owner !== 'section'; });
-    return inspectorApi.saveOwners({ except: otherOwners }).then(function (result) {
+    return inspectorApi.saveOwners({ except: otherOwners, press: ownersPress }).then(function (result) {
       sendSectionDraft = null;
       if (request) { return request; }
       if (result.failed.length) { throw new Error(result.failed[0].message); }
@@ -5869,9 +5872,9 @@ ${ENGINE_WAY_SCRIPT}
   var ownerSave;
   inspectorApi.studio.on('saved', function () {
     if (!inspectorApi.saveOwners) { return; }
-    ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
+    ownerSave = inspectorApi.saveOwners({ except: ['section'], press: ownersPress }).then(function (result) {
       // An edit made while a write was in flight still belongs to the operator.
-      if (!result.failed.length && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
+      if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
