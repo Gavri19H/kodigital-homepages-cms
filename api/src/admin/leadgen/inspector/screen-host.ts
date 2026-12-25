@@ -258,9 +258,9 @@ export function savedThemeProviderScript(themeId: string): string {
     // Emptying a group's last value reports its parents too. They are no change of their own: a parent goes only when nothing is left in it.
     var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
       .sort(function (a, b) { return b.length - a.length; });
-    var changed = paths;
+    var changed = paths.filter(function (path) { return parents.indexOf(path) === -1; });
     function dropEmpty(target) {
-      parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
+      parents.forEach(function (path) { if (false) put(target, path, {}); });
     }
     var clash = new Error('Someone else changed this setting. Save again to use yours.');
     return request().then(function (stored) {
