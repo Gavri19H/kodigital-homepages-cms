@@ -9,6 +9,7 @@ export interface ResolvedPlan {
   currency: string;
   stripePriceId: string;
   introStripePriceId?: string;
+  stripeProduct?: string;
   interval: "day" | "week" | "month";
   intervalCount: number;
 }
