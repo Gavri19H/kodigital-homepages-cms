@@ -254,7 +254,7 @@ export function savedThemeProviderScript(themeId: string): string {
     });
     return body;
   }
-  function save(record, paths, again) {
+  function save(record, paths, retries) {
     // Emptying a group's last value reports its parents too. They are no change of their own: a parent goes only when nothing is left in it.
     var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
       .sort(function (a, b) { return b.length - a.length; });
@@ -276,7 +276,8 @@ export function savedThemeProviderScript(themeId: string): string {
         changed.forEach(function (path) { put(loaded, path, saved.item || next); });
         dropEmpty(loaded);
       }, function (error) {
-        if (error.status === 412 && !again) return save(record, paths, true);
+        // Stored by someone else since the reading: read and compare again, up to 5 times.
+        if (error.status === 412 && (retries || 0) < 5) return save(record, paths, (retries || 0) + 1);
         throw error.status === 412 ? clash : error;
       });
     });
