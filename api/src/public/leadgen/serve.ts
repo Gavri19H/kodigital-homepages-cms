@@ -1664,7 +1664,7 @@ export async function serveFunnelShell(
   const variantKey = c.req.header("x-cms-variant");
   // A null bundle means the selected variant is no longer served at this slug.
   const edgeFunnel = prepared === undefined && variantKey?.startsWith("lg:")
-    ? await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, variantKey.slice(3), { quoteSlug }).catch(() => null)
+    ? await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, variantKey.slice(3), { quoteSlug, includeRoutingRules: true }).catch(() => null)
     : prepared?.resolved ?? null;
   const visitor = edgeFunnel === null ? readFunnelVisitor(c) : null;
   const resolved = visitor === null ? edgeFunnel : await resolveActivatedFunnel(c.env, {
