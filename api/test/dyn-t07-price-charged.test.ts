@@ -24,8 +24,8 @@ async function open(setup: Setup) {
   // Open means: the card form is there and Pay can be pressed. A page that can't read its price may say so instead.
   const readable = (setup.prices ?? "ok") === "ok";
   if (readable) await expect.poll(async () => {
-    const { ready, lines } = await look();
-    return ready && (!!setup.payproTyped || lines.includes("Test card"));
+    const { ready, lines, total } = await look();
+    return ready && total !== undefined && (!!setup.payproTyped || lines.includes("Test card"));
   }, { timeout: 15_000 }).toBe(true);
   else await shop.page.waitForTimeout(3000);
   return shop;
@@ -158,6 +158,13 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
       expect(paid).toBe(true);
     });
 
+    it.each(["app_account", "offer"] as const)("a sale: typed 19.99, its coupon leaves 24.99 of 29.99 (plans from %s)", async source => {
+      await open({ typed: high, charged: high, source, sale: { typed: 1999, off: 500 } });
+      await shows("$24.99");
+      await press();
+      expect(charges()).toEqual(one(2499));
+    });
+
     it("the other plan, picked by the buyer", async () => {
       const { page } = await open({ typed: high, charged: high, otherCharged: { regular: 8888 } });
       await page.getByText(OTHER).filter({ visible: true }).first().click({ force: true });
@@ -168,11 +175,12 @@ describe.skipIf(!hasBrowser)("T07 the price a buyer presses Pay under is the pri
   });
 
   // Whatever the page says or asks: no charge under another number than the one on the page at the press.
-  it.each<[string, Price, Price, Setup["source"]]>([
+  it.each<[string, Price, Price, Setup["source"], Setup["sale"]?]>([
     ["app plans, up", low, high, "app_account"], ["app plans, down", high, low, "app_account"],
     ["offer plans, up", low, high, "offer"], ["offer plans, down", high, low, "offer"],
-  ])("no press is charged another amount than the total it was made under (%s)", async (_name, typed, charged, source) => {
-    await open({ typed, charged, source });
+    ["app plans, a sale", high, high, "app_account", { typed: 1999, off: 500 }], ["offer plans, a sale", high, high, "offer", { typed: 1999, off: 500 }],
+  ])("no press is charged another amount than the total it was made under (%s)", async (_name, typed, charged, source, sale) => {
+    await open({ typed, charged, source, sale });
     let last = await press();
     if (!charges().length) last = await press();
     expect(charges()).toEqual([last.before.total + " usd"]);
