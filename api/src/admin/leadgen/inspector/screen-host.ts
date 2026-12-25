@@ -266,9 +266,9 @@ export function savedThemeProviderScript(themeId: string): string {
     return request().then(function (stored) {
       if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;
-        if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
+        if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = turn; }
         return refused[path] >= turn; // a press from before the refusal is no second one
-      }).length) { loaded = stored.item; throw clash; }
+      }).length) throw clash;
       var next = JSON.parse(JSON.stringify(stored.item));
       changed.forEach(function (path) { if (!same(next, record, path)) put(next, path, record); });
       dropEmpty(next);
@@ -283,7 +283,7 @@ export function savedThemeProviderScript(themeId: string): string {
     });
   }
   inspector.saveOwners = function () {
-    var press = Date.now() - pressedAt < 300 ? presses : ++presses; // a double press is one, however fast the refusal came
+    var press = ++presses; // a double press is one, however fast the refusal came
     pressedAt = Date.now();
     inspector.enqueue(function () { turn = press; });
     return saveOwners.apply(inspector, arguments);
