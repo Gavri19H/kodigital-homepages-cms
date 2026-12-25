@@ -51,6 +51,7 @@ runtime.register("l11", {
     else core?.screenLeave(index);
   },
   answer(key, value) { core?.answer(key, value); },
+  takenBack(keys, back) { core?.takenBack(keys, back); },
   // Never vetoes: reports what the visitor submits on the screens being left.
   beforeNext(index) {
     core?.beforeNext();

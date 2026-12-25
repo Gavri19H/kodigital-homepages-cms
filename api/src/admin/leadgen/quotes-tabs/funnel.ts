@@ -47,7 +47,7 @@ import { clearedByNull } from "../../../public/leadgen/look/write-through";
 // this island's own one-Save theme path (normalizedThemePut) resolves a
 // preset into inline values too, instead of the older theme_id-drop-only
 // shape. See that module's header for why this is a source-text export.
-import { themePresetResolveSnippet, themeToApplySnippet } from "./theme-preset-resolve";
+import { themePresetResolveSnippet, themeToApplySnippet, themeTurnSnippet } from "./theme-preset-resolve";
 import {
   // P3b S3b.1 follow-up: the funnel-tab RIGHT rail is S3b.2's (§8.2 RIGHT,
   // MOUNT CONTRACT documented at renderQuoteRulesRail's own doc comment). The
@@ -1736,7 +1736,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // tabs/themes.ts's THEMES_TAB_SCRIPT uses (MINOR-1), via the shared
   // theme-preset-resolve snippet (see that module's header).
   ${themePresetResolveSnippet()}
-  ${themeToApplySnippet()}
+  ${themeToApplySnippet()}${inspectorHost ? themeTurnSnippet() : ""}
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
   // header explicitly flagged as open: this ONE-Save theme path used to drop
@@ -1914,10 +1914,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      var page = pageSave(funnelBase);
+      saveRunning = true; sentFrame = {}; sentTheme = {};
+      // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
+      pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
+      sentVariant = deepClone(collectPayload());
+      var frameToo = frameDirty, variantToo = variantDirty || overridesDirty;
+      var page = pageSave(funnelBase), late;
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
-        return frameDirty
+        return frameToo
           ? page.frame()
           : { ok: true, body: null };
       });` : `frameDirty
@@ -1933,7 +1938,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { frameDirty = false; frameDirtyPaths.clear(); }
+        if (res1.body !== null) { ${inspectorHost ? "frameSettled();" : "frameDirty = false; frameDirtyPaths.clear();"} }
         if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
           var target = saveTargetFunnelPublicId();
           acceptPageFrame(target, res1.body);
@@ -1945,16 +1950,18 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true; }
+        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0;" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
-        return (variantDirty || overridesDirty)
-          ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())
+        return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
+          ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
-        if (res3.body !== null) { variantDirty = false; overridesDirty = false; }
-        dirty = false;
+        if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
+          overridesDirty = late.indexOf('frame_overrides_json') !== -1;
+          variantDirty = late.length > (overridesDirty ? 1 : 0);` : "variantDirty = false; overridesDirty = false;"} }
+        dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
         // preflight verdict — refresh the panel + the head publish chip. A
@@ -1965,7 +1972,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }).catch(function (err) {
         saveBtn.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      });
+      })${inspectorHost ? ".then(function () { saveRunning = false; })" : ""};
     });
   }
 
@@ -2095,7 +2102,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       renewFrame = false;
       return putFrame(funnelBase, put);
     });
-    var sent = deepClone(workingFrame);
+    var sent = ${inspectorHost ? "frameAtPress();\n    sentFrame = valuesAt(pressedFrame.paths, sent)" : "deepClone(workingFrame)"};
     return put(url, { frame_config_json: sent }, {
       'Content-Type': 'application/json', Accept: 'application/json',
       'X-Look-Version': '1', 'If-Match': opened.frame_version || ''
@@ -2111,7 +2118,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         frameDirtyPaths.forEach(function (path) {
           var current = JSON.stringify(getPath(fresh.frame_config, path));
           var before = JSON.stringify(getPath(opened.frame_config, path));
-          var draft = JSON.stringify(getPath(workingFrame, path));
+          var draft = JSON.stringify(getPath(${inspectorHost ? "pressedFrame.paths.indexOf(path) !== -1 ? pressedFrame.config : " : ""}workingFrame, path));
           if (current === before || current === draft) return;
           if (unansweredFrame && current === JSON.stringify(getPath(unansweredFrame, path))) recovered = true;
           else if (draft === before) reverted.push(path);
@@ -2120,10 +2127,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (overlap) {
           throw new Error('These settings changed in another tab or by someone else. Compare the saved values in another editor tab.');
         }
-        reverted.forEach(function (path) { frameDirtyPaths.delete(path); });
+        reverted.forEach(function (path) { ${inspectorHost ? "if (takenBack(path)) " : ""}frameDirtyPaths.delete(path); });
         acceptPageFrame(target, fresh);
         if (reverted.length) populateAllControls();
-        if (JSON.stringify(workingFrame) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
+        if (JSON.stringify(${inspectorHost ? "frameAtPress()" : "workingFrame"}) === JSON.stringify(fresh.frame_config)) return { ok: true, body: fresh };
         if (recovered) return putFrame(funnelBase, put);
         return res;
       }, function () { return res; });
@@ -5259,8 +5266,57 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
-  ${inspectorHost ? `function pageSave(funnelBase) {
+  ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
+  var typedIn = null; // a field with text its own change event has not taken yet
+  // What the running save sent, each setting with its value.
+  var sentFrame = {}, sentTheme = {}, sentVariant = {};
+  var pressedFrame; // the layout as it stood at the press, with the paths changed by then
+  function frameAtPress() {
+    var at = pressedFrame;
+    if (frameState === at.state) return deepClone(at.config);
+    // An earlier answer renewed the layout since: what was noted goes on top of it.
+    var next = deepClone(frameState.frame_config);
+    at.paths.forEach(function (path) {
+      var value = getPath(at.config, path);
+      if (value === undefined) clearPath(next, path);
+      else setPath(next, path, value);
+    });
+    ['template', 'version'].forEach(function (key) { if (next[key] === undefined && at.config[key] !== undefined) next[key] = at.config[key]; });
+    return next;
+  }
+  // Put back by the time of the press: nothing to send. True when it still stands so.
+  function takenBack(path) {
+    var place = pressedFrame.paths.indexOf(path);
+    if (place === -1) return true;
+    pressedFrame.paths.splice(place, 1);
+    return JSON.stringify(getPath(workingFrame, path)) === JSON.stringify(getPath(pressedFrame.config, path));
+  }
+  function dirtyFrame() { return valuesAt(Array.from(frameDirtyPaths), workingFrame); }
+  function dirtyTheme() { return valuesAt(Object.keys(themeDirtyPaths), workingTheme); }
+  function valuesAt(paths, from) {
+    var values = {};
+    paths.forEach(function (path) { var value = getPath(from, path); values[path] = value === undefined ? null : deepClone(value); });
+    return values;
+  }
+  // After an answer only what was sent and still stands the same counts as saved. Gives the rest.
+  function changedSince(sentValues, now) {
+    return Object.keys(now).filter(function (key) {
+      if (!(key in sentValues)) return now[key] !== undefined;
+      return JSON.stringify(now[key] === undefined ? null : now[key]) !== JSON.stringify(sentValues[key] === undefined ? null : sentValues[key]);
+    });
+  }
+  function frameSettled() {
+    frameDirtyPaths = new Set(changedSince(sentFrame, dirtyFrame()));
+    frameDirty = frameDirtyPaths.size > 0;
+  }
+  function inspectorUnsaved() {
     var inspector = window.__LG_INSPECTOR__;
+    // A half-filled edit throws its reason, which its field shows already.
+    try { return !!(inspector && inspector.collectOwners && inspector.collectOwners().length); } catch (error) { return true; }
+  }
+  function pageSave(funnelBase) {
+    var inspector = window.__LG_INSPECTOR__;
+    var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
       'quote-area:check_preferences': 'Check before publishing' };
@@ -5272,20 +5328,31 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         return except.indexOf(change.owner) === -1;
       }) : [];
     }
+    // Half filled now: unsaved, and why.
+    function unread() {
+      return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
+    }
     function notice(id, text) {
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
       }
+      var fields = frameDirty || themeDirty || variantDirty || overridesDirty, half = unread();
+      // Changed while this save ran: its answer doesn't cover that.
+      if (id === 'lg-quote-ok' && (fields || typedIn || half.length || pending().length)) {
+        id = 'lg-quote-error';
+        text = half.length ? half.map(function (item) { return item.message; }).join(' ') : 'Press Save to keep them.';
+      }
       if (id === 'lg-quote-error') {
         var names = [];
-        failed.concat(pending()).forEach(function (change) {
+        failed.concat(half, pending()).forEach(function (change) {
           var name = labels[change.owner] || 'Settings';
           if (names.indexOf(name) === -1) names.push(name);
         });
         if (frameDirty) names.push('Templates layout');
         if (themeDirty) names.push('Templates theme');
         if (variantDirty || overridesDirty) names.push('Variant');
+        if (typedIn && !fields) names.push('the field you are typing in');
         if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       showMsg(id, text);
@@ -5297,11 +5364,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }
     function saveOwners(skip) {
       if (themeConflict) skip = skip.concat('theme', 'funnel-theme');
-      return inspector.saveOwners({ except: skip }).then(function (report) {
-        failed = failed.concat(report.failed);
+      return inspector.saveOwners({ except: skip, press: press }).then(function (report) {
+        // A field half filled since the press doesn't stop the steps after it: what was noted is stored.
+        var refused = report.failed.filter(function (failure) { return !failure.unread; });
+        failed = failed.concat(refused);
         // An external assignment blocks both theme writers, but the layout
         // and variant can still save. Other errors keep the usual retry order.
-        var errors = report.failed.filter(function (failure) {
+        var errors = refused.filter(function (failure) {
           if ((failure.owner === 'theme' || failure.owner === 'funnel-theme') &&
               failure.message === inspector.themeAssignmentChanged) {
             themeConflict = failure.message;
@@ -5343,19 +5412,20 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       });
     }
     function frame() {
-      return putFrame(funnelBase, put).then(function (res) {
+      // In the page's one queue: 'Save settings' can write the same frame.
+      function send() { return putFrame(funnelBase, put); }
+      return (inspector && inspector.enqueue ? inspector.enqueue(send) : send()).then(function (res) {
         if (!res.ok) return res;
         var target = saveTargetFunnelPublicId();
         if (!deferFrame) {
-          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+          if (!res.body.effective_frame && root.refreshPageFrame) root.refreshPageFrame(target, res.body.frame_config || frameAtPress());
           return res;
         }
         // Both panels replace the frame. Retire Templates first, then have the
         // inspector replay just its pending paths over the acknowledged frame.
-        frameDirty = false;
-        frameDirtyPaths.clear();
+        frameSettled();
         root.acceptPageFrame(target, res.body);
-        root.refreshPageFrame(target, res.body.frame_config || workingFrame);
+        root.refreshPageFrame(target, res.body.frame_config || frameAtPress());
         return saveOwners(except).then(function () {
           // The host already applied the newer frame. Only pass the notes on.
           return { ok: true, body: { problems: res.body.problems } };
@@ -5368,7 +5438,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       // paths (including resets) to the same funnel's latest theme.
       var url = funnelBase + '/theme';
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
-      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
+      return themeTurn(function () { return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
         return reply.json();
       }).then(function (body) {
@@ -5396,6 +5466,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         });
       }).then(function (merged) {
         checkTarget();
+        sentTheme = dirtyTheme();
         Object.keys(themeDirtyPaths).forEach(function (path) {
           var value = getPath(workingTheme, path);
           if (value === undefined) clearPath(merged, path);
@@ -5408,7 +5479,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           }
           return res;
         });
-      });
+      }); });
     }
     return { settings: settings, frame: frame, theme: theme, put: put, notice: notice };
   }
@@ -5426,13 +5497,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
     // the deleted structure panel (those ids are SSR'd nowhere). Everything else
     // is a frame/theme/activation control -> the blanket dirty flag.
-    markDirty();
+${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) { typedIn = el; }
+` : ""}    markDirty();
   }
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
-  root.addEventListener('change', function (ev) { markDirtyFor(ev.target); });
-  window.addEventListener('beforeunload', function (e) {
+  root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
+${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
+` : ""}  window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
