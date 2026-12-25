@@ -131,7 +131,7 @@ describe.skipIf(!hasSqlite)("T10.1 one of two partners fails", () => {
     const question = await api("POST", "/sections", {
       section_name: "Goal", activity: "quote_funnel", vertical: "life", status: "active", headline_text: QUESTION, continue_mode: "button",
       content_json: { components: [
-        { type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum", required: true, props: { label: "Goal", auto_advance: false }, choices: [{ label: "Get fit", value: "fit", analytics_id: "goal_fit" }, { label: "Sleep well", value: "sleep", analytics_id: "goal_sleep" }] },
+        { type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum", required: true, props: { label: QUESTION, auto_advance: false }, choices: [{ label: "Get fit", value: "fit", analytics_id: "goal_fit" }, { label: "Sleep well", value: "sleep", analytics_id: "goal_sleep" }] },
         { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }
       ] }
     });
