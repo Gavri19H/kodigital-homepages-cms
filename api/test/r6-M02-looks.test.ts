@@ -63,8 +63,9 @@ describe("M02 binding", () => {
     for (const entry of M02_LOOK_ENTRIES) {
       const paths = lookPaths(lookUnitsFor(entry, controlsOf(entry), bindings));
       expect(paths.length, entry).toBeGreaterThan(0);
-      // Placement is not the look.
-      expect(paths.filter(path => /^layout\.width|pull_up|spacing|props\.dyn\.corner$/.test(path)), entry).toEqual([]);
+      // Placement is not the look, but a picture's space above and below goes along (S0-0392).
+      expect(paths.filter(path => /^layout\.width|pull_up|spacing|props\.dyn\.corner$/.test(path)), entry)
+        .toEqual(entry === "part-picture" ? ["props.dyn.spacing.space_above_below"] : []);
     }
     expect(lookPaths(lookUnitsFor("part-rating", controlsOf("part-rating"), bindings)))
       .toEqual(["props.show", "props.colour", "props.size", "props.alignment"]);
