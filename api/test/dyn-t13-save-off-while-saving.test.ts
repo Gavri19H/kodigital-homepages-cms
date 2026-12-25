@@ -13,7 +13,7 @@ let screens: { id: string; funnel: string; sections: string[] };
 let theme: Obj;
 const text = (id: string, words: string): Obj => ({ type: "TextBlock", question_id: id, props: { role: "body", text: words } });
 const go = (id: string): Obj => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
-const SCREENS = 12, QUIET = 10_000;
+const SCREENS = 13, RULE = 12 /* the screen that also asks a free text */, QUIET = 10_000;
 let nextScreen = 1; // the first screen of a funnel has no Back
 
 /* ---------- what a person sees ---------- */
@@ -87,8 +87,8 @@ async function visit(t: Tab, url: string, reload?: boolean) {
 
 const question = (p: Page) => p.locator("[data-insp-save-all]:visible");
 /** A section of its own, on its own screen of the live funnel. */
-function section(): Place & { id: string } {
-  const id = screens.sections[nextScreen++]!;
+function section(screen = nextScreen++): Place & { id: string } {
+  const id = screens.sections[screen]!;
   return {
     id, name: "section editor", first: " and more", more: " typed on",
     async open(t, reload) {
@@ -239,7 +239,7 @@ async function afterReload(t: Tab, at: Place, is: Is, field: ReturnType<Page["lo
 describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   beforeAll(async () => {
     kit = await openKit();
-    const q = await kit.quote("Screens", Array.from({ length: SCREENS }, (_, i) => ({ headline: `Screen ${i}`, parts: [text(`t${i}`, `Words ${i}`), go(`n${i}`)] })));
+    const q = await kit.quote("Screens", Array.from({ length: SCREENS }, (_, i) => ({ headline: `Screen ${i}`, parts: [text(`t${i}`, `Words ${i}`), ...(i === RULE ? [{ type: "FreeTextQuestion", question_id: "q_code", question_key: "code", internal_field: "code", answer_type: "string", required: true, props: { label: "Code" } }] : []), go(`n${i}`)] })));
     screens = q;
     await kit.send("PUT", `/funnels/${q.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
     kit.live(q);
@@ -253,7 +253,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   }, 120_000);
   afterAll(async () => { await kit?.close(); });
 
-  const places: [string, () => Place | Promise<Place>][] = [["section editor", section], ["funnel page", funnelPage], ["custom styling box", stylingBox]];
+  const places: [string, () => Place | Promise<Place>][] = [["section editor", () => section()], ["funnel page", funnelPage], ["custom styling box", stylingBox]];
 
   for (const [name, make] of places) it(`row 1, ${name}, same field: typed on while the save runs`, () => row("1", `${name}, same field`, async is => {
     const at = await make(), t = await tab(), p = t.page, h = await startSave(t, at), was = await at.field(p).inputValue(), want = was + at.more;
@@ -408,6 +408,101 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
     is("after the yes the whole number is stored", await counter(p).inputValue() === "12", await counter(p).inputValue());
     await p.context().close();
   }), 120_000);
+
+  /** One press can store several records one after the other. Something half typed into a LATER record while the first one
+   *  is on its way: not in this save, still there, named, Save on; finished, the next press stores it. */
+  async function halfTyped(t: Tab, at: Place, is: Is, h: Held, field: ReturnType<Page["locator"]>, half: string, rest: string, later: () => Promise<string>) {
+    const p = t.page, before = t.sent.length;
+    await field.click();
+    await p.keyboard.press("ControlOrMeta+a");
+    await p.keyboard.type(half, { delay: 15 });
+    is("nothing goes while the first request runs", t.sent.length === before, brief(t.sent.slice(before)));
+    h.release();
+    const seen = await watch(p, 3000), went = t.sent.slice(before), open = await field.count() > 0;
+    is("nothing typed after the press is sent by this save", went.length === 0, went.map(s => brief([s])[0] + " " + s.body.slice(0, 160)));
+    is("the half isn't stored", await later() !== half, await later());
+    const value = open ? await field.inputValue() : "(the field is gone)";
+    is("it still stands in its field", value === half, value);
+    const now = await words(p);
+    is("the page says 'Unsaved changes'", now.some(w => UNSAVED.test(w)), now.filter(w => /sav|chang/i.test(w)).join(" / "));
+    is("it doesn't say 'Saved'", ![...seen, ...now].some(w => SAVED.test(w)));
+    is("Save is on", await at.save(p).isEnabled());
+    if (!open) return;
+    await field.focus();
+    await p.keyboard.press("End");
+    await p.keyboard.type(rest, { delay: 15 });
+    if (!await at.save(p).isEnabled()) return is("finished: Save is on", false);
+    await at.save(p).click();
+    await at.yes(t);
+    for (let i = 0; i < 50 && await later() !== half + rest; i++) await p.waitForTimeout(100);
+    is("finished, the next press stores it", await later() === half + rest, await later());
+  }
+
+  it("row 1a, section editor: a number of the page frame half typed while the section's request runs", () => row("1a", "section editor, then the frame's number", async is => {
+    const at = section(), t = await tab();
+    await at.open(t);
+    await typeOn(t.page, at.field(t.page), at.first);
+    const words1 = await at.field(t.page).inputValue(), h = await running(t, at);
+    await screenSettings(t.page);
+    const later = async () => {
+      const last = t.sent.filter(s => /\/flow$/.test(s.path)).at(-1);
+      const mine = ((last ? JSON.parse(last.body).screens : []) as Obj[]).find(x => x.section === at.id);
+      return String(mine?.counter_number ?? "");
+    };
+    await halfTyped(t, at, is, h, counter(t.page), "1", "6", later);
+    is("the text of the press is stored", await at.stored() === words1, await at.stored());
+    const look = await tab();
+    await at.open(look);
+    await screenSettings(look.page);
+    is("a new page shows the whole number", await counter(look.page).inputValue() === "16", await counter(look.page).inputValue());
+    await look.page.context().close();
+    await t.page.context().close();
+  }), 90_000);
+
+  it("row 1b, funnel page: a text of the layout half typed while the name's request runs", () => row("1b", "funnel page, then the layout's text", async is => {
+    const at = await funnelPage(), t = await tab(), p = t.page;
+    const label = p.locator('input[data-frame-key="back.label"]:visible');
+    const openLayout = async () => { await p.locator("[data-tab=templates]").click(); await p.locator("[data-tplbox-pick=back]").click(); await label.waitFor(); };
+    await at.open(t);
+    await typeOn(p, at.field(p), at.first);
+    const name = await at.field(p).inputValue(), h = await running(t, at);
+    await openLayout();
+    const later = async () => {
+      const f = kit.database.prepare("SELECT f.frame_config_json AS f FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id WHERE q.public_id = ?").get(at.id) as Obj;
+      return String(JSON.parse(f.f ?? "{}").back?.label ?? "");
+    };
+    await halfTyped(t, at, is, h, label, "Go ba", "ck now", later);
+    is("the name of the press is stored", await at.stored() === name, await at.stored());
+    await at.open(t, true);
+    await openLayout();
+    is("it stands there after a reload", await label.inputValue() === "Go back now", await label.inputValue());
+    await p.context().close();
+  }), 90_000);
+
+  it("row 2, section editor: a field that can't be read yet doesn't turn Save on while a save runs", () => row("2", "section editor, a half rule in a field", async is => {
+    const at = section(RULE), t = await tab(), p = t.page, h = await startSave(t, at), before = t.sent.length, on: string[] = [];
+    const look = async (when: string) => { await p.waitForTimeout(500); if (!await at.save(p).isDisabled()) on.push(when); };
+    const code = p.locator("[data-outline-row=part]").filter({ hasText: /code/i }).first(), rule = p.locator('input[aria-label="Custom rule"]:visible');
+    await code.click();
+    await p.locator("button:visible").filter({ hasText: /^\s*Custom rule\s*$/ }).click();
+    await rule.click();
+    await p.keyboard.type("[A-Z");
+    await look("half typed");
+    await pickText(p);
+    await look("another part picked");
+    await code.click();
+    await look("back on it");
+    is("Save is off all the time", on.length === 0, on);
+    await pressAnyway(p, at.save(p));
+    is("the press sends nothing", t.sent.length === before, brief(t.sent.slice(before)));
+    h.release();
+    await watch(p, 2000);
+    is("nothing goes by itself", t.sent.length === before, brief(t.sent.slice(before)));
+    // What a half rule leaves after the answer is no part of this row: said, not judged.
+    const stands = await rule.count() ? await rule.inputValue() : "(the field is gone)";
+    is("(said only) after the answer", true, `rule ${stands}; Save ${await at.save(p).isEnabled() ? "on" : "off"}; ${(await words(p)).filter(w => /sav/i.test(w)).join(" / ")}`);
+    await p.context().close();
+  }), 90_000);
 
   /** Leaves twice, by the link to the list and by another address, and stays both times; what asked. */
   async function leave(t: Tab): Promise<string[]> {
