@@ -8,6 +8,8 @@ import { vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
+import { mintTestToken, testVisitSecret } from "../../src/public/leadgen/dynamic/shared/test-visit-server";
+import { DYN_MOMENTS } from "../../src/public/leadgen/dynamic/shared/moments";
 import { PriceSide } from "./t07-checkout";
 import { BankSide, type Way, type Who } from "./t12-bank";
 import { addSite, call, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sqlite";
@@ -19,6 +21,7 @@ export type { Way, Who };
 export const PAID = 2499, BEFORE = 3499, OTHER_PRICE = 5999;
 export const PLAN = "Four weeks", OTHER = "Twelve weeks", THANKS = "Your plan is on its way.", GO = "See the plans", CLAIM = "Claim my discount";
 const HOST = "shop.t17.test", BANK = "https://bank.example.com", EXIT_COUPON = "FIXTURE_EXIT";
+export const SECOND = "Second plan", EVENTS = "https://partner-one.example/event", LEADS = "https://partner-two.example/lead", NEXT = "One more step", END = "That is all.", PLAIN = "Nothing is sold here.";
 export const BUYERS = [
   { id: "000000000000000000000001", token: "fixture-buyer", email: "first.buyer@example.com" },
   { id: "000000000000000000000002", token: "fixture-second", email: "second.buyer@example.com" },
@@ -83,7 +86,15 @@ class ManyBuyers extends BankSide {
         specialSubscription: null, pendingPayproOrder: null, payproOrderOutcomes: [], payproMonetaryReceipts: [] } });
     };
   }
-  override async answer(request: Request) { this.versions.add(request.headers.get("Stripe-Version") ?? ""); return super.answer(request); }
+  /** What the two partners got: the first one every moment of the funnel, the second one the lead of a later step. */
+  readonly partners: Asked[] = [];
+  override async answer(request: Request) {
+    if (/partner-(one|two)\.example$/.test(new URL(request.url).hostname)) {
+      this.partners.push({ from: "server", url: request.url, referer: request.headers.get("referer") ?? "", body: JSON.stringify([...request.headers]) + await request.text() });
+      return Response.json({ ok: true, carriers: [] });
+    }
+    this.versions.add(request.headers.get("Stripe-Version") ?? ""); return super.answer(request);
+  }
   /** The purchase a payment belongs to. */
   owner(payment: string): Fields | undefined { return [...(this as unknown as Fields).subs.values()].find((sub: Fields) => sub.intent.id === payment); }
 }
@@ -174,9 +185,17 @@ export type Trouble = "500 before" | "500 after" | "silence before" | "silence a
 export interface Reply { path: string; page: boolean; status: number; sent: string; headers: string; body: string }
 /** What stood on the screen in one painted picture: its words (and what is typed in its fields) and its buttons. */
 export interface Seen { text: string; buttons: string[] }
+/** One request as it left: its address, the page it names as its origin, its body (a partner's with its headers). */
+export interface Asked { from: string; url: string; referer: string; body: string }
 /** One browser: a context of its own with its own cookies, storage and internet address. */
-export interface Visit { page: Page; context: BrowserContext; seen: Seen[]; replies: Reply[]; errors: string[] }
-export interface Setup { way: Way; who: Who; exit?: boolean; width?: number }
+export interface Visit { page: Page; context: BrowserContext; seen: Seen[]; replies: Reply[]; asked: Asked[]; errors: string[] }
+export interface Setup { way: Way; who: Who; exit?: boolean; width?: number;
+  /** A second version of the funnel, with a paywall that sells another offer, or with none. Nobody gets it before versionB(). */
+  other?: "another offer" | "no paywall";
+  /** A partner that hears every moment, and one that gets the lead of the step after the purchase, both with the page's address. */
+  partners?: boolean;
+  /** The offer is a test offer and the first visitor comes with a test mark. */
+  test?: boolean }
 export interface Shop {
   side: ManyBuyers; address: string;
   trouble: { payment: string; kind: Trouble; met?: string } | undefined;
@@ -185,6 +204,11 @@ export interface Shop {
   /** What the page asked for when the shop had to talk to the card company: a finishing request too, when the page comes back. */
   aboutMoney: Set<string>;
   browser(signedIn?: (typeof BUYERS)[number]): Promise<Visit>;
+  /** Every row of the shop's database that holds one of these words: table and row. */
+  holding(words: string[]): [string, string][];
+  versionB(): void;
+  /** The address with a test mark, as the editor makes it. */
+  testAddress: string;
   close(): Promise<void>;
 }
 
@@ -203,7 +227,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t17-fixture", CACHE: memoryKv() } as unknown as Env;
   const row = (n: number, name: string, weeks: number, cents: number) => ({ appId: "10000000000000000000000" + n, ref: "price_fixture" + n, introRef: "price_fixturefirst" + n, name, weeks, price: { regular: cents } });
   const plan = row(1, PLAN, 4, setup.exit ? BEFORE : PAID), other = row(2, OTHER, 12, OTHER_PRICE);
-  const side = new ManyBuyers([plan, other]);
+  const side = new ManyBuyers([plan, other, row(3, SECOND, 4, 8999)]);
   if (setup.exit) side.coupon(EXIT_COUPON, BEFORE - PAID);
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
 
@@ -213,17 +237,20 @@ export async function openShop(setup: Setup): Promise<Shop> {
     interval: { unit: "week", count: one.weeks }, period: { unit: "week", count: one.weeks }, app_plan_id: one.appId, provider_ref: one.ref,
     plan_type_label: one.weeks + "_week", labels: [], ...(one === other && { renews_into: "new_1" }) });
   // A live offer, as for real visitors: a test offer needs a mark in the address that a real return doesn't have.
-  const offer = await ok(sqlite, "POST", "/dyn/l8/offers", {
-    name: "Card shop", provider: "stripe", mode: "live", status: "active", products: [product(plan, "new_1"), product(other, "new_2")],
+  const offerBody = {
+    name: "Card shop", provider: "stripe", mode: setup.test ? "test" : "live", status: "active", products: [product(plan, "new_1"), product(other, "new_2")],
     price_lists: setup.exit ? [{ key: "new_9", name: "Exit offer", kind: "extra", items: [{ product: "new_1", price_cents: PAID, provider_ref: EXIT_COUPON }] }] : [],
     codes: { from_link: false, items: [] },
     settings: { wallets: { apple_pay: false, google_pay: false, paypal: setup.way === "PayPal" }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
     label_settings: { static: { origin: "fixture" } },
     payment_settings: { identity: setup.who === "signed in" ? "app_account" : "email", plan_source: "offer", app_api_base: side.home, ltv: { enabled: false } },
-  });
-  for (const [slot, value] of Object.entries({ stripe_secret_key: ["sk", "live", "fixture"].join("_"), stripe_publishable_key: ["pk", "live", "fixture"].join("_") })) {
-    await vaultPut(env.DB, env, { kind: "product_offer", id: offer.id }, slot, value);
-  }
+  };
+  const offer = await ok(sqlite, "POST", "/dyn/l8/offers", offerBody);
+  const lock = async (id: string) => {
+    const kind = setup.test ? "test" : "live";
+    for (const [slot, value] of Object.entries({ stripe_secret_key: ["sk", kind, "fixture"].join("_"), stripe_publishable_key: ["pk", kind, "fixture"].join("_") })) await vaultPut(env.DB, env, { kind: "product_offer", id }, slot, value);
+  };
+  await lock(offer.id);
   const saved = await ok(sqlite, "GET", "/dyn/l8/offers/" + offer.id);
   const keys = Object.fromEntries(saved.products.map((one: Fields) => [one.name, one.key]));
 
@@ -235,10 +262,29 @@ export async function openShop(setup: Setup): Promise<Shop> {
     { type: "ContinueButton", question_id: "shop_go", props: { label: GO } }]);
   const paywall = await screen("Choose your plan", [{ type: "Checkout", question_id: "shop_checkout", props: { source: { offer: offer.id }, mode: "buy",
     show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", products: [keys[PLAN], keys[OTHER]], picked_first: keys[OTHER] } }]);
-  const thanks = await screen("Thank you", [words("shop_thanks", THANKS)]);
+  const thanks = await screen("Thank you", [words("shop_thanks", THANKS), ...(setup.partners ? [{ type: "ContinueButton", question_id: "shop_next", props: { label: NEXT } }] : [])]);
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [paywall, thanks].map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
+  const versionA = quote.funnels[0].variants[0].public_id;
+  if (setup.partners) await partnersToo(sqlite, quote, versionA, [paywall, thanks]);
+  let versionB = "";
+  if (setup.other) {
+    let screens = [await screen("Something else", [words("shop_plain", PLAIN), { type: "ContinueButton", question_id: "shop_on", props: { label: "Go on" } }])];
+    if (setup.other === "another offer") {
+      const second = await ok(sqlite, "POST", "/dyn/l8/offers", { ...offerBody, name: "Second shop", products: [product(row(3, SECOND, 4, 8999), "new_1")] });
+      await lock(second.id);
+      screens = [await screen("Another plan", [{ type: "Checkout", question_id: "shop_second", props: { source: { offer: second.id }, mode: "buy",
+        show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total" } }])];
+    }
+    const test = await ok(sqlite, "POST", `/funnels/${quote.funnels[0].public_id}/experiments`, { name: "Two versions" });
+    await ok(sqlite, "POST", `/experiments/${test.public_id}/start`, {});
+    versionB = (await ok(sqlite, "POST", `/variants/${versionA}/fork`, {})).public_id;
+    await ok(sqlite, "PUT", "/variants/" + versionB, { sections: [...screens, await screen("The end", [words("shop_end", END)])].map((section_id, position) => ({ section_id, position })) });
+  }
+  // A real visitor draws a version by chance. Here everybody gets the one that is wanted.
+  const give = (wanted: string) => { if (versionB) for (const one of [versionA, versionB]) sqlite.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE public_id = ?").run(one === wanted ? 10000 : 0, one); };
+  give(versionA);
   if (setup.exit) await exitDiscount(sqlite, quote, saved, [paywall, thanks]);
   // Put on the site directly: the checks before publishing aren't part of this batch.
   const { id: quoteId } = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
@@ -254,6 +300,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const path = incoming.url!.split("?")[0]!, sent = Buffer.concat(chunks).toString(), page = /text\/html/.test(incoming.headers.accept ?? "");
     const request = new Request(`http://${incoming.headers.host}${incoming.url}`, { method: incoming.method, headers, ...(chunks.length && { body: Buffer.concat(chunks) }) });
     Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
+    visits[number]?.asked.push({ from: `${incoming.method} ${path}${page ? " (page)" : ""}`, url: incoming.url!, referer: incoming.headers.referer ?? "", body: sent });
     // The finishing request, whatever its address: the first one that carries the payment
     // or is about money, other than the page itself and what every visitor's page asks for.
     const wait = shop.trouble;
@@ -279,19 +326,26 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   const address = `http://${HOST}:${(server.address() as AddressInfo).port}/lg/plans`;
 
-  const shop: Shop = { side, address, trouble: undefined, usual: new Set(), aboutMoney: new Set(),
+  const mark = await mintTestToken((await testVisitSecret(env))!, quoteId, { test: true }, Math.floor(Date.now() / 1000));
+  side.partners.length = 0;
+  const shop: Shop = { side, versionB: () => give(versionB), testAddress: `${address}?lg_test=${encodeURIComponent(mark)}`, address, trouble: undefined, usual: new Set(), aboutMoney: new Set(),
     async browser(signedIn) {
       browser ??= await chromium.launch({ ...(process.env.T17_BROWSER && { executablePath: process.env.T17_BROWSER }), args: ["--host-resolver-rules=MAP *.t17.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t17.test"] });
       const number = visits.length;
       const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", extraHTTPHeaders: { "x-fixture-visit": String(number) },
         userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/13${number}.0.0.0 Mobile Safari/537.36` });
       const page = await context.newPage();
-      const visit: Visit = { page, context, seen: [], replies: [], errors: [] };
+      const visit: Visit = { page, context, seen: [], replies: [], asked: [], errors: [] };
       visits.push(visit);
       page.setDefaultTimeout(10_000);
       await context.route(/^https?:\/\//, async route => {
         const request = route.request(), url = new URL(request.url());
         if (url.hostname === HOST) return route.continue();
+        visit.asked.push({ from: `page to ${url.host}`, url: url.href, referer: request.headers().referer ?? "", body: request.postData() ?? "" });
+        if (/partner-(one|two)\.example$/.test(url.hostname)) {
+          side.partners.push(visit.asked.at(-1)!);
+          return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json" }, body: "{}" });
+        }
         if (url.hostname === "js.stripe.com") return route.fulfill({ contentType: "application/javascript", body: cardScript });
         if (url.origin === BANK) return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Bank</title><h1>Do you agree to this payment?</h1>" });
         if (url.origin !== side.home) return route.abort();
@@ -324,6 +378,11 @@ export async function openShop(setup: Setup): Promise<Shop> {
       }, { account: signedIn ? { accessToken: signedIn.token, userId: signedIn.id, email: signedIn.email } : null, paypal: setup.way === "PayPal", host: HOST });
       return visit;
     },
+    holding(wanted) {
+      const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[];
+      return tables.flatMap(({ name }) => sqlite.prepare(`SELECT * FROM "${name}"`).all().map(row => [name, JSON.stringify(row)] as [string, string]))
+        .filter(([, row]) => wanted.some(word => row.includes(word)));
+    },
     async close() {
       side.wake();
       for (const one of silent) one.destroy();
@@ -346,4 +405,25 @@ async function exitDiscount(sqlite: SqliteDb, quote: Fields, offer: Fields, scre
     { section_id: popup.id, position: screens.length }] });
   const { public_id: where } = sqlite.prepare("SELECT public_id FROM leadgen_sections WHERE id = ?").get(screens[0]!) as { public_id: string };
   await ok(sqlite, "PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "exit", popup: popup.public_id, trigger: { kind: "back_press" }, where: [where], once: false }] });
+}
+
+/** As in dyn-t11-rig.ts: partner one hears every moment, partner two gets the lead when the visitor goes on after the purchase. */
+async function partnersToo(sqlite: SqliteDb, quote: Fields, version: string, screens: number[]): Promise<void> {
+  const receiver = await ok(sqlite, "POST", "/offers", { offer_name: "Receiver", provider: "Receiver", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpl",
+    placements: ["pl-receiver"], calls_provider_api: true, bid_source: "static", static_bid_value: 5, static_bid_currency: "USD", cap_enabled: false });
+  await ok(sqlite, "PATCH", "/offers/" + receiver.id, { endpoint_production: LEADS, endpoint_staging: LEADS, request_method: "POST", static_logo_url: "/media/x.png", static_brand_name: "Receiver", static_headline: END,
+    static_subheadline: "Within a day", send_only_json: { display: "send_only", accept: { kind: "any_ok" } } });
+  await ok(sqlite, "POST", `/offers/${receiver.id}/payload-schemas`, { schema_json: { version: 1, root: { type: "object", children: [
+    { path: "page", name: "page", type: "string", required: false, source: "macro", macro: "url" }, { path: "came_from", name: "came_from", type: "string", required: false, source: "macro", macro: "referer" }] } },
+  carrier_parse_json: { carriers_path: "carriers", fields: { carrier_name: "name", bid: "bid" } } });
+  await ok(sqlite, "POST", `/offers/${receiver.id}/test`, { environment: "production", sample_answers: {} });
+  const placement = (await ok(sqlite, "GET", "/offers/" + receiver.id)).placements[0].id;
+  const auction = await ok(sqlite, "POST", "/auctions", { auction_name: "Lead", quote_id: quote.id, status: "active" });
+  await ok(sqlite, "PUT", `/auctions/${auction.id}/offers`, { offers: [{ offer_placement_id: placement, static_order: 0, enabled: true }] });
+  await ok(sqlite, "PATCH", "/variants/" + version, { auction_id: auction.id }).catch(() => ok(sqlite, "PUT", "/variants/" + version, { auction_id: auction.id, sections: screens.map((section_id, position) => ({ section_id, position })) }));
+  const connector = "11111111-1111-4111-8111-111111111111", at = `/dyn/l11/quotes/${quote.public_id}/connectors`, now = await ok(sqlite, "GET", at);
+  const area = { v: 1, connectors: [{ id: connector, name: "Partner one", kind: "web", web: { method: "POST", url: EVENTS, headers: [], body: "json" } }],
+    plan: DYN_MOMENTS.map(moment => ({ moment, cells: [{ key: "cell-" + moment, connector_id: connector, event: moment, rules: {}, fields: [{ name: "moment", source: { const: moment } },
+      ...["page_url", "referrer", "test"].map(event => ({ name: event, source: { event } }))] }] })) };
+  await ok(sqlite, "PUT", at, "revision" in now ? { ...area, revision: now.revision } : area);
 }
