@@ -961,7 +961,7 @@ function quoteEditorHtml(
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
     { sectionPublicId: null, quoteId: q.id, live: q.status === "active", ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }) }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
   ) : "")}
-  ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
+  ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected, inspectorV2)}
   ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}

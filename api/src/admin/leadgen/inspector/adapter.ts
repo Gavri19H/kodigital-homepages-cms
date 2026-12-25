@@ -154,12 +154,10 @@ export function widgetClientTable(lazy = false): string {
     alert.hidden = false;
     return message;
   }
-  // The Studio's Save stays off until its last answer (ui-section-studio.ts), whatever a field says meanwhile.
-  function studioSaving() { return typeof saveRunning !== 'undefined' && saveRunning; }
   function saveError(slot, title, reason) {
     var save = document.getElementById('lg-section-save');
     var moved = typeof selectedNode === 'function' && selectedNode() !== activeRecord;
-    if (save) save.disabled = moved || studioSaving();
+    if (save) save.disabled = moved;
     slot.inspectorBlockedSave = moved && save;
     var message = showError(slot, title, 'save', document.getElementById('lg-section-error'),
       reason + (moved ? ' Reselect the part to try again.' : ''));
@@ -181,7 +179,7 @@ export function widgetClientTable(lazy = false): string {
       slot.inspectorPageError = null;
     }
     if (slot.inspectorBlockedSave) {
-      slot.inspectorBlockedSave.disabled = studioSaving();
+      slot.inspectorBlockedSave.disabled = false;
       slot.inspectorBlockedSave = null;
     }
   }

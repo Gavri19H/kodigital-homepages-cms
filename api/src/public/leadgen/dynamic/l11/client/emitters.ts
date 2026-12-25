@@ -231,18 +231,6 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     else send();
   }
 
-  // Answers Skip took back, kept only for a Skip that is refused.
-  const held: typeof typed = new Map();
-  function takenBack(keys: string[], back: boolean) {
-    const [from, to] = back ? [held, typed] : [typed, held];
-    if (!back) held.clear();
-    for (const key of keys) {
-      const waiting = from.get(key);
-      if (waiting) to.set(key, waiting);
-      from.delete(key);
-    }
-  }
-
   function start() {
     // Connectors can emit page_view before the Flow pack's boot hook installs its getter.
     const ready = window[DYN_READY_GLOBAL];
@@ -255,6 +243,6 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   }
 
   return {
-    start, screenEnter, screenLeave, answer, takenBack, secretKeys, pickedQuestion, beforeNext,
+    start, screenEnter, screenLeave, answer, secretKeys, pickedQuestion, beforeNext,
   };
 }
