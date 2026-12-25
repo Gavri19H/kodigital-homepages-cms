@@ -96,6 +96,20 @@ export async function openStage(): Promise<Stage> {
   }));
   const partnersOf = (email: string, answeredOnly: boolean) => [...new Set(leads.filter((l) => l.email === email && (!answeredOnly || l.answered)).map((l) => l.partner))].sort();
 
+  // The database of the rig gives no rows for a SELECT inside a batch, so an auction would run as if it had no Buckets. D1 gives
+  // them; so does this one, for the admin's routes and the visitor's.
+  const base = rig.bindings.DB, words = new WeakMap<object, string>(), prepare = base.prepare.bind(base);
+  base.prepare = (sql: string) => { const st = prepare(sql); words.set(st, sql); return st; };
+  base.batch = async (all: Obj[]) => {
+    await prepare("BEGIN").run();
+    try {
+      const out: unknown[] = [];
+      for (const st of all) out.push(await (/^\s*(SELECT|WITH)\b/i.test(words.get(st) ?? "") ? st.all() : st.run()));
+      await prepare("COMMIT").run();
+      return out;
+    } catch (e) { await prepare("ROLLBACK").run(); throw e; }
+  };
+
   // ---- bindings: one statement or batch after the other, as D1 does it
   let lane: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => { const mine = lane.then(work, work); lane = mine.catch(() => undefined); return mine; };
@@ -209,11 +223,11 @@ export async function openStage(): Promise<Stage> {
       answer_maps: o.partners.map((p) => ({ question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", offer_id: offers[p].id, offer_payload_field_path: "lead.email", provider_expected_type: "string", required_for_offer: false }))
     });
     const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
-    const auction = await api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: q.id, status: "active", auction_type: "dynamic" });
+    const auction = await api("POST", "/auctions", { auction_name: "Auction " + slug, quote_id: q.id, status: "active" });
     await api("PUT", `/auctions/${auction.id}/offers`, { offers: o.partners.map((p, static_order) => ({ offer_placement_id: offers[p].placement, static_order, enabled: true })) });
     // Ten seconds for a partner, so that a slow machine never turns a slow partner into a silent one. The limit belongs to the
     // Bucket's share; the auction's own route drops it without a word, so it is read back.
-    const shares = async () => ((await api("GET", `/auctions/${auction.id}/buckets`)).buckets as Obj[]);
+    const shares = async () => ((await api("GET", `/auctions/${auction.id}/buckets`)).items as Obj[]);
     for (const b of await shares()) await api("PATCH", `/auctions/${auction.id}/buckets/${b.public_id}`, { shares: b.shares.map((s: Obj) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct, settings: { ...s.settings, timeout_ms: 10_000 } })) });
     const limits = (await shares()).flatMap((b) => b.shares.map((s: Obj) => s.settings.timeout_ms));
     if (!limits.length || limits.some((l) => l !== 10_000)) throw new Error("the partners' time limit was not saved: " + limits.join(", "));
