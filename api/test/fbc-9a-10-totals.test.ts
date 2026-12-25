@@ -263,10 +263,12 @@ it("uses the PayPro confirm amount including the provider's currency digits", as
   expect(page.pay().textContent).toBe("Pay " + yen);
 });
 
-it("shows the actual charge currency in a separate summary while the plan uses display currency", async () => {
+it("repeats the card's converted price in a separate summary and on Pay", async () => {
   const page = await checkout({ splitSummary: true, convertDisplay: true, preparedCents: 1299 });
   expect(page.find("[data-l9-line] [data-l9-amount]")!.textContent).toContain("22.49");
-  expect([page.summary(), page.pay().textContent]).toEqual(["Total today:$16.99", "Pay $16.99"]);
+  // X108 (3): the pay button shows the same price as the card above it; the amount and currency charged stand beside the button.
+  expect([page.summary(), page.pay().textContent]).toEqual(["Total today:€15.29", "Pay €15.29"]);
+  expect(page.find(".lg-dyn-pay-charge")!.textContent).toBe("$16.99 USD");
   await page.expire();
   expect([page.summary(), page.pay().textContent]).toEqual(["Total today:$12.99", "Pay $12.99"]);
   await page.purchase();
