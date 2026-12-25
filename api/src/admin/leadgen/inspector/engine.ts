@@ -2067,6 +2067,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       .map(function (name) { return { name: name, note: press[name] }; });
     waiting = waiting.concat(turns);
     saveQueue = saveQueue.then(function () {
+      press = notePress();
       var next = Promise.resolve();
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
