@@ -25,13 +25,9 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
     for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.
       engine.goTo(to);
-      if (engine.current() === from) {
-        const el = engine.sectionEl(to), here = engine.sectionEl(from);
-        if (el && here) { here.hidden = true; el.hidden = false; here.style.display = "none"; el.style.display = "block"; }
-        return;
-      }
+      if (engine.current() === from) continue;
       // The second tap of a double press must not land on the new screen.
-      const swallow = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+      const swallow = () => { const next = engine.config.sections.length - 1; if (engine.current() < next) engine.goTo(next); };
       window.addEventListener("click", swallow, true);
       setTimeout(() => window.removeEventListener("click", swallow, true), SECOND_TAP_MS);
       return;
