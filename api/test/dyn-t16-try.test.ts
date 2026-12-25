@@ -249,7 +249,9 @@ describe.skipIf(!hasSqlite)("press rows", () => {
   for (const num of ["", "12"]) it("5" + num, () => row("5" + num, "", async is => {
     const at = section(), t = await tab(); await start(at, t, num || undefined); const want = await at.field(t.page).count() ? await at.field(t.page).inputValue() : "";
     const h = await running(t, at); await screenSettings(t.page);
-    await t.page.locator("button:visible, label:visible, option").filter({ hasText: /^\s*Chosen screen\s*$/ }).first().click(); h.release(); const seen = await watch(t.page, 4000);
+    await t.page.locator('[data-insp-tab-btn="Flow"]:visible').first().click(); await t.page.waitForTimeout(300);
+    const chip = t.page.locator("[data-insp-control]:visible button:visible").filter({ hasText: /chosen screen/i }).first();
+    is("(said) chip", await chip.count() > 0, (await words(t.page)).slice(-70).join("|").slice(0, 900)); await chip.click({ timeout: 3000 }); h.release(); const seen = await watch(t.page, 4000);
     is("text", (await at.stored()).endsWith(" and more"), [await at.stored(), want]); is("no Saved", ![...seen].some(w => SAVED.test(w)));
     is("counter", n(t, at.id) === num, n(t, at.id)); is("says", /Choose a screen/i.test(await seenOf(t.page)), await seenOf(t.page)); is("Save on", await at.save(t.page).isEnabled());
   }), 90_000);
@@ -262,8 +264,12 @@ describe.skipIf(!hasSqlite)("press rows", () => {
   }), 90_000);
   it("3 and 7", () => row("3 and 7", "", async is => {
     const at = section(11), t = await tab(), p = t.page; await start(at, t);
-    const stays = p.locator('[aria-label="Stays for"]:visible, [data-insp-control$="/stays-for"]:visible input').first();
-    const open = async (q: Page) => { await q.locator("[data-outline-row=part]").filter({ hasText: /Pick/ }).first().click(); await q.waitForTimeout(400); await q.locator('[data-insp-tab-btn="Action"]:visible').first().click(); await q.waitForTimeout(400); };
+    const stays = p.locator('[data-insp-control="part-choice/action/message-after-an-answer/stays-for"] input:visible').first();
+    const open = async (q: Page) => {
+      const rows = q.locator("[data-outline-row=part]"), act = q.locator('[data-insp-tab-btn="Action"]:visible').first(), f = q.locator('[data-insp-control="part-choice/action/message-after-an-answer/stays-for"] input:visible');
+      for (let i = 0; i < 24 && !await f.count(); i++) { await rows.nth(i % await rows.count()).click(); await q.waitForTimeout(300); if (await act.count()) { await act.click(); await q.evaluate(() => (globalThis as any).document.querySelectorAll("details").forEach((d: any) => { d.open = true; })); await q.waitForTimeout(300); } }
+      if (!await f.count()) console.log("reads late ROWS " + (await rows.allInnerTexts()).join("|") + " :: " + (await words(q)).slice(-90).join("|").slice(0, 1300));
+    };
     await open(p); is("(said) field", await stays.count() > 0, (await words(p)).slice(-60).join("|").slice(0, 900));
     await put(p, stays, "5"); const h = await running(t, at); await put(p, stays, "1"); h.release(); const seen = await watch(p, 4000);
     const mine = () => t.sent.filter(s => /theme/.test(s.path)).map(s => s.body.slice(0, 200));
