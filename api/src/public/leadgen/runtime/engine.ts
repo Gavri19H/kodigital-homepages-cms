@@ -993,7 +993,7 @@ export class LgEngine {
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
     // The noted entries count like entries made now, on their own screen only.
     if (this.visiblePageIndices().includes(0)) for (const [input, value] of early) {
-      input.value = value;
+      input.value = value.slice(0, 9);
       /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
       if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
       if (this.handleInputEvent(input, true)) continue;
