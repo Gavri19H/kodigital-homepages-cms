@@ -70,7 +70,9 @@ describe("the stand-in card company does what its public pages say", () => {
 
 describe("T20.1 trial, first plan, next plan", () => {
   let shop: Shop | undefined;
-  afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);
+  const report: string[] = [];
+  // The shop keeps the console quiet while it is open, so the lines come after it.
+  afterEach(async () => { await shop?.close(); shop = undefined; for (const text of report.splice(0)) console.log(text); }, 30_000);
   afterAll(closeBrowser, 30_000);
 
   const words = async () => (await shop!.page.evaluate(() => (globalThis as unknown as Fields).document.body.innerText as string)).replace(/\s+/g, " ").slice(0, 500);
@@ -106,8 +108,6 @@ describe("T20.1 trial, first plan, next plan", () => {
     expect(cardCompany.subs.filter(sub => sub.state === "running"), "one running subscription").toHaveLength(1);
     return list;
   }
-  const report: string[] = [];
-  afterEach(() => { for (const text of report.splice(0)) console.log(text); });
   const ROW1 = [line(7, 699), ...fourWeekly(14)];
 
   it("row 1: plan A with 7 free days", async () => {
