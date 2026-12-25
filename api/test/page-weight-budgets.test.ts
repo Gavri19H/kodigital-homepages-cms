@@ -24,7 +24,10 @@ const budgets = [
   { page: "tag",      raw: 18_432,  brotli: 4_096,  path: "/tag/editors-picks",             content: ".home-grid--tag .card" },
   { page: "page",     raw: 12_288,  brotli: 4_096,  path: "/page/our-desk",                 content: ".page-content p" },
   { page: "listicle", raw: 36_864,  brotli: 10_240, path: "/morning-guide",                 content: ".lst-section h3", variant: "lst:ver_guide" },
-  { page: "quote",    raw: 110_592, brotli: 18_432, path: "/lg/home",                       content: "[data-lg-section] .lg-headline", variant: "lg:" + quoteId("lgn") },
+  // With a Google Analytics id the page also carries the script that keeps personal data out of its address
+  // (117,365 raw, 20,278 Brotli; raised by the owner 2026-12-25). Without one the older limit stands.
+  { page: "quote",    raw: 118_784, brotli: 20_480, path: "/lg/home",                       content: "[data-lg-section] .lg-headline", variant: "lg:" + quoteId("lgn") },
+  { page: "quote without Google Analytics", raw: 110_592, brotli: 18_432, path: "/lg/home", content: "[data-lg-section] .lg-headline", variant: "lg:" + quoteId("lgn") },
 ];
 
 function seedEditorial(db: SqliteDb): void {
@@ -165,6 +168,8 @@ describe("public page weight budgets", () => {
 
   it.each(budgets)("$page fits its HTML budgets and first-paint constraints", async budget => {
     const url = new URL(budget.path, origin);
+    const withoutGa = budget.page === "quote without Google Analytics";
+    if (withoutGa) sqlite.prepare("UPDATE leadgen_site_quotes SET settings_overrides_json = '{}'").run();
     const response = await honoFetch(new Request(url, { headers: { "x-cms-variant": budget.variant ?? "human" } }), env);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/^text\/html\b/i);
@@ -207,6 +212,7 @@ describe("public page weight budgets", () => {
       expect(widths).toEqual([640, 1280, 1600]);
       expect(Math.min(...widths), "375px phone hero").toBeLessThanOrEqual(2 * 375);
     }
+    if (withoutGa) expect(html).not.toContain(ga4);
     if (budget.page === "quote") {
       expect(doc.querySelector('[data-frame-region="header"] img')).not.toBeNull();
       expect(doc.querySelectorAll('[data-frame-region="brand_logos"] img').map(img => img.getAttribute("alt")))
