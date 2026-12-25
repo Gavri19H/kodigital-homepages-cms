@@ -82,17 +82,16 @@ it("row 2: a visitor pays the plan's own price, without a coupon", async () => {
 it("row 3: another text of the Checkout is changed and saved, and the list still stands there", async () => {
   await listAlone();
   await openCheckout(editor, rig, checkout.public_id, quote.id);
-  // 'Button text' of the Checkout: the panel shows it in one of the views of the part.
-  const words = editor.locator("#l9-button[data-dyn-spans]"), ways: string[] = [];
-  const views = await editor.locator("[data-outline-view]").evaluateAll((all: Obj[]) => all.map(el => String(el.dataset.outlineView)));
-  const tabs = await editor.locator("[data-insp-tab-btn]:visible").evaluateAll((all: Obj[]) => all.map(el => String(el.dataset.inspTabBtn)));
-  for (const way of [...tabs.map(name => `[data-insp-tab-btn="${name}"]:visible`), ...views.map(name => `[data-outline-view="${name}"]`)]) {
-    if (await words.isVisible()) break;
-    ways.push(way);
-    await editor.locator(way).first().evaluate((el: Obj) => el.click());
-    await editor.waitForTimeout(400);
+  // Another text of the Checkout: the first of its own text boxes the panel shows, whatever tab and group it stands in.
+  const box = editor.locator('textarea[id^="l9-"][data-dyn-spans]:visible').first();
+  for (const tab of await editor.locator("[data-insp-tab-btn]:visible").all()) {
+    if (await box.count()) break;
+    await tab.click();
+    for (const group of await editor.locator("details:not([open]) > summary:visible").all()) { if (!await box.count()) await group.click(); }
   }
-  if (!await words.isVisible()) { await picture(editor, "2-no-words"); throw new Error("no way to the button's text: " + ways.length + await words.evaluate((el: Obj) => { const out = []; for (let up = el; up; up = up.parentElement) if (!up.checkVisibility() && up.parentElement?.checkVisibility() || up.tagName === "DETAILS" || up.hidden) out.push(up.outerHTML.slice(0, 200)); return " HIDDEN BY " + out.join(" // "); })); }
+  if (!await box.count()) { await picture(editor, "2-no-words"); throw new Error("no text of the Checkout is shown: " + (await seen(editor)).slice(-900)); }
+  const words = editor.locator("#" + await box.getAttribute("id") + "[data-dyn-spans]");
+  console.error("T30.2 the other text: " + await box.getAttribute("id"));
   await words.fill(OTHER_WORDS);
   await editor.waitForTimeout(400);
   await saveSection(editor);

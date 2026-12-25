@@ -36,7 +36,7 @@ async function extraOffer(width: number, name: string) {
   for (let i = 0; i < 20 && !paypro.length; i++) { if (await pay.isVisible() && await pay.isEnabled()) await pay.click().catch(() => {}); await page.waitForTimeout(500); }
   expect(paypro, "PayPro's shop opens for plan B").toHaveLength(1);
   rig.side.payproPaid.push({ attemptId: paypro[0]!.url.searchParams.get("x-attemptId")!, at: new Date().toISOString() });
-  const accept = page.locator('[data-question-id="shop_extra"] button:visible, [data-lg-part^="Checkout"] button:visible').filter({ hasText: /\$9\.99|add|yes|coaching/i }).first();
+  const accept = page.getByRole("button", { name: "Add to my plan" });
   await page.getByText("9.99").first().waitFor({ timeout: 40_000 });
   await accept.click();
   await expect.poll(() => paypro.length, { timeout: 15_000 }).toBe(2).catch(async error => {
