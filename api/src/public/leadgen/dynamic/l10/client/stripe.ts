@@ -270,7 +270,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const host = uiHost;
       ui.pay.hidden = true;
       ui.express.hidden = true;
-      if (reason === "already_purchased" || reason === "declined") return showWayOn(host, ui, ctx.engine, message);
+      if (reason === "already_purchased") return showWayOn(host, ui, ctx.engine, message);
       ui.showError(message, retry && (() => {
         if (!awaitingRetry || busy || !ctx.active() || host !== ctx.el) return;
         awaitingRetry = false;
