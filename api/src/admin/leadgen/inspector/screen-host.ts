@@ -266,7 +266,7 @@ export function savedThemeProviderScript(themeId: string): string {
     return request().then(function (stored) {
       if (changed.filter(function (path) {
         if (same(stored.item, record, path)) return false;
-        if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = turn; }
+        if (!same(stored.item, loaded, path)) { put(loaded, path, stored.item); refused[path] = presses; }
         return refused[path] >= turn; // a press from before the refusal is no second one
       }).length) throw clash;
       var next = JSON.parse(JSON.stringify(stored.item));
