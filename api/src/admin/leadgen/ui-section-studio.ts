@@ -22495,7 +22495,7 @@ ${inspector ? `        saveRunning = false;
       }).catch(function () {
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
-      })${inspector ? `.then(function () { saveRunning = false; });
+      })${inspector ? `.then(function () { saveRunning = false; if (!window.__once) { window.__once = true; saveBtn.disabled = false; saveBtn.click(); setTimeout(function () { var y = document.querySelector('[data-insp-save-all]'); if (y) { y.click(); } }, 300); } });
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
