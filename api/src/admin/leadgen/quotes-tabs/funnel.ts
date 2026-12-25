@@ -1907,7 +1907,6 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var saveBtn = byId('lg-variant-save');
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {
-      if (saveRunning) { window.__again = true; return; }
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
       var warned = 0;
@@ -1970,7 +1969,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
       }).catch(function (err) {
         saveBtn.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error');
-      })${inspectorHost ? ".then(function () { saveRunning = false; if (window.__again) { window.__again = false; saveBtn.click(); } })" : ""};
+      })${inspectorHost ? ".then(function () { saveRunning = false; })" : ""};
     });
   }
 
@@ -5468,7 +5467,7 @@ ${inspectorHost ? `        sentVariant = deepClone(collectPayload());
 ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) { typedIn = el; }
 ` : ""}    markDirty();
   }
-  root.addEventListener('input', function (ev) { markDirtyFor(ev.target); if (saveBtn) { saveBtn.disabled = false; } });
+  root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
