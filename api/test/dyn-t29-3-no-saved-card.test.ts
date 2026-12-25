@@ -4,7 +4,8 @@ import { openShop, type Shop } from "./helpers/dyn-t29-shop.js";
 // T29.3 An extra offer without a saved card (P09:R7-067: the visitor sees the correct reason).
 const LONG = 400_000;
 const NO_CARD = /\bno (saved )?card\b|card (is|was) not saved|card isn.t saved|(don.t|do not) have a saved card/i;
-const NOTHING_BOUGHT = /nothing (was|has been) (bought|purchased|charged)|(was|were|have) not (been )?(charged|bought)|weren.t charged/i;
+// The page asks for the meaning, not for words. "No purchase was made" was added after the first run showed it.
+const NOTHING_BOUGHT = /no purchase (was|has been) made|nothing (was|has been) (bought|purchased|charged)|(was|were|have) not (been )?(charged|bought)|weren.t charged/i;
 
 describe("T29.3 the app account refuses the extra offer", () => {
   let shop: Shop;
