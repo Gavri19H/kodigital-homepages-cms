@@ -167,21 +167,32 @@ export function screenHostScript(inStudio: boolean): string {
   });
   var save = document.querySelector('[data-insp-host-save]');
   var status = document.querySelector('[data-insp-host-status]');
+  var running = 0;
   function paintSave() { if (save) save.disabled = !(inspector.canSave && inspector.canSave()); }
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
     if (status) status.hidden = true;
+    running++;
     return inspector.saveOwners().then(function (report) {
+      running--;
       if (status) {
+        // Typed while the save ran, or on its way with a later press: not covered by this answer.
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
+          : running ? 'Saving…'
+          : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
         status.hidden = false;
       }
       paintSave();
       return report;
-    });
+    }, function (error) { running--; throw error; });
   };
+  // The Themes page. The funnel editor asks for its whole page (quotes-tabs/funnel.ts), the offer pages have their own.
+  if (save && window.addEventListener) window.addEventListener('beforeunload', function (event) {
+    if (!Array.isArray(window.__LG_THEME_FUNNELS__)) return;
+    if (running || (inspector.canSave && inspector.canSave())) { event.preventDefault(); event.returnValue = ''; }
+  });
   if (save) save.addEventListener('click', function () { inspector.hostSave(); });
   var requested = window.location && window.location.search && typeof URLSearchParams !== 'undefined'
     ? new URLSearchParams(window.location.search).get('screen') : null;
