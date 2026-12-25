@@ -64,3 +64,23 @@ it.each([...NAMES, ["Continue buttons", "Continue"]])("%s: the canvas draws what
     expect(seen[`canvas ${width}`]![id!], `${width} px`).toEqual(page);
   }
 });
+it("after a repaint the last copy stands at once, and a payment step shows a still form without a frame of the payment company", async () => {
+  const pay = plan("o_0", "cards", true, { size: "large" });
+  (pay.props as Obj).show = { plans: true, summary: true, payment: true, guarantee: false };
+  await both.show([pay, next()]);
+  await both.measure("canvas", 390 as never, read, ["o_0"]);
+  const handle = await both.page.waitForSelector("#lg-studio-canvas-frame", { state: "attached" }), frame = (await handle.contentFrame())!;
+  await frame.waitForSelector("[data-l9-plan-size=large] [data-l9-still-form]", { state: "attached", timeout: 20_000 });
+  const seen = await frame.evaluate(async () => {
+    const d = (globalThis as any).document, region = d.getElementById("lg-studio-canvas-render"), host = region.querySelector('[data-lg-dyn="Checkout"]');
+    const height = () => region.querySelector("[data-l9-plan]").getBoundingClientRect().height, before = height();
+    // What the editor's repaint does: new nodes with the server's drawing.
+    const fresh = region.cloneNode(true), again = fresh.querySelector('[data-lg-dyn="Checkout"]');
+    for (const a of [...again.attributes]) if (a.name.startsWith("data-l9-")) again.removeAttribute(a.name);
+    again.innerHTML = '<div data-l9-preview data-l9-priced><button data-l9-plan="x">first drawing</button></div>';
+    region.replaceChildren(...fresh.childNodes);
+    await Promise.resolve(); await new Promise(done => (globalThis as any).requestAnimationFrame(done));
+    return { before, after: height(), first: region.textContent.includes("first drawing"), frames: d.querySelectorAll("iframe").length, text: region.querySelector("[data-l9-still-form]")?.textContent, host: !!host };
+  });
+  expect(seen).toEqual({ before: seen.before, after: seen.before, first: false, frames: 0, text: "Card numberMM / YYCVCPay", host: true });
+});

@@ -6,12 +6,32 @@ import { installPlayOffers } from "./play";
 // helper frame, here on the page's own markup. The canvas gets a copy without handlers. No screen is entered: no payment form, no event.
 export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (function () {
   var packs = ['l1', 'l1-calc', 'l6-text', 'l9', 'l9-payment', 'l9-layout', 'l9-onetap'], helper;
+  var last = {}, sheetCss = '', rootMarks = {};
+  // The payment company draws its form itself; the canvas shows a still picture of one and asks the company nothing.
+  var field = function (name) { return '<span class="lg-input" style="display:block;box-sizing:border-box;flex:1 1 8em;opacity:.7">' + name + '</span>'; };
+  var form = '<div data-l9-still-form aria-hidden="true" style="display:flex;flex-wrap:wrap;gap:var(--lg-space-sm)"><span style="flex:1 0 100%">' +
+    field('Card number') + '</span>' + field('MM / YY') + field('CVC') + '<span class="lg-btn" style="flex:1 0 100%;box-sizing:border-box;text-align:center">Pay</span></div>';
   var hosts = '[data-lg-dyn="Checkout"]', all = Array.prototype.forEach;
-  return function (doc, region, preview, current) {
+  // A repaint of the canvas brings the server's first drawing back: the last copy stands in its place until the new one is there.
+  paint.keep = function (doc, region) {
+    all.call(region.querySelectorAll(hosts), function (host) {
+      var copy = last[host.dataset.lgDynId];
+      if (!copy || !host.querySelector('[data-l9-priced]')) return;
+      host.l9Server = host.innerHTML;
+      put(host, copy);
+      sheets(doc);
+    });
+  };
+  return paint;
+  function restore(region) {
+    all.call(region.querySelectorAll(hosts), function (host) { if (host.l9Server) host.innerHTML = host.l9Server; host.l9Server = null; });
+    last = {};
+  }
+  function paint(doc, region, preview, current) {
     if (helper) helper.remove();
     helper = null;
     var offers = preview.studio_offers;
-    if (!offers || !Object.keys(offers).length) return;
+    if (!offers || !Object.keys(offers).length) return restore(region);
     var page = new DOMParser().parseFromString(preview.events_html, 'text/html');
     var config = JSON.parse(page.getElementById('lg-config').textContent);
     all.call(page.querySelectorAll('script'), function (script) {
@@ -47,24 +67,41 @@ export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (fu
     });
     own.srcdoc = '<!doctype html>' + page.documentElement.outerHTML;
     document.body.appendChild(own);
-  };
+  }
+  function put(host, copy) {
+    Object.keys(copy.marks).forEach(function (name) { host.setAttribute(name, copy.marks[name]); });
+    Object.keys(copy.vars).forEach(function (name) { host.style.setProperty(name, copy.vars[name]); });
+    host.innerHTML = copy.html;
+    all.call(host.querySelectorAll('[data-l9-pay]:empty'), function (slot) { slot.innerHTML = form; });
+    all.call(host.querySelectorAll('button,input,[tabindex]'), function (el) { el.tabIndex = -1; });
+  }
+  function sheets(doc) {
+    Object.keys(rootMarks).forEach(function (name) { doc.documentElement.setAttribute(name, rootMarks[name]); });
+    var sheet = doc.getElementById('lg-l9-canvas') || doc.head.appendChild(doc.createElement('style'));
+    sheet.id = 'lg-l9-canvas';
+    if (sheet.textContent !== sheetCss) sheet.textContent = sheetCss;
+  }
   function copy(doc, region, from, drawn) {
-    var done = false;
+    var marks = function (el) { var out = {}; all.call(el.attributes, function (a) { if (/^data-l9-/.test(a.name)) out[a.name] = a.value; }); return out; };
+    var next = {};
     drawn.forEach(function (source) {
       if (source.dataset.l9State !== 'ready') return;
-      var host = region.querySelector(hosts + '[data-lg-dyn-id="' + CSS.escape(source.dataset.lgDynId) + '"]');
-      if (!host) return;
-      done = true;
-      all.call(source.attributes, function (attr) { if (/^data-l9-/.test(attr.name)) host.setAttribute(attr.name, attr.value); });
-      all.call(source.style, function (name) { if (/^--/.test(name)) host.style.setProperty(name, source.style.getPropertyValue(name)); });
-      host.innerHTML = source.innerHTML;
-      all.call(host.querySelectorAll('button,input,[tabindex]'), function (el) { el.tabIndex = -1; });
+      var vars = {};
+      all.call(source.style, function (name) { if (/^--/.test(name)) vars[name] = source.style.getPropertyValue(name); });
+      next[source.dataset.lgDynId] = { marks: marks(source), vars: vars, html: source.innerHTML };
     });
-    if (!done) return;
-    all.call(from.documentElement.attributes, function (attr) { if (/^data-l9-/.test(attr.name)) doc.documentElement.setAttribute(attr.name, attr.value); });
-    var sheet = doc.getElementById('lg-l9-canvas') || doc.head.appendChild(doc.createElement('style')), css = '';
-    sheet.id = 'lg-l9-canvas';
+    all.call(region.querySelectorAll(hosts), function (host) {
+      var now = next[host.dataset.lgDynId];
+      if (!now) { if (host.l9Server) host.innerHTML = host.l9Server; host.l9Server = null; return; }
+      all.call(Array.prototype.slice.call(host.attributes), function (a) { if (/^data-l9-/.test(a.name)) host.removeAttribute(a.name); });
+      put(host, now);
+    });
+    last = next;
+    if (!Object.keys(next).length) return;
+    var css = '';
+    rootMarks = marks(from.documentElement);
     all.call(from.querySelectorAll('style:not([data-l9-base])'), function (style) { css += style.textContent + '\\n'; });
-    sheet.textContent = css.replaceAll('#lg-funnel-root', '#lg-studio-canvas-render');
+    sheetCss = css.replaceAll('#lg-funnel-root', '#lg-studio-canvas-render');
+    sheets(doc);
   }
 })();`;

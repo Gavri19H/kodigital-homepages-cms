@@ -158,7 +158,10 @@ export const bindChartCanvas = `(function () {
       if (current && helper && helper.contentWindow.__LG_DYN__) helper.contentWindow.__LG_DYN__.c('screenLeave', 0, current);
       region = next; previous = null; current = null;
       if (!region) return;
-      observer = new MutationObserver(schedule);
+      // The observer runs before the browser paints, so the first drawing is never seen between two copies.
+      var keep = function () { if (anyHost !== chartHost) inspector.paintCheckouts.keep(doc, region); };
+      keep();
+      observer = new MutationObserver(function () { keep(); schedule(); });
       observer.observe(region, { childList: true });
       schedule();
     }
