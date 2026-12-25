@@ -214,7 +214,9 @@ const visitorHtmlHash = "3e453119496a02a9cfd7a7b84b9abcf75289da9cd6c245d02c4fe64
 it.each([
   { path: "visitor", sha256: visitorHtmlHash, statements: 19, rounds: 8, rules: 1 },
   { path: "lg:", sha256: "5a9eca6e9cbbb4ca433272c4888a8ef798855f2beb0245d27e320678b176728c",
-    statements: 4, rounds: 3, rules: 0 },
+    // The rules ride in the same statement: an answer rule can lead to another
+    // funnel, whose sections this shared page must already hold (T01).
+    statements: 4, rounds: 3, rules: 1 },
 ])("serves the pinned cold $path shell", async ({ path, sha256, statements, rounds, rules }) => {
   const res = await request(landing, path === "lg:" ? publicId("lgn", 2) : undefined);
   expect(res.status).toBe(200);
