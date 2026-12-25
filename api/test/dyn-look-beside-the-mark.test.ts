@@ -262,12 +262,13 @@ it.each(["row", "row@desktop"])("plans as a plain list, Side by side (%s), stay 
 // The distance between a question's label and its box is the question's own: a space around the question leaves it as it is.
 describe.each(WIDTHS)("a space around a question leaves the distance between its label and its box, at %i", width => {
   const asCars = (type: string) => (n: Obj) => { carButtons(n); n.type = type; };
+  const plain = (n: Obj) => { n.props = {}; }, CARD_GAP = width === 390 ? 12 : 18; // the fixture's number has a unit switch; a plain one is meant
   const KINDS: [name: string, entry: string, role: string, on?: (n: Obj) => void][] = [
-    ...["date", "number", "email", "phone", "zip", "free-text", "amount"].map((kind): [string, string, string] => [kind, `part-${kind}`, "input"]),
+    ...["date", "number", "email", "phone", "zip", "free-text", "amount"].map((kind): [string, string, string, typeof plain] => [kind, `part-${kind}`, "input", plain]),
     ["car, drop-down", "part-car", "answer_list"], ["car, buttons", "part-car", "answer_list", asCars("ButtonAnswerGroup")], ["car, cards", "part-car", "answer_list", asCars("IconCardAnswerGrid")],
     ["car model, drop-down", "part-car", "answer_list", n => put(n, "props.vehicle_asks", "model")], ["car model, field", "part-car", "input", n => put(n, "props.vehicle_asks", "model")],
   ];
-  it.each(KINDS)("%s", async (_name, entry, role, on) => {
+  it.each(KINDS)("%s", async (name, entry, role, on) => {
     const drawn = async (place: "none" | "older" | "look") => {
       const parts = ["part-text", entry, "part-text"].map(e => part(e, serial++)), n = parts[1]!;
       on?.(n); put(n, "props.label", "Words of label");
@@ -281,7 +282,8 @@ describe.each(WIDTHS)("a space around a question leaves the distance between its
         return [box(words).top - box(above).bottom, inner.top - box(words).bottom, box(below).top - inner.bottom].map(Math.round);
       }, parts.map(p => ROOT(p.question_id))));
     };
-    const none = await drawn("none"), own = [32, none[1], 32];
+    const none = await drawn("none"), own = [32, /^(?:car|amount)/.test(name) ? CARD_GAP : 4, 32];
+    expect(none[1], "without a space").toBe(own[1]);
     expect({ none, older: await drawn("older"), look: await drawn("look") }).toEqual({ none, older: own, look: own });
   }, TIMEOUT);
 });

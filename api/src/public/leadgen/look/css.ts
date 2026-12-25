@@ -1490,6 +1490,20 @@ function carDropdownCss(scope: string, partScope: string, look: Looks, breakpoin
       .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");
 }
 
+/** A car question drawn as buttons or cards: the space of its list goes around its label, its list and its help line, as
+ *  its older place does (l3/client/place.ts). The list itself then has none, so the label keeps its distance. */
+function carListCss(scope: string, partScope: string, look: Looks, breakpoints: LookBreakpoints, part: LookCssOptions & { layoutPart?: boolean }): { look: Looks; css: string } {
+  const isSpace = (key: string) => /^place\.(?:above|below)(?:@|$)/.test(key), list = Object.entries(look.answer_list ?? {});
+  if (!list.some(([key]) => isSpace(key))) return { look, css: "" };
+  const slot = Object.keys(look.slot ?? {}).filter(isSpace).map(key => key.split("@")[0]);
+  const box = { input: Object.fromEntries(list.filter(([key]) => isSpace(key) && !slot.includes(key.split("@")[0]!))) } as Looks;
+  return {
+    look: { ...look, answer_list: Object.fromEntries(list.filter(([key]) => !isSpace(key))) } as Looks,
+    css: (drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part))
+      .replaceAll(FIELD_BOXES, ":is(.lg-answer-group,.lg-card-grid)"),
+  };
+}
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
@@ -1514,8 +1528,11 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
   for (const [id, { node, layoutPart }] of parts) {
     const part = { partScope: partScopeOf(id), roles: opts.roles, design: opts.design ?? getFunnelDesign(), layoutPart, badgeText: hasBadgeText(node) };
     const levels = typeof node.type === "string" ? opts.levels : undefined;
-    css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
-      lookSideCss(scope, node.look as Looks, breakpoints, part);
+    const carList = !dropdowns.has(id) && isObj(node.props) && node.props.choice_source === "vehicle"
+      ? carListCss(scope, part.partScope, node.look as Looks, breakpoints, part) : undefined;
+    const look = carList?.look ?? node.look as Looks;
+    css += drawLooks(scope, look, breakpoints, part, roleRules, true, levels) + lookSideCss(scope, look, breakpoints, part);
+    if (carList) css += carList.css;
     if (dropdowns.has(id)) css += carDropdownCss(scope, part.partScope, node.look as Looks, breakpoints, part);
     if (dropdowns.has(id)) css += labelledBoxGap(scope, part.partScope, node.look as Looks, part.design);
   }
