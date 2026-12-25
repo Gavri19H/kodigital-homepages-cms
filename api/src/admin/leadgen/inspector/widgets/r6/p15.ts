@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../../../save-fetch";
 import { embedFn } from "../../../embed-fn";
 import { VALUES_WIDGET_SCRIPT } from "../../../../../public/leadgen/dynamic/r6-p15/values-editor";
 import { BOARD_AB_SCRIPT } from "../../../../../public/leadgen/dynamic/r6-p15/board-ab-editor";
@@ -165,8 +166,9 @@ function inspectorScreenScript(): string {
   var panel = document.querySelector('[data-insp-entry="fn-check"]');
   if (!panel || !issuePanel) return;
   var url = '/api/admin/leadgen/dyn/r6-p15/quotes/' + encodeURIComponent(editor.getAttribute('data-quote-public-id')) + '/check-preference';
+  ${SAVE_FETCH}
   function request(options) {
-    return fetch(url, options).then(function (reply) {
+    return saveFetch(url, options).then(function (reply) {
       if (!reply.ok) throw new Error('Could not ' + (options ? 'save' : 'load') + ' the fix preference.');
       return reply.json();
     });

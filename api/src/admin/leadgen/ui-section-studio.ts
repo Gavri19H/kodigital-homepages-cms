@@ -83,6 +83,7 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
+import { SAVE_FETCH, SAVE_TIMEOUT } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -5519,6 +5520,7 @@ ${ENGINE_WAY_SCRIPT}
     });
   }
   var saveInFlight = false, saveEnds;
+  ${SAVE_FETCH}
   function submitInspectorSection(url, options) {
     saveInFlight = true;
     function settled() { saveInFlight = false; }
@@ -5535,7 +5537,7 @@ ${ENGINE_WAY_SCRIPT}
       var body = collectSection();
       var submitted = JSON.stringify(body);
       options.body = submitted;
-      if (!savedSectionBody) { return fetch(url, options); }
+      if (!savedSectionBody) { return saveFetch(url, options); }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
       Object.keys(body).forEach(function (key) {
@@ -5557,7 +5559,7 @@ ${ENGINE_WAY_SCRIPT}
         }
       }
       options.body = JSON.stringify(body);
-      return fetch(url, options).then(function (reply) {
+      return saveFetch(url, options).then(function (reply) {
         if (reply.ok) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
@@ -22495,9 +22497,11 @@ ${inspector ? `        saveRunning = false;
         } else {
           window.location.reload();
         }
-      }).catch(function () {
+      }).catch(function (${inspector ? "error" : ""}) {
         saveBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? `error && error.message === '${SAVE_TIMEOUT}'
+          ? (isNew ? 'The server gives no answer. Look in the Sections list before you press Save again: the section may be there.' : error.message)
+          : ` : ""}'Save request failed'; }
       })${inspector ? `.then(function () { saveRunning = false; });
       saveRunning = saveBtn.disabled = true` : ""};
     });

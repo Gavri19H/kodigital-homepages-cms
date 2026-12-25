@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../../../../admin/leadgen/save-fetch";
 import { embedFn } from "../../../../admin/leadgen/embed-fn";
 import { AB_KINDS } from "./board-ab-model";
 
@@ -19,10 +20,11 @@ var headerUrl = api + 'dyn/r6-p15/quotes/' + encodeURIComponent(quoteId) + '/hea
 var abUrl = api + 'dyn/r6-p15/funnels/' + encodeURIComponent(funnelId) + '/ab';
 var landerUrl = api + 'dyn/r6-p15/variants/' + encodeURIComponent(variantId) + '/lander';
 var kinds = ${JSON.stringify(AB_KINDS)};
+${SAVE_FETCH}
 function request(url, method, body) {
   var headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  return fetch(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
+  return saveFetch(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
     body: body === undefined ? undefined : JSON.stringify(body) }).then(function(response) {
     return response.json().then(function(data) {
       if (!response.ok) throw new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');

@@ -10,6 +10,7 @@
 // nothing to edit.
 // Mounts (draw-api §10 CR-S9-7): "theme-look-top" and "theme-look-end", two empty boxes at the top and the end of the
 // panel. registerLookPanelMount adds a script that runs once per page with (box, { scope, targetId, engine }).
+import { SAVE_FETCH } from "../save-fetch";
 import { embedFn } from "../embed-fn";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { lookPanelKinds, shadowEdit, type LookPanelRole } from "./model";
@@ -120,8 +121,9 @@ export function lookPanelScript(): string {
       return !name || reason.toLowerCase().indexOf(name.toLowerCase()) >= 0 ? reason : name + ': ' + reason;
     }).join(' ') || error.message;
   }
+  ${SAVE_FETCH}
   function call(method, url, body) {
-    return fetch(url, { method: method, credentials: 'same-origin',
+    return saveFetch(url, { method: method, credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (reply) { return read(reply, body.changes); });
   }
@@ -130,7 +132,7 @@ export function lookPanelScript(): string {
   function sendAll(requests) {
     return requests.reduce(function (chain, r) {
       return chain.then(function () {
-        return fetch(r.url, { method: r.method, credentials: 'same-origin',
+        return saveFetch(r.url, { method: r.method, credentials: 'same-origin',
           headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, r.headers || {}),
           body: JSON.stringify(r.body) }).then(read);
       });

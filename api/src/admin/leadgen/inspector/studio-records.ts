@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
 import { INLINE_THEME_LABELS, inlineThemeRefusal } from "../../../public/leadgen/designs/theme-display";
@@ -438,9 +439,10 @@ export function studioRecordsScript(): string {
     });
   }());
 
+  ${SAVE_FETCH}
   function request(path, options) {
     var init = !options && path.endsWith('/frame') ? { headers: { 'X-Look-Version': '1' } } : options;
-    return fetch('/api/admin/leadgen' + path, init).then(function (reply) {
+    return saveFetch('/api/admin/leadgen' + path, init).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;
         try { body = JSON.parse(text); message = body.error || text; } catch (e) {}

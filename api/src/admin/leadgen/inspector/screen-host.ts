@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { renderInspectorV2 } from "./engine";
@@ -222,8 +223,9 @@ export function savedThemeProviderScript(themeId: string): string {
     keys.forEach(function (key) { record = record[key] && typeof record[key] === 'object' ? record[key] : (record[key] = {}); });
     if (value === undefined) delete record[last]; else record[last] = value;
   }
+  ${SAVE_FETCH}
   function request(options, tag) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
+    return saveFetch(url, Object.assign({ credentials: 'same-origin', headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, tag ? { 'If-Match': tag } : {}) }, options || {}))
       .then(function (reply) {
         return reply.text().then(function (text) {
           var body = null;

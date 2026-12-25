@@ -8,6 +8,7 @@
 // Wired by the lane file through registerLookPanelMount (look-panel/panel.ts, draw-api CR-S9-7); this file only
 // builds the argument. The script is browser code run as the body of function (box, ctx), ctx = { scope, targetId,
 // engine }. It writes text with textContent / value only, never innerHTML, so stored text cannot inject markup.
+import { SAVE_FETCH } from "../save-fetch";
 import type { LookPanelMount } from "../look-panel/panel";
 
 export const CUSTOM_STYLING_SUMMARY_TEXT = "Advanced · Custom styling";
@@ -36,10 +37,11 @@ function read(reply) {
     return body;
   });
 }
+${SAVE_FETCH}
 function plan(extra) {
   var body = { scope: ctx.scope, targetId: ctx.targetId };
   Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
-  return fetch(planUrl, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body) }).then(read);
+  return saveFetch(planUrl, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body) }).then(read);
 }
 function sendAll(requests) {
   return requests.reduce(function (chain, r) {
@@ -47,7 +49,7 @@ function sendAll(requests) {
       var h = {};
       Object.keys(headers).forEach(function (k) { h[k] = headers[k]; });
       Object.keys(r.headers || {}).forEach(function (k) { h[k] = r.headers[k]; });
-      return fetch(r.url, { method: r.method, credentials: 'same-origin', headers: h, body: JSON.stringify(r.body) }).then(read);
+      return saveFetch(r.url, { method: r.method, credentials: 'same-origin', headers: h, body: JSON.stringify(r.body) }).then(read);
     });
   }, Promise.resolve());
 }

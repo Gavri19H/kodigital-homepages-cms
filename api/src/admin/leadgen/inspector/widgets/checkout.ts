@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../../save-fetch";
 import { paymentTextDefaults } from "../../../../public/leadgen/dynamic/l10/shared/texts";
 import { CHECKOUT_DEFAULTS } from "../../../../public/leadgen/dynamic/l9/model";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
@@ -308,8 +309,9 @@ const script = String.raw`
       showError(input, byPath.get(input.getAttribute('data-account-path')) || '');
     });
   }
+  ${SAVE_FETCH}
   function request(path, options) {
-    return fetch(api + path, options).then(function (reply) {
+    return saveFetch(api + path, options).then(function (reply) {
       if (reply.ok) return reply.json().then(function (body) {
         return { body: body, etag: reply.headers.get('ETag') };
       });
