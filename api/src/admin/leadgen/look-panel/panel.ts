@@ -230,7 +230,7 @@ export function lookPanelScript(): string {
       (inspector && inspector.enqueue ? inspector.enqueue(first) : first()).catch(function (error) {
         pending = Object.assign(changes, pending);
         unsure = true;
-        status.textContent = whyRefused(error);
+        status.textContent = error && error.name === 'TimeoutError' ? '\u201c' + k.label + '\u201d wasn\u2019t saved: the server didn\u2019t answer. Press Save again.' : whyRefused(error);
       }).finally(function () { saving = false; ready(); });
     });
     return item;

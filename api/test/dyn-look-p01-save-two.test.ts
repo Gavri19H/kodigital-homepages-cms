@@ -83,7 +83,7 @@ async function fixture(scope: Scope, scenario: Case) {
     const write = init.method === "PATCH" || init.method === "PUT";
     const first = write && writes.length === 0;
     if (write) writes.push(body);
-    if (first && scenario === "lost before") { await hold(); throw new Error("Connection lost."); }
+    if (first && scenario === "lost before") { await hold(); throw new DOMException("signal timed out", "TimeoutError"); }
     // Compare two plans built on the same snapshot but sent to the server one after another.
     if (first && ((scope === "part" && scenario !== "lost after") || scenario === "old radius")) await hold();
     const { ctx, promises } = ctxCapture();
@@ -229,7 +229,7 @@ describe.each(["theme", "funnel"] as const)("%s look list", scope => {
 
     card.verify(refused || partial ? border : corners, refused || partial ? 99 : 8, !refused && !partial && !lost);
     if (partial) expect(card.status()).toMatch(/^Not saved:/);
-    if (lost) expect(card.status()).toBe("Connection lost.");
+    if (lost) expect(card.status()).toBe(scenario === "lost before" ? "\u201cAnswer card\u201d wasn\u2019t saved: the server didn\u2019t answer. Press Save again." : "Connection lost.");
     button.verify(key, value, !secondRefused);
     third?.verify(corners, 16);
     const expected: Looks = { ...kept };

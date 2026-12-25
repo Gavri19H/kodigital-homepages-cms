@@ -1983,7 +1983,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
         next = next.then(function () { return saveOwner(providers[name], report); }).catch(function (error) {
-          report.failed.push({ owner: name, message: String(error && error.message || error) });
+          report.failed.push({ owner: name, message: error && error.name === 'TimeoutError'
+            ? '\u201c' + (providers[name].label || 'Settings') + '\u201d wasn\u2019t saved: the server didn\u2019t answer. Press Save again.'
+            : String(error && error.message || error) });
         });
       });
       return next;
