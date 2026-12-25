@@ -98,7 +98,7 @@ window.__LG_DYN__.register("l9-memory", {
         }
         return saved;
       },
-      recovered({ quote, sectionIndex, offerId, planId, mode, checkoutSource, away }) {
+      recovered({ quote, sectionIndex, offerId, planId, mode, checkoutSource }) {
         // L10 can finish before the new tab has loaded the offer or mounted L9's checkout.
         if (quote !== config.quote_id || mode !== "buy" || typeof sectionIndex !== "number" || !Number.isSafeInteger(sectionIndex)) return;
         let legacyAuction = false;
@@ -110,13 +110,12 @@ window.__LG_DYN__.register("l9-memory", {
             if (checkoutSource === undefined) legacyAuction = true;
             return source.auction === checkoutSource;
           }
-          // A new browser can be shown a version that sells another offer. The server named this purchase.
-          return (away || source.offer === offerId) && (checkoutSource === undefined || checkoutSource === source.offer);
+          return source.offer === offerId && (checkoutSource === undefined || checkoutSource === source.offer);
         });
         if (matches) return { quote, sectionIndex, offerId, planId, mode };
         // Old attempts predate the source ID. Finalize verifies the primary belongs to the quote,
         // but it cannot attribute that payment to an auction that may since have changed.
-        if (legacyAuction || away) return "paid";
+        if (legacyAuction) return "paid";
       },
     };
     engine.l9PurchaseMemory = memory;

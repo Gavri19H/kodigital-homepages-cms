@@ -197,7 +197,7 @@ export interface LeadgenPublicConfig {
 // exposes — the two can never diverge (the single-source-of-truth pattern
 // dependencies.ts uses for condition ops). Deterministic + pure.
 export function computeSectionOrderHash(resolved: ResolvedActivatedFunnel): string {
-  const material = (resolved.own_sections ?? resolved.sections)
+  const material = resolved.sections
     .map((s) => `${s.section.public_id}:${s.section.content_version}`)
     .join("|");
   return sha256Hex(material);
