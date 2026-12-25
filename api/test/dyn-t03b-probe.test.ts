@@ -19,7 +19,7 @@ it("A: what is typed goes as typed", () => {
   const f = new Function(code + "return typedPriority;")() as (box: unknown) => unknown;
   const ok = (value: string, badInput = false) => {
     const priority = f({ value, validity: { badInput } });
-    const r = validateRegionRule(JSON.parse(JSON.stringify({ dimension: "state", action: "include", values: ["CA"], priority })));
+    const r = validateRegionRule(JSON.parse(JSON.stringify({ dimension: "state", action: "", values: ["CA"], priority })));
     return r.value === null ? r.errors.priority : r.value.priority;
   };
   const no = "Priority must be a whole number, 0 or higher. The lowest number goes first.";
@@ -28,7 +28,7 @@ it("A: what is typed goes as typed", () => {
 });
 
 it("B: a refused percentage or address says its own sentence only", async () => {
-  const q = await call(db, "POST", "/api/admin/leadgen/quotes", { quote_name: "Q", activity: "quote_funnel", vertical: "life" });
+  const q = await call(db, "POST", "/api/admin/leadgen/quotes", { quote_name: "Q", activity: "quote_funnel", verticals: ["life"] });
   expect(q.status, JSON.stringify(q.json)).toBeLessThan(300);
   const id = (q.json.public_id ?? (q.json.quote as any)?.public_id) as string;
   const e = env(db); (e as any).LEADGEN_REDIRECT_URL_ALLOWLIST = "partner.example.com";
