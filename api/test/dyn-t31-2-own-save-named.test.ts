@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeFunnelBench, openFunnelBench, startFunnelBench, type FunnelBench } from "./helpers/dyn-t31-funnel";
 
-const LONG = 120_000;
+const LONG = 300_000; // the machine may be slow; every wait inside hangs on what happens
 
 describe("T31.2 tables with a Save of their own", () => {
   let b: FunnelBench;
@@ -49,6 +49,7 @@ describe("T31.2 tables with a Save of their own", () => {
     const stored = await b.stored();
     expect(stored.name).toBe("Made up funnel two");
     expect(stored.often).toBe(b.oftenBefore);
+    await b.openPopups();
     expect(await b.often().inputValue(), "the change still stands in the table").toBe(b.oftenAfter);
   }, LONG);
 

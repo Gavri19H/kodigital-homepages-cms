@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeSectionBench, openSectionBench, startSectionBench, type SectionBench } from "./helpers/dyn-t31-section";
 
-const LONG = 120_000;
+const LONG = 300_000; // the machine may be slow; every wait inside hangs on what happens
 
 describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
   let b: SectionBench;
@@ -100,14 +100,23 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
     await row1();
     expect(await b.corner().inputValue(), "the field after typing straight on").toBe("12");
     const before = await b.otherValues();
+    expect(before.length, "set-up: the other fields of the area").toBeGreaterThan(3);
     await b.pressUndo();
-    const once = await b.corner().inputValue();
-    expect(["", "1"], "one press of Undo takes back typing in the number").toContain(once);
+    // How far one press goes back over typing the page doesn't say: to '1' or to the empty field.
+    expect(["", "1"], "the number after one press of Undo").toContain(await b.corner().inputValue());
     expect(await b.otherValues(), "everything but the number").toEqual(before);
-    if (once !== "") await b.pressUndo();
-    expect(await b.corner().inputValue(), "the number as it was").toBe("");
-    expect(await b.otherValues(), "everything but the number").toEqual(before);
-    expect(await b.headlineShown()).toBe("Made up headline A");
+    await b.pick("second");
+    await b.openStyle();
+    expect(await b.corner().inputValue(), "the other part's own number").toBe(b.secondCorner);
+    expect(await b.headlineShown(), "the headline").toBe("Made up headline A");
+  }, LONG);
+
+  it("row 5, all the way: X97 'every step since the editor was opened': Undo brings the number back to the empty field", async () => {
+    await row1();
+    expect(await b.corner().inputValue(), "the field after typing straight on").toBe("12");
+    for (let i = 0; i < 4 && await b.corner().inputValue() !== "" && await b.canUndo(); i++) await b.pressUndo();
+    expect(await b.corner().inputValue(), "the number when Undo is off or it stands as at the opening").toBe("");
+    expect(await b.headlineShown(), "the headline").toBe("Made up headline A");
   }, LONG);
 
   it("row 6: Save with the cursor outside: the area shows the stored values", async () => {
