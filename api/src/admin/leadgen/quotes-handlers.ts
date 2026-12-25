@@ -3965,7 +3965,7 @@ function prepareOneRule(
     redirect_url: redirectUrl,
     redirect_url_allowlisted: redirectAllowlisted,
     conditions_json: conditions,
-    priority,
+    // No priority: orderProblem has judged it above, and a stored fraction may stay.
   };
   const verdict = validateFunnelRule(ruleInput, allowlist);
   if (!verdict.ok) {
@@ -4020,16 +4020,16 @@ async function prepareRules(
     return { rules: [], errors };
   }
   const rules: PreparedRule[] = [];
-  // Rules stored below 0 before that was refused: they save on as they are.
-  const below = raw.some((r) => isRecord(r) && typeof r["priority"] === "number" && r["priority"] < 0)
-    ? (await db.prepare("SELECT public_id, priority FROM leadgen_funnel_rules WHERE variant_id = ? AND priority < 0")
+  // Rules stored below 0 or with a fraction before that was refused: they save on as they are.
+  const older = raw.some((r) => isRecord(r) && typeof r["priority"] === "number" && orderProblem("Priority", r["priority"]) !== null)
+    ? (await db.prepare("SELECT public_id, priority FROM leadgen_funnel_rules WHERE variant_id = ?")
       .bind(variantId).all<{ public_id: string; priority: number }>()).results
     : [];
 
   for (let i = 0; i < raw.length; i++) {
     const entry: unknown = raw[i];
     const old = isRecord(entry)
-      ? below.find((r) => r.priority === entry["priority"] && (typeof entry["public_id"] !== "string" || r.public_id === entry["public_id"]))
+      ? older.find((r) => r.priority === entry["priority"] && (typeof entry["public_id"] !== "string" || r.public_id === entry["public_id"]))
       : undefined;
     const { rule, errors: oneErrors } = prepareOneRule(entry, allowlist, old?.priority);
     if (Object.keys(oneErrors).length > 0) {
