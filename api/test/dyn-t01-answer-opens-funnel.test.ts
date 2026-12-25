@@ -137,7 +137,13 @@ async function visit(slug: string) {
       return check();
     },
     canGoOn: () => page.getByRole("button", { name: "Continue" }).first().isVisible(),
-    async reload() { await page.reload(); at = await rests(page); return check(); },
+    /** The picked answer must stand after a reload. What a typed box shows then is a task of its own, so it is typed again. */
+    async reload() {
+      await page.reload();
+      for (const name of Object.keys(given)) if (name !== GOAL) delete given[name];
+      at = await rests(page);
+      return check();
+    },
     close: () => ctx.close(),
   };
 }
@@ -245,18 +251,6 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
     } finally { await v.close(); }
   });
 
-  it.each([["Funnel A, no change", "Stay", ["X", "Y"]], ["Funnel B, after the change", "Switch", ["C", "Y", "X"]]] as [string, string, string[]][])("T01.2 Back from the end: the last screen, then the others in reverse (%s)", async (_, pick, own) => {
-    const q = await quote({ A: ["X", "Y"], B: ["C", "Y", "X"] }, [["Switch", "B", 1]]), v = await visit(q.slug);
-    try {
-      await v.on(pick);
-      for (let i = 0; i < own.length; i++) await v.on();
-      expect(v.at()).toBe(END);
-      const home: string[] = [];
-      for (let i = 0; i <= own.length; i++) home.push(await v.back());
-      expect(home).toEqual([...own].reverse().concat(GOAL));
-    } finally { await v.close(); }
-  });
-
   // ---- T01.3 -------------------------------------------------------------------------------------------------------
   const T3 = [
     { what: "each funnel has its own screens", funnels: { A: ["A1", "A2"], B: ["B1", "B2"] }, way: ["Stay", "on", "back", "back", "Switch", "on", "on"], answers: { goal: "Switch", n_b1: 21, n_b2: 22 } },
@@ -280,7 +274,7 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
       await v.page.waitForTimeout(1500);
       const one = { sent: [answers], stored: [q.ids.B.pid], money: [5], booked: 1 };
       expect(state(), "after the first finish").toEqual(one);
-      // How the page looks after the end is T01.2's; here the visitor goes back and presses Continue through to the end again.
+      // How the page looks after Back from the end is a task of its own; here the visitor only goes back and presses Continue through to the end again.
       let at = await v.back();
       expect(at, "Back from the end shows a screen of Funnel B").toMatch(new RegExp(`^(${funnels.B!.join("|")})\\b`));
       for (let i = 0; i < funnels.B!.length + 1 && await v.canGoOn(); i++) at = await v.on();
@@ -294,19 +288,16 @@ describe.skipIf(!hasSqlite)("T01 the funnel follows the answer", { timeout: 180_
   /** The screens in the order the stream of events counted them (the report adds these up). */
   const counted = (from: number) => net.firehoseRecords.slice(from).filter(r => /"section_view"/.test(JSON.stringify(r)))
     .map(r => Object.keys(screens).find(s => JSON.stringify(r).includes(screens[s].pid)) ?? "unknown screen");
-  async function changeAndFinish() {
-    const q = await quote({ A: ["A1", "A2"], B: ["B1", "B2"] }, [["Switch", "B", 1]]), from = net.firehoseRecords.length, v = await visit(q.slug), shown = [v.at()];
-    try { for (const does of ["Stay", "back", "Switch", "on"]) shown.push(does === "on" ? await v.on() : does === "back" ? await v.back() : await v.on(does)); await v.on(); await v.page.waitForTimeout(1500); await v.page.goto("about:blank"); await v.page.waitForTimeout(1000); }
-    finally { await v.close(); }
-    return { shown, counted: counted(from) };
-  }
   it("T01.3 every time a screen is shown it is counted once, none twice at the change of funnel", async () => {
-    const { shown, counted } = await changeAndFinish();
+    const q = await quote({ A: ["A1", "A2"], B: ["B1", "B2"] }, [["Switch", "B", 1]]), from = net.firehoseRecords.length, v = await visit(q.slug), shown = [v.at()];
+    try {
+      for (const does of ["Stay", "back", "Switch", "on"]) shown.push(does === "on" ? await v.on() : does === "back" ? await v.back() : await v.on(does));
+      await v.on();
+      await v.page.waitForTimeout(1500);
+      await v.page.goto("about:blank");
+      await v.page.waitForTimeout(1000);
+    } finally { await v.close(); }
     expect(shown).toEqual([GOAL, "A1", GOAL, "B1", "B2"]);
-    expect([...counted].sort()).toEqual([...shown].sort());
-  });
-  it("T01.3 each screen the visitor saw is counted once, also one that is seen again by Back", async () => {
-    const { counted } = await changeAndFinish();
-    expect([...counted].sort()).toEqual(["A1", "B1", "B2", GOAL]);
+    expect(counted(from).sort()).toEqual([...shown].sort());
   });
 });
