@@ -138,7 +138,7 @@ async function change(t: Tab, s: Setting, words: string) { await s.show(t.page);
 const yes = (p: Page) => p.locator("[data-insp-save-all]:visible");
 /** Presses Save and says yes; false when no live question came. */
 async function press(t: Tab): Promise<boolean> {
-  await t.page.locator("#lg-section-save").click();
+  try { await t.page.locator("#lg-section-save").click({ timeout: 5000 }); } catch { return false; } // Save is off: nothing to save
   try { await yes(t.page).waitFor({ timeout: 6000 }); } catch { return false; }
   await yes(t.page).click();
   return true;
@@ -159,6 +159,11 @@ async function quiet(t: Tab, ms = 2500) {
   }
 }
 const standing = (t: Tab, s: Setting) => s.box(t.page).inputValue({ timeout: 1000 }).catch(() => "(field gone)");
+/** What stands in the field where the person left it; when the page has put it away, it is opened again to read it. */
+async function stood(t: Tab, s: Setting, c: Case): Promise<string> {
+  if (!await s.box(t.page).isVisible()) { c.note(`the page had put '${s.name}' away`); await s.show(t.page); }
+  return standing(t, s);
+}
 /** What stands in the field on a page loaded afresh, as anybody opening the editor sees it. */
 async function afterReload(at: Place, ...all: Setting[]): Promise<string[]> {
   const t = await openTab(at), got: string[] = [];
@@ -203,12 +208,13 @@ const typedMeanwhile = (rowName: string, s: Setting, first: string | null, half:
   c.is("set-up: what the person typed", await standing(t, s), half);
   h.release();
   await quiet(t);
-  const got = list(t, 0), stands = await standing(t, s);
-  c.note(`first press sent [${got.join(", ")}], then the field shows ${JSON.stringify(stands)}, dot ${last(t).dot}, 'Saved' ${savedShown(t, seen)}, page loaded again ${t.loads > loads}`);
+  const got = list(t, 0), dot = last(t).dot, saved = savedShown(t, seen), stands = await stood(t, s, c), there = await afterReload(t.at, TEXT, s);
+  c.note(`first press sent [${got.join(", ")}], then the field shows ${JSON.stringify(stands)}, dot ${dot}, 'Saved' ${saved}, page loaded again ${t.loads > loads}, a fresh page shows ${JSON.stringify(there)}`);
   c.is("sent for the first press", got, first === null ? [`text=${NEW_TEXT}`] : [`text=${NEW_TEXT}`, `${s.name}=${first}`]);
   c.is("the field after the save", stands, half);
-  c.ok("no orange dot although the field is unsaved", last(t).dot);
-  c.ok("'Saved' was shown", !savedShown(t, seen));
+  c.is("on a fresh page after the first press", there, [NEW_TEXT, first ?? ""]);
+  c.ok("no orange dot although the field is unsaved", dot);
+  c.ok("'Saved' was shown", !saved);
   // The person types the rest and presses Save again.
   const from = t.sent.length, seen2 = t.seen.length;
   await s.show(p);
@@ -251,12 +257,13 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     await typeOver(p, COUNTER.box(p), "10");
     h.release();
     await quiet(t);
-    const got = list(t, from), stands = await standing(t, COUNTER);
-    c.note(`first press sent [${got.join(", ")}], field ${JSON.stringify(stands)}, dot ${last(t).dot}, 'Saved' ${savedShown(t, seen)}`);
+    const got = list(t, from), dot = last(t).dot, saved = savedShown(t, seen), stands = await stood(t, COUNTER, c), there = await afterReload(t.at, TEXT, COUNTER);
+    c.note(`first press sent [${got.join(", ")}], field ${JSON.stringify(stands)}, dot ${dot}, 'Saved' ${saved}, a fresh page shows ${JSON.stringify(there)}`);
     c.is("sent for the first press", got, [`text=${NEW_TEXT}`, "Counter number=12"]);
+    c.is("on a fresh page after the first press", there, [NEW_TEXT, "12"]);
     c.is("the field after the save", stands, "10");
-    c.ok("no orange dot although 12 is stored and 10 stands there", last(t).dot);
-    c.ok("'Saved' was shown", !savedShown(t, seen));
+    c.ok("no orange dot although 12 is stored and 10 stands there", dot);
+    c.ok("'Saved' was shown", !saved);
     const again = t.sent.length;
     c.ok("the live question did not come at the second press", await press(t));
     await quiet(t);
@@ -308,7 +315,9 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     c.note(`first press sent [${list(t, 0).join(", ")}], to read: ${JSON.stringify(said)}, fields ${JSON.stringify([words, counter])}, dot ${last(t).dot}, 'Saved' ${savedShown(t, seen)}`);
     c.is("sent for the first press", list(t, 0), [`text=${NEW_TEXT}`, "Counter number=12 (500)"]);
     c.ok("the page does not say that something isn't stored", said.length > 0);
-    c.ok("the message does not name the screen's settings", said.some(n => /screen|counter/i.test(n)), said);
+    // The page calls this record "Flow settings".
+    c.ok("the message does not name what is not stored", said.some(n => /could not save|not saved|n.t (be )?(saved|stored)/i.test(n) && /flow|screen|counter/i.test(n)), said);
+    c.is("on a fresh page after the first press", await afterReload(t.at, TEXT, COUNTER), [NEW_TEXT, ""]);
     c.is("typed and still there", [words, counter], [NEW_TEXT, "12"]);
     c.ok("no orange dot although the number is unsaved", last(t).dot);
     c.ok("'Saved' was shown", !savedShown(t, seen));
