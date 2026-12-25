@@ -166,7 +166,7 @@ async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fa
   const product = fallback?.product ?? findProduct(source, input.product_id);
   const priceListId = fallback ? fallback.priceListId : input.price_list_id;
   if (product.addon_route) throw denied();
-  const signedFirstPrice = input.ticket !== undefined && !input.useFallback ? product.first_cents : undefined;
+  const signedFirstPrice = input.ticket !== undefined ? product.first_cents : undefined;
   const amount = listItemFor(offer, priceListId, product.id)?.price_cents ?? signedFirstPrice ?? product.regular_cents;
   const coupon = couponFor(offer, priceListId, product.id);
   if (priceListId !== undefined && !coupon) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
@@ -319,6 +319,7 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
     if (source.id !== offerId) throw denied();
     const fallback = input.useFallback ? await resolveCardFallback(c.env, source, findProduct(source, input.product_id),
       input.verifyOnly ? undefined : input.price_list_id) : undefined;
+    if (fallback && !input.verifyOnly && !fallback.samePrice) throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
     const offer = fallback?.offer ?? source;
     const productId = fallback?.product.id ?? input.product_id;
     if (offer.provider !== "stripe") throw denied();

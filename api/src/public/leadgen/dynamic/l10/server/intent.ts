@@ -169,7 +169,7 @@ async function readSelection(c: PaymentContext) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
   if (!useFallback) {
-    return { body, quoteId: quote.id, offer, product, priceListId, regularPriceOnly: false, fallbackSource: undefined };
+    return { body, quoteId: quote.id, offer, product, priceListId, samePrice: true, fallbackSource: undefined };
   }
   const mapped = await resolveCardFallback(c.env, offer, product, priceListId);
   // A PayPro bearer and its checkout lease belong to the originating app account.
@@ -198,12 +198,10 @@ export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, prod
   // The card charges exactly what PayPro's button showed, or no payment starts.
   const today = (from: DynPaymentOffer, item: Product, listId?: string) =>
     listItemFor(from, listId, item.id)?.price_cents ?? item.first_cents ?? item.regular_cents;
-  if (today(offer, product, priceListId) !== today(fallback.offer, fallback.product, list?.id) ||
-      offer.currency_display.toUpperCase() !== fallback.offer.currency_display.toUpperCase()) {
-    throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
-  }
+  const samePrice = today(offer, product, priceListId) === today(fallback.offer, fallback.product, list?.id) &&
+    offer.currency_display.toUpperCase() === fallback.offer.currency_display.toUpperCase();
   return {
-    ...fallback, priceListId: list?.id, regularPriceOnly: false,
+    ...fallback, priceListId: list?.id, samePrice,
     fallbackSource: { offerId: offer.id, productId: product.id, priceListId: priceListId ?? null },
   };
 }
@@ -218,13 +216,14 @@ function publicAppBase(base: string | undefined): string | undefined {
 }
 
 async function preparePrice(env: Env, selection: Selection) {
-  const { offer, product, priceListId, regularPriceOnly } = selection;
+  const { offer, product, priceListId } = selection;
+  if (!selection.samePrice) throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
   const currency = offer.currency_display.toLowerCase();
   const listItem = listItemFor(offer, priceListId, product.id);
   const offerPlanType = planTypeOf(product);
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
   const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
-  const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
+  const productPrice = standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
   if (listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
     const trial = offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route &&
       selection.body.mode !== "one_tap" && (product.trial_days ?? 0) > 0;
@@ -237,7 +236,7 @@ async function preparePrice(env: Env, selection: Selection) {
   const plans = await requestedPlans(env, offer, product);
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
-    couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
+    couponId: listItem?.provider_ref, isFirstTime: true, checkout: {},
     static: offer.label_settings, userId: "",
   });
   // App pricing can supply a missing period. Offer pricing applies a four-week billing default.
@@ -706,7 +705,7 @@ async function createSubscription(
   }
   const built = buildSubscriptionParams({
     ...plans, couponId: couponFor(offer, priceListId, product.id),
-    isFirstTime: !selection.regularPriceOnly && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
+    isFirstTime: audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
     // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
     paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
   });
@@ -822,6 +821,8 @@ async function lockedIntent(
     const source = selection.fallbackSource;
     await checkCardAccount(c.env.DB, base, authorization, buyer.userId, source && { quoteId, ...source });
   }
+  // The account answers first: a member or an open PayPro order hears that. A saved attempt keeps its confirmed amount.
+  if (!saved && !selection.samePrice) throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
   const plans = await requestedPlans(c.env, offer, product);
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,
