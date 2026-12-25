@@ -491,9 +491,6 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
     { dryRun: false },
   );
 
-  const t10bad = result.explain.providers_responded.filter((p) => p.provider_error_reason !== null || p.status === null || p.status >= 400);
-  const t10late = t10bad.some((p) => (p.latency_ms ?? 0) > 2000);
-  if (t10late) await new Promise((done) => setTimeout(done, 1200));
   // RED LINE 2: a tampered binding is 422 + tampered flag, NO writes.
   if (result.status === "tampered") {
     return jsonNoStore({ error: "auction binding validation failed", traffic_quality_flag: "tampered" }, 422, clearBotToken);
@@ -699,6 +696,9 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
     }
   }
 
+  const t10bad = result.explain.providers_responded.filter((p) => p.provider_error_reason !== null || p.status === null || p.status >= 400);
+  const t10late = t10bad.some((p) => (p.latency_ms ?? 0) > 2000);
+  if (t10bad.length > 0 && result.banners.length > 0) bannersHtml += "<p>Beta Mutual: error</p>";
   // 03 §3.6 response: banners_html (existing) + auction_result_id +
   // banner_render_id + impressions[] (R7 — the server half the client engine
   // beacons on viewability) + unfilled?:true.
