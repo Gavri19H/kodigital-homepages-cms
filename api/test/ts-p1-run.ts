@@ -17,7 +17,9 @@ const short = (v: unknown) => String(v ?? "").slice(0, 120);
 const same = (a?: string | null, b?: string | null) => a === b || (a != null && b != null && a !== "" && b !== "" && Number(a) === Number(b));
 const until = async (ok: () => boolean, ms: number) => { const end = Date.now() + ms; while (!ok() && Date.now() < end) await new Promise(r => setTimeout(r, 20)); return ok(); };
 export const quiet = (t: Tab, ms = 8000) => until(() => t.pending === 0 && Date.now() - t.last > 120, ms);
-export const run = (p: Place, job: Omit<Job, "root">): Promise<Panel> => p.tab.page.evaluate(panel, { ...job, root: p.root });
+/** The limits each number control carries itself (its binding), beside what the box says. */
+const limits: Record<string, [number | null, number | null]> = Object.fromEntries(Object.entries((JSON.parse(inspectorBootstrapJson()) as Obj).bindings as Obj).filter(([, b]: any) => b.number && (b.number.min != null || b.number.max != null)).map(([id, b]: any) => [id, [b.number.min ?? null, b.number.max ?? null]]));
+export const run = (p: Place, job: Omit<Job, "root">): Promise<Panel> => p.tab.page.evaluate(panel, { limits, ...job, root: p.root });
 
 export async function press(tab: Tab, button: string): Promise<{ ok: boolean; said: string }> {
   await quiet(tab);
@@ -45,14 +47,21 @@ export class Runner {
 
   /** `from` puts the stored state; null = the page that is open now already shows it. */
   async turn(p: Place, job: Omit<Job, "root">, from: (() => void | Promise<void>) | null = p.clean): Promise<Turn> {
+    const at = Date.now(), laps: number[] = [], lap = () => laps.push(Date.now() - at);
     if (from) { await from(); await p.open(); }
-    const did = await run(p, job);
+    lap();
+    const did = await run(p, job); lap();
     this.note(did);
-    const saved = await p.save();
-    await p.open();
-    const back = await run(p, { mode: "read" });
+    const saved = await p.save(); lap();
+    if (!saved.ok && !/nothing sent|is off/.test(saved.said)) { this.trace(p, job, did, saved, laps); return { did, saved, back: {}, locked: {} }; } // refused: nothing new is stored
+    await p.open(); lap();
+    const back = await run(p, { mode: "read" }); lap();
+    this.trace(p, job, did, saved, laps);
     this.note(back);
     return { did, saved, back: back.fields, locked: back.locked };
+  }
+  private trace(p: Place, job: Omit<Job, "root">, did: Panel, saved: Turn["saved"], laps: number[]): void {
+    if (process.env.P1_TRACE) console.log(`TRACE ${p.name} ${job.mode} ${job.only?.length ?? "all"} fields ${Object.keys(did.changes).length} open/set/save/open/read ${laps.join("/")} ${saved.ok ? "saved" : saved.said.slice(0, 160)}`);
   }
   note(x: Panel): void { x.controls.forEach(c => this.seen.add(c)); Object.assign(this.locked, x.locked); }
 
@@ -84,24 +93,43 @@ export class Runner {
     return { answer: "WRONG", got: "changed silently: " + short(end) };
   }
 
+  private late(key: string, start: string, value: string): void { this.say({ setting: key, start, value: short(value), expected: short(value), got: "", contract: A2, answer: "NOT CHECKED", why: "time was up before it was tried alone", ms: 0 }); }
+
   /** Changes `only` together; whatever isn't right is tried again in smaller groups, at last alone. */
   async settle(p: Place, mode: "set" | "empty", only: string[] | null, start: string, first: Opener[] = [], from?: () => void | Promise<void>, ready?: Turn): Promise<Turn> {
-    const t0 = Date.now(), t = ready ?? await this.turn(p, { mode, only, first, skip: only ? [] : [...this.done.keys()] }, from), keys = Object.keys(t.did.changes), bad: string[] = [];
+    const t0 = Date.now(), t = ready ?? await this.turn(p, { mode, only, first, skip: only || mode === "empty" ? [] : [...this.done.keys()] }, from), keys = Object.keys(t.did.changes), bad: string[] = [];
     const ms = Math.round((Date.now() - t0) / Math.max(1, keys.length));
     const tell = (key: string, c: Change, r: ReturnType<Runner["judge"]>) => {
       if (mode === "set") this.done.set(key, r.answer);
       this.say({ setting: key, start, value: mode === "empty" ? "(empty)" : short(c.wanted), expected: mode === "empty" ? "stays empty, goes back to its start, or is refused in words" : short(c.wanted), got: r.got, contract: mode === "empty" ? P1 : A2, answer: r.answer, why: r.why, ms });
     };
+    // A number whose limits stand only in the refusal is tried once more inside them.
+    const told = /(\d+(?:\.\d+)?)\s*(?:to|and|–|-)\s*(\d+(?:\.\d+)?)/.exec(t.saved.said || (keys[0] ? t.did.changes[keys[0]]!.words : ""));
+    if (only?.length === 1 && mode === "set" && !ready && told && t.did.changes[only[0]!]?.kind === "number") {
+      const id = only[0]!.split("#")[0]!, range: [number, number] = [+told[1]!, +told[2]!];
+      if (limits[id]?.[0] !== range[0] || limits[id]?.[1] !== range[1]) { limits[id] = range; return this.settle(p, mode, only, start, first, from); }
+    }
     for (const key of keys) {
       const r = this.judge(key, t.did.changes[key]!, t, mode === "empty");
       if (r.answer === "RIGHT" || t.did.changes[key]!.skip || only?.length === 1) tell(key, t.did.changes[key]!, r); else bad.push(key);
     }
     for (const key of only ?? []) if (!t.did.changes[key] && only!.length === 1) this.say({ setting: key, start, value: "", expected: "", got: "", contract: A2, answer: "NOT CHECKED", why: "only there beside another change", ms });
     if (!bad.length) return t;
+    // A refused save names the stored place it refuses: what writes there is tried alone, all the rest together.
+    if (!t.saved.ok && bad.length > 2) {
+      const places = [...t.saved.said.matchAll(/(?:props|design_overrides|layout)\.[\w.]+/g)].map(m => m[0]), near = (path: string) => places.some(x => { const a = x.split("."), b = path.split("."); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n >= Math.min(3, a.length, b.length); });
+      const suspects = bad.filter(k => { const b = bindingOf(k.split("#")[0]!); return b?.path && near(b.path); });
+      if (suspects.length && suspects.length < bad.length && suspects.length <= 8 && !this.over()) {
+        const from2 = (keys: string[]) => this.settle(p, mode, keys, start, first, from).catch(() => null);
+        await from2(bad.filter(k => !suspects.includes(k)));
+        for (const k of suspects) if (!this.over()) await from2([k]); else this.late(k, start, t.did.changes[k]!.wanted);
+        return t;
+      }
+    }
     const size = bad.length <= 6 && t.saved.ok ? 1 : t.saved.ok ? 6 : Math.max(1, Math.ceil(bad.length / 2));
     for (let i = 0; i < bad.length; i += size) {
       const group = bad.slice(i, i + size);
-      if (this.over()) { for (const key of group) this.say({ setting: key, start, value: short(t.did.changes[key]!.wanted), expected: short(t.did.changes[key]!.wanted), got: "", contract: A2, answer: "NOT CHECKED", why: "time was up before it was tried alone", ms: 0 }); continue; }
+      if (this.over()) { for (const key of group) this.late(key, start, t.did.changes[key]!.wanted); continue; }
       await this.settle(p, mode, group, start, first, from).catch(e => { for (const key of group) this.say({ setting: key, start, value: "", expected: "", got: "", contract: A2, answer: "NOT CHECKED", why: "the editor did not answer: " + short(e.message), ms: 0 }); });
     }
     return t;
@@ -112,19 +140,25 @@ export class Runner {
     const before = await run(p, { mode: "read" });
     this.note(before);
     for (const [k, f] of Object.entries(before.fields)) this.start[k] ??= f.value;
+    let found: Panel | null = null;
     if (!o.more && before.controls.every(c => this.seen.has(c)) && this.full) return;
-    const found = await run(p, { mode: "openers" });
-    this.note(found);
-    if (Object.keys(before.fields).some(k => !this.done.has(k))) {
-      const t = await this.turn(p, { mode: "set", skip: [...this.done.keys(), ...found.swaps] }), filled = p.keep();
-      if (o.more && t.saved.ok) { await this.reset(p, before.fields, t.back); await this.buttons(p); }
+    let ready = !Object.keys(before.fields).some(k => !this.done.has(k)), swaps: string[] = [];
+    if (!ready) {
+      const t = await this.turn(p, { mode: "set", skip: [...this.done.keys()] }, null), filled = p.keep();
+      swaps = t.did.swaps;
+      if (o.more && t.saved.ok) { await this.reset(p, before.fields, t.back); await this.buttons(p).catch(() => p.open()); }
+      ready = t.saved.ok;
+      found = ready ? await run(p, { mode: "openers" }) : null; // on the page as it stands
       await this.settle(p, "set", null, "as added", [], undefined, t);
-      for (const key of new Set([...found.swaps, ...t.did.swaps])) if (!this.done.has(key)) await this.settle(p, "set", [key], "as added, alone: it changes the kind of part");
       if (o.more && !this.over() && t.saved.ok) await this.settle(p, "empty", null, "filled", [], filled);
     }
+    if (this.over()) return;
+    if (!found) { await p.clean(); await p.open(); found = await run(p, { mode: "openers" }); }
+    this.note(found);
+    for (const key of new Set([...found.swaps, ...swaps])) if (!this.done.has(key) && !this.over()) await this.settle(p, "set", [key], "as added, alone: it changes the kind of part");
     // Hidden choices: in every round the picks that bring up most of what was not seen yet, one pick per field.
     let open = found.openers, path: Opener[] = [];
-    for (let round = 0; round < 6 && !this.over(); round++) {
+    for (let round = 0; round < 4 && !this.over(); round++) {
       const news = (x: { shows: string[] }) => x.shows.filter(k => !this.done.has(k)).length, picks: Opener[] = [], used = new Set<string>();
       for (const x of open.filter(news).sort((a, b) => news(b) - news(a))) if (!used.has(x.key)) { used.add(x.key); picks.push({ key: x.key, option: x.option }); }
       if (!picks.length) break;
@@ -228,9 +262,8 @@ export function partPlace(h: Host, tab: Tab, f: Funnel, item: Item, node: Obj): 
       await tab.page.goto(url, { waitUntil: "domcontentloaded" }).catch(() => tab.page.goto(url, { waitUntil: "domcontentloaded" }));
       const line = `.studio-outline-line[data-outline-qid="${QID}"] .studio-outline-name`;
       await tab.page.waitForSelector(line);
-      await quiet(tab);
       // The list can be drawn again just after the first press; then the press is made again.
-      const there = () => tab.page.evaluate(() => [...(globalThis as any).document.querySelectorAll('[data-insp-entry^="part-"]')].some((e: any) => e.checkVisibility()));
+      const there = () => tab.page.evaluate(q => (globalThis as any).__LG_INSPECTOR__?.studio?.selected?.()?.question_id === q && [...(globalThis as any).document.querySelectorAll('[data-insp-entry^="part-"]')].some((e: any) => e.checkVisibility()), QID);
       for (let i = 0; i < 20 && !await there(); i++) {
         await tab.page.evaluate(q => (globalThis as any).document.querySelector(q)?.click(), line);
         for (let k = 0; k < 10 && !await there(); k++) await tab.page.waitForTimeout(50);
@@ -258,23 +291,18 @@ export async function older(r: Runner, p: ReturnType<typeof partPlace>, item: It
     if (pick && other && !path.includes("$")) cases.push({ id: row.control, path, label: pick.option, stored: pick.stored, role: row.role, look: row.options[typeof other.stored === "string" ? other.stored : JSON.stringify(other.stored)] });
   }
   if (!cases.length) return;
-  const old = (list: Case[], beside: boolean) => () => { const n = structuredClone(node); for (const c of list) { setAt(n, c.path, c.stored); if (beside) Object.assign(((n.look ??= {})[c.role] ??= {}), c.look); } p.put(n); };
-  const read = async (list: Case[]) => { old(list, false)(); await p.open(); return run(p, { mode: "read" }); };
+  const old = (list: Case[]) => () => { const n = structuredClone(node); for (const c of list) { setAt(n, c.path, c.stored); } p.put(n); };
   let t0 = Date.now();
-  const every = await read(cases);
-  for (const c of cases) {
-    let got = every.fields[c.id]?.value;
-    if (got !== c.label && !over()) got = (await read([c])).fields[c.id]?.value;
-    say({ setting: c.id, start: "older stored value", value: short(JSON.stringify(c.stored)), expected: c.label, got: short(got ?? "not on the panel"), contract: C62, answer: got === c.label ? "RIGHT" : got === undefined ? "NOT CHECKED" : "WRONG", why: got === undefined ? "not on the panel with this value" : undefined, ms: Math.round((Date.now() - t0) / cases.length) });
-  }
   const beside = async (list: Case[]): Promise<void> => {
     t0 = Date.now();
-    const t = await r.turn(p, { mode: "set", only: list.map(c => c.id) }, old(list, true)), kept = p.stored(), again: Case[] = [];
+    const t = await r.turn(p, { mode: "set", only: list.map(c => c.id) }, old(list)), kept = p.stored(), again: Case[] = [];
     for (const c of list) {
       const ch = t.did.changes[c.id], after = t.back[c.id]?.value, look = kept?.look?.[c.role] ?? {};
       const two = at(kept, c.path) !== undefined && Object.keys(c.look).some(k => k in look), good = !!ch && !ch.skip && t.saved.ok && same(after, ch.wanted) && !two;
-      if (!good && list.length > 1 && !over()) { again.push(c); continue; }
-      say({ setting: c.id, start: "older and new value stored side by side", value: short(ch?.wanted), expected: "the picked value, stored once", got: !t.saved.ok ? "save refused: " + short(t.saved.said) : short(after) + (two ? ", stored in two places" : ""), contract: C62,
+      const showed = !!ch && ch.before === c.label;
+      if ((!good || !showed) && list.length > 1 && !over()) { again.push(c); continue; }
+      say({ setting: c.id, start: "older stored value", value: short(JSON.stringify(c.stored)), expected: c.label, got: ch ? short(ch.before) : "", contract: C62, answer: showed ? "RIGHT" : ch ? "WRONG" : "NOT CHECKED", why: ch ? undefined : "not on the panel with this value", ms: 0 });
+      say({ setting: c.id, start: "beside an older stored value", value: short(ch?.wanted), expected: "the picked value, stored once", got: !t.saved.ok ? "save refused: " + short(t.saved.said) : short(after) + (two ? ", stored in two places" : ""), contract: C62,
         answer: good ? "RIGHT" : !ch || ch.skip ? "NOT CHECKED" : "WRONG", why: ch ? ch.skip : "not on the panel", ms: Math.round((Date.now() - t0) / list.length) });
     }
     for (const c of again) await beside([c]);

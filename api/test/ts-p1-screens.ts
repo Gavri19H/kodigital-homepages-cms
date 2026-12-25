@@ -10,8 +10,11 @@ export async function screens(shard: number, of: number, out: Say, over: () => b
   const entries = CATALOGUE.filter(e => e.kind === "screen").map(e => e.id).filter((e, i) => only ? only.includes(e) : i % of === shard);
   const told = new Set<string>(), why = new Map<string, string>(), queue = [...entries];
   const say: Say = l => { told.add(l.setting.split("#")[0]!); out(l); };
+  let seedSays = "";
   await Promise.all(Array.from({ length: Math.min(workers, entries.length) }, async () => {
-    const data = await openScreens(), host = await startHost(1, { db: data.db.db, environment: data.db.environment }), tab = host.tabs[0]!;
+    const data = await openScreens().catch((e: Error) => { seedSays = e.message.slice(0, 200); return null; });
+    if (!data) return;
+    const host = await startHost(1, { db: data.db.db, environment: data.db.environment }), tab = host.tabs[0]!;
     try {
       for (let entry; (entry = queue.shift());) {
         const ways = SCREENS.filter(s => panelOf(s) === entry), t0 = Date.now(), r = new Runner(say, over);
@@ -50,4 +53,6 @@ export async function screens(shard: number, of: number, out: Say, over: () => b
       }
     } finally { await host.stop(); await data.close().catch(() => {}); }
   }));
+  // No example could be made: told by name, never left out.
+  for (const entry of queue) for (const id of settingsOf(entry)) say({ setting: id, start: "", value: "", expected: "", got: "", contract: "", answer: "NOT CHECKED", ms: 0, why: "not reached: the screens' example data could not be made: " + seedSays });
 }

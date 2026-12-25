@@ -1,7 +1,7 @@
 // Runs inside the editor page. Everything a person can set in the open panel is a "field", found by what it is
 // (list, tick box, box to type in, row of choices), never by the name of a setting.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export type Job = { mode: "read" | "set" | "empty" | "openers" | "press" | "reset"; root: string; only?: string[] | null; skip?: string[]; first?: Opener[] };
+export type Job = { mode: "read" | "set" | "empty" | "openers" | "press" | "reset"; root: string; only?: string[] | null; skip?: string[]; first?: Opener[]; limits?: Record<string, [number | null, number | null]> };
 export type Opener = { key: string; option: string };
 export type Field = { key: string; id: string; kind: string; tab: string; value: string; words: string; limits: boolean };
 export type Change = { before: string; wanted: string; set: string | null; words: string; skip?: string; kind: string; limits: boolean; tab: string; opened?: number };
@@ -14,10 +14,16 @@ export async function panel(job: Job): Promise<Panel> {
   const own = /data-insp-entry="([^"]+)"/.exec(job.root)?.[1] ?? "", isPart = own.startsWith("part-");
   const root = () => ([...doc.querySelectorAll(job.root)].find((e: any) => e.checkVisibility()) ?? (isPart ? [...doc.querySelectorAll('[data-insp-entry^="part-"]')].find((e: any) => e.checkVisibility()) : undefined)) as any;
   const kind = () => root()?.dataset.inspEntry as string | undefined;
-  const nameOf = (c: any) => { const id = c.dataset.inspControl as string, k = kind(); return k && k !== own && id.startsWith(k + "/") ? own + id.slice(k.length) : id; };
-  const at = (id: string) => { const k = kind(); return `[data-insp-control="${k && k !== own ? k + id.slice(own.length) : id}"]`; };
+  let k: string | undefined = own; // the open panel, looked up once per reading
+  const nameOf = (c: any) => { const id = c.dataset.inspControl as string; return k && k !== own && id.startsWith(k + "/") ? own + id.slice(k.length) : id; };
+  const at = (id: string) => { k = kind(); return `[data-insp-control="${k && k !== own ? k + id.slice(own.length) : id}"]`; };
   const seen = (e: any) => e.checkVisibility({ visibilityProperty: true });
   const free = (e: any) => seen(e) && !e.disabled && !e.readOnly && e.getAttribute("aria-disabled") !== "true";
+  /** A pick can also select another part; the tested one is selected again, or the next change would go into the wrong part. */
+  const stay = async () => {
+    if (!isPart || w.__LG_INSPECTOR__?.studio?.selected?.()?.question_id === "q_p1") return;
+    doc.querySelector('.studio-outline-line[data-outline-qid="q_p1"] .studio-outline-name')?.click(); await nap(80);
+  };
   const tidy = (s: any) => String(s ?? "").replace(/\s+/g, " ").trim();
   const unfold = () => root()?.querySelectorAll("details").forEach((d: any) => { if (!d.matches(".builder-menu") && !d.open) d.open = true; });
   const tabs = () => [...(root()?.querySelectorAll("[data-insp-tab-btn]") ?? [])].filter(seen) as any[];
@@ -31,6 +37,7 @@ export async function panel(job: Job): Promise<Panel> {
   function atoms(one?: string): Atom[] {
     const out: Atom[] = [], r = root();
     if (!r) return out;
+    k = r.dataset.inspEntry;
     for (const ctrl of [...r.querySelectorAll(one ? at(one) : "[data-insp-control]")].filter(seen) as any[]) {
       const id = nameOf(ctrl), mine = (e: any) => e.closest("[data-insp-control]") === ctrl, list: Atom[] = [], used = new Map<string, number>();
       const add = (name: string, kind: string, el: any, buttons: any[] = []) => {
@@ -77,6 +84,9 @@ export async function panel(job: Job): Promise<Panel> {
     const near = tidy(a.el.closest("label")?.textContent ?? "") + " " + (a.key === a.id ? tidy(a.ctrl.textContent) : "");
     const m = /(-?\d+(?:\.\d+)?)\s*(?:–|-|to)\s*(\d+(?:\.\d+)?)/.exec(near);
     if (m) { lo = Number.isNaN(lo) ? +m[1]! : Math.max(lo, +m[1]!); hi = Number.isNaN(hi) ? +m[2]! : Math.min(hi, +m[2]!); }
+    const own = a.key === a.id ? job.limits?.[a.id] : undefined;
+    if (own?.[0] != null) lo = Number.isNaN(lo) ? own[0] : Math.max(lo, own[0]);
+    if (own?.[1] != null) hi = Number.isNaN(hi) ? own[1] : Math.min(hi, own[1]);
     return [lo, hi, !Number.isNaN(lo) || !Number.isNaN(hi)];
   };
   const asks = /^(custom|new|add|choose|pick|select|more|\+|—|-)|…$/i;
@@ -143,9 +153,9 @@ export async function panel(job: Job): Promise<Panel> {
   if (job.mode === "set" || job.mode === "empty") for (const tab of rounds) {
     await go(tab);
     // A change can draw the panel again, so each field is looked up afresh; fields that come up on the way are taken too.
-    let had = atoms().length;
-    for (const key of atoms().map(a => a.key).filter(asked)) {
-      if (out.changes[key]) continue;
+    const few = (job.only?.length ?? 99) <= 6; let had = few ? atoms().length : 0;
+    for (let again = 0; again < 2; again++) for (const key of atoms().map(a => a.key).filter(asked)) {
+      if (out.changes[key] || out.swaps.includes(key)) continue;
       const a = find(key);
       if (!a) continue;
       const before = read(a), base = { before, kind: a.kind, tab, limits: a.kind === "number" ? range(a)[2] : a.kind !== "text", words: "", set: null as string | null };
@@ -157,10 +167,11 @@ export async function panel(job: Job): Promise<Panel> {
       }
       if (to === null) { out.changes[key] = { ...base, wanted: "", skip: "one choice" }; continue; }
       const was = kind();
-      apply(a, to); await nap(35);
+      apply(a, to); await nap(35); await stay();
       const now = find(key);
       if (kind() !== was && job.only?.length !== 1) { if (now) apply(now, before); await nap(60); out.swaps.push(key); continue; }
       out.changes[key] = { ...base, wanted: to, set: now ? read(now) : null, words: now ? wordsAt(now.ctrl) : "", opened: 0 };
+      if (!few) continue;
       const have = atoms().length; out.changes[key]!.opened = have - had; had = have;
     }
   }
@@ -175,7 +186,7 @@ export async function panel(job: Job): Promise<Panel> {
       for (const option of options) {
         a = find(key); if (!a) break;
         const was = kind();
-        apply(a, option); await nap(15); unfold();
+        apply(a, option); await nap(15); await stay(); unfold();
         if (kind() !== was) { out.swaps.push(key); break; }
         const shows = atoms().map(x => x.key).filter(k => !known.has(k));
         if (shows.length) out.openers.push({ key, option, shows });
@@ -189,7 +200,7 @@ export async function panel(job: Job): Promise<Panel> {
         const b = [...c.querySelectorAll("button")].find((x: any) => free(x) && named(x) === name) as any;
         if (!b || /variable|picture|image|media/i.test(name)) continue;
         const had = new Set(atoms().map(x => x.key));
-        b.click(); await nap(40); unfold();
+        b.click(); await nap(40); await stay(); unfold();
         const shows = atoms().map(x => x.key).filter(k => !had.has(k));
         if (shows.length) out.openers.push({ key: id, option: "press:" + name, shows });
       }
@@ -210,7 +221,7 @@ export async function panel(job: Job): Promise<Panel> {
       if (/delete|remove|archive|open|preview|play|picture|image|media|upload|raw|test/i.test(name)) { out.changes[key] = { ...base, skip: "leaves the panel or takes something away" }; continue; }
       let hits = 0; const eye = new w.MutationObserver((l: any[]) => { hits += l.length; });
       eye.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true });
-      b.click(); await nap(90); eye.disconnect();
+      b.click(); await nap(90); eye.disconnect(); await stay();
       out.changes[key] = { ...base, set: hits ? "something happens" : "nothing", opened: hits };
       doc.querySelectorAll("dialog[open]").forEach((d: any) => d.close());
       if (hits) await go(tab);
