@@ -230,6 +230,7 @@ export function savedThemeProviderScript(themeId: string): string {
           try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
           // A refused save names its reasons per field; "Validation failed" alone tells a person nothing.
           var reasons = body && body.fields ? Object.keys(body.fields).map(function (key) { return body.fields[key]; }).join(' ') : '';
+          if (reply.status === 404) reasons = 'This theme is gone: someone deleted it. Your changes are not saved.';
           if (!reply.ok) throw Object.assign(new Error(reasons || (body && body.error) || ('HTTP ' + reply.status)), { status: reply.status });
           if (!options && !(body && body.item)) throw new Error('The theme could not be read. Try again.');
           return { item: body && body.item ? body.item : null, tag: reply.headers && reply.headers.get('ETag') };
@@ -257,7 +258,7 @@ export function savedThemeProviderScript(themeId: string): string {
     // Emptying a group's last value reports its parents too. They are no change of their own: a parent goes only when nothing is left in it.
     var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
       .sort(function (a, b) { return b.length - a.length; });
-    var changed = paths.filter(function (path) { return parents.indexOf(path) === -1; });
+    var changed = paths;
     function dropEmpty(target) {
       parents.forEach(function (path) { if (JSON.stringify(at(target, path)) === '{}') put(target, path, {}); });
     }
