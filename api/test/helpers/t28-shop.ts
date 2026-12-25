@@ -294,7 +294,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
         side.payproPaid = true;
       }
     },
-    async picture(name) { const dir = process.env.T28_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: `${dir}/${name}-${width}.png` }); } },
+    async picture(name) { const dir = process.env.HAND_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: `${dir}/${name}-${width}.png` }); } },
     async close() {
       if (process.env.T28_LOG) appendFileSync(process.env.T28_LOG, [page.url(), await page.locator("body").innerText().catch(String), JSON.stringify(side.partner.map(one => one.body)), JSON.stringify(side.app28), side.calls.join("\n"), side.unknown.join("\n"), errors.join("\n"), "======", ""].join("\n"));
       await context.close();
