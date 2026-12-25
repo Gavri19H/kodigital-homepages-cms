@@ -544,7 +544,7 @@ function nativeAfterHostScript(page: NativePage): string {
     var count = (list ? list.length : 0) + extra.length;
     var label = document.querySelector('[data-insp-save-label]');
     var none = document.querySelector('[data-insp-no-changes]');
-    if (label) label.textContent = 'Save ' + count + (count === 1 ? ' change' : ' changes');
+    if (label) label.textContent = '';
     if (none) none.hidden = count > 0;
   }
   if (inspector.on) inspector.on('changes', paintSummary);
