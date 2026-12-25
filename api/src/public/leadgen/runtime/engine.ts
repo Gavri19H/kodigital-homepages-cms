@@ -866,7 +866,7 @@ export class LgEngine {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
-      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
+      if (drawn && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
         early.push([input, value]);
       }
     });
@@ -2009,7 +2009,7 @@ export class LgEngine {
         internalField = mapped;
       }
     }
-    if (internalField !== "~") return;
+    if (internalField === "") return;
 
     const { type, checked, value: text } = input as HTMLInputElement;
     let value: unknown = type === "checkbox" ? checked : text || "";
