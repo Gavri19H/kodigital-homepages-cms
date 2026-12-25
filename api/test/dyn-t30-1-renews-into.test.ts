@@ -12,7 +12,7 @@ beforeEach(async () => {
   const own = (one: typeof A, key: string, more: Obj = {}) => rig.product(one, key, { app_plan_id: undefined, ...more });
   offer = await rig.offer("Card shop", "stripe", [own(B, "new_1"), own(A, "new_2", { renews_into: "new_1" }), own(C, "new_3", { renews_into: "new_1" }), own(D, "new_4")], {}, { identity: "email" });
   page = (await rig.visitor(390, false)).page;
-  await page.goto(`${rig.origin}/admin/leadgen/dyn/l8/offers/${offer.id}`);
+  await page.goto(`${rig.editor}/admin/leadgen/dyn/l8/offers/${offer.id}`);
 }, 120_000);
 afterEach(() => rig.stop());
 

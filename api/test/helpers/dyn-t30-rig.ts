@@ -92,7 +92,7 @@ export type Rig = Awaited<ReturnType<typeof startRig>>;
 export async function startRig(plans: Plan[]) {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const db = createDb(), side = new Side(plans);
-  const env = { ...sqliteEnv(db), LEADGEN_CONFIG_SIGNING_KEY: "t30-fixture", CACHE: memoryKv() } as unknown as Env;
+  const env = { ...sqliteEnv(db), LEADGEN_CONFIG_SIGNING_KEY: "t30-fixture", DEV_BYPASS_AUTH: "true", ADMIN_HOST: "admin.t30.test", CACHE: memoryKv() } as unknown as Env;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
   addSite(db, "t30", "Shop", "health");
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t30', ?, 'active')").run(HOST);
@@ -115,9 +115,9 @@ export async function startRig(plans: Plan[]) {
     headers.set("CF-Connecting-IP", "192.0.2.7");
     const request = new Request(`http://${incoming.headers.host}${incoming.url}`, { method: incoming.method, headers, ...(chunks.length && { body: Buffer.concat(chunks) }) });
     Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York", city: "Albany", postalCode: "12207", timezone: "America/New_York" } });
-    const { ctx, promises } = context(), to = /^\/(api\/)?admin/.test(incoming.url!) ? admin : worker;
+    const { ctx, promises } = context();
     try {
-      const reply = await (to as typeof admin).fetch(request as never, env as never, ctx as never);
+      const reply = await worker.fetch(request as never, env as never, ctx as never);
       const kept: [string, string][] = [...reply.headers].filter(([name]) => !["strict-transport-security", "content-security-policy", "set-cookie"].includes(name));
       const cookies = reply.headers.getSetCookie();
       outgoing.writeHead(reply.status, { ...Object.fromEntries(kept), ...(cookies.length && { "set-cookie": cookies }) });
@@ -126,6 +126,7 @@ export async function startRig(plans: Plan[]) {
     await Promise.allSettled(promises);
   });
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  const editor = `http://admin.t30.test:${(server.address() as AddressInfo).port}`;
   const origin = `http://${HOST}:${(server.address() as AddressInfo).port}`;
   const browser: Browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.t30.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=" + origin] });
 
@@ -138,7 +139,7 @@ export async function startRig(plans: Plan[]) {
     page.on("pageerror", error => visit.errors.push(error.message));
     await own.route(/^https?:\/\//, async route => {
       const request = route.request(), url = new URL(request.url());
-      if (url.origin === origin) return route.continue();
+      if (url.origin === origin || url.origin === editor) return route.continue();
       if (url.hostname === "js.stripe.com") return route.fulfill({ contentType: "application/javascript", body: cardScript });
       if (url.hostname === "connect.facebook.net") return route.fulfill({ contentType: "application/javascript", body: facebookScript });
       if (url.hostname === "store.payproglobal.com") {
@@ -185,7 +186,7 @@ export async function startRig(plans: Plan[]) {
     for (const [slot, value] of Object.entries(keys)) await vaultPut(env.DB, env, { kind: "product_offer", id: saved.id }, slot, value as string);
     return api("GET", "/dyn/l8/offers/" + saved.id);
   }
-  return { db, env, side, origin, api, visitor, words, go, screen, quote, product, offer,
+  return { db, env, side, origin, editor, api, visitor, words, go, screen, quote, product, offer,
     async stop() { await browser.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); vi.unstubAllGlobals(); vi.restoreAllMocks(); db.close(); } };
 }
 
@@ -199,7 +200,7 @@ export async function picture(page: Page, name: string, full = true) {
 
 /** The Checkout part of a section in the section editor, opened from its quote as the operator does; the part is picked in Layers. */
 export async function openCheckout(page: Page, rig: Rig, section: string, quote: string) {
-  await page.goto(`${rig.origin}/admin/leadgen/sections/${section}/edit?quote_id=${quote}`);
+  await page.goto(`${rig.editor}/admin/leadgen/sections/${section}/edit?quote_id=${quote}`);
   const list = page.locator("#l9-timed-list");
   for (let i = 0; i < 40 && !await list.isVisible(); i++) {
     // Pressed by script: at 390 Layers stands behind its own tab, and Layers is not what is asked here.

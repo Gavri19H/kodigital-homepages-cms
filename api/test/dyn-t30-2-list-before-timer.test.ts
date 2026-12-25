@@ -87,7 +87,7 @@ it("row 3: another text of the Checkout is changed and saved, and the list still
   for (const tab of await editor.locator("[data-insp-tab-btn]:visible").all()) {
     if (await box.count()) break;
     await tab.click();
-const closed = editor.locator("details:not([open]) > summary:visible");
+const closed = editor.locator("xpath=//*[@id='l9-timed-list']/following::details[not(@open)]/summary").locator("visible=true");
     for (let i = 0; i < 25 && !await box.count() && await closed.count(); i++) await closed.first().click({ timeout: 1500 }).catch(() => {});
   }
   if (!await box.count()) { await picture(editor, "2-no-words"); throw new Error("no text of the Checkout is shown: " + (await seen(editor)).slice(-900)); }
@@ -102,7 +102,7 @@ const closed = editor.locator("details:not([open]) > summary:visible");
 
 it("row 4: with a timer of 10 minutes a new visitor sees $12.49 and the purchase carries the list's coupon", async () => {
   await listAlone();
-  await editor.goto(`${rig.origin}/admin/leadgen/quotes/${quote.id}/edit`);
+  await editor.goto(`${rig.editor}/admin/leadgen/quotes/${quote.id}/edit`);
   await editor.locator('[data-tab="dyn-variables"]').click();
   await editor.locator("[data-l1-new-timer]").click();
   await editor.getByLabel("Timer name").locator("visible=true").fill("Ten minutes");
