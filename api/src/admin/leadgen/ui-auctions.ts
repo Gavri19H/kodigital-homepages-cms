@@ -1492,6 +1492,7 @@ function renderBucketForm(fieldsFailed: boolean, fieldsBlob: string): string {
         <span class="badge lg-bk-total-ok" id="lg-bk-total" data-bk-total>Total 100%</span>
       </div>
       <p class="form-help">A new share starts as a copy of the first.</p>
+      <p class="form-help">To split offers by percentage, give each offer its own share.</p>
       <p class="lg-bk-err" data-bk-error="shares" role="alert" hidden></p>
       <template id="lg-bk-share-template"><div class="lg-bk-sharerow" data-bk-share-row>
         <input class="form-input" data-bk-share-name maxlength="80" autocomplete="off" aria-label="Share name" />

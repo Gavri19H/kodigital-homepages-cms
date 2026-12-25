@@ -828,6 +828,7 @@ describeDb("#11 C7 — the legacy auction pages", () => {
     expect(html).toContain(">Open</a>");
     expect(html).not.toContain(">Open rules</a>");
     expect(html).toContain("A new share starts as a copy of the first.");
+    expect(html).toContain("To split offers by percentage, give each offer its own share.");
     expect(html).toContain('id="lg-bk-shares" class="lg-scalars"');
   });
 
