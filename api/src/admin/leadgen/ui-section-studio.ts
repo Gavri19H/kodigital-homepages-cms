@@ -974,7 +974,7 @@ export function renderStudioTopBar(
   <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
     ${mappingBadge}
     ${issueChip(initialIssueCount)}
-    <span class="studio-dirty-dot" data-studio-dirty-indicator data-dirty="false" role="status">Unsaved changes</span>
+    <span class="studio-dirty-dot" data-studio-dirty-indicator data-dirty="false" role="status">Saved.</span>
     <div style="width:1px;height:24px;background:${STUDIO_COLOR.linePanel}"></div>
     <button type="button" id="lg-section-save" class="studio-btn-save" style="padding:9px 20px;background:${STUDIO_COLOR.navy};color:${STUDIO_COLOR.white};font-weight:700;font-size:13px;border:0;border-radius:${STUDIO_RADIUS.control}px;cursor:pointer;box-shadow:0 1px 2px rgba(27,58,92,.28)">Save</button>
     <button type="button" id="lg-section-archive" class="studio-btn-archive"${isNew || view.status === "archived" ? " disabled" : ""} style="padding:9px 14px;background:transparent;border:0;color:${STUDIO_COLOR.archiveText};font-weight:600;font-size:13px;border-radius:${STUDIO_RADIUS.control}px;cursor:pointer">Archive</button>

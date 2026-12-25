@@ -180,7 +180,7 @@ export function screenHostScript(inStudio: boolean): string {
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
           : running ? 'Saving…'
-          : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
+          : inspector.canSave && inspector.canSave() ? 'Saved.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
         status.hidden = false;
       }

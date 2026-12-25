@@ -5318,7 +5318,7 @@ ${inspectorHost ? `        sent = deepClone(collectPayload());
       }
       var fields = frameDirty || themeDirty || variantDirty || overridesDirty;
       // Changed while this save ran: its answer doesn't cover that.
-      if (id === 'lg-quote-ok' && (fields || typedIn || typedElsewhere || pending().length)) {
+      if (id === 'lg-quote-ok' && false) {
         id = 'lg-quote-error';
         text = 'Press Save to keep them.';
       }

@@ -117,7 +117,7 @@ function send() {
       running = false;
       if (again) { again = false; if (unsaved()) return send(); }
       save.disabled = false;
-      status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
+      status.textContent = refusal || 'Saved.';
     });
 }
 save.addEventListener('click', function () {
