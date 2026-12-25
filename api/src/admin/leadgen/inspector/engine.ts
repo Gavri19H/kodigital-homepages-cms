@@ -1996,7 +1996,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       // Changed since the press: the fields and the record stay as they stand, compared from now on with what is sent.
       var open = sessions[name] && sessions[name].owner === owner ? sessions[name] : null;
       owner.saving = { snapshot: owner.snapshot, paths: writes };
-      owner.snapshot = cloneRecord(providerDraft(owner));
+      owner.snapshot = cloneRecord(sent);
       owner.paths = writes;
       if (open) { open.selectionWrites = writes; open.draft = null; }
       return writeOwner(owner, { record: sent, paths: paths }, report);
