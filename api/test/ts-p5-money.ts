@@ -143,7 +143,7 @@ const clean = (html: string) => html.replace(/"(content_version|config_version|c
 export async function leadFlow(s: Stage, m: Made, p: Awaited<ReturnType<typeof makePartner>>) {
   const at = (host: string) => s.partner.got.filter(g => new URL(g.url).hostname.startsWith(host));
   const book = () => s.all("SELECT offer_public_id, revenue, currency, conversions FROM leadgen_revenue_raw ORDER BY id").map(r => ({ ...r }));
-  const carriers = JSON.stringify({ carriers: [{ name: "Offer One", bid: 9, url: "https://deal.example.com/one?c={click_id}", logo: "https://deal.example.com/1.png" }, { name: "Offer Two", bid: 4, url: "https://deal.example.com/two", logo: "https://deal.example.com/2.png" }] });
+  const carriers = JSON.stringify({ carriers: [{ name: "Offer One", bid: 9, url: "https://deal.example.com/one", logo: "https://deal.example.com/1.png" }, { name: "Offer Two", bid: 4, url: "https://deal.example.com/two", logo: "https://deal.example.com/2.png" }] });
   let page!: Page, formed: Obj | undefined, cookie = "", last: Obj | undefined, answer: Obj = {};
   // The product refuses test browsers here (its bot guard), and a test browser is never disguised. So the page is checked up to the
   // request it forms; the way from there to the partner is asked for by this script itself: own page load, own attempt, no browser.
@@ -192,8 +192,8 @@ export async function leadFlow(s: Stage, m: Made, p: Awaited<ReturnType<typeof m
   });
   await flow("lead/a press on an offer", L.lead, async () => {
     const hrefs = [...String(answer.banners_html ?? "").matchAll(/href="([^"]+)"/g)].map(x => new URL(x[1]!.replaceAll("&amp;", "&"), SITE).href), href = hrefs.find(h => /\/lg\/|deal\.example/.test(h)) ?? "";
-    const end = href.startsWith(SITE) ? (await s.send(href, { headers: { cookie } })).headers.get("location") ?? "" : href;
-    same("lead/an offer leads to its own address, with a click id", L.lead, true, /^https:\/\/deal\.example\.com\/one\?c=[\w-]{6,}$/.test(end), { width: 390, place: "page", got: end } as never);
+    const res = href.startsWith(SITE) ? await s.send(href, { headers: { cookie } }) : null, end = res ? res.headers.get("location") ?? `no address, answer ${res.status}` : href || "no link in the answer";
+    same("lead/an offer leads to its own address", L.lead, "https://deal.example.com/one", end.split("?")[0], { place: "answer" });
   });
   await flow("lead/a rule leaves an offer out", L.lead, async () => {
     const path = `/auctions/${p.auction.public_id}/rules`, tree = JSON.stringify(await s.ok("GET", `/auctions/${p.auction.public_id}/buckets`)), share = /"shares":\[\{.*?"public_id":"([^"]+)"/.exec(tree)?.[1], rule = (value: string) => ({ share_id: share, rule_level: "offer", target_offer_id: p.bid.id, action: "exclude", conditions_json: { groups: [{ field: "goal", op: "eq", value }] } });

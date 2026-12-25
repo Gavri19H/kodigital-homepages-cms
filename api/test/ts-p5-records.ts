@@ -37,7 +37,7 @@ export async function records() {
   const items = (j: any): Obj[] => Array.isArray(j) ? j : j.items ?? j.rules ?? j.funnels ?? Object.values(j).find(Array.isArray) ?? [];
   const OWN = /(^|\.)(id|public_id|\w*_public_id|\w*_name|name|display_order|priority|default|is_default|quote_id|funnel_id|variant_id|page_id|status|enabled|\w*_id|duplicated_from|slug|position|\w*count\w*)(\.|:|$)/;
   for (const k of kinds) await flow(`copy/${k.name}`, "28.B B1 P5: copy, delete", async () => {
-    const all = items(await go("GET", k.list)), src = k.one ? await go("GET", k.one) : null, made = await go("POST", k.copy, k.body ?? {}), id = made.public_id ?? made.item?.public_id ?? made.funnel?.public_id;
+    const all = items(await go("GET", k.list)), src = k.one ? await go("GET", k.one) : null, made = await go("POST", k.copy, k.body ?? {}), id = made.public_id ?? made.offer?.public_id ?? made.offer_public_id ?? made.item?.public_id ?? made.funnel?.public_id;
     const more = items(await go("GET", k.list));
     same(`copy/${k.name}: one more in the list`, "28.B B1 P5: copy", [Math.min(all.length + 1, 25), true], [Math.min(more.length, 25), more.some(x => x.public_id === id)]);
     const from = k.one ? src : all.find(x => x.public_id === ids.rule), to = k.one ? await go("GET", k.gone + id) : more.find(x => x.public_id === id);

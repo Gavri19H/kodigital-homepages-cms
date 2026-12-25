@@ -66,7 +66,10 @@ export async function stage() {
   // One batch at a time, as D1 does it.
   const d1 = (bindings as Obj).DB, batch = d1.batch.bind(d1);
   let turn: Promise<unknown> = Promise.resolve();
-  d1.batch = (list: unknown[]) => { const run = turn.then(() => batch(list)); turn = run.catch(() => {}); return run; };
+  // The test database's batch gives no rows back for a SELECT; the real one does.
+  const prepare = d1.prepare.bind(d1), mark = (q: Obj, reads: boolean): Obj => { const bind = q.bind?.bind(q); if (bind) q.bind = (...v: unknown[]) => mark(bind(...v), reads); if (reads) q.reads = true; return q; };
+  d1.prepare = (sql: string) => mark(prepare(sql), /^\s*(SELECT|WITH)\b/i.test(sql));
+  d1.batch = (list: Obj[]) => { const run = turn.then(() => batch(list.map(q => q.reads ? { run: () => q.all() } : q))); turn = run.catch(() => {}); return run; };
   const send = async (path: string, init: RequestInit = {}) => {
     const later: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => { later.push(Promise.resolve(p).catch(() => {})); }, passThroughOnException() {}, props: {},

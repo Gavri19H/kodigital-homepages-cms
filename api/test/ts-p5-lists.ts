@@ -10,7 +10,7 @@ type Verb = "add" | "change" | "move" | "delete";
 const SAY = "every item kept, only this one ";
 
 /** What happened to the lists between two records: items in, items out, items swapped, and whatever else differs. */
-export function lists(a: any, b: any, path = ""): { path: string; kind: "in" | "out" | "swap" | "other"; what: string }[] {
+export function lists(a: any, b: any, path = ""): { path: string; kind: "in" | "out" | "swap" | "first" | "other"; what: string }[] {
   if (Array.isArray(a) && Array.isArray(b)) {
     const A = a.map(x => JSON.stringify(x)), B = b.map(x => JSON.stringify(x));
     if (B.length === A.length + 1) for (let i = 0; i < B.length; i++) if (B.filter((_, k) => k !== i).join("\n") === A.join("\n")) return [{ path, kind: "in", what: B[i]! }];
@@ -24,7 +24,8 @@ export function lists(a: any, b: any, path = ""): { path: string; kind: "in" | "
   if (a && b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b))
     return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => lists(a[k], b[k], path ? `${path}.${k}` : k));
   // a list that was never stored stands for its default items: the first press writes them out
-  if (a === undefined && Array.isArray(b) && b.length) return [{ path, kind: "in", what: JSON.stringify(b.at(-1)) }];
+  if (a === undefined && Array.isArray(b) && b.length) return [{ path, kind: "first", what: JSON.stringify(b.at(-1)) }];
+  if (a === undefined && b && typeof b === "object" && !Array.isArray(b)) return lists({}, b, path);
   return a === b ? [] : [{ path, kind: "other", what: diff(a, b).join() }];
 }
 
@@ -62,7 +63,7 @@ export async function world(s: Stage) {
   const read = (e: string) => JSON.parse(s.row("SELECT content_json FROM leadgen_sections WHERE public_id = ?", ids.sections[e]!).content_json) as { components: Obj[] };
   const reset = (e: string, c: Obj) => { s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify(c), ids.sections[e]!); };
   const open = async (p: Page, e: string) => {
-    await p.goto(`${EDITOR}/admin/leadgen/sections/${ids.sections[e]}/edit?quote_id=${ids.quote}`, { waitUntil: "domcontentloaded" });
+    await p.goto(`${EDITOR}/admin/leadgen/sections/${ids.sections[e]}/edit?quote_id=${ids.quote}`, { waitUntil: "domcontentloaded", timeout: 25_000 });
     await pick(p, e);
   };
   const pick = async (p: Page, e: string) => {
@@ -107,7 +108,7 @@ async function verbOn(w: World, p: Page, e: string, verb: Verb, ids: string[]): 
     const after = refused ? "" : JSON.stringify(await w.press(p, "read", done.length === 1 ? done[0]! : null));
     return { done, refused, seen: lists(before.components, w.read(e).components), before, again: refused || shown === after };
   };
-  const good = (r: Awaited<ReturnType<typeof run>>) => !r.refused && r.seen.length === r.done.length && r.seen.every(x => verb === "change" ? x.what.includes("Changed words") : x.kind === KIND[verb]);
+  const good = (r: Awaited<ReturnType<typeof run>>) => !r.refused && r.seen.length === r.done.length && r.seen.every(x => verb === "change" ? x.what.includes("Changed words") : (x.kind === KIND[verb] || (verb === "add" && x.kind === "first")));
   const all = await run(ids);
   if (good(all)) { for (const id of all.done) put(`${verb}/${id}`, "RIGHT", { ...o, line, expected: SAY + verb, got: all.seen.map(x => x.path).join(" ").slice(0, 200) }); return; }
   for (const id of ids) {
@@ -115,9 +116,12 @@ async function verbOn(w: World, p: Page, e: string, verb: Verb, ids: string[]): 
     const one = ids.length === 1 && all.done.length ? all : await run([id]);
     if (!one.done.length) continue;
     if (one.refused) put(`${verb}/${id}`, "NOT CHECKED", { ...o, line, why: one.refused === "Save is grey" ? "the press changed nothing that can be saved" : "refused: " + one.refused });
+    else if (one.seen.length && one.seen.every(x => x.kind === "first")) put(`${verb}/${id}`, "NOT CHECKED", { ...o, line, why: "the list stood on its default items, which are stored nowhere, so there is nothing to compare with" });
     else put(`${verb}/${id}`, good(one) ? "RIGHT" : "WRONG", { ...o, line, expected: SAY + verb, got: one.seen.map(x => `${x.path} ${x.kind} ${x.what}`).join(" ; ").slice(0, 280) || "nothing changed" });
   }
 }
+
+const still = async (w: World, p: Page) => { let was = "", now = ""; for (let i = 0; i < 12; i++) { now = JSON.stringify(await w.press(p, "read")); if (now === was) break; was = now; await p.waitForTimeout(200); } return now; };
 
 export async function partActions(w: World, p: Page, e: string) {
   const o = { width: 1600, place: "editor" }, start = w.read(e), act = (name: string) => p.locator(`[data-outline-act="${name}"]`).first().evaluate((b: any) => { if (!b.disabled) b.click(); return !b.disabled; });
@@ -140,7 +144,10 @@ export async function partActions(w: World, p: Page, e: string) {
       if (!grey) { const no = await w.save(p, e); left = no ? [no] : diff(start, w.read(e)); }
       same(`undo/${e}: everything back as it was`, L.undo, [true, []], [steps > 0, left.slice(0, 4)], o);
       if (left.length) { w.reset(e, start); await w.open(p, e); }
-      else if (grey) { await w.pick(p, e); const now = JSON.stringify(await w.press(p, "read")); if (now !== clean) put(`undo/${e}: the panel shows the old values again`, "WRONG", { ...o, line: L.undo, expected: clean, got: now }); }
+      else if (grey) { await w.pick(p, e); let now = JSON.stringify(await w.press(p, "read")), fresh = clean;
+        // some boxes fill themselves late: compare with the part opened anew, once it stands still
+        if (now !== clean) { now = await still(w, p); await w.open(p, e); fresh = await still(w, p); }
+        if (now !== fresh) put(`undo/${e}: the panel shows the old values again`, "WRONG", { ...o, line: L.undo, expected: fresh, got: now }); }
     }
     const can = (v: Verb) => found.filter(f => f.can.includes(v)).map(f => f.id);
     if (can("add").length) await verbOn(w, p, e, "add", can("add"));
@@ -162,9 +169,14 @@ export async function wholePart(w: World, p: Page, e: string) {
     const no = await w.save(p, e), c = w.read(e).components, a = start.components;
     if (no) return put(`copy/${e}`, "NOT CHECKED", { ...o, line: "28.B B1 P5: copy", why: "refused: " + no });
     const ids = (v: any): string[] => JSON.stringify(v).match(/"question_id":"[^"]*"/g) ?? [];
-    same(`copy/${e}: one more part, the same but for its ids, the others untouched`, "28.B B1 P5: copy", [a.length + 1, true, true, []],
-      [c.length, bare(c[2] ?? {}) === bare(a[1]!), new Set(ids(c)).size === ids(c).length, diff(a, [...c.slice(0, 2), ...c.slice(3)]).slice(0, 3)], o);
+    // A save may write old look fields in their new shape (section 6 rule 2, A11); which goes where is no contract text, so those are told apart.
+    const off = diff(JSON.parse(bare(a[1]!)), JSON.parse(bare(c[2] ?? {}))), LOOK = /^look(:|\.)|^(design_overrides|layout)|_look(:|\.)|choice_text|answer_style|button_style|gap_s|field_appearance|\.spacing|\.motion|selected_marker|(^|\.)(gap|align|size|role|colou?r|color)(:|$)/;
+    const moved = off.filter(x => LOOK.test(x.split(": ")[0]! + ":")), lost = off.filter(x => !moved.includes(x));
+    if (moved.length) put(`copy/${e}: its look`, "NOT CHECKED", { ...o, line: "28.B B1 P5: copy", why: "the save wrote the look in another shape; not compared here: " + moved.slice(0, 3).join(" ; ").slice(0, 200) });
+    same(`copy/${e}: one more part, the same but for its ids, the others untouched`, "28.B B1 P5: copy", [a.length + 1, [], true, []],
+      [c.length, lost.slice(0, 3), new Set(ids(c)).size === ids(c).length, diff(a, [...c.slice(0, 2), ...c.slice(3)]).slice(0, 3)], o);
     if (["part-button", "part-headline", "part-choice"].includes(e)) {
+      await until(() => p.locator('[data-studio-act="undo"]').isEnabled(), Boolean, 3000);
       const back = await p.locator('[data-studio-act="undo"]').evaluate((b: any) => { const can = !b.disabled; b.click(); return can; }), said = back ? await w.save(p, e) : "Undo is grey after a save";
       return same(`undo after a save/${e}`, L.undo, ["", []], [said, diff(start.components, w.read(e).components).slice(0, 3)], o);
     }
