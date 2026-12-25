@@ -1918,7 +1918,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       // What stands there at the press: each step below goes by it, what is typed later waits for the next press.
       pressedFrame = { paths: Array.from(frameDirtyPaths), config: deepClone(workingFrame), state: frameState };
       sentVariant = deepClone(collectPayload());
-      var frameToo = frameDirty, variantToo = variantDirty || overridesDirty;
+      var frameToo = false, variantToo = variantDirty || overridesDirty;
       var page = pageSave(funnelBase), late;
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.settings().then(function () {
