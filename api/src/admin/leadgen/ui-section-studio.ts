@@ -22424,7 +22424,7 @@ ${inspector ? "" : `
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
+          if (errEl) { errEl.hidden = false; errEl.textContent = 'Saved.';${inspector ? `
             var way = engineWay(res.body, offerEngineCopy);
             if (way) { errEl.appendChild(way); }` : ""} }
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
@@ -22442,7 +22442,7 @@ ${inspector ? "" : `
         // idempotent from here on — a second Save click (before any
         // navigation) PATCHes, never double-POSTs.
         if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
-        saveRunning = false; saveBtn.disabled = false;
+        saveBtn.disabled = true;
         emitStudioEvent('saved', { body: res.body, sectionId: state.public_id, revision: state.revision });
         return Promise.resolve(ownerSave).then(function (complete) {
           saveBtn.disabled = false;

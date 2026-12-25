@@ -119,6 +119,7 @@ save.addEventListener('click', function () {
     .then(function () { stored = text; unsure = false; return ''; }, function (error) { if (!error.refused) unsure = true; return error.message; })
     .then(function (refusal) {
       running = false;
+      if (refusal) area.value = stored;
       save.disabled = false;
       status.textContent = refusal || (unsaved() ? 'Unsaved changes.' : 'Saved.');
     });
