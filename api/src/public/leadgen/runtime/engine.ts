@@ -866,7 +866,7 @@ export class LgEngine {
       const { value } = input;
       fresh.innerHTML = input.outerHTML;
       const drawn = fresh.firstElementChild as HTMLInputElement | null;
-      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value)) {
+      if (drawn && value !== drawn.value && !/^\W*_[\W_]*$/.test(value) && !input.closest("[hidden]")) {
         early.push([input, value]);
       }
     });
@@ -993,7 +993,6 @@ export class LgEngine {
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
     // The noted entries count like entries made now, on their own screen only.
     if (this.visiblePageIndices().includes(0)) for (const [input, value] of early) {
-      input.value = value;
       /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
       if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
       if (this.handleInputEvent(input, true)) continue;
