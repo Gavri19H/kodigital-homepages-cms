@@ -1,131 +1,90 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: Trial of one piece
+# Trial branch looks/ci/c-t17t-6 only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
+    branches: ['looks/ci/c-t17t-6']
 permissions:
   contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/36
+  types:
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+  trial:
+    name: Trial (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { LOOKS_BASE: '904d8b8855d4ed95018aa87c780f62c72e1ac4c3' }
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - part: whole
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+          - part: secret
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'c255ebb13f68db149a642ac104a546e426a09278'
+          - part: pair
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'ebad75af28bf685192713ac9869be4027ba19970'
+          - part: limit
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'f5706016772eef84ac11aecfdeb713b68e8460d4'
+          - part: twice
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '4219cc417103483ea971d0bb5ce91c1a4a068d5e'
+          - part: reload
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'c543d356759fd542cf35f3af781fa60550b5ad5d'
+          - part: version
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '32b7cf58caf08d76790b25735dc2344dd89694c2'
+          - part: clean
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '6cdda81fd096e618d16e2cb009377bd8c30baf1f'
+          - part: mark
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '92f9f68845260b5794887399e9d5d1856c3592e5'
+          - part: testall
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '0a1435712fb08e214e7be4b7f29b07c4fb51bbd8'
+          - part: paid
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '561a96b6f733bcfc16bd9614d3026ed9894b4830'
+          - part: window
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '6c562d64a6346f64573e87dcd592990c1bd2f454'
+          - part: refusal
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'c563a15a4bd7153fe98ab3064012e2a07b5d6858'
+          - part: third
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'e579c259cc23d9f2c6038d91fa798394a2a5701c'
+          - part: ordinary
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '6adabfca8c2af25f03d079b0db592e8190018844'
+          - part: nobody
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: '72d17db06dbd2a1cefbf8e8ca642f60fbd3f80c4'
+          - part: noproof
+            run: 'test/dyn-t17-return-in-a-new-browser.test.ts'
+            product: 'dd4f2afee9841ef3fd3993ac3f0c58d5668af38b'
+
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: bash scripts/ci/install-browser.sh
-
-      - name: Tests (shard ${{ matrix.shard }}/36)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-36
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 33: packed by measured seconds, two files at a time (four gave the browser files time-outs and saved 1.6 of 25 minutes, run 51602442746). Parts 34 to 36: files that touch the source folder, one by one.
-          # A long file comes as pieces, "test/x.test.ts#2/3". Vitest gets the file name, piece-runner.mjs the piece (TEST_PIECES).
-          if [ "${{ matrix.shard }}" -gt 33 ]; then part=alone$((${{ matrix.shard }} - 33)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 33 > /tmp/files.txt
-          cp /tmp/files.txt "$report.files"
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]%%#*}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: |
-          node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git cat-file -e "$LOOKS_BASE^{commit}" || git fetch -q origin "$LOOKS_BASE"
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - if: matrix.product
+        run: git checkout -q ${{ matrix.product }} -- src
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vitest run ${{ matrix.run }} --reporter=verbose
