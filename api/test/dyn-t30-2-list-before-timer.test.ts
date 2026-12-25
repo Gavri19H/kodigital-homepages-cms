@@ -87,7 +87,8 @@ it("row 3: another text of the Checkout is changed and saved, and the list still
   for (const tab of await editor.locator("[data-insp-tab-btn]:visible").all()) {
     if (await box.count()) break;
     await tab.click();
-    for (const group of await editor.locator("details:not([open]) > summary:visible").all()) { if (!await box.count()) await group.click(); }
+const closed = editor.locator("details:not([open]) > summary:visible");
+    for (let i = 0; i < 25 && !await box.count() && await closed.count(); i++) await closed.first().click({ timeout: 1500 }).catch(() => {});
   }
   if (!await box.count()) { await picture(editor, "2-no-words"); throw new Error("no text of the Checkout is shown: " + (await seen(editor)).slice(-900)); }
   const words = editor.locator("#" + await box.getAttribute("id") + "[data-dyn-spans]");

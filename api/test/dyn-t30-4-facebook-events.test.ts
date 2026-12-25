@@ -34,7 +34,7 @@ beforeEach(async () => {
     await box.fill(PIXEL);
     await page.keyboard.press("Tab");
     await picture(page, "4-settings-" + slug, false);
-    const sent = page.waitForResponse(res => res.request().method() !== "GET" && res.request().postData()?.includes(PIXEL) === true);
+    const sent = page.waitForResponse(res => res.request().method() !== "GET" && res.url().includes("/leadgen/") && res.request().postData()?.includes(PIXEL) === true);
     await page.locator("[data-funnel-settings-save]:visible, [data-insp-host-save]:visible").first().click();
     const reply = await sent;
 if (!reply.ok()) throw new Error(`the pixel ID is not saved: ${reply.url()} ${reply.request().postData()?.slice(0, 600)} ${await reply.text()}`);

@@ -1,13 +1,13 @@
 // T30.3: the button under PayPro's frame of an extra offer takes the theme's button colour. A visitor signed in to the app
 // pays plan B through PayPro (its shop and the app are stand-ins) and accepts the extra offer.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { picture, plan, seen as words, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
+import { BUYERS, picture, plan, seen as words, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
 
 const B = plan(1, "Plan B", 4, 2499), EXTRA = plan(2, "Coaching", 4, 999);
 B.ref = "9900001"; EXTRA.ref = "9900002";
 const GREEN = "rgb(14, 122, 75)", PLUM = "rgb(122, 14, 75)", WHITE = "rgb(255, 255, 255)";
-let rig: Rig, theme: Obj, quote: Awaited<ReturnType<Rig["quote"]>>;
-const look = { name: "Shop theme", roles: { brand_primary: "#0E7A4B", accent: "#1f4e79", page_bg: "#f7f8fa", card: "#ffffff", text: "#1b2733", success: "#2e7d4f", error: "#b3261e" },
+let people = 0, rig: Rig, theme: Obj, quote: Awaited<ReturnType<Rig["quote"]>>;
+const look = { name: "Shop theme", roles: { brand_primary: "#1f4e79", button_primary: "#0E7A4B", button_primary_text: "#FFFFFF", accent: "#1f4e79", page_bg: "#f7f8fa", card: "#ffffff", text: "#1b2733", success: "#2e7d4f", error: "#b3261e" },
   typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded", field_look: "filled", field_label: "inside_field", field_focus_role: "accent" } };
 beforeEach(async () => {
   rig = await startRig([B, EXTRA]);
@@ -27,8 +27,9 @@ afterEach(() => rig.stop());
 
 /** A new visitor pays plan B in PayPro's frame, then accepts the extra offer; what stands under the frame that opens then. */
 async function extraOffer(width: number, name: string) {
+  // Another person: the app account that has paid already can't buy plan B again.
   rig.side.payproPaid = [];
-  const visit = await rig.visitor(width, true), { page, paypro } = visit;
+  const visit = await rig.visitor(width, BUYERS[people++ % BUYERS.length]), { page, paypro } = visit;
   await page.goto(quote.address);
   await page.getByText("See the plans").click();
   const pay = page.locator('[data-question-id="shop_checkout"] button:visible, [data-lg-pay-confirm]:visible').last();
@@ -68,7 +69,7 @@ describe.each([390, 1280])("at %i", width => {
   }, 120_000);
   it("row 2: after the theme's button colour is changed, a new visitor sees the new colour", async () => {
     const before = await extraOffer(width, "before");
-    await rig.api("PATCH", "/themes/" + theme.id, { ...look, roles: { ...look.roles, brand_primary: "#7A0E4B" } });
+    await rig.api("PATCH", "/themes/" + theme.id, { ...look, roles: { ...look.roles, button_primary: "#7A0E4B" } });
     const seen = await extraOffer(width, "plum");
     expect([before.fill, seen.fill]).toEqual([GREEN, PLUM]);
     expect(seen).toMatchObject({ kind: "upsell", under: true, picture: "none", words: WHITE, line: [0, 0, 0, 0], outline: 0 });

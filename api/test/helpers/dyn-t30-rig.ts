@@ -17,7 +17,8 @@ import { addSite, createDb, env as sqliteEnv } from "./x06-a2-sqlite";
 
 export type Obj = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 export const HOST = "shop.t30.test";
-export const BUYER = { id: "000000000000000000000001", email: "buyer@example.com", token: "fixture-buyer" };
+export const BUYERS = [{ id: "000000000000000000000001", email: "buyer@example.com", token: "fixture-buyer" }, { id: "000000000000000000000002", email: "second.buyer@example.com", token: "fixture-second" }];
+export const BUYER = BUYERS[0]!;
 export interface Asked { at: number; method: string; url: string; body: string }
 type Plan = ConstructorParameters<typeof PriceSide>[0][number];
 export const plan = (n: number, name: string, weeks: number, cents: number): Plan =>
@@ -29,8 +30,8 @@ export class Side extends PriceSide {
   /** The attempts PayPro has taken money for: the app tells of them. */
   payproPaid: { attemptId: string; at: string }[] = [];
   payproPlan = "";
-  override async answer(request: Request) {
-    const url = new URL(request.url);
+  override async answer(request: Request): Promise<Response> {
+    const url = new URL(request.url), second = BUYERS[1]!;
     this.asked.push({ at: Date.now(), method: request.method, url: request.url, body: request.method === "GET" ? "" : await request.clone().text() });
     if (url.origin === this.home && url.pathname === "/stripe/subscription/status" && this.payproPaid.length) {
       return Response.json({ success: true, data: { hasPrimarySubscription: true, isPremium: true, specialSubscription: null, pendingPayproOrder: null, payproOrderOutcomes: [],
@@ -38,6 +39,12 @@ export class Side extends PriceSide {
         payproMonetaryReceipts: this.payproPaid.map((one, i) => ({ attemptId: one.attemptId, orderId: "order-" + (i + 1), applied: true, at: one.at })) } });
     }
     if (/^partner-.*\.example$/.test(url.hostname)) return Response.json({ carriers: [{ name: "Harbor Cover", bid: 5 }] });
+    if (url.origin === this.home && request.headers.get("Authorization") === "Bearer " + second.token) {
+      if (url.pathname === "/users/profile") return Response.json({ success: true, data: { user: { id: second.id, email: second.email } } });
+      const headers = new Headers(request.headers);
+      headers.set("Authorization", "Bearer " + BUYER.token);
+      if (request.method === "GET") return super.answer(new Request(request.url, { headers }));
+    }
     if (url.origin === this.home && request.method !== "GET" && url.pathname !== "/stripe/plans") return Response.json({ success: true, data: {} }, { status: 202 });
     return super.answer(request);
   }
@@ -123,7 +130,7 @@ export async function startRig(plans: Plan[]) {
   const browser: Browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.t30.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=" + origin] });
 
   /** A browser of its own: `signedIn` = the page finds the buyer's app account. */
-  async function visitor(width = 390, signedIn = true): Promise<Visit> {
+  async function visitor(width = 390, signedIn: boolean | typeof BUYER = true): Promise<Visit> {
     const own = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US",
       userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" });
     const page = await own.newPage(), visit: Visit = { page, context: own, errors: [], facebook: [], paypro: [], refused: [] };
@@ -147,7 +154,8 @@ export async function startRig(plans: Plan[]) {
     });
     await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string) => side.browser(operation, secret, false));
     await page.exposeFunction("__standInFacebook", (call: string) => { visit.facebook.push({ at: Date.now(), call: JSON.parse(call) }); });
-    if (signedIn) await page.addInitScript(account => { (globalThis as unknown as Obj).__LG_DYN_ACCOUNT__ = account; }, { accessToken: BUYER.token, userId: BUYER.id, email: BUYER.email });
+    const buyer = signedIn === true ? BUYER : signedIn;
+    if (buyer) await page.addInitScript(account => { (globalThis as unknown as Obj).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
     return visit;
   }
 
