@@ -245,6 +245,8 @@ export function mergeLooks(
     set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
   }
   for (const issue of validateLook(set, where, true)) {
+    // Stored before it was refused and sent back unchanged: the other changes still save.
+    if (issue.path === "slot.place.row" && isRecord(stored?.slot) && isRecord(set.slot) && stored.slot["place.row"] === set.slot["place.row"]) continue;
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   const merged: Record<string, unknown> = { ...stored };
