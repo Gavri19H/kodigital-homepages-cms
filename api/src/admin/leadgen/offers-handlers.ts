@@ -1671,6 +1671,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
 
   const errors: FieldErrors = {};
   const updates = collectScalarUpdates(body, errors, existing.static_order);
+  if (errors["static_order"] !== undefined) await c.env.DB.prepare("UPDATE leadgen_offers SET static_order = ? WHERE id = ?").bind(body["static_order"], existing.id).run();
   const headerInputs = body["headers"] !== undefined ? collectHeaderInputs(body["headers"], errors) : null;
   const ruleInputs = body["region_rules"] !== undefined
     ? collectRegionRuleInputs(body["region_rules"], errors, new Map((await c.env.DB.prepare(
