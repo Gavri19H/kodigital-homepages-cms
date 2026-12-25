@@ -217,8 +217,13 @@ registerInspectorWidget({
     }).then(function (body) {
       var saved = body.funnels && body.funnels[0];
       if (saved) target.looks = saved.looks;
+      m02Elsewhere('the look of every ' + kind + ' in this funnel');
       m02Show(slot, 'Saved for the whole funnel.');
     }, function (error) { m02Note(view, 'Could not save. ' + error.message); });
+  }
+  function m02Elsewhere(what) {
+    var studio = window.__LG_INSPECTOR__.studio;
+    if (studio && studio.savedElsewhere) studio.savedElsewhere(what);
   }
   // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind
   // or content it needs (a bars chart's bars and direction, a scratch card's cover).

@@ -5296,6 +5296,7 @@ ${ENGINE_WAY_SCRIPT}
         }).then(function (section) {
           loadStudioSectionColumns(section);
           sectionColumnsLoaded = true;
+          historyColumnsLoaded();
           inspectorApi.records('section', sectionProvider);
         }).catch(function () {
           sectionColumnRequest = null;
@@ -5401,6 +5402,7 @@ ${ENGINE_WAY_SCRIPT}
           Promise.resolve().then(function () {
             if (dynSectionReady) {
               state.section_settings_loaded = true;
+              historyColumnsLoaded();
               rememberDynSection = rememberLoadedColumns;
               inspectorApi.records('section', sectionProvider);
             }
@@ -5672,6 +5674,14 @@ ${ENGINE_WAY_SCRIPT}
       renderIssues();
       scheduleCanvasRender();
     },
+    // Screen steps are written by the outline (outline.ts); their place among the other steps is kept here.
+    screenStep: function (variant) { historyMark('#screen:' + variant); },
+    // A change that a widget has just saved by itself, outside this section: Undo says that it does not reach it yet.
+    savedElsewhere: function (what) { historyMark('#other:' + what); },
+    // The page is loaded again with a section the server changed: the steps end here, and the new page says why.
+    historyEnds: function (why) {
+      try { window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify({ id: state.public_id, at: Date.now(), ended: why })); } catch (storageError) { /* only the sentence is lost */ }
+    },
     undo: function () { return historyUndo(); },
     redo: function () { return historyRedo(); },
     duplicate: function (qid) {
@@ -5854,6 +5864,8 @@ ${ENGINE_WAY_SCRIPT}
         JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
   };
   inspectorApi.studio.on('change', redrawCanvasDraft);
+  // A name, a title or a setting changed outside the parts is a step too (historySoon).
+  inspectorApi.studio.on('change', function () { historySoon(); });
   var canvasDesignSel = document.getElementById('lg-preview-design');
   if (canvasDesignSel) { canvasDesignSel.addEventListener('change', redrawCanvasDraft); }
   var canvasThemeSel = document.getElementById('lg-preview-theme');
@@ -5898,6 +5910,183 @@ ${ENGINE_WAY_SCRIPT}
   ${newPopupScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
+
+// Undo and Redo over the whole time the editor is open. A step is the state before it, or a mark ("#…") for a step whose
+// value is not the section's: a screen of the funnel (outline.ts writes it), or another record that Undo does not reach yet.
+const HISTORY_ACROSS_SAVES = `
+  var HISTORY_KEY = 'lg-section-history';
+  var historyHoldsColumns = ['dyn', 'display_mode', 'continue_timing', 'answer_maps', 'selected_offers'];
+  var historyColumns = null; // the section's own columns as the last save left them, until this page has read them
+  var historyDue = false, historyBusy = null, historyToldAbout = null;
+  function historyMaps(snapshot) { var snap = JSON.parse(snapshot); return JSON.stringify([snap.m, snap.s]); }
+  // Name, title, subtitle and the section's settings as they stand now, also while they wait in a panel for Save.
+  function historyFields() {
+    if (typeof sectionKeys === 'undefined' || typeof SAVE_FIELD_CONTROL_IDS === 'undefined') { return null; } // the page is still starting
+    var fields = inspectorFormValues(), loaded = state.section_settings_loaded || sectionColumnsLoaded, edit;
+    ['dyn', 'display_mode', 'continue_timing'].forEach(function (key) {
+      if (loaded) { fields[key] = state[key] === undefined ? null : state[key]; }
+      else if (historyColumns) { fields[key] = historyColumns[key]; }
+    });
+    edit = pendingSectionEdit();
+    if (edit) { copySectionFields(fields, edit.record, edit.paths); }
+    if (!trimStr(fields.subheadline_text || '')) { fields.subheadline_text = null; }
+    if (loaded || historyColumns) { ['dyn', 'display_mode', 'continue_timing'].forEach(function (key) { if (fields[key] === undefined) { fields[key] = null; } }); }
+    // One order and one form for "nothing", so that the same values are the same text.
+    return Object.keys(fields).sort().reduce(function (out, key) { out[key] = fields[key]; return out; }, {});
+  }
+  function historyDiffers(a, b, key) { return JSON.stringify(a[key]) !== JSON.stringify(b[key]); }
+  function restoreHistoryFields(fields) {
+    var now = fields && historyFields();
+    if (!now) { return; }
+    var changed = Object.keys(Object.assign({}, now, fields)).filter(function (key) { return historyDiffers(now, fields, key); });
+    if (!changed.length) { return; }
+    if (inspectorApi.putBack) { inspectorApi.putBack('section', fields, historyHoldsColumns); }
+    copySectionFields(state, fields, changed.filter(function (key) { return key !== 'continue_mode' && historyHoldsColumns.indexOf(key) === -1; }));
+    if (changed.indexOf('continue_mode') !== -1) { setContinueMode(fields.continue_mode); }
+    followInputs();
+  }
+  function historyColumnsLoaded() { historyColumns = null; inspectorApi.draftInPlace(historyAbsorb, true); }
+  // A title, a name or a setting is written without afterModelChange; it is a step all the same.
+  function historySoon() {
+    if (historyDue || typeof studioBooted === 'undefined' || !studioBooted) { return; }
+    historyDue = true;
+    Promise.resolve().then(function () {
+      historyDue = false;
+      if (JSON.stringify(historyFields()) !== JSON.stringify(JSON.parse(lastSnapshot).f)) { inspectorApi.draftInPlace(historyPush, true); }
+    });
+  }
+  function historyMark(mark) {
+    redoStack.length = 0;
+    lastPushFocus = null;
+    // Changes that Undo does not reach are one mark, however many there are in a row.
+    if (mark.indexOf('#other:') !== 0 || undoStack[undoStack.length - 1] !== mark) { undoStack.push(mark); }
+    updateHistoryButtons();
+  }
+  // Undo or Redo of a step that is not simply the section's earlier state. True: it is dealt with here.
+  function historyHeld(action) {
+    if (historyBusy) { historyBusy.push(action); return true; }
+    var from = action === 'undo' ? undoStack : redoStack, to = action === 'undo' ? redoStack : undoStack;
+    var step = from[from.length - 1], word = action === 'undo' ? 'Undo' : 'Redo';
+    if (step.charAt(0) !== '#') {
+      var fields = JSON.parse(step).f, now = historyFields();
+      if (fields && now && !state.section_settings_loaded && !sectionColumnsLoaded &&
+          ['dyn', 'display_mode', 'continue_timing'].some(function (key) { return key in fields && historyDiffers(fields, now, key); })) {
+        readSectionRecord();
+        showRefusal('The settings of this screen are still loading. Press ' + word + ' again in a moment.');
+        return true;
+      }
+      historyToldAbout = null;
+      return false;
+    }
+    function pass(message) {
+      // Said once; pressed again, the step is left as it is and the one before it is next.
+      if (historyToldAbout === step) { historyToldAbout = null; from.pop(); clearRefusal(); updateHistoryButtons(); return; }
+      historyToldAbout = step;
+      showRefusal(message);
+    }
+    if (step.indexOf('#other:') === 0) {
+      pass(word + ' cannot take back the last change in ' + step.slice(7) + ' yet. That change stays. Press ' + word + ' again to go on to the next step.');
+      return true;
+    }
+    if (step === '#frame:') {
+      pass(word + ' cannot take a part out of the page frame yet. Press ' + word + ' again to go on: then the part can come back here while it still stands in the frame, so remove one of the two.');
+      return true;
+    }
+    var run = inspectorApi.studio.runScreenStep;
+    if (!run) { pass('The screens of the funnel are not open here, so ' + word + ' cannot change them. They stay as they are. Press ' + word + ' again to go on to the next step.'); return true; }
+    var before = lastSnapshot, depth = from.length - 1, height = to.length;
+    historyBusy = [];
+    run(step.slice(8), action, function (result) {
+      var next = historyBusy;
+      historyBusy = null;
+      if (result.done) {
+        historyToldAbout = null;
+        from.splice(from.lastIndexOf(step), 1);
+        // A change made while the funnel was written is newer: nothing is left to redo.
+        if (lastSnapshot === before && to.length === height && from.length === depth) { to.push(step); }
+        clearRefusal();
+      } else if (result.unread) { pass('The screens of the funnel could not be read, so ' + word + ' cannot change them now. Press ' + word + ' again to leave them as they are and go on to the next step.'); }
+      else if (result.gone) { pass('The screens of this funnel changed since that step, so ' + word + ' cannot change them. They stay as they are. Press ' + word + ' again to go on to the next step.'); }
+      else if (result.message) { showRefusal(result.message); }
+      updateHistoryButtons();
+      if (result.done) { next.forEach(function (again) { if (again === 'undo') { historyUndo(); } else { historyRedo(); } }); }
+    });
+    return true;
+  }
+  // The steps stay after a save; what the server changed on storing belongs to the state now, not to a step.
+  function historySaved() {
+    var maps = historyMaps(lastSnapshot);
+    inspectorApi.draftInPlace(historyAbsorb, true);
+    historyRebase(maps);
+    updateHistoryButtons();
+  }
+  // Where the mapping was the same as before the save, it is the same as now: only its stored form differs.
+  function historyRebase(maps) {
+    if (historyMaps(lastSnapshot) === maps) { return; }
+    var now = JSON.parse(lastSnapshot);
+    [undoStack, redoStack].forEach(function (stack) {
+      stack.forEach(function (step, i) {
+        if (step.charAt(0) === '#' || historyMaps(step) !== maps) { return; }
+        var snap = JSON.parse(step);
+        snap.m = now.m; snap.s = now.s;
+        stack[i] = JSON.stringify(snap);
+      });
+    });
+  }
+  // Neighbouring steps are nearly the same text: each is kept as what differs from the one before it.
+  function historyPack(steps) {
+    var prior = '';
+    return steps.map(function (step) {
+      var most = Math.min(prior.length, step.length), head = 0, tail = 0;
+      while (head < most && prior.charCodeAt(head) === step.charCodeAt(head)) { head++; }
+      while (tail < most - head && prior.charCodeAt(prior.length - 1 - tail) === step.charCodeAt(step.length - 1 - tail)) { tail++; }
+      prior = step;
+      return [head, tail, step.slice(head, step.length - tail)];
+    });
+  }
+  function historyUnpack(packed) {
+    var prior = '';
+    return packed.map(function (part) {
+      prior = prior.slice(0, part[0]) + part[2] + prior.slice(prior.length - part[1]);
+      return prior;
+    });
+  }
+  // A clean save loads the page again. False: the steps do not fit, so the page stays open and keeps them. The steps go over in this tab's own storage and are taken out at once by the page
+  // that opens, so a copy of the tab, a second tab and the closed tab hold nothing of them.
+  function historyCarry(id) {
+    var screens = inspectorApi.studio.screenSteps;
+    if (!undoStack.length && !redoStack.length) { return true; }
+    try {
+      window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify({ id: id, revision: state.revision || null, at: Date.now(),
+        steps: historyPack(redoStack.concat([lastSnapshot], undoStack.slice().reverse())), redo: redoStack.length, screens: screens ? screens() : null }));
+      return true;
+    } catch (storageError) { return false; }
+  }
+  function historyAdopt() {
+    var kept = null;
+    try {
+      kept = JSON.parse(window.sessionStorage.getItem(HISTORY_KEY) || 'null');
+      window.sessionStorage.removeItem(HISTORY_KEY);
+    } catch (storageError) { return; }
+    if (!kept || kept.id !== state.public_id || !(Date.now() - kept.at < 120000)) { return; }
+    if (kept.ended) { showRefusal(kept.ended); return; }
+    if (kept.revision && kept.revision !== state.revision) {
+      showRefusal('This screen was saved from somewhere else since your save, so Undo starts again from here.');
+      return;
+    }
+    var steps = historyUnpack(kept.steps), last = steps[kept.redo], fields = JSON.parse(last).f;
+    redoStack.push.apply(redoStack, steps.slice(0, kept.redo));
+    undoStack.push.apply(undoStack, steps.slice(kept.redo + 1).reverse());
+    if (fields && !state.section_settings_loaded) {
+      historyColumns = {};
+      ['dyn', 'display_mode', 'continue_timing'].forEach(function (key) { if (key in fields) { historyColumns[key] = fields[key]; } });
+    }
+    inspectorApi.studio.carriedScreens = kept.screens;
+    lastSnapshot = historyState();
+    historyRebase(historyMaps(last));
+    updateHistoryButtons();
+  }
+`;
 
 const SECTION_STUDIO_SCRIPT = (
   editAddressFields: boolean, dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false,
@@ -5970,8 +6159,7 @@ const SECTION_STUDIO_SCRIPT = (
   // the element whose text is being edited (review 8 F8-2)
   var inlineEditHost = null;
   // §6.1.3 undo/redo: bounded in-memory history of content-tree snapshots per
-  // open editor. ≥30 required; 50 kept. Cleared on Save.
-  var UNDO_LIMIT = 50;
+  ${inspector ? "// open editor: every step since it was opened, also across saves.\n" : "// open editor. ≥30 required; 50 kept. Cleared on Save.\n  var UNDO_LIMIT = 50;"}
   var undoStack = [];
   var redoStack = [];
   var lastSnapshot = historyState();
@@ -6159,7 +6347,7 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      f: typeof historyFields !== 'undefined' ? historyFields() : null" : ""}
     });
   }
   // the "now uses …" repair notes as they stand (review 4: a Redo of the part
@@ -6227,8 +6415,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
       return true;
     }
     undoStack.push(lastSnapshot);
-    if (undoStack.length > UNDO_LIMIT) { undoStack.shift(); }
-    redoBeforePush = redoStack.slice();
+${inspector ? "" : "    if (undoStack.length > UNDO_LIMIT) { undoStack.shift(); }\n"}    redoBeforePush = redoStack.slice();
     redoStack.length = 0;
     lastSnapshot = now;
     lastPushFocus = typing;
@@ -6245,7 +6432,11 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
+    state.content = snap.c;${inspector ? `
+    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }
+    // A save took the mapping over; put back, it differs from the stored one and the next Save must send it.
+    if (typeof mapsWidgetTouched !== 'undefined' && historyMaps(snapshot) !== historyMaps(lastSnapshot)) { mapsWidgetTouched = true; }
+    if (typeof restoreHistoryFields !== 'undefined') { restoreHistoryFields(snap.f); }` : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -6255,17 +6446,17 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function historyUndo() {
     if (undoStack.length === 0) { return false; }
-    redoStack.push(lastSnapshot);
+${inspector ? "    if (typeof historyHeld !== 'undefined' && historyHeld('undo')) { return true; }\n" : ""}    redoStack.push(lastSnapshot);
     restoreSnapshot(undoStack.pop());
     return true;
   }
   function historyRedo() {
     if (redoStack.length === 0) { return false; }
-    undoStack.push(lastSnapshot);
+${inspector ? "    if (typeof historyHeld !== 'undefined' && historyHeld('redo')) { return true; }\n" : ""}    undoStack.push(lastSnapshot);
     restoreSnapshot(redoStack.pop());
     return true;
   }
-  // The DOM refresh after a history restore — deliberately does NOT call
+${inspector ? HISTORY_ACROSS_SAVES : ""}  // The DOM refresh after a history restore — deliberately does NOT call
   // afterModelChange (that would push a new history entry).
   function refreshAfterHistory() {
     markDirty();
@@ -18179,7 +18370,9 @@ ${inspector ? `    fetch('/api/admin/leadgen/component-presets', { credentials: 
       afterModelChange();
       return;
     }
-    removeNode(qid);
+    removeNode(qid);${inspector ? `
+    // The part is in the page frame now, and Undo does not reach the frame yet.
+    if (typeof historyMark !== 'undefined') { historyMark('#frame:'); }` : ""}
   }
   // Finish: remove the node and persist the removal on the SAME action — a
   // content-only PATCH (merge-then-revalidate keeps every other stored field;
@@ -22528,8 +22721,7 @@ ${inspector ? "" : `
         });
       }).then(function (res) {
         if (!res) { return; }` : ""}
-        // §6.1.3: the history is per open editor and cleared on Save.
-        historyReset();
+        ${inspector ? "historySaved();" : "// §6.1.3: the history is per open editor and cleared on Save.\n        historyReset();"}
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
         // only reflect the SAVED activity/vertical when explicitly reloaded
         // — harmless-but-superfluous on the redirect branches below (a
@@ -22555,7 +22747,11 @@ ${inspector ? "" : `
         // case reasoning it was now redundant — 4 pre-existing Playwright
         // specs explicitly wait on a page load event right after clicking
         // Save and broke immediately. Restored.)
-${inspector ? `        // The page loads again and would lose what is typed until then, so it takes no more text.
+${inspector ? `        if (res.body && res.body.public_id && !historyCarry(res.body.public_id)) {
+          sayWaiting('Saved. The page was not loaded again, so that Undo keeps all its steps: they are too many for this browser to take along.');
+          return;
+        }
+        // The page loads again and would lose what is typed until then, so it takes no more text.
         if (document.body) {
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
@@ -22755,7 +22951,7 @@ ${inspector ? "" : `
   // still counts as new and joins each Offer's value list on Save.
   walkTree(state.content.components, 1, function (n) { snapshotProviderValues(n); });
   // the Undo history starts from the page as opened, baseline included
-  historyReset();
+  historyReset();${inspector ? "\n  historyAdopt();" : ""}
   loadOffers();
   loadUsage();
   renderVehicleHeadlineTip();
