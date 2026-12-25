@@ -72,7 +72,8 @@ export const paintCheckoutCanvas = `window.__LG_INSPECTOR__.paintCheckouts = (fu
     Object.keys(copy.marks).forEach(function (name) { host.setAttribute(name, copy.marks[name]); });
     Object.keys(copy.vars).forEach(function (name) { host.style.setProperty(name, copy.vars[name]); });
     host.innerHTML = copy.html;
-    all.call(host.querySelectorAll('[data-l9-pay]:empty'), function (slot) { slot.innerHTML = form; });
+    // An add-on charges the stored card: the page shows no form there.
+    if (host.getAttribute('data-l9-mode') === 'buy') all.call(host.querySelectorAll('[data-l9-pay]:empty'), function (slot) { slot.innerHTML = form; });
     all.call(host.querySelectorAll('button,input,[tabindex]'), function (el) { el.tabIndex = -1; });
   }
   function sheets(doc) {

@@ -69,7 +69,8 @@ it("after a repaint the last copy stands at once, and a payment step shows a sti
   (pay.props as Obj).show = { plans: true, summary: true, payment: true, guarantee: false };
   await both.show([pay, next()]);
   await both.measure("canvas", 390 as never, read, ["o_0"]);
-  const handle = await both.page.waitForSelector("#lg-studio-canvas-frame", { state: "attached" }), frame = (await handle.contentFrame())!;
+  const pages = both.page.context().browser()!.contexts().flatMap(context => context.pages());
+  const found = await Promise.all(pages.map(page => page.$("#lg-studio-canvas-frame"))), frame = (await found.find(Boolean)!.contentFrame())!;
   await frame.waitForSelector("[data-l9-plan-size=large] [data-l9-still-form]", { state: "attached", timeout: 20_000 });
   const seen = await frame.evaluate(async () => {
     const d = (globalThis as any).document, region = d.getElementById("lg-studio-canvas-render"), host = region.querySelector('[data-lg-dyn="Checkout"]');
