@@ -187,7 +187,7 @@
   "PUT /api/admin/leadgen/auctions/:id/offers": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:479)."
+    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:481)."
   },
   "POST /api/admin/leadgen/auctions/:id/rules": {
     "effect": "none",
@@ -321,7 +321,7 @@
   "DELETE /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:479)."
+    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:481)."
   },
   "PATCH /api/admin/leadgen/offers/:id": {
     "effect": "purges",
@@ -439,7 +439,7 @@
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2281, src/public/leadgen/config-dto.ts:951)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2325, src/public/leadgen/config-dto.ts:951)."
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
@@ -711,11 +711,11 @@
   },
   "POST /lg/auction": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1196)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1219)."
   },
   "POST /lg/ck": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1195)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1218)."
   },
   "ALL /lg/dyn/*": {
     "effect": "none",
@@ -723,11 +723,11 @@
   },
   "POST /lg/pb/:provider": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1200)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1223)."
   },
   "POST /lg/track": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1197)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1220)."
   },
   "QUEUE worker.queue": {
     "effect": "none",
