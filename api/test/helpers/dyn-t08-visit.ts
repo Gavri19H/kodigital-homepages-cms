@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 import admin from "../../src/admin/router";
 import { DYN_MOMENTS } from "../../src/public/leadgen/dynamic/shared/moments";
+import { resetVehicleStoreMemo } from "../../src/leadgen/vehicles/store";
 import { startRig } from "./dyn-t11-rig";
 import { ctxCapture } from "./leadgen-analytics-harness";
 
@@ -13,13 +14,15 @@ export interface Pick { sent: string; needles: string[] }
 /** One request as a partner got it. `answer` is what its optional field for screen 1's question holds, null when it isn't there. */
 export interface Req { partner: 1 | 2; moment: string; answer: string | null; answerField: string; fields: Record<string, string> }
 type Rule = "for the first pick" | "for the second pick";
-export interface VisitOptions { kind: Kind; screen2?: Rule; screen3?: Rule }
+/** Make on screen 1, Year and Model on screen 2, both from a made-up vehicle list. */
+export type MakeAs = "drop-down" | "buttons";
+export interface VisitOptions { kind: Kind; makeAs?: MakeAs; screen2?: Rule; screen3?: Rule }
 type Screen = "0" | "1" | "2" | "3" | "end";
 export interface Visit {
   log(): Req[]; startNeedles: string[]; shown(): Promise<string>; pick(which: "first" | "second"): Promise<Pick>;
   press(button: "Continue" | "Skip" | "Back"): Promise<void>; tapSkipTwice(gap: number): Promise<number>;
   screen(): Promise<Screen>; arrives(s: Screen): Promise<void>; screens(): string[]; endIsWhole(): Promise<boolean>;
-  answerTheRest(): Promise<void>; leadArrived(): Promise<void>; reload(): Promise<void>; leave(): Promise<void>;
+  answerTheRest(): Promise<void>; pickMake(name: string): Promise<void>; pickYearAndModel(year: string, model: string): Promise<void>; vehicleShown(): Promise<{ make: string; year: string; model: string }>; leadArrived(): Promise<void>; reload(): Promise<void>; leave(): Promise<void>;
   quiet(ms: number): Promise<void>; picture(name: string): Promise<void>; close(): Promise<void>;
 }
 export interface T08 { visit(o: VisitOptions): Promise<Visit>; withoutIdsAndTimes(r: Req): Record<string, string>; stop(): Promise<void> }
@@ -38,6 +41,13 @@ const KINDS: Record<Kind, { type: string; answer: string; props: Obj; first: Pic
   "tick box": { type: "TwoButtonYesNo", answer: "boolean", props: { yesLabel: TICK, noLabel: "No", dyn: { tick_box: { must_tick: false } } }, first: { sent: "true", needles: ["true", TICK] }, start: ["true", "false", TICK] },
   "drop-down": { type: "DropdownQuestion", answer: "enum", props: { choices: CHOICES, placeholder: "Choose" }, first: { sent: "kestrel", needles: ["kestrel", "Harbor view"] }, start: CHOICES.flatMap((c) => [c.value, c.label]) }
 };
+const SNAP = "2026-11-23", carFile = (make_id: number, years: Array<{ year: number; m: number[] }>, ...names: string[]) => ({ snapshot: SNAP, make_id, models: names.map((name, i) => ({ model_id: `m_0000${make_id}${String(i).padStart(3, "0")}`, name })), years });
+const CARS: Obj = {
+  "vehicles/live.json": { snapshot: SNAP },
+  [`vehicles/${SNAP}/makes.json`]: { snapshot: SNAP, makes: [{ make_id: 460, name: "Ford", slug: "ford" }, { make_id: 448, name: "Toyota", slug: "toyota" }] },
+  [`vehicles/${SNAP}/makes/448.json`]: carFile(448, [{ year: 2024, m: [0, 1] }, { year: 2023, m: [0, 1] }], "4Runner", "Corolla"),
+  [`vehicles/${SNAP}/makes/460.json`]: carFile(460, [{ year: 2019, m: [0, 1] }, { year: 2018, m: [1] }], "Escape", "Maverick")
+};
 const words = (v: unknown): string => Array.isArray(v) ? v.map(words).join(", ") : v !== null && typeof v === "object" ? JSON.stringify(v) : v === null || v === undefined ? "" : String(v);
 
 /** Runs in the page: which screen a person sees now. */
@@ -54,6 +64,8 @@ const SEES = `(() => {
 
 export async function startT08(): Promise<T08> {
   const rig = await startRig();
+  resetVehicleStoreMemo();
+  rig.bindings.MEDIA = { get: async (key: string) => { const text = CARS[key] && JSON.stringify(CARS[key]); return text ? { httpEtag: '"made-up"', body: text, text: async () => text } : null; } };
   async function api(method: string, path: string, body?: unknown): Promise<Obj> {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
@@ -70,7 +82,7 @@ export async function startT08(): Promise<T08> {
     const offer = await api("POST", "/offers", { offer_name: "Lead " + type, provider: "Receiver", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpl", placements: ["pl-" + type], calls_provider_api: true, bid_source: "static", static_bid_value: 5, static_bid_currency: "USD", cap_enabled: false });
     await api("PATCH", "/offers/" + offer.id, { endpoint_production: TWO, endpoint_staging: TWO, request_method: "POST", static_logo_url: "/media/x.png", static_brand_name: "Receiver", static_headline: END, static_subheadline: "Within a day", send_only_json: { display: "send_only", accept: { kind: "any_ok" } } });
     const field = (name: string, t: string) => ({ path: "lead." + name, name, type: t, required: false, source: "answer", internal_field: name });
-    const first = type === "object" ? [field("first_min", "number"), field("first_max", "number")] : [field("first", type === "enum" ? "string" : type)];
+    const first = type === "vehicle" ? ["make", "year", "model"].map((f) => field(f, "string")) : type === "object" ? [field("first_min", "number"), field("first_max", "number")] : [field("first", type === "enum" ? "string" : type)];
     await api("POST", `/offers/${offer.id}/payload-schemas`, {
       schema_json: { version: 1, root: { type: "object", children: [...first, field("two", "string"), field("three", "string")] } },
       carrier_parse_json: { carriers_path: "carriers", fields: { carrier_name: "name", bid: "bid" } }
@@ -81,7 +93,7 @@ export async function startT08(): Promise<T08> {
 
   let n = 0;
   async function make(o: VisitOptions): Promise<string> {
-    const kind = KINDS[o.kind], offer = await offerFor(kind.answer), slug = `t08-${++n}`;
+    const kind = KINDS[o.kind], offer = await offerFor(o.makeAs ? "vehicle" : kind.answer), slug = `t08-${++n}`;
     const screen = async (no: number, type: string, key: string, answerType: string, props: Obj) => {
       const question = { type, question_id: "q_" + key, question_key: key, internal_field: key, answer_type: answerType, required: no > 1, ...(props.choices && { choices: props.choices }), props: { label: "SCREEN " + no, ...props, choices: undefined } };
       const buttons: Obj[] = [{ type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }];
@@ -92,7 +104,19 @@ export async function startT08(): Promise<T08> {
         answer_maps: answerType === "object" ? [map(key + "_min", "number"), map(key + "_max", "number")] : [map(key, answerType)]
       });
     };
-    const own = [await screen(1, kind.type, "first", kind.answer, kind.props), await screen(2, "FreeTextQuestion", "two", "string", {}), await screen(3, "FreeTextQuestion", "three", "string", {})];
+    const carScreen = (no: number, components: Obj[], fields: string[]) => {
+      const buttons: Obj[] = [{ type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } }];
+      if (no === 1) buttons.push({ type: "ContinueButton", question_id: "b_skip", props: { label: "Skip", dyn: { button_action: { do: "skip" } } } });
+      return api("POST", "/sections", {
+        section_name: `${slug} screen ${no}`, activity: "quote_funnel", vertical: "life", status: "active", headline_text: "SCREEN " + no, continue_mode: "button", content_json: { components: [...components, ...buttons] }, selected_offers: [offer.id],
+        answer_maps: fields.map((f) => ({ question_id: "q_" + f, question_key: f, internal_field: f, answer_type: "enum", offer_id: offer.id, offer_payload_field_path: "lead." + f, provider_expected_type: "string", required_for_offer: false }))
+      });
+    };
+    const car = (f: string, type: string, required: boolean, props: Obj) => ({ type, question_id: "q_" + f, question_key: f, internal_field: f, answer_type: "enum", required, props: { label: f === "model" ? "Model" : `SCREEN ${f === "make" ? 1 : 2}`, choice_source: "vehicle", vehicle_asks: f, ...props } });
+    const own = o.makeAs ? [
+      await carScreen(1, [car("make", o.makeAs === "buttons" ? "ButtonAnswerGroup" : "DropdownQuestion", false, o.makeAs === "buttons" ? { vehicle_featured_makes: [448, 460], auto_advance: false } : {})], ["make"]),
+      await carScreen(2, [car("year", "DropdownQuestion", true, { vehicle_make_field: "make" }), car("model", "DropdownQuestion", true, { vehicle_make_field: "make", vehicle_year_field: "year" })], ["year", "model"])
+    ] : [await screen(1, kind.type, "first", kind.answer, kind.props), await screen(2, "FreeTextQuestion", "two", "string", {}), await screen(3, "FreeTextQuestion", "three", "string", {})];
     const q = await api("POST", "/quotes", { quote_name: "Quote " + slug, activity: "quote_funnel", verticals: ["life"] });
     const auction = await api("POST", "/auctions", { auction_name: "Split " + slug, quote_id: q.id, status: "active" });
     await api("PUT", `/auctions/${auction.id}/offers`, { offers: [{ offer_placement_id: offer.placement, static_order: 0, enabled: true }] });
@@ -112,7 +136,7 @@ export async function startT08(): Promise<T08> {
       v: 1, connectors: [{ id, name: "Partner one", kind: "web", web: { method: "POST", url: ONE, headers: [], body: "json" } }],
       plan: DYN_MOMENTS.map((moment) => ({ moment, cells: [{ key: "cell-" + moment, connector_id: id, event: moment, rules: {}, fields: [
         { name: "moment", source: { const: moment } }, { name: "id", source: { event: "event_id" } }, { name: "page", source: { event: "page_url" } },
-        ...(kind.answer === "object" ? ["first_min", "first_max"] : ["first"]).map(answer), answer("two"), answer("three"),
+        ...(o.makeAs ? ["make", "year", "model"] : [...(kind.answer === "object" ? ["first_min", "first_max"] : ["first"]), "two", "three"]).map(answer),
         ...(moment === "answer" ? [ready("question", "m_question_key"), ready("given", "m_answer"), ready("words", "m_answer_words")] : [])
       ] }] }))
     };
@@ -140,6 +164,12 @@ export async function startT08(): Promise<T08> {
     const saw = (s: string) => { if (s !== "0" && seen.at(-1) !== s) seen.push(s); };
     await ctx.exposeFunction("t08Saw", saw);
     await ctx.addInitScript(`(() => { let was = "0"; setInterval(() => { if (!document.body) return; const now = ${SEES}; if (now !== was) { was = now; window.t08Saw(now); } }, 30); })()`);
+    if (o.makeAs) await page.route("**/api/vehicles/**", async (route) => {
+      // The page's own list per make, as the real address serves it: …/<list>/makes/448
+      const file = CARS[`vehicles/${/v1\/(.+?)(\.json)?$/.exec(new URL(route.request().url()).pathname)?.[1]}.json`];
+      await route.fulfill({ status: file ? 200 : 404, contentType: "application/json", body: JSON.stringify(file ?? {}) });
+    });
+    const carHost = (f: string) => page.locator(`[data-lg-field="${f}"], [data-lg-question="q_${f}"]`).first();
     const response = await page.goto(`${rig.origin}/lg/${slug}`);
     if (response?.status() !== 200) throw new Error("visitor page: " + response?.status());
 
@@ -209,6 +239,23 @@ export async function startT08(): Promise<T08> {
           await press("Continue");
           await until("the screen after " + s, async () => !["0", s].includes(await screen()));
         }
+      },
+      async pickMake(name) {
+        if (o.makeAs === "buttons") await carHost("make").locator("[data-lg-choice]:visible").filter({ hasText: name }).first().tap();
+        else await carHost("make").locator("select:visible").first().selectOption({ label: name });
+        await page.waitForTimeout(150);
+      },
+      async pickYearAndModel(year, model) {
+        await carHost("year").locator("select:visible").first().selectOption({ label: year });
+        await carHost("model").locator("select:visible").first().selectOption({ label: model });
+        await page.waitForTimeout(150);
+      },
+      async vehicleShown() {
+        const show = (f: string) => page.evaluate((field) => {
+          const host = (globalThis as any).document.querySelector(`[data-lg-question="q_${field}"]`);
+          return [...host.querySelectorAll('[aria-checked="true"]')].map((e: any) => e.textContent.trim()).concat([...host.querySelectorAll("select, input")].filter((e: any) => e.checkVisibility() && e.value !== "").map((e: any) => e.selectedOptions?.[0]?.textContent ?? e.value)).join(", ");
+        }, f);
+        return { make: await show("make"), year: await show("year"), model: await show("model") };
       },
       leadArrived: () => until("the lead", () => log().some((r) => r.partner === 2)),
       async reload() { await page.reload(); },

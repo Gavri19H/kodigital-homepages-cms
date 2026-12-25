@@ -6,7 +6,7 @@
 // every request. A phone at 390, real taps.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { startT08, type Kind, type Pick, type Req, type T08, type Visit, type VisitOptions } from "./helpers/dyn-t08-visit";
+import { startT08, type Kind, type MakeAs, type Pick, type Req, type T08, type Visit, type VisitOptions } from "./helpers/dyn-t08-visit";
 
 const ALL: Kind[] = ["single choice", "several choices", "slider", "slider with two handles", "tick box", "drop-down"];
 const TWO: Kind[] = ["single choice", "slider"];
@@ -226,5 +226,76 @@ describe("T08.1 row 9: picked, two real taps on the same spot, on Skip", () => {
       expect(v.screens()).toEqual(["1", "2"]);
       await rowOne(v, from, pick.needles);
     });
+  }, CASE_MS);
+});
+
+// Asked for after the table (X118): Year and Model on screen 2 hang on the Make of screen 1; both must be answered.
+describe("T08.1, a car: Make on screen 1 with Skip, Year and Model on screen 2", () => {
+  const MAKES: MakeAs[] = ["drop-down", "buttons"];
+  const CAR = ["448", "Toyota", "2023", "Corolla", "m_0000448001"];
+  const toCarAndBack = async (v: Visit) => {
+    await v.pickMake("Toyota");
+    await v.press("Continue");
+    await v.arrives("2");
+    await v.pickYearAndModel("2023", "Corolla");
+    expect(await v.vehicleShown()).toMatchObject({ year: "2023", model: "Corolla" });
+    await v.quiet(1000);
+    await v.press("Back");
+    await v.arrives("1");
+    expect((await v.vehicleShown()).make).toBe("Toyota");
+    await v.quiet(1000);
+  };
+
+  it.each(MAKES)("(a) Make as %s: all picked, Back, Skip: nothing of the car goes out, an empty Model isn't let through", async (makeAs) => {
+    await visiting({ kind: "single choice", makeAs }, async (v) => {
+      await toCarAndBack(v);
+      const from = v.log().length;
+      await v.press("Skip");
+      await v.arrives("2");
+      await v.quiet(1000);
+      await v.picture(`car-${makeAs}-skipped`);
+      expect.soft(await v.vehicleShown(), "nothing of the car stands on screen 2").toMatchObject({ year: "", model: "" });
+      await v.press("Continue");
+      await v.quiet(1500);
+      expect.soft(await v.screen(), "Continue with an empty Model").toBe("2");
+      expect.soft(holding(v.log().slice(from), CAR), "requests that hold the car after Skip").toEqual([]);
+      if (await v.screen() !== "2") return;
+      // Another car, to the end: one lead, with that car only.
+      await v.press("Back");
+      await v.arrives("1");
+      await v.pickMake("Ford");
+      await v.press("Continue");
+      await v.arrives("2");
+      await v.pickYearAndModel("2019", "Maverick");
+      await v.press("Continue");
+      await v.arrives("end");
+      const after = await toTheEnd(v, from);
+      expect(leads(after)).toHaveLength(1);
+      expect(leads(after)[0]!.fields.year).toBe("2019");
+      expect(holding(after, CAR), "requests that hold the first car").toEqual([]);
+    });
+  }, CASE_MS);
+
+  it.each(MAKES)("(b) Make as %s: all picked, Back, Continue: the car is whole in the lead, as at 662c1adf1", async (makeAs) => {
+    const got = await visiting({ kind: "single choice", makeAs }, async (v) => {
+      await toCarAndBack(v);
+      await v.press("Continue");
+      await v.arrives("2");
+      await v.quiet(1000);
+      expect(await v.vehicleShown()).toMatchObject({ year: "2023", model: "Corolla" });
+      await v.press("Continue");
+      await v.arrives("end");
+      const all = await toTheEnd(v, 0);
+      expect(leads(all)).toHaveLength(1);
+      for (const f of ["make", "year", "model"]) expect(leads(all)[0]!.fields[f], f).toBeTruthy();
+      return [1, 2].flatMap((partner) => all.filter((r) => r.partner === partner).map((r) => ({ partner: r.partner, moment: r.moment, fields: t08.withoutIdsAndTimes(r) })));
+    });
+    const recorded = JSON.parse(readFileSync(RECORD, "utf8")), name = `car, ${makeAs}`;
+    if (process.env.T08_RECORD) {
+      writeFileSync(RECORD, `${JSON.stringify({ ...recorded, [name]: got }, null, 1)}\n`);
+      return;
+    }
+    expect(recorded[name], "recorded at 662c1adf1").toBeDefined();
+    expect(got).toEqual(recorded[name]);
   }, CASE_MS);
 });
