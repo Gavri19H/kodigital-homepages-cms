@@ -4875,6 +4875,8 @@ ${ENGINE_WAY_SCRIPT}
   var studioSaveButton = document.getElementById('lg-section-save');
   var guardInspectorSave;
   var saveWaits = false;
+  // saveRunning: from the press until every record of it is answered. saveAgain: Save was pressed again meanwhile.
+  var saveRunning = false, saveAgain = false;
   function sayWaiting(message) {
     var status = document.querySelector('[data-insp-save-status]');
     if (status) { status.textContent = message; status.hidden = !message; }
@@ -4882,6 +4884,13 @@ ${ENGINE_WAY_SCRIPT}
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
+      if (saveRunning) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        saveAgain = true;
+        studioSaveButton.disabled = true;
+        return;
+      }
       emitStudioEvent('before-save', { cancel: function (message) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -5026,7 +5035,7 @@ ${ENGINE_WAY_SCRIPT}
   // INT-M18b ruling: Save is also disabled while nothing changed (R1-b2). Only a save in
   // flight is "busy"; "Edit a copy" and the live question still work on an untouched form.
   function saveBusy() {
-    return studioSaveButton.disabled && !(typeof saveOffUnchanged !== 'undefined' && saveOffUnchanged);
+    return (typeof saveRunning !== 'undefined' && saveRunning) || studioSaveButton.disabled && !(typeof saveOffUnchanged !== 'undefined' && saveOffUnchanged);
   }
   function installInspectorSaveGuard() {
     // A partial mount without the V2 engine keeps the classic usage reader and Save.
@@ -22408,7 +22417,7 @@ ${inspector ? "" : `
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
       var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
-      ${inspector ? "submitInspectorSection" : "submitClassicSection"}(url, {
+      ${inspector ? "saveRunning = true;\n      submitInspectorSection" : "submitClassicSection"}(url, {
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
@@ -22471,7 +22480,8 @@ ${inspector ? "" : `
         // case reasoning it was now redundant — 4 pre-existing Playwright
         // specs explicitly wait on a page load event right after clicking
         // Save and broke immediately. Restored.)
-${inspector ? `        // The page loads again and would lose what is typed until then, so it takes no more text.
+${inspector ? `        saveRunning = saveAgain = false;
+        // The page loads again and would lose what is typed until then, so it takes no more text.
         if (document.body) {
           document.body.inert = true;
           window.addEventListener('pagehide', function () { document.body.inert = false; });
@@ -22487,9 +22497,19 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
       }).catch(function () {
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Save request failed'; }
+      })${inspector ? `.then(function () {
+        if (!saveRunning) { return; }
+        saveRunning = false;
+        if (saveAgain) { saveAgain = false; saveBtn.click(); }
       });
+      sentDraft = draftNow()` : ""};
     });
-  }
+  }${inspector ? `
+  // The section as the running Save took it. Save is on again as soon as it differs.
+  var sentDraft;
+  function draftNow() {
+    try { return JSON.stringify([inspectorApi.studio.draftSection(), inspectorApi.collectOwners(), typingHere]); } catch (error) { return null; }
+  }` : ""}
   var archiveBtn = document.getElementById('lg-section-archive');
   if (archiveBtn) {
     archiveBtn.addEventListener('click', function () {
@@ -22523,7 +22543,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
   window.addEventListener('beforeunload', function (ev) {
-    if (dirty${inspector ? " || typingHere" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+    if (dirty${inspector ? " || typingHere || saveRunning" : ""}) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   var watched = document.querySelectorAll('#lg-section-form input, #lg-section-form textarea, #lg-section-name, #lg-section-activity, #lg-section-vertical');
   var wi;
@@ -22565,7 +22585,7 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
     }
   }
   function refreshSaveEnabled() {
-    if (!saveBtn || !state.public_id || saveInFlight) { return; }
+    if (!saveBtn || !state.public_id || saveInFlight || saveRunning) { return; }
     saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
@@ -22586,7 +22606,11 @@ ${inspector ? `        // The page loads again and would lose what is typed unti
     }
     // Document listeners run after the control's own handler has updated the model.
     ['input', 'change', 'click', 'keyup', 'drop'].forEach(function (type) {
-      document.addEventListener(type, function (event) { if (event.target !== saveBtn) { refreshSaveEnabled(); } });
+      document.addEventListener(type, function (event) {
+        if (event.target === saveBtn) { return; }
+        if (saveRunning && !saveAgain && draftNow() !== sentDraft) { saveBtn.disabled = false; }
+        refreshSaveEnabled();
+      });
     });
     refreshSaveEnabled();
   }` : ""}
