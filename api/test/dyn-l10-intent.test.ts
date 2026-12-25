@@ -209,7 +209,8 @@ describe("prepare", () => {
       productKind: "subscription", appPlanId: appPlan._id, productName: "Four weeks", planType: "4_week",
     });
     expect(read).toHaveBeenCalledWith(env.DB, env, offer.id);
-    expect(fetchRouter).not.toHaveBeenCalled();
+    // S0-0383 (i): only the app's plans, without a buyer.
+    expect(calls.map(call => [call.url.href, call.headers.has("Authorization")])).toEqual([[account + "/stripe/plans", false]]);
   });
 
   it("previews the app catalog's first-time charge without requesting a buyer profile", async () => {
