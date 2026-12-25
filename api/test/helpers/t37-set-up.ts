@@ -10,6 +10,8 @@ export const words = (text: string): Obj => ({ type: "TextBlock", question_id: "
 
 export async function setUp() {
   const kit = await openKit();
+  // The kit loads its fixture with foreign keys off; the real database has them on, and the board's page save counts on it.
+  kit.database.exec("PRAGMA foreign_keys = ON");
   const page = await kit.open(1280, 1000);
   const op = operator(page, EDITOR);
   const asked = { prompt: "50" };

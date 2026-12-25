@@ -53,7 +53,7 @@ describe.skipIf(!hasSqlite)("T37.1 a jump past a routing rule or to a hidden scr
     const other = await onGoal(), before = other.sent.length;
     await other.press("Continue");
     expect(await other.sees("This is Gain page")).toBe(true);
-    const asks = other.sent.slice(before).map(r => r.path).filter(p => /rout/i.test(p));
+    const asks = other.sent.slice(before).map(r => r.path).filter(p => !/\/track$/.test(p));
     console.log("T37 | T37.1 row 2 Continue sends", JSON.stringify(other.sent.slice(before).map(r => r.path)));
     expect(asks.length).toBeGreaterThan(0);
     await other.close();
@@ -62,7 +62,7 @@ describe.skipIf(!hasSqlite)("T37.1 a jump past a routing rule or to a hidden scr
     console.log("T37 | T37.1 row 2 Jump sends", JSON.stringify(v.sent.slice(from).map(r => r.path)));
     expect(await v.sees("This is Last")).toBe(true);
     expect(await v.sees("This is Gain page")).toBe(false);
-    expect(v.sent.slice(from).filter(r => asks.includes(r.path) || /rout/i.test(r.path))).toEqual([]);
+    expect(v.sent.slice(from).filter(r => !/\/track$/.test(r.path))).toEqual([]);
     await v.close();
   }, 120_000);
 
@@ -73,7 +73,7 @@ describe.skipIf(!hasSqlite)("T37.1 a jump past a routing rule or to a hidden scr
     await t.page.locator("[name=rule_field]:visible").selectOption({ label: "Goal" });
     await t.page.locator("[name=rule_op]:visible").selectOption({ label: "is" });
     await t.page.locator("[name=rule_value]:visible").selectOption({ label: "Lose" });
-    await t.op.sends(() => t.page.locator("#lg-section-save").click(), /l12\/flow/);
+    await t.op.saveScreen(/l12\/flow/);
     const all = await t.list(q); tell("T37.1 row 3", all);
     const mine = all.filter(canBeSkipped);
     expect(mine).toHaveLength(1);
@@ -99,8 +99,7 @@ describe.skipIf(!hasSqlite)("T37.1 a jump past a routing rule or to a hidden scr
     await t.op.screen(id.goal!, q.id); await t.op.part("b_jump"); await t.op.tab("Show when");
     await t.page.locator("[data-rules-add-condition]:visible").first().click();
     await t.page.locator("[data-inspector-cond=when]:visible").selectOption({ label: "Goal" });
-    const value = t.page.locator("[data-inspector-cond=value]:visible");
-    if (await value.evaluate((e: any) => e.tagName) === "SELECT") await value.selectOption({ label: "Lose" }); else { await value.fill("lose"); await value.press("Tab"); }
+    await t.page.locator("[data-inspector-cond=value-enum]:visible").selectOption({ label: "Lose" });
     await t.op.saveScreen();
     const all = await t.list(q); tell("T37.1 row 5", all);
     expect(all.filter(f => missesRouting(f) || canBeSkipped(f))).toEqual([]);

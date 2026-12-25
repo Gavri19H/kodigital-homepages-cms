@@ -49,12 +49,12 @@ export function operator(page: Page, origin: string) {
       await piece.click(); await page.waitForTimeout(400);
     },
     /** Save in the top bar, with the question it asks when a live funnel uses the screen ('Save for all'). */
-    async saveScreen() {
+    async saveScreen(where = /\/sections\/lgs_\w+$/) {
       await sends(async () => {
         await page.locator("#lg-section-save").click();
         const all = page.locator("[data-insp-save-all]:visible");
         await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {});
-      }, /\/sections\/lgs_\w+$/);
+      }, where);
     },
     async option(label: string, name: string) { const all = page.locator("[data-insp-control]:visible").filter({ has: page.locator(`[data-insp-option="${name}"]`) });
       const named = all.filter({ hasText: new RegExp(`^\\s*${esc(label)}`) });

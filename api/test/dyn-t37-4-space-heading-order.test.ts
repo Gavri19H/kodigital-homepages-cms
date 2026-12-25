@@ -106,14 +106,23 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   }, 240_000);
 
   it("row 5: Age with Body in place of Heading as a page of another framed funnel: a missing-headline warning for that page", async () => {
-    const body = await t.screen("Age as body", [next]);
-    other = await t.funnel("Other", await t.plain("Hello"), [await t.plain("Start"), body]);
+    // The screen is finished first and then put on the board: the board's save renews what is said about its screens.
+    const start = await t.screen("Start", [{ type: "QuestionHeadline", question_id: "h", props: { text: "Start here" } }, next]), body = await t.screen("Age as body", [next]);
+    other = await t.funnel("Other", await t.plain("Hello"), [start]);
     await t.op.screen(body.public_id, other.id); await writeQuestion("Body"); await t.op.saveScreen();
+    await t.pages(other.variant, [start, body]);
     const all = await t.list(other); tell("T37.4 row 5", all);
-    const mine = all.filter(f => headline(f) && /Age as body/.test(f.text));
+    const mine = all.filter(headline);
     expect(mine).toHaveLength(1);
     expect(mine[0]!.kind).toBe("warning");
-    expect((await t.list(q)).filter(f => headline(f) && /Age/.test(f.text)), "Age itself, with Heading, isn't told so").toEqual([]);
+    // The sentence tells the page by its number: Age as body is page 2, Start with a Title is page 1.
+    expect(mine[0]!.text).toMatch(/Age as body|\b2\b/);
+    // The same page with Heading in place of Body, saved on the board: the warning goes.
+    const parts = t.kit.stored(body.public_id).map(c => c.type === "TextBlock" ? { ...c, props: { ...c.props, role: "heading" } } : c);
+    await t.kit.send("PATCH", `/sections/${body.public_id}`, { content_json: { components: parts } });
+    tell("T37.4 row 5, Heading again, board not saved", await t.list(other));
+    await t.pages(other.variant, [start, body]);
+    expect((await t.list(other)).filter(headline), "with Heading nothing is missing").toEqual([]);
   }, 180_000);
 
   it("row 6: version B added with 50%, both active: no warning about page order", async () => {
