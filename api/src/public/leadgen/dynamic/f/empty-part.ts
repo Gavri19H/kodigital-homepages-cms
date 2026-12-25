@@ -60,7 +60,8 @@ export function emptyPart(node: any, action: "make" | "test"): boolean {
   const filled = (path: string) => {
     const at = holder(path);
     const value = at && at[last(path)];
-    return value !== undefined && value !== null && value !== "" && value !== "__pending__" && !(Array.isArray(value) && !value.length);
+    return value !== undefined && value !== null && value !== "" && value !== "__pending__" && !(Array.isArray(value) &&
+      !value.some(row => node.type !== "Reviews" || !row || row.text !== "" || row.name !== ""));
   };
   if (own.needs) return !own.needs.every(filled);
   return !(own.lists || []).concat(own.values || []).some(filled);

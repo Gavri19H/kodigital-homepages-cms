@@ -49,7 +49,7 @@ export const part: EntrySpecPart = {
     // l6/rating.ts:57–60 validates numeric half stars; l6/rating-inspector.ts supplies the select choices.
     [`${entry}/content/stars`]: {
       kind: "scalar", owner: "part", forTypes: ["Rating"], key: "existing:props.stars", path: "props.stars",
-      absentOption: String(RATING_DEFAULTS.stars), number: { min: 1, max: 5, step: 0.5 },
+      absentOption: String(RATING_DEFAULTS.stars), startsEmpty: true, number: { min: 1, max: 5, step: 0.5 },
     },
     [entry + "/content/avatar-shows"]: ratingWidget("content/avatar-shows", "avatar", "props.avatar"),
     // l6/rating.ts:30–42 accepts exactly one avatar arm. The picker replaces that whole arm on an edit.

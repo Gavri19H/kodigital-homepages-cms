@@ -1061,6 +1061,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var typed = binding.typePaths && own(binding.typePaths, type);
       if (!typed && !acceptsType(binding, type)) return;
       if (typed) binding = Object.assign({}, binding, { path: binding.typePaths[type], forTypes: [type] });
+      if (binding.startsEmpty && readPath(session.owner.record, 'props.dyn.starts_empty') === true) {
+        binding = Object.assign({}, binding, { absentOption: '' });
+      }
       var path = ownedPath(session, binding.path);
       if (path !== undefined) {
         var usesRow = path !== binding.path;

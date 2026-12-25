@@ -100,6 +100,8 @@ const rowEditor = `
         input.setAttribute('data-p08-column', key);
         var value = row[key] === undefined ? '' : String(row[key]);
         input.value = value;
+        if (key === 'tab' || key === 'title') input.placeholder = 'Stage ' + number;
+        else if (key === 'text' && view.story) input.placeholder = 'Slide ' + number;
         if (key === 'text') {
           input.setAttribute('rows', '2');
           input.setAttribute('maxlength', view.story ? '500' : '600');
@@ -144,8 +146,7 @@ const rowEditor = `
     });
     var addLabel = view.story ? '+ Add slide' : '+ Add stage';
     button(slot, addLabel, addLabel, function () {
-      var n = rows.length + 1;
-      rows.push(view.story ? { text: 'Slide ' + n } : { tab: 'Stage ' + n, title: 'Stage ' + n, text: '' });
+      rows.push(view.story ? { text: '' } : { tab: '', title: '', text: '' });
       changeRows(rows.length - 1);
     }).disabled = rows.length >= (view.story ? 50 : 8);
     if (focusIndex !== undefined) {

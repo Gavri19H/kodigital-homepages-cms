@@ -115,6 +115,8 @@ function isMediaKey(value: unknown): value is string {
 function readReview(value: unknown, index: number, hasFields: boolean, issue: ReportIssue): Review | undefined {
   const path = `props.reviews[${index}]`;
   const label = `Review ${index + 1}`;
+  // A review added and not written yet: it can be saved and draws nothing.
+  if (isRecord(value) && value.text === "" && value.name === "") return;
   if (!isRecord(value)) {
     issue(path, `${label} needs stars, text and a name.`);
     return;

@@ -309,6 +309,9 @@ describe("a new part starts empty", () => {
     reviews.props.reviews = [{ stars: 4, text: "Mine", name: "Me" }];
     expect(draw(reviews)).toContain("Mine");
     expect(draw(reviews)).not.toMatch(examples);
+    reviews.props.reviews = [{ stars: 5, text: "", name: "" }];
+    expect(draw(reviews)).toBe(nothing);
+    expect(validateSectionContent({ components: [reviews] }).errors.filter(issue => /reviews/.test(issue.path))).toEqual([]);
     reviews.props.reviews = [];
     expect(draw(reviews)).toBe(nothing);
     const moving = add("part-picture");
@@ -329,6 +332,12 @@ describe("a new part starts empty", () => {
     expect(draw(number)).toContain("7");
     delete number.props.number;
     expect(draw(number)).toBe(nothing);
+  });
+
+  it("adds list rows without example words", () => {
+    const script = SECTION_STUDIO_SCRIPT;
+    expect(script).toContain("data-r6-reviews-add");
+    expect(script).not.toMatch(/push\([^\n]*(Review text|Reviewer name|'Slide '|'Stage ')/);
   });
 
   it("draws a stored older part with its examples, as before", () => {

@@ -911,7 +911,7 @@ registerInspectorWidget({
     if (!add) {
       add = rvButton(view.slot, '+ Add review', 'Add a review', function () {
         if (view.rows.length >= reviewMax) { view.status.textContent = 'Keep up to ' + reviewMax + ' reviews.'; return; }
-        view.rows.push({ stars: 5, text: 'Review text', name: 'Reviewer name' });
+        view.rows.push({ stars: 5, text: '', name: '' });
         rvDraw(view); rvEdited(view);
       });
       add.setAttribute('data-r6-reviews-add', '');

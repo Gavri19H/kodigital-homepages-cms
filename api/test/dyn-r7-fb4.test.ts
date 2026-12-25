@@ -386,6 +386,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     ] } } }); // X109 PARTS START EMPTY: only the own items, no example beside them.
   }, 30000);
 
+  it("a new Stars part shows nothing picked and stores 5", async () => {
+    await open(103);
+    await rail("Add");
+    await tile("rating").click();
+    const pick = control("part-rating/content/stars").locator("select, input").first();
+    expect(await pick.inputValue()).toBe("");
+    if (await pick.evaluate(el => el.tagName) === "SELECT") await pick.selectOption("5");
+    else await pick.fill("5");
+    await save();
+    expect(stored(103).find(node => node.type === "Rating")!.props).toMatchObject({ stars: 5 });
+  }, 30000);
+
   it("saves the theme's sheet defaults and reopens without pending changes", async () => {
     const url = "https://studio.test/admin/leadgen/themes?theme=thm_new-theme-2";
     const sheet = (key: string) => control("theme-popups/pop-up-frame/" + key);
