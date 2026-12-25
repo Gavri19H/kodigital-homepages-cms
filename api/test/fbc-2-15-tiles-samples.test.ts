@@ -107,7 +107,8 @@ it("inserts the five catalogue tiles with the smallest validated option group, k
     const node = ui.studio.selected()!;
     expect(node.type).toBe(type);
     const dyn = node.props!.dyn as Record<string, unknown>;
-    expect(dyn).toEqual(group ? { name: "New part", [group.key]: value } : { name: "New part" });
+    // X109 PARTS START EMPTY: a new Picture part is marked as started empty.
+    expect(dyn).toEqual({ name: "New part", ...(group && { [group.key]: value }), ...(type === "ImageBlock" && { starts_empty: true }) });
     if (group) {
       expect(group.forTypes).toContain(node.type);
       expect(group.validate(dyn[group.key], node)).toEqual([]);
