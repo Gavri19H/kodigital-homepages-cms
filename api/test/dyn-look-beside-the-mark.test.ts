@@ -164,7 +164,7 @@ describe.each(WIDTHS)("a yes/no question's own space wins over the funnel's look
     expect(await around(own, { slot: FUNNEL })).toBe(await around(own)), TIMEOUT);
 });
 
-type Case = { name: string; entry: string; on?: (n: Obj) => void; old: [path: string, value: unknown]; look: Obj; selector: string; css: string; prices?: true; only?: Width };
+type Case = { name: string; entry: string; on?: (n: Obj) => void; old: [path: string, value: unknown]; look: Obj; selector: string; css: string; prices?: true; only?: Width; readable?: true };
 const small = (n: Obj) => put(n, "design_overrides.size.width", "s");
 const RIGHT: [string, unknown] = ["layout.align", "end"], TO_THE_RIGHT = { input: { "place.left": "auto", "place.right": 0 } };
 const WIDE_S: [string, unknown] = ["design_overrides.size.width", "s"];
@@ -189,7 +189,7 @@ const CASES: Case[] = [
   // The "Other" answer is no [data-lg-choice].
   ...([["car", carButtons], ["choice", undefined], ["picture-answers", undefined]] as const).map(([kind, first]): Case => ({ name: `${kind}, Card colour on the Other answer`, entry: `part-${kind}`, on: n => { first?.(n); other(n); }, old: ["props.dyn.choice_look.card_colour", "accent"], look: { answer_card: { "box.fill.colour": "accent" } }, selector: "[data-lg-other-trigger]", css: "background-color" })),
   { name: "plan cards, Plans come in one after another", entry: "part-plan-cards", old: ["props.plan_cards_look.plans_in", "one_by_one"], look: { answer_list: { "motion.in.stagger_ms": 120 } }, selector: "[data-l9-plan]:nth-of-type(2)", css: "animation-delay", prices: true },
-  { name: "plan cards, Badge colour changes its words too", entry: "part-plan-cards", on: badge, old: ["props.plan_cards_look.badge_colour", "accent"], look: { chip: { "box.fill.colour": "accent" } }, selector: "[data-l9-badge]", css: "color", prices: true },
+  { name: "plan cards, Badge colour changes its words too", entry: "part-plan-cards", on: badge, old: ["props.plan_cards_look.badge_colour", "accent"], look: { chip: { "box.fill.colour": "accent" } }, selector: "[data-l9-badge]", css: "color", prices: true, readable: true },
   { name: "plan cards, Side by side on a computer", entry: "part-plan-cards", old: ["props.plan_cards_look.columns_desktop", "side_side"], look: { answer_list: { "place.layout@desktop": "row" } }, selector: "[data-l9-plan]:nth-of-type(2)", css: "left", prices: true, only: 1280 },
 ];
 describe.each(CASES)("$name", c => {
@@ -203,11 +203,17 @@ describe.each(CASES)("$name", c => {
       const nodes: Obj[] = [plain, old, look], ids = nodes.map(n => n.question_id as string);
       return onPage([ROOT(ids[0]!)], lookFixture({ parts: nodes }), width, async page => {
         if (c.prices) await withPrices(page, ids[0]!, plain);
-        return read(page, ids, c.selector, c.css);
+        return [...await read(page, ids, c.selector, c.css), ...c.readable ? await read(page, ids, c.selector, "background-color") : []];
       });
     })();
     it(`from its older place it shows, at ${width}`, async () => { const [plain, old] = await three(); expect(old).not.toBe("not on the page"); expect(old).not.toBe(plain); }, TIMEOUT);
-    it(`from the look it shows the same, at ${width}`, async () => { const [, old, look] = await three(); expect(old).not.toBe("not on the page"); expect(look === old ? "the same" : c.css === "pixels" ? "another picture" : `${look}, older place ${old}`).toBe("the same"); }, TIMEOUT);
+    if (c.readable) it(`from the look its words are at least 4.5:1 where the theme works the colour out, at ${width}`, async () => {
+      const all = await three(), light = (css: string) => css.match(/[\d.]+/g)!.slice(0, 3).map(v => Number(v) / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+      const [dark, bright] = [light(all[2]!), light(all[5]!)].sort((a, b) => a - b) as [number, number];
+      expect((bright + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }, TIMEOUT);
+    else it(`from the look it shows the same, at ${width}`, async () => { const [, old, look] = await three(); expect(old).not.toBe("not on the page"); expect(look === old ? "the same" : c.css === "pixels" ? "another picture" : `${look}, older place ${old}`).toBe("the same"); }, TIMEOUT);
   }
 });
 

@@ -908,6 +908,19 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   const lowest = def.id !== "unit_switch" ? [] : ([["size.width", "min-width", "5rem"], ["size.height", "min-height", "36px"]] as const)
     .flatMap(([key, prop, value]): Decl[] => c.has(key) && c.get(key) === "auto" ? [[prop, value]] : []);
   const trackHeight = def.id === "progress_track" && c.has("size.height") ? c.get("size.height") : undefined;
+  // The colour of the answers' icons (l2/answer-cards.ts iconColor): these stand beside the design's own, hidden one.
+  if (partScope && def.id === "answer_picture" && c.has("text.colour")) {
+    out.push(rule(forms(scope, { sel: ":is(.lg-card-grid,.lg-answer-group) > [data-lg-choice] > [data-l2-media=icon]", pseudo: "" }, partScope),
+      baseDecls.filter(([p]) => p === "color")));
+  }
+  // Plans come in one after another, as from the older place (l9/client/style.ts plans_in).
+  const stagger = partScope && els.some(el => el.sel === PLANS) && c.has("motion.in.stagger_ms") ? Number(c.get("motion.in.stagger_ms")) : 0;
+  if (stagger > 0) {
+    const plan = (nth: string, own: Decl[]) => rule(forms(scope, { sel: `${PLANS} > [data-l9-plan]${nth}`, pseudo: "" }, partScope), own);
+    out.push("@keyframes lg-look-plan-in{from{opacity:0;transform:translateY(.5em)}}", plan("", [["animation", "lg-look-plan-in 360ms ease-out both"]]),
+      ...[2, 3, 4, 5, 6].map(n => plan(`:nth-of-type(${n})`, [["animation-delay", `${(n - 1) * stagger}ms`]])),
+      `@media (prefers-reduced-motion: reduce){${plan("", [["animation", "none"]])}}`);
+  }
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;
     let decls = scaled ? [...common, scaled(el.sel)] : common;
@@ -959,15 +972,23 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (colours.length) out.push(rule(forms(scope, { ...el, sel: el.sel + others }, partScope), colours));
       decls = decls.filter(d => !isColour(d));
     }
+    // The "Other" answer is no [data-lg-choice], and has the card colour of the answers beside it.
+    if (partScope && def.id === "answer_card" && el.sel.endsWith("[data-lg-choice]") && c.has("box.fill.colour")) {
+      out.push(rule(forms(scope, { sel: el.sel.replace("[data-lg-choice]", "[data-lg-other-trigger]"), pseudo: "" }, partScope),
+        decls.filter(([p]) => p.startsWith("background"))));
+    }
     // Plans side by side are equal columns, each heading above its plan (l9/client/style.ts installPlanCardStyle).
     if (partScope && el.sel === PLANS && c.has("place.layout") && c.get("place.layout") === "row") {
-      decls = [...decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none")),
-        ["display", "grid"], ["grid-template-columns", "none"], ["grid-auto-flow", "column"], ["grid-auto-columns", "minmax(0,1fr)"]];
+      const start = out.length;
+      decls = [...decls.filter(([p, v]) => p !== "flex-direction" && p !== "flex-wrap" && (p !== "display" || v === "none"))];
       const inside = (sel: string, own: Decl[]) => out.push(rule(forms(scope, { sel, pseudo: "" }, partScope), own));
+      inside(PLANS, [["display", "grid"], ["grid-template-columns", "none"], ["grid-auto-flow", "column"], ["grid-auto-columns", "minmax(0,1fr)"]]);
       inside(`${PLANS} > [data-l9-heading]`, [["grid-row", "1"], ["grid-column", "auto"]]);
       inside(`${PLANS}:where(:has(> [data-l9-heading])) > [data-l9-plan]`, [["grid-row", "2"]]);
       inside(`${PLANS}:where(.l9-cards) .l9-row`, [["grid-template-columns", "minmax(0,1fr)"]]);
       inside(`${PLANS}:where(.l9-cards) [data-l9-popular]`, [["max-width", "100%"], ["box-sizing", "border-box"], ["overflow-wrap", "anywhere"]]);
+      // On a computer only, unless the phone has a value of its own.
+      if (!c.phone) out.push(`@media (min-width: ${(c.design ?? getFunnelDesign()).breakpoints.desktopMin}){${out.splice(start).join("")}}`);
     }
     if (!decls.length) continue;
     // The classic icon row shares the marker size between its disc, glyph and end padding.
@@ -1446,6 +1467,15 @@ function labelledBoxGap(scope: string, partScope: string, look: Looks, design: E
   return `${gap(design.spacing.stack)}@media (max-width: ${design.breakpoints.mobileMax}){${gap(design.spacing.stackMobile)}}`;
 }
 
+/** A car question drawn as a drop-down has no answer list: its list's own space is that of a box around fields. */
+function carDropdownCss(scope: string, look: Looks, breakpoints: LookBreakpoints, part: LookCssOptions & { layoutPart?: boolean }): string {
+  const own = Object.entries(look.answer_list ?? {}).filter(([key]) => /^place\.(?:above|below)(?:@|$)/.test(key));
+  if (!own.length) return "";
+  const box = { input: Object.fromEntries(own) } as Looks;
+  return (drawLooks(scope, box, breakpoints, part, roleRules) + lookSideCss(scope, box, breakpoints, part))
+    .replaceAll(FIELD_BOXES, ":is(.lg-vehicle-dropdown)");
+}
+
 /** The part look sheet of a place: for every component node (children walked too) whose look is drawable, its rules
  *  under its [data-lg-look] tag, each id once, in document order. `nodes` = a node list (or one node). */
 export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBreakpoints,
@@ -1472,6 +1502,7 @@ export function partLookSheet(scope: string, nodes: unknown, breakpoints: LookBr
     const levels = typeof node.type === "string" ? opts.levels : undefined;
     css += drawLooks(scope, node.look as Looks, breakpoints, part, roleRules, true, levels) +
       lookSideCss(scope, node.look as Looks, breakpoints, part);
+    if (dropdowns.has(id)) css += carDropdownCss(scope, node.look as Looks, breakpoints, part);
     if (dropdowns.has(id)) css += labelledBoxGap(scope, part.partScope, node.look as Looks, part.design);
   }
   return withLocalProperties(css);
