@@ -22,6 +22,16 @@ export function keepAwayReturn(quote: string, away: AwayReturn): void {
   catch { /* This page can still finish it. */ }
 }
 
+const handed = window as Window & { __LG_DYN_AWAY__?: AwayReturn };
+/** l12 gives the return to l10 on the window too: a browser can refuse tab storage. */
+export function handAwayReturn(away: AwayReturn): void { handed.__LG_DYN_AWAY__ = away; }
+/** Holds a payment secret, so reading takes it off the window. */
+export function takeAwayReturn(): AwayReturn | undefined {
+  const away = handed.__LG_DYN_AWAY__;
+  delete handed.__LG_DYN_AWAY__;
+  return away;
+}
+
 export function forgetAwayReturn(quote: string, attemptId: string): void {
   try {
     if (window.sessionStorage.getItem(awayKey(quote))?.includes(attemptId)) window.sessionStorage.removeItem(awayKey(quote));

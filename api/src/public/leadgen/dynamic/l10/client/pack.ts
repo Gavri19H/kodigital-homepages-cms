@@ -5,7 +5,7 @@ import {
   type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
-import { captureStripeReturn, forgetAwayReturn, keepAwayReturn, readAwayReturn, type AwayReturn } from "./away";
+import { captureStripeReturn, forgetAwayReturn, keepAwayReturn, readAwayReturn, takeAwayReturn, type AwayReturn } from "./away";
 import { PAY_RETURN } from "../shared/bank-return";
 import { consumeStripeAddonReturn, mountOneTap, type StripeAddonReturn } from "./addons";
 import { consumePayProReturn } from "./paypro";
@@ -24,6 +24,7 @@ const PAYMENT_READY_EVENT = "lg-dyn-payment-ready";
 const PURCHASE_RETURNED = "purchase_returned";
 const PAYWALL_SEEN = "paywall_seen";
 const arrival = captureStripeReturn();
+const handedAway = takeAwayReturn();
 setOneTapMount(mountOneTap);
 
 export type View = {
@@ -110,20 +111,26 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
       else screen?.prepend(note);
       feedback(note, hostText(texts, "retry")).showError(hostText(texts, key), retry && (() => { note.remove(); retry(); }));
     }
+    // No Checkout here to remember it: a later visit on another version must not sell again (l9/client/pack-memory.ts).
+    function stands() {
+      try { window.localStorage.setItem("lg_dyn_l9_paid:" + quote, "1"); } catch { /* Storage unavailable. */ }
+      say("paypro_already_active");
+    }
+    const { dyn } = engine.config as { dyn?: { quote?: { flow?: { test_all?: true } } } };
     async function ask() {
       try {
-        const { returned, ...receipt } = await finalizeAway(quote, away);
+        const { returned, ...receipt } = await finalizeAway(quote, away, dyn?.quote?.flow?.test_all === true);
         const { offerId, planId, fallback } = returned;
         const sold = soldBy(engine, away.section, offerId);
         const saved = loadAttempt(quote);
         // Finished here before, and the bank's address opened again: only say so.
         if (!sold && saved?.succeeded && saved.attemptId === away.attemptId) {
           forgetAwayReturn(quote, away.attemptId);
-          say("paypro_already_active");
+          stands();
           return done();
         }
         // Without a Checkout no part reports the purchase or leads on from it.
-        resume({ away: sold ? {} : { stands: () => say("paypro_already_active") }, token: null, receipt: Promise.resolve(receipt), attempt: {
+        resume({ away: sold ? {} : { stands }, token: null, receipt: Promise.resolve(receipt), attempt: {
           attemptId: away.attemptId, section: 0, ...sold, offerId, planId,
           subscriptionId: receipt.transactionId, stripeIntentId: away.paymentIntent, emitMoments: !sold,
           paymentMethod: receipt.cardFunding ? "card" : "digital_wallet", ...(fallback && { useFallback: true, fallback }),
@@ -258,7 +265,7 @@ runtime.register("l10", { boot(engine) {
   const bank = bankId && arrival.searchParams.get(PAY_RETURN) === "1" ?
     confirmations.find(({ attempt }) => attempt.stripeIntentId === bankId) : undefined;
   if (bank) selected = bank.attempt;
-  let away = readAwayReturn(quote, arrival);
+  let away = handedAway ?? readAwayReturn(quote, arrival);
   // What this browser remembers goes first. On a page without a Checkout nothing could use it: there l12 took the address.
   const byAddress = arrival.searchParams.has(PAY_RETURN);
   if (away && (byAddress || soldBy(engine, away.section)) && [selected, ...confirmations.map(({ attempt }) => attempt)].some(known => known?.attemptId === away!.attemptId)) away = undefined;

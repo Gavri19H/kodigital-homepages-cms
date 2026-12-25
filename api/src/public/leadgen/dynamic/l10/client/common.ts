@@ -272,7 +272,7 @@ export type AwayReceipt = StripeReceipt & {
   returned: { offerId: string; planId: string; fallback?: Prepared["fallback"]; testToken?: string };
 };
 const AWAY_LIMIT_MS = 10_000;
-export async function finalizeAway(quote: string, away: AwayReturn): Promise<AwayReceipt> {
+export async function finalizeAway(quote: string, away: AwayReturn, testAll: boolean): Promise<AwayReceipt> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
   try {
@@ -283,14 +283,14 @@ export async function finalizeAway(quote: string, away: AwayReturn): Promise<Awa
           quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
         }, { signal: controller.signal });
         checkReceipt(receipt, receipt.transactionId);
-        // A test purchase stays a test, a real one stays real, whatever this browser is.
+        // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
         const test = receipt.returned.testToken;
         browser[GLOBAL_TEST_TOKEN] = test;
         try { // L12 reads the tab's mark again after a reload (l12/client/attribution.ts).
           if (test) window.sessionStorage.setItem("lgd:test", test);
           else window.sessionStorage.removeItem("lgd:test");
         } catch { /* This page still knows it. */ }
-        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": !!test });
+        Object.assign(browser[DYN_READY_GLOBAL] ??= {}, { "ready:test_token": test, "ready:test_visit": testAll || !!test });
         return receipt;
       } catch (error) {
         if (!delay || !(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
