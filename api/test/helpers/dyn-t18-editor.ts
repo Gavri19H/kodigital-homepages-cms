@@ -51,7 +51,7 @@ export async function startEditor() {
     sub: JSON.parse(row.content_json).components.find((c: Obj) => c.question_id === "q_text")?.props.text as string });
 
   let made = 0;
-  async function open(name: string) {
+  async function open(name: string, { width = 1280, otherQuote = false, address = "" } = {}) {
     made++;
     const names = { a: `Harbour${made}`, b: `Meadow${made}` };
     const section = async (section_name: string, headline_text: string) => (await kit.send("POST", "/sections", { section_name, headline_text,
@@ -59,7 +59,9 @@ export async function startEditor() {
       content_json: { components: [{ type: "QuestionHeadline", question_id: "q_title", bind: "section_headline" }, text("q_text", "The words at first"), go("q_next")] } })).public_id as string;
     const original = await section(`Shared ${made}`, "The headline at first");
     const quote = await kit.send("POST", "/quotes", { quote_name: `Boats ${made}`, funnel_name: names.a, activity: "quote_funnel", verticals: ["life"], status: "active" });
-    const funnels = [quote.funnels[0], await kit.send("POST", `/quotes/${quote.public_id}/funnels`, { funnel_name: names.b })] as Obj[];
+    // `otherQuote`: funnel B stands in a quote of its own.
+    const quoteB = otherQuote ? await kit.send("POST", "/quotes", { quote_name: `Barns ${made}`, funnel_name: names.b, activity: "quote_funnel", verticals: ["life"], status: "active" }) : quote;
+    const funnels = [quote.funnels[0], otherQuote ? quoteB.funnels[0] : await kit.send("POST", `/quotes/${quote.public_id}/funnels`, { funnel_name: names.b })] as Obj[];
     const starts: string[] = [], ends: string[] = [];
     for (const [i, f] of funnels.entries()) {
       const start = await section(`Start ${made}.${i}`, "Start"), end = await section(`End ${made}.${i}`, "End"); // the first page of a funnel has no Back
@@ -70,21 +72,23 @@ export async function startEditor() {
       await kit.send("POST", `/dyn/looks-move/${f.public_id}`, { token });
     }
     // What the quote already holds about the original's screen: funnel B shows it, so all of this is funnel B's too.
+    const mine = (list: string[]) => otherQuote ? list.slice(0, 1) : list, last = mine(ends).at(-1);
     await kit.send("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, screens: [
-      { section: original, counter_number: 2, logo_align: "left", report_name: "Roof" }, { section: ends[1]!, back: original, report_name: "End of B" }] });
-    await kit.send("PUT", `/dyn/l6/progress?quote=${quote.id}`, { sections: { hide_unmapped: false, hide_on: [ends[1]!],
-      segments: [{ label: "Begin", screens: starts }, { label: "Roof", screens: [original] }, { label: "End", screens: ends }] } });
+      { section: original, counter_number: 2, logo_align: "left", report_name: "Roof", ...(address && { address }) }, { section: last!, back: original, report_name: "End of B" }] });
+    await kit.send("PUT", `/dyn/l6/progress?quote=${quote.id}`, { sections: { hide_unmapped: false, hide_on: [last!],
+      segments: [{ label: "Begin", screens: mine(starts) }, { label: "Roof", screens: [original] }, { label: "End", screens: mine(ends) }] } });
     kit.live({ id: quote.public_id });
+    if (otherQuote) db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('sample', ?, 1)").run(quoteB.id);
     const usage = await kit.send("GET", `/sections/${original}/usage`);
     if (usage.live_funnels !== 2) throw new Error("set-up: not two live funnels: " + JSON.stringify(usage).slice(0, 400));
-    const last = Number(all("SELECT MAX(id) AS n FROM leadgen_sections")[0]!.n);
+    const newest = Number(all("SELECT MAX(id) AS n FROM leadgen_sections")[0]!.n);
 
     // The quote's settings are stored by section, one record per area. Funnel B shows the original section, so every entry that
     // names it is funnel B's too. Only what belongs to the copy itself is left out: its own entries and its place in a list.
-    const settings = (copyId?: string): Obj => {
+    const settings = (copyId?: string, of = quote.public_id): Obj => {
       const without = (v: any): any => Array.isArray(v) ? v.filter(x => !copyId || x !== copyId && x?.section !== copyId).map(without)
         : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, without(x)])) : v;
-      return Object.fromEntries(all("SELECT s.area, s.json FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id WHERE q.public_id = ?", quote.public_id)
+      return Object.fromEntries(all("SELECT s.area, s.json FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id WHERE q.public_id = ?", of)
         .map(s => [s.area, without(JSON.parse(s.json))]));
     };
     const stored = async () => {
@@ -93,10 +97,13 @@ export async function startEditor() {
       return { original: plain(row), originalHead: words(row).head, funnelB: funnelRows(funnels[1]!.public_id), settings: settings(copy?.id),
         copyScreen, frameA: String(copyScreen?.counter_number ?? "") };
     };
-    const copies = async () => all("SELECT * FROM leadgen_sections WHERE id > ? ORDER BY id", last).map(row => ({ id: row.public_id as string, ...words(row) }));
+    /** Funnel A, its quote's settings and the original, nothing left out: for a copy that is made for a funnel of another quote. */
+    const sideOfA = () => ({ original: plain(all("SELECT * FROM leadgen_sections WHERE public_id = ?", original)[0]!), funnelA: funnelRows(funnels[0]!.public_id), settings: settings() });
+    const settingsOfB = () => settings(undefined, quoteB.public_id);
+    const copies = async () => all("SELECT * FROM leadgen_sections WHERE id > ? ORDER BY id", newest).map(row => ({ id: row.public_id as string, ...words(row) }));
 
     // ---- the page and its writes
-    const page: Page = await kit.open(1280, 1000);
+    const page: Page = await kit.open(width, 1000);
     page.setDefaultTimeout(LIMIT);
     page.removeAllListeners("dialog");
     const asked: string[] = [], gone = later(), question = later(), gates: Gate[] = [];
@@ -209,7 +216,7 @@ export async function startEditor() {
     const start = await stored();
 
     return {
-      page, names, before: start, frameChosen: FRAME, stored, copies, quiet,
+      page, names, sideOfA, settingsOfB, before: start, frameChosen: FRAME, stored, copies, quiet,
       questions: () => [...asked],
       answerLeaving(how: "stay" | "leave") { leaving = how; },
       async write(w: Which, value: string) {
@@ -247,6 +254,25 @@ export async function startEditor() {
         await page.keyboard.type(value);
         await page.keyboard.press("Tab");
       },
+      /** Screen settings, "Include in progress": takes this screen out of its progress step. */
+      async changeProgress() {
+        const back = page.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first();
+        await reach("this page's frame settings", () => back.click(), () => counter().isVisible());
+        const box = page.getByLabel("Include in progress").locator("visible=true").first();
+        await box.waitFor();
+        await box.scrollIntoViewIfNeeded();
+        await box.click({ force: true });
+      },
+      waiting: () => page.evaluate(() => (globalThis as any).__LG_INSPECTOR__.changes().map((c: any) => c.label).join(", ")) as Promise<string>,
+      /** What the page says after Save about something that was not stored; it may take a moment. */
+      async saysNotStored() {
+        const end = Date.now() + 15_000;
+        for (;;) {
+          const said = (await seen().catch(() => [])).filter(w => /\bnot (stored|saved|kept|be (stored|saved|kept))|n[’']t (stored|saved|be (stored|saved))|could not|couldn[’']t/i.test(w)).join(" | ");
+          if (said || Date.now() > end) return said;
+          await page.evaluate(() => new Promise(r => (globalThis as any).requestAnimationFrame(r))).catch(() => {});
+        }
+      },
       async tryToLeave() {
         leaving = "stay";
         chosen = true;
@@ -268,12 +294,12 @@ export async function startEditor() {
         refuse = { answered: answered.done };
         return { answered: within("the refused request", answered.promise) };
       },
-      async chooseA(how: { twice?: boolean } = {}) {
+      async chooseA(how: { twice?: boolean; other?: boolean } = {}) {
         await middle("head"); await middle("sub");
         const copy = page.locator("[data-insp-edit-copy]");
         if (!await copy.isVisible()) throw new Error("'Edit a copy' is not on the page");
         await copy.click();
-        const a = page.locator("[data-insp-copy-variants] button").filter({ hasText: names.a });
+        const a = page.locator("[data-insp-copy-variants] button").filter({ hasText: how.other ? names.b : names.a });
         await a.waitFor();
         await a.scrollIntoViewIfNeeded();
         before = await seen();
@@ -308,7 +334,7 @@ export async function startEditor() {
         const ask = page.locator("[data-insp-save-all]").locator("visible=true"), status = page.locator("[data-insp-save-status]"), error = page.locator("#lg-section-error");
         const sentBefore = begun, movedBefore = moved;
         // An older "Saved." may still stand there: only one that follows a write of this press counts.
-        const said = async () => await error.isVisible() || begun > sentBefore && !running && (moved > movedBefore || /^saved/i.test((await status.innerText()).trim()));
+        const said = async () => await error.isVisible() || !await ask.isVisible() && /\bnot (stored|saved)|could not|n[’']t/i.test(await status.innerText()) || begun > sentBefore && !running && (moved > movedBefore || /^saved/i.test((await status.innerText()).trim()));
         await saveButton().click();
         await reach("the live question or the end of the save", () => Promise.resolve(), async () => await ask.isVisible() || await said().catch(() => false));
         if (!await ask.isVisible()) return "";

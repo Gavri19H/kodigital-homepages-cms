@@ -21,8 +21,8 @@ const LATE_HEAD = ' LATEHEAD'
 const LATE_SUB = ' LATESUB'
 
 /** Runs one row on a fresh pair of funnels; row 8 closes it, also when the row itself is wrong. */
-async function row(name: string, body: (e: Editor) => Promise<void>, atTheEnd = true) {
-  const e = await world.open(name)
+async function row(name: string, body: (e: Editor) => Promise<void>, atTheEnd = true, how: Parameters<World['open']>[1] = {}) {
+  const e = await world.open(name, how)
   const wrong: string[] = []
   try {
     await body(e)
@@ -160,6 +160,46 @@ describe('T18.1 Edit a copy: changed before, typed during', () => {
     expect.soft((await theCopy(e)).head, 'headline in the copy').toBe(HEAD)
     expect.soft((await e.stored()).frameA, 'the last value, stored for the copy').toBe('4')
   }), LONG)
+
+  it('row 4: the original has an address name of its own; the frame is stored for the copy, the address stays', () => row('row4-address', async (e) => {
+    await e.changeFrame()
+    e.answerLeaving('stay')
+    await e.chooseA()
+    await e.askedOrGone()
+    expect(e.questions(), 'the browser asked, so there is a staying').toEqual(['beforeunload'])
+    await e.save()
+    const screens = (await e.stored()).settings.flow?.screens ?? []
+    expect.soft((await e.stored()).frameA, 'the frame setting, stored for the copy').toBe(e.frameChosen)
+    expect.soft(screens.map((s: { address?: string }) => s.address).filter(Boolean), 'the address of the original').toEqual(['roof'])
+    const said = (await e.stored()).frameA === e.frameChosen ? '' : await e.saysNotStored()
+    console.log('row4-address says:', said)
+  }, true, { address: 'roof' }), LONG)
+
+  // Opened from funnel A, and the copy is made for funnel B, which stands in another quote. What waits belongs to a record of
+  // A's quote: that one keeps every entry (rows 4 and 8), and nothing is lost without a word (X97 (13)).
+  for (const what of ['counter number', 'progress setting'] as const) it(`rows 4 and 8: funnel B of another quote is chosen with a ${what} waiting; A's quote is as before`, () => row(`other-quote-${what.split(' ')[0]}`, async (e) => {
+    const before = e.sideOfA()
+    await (what === 'counter number' ? e.changeFrame() : e.changeProgress())
+    const waits = await e.waiting()
+    expect(waits, 'a change is waiting').not.toBe('')
+    e.answerLeaving('stay')
+    await e.chooseA({ other: true })
+    await e.askedOrGone()
+    expect.soft(e.questions(), 'questions of the browser').toEqual(['beforeunload'])
+    if (e.questions().length) await e.save()
+    const copy = await theCopy(e)
+    const ofB = JSON.stringify(e.settingsOfB())
+    const said = ofB.includes(copy.id) ? '' : await e.saysNotStored()
+    await e.picture(`other-quote-${what.split(' ')[0]}-saved`)
+    console.log('other quote,', waits, '| stored in the quote of B:', ofB, '| says:', said)
+    if (!ofB.includes(copy.id)) expect.soft(said, 'Save says what was not stored').not.toBe('')
+    await e.quiet()
+    const now = e.sideOfA()
+    expect.soft(now.original, 'the original section').toEqual(before.original)
+    expect.soft(now.funnelA, 'funnel A').toEqual(before.funnelA)
+    for (const area of new Set([...Object.keys(before.settings), ...Object.keys(now.settings)]))
+      expect.soft(now.settings[area], `the settings of A's quote, area ${area}`).toEqual(before.settings[area])
+  }, false, { otherQuote: true }), LONG)
 
   it('row 5: making the copy is refused; fields stay, a second press makes one copy', () => row('row5', async (e) => {
     await e.write('head', HEAD)
