@@ -626,7 +626,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   if (!returned) {
     // Without the operator's own words the button names the amount.
     const total = payAmounts(req.shownAmount, amountCents, currency);
-    ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
+    ui.pay.textContent = text("pay", { amount: total.pay });
     ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();

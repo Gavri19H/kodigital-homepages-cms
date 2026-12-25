@@ -578,5 +578,5 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   else if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
-  else present(() => button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).pay }), () => { void mint(undefined, true); }, true));
+  else present(() => button(text("pay", { amount: payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).pay }), () => { void mint(undefined, true); }, true));
 };
