@@ -9150,7 +9150,16 @@ async function computeVariantV25Problems(
           (isRecord(n["props"]) &&
             typeof n["props"]["text"] === "string" &&
             n["props"]["text"].trim() !== "")),
-    );
+    ) ||
+      // R7-041: a Text part set to Heading is the question's headline on many dynamic screens (seven on the walk funnel).
+      nodes.some(
+        (n) =>
+          n["type"] === "TextBlock" &&
+          isRecord(n["props"]) &&
+          n["props"]["role"] === "heading" &&
+          typeof n["props"]["text"] === "string" &&
+          n["props"]["text"].trim() !== "",
+      );
     if (!hasBoundHeadline && !hasVisibleHeadline) {
       problems.push({
         path: `section.${row.public_id}.headline`,

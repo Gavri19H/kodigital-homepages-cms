@@ -113,6 +113,23 @@ function withKey(): Env {
 }
 
 describe("Flow settings through the dynamic admin dispatcher", () => {
+  // R7-341: a failed read used to answer the defaults, and the next Save wrote them over the stored settings.
+  it("says that the stored settings can't be read instead of showing the defaults, and saves nothing", async () => {
+    const { entry } = seedScreens();
+    const settings = { v: 1, remember: { days: 45 }, links: [{ id: "a", section: entry.public_id, who: "anyone" }] };
+    expect((await request("PUT", "flow", publicId, settings)).status).toBe(200);
+    const prepare = bindings.DB.prepare.bind(bindings.DB);
+    const broken = { ...bindings, DB: new Proxy(bindings.DB, { get: (db, key) => key === "prepare"
+      ? (sql: string) => prepare(/^\s*SELECT json FROM leadgen_dyn_quote_settings/.test(sql) ? "SELECT json FROM leadgen_dyn_quote_settings WHERE ? <> ? AND json_extract('{', '$') = 1" : sql)
+      : Reflect.get(db, key) as unknown }) } as Env;
+    for (const [method, body] of [["GET", undefined], ["PUT", { v: 1, links: settings.links }]] as const) {
+      const res = await request(method, "flow", publicId, body, broken);
+      expect(res.status, method).toBe(503);
+      expect(await res.json(), method).toEqual({ error: expect.stringContaining("couldn't be read") });
+    }
+    expect(stored()).toEqual(settings);
+  });
+
   it("reads defaults and lists this quote's screens once, in placement order, with only enabled sites", async () => {
     seedSites();
     const { screens, versions } = seedScreens();

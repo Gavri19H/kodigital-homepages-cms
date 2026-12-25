@@ -43,6 +43,7 @@ import { COMPONENT_CATALOG } from "../src/public/leadgen/components/registry";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import {
   buildPayload,
+  LEADGEN_FREE_TEXT_PATTERNS,
   LEADGEN_PAYLOAD_BLOCKING_ERROR_CODES,
   LEADGEN_PAYLOAD_WARNING_ERROR_CODES,
   LEADGEN_TRANSFORM_KINDS,
@@ -880,7 +881,11 @@ describeDb("payload builder §6.5–§6.7 — free text / date / boolean", () =>
     expect(html).toContain("data-pb-freetext-constraints");
     expect(html).toContain('data-pb-field="free_text_max_length"');
     const patternBlock = selectBlock(html, 'data-pb-field="free_text_pattern"');
-    expect(optionValues(patternBlock)).toEqual(["none", "letters", "digits", "custom"]);
+    // R6B-22: the list lacked a pattern the server stores, so open-and-save marked it wrong or dropped it.
+    expect(optionValues(patternBlock)).toEqual([...LEADGEN_FREE_TEXT_PATTERNS]);
+    expect(patternBlock).toContain(">Letters, hyphens, apostrophes</option>");
+    const known = /FREE_TEXT_PATTERNS = (\[[^\]]*\])/.exec(html)![1]!.replace(/'/g, '"');
+    expect(JSON.parse(known)).toEqual([...LEADGEN_FREE_TEXT_PATTERNS]);
     expect(html).toContain('data-pb-field="free_text_pattern_custom"');
     // violation semantics explained beside the controls
     expect(html).toContain("does not match the pattern is INVALID at runtime");
@@ -1382,7 +1387,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
   // checks the FORMATTED value and sends the fallback when it fails. The
   // preview + "Sent to the provider as" chip must say the same, never the
   // formatted string the provider will not receive.
-  it("MINOR-1: preview == REAL buildPayload when the field carries Max length / Pattern ({4 options} × {9 constraint sets} × {6 samples})", async () => {
+  it("MINOR-1: preview == REAL buildPayload when the field carries Max length / Pattern ({4 options} × {10 constraint sets} × {6 samples})", async () => {
     const { html } = await richEditorPage();
     const { island } = outputFormatIsland(html);
     const CONSTRAINTS: Array<Record<string, unknown>> = [
@@ -1390,6 +1395,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
       { free_text_max_length: 5 },
       { free_text_max_length: 10 },
       { free_text_pattern: "letters" },
+      { free_text_pattern: "letters_hyphen_apostrophe" },
       { free_text_pattern: "digits" },
       { free_text_pattern: "custom", free_text_pattern_custom: "^\\d{10}$" },
       { free_text_pattern: "custom", free_text_pattern_custom: "^\\d{3}$" },
@@ -1414,7 +1420,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
         }
       }
     }
-    expect(rows).toBe(216);
+    expect(rows).toBe(240);
     // the constraint legs really fire (not a vacuous all-valid matrix)
     expect(invalidRows).toBeGreaterThan(50);
   });

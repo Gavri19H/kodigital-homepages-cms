@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { vaultPut } from "../src/leadgen/dyn-vault";
 import * as registry from "../src/public/leadgen/dynamic/registry";
+import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
+import { readPaymentOffer } from "../src/public/leadgen/dynamic/l8/payment-offer";
+import { createProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { oneTapHandler } from "../src/public/leadgen/dynamic/l10/server/one-tap";
 import { createAttempt, getAttempt, withVisitorLock, type PayAttempt } from "../src/public/leadgen/dynamic/l10/server/store";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -139,6 +142,22 @@ describe("one-tap charges", () => {
       amountCents: legacy.amountCents, currency: legacy.currency, providerRef: legacy.transactionId, resultJson: JSON.stringify(legacy) });
     expect(await (await post({ verify_only: true })).json()).toEqual({ ...legacy, currency: "KRW", amount: 7300 });
     expect(calls).toHaveLength(0);
+  });
+
+  // R7-302: "Decimals" is only how a converted price is shown.
+  it("asks for the exact cents of an offer whose prices are shown without decimals", async () => {
+    const row = await createProductOffer(env.DB, {
+      name: "Classes", provider: "stripe", mode: "test", price_lists: [], codes: { from_link: false, items: [] },
+      products: [{ name: "Workbook", kind: "one_time", addon: true, regular_cents: 2749, provider_ref: "price_book",
+        interval: { unit: "once", count: 1 }, labels: [] }],
+      settings: { ...DEFAULT_OFFER_SETTINGS, currency: { code: "EUR", show: "visitor", rates: [
+        { country: "US", currency: "USD", rate: 1.1, decimals: 0 }, { country: "DE", currency: "EUR", rate: 1, decimals: 0 }] } },
+    });
+    const read = (await readPaymentOffer(env.DB, env, row.id!))!;
+    offers.set(offer.id, { ...read, id: offer.id, products: [{ ...read.products[0]!, id: product.id }] });
+    expect((await post()).status).toBe(200);
+    const charge = calls.find(call => call.route === createPI)!;
+    expect([charge.form.get("amount"), charge.form.get("currency")]).toEqual(["2749", "eur"]);
   });
 
   it("charges the saved method off session at the server price and stamps only the three PI labels", async () => {

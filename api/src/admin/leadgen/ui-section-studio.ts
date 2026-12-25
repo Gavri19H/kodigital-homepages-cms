@@ -4997,7 +4997,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!count) { return Promise.resolve([]); }
     var variants = new Map();
     function add(row) {
-      if (row.variant_status === 'active' && row.variant_public_id) { variants.set(row.variant_public_id, row); }
+      if (row.variant_status === 'active' && row.served !== false && row.variant_public_id) { variants.set(row.variant_public_id, row); }
     }
     rows.forEach(add);
     // /usage represents a quote-wide placement or pop-up with one null variant.

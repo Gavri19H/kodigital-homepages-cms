@@ -152,6 +152,13 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     lifecycle = `<button type="button" id="lg-create-experiment" class="btn btn-secondary" data-quote-public-id="${escapeHtml(structure.quote.public_id)}">Create A/B test</button>`;
   }
 
+  // R7-233: without a running test only the first version has visitors; the others' screens can be changed without the live question.
+  const waiting = running === null ? activeVariants.filter((v) => v !== primaryVariantOf(activeVariants)).map((v) => v.variant_label) : [];
+  const waitingNote = waiting.length === 0 ? "" : `
+    <p class="form-help" data-ab-waiting role="note">${escapeHtml(waiting.length === 1
+    ? `Version ${waiting[0]} has no visitors now. They get it as it is once the test starts, so look through its screens first.`
+    : `Versions ${waiting.join(", ")} have no visitors now. They get them as they are once the test starts, so look through their screens first.`)}</p>`;
+
   const preview =
     activeTest !== null
       ? `<div class="card lg-ab-preview">
@@ -185,7 +192,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
       <button type="button" id="lg-save-allocations" class="btn btn-primary">Save allocations</button>
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
       ${lifecycle}
-    </div>
+    </div>${waitingNote}
     ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>`}${addVariantWhy}
   </div>
   ${preview}

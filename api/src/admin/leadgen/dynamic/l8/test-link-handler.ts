@@ -74,14 +74,15 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const offerError = { error: "Choose an active product offer to force." };
   if (force !== undefined && typeof force !== "string") return c.json(offerError, 400);
 
-  const activation = await c.env.DB.prepare(`
+  const { results: activations } = await c.env.DB.prepare(`
     SELECT q.id, s.domain, sq.slug,
       EXISTS (SELECT 1 FROM leadgen_dyn_product_offers WHERE public_id = ? AND status = 'active') AS active_offer
     ${enabledActivations}
       AND q.public_id = ? AND (? IS NULL OR s.id = ?)
-    ORDER BY s.id LIMIT 1
+    ORDER BY s.id
   `).bind(force ?? null, 1, quote, site ?? null, site ?? null)
-    .first<{ id: number; domain: string; slug: string | null; active_offer: number }>();
+    .all<{ id: number; domain: string; slug: string | null; active_offer: number }>();
+  const activation = activations[0];
   if (!activation) return c.json({ error: "This funnel has no enabled activation on a matching site." }, 404);
   if (force !== undefined && !activation.active_offer) return c.json(offerError, 400);
 
@@ -89,9 +90,12 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
   if (secret === null) return c.json({ error: "Test links need the signing key." }, 503);
   const nowSec = Math.floor(Date.now() / 1000);
   const token = await mintTestToken(secret, activation.id, { test: mark, forceOffer: force, fresh }, nowSec);
-  const path = activation.slug ? `/lg/${encodeURIComponent(activation.slug)}` : "/lg";
-  const url = new URL(path, `https://${activation.domain}`);
-  url.searchParams.set(mark || fresh ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM, token);
+  // The token belongs to the funnel, so the same one opens it on each of its sites.
+  const links = activations.map(({ domain, slug }) => {
+    const url = new URL(slug ? `/lg/${encodeURIComponent(slug)}` : "/lg", `https://${domain}`);
+    url.searchParams.set(mark || fresh ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM, token);
+    return { site: domain, url: url.href };
+  });
   const expires = new Date((nowSec + TEST_LINK_SECONDS) * 1000);
   const explainer = [
     mark
@@ -103,7 +107,7 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
       : "It keeps this funnel’s saved progress, answers and timers in this browser.",
     `The link expires on ${expires.toUTCString()}.`,
   ].join(" ");
-  const reply = { url: url.href, expires_at: expires.toISOString(), explainer };
+  const reply = { url: links[0]!.url, ...(links.length > 1 && { links }), expires_at: expires.toISOString(), explainer };
   if (force !== undefined) {
     const warning = await forceOfferWarning(c.env.DB, activation.id, force);
     if (warning) return c.json({ ...reply, warning });

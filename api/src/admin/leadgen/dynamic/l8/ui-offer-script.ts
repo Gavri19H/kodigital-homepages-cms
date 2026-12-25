@@ -42,6 +42,11 @@ function offerEditorScript(searchIds: boolean): string {
   function radio(name) {
     return all(form, '[name="' + name + '"]').filter(function (input) { return input.checked; })[0].value;
   }
+  function ownDecimals(code) {
+    // Intl refuses a code that is not three letters.
+    try { return String(new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits); }
+    catch (_) { return ''; }
+  }
   function number(row, name) {
     var raw = value(row, name);
     return raw === '' ? undefined : Number(raw);
@@ -390,6 +395,21 @@ function offerEditorScript(searchIds: boolean): string {
     edited();
     if (name === 'product_name' || name === 'count') refreshProducts();
     if (name === 'list_name') refreshCodeLists();
+    if (name === 'label_name') {
+      var labelNote = event.target.closest('[data-l8-label],[data-l8-product-label]').querySelector('[data-l8-label-note]');
+      if (labelNote) labelNote.hidden = event.target.value.trim() !== 'funnel_source';
+    }
+    if (name === 'currency') {
+      field(event.target.closest('[data-l8-rate]'), 'decimals').setAttribute('placeholder', ownDecimals(event.target.value));
+    }
+    if (name === 'currency' || name === 'offer_currency') {
+      // As the page draws them: a row in the currency that is charged has no choice of decimals. Its number stays stored.
+      all(form, '[data-l8-rate]').forEach(function (row) {
+        var own = value(row, 'currency') !== '' && value(row, 'currency') === value(form, 'offer_currency');
+        field(row, 'decimals').disabled = own;
+        row.querySelector('[data-l8-own-currency]').hidden = !own;
+      });
+    }
   });
   form.addEventListener('change', function (event) {
     if (event.target.closest('[data-l8-keys]')) return;

@@ -148,6 +148,7 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
   const answerRefsByField = new Map<string, Set<string>>();
   const hiddenFields = new Set<string>();
   const unitChoices: SampleVariable[] = [];
+  const lastNames: { after: SampleVariable; field: string; questionId?: string; sample: Sample }[] = [];
   for (const section of groups) {
     const { questions } = section;
     for (const { node, fields: recorded, key, alias: idName } of questions) {
@@ -166,7 +167,9 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
         const sample = field.stored_choices?.[choiceIndex]?.stored ?? raw;
         if (id) {
           const ownLabel = node.props?.label;
-          const label = spec.field === node.internal_field ? field.label
+          // R7-032: a Name part keeps two answers. Its own reference is the first name; the last name gets a row below.
+          const names = node.type === "NameFieldsGroup" && !node.internal_field && recorded.length === 2;
+          const label = names ? "First name" : spec.field === node.internal_field ? field.label
             : (typeof ownLabel === "string" && ownLabel.trim()) || section.section_name;
           const multiple = spec.answerType === "array" || node.type === "MultiChoiceCardGroup" || node.props?.multiple === true;
           const units = switchUnits(node);
@@ -186,6 +189,10 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
           }
           // A single picker row, even when two names resolve to this question.
           if (!answersByRef.has(id)) answers.push(variable);
+          const last = names && record(dyn?.field_appearance)?.boxes !== "first" ? recorded[1]!.spec.field : undefined;
+          if (last) {
+            lastNames.push({ after: variable, field: last, questionId: node.question_id, sample: samples[`answer:${last}`] ?? "Example answer" });
+          }
           const refs = answerRefsByField.get(spec.field) ?? new Set<string>();
           for (const ref of [id, idAlias]) {
             if (!ref) continue;
@@ -200,6 +207,16 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
         if (!ruleValues.has(spec.field)) ruleValues.set(spec.field, sample);
       }
     }
+  }
+  // After all questions: one with this name of its own goes first, as on the page (client/resolve.ts indexQuestions).
+  for (const { after, field, questionId, sample } of lastNames) {
+    const id = `answer:${field}`;
+    if (answersByRef.has(id) || !answers.includes(after)) continue;
+    const variable: SampleVariable = { id, label: "Last name", group: "Answers", valueType: "text", defaultSample: sample };
+    answers.splice(answers.indexOf(after) + 1, 0, variable);
+    answersByRef.set(id, { variable, questionId });
+    answerRefsByField.set(field, (answerRefsByField.get(field) ?? new Set<string>()).add(id));
+    values.set(id, sample);
   }
   const hiddenRefs = new Set<string>();
   for (const field of hiddenFields) {

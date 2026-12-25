@@ -99,9 +99,30 @@ async function sharedSectionWarnings(db: D1Database, screens: readonly CheckScre
   }));
 }
 
+/** R7-233: a version no visitor gets keeps its own screens open for changes without the live question (REACHABLE_VARIANT_SQL in
+ *  sections-handlers.ts). They go out as they are once a test starts or the first version is deleted. */
+async function waitingVersions(db: D1Database, quoteId: number): Promise<CheckFinding[]> {
+  const { results } = await db.prepare(`WITH versions AS (
+      SELECT v.id, v.public_id, v.variant_label, f.funnel_name,
+        FIRST_VALUE(v.id) OVER own AS first_id, FIRST_VALUE(v.variant_label) OVER own AS first_label
+      FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = f.id AND ab.status = 'running')
+      WINDOW own AS (PARTITION BY f.id ORDER BY v.variant_label, v.id))
+    SELECT public_id, variant_label, funnel_name, first_label FROM versions
+    WHERE id <> first_id AND EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections p WHERE p.variant_id = versions.id
+      AND p.section_id NOT IN (SELECT section_id FROM leadgen_funnel_variant_sections WHERE variant_id = versions.first_id))
+    ORDER BY id`).bind(quoteId).all<{ public_id: string; variant_label: string; funnel_name: string; first_label: string }>();
+  return results.map(row => ({
+    rule: liveChange, level: "warning", key: `live_change.version.${row.public_id}`,
+    message: `Version ${row.variant_label} of ${row.funnel_name} has no visitors now. When an A/B test starts or version ${row.first_label} is deleted, they get it as it stands then, so look through its screens first.`,
+  }));
+}
+
 export const liveChangeRows: CheckRule = async (model: CheckModel, { db }: CheckContext) => {
   if (!model.live) return [];
-  const rows = await sharedSectionWarnings(db, model.screens);
+  const [rows, waiting] = await Promise.all([sharedSectionWarnings(db, model.screens), waitingVersions(db, model.quote.id)]);
+  rows.push(...waiting);
   const firstDynamic = model.screens.find(screen => usesNewFeature(null, screen));
   if (firstDynamic) {
     rows.push({ rule: liveChange, level: "warning", key: "live_change.engine", section: firstDynamic.section,
