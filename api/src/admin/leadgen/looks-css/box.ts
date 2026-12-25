@@ -121,7 +121,7 @@ function send() {
     });
 }
 save.addEventListener('click', function () {
-  if (running) { again = true; save.disabled = true; return; }
+  if (running) { again = false; save.disabled = true; return; }
   send();
 });`,
 };

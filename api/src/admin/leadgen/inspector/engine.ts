@@ -2079,7 +2079,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           appendChange(change.label + (change.part ? ', ' + change.part : ''), 'changed');
         });
         appendChange('Everything else', 'unchanged');
-        saveLabel.textContent = '';
+        saveLabel.textContent = 'Save ' + list.length + (list.length === 1 ? ' change' : ' changes');
         noChanges.hidden = list.length > 0;
       }
     } else if (!force) return;

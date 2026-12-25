@@ -1908,7 +1908,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {${inspectorHost ? `
       // Pressed again for what was changed after the first press: that save goes first.
-      if (saveRunning) { saveAgain = true; saveBtn.disabled = true; return; }` : ""}
+      if (saveRunning) { saveAgain = false; saveBtn.disabled = true; return; }` : ""}
       hideMsg('lg-quote-error'); hideMsg('lg-quote-ok');
       saveBtn.disabled = true;
       var warned = 0;
@@ -5318,7 +5318,7 @@ ${inspectorHost ? `        sent = deepClone(collectPayload());
       }
       var fields = frameDirty || themeDirty || variantDirty || overridesDirty;
       // Changed while this save ran: its answer doesn't cover that.
-      if (id === 'lg-quote-ok' && (fields || typedElsewhere)) {
+      if (id === 'lg-quote-ok' && (fields || typedIn || typedElsewhere || pending().length)) {
         id = 'lg-quote-error';
         text = 'Press Save to keep them.';
       }

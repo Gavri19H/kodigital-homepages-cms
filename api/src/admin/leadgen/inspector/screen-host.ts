@@ -180,7 +180,7 @@ export function screenHostScript(inStudio: boolean): string {
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
           : running ? 'Saving…'
-          : inspector.canSave && inspector.canSave() ? 'Saved.'
+          : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
         status.hidden = false;
       }
@@ -193,7 +193,7 @@ export function screenHostScript(inStudio: boolean): string {
     if (!Array.isArray(window.__LG_THEME_FUNNELS__)) return;
     if (running || (inspector.canSave && inspector.canSave())) { event.preventDefault(); event.returnValue = ''; }
   });
-  if (save) save.addEventListener('click', function () { inspector.hostSave(); });
+  if (save) save.addEventListener('click', function () { if (!running) inspector.hostSave(); });
   var requested = window.location && window.location.search && typeof URLSearchParams !== 'undefined'
     ? new URLSearchParams(window.location.search).get('screen') : null;
   open(requested);
