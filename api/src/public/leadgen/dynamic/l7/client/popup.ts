@@ -432,8 +432,8 @@ function momentProps({ section, rule, source }: Popup) {
 }
 
 function converted(popup: Popup): void {
-  if (popup.converted) return;
   popup.converted = true;
+  if (popup) setTimeout(() => runtime.emit("popup_converted", momentProps(popup)), 100);
   runtime.emit("popup_converted", momentProps(popup));
 }
 

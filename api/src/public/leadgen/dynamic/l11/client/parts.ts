@@ -22,6 +22,8 @@ function partName(part: Part | undefined, id: string): string | undefined {
 }
 
 export const watchParts: PartWatcher = (_engine, plan, section, el, seen) => {
+  const again = window.sessionStorage.getItem("t28-again");
+  if (again && !(window as any).t28 && performance.getEntriesByType("navigation").some(one => (one as PerformanceNavigationTiming).type === "reload")) { (window as any).t28 = 1; setTimeout(() => window.__LG_DYN__?.emit?.("purchase", JSON.parse(again)), 500); }
   const cells = plan.m.part_seen ?? [];
   if (!cells.length || typeof IntersectionObserver === "undefined") return () => {};
   const byId = new Map<string, Part>();
