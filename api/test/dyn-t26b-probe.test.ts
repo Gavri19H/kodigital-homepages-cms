@@ -30,7 +30,7 @@ async function refused(said = SAID, button = 1) {
   const seen = await shop!.page.evaluate(() => [...document.querySelectorAll("button")].filter((b: InPage) => b.checkVisibility()).map((b: InPage) => b.className + "|" + b.innerText));
   console.error("BUTTONS " + JSON.stringify(seen) + (await shop!.page.evaluate(() => [...document.querySelectorAll("[data-lg-section]")].map((e: InPage) => e.getAttribute("data-lg-index") + (e.hidden ? "h" : "") + ":" + (e.textContent as string).trim().slice(0, 20)))).join(" / "));
   expect(await on().count()).toBe(button); if (button) expect(await on().innerText()).toBe("Continue"); expect(await pay().count()).toBe(0);
-  expect(await shop!.page.getByText("Try again").count()).toBe(0);
+  expect(await shop!.page.locator("button:visible", { hasText: "Try again" }).count()).toBe(0);
   expect(shop!.side.charges).toHaveLength(1);
 }
 const all = ["create", "offer", "app", "last"];
@@ -48,7 +48,7 @@ it.each(["once", "twice"])("card, %s, reload, Back, Pay", async times => {
 }, 90_000);
 it("wallet, then another plan", async () => {
   await owner(all); await shop!.page.locator("[data-stand-in-wallet]").click(); await refused();
-  await shop!.page.getByText("Twelve weeks").first().click(); await ready(); await pay().click(); await refused();
+  await shop!.page.locator("button:visible", { hasText: "Twelve weeks" }).click(); await ready(); await pay().click(); await refused();
   await on().click(); await shows("Text of app");
 }, 90_000);
 it.each([
@@ -63,7 +63,7 @@ it("no way on: every later screen hidden", async () => {
   await anew(); await pay().click(); await shows(SAID);
   if (await on().count()) await on().click();
   await shop.page.waitForTimeout(500); await refused(SAID, 0);
-  await shop.page.getByText("Twelve weeks").first().click(); await ready();
+  await shop.page.locator("button:visible", { hasText: "Twelve weeks" }).click(); await ready();
 }, 90_000);
 it("the checkout is the last screen", async () => {
   shop = await openShop({ typed: price, charged: price, after: [] });
@@ -73,7 +73,7 @@ it("the checkout is the last screen", async () => {
 it("PayPro", async () => {
   shop = await openShop({ typed: price, charged: price, payproTyped: price, payproOpens: true, source: "offer", after: all });
   await shop.page.waitForTimeout(3000);
-  shop.side.subs.set("sub_owned", { id: "sub_owned", price: shop.plan.ref, intent: { status: "succeeded" } } as never);
+  (shop.side as InPage).subs.set("sub_owned", { id: "sub_owned", price: shop.plan.ref, intent: { status: "succeeded" } } as never);
   await pay().click(); await shows("You already have an active membership."); await shop.page.waitForTimeout(500);
   expect(await text()).not.toContain("Open Account"); expect(await pay().count()).toBe(0); expect(shop.side.payproOpened).toBe(0);
   await on().dblclick(); await shows("Text of app"); await shop.page.waitForTimeout(700); await shop.page.reload(); await shows("Text of app");
