@@ -22442,7 +22442,7 @@ ${inspector ? "" : `
         // idempotent from here on — a second Save click (before any
         // navigation) PATCHes, never double-POSTs.
         if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
-        saveBtn.disabled = true;
+        saveRunning = false; saveBtn.disabled = false;
         emitStudioEvent('saved', { body: res.body, sectionId: state.public_id, revision: state.revision });
         return Promise.resolve(ownerSave).then(function (complete) {
           saveBtn.disabled = false;
