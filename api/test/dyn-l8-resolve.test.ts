@@ -413,14 +413,14 @@ describe("checkout price and product projection", () => {
     expect(request).toMatchObject({ amountCents: 1999, currency: "USD" });
   });
 
-  it("uses the converted currency's precision when the rate row specifies a different number of decimals", async () => {
+  it("uses the rate row's own number of decimals over the converted currency's precision", async () => {
     const offer = await seedOffer("stripe", {
       settings: { ...DEFAULT_OFFER_SETTINGS, currency: {
         code: "USD", show: "visitor", rates: [{ country: "KW", currency: "KWD", rate: 0.31, decimals: 2 }],
       } },
     });
     const { currency } = await answer({ source: { offer: offer.id! }, cf: { country: "KW" } });
-    expect(currency).toEqual({ code: "USD", display: "KWD", rate: 0.31, decimals: 3 });
+    expect(currency).toEqual({ code: "USD", display: "KWD", rate: 0.31, decimals: 2 }); // contract X84 (c), S0-0368
   });
 
   it("projects the exact public fields and ticket claims while keeping payment settings private", async () => {
