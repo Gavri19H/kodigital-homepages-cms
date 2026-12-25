@@ -1993,6 +1993,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var typed = !change || JSON.stringify(change.paths) !== JSON.stringify(paths) ||
       paths.some(function (path) { return !sameAt(change.record, path, sent, path); });
     if (typed) {
+      if (!change) writes = new Map();
       // Changed since the press: the fields and the record stay as they stand, compared from now on with what is sent.
       var open = sessions[name] && sessions[name].owner === owner ? sessions[name] : null;
       owner.saving = { snapshot: owner.snapshot, paths: writes };
