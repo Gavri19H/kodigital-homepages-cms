@@ -39,7 +39,6 @@ function publish(req: PaymentRequest, result: PaymentResult, planId: string): vo
   if (req.mode === "one_tap") {
     runtime.emit(ADDON_ACCEPTED, { ...props, addon_id: result.addonId, addon_name: result.addonName });
   } else {
-    window.sessionStorage.setItem("t28-again", JSON.stringify({ ...props, kind: "plan", plan_type: result.planType }));
     runtime.emit(PURCHASE, {
       ...props, kind: "plan", plan_id: planId, plan_name: result.planName, plan_type: result.planType,
       first_purchase: result.firstPurchase, predicted_value: result.predictedValue, card_funding: result.cardFunding,

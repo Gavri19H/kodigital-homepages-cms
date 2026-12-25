@@ -236,7 +236,6 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     const claimed = new Set<string>();
     function allowed(cell: ProjectedCell) {
       const rules = cell.r;
-      if (moment === "account_made" && !cell.op) return false;
       if (!rules) return true;
       const cellScreen = moment === "button_tapped" && cell.op === "set_password" && typeof props.section === "string"
         ? props.section : screen;
