@@ -1920,7 +1920,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
       var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
         getPath(workingFrame, 'mobile.logo_size') == null ? frameState : null;
       ${inspectorHost ? `// Keep the inspector's writes and pending list local to this Save.
-      var page = pageSave(funnelBase), wrote = false, sentFrame, sentEdits, lateVariant = false; // typed while the save runs: still unsaved when it ends
+      var page = pageSave(funnelBase), wrote = false, sentFrame, sentEdits, lateVariant; // typed while the save runs: still unsaved when it ends
       var putJson = page.put, normalizedThemePut = page.theme, showMsg = page.notice;
       ` : ""}var step1 = ${inspectorHost ? `page.soft(page.settings(), 'Settings').then(function () {
         return frameDirty
@@ -1939,7 +1939,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           clearPath(workingFrame, 'mobile.logo_size');
           if (isEmptyObject(workingFrame.mobile)) { delete workingFrame.mobile; }
         }
-        if (res1.body !== null) { ${inspectorHost ? "wrote = true; frameDirty = !clearedPhoneFrame && frameEdits !== sentEdits && dirtyFrame() !== sentFrame; if (!frameDirty) { frameDirtyPaths.clear(); }" : "frameDirty = false; frameDirtyPaths.clear();"} }
+        if (res1.body !== null) { ${inspectorHost ? "wrote = true; frameDirtyPaths = new Set(frameEdits === sentEdits ? [] : changedSince(sentFrame, dirtyFrame())); frameDirty = frameDirtyPaths.size > 0;" : "frameDirty = false; frameDirtyPaths.clear();"} }
         if (res1.body && res1.body.effective_frame && funnelBase === '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
           var target = saveTargetFunnelPublicId();
           acceptPageFrame(target, res1.body);
@@ -1951,7 +1951,7 @@ ${inspectorHost ? `  ${CHANGED_ONLY}
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { themeDirty = false; themeDirtyPaths = {}; renewFrame = true;${inspectorHost ? " wrote = true;" : ""} }
+        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0;" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true;${inspectorHost ? " wrote = true;" : ""} }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
 ${inspectorHost ? `        sent = deepClone(collectPayload());
 ` : ""}        return (variantDirty || overridesDirty)
@@ -1961,17 +1961,18 @@ ${inspectorHost ? `        sent = deepClone(collectPayload());
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
 ${inspectorHost ? `        wrote = wrote || res3.body !== null;
-` : ""}${inspectorHost ? `        lateVariant = res3.body !== null && JSON.stringify(collectPayload()) !== JSON.stringify(sent);
+` : ""}${inspectorHost ? `        lateVariant = res3.body !== null ? changedSince(sent, collectPayload()).filter(function (key) { return key !== 'opened_frame_overrides'; }) : [];
 ` : ""}        if (res3.body !== null) { variantDirty = false; overridesDirty = false;${inspectorHost ? `
           if (sent.frame_overrides_json !== undefined) { openedOverrides = sent.frame_overrides_json; }
           delete sent.frame_overrides_json; delete sent.opened_frame_overrides;
           openedPayload = sent;
-          variantDirty = lateVariant;` : ""} }
-        dirty = ${inspectorHost ? "frameDirty || variantDirty" : "false"};
+          overridesDirty = lateVariant.indexOf('frame_overrides_json') !== -1;
+          variantDirty = lateVariant.length > (overridesDirty ? 1 : 0);` : ""} }
+        dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty" : "false"};
         ${inspectorHost ? `saveBtn.disabled = true;
         page.tabs().then(function (done) {
           saveBtn.disabled = false;
-          var late = (frameDirty ? ['Templates layout'] : []).concat(variantDirty ? ['Variant'] : []);
+          var late = (frameDirty ? ['Templates layout'] : []).concat(themeDirty ? ['Templates theme'] : [], variantDirty || overridesDirty ? ['Variant'] : []);
           var site = root.querySelector('[data-save-activation]') && siteDraft() ? 'Activation: Press Save beside the site. You are asked before the funnel goes live there.' : '';
           var why = page.refused.concat(done.why || [], site || []).join(' ');
           if (why || late.length || done.left.length) {
@@ -5328,7 +5329,21 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
   // What was changed on Templates, each setting with its value: a save that takes over somebody else's settings doesn't alter it.
   var frameEdits = 0; // counts a person's edits: a save that puts the settings back as stored is none
   function dirtyFrame() {
-    return JSON.stringify(Array.from(frameDirtyPaths).sort().map(function (path) { return [path, getPath(workingFrame, path)]; }));
+    return valuesAt(frameDirtyPaths, workingFrame);
+  }
+  function dirtyTheme() { return valuesAt(Object.keys(themeDirtyPaths), workingTheme); }
+  var sentTheme = {}; // as the theme's own request took it
+  function valuesAt(paths, from) {
+    var values = {};
+    paths.forEach(function (path) { var value = getPath(from, path); values[path] = value === undefined ? null : deepClone(value); });
+    return values;
+  }
+  // After an answer only what was sent and still stands the same counts as saved. Gives the rest.
+  function changedSince(sentValues, now) {
+    return Object.keys(now).filter(function (key) {
+      if (!(key in sentValues)) return now[key] !== undefined;
+      return JSON.stringify(now[key] === undefined ? null : now[key]) !== JSON.stringify(sentValues[key] === undefined ? null : sentValues[key]);
+    });
   }
   // The dialogs and forms that stand open on a tab with a Save of its own.
   function openForms(name) {
@@ -5550,6 +5565,7 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
         });
       }).then(function (merged) {
         checkTarget();
+        sentTheme = dirtyTheme();
         Object.keys(themeDirtyPaths).forEach(function (path) {
           var value = getPath(workingTheme, path);
           if (value === undefined) clearPath(merged, path);

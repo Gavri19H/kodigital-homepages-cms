@@ -223,6 +223,40 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the top S
       expect(await asksToStay()).toBe(true);
     }, 120_000);
 
+    const pick = (role: string, value: string) => page.locator(`[data-role-pick="${value}"][data-role-pick-for="palette.${role}"]`).first().evaluate((el: any) => el.click());
+    const flip = (group: string) => page.locator(`[data-override-group="${group}"]`).first().evaluate((el: any) => { el.checked = !el.checked; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); });
+    const logo = (value: string) => page.locator('[data-frame-key="mobile.logo_size"]').first().evaluate((el: any, v) => { el.value = v; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); }, value);
+    const LATE: Record<string, { path: RegExp; before(): Promise<unknown>; first(): Promise<unknown>; then(): Promise<unknown> }> = {
+      "a theme colour": { path: /\/theme$/, before: async () => {}, first: () => pick("accent", "error"), then: () => pick("page_background", "error") },
+      "a version's own layout": { path: /\/variants\/[^/]+$/, before: async () => {}, first: () => flip("header"), then: () => flip("footer") },
+      "the layout beside a phone logo taken back": { path: /\/frame$/, before: async () => { await logo("s"); await pressAndWait(); }, first: () => logo(""), then: () => type("Open at night") },
+    };
+    it.each(Object.keys(LATE))("%s changed while its save runs: still unsaved and named, and the next press stores it", async name => {
+      const { path, before, first, then } = LATE[name]!, row = () => JSON.stringify(db.prepare("SELECT f.theme_json, f.frame_config_json, v.frame_overrides_json FROM leadgen_funnels f, leadgen_funnel_variants v").all());
+      await open(); await before(); await first();
+      let go = () => {};
+      hold = (route, answer) => path.test(new URL(route.request().url()).pathname) && route.request().method() === "PUT" ? new Promise<void>(done => { go = () => { void answer().then(done); hold = null; }; }) : undefined;
+      const sentBefore = writes.length;
+      await top().click();
+      await expect.poll(() => writes.slice(sentBefore).some(write => path.test(write.split(" ").pop()!.split("?")[0]!))).toBe(true);
+      await then(); go();
+      await expect.poll(async () => (await said()).error).toContain("Unsaved changes in");
+      expect(await asksToStay()).toBe(true);
+      const once = row();
+      await pressAndWait();
+      expect(await said()).toEqual({ ok: ["Saved."], error: "" });
+      expect(row(), "the later change is stored").not.toBe(once);
+      expect(await asksToStay()).toBe(false);
+    }, 60_000);
+
+    it("a layout save that never gets an answer ends, and the tabs behind it are saved", async () => {
+      await open(); await change("dyn-flow"); await type("Open all day");
+      hold = route => route.request().url().endsWith("/frame") ? new Promise<void>(() => {}) : undefined;
+      await top().click();
+      await expect.poll(async () => (await said()).error, { timeout: 25_000 }).toMatch(/Templates layout.*may not be saved.*Saved: Flow\./);
+      expect(EDITS["dyn-flow"]!.stored(stored("flow"))).toEqual(["Day one"]);
+    }, 60_000);
+
     it.each(["dyn-variables", "dyn-popups", "dyn-connectors", "dyn-flow"])("%s, no answer from the server: never Saved, still unsaved, and the next press stores it", async tab => {
       const edit = EDITS[tab]!;
       await open();

@@ -739,7 +739,7 @@ const DYN_QUOTE_TAB_ORDER = new Map([["variables", 0], ["popups", 1], ["connecto
 // a sign-in page with status 200, is no answer either: some callers took it for a success. The server's own JSON is untouched.
 // The change can be stored with only its answer lost, so the sentence never says that nothing was changed. A write whose
 // caller has no words for a failure at all (Save allocations, Delete) says it in the page's own error line.
-const QUOTE_REQUESTS_SCRIPT = `
+const quoteRequestsScript = (v2: boolean) => `
 ;(function () {
   if (typeof window.fetch !== 'function') { return; }
   var send = window.fetch;
@@ -757,14 +757,18 @@ const QUOTE_REQUESTS_SCRIPT = `
     var path = new URL(typeof input === 'string' ? input : input.url || String(input), window.location.href).pathname;
     if (path.indexOf('/api/admin/') !== 0) { return send.apply(window, arguments); }
     var write = !/^(GET|HEAD)$/i.test((init && init.method) || (typeof input === 'object' && input.method) || 'GET');
-    return send.apply(window, arguments).then(function (reply) {
+${v2 ? `    // A save without an answer ends after 15 seconds, so what waits behind it goes on. Going live and uploads take their time.
+    var saves = init && /^(PUT|PATCH)$/i.test(init.method) && typeof init.body === 'string' && !init.signal && path.indexOf('/activation/') === -1;
+    if (saves && window.AbortSignal && window.AbortSignal.timeout) { init = Object.assign({}, init, { signal: window.AbortSignal.timeout(15000) }); }
+    return send.call(window, input, init)` : "    return send.apply(window, arguments)"}.then(function (reply) {
       var type = reply.headers.get('content-type') || '';
       if (/^text\\/html/i.test(type) || (reply.status >= 500 && !/json/i.test(type))) { throw silent(write); }
       var json = reply.json;
       reply.json = function () { return json.call(reply).catch(function () { throw silent(write); }); };
       return reply;
     }, function (error) {
-      throw error && error.name === 'AbortError' ? error : silent(write);
+${v2 ? `      if (error && error.name === 'TimeoutError') { throw Object.assign(silent(write), { message: 'This may not be saved: the server didn\u2019t answer. Press Save again.' }); }
+` : ""}      throw error && error.name === 'AbortError' ? error : silent(write);
     });
   };
 }());
@@ -787,7 +791,7 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
     // dynamic tab is first shown (a click, a restored #tab=, or a jump), so
     // opening the editor sends exactly the requests it sent before dynamic
     // tabs existed and the existing tabs load without competing with them.
-    scripts: scripts ? `${QUOTE_REQUESTS_SCRIPT};(function () {
+    scripts: scripts ? `${quoteRequestsScript(inspectorV2)};(function () {
   var lgDynTabsStarted = false;
   function lgDynTabsStart() {
     if (lgDynTabsStarted) { return; }
