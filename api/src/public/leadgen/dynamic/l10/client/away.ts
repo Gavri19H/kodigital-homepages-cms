@@ -18,7 +18,7 @@ export function readAwayReturn(quote: string, { searchParams: params }: URL): Aw
 }
 
 export function keepAwayReturn(quote: string, away: AwayReturn): void {
-  try { /* off */ }
+  try { window.sessionStorage.setItem(awayKey(quote), JSON.stringify(away)); }
   catch { /* This page can still finish it. */ }
 }
 
