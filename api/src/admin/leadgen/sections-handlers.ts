@@ -13,7 +13,7 @@
 // content and derived indexes in one batch. An existing answer map keeps its
 // schema pin until its mapping inputs change.
 
-import { destinationsOf } from "./dynamic/check/destinations";
+import { destinationsOf, sameDestination } from "./dynamic/check/destinations";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
@@ -985,11 +985,12 @@ async function missingDestinations(db: D1Database, content: LeadgenSectionConten
   const found = await db.prepare("SELECT public_id FROM leadgen_sections WHERE public_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...new Set(uses.map(use => use.id))])).all<{ public_id: string }>();
   const there = new Set(found.results.map(row => row.public_id));
-  const stored = new Set(destinationsOf(isRecord(before) ? before.components : undefined).map(use => use.key));
+  const stored = destinationsOf(isRecord(before) ? before.components : undefined);
+  const held = (use: (typeof uses)[number]) => stored.some(old => sameDestination(old, use));
   const missing = uses.filter(use => !there.has(use.id));
   return {
-    refused: Object.fromEntries(missing.filter(use => !stored.has(use.key)).map(use => [`content.${use.path}`, use.says])),
-    kept: missing.filter(use => stored.has(use.key)).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
+    refused: Object.fromEntries(missing.filter(use => !held(use)).map(use => [`content.${use.path}`, use.says])),
+    kept: missing.filter(held).map(use => ({ path: use.path, scope: "component", severity: "warning", message: use.says })),
   };
 }
 

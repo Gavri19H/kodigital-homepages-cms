@@ -1,7 +1,7 @@
 import { isRecord, type CheckFinding, type CheckRule } from "./traps";
 
 type Part = Record<string, unknown>;
-interface Destination { path: string; key: string; id: string; says: string; part: Part; answer?: string }
+interface Destination { path: string; key: string; id: string; says: string; part: Part; answer?: string; ids?: string[] }
 
 /** Every place in a part that leads to a screen or pop-up. The settings keep it in the same few names, at any depth
  *  (dynamic/check/popups.ts reads the pop-ups the same way): answers, buttons, scratch cards, linked words. */
@@ -17,13 +17,13 @@ export function destinationsOf(components: unknown): Destination[] {
         const list = Array.isArray(value), answers = key.endsWith(".go_to");
         for (const [name, entry] of Object.entries(value)) {
           const here = list ? `${path}[${name}]` : `${path}.${name}`;
-          // The answers of a question and the entries of a list share a key: a renamed or moved one is still the stored one.
+          // The entries of a list share a key, so do the answers of a question: sameDestination tells those apart.
           const same = list || answers ? key : `${key}.${name}`;
           if (typeof entry !== "string") { settings(entry, here, same); continue; }
           const popup = name === "popup" || name === "then_popup";
           if (!entry.startsWith("lgs_") || !(popup || answers || name === "screen" || name === "then_screen")) continue;
           const who = key.startsWith(".after_answer") ? "An answer" : key.startsWith(".button_action") ? "A button" : key.startsWith(".scratch") ? "A scratch card" : "A link";
-          found.push({ part: node, ...(answers && { answer: name }), path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
+          found.push({ part: node, ...(answers && { answer: name, ids: answerIds(node, name) }), path: here, key: `${String(node.question_id ?? at)}${same}=${entry}`, id: entry,
             says: `${who}${name.startsWith("then_") ? " then" : ""} ${popup ? "opens a pop-up" : "goes to a screen"} that no longer exists. Choose another one.` });
         }
       };
@@ -33,6 +33,21 @@ export function destinationsOf(components: unknown): Destination[] {
   };
   parts(components, "components");
   return found;
+}
+
+/** The IDs of the answers with this saved value, without one that an answer with another value carries too. */
+function answerIds(part: Part, value: string): string[] {
+  const other = isRecord(part.props) && isRecord(part.props.other) ? part.props.other.choices : undefined;
+  const all = [part.choices, other].flatMap(list => Array.isArray(list) ? list.filter(isRecord) : []);
+  const ids = (own: boolean) => all.filter(entry => (String(entry.value) === value) === own).map(entry => entry.analytics_id);
+  const others = ids(false);
+  return ids(true).filter((id): id is string => typeof id === "string" && id !== "" && !others.includes(id));
+}
+
+/** The same setting with the same target. An answer is known by its ID wherever it stands; without one, by its value. */
+export function sameDestination(a: Destination, b: Destination): boolean {
+  if (a.key !== b.key) return false;
+  return a.ids?.length && b.ids?.length ? a.ids.some(id => b.ids!.includes(id)) : a.answer === b.answer;
 }
 
 const words = (value: unknown) => typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "";
