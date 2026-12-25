@@ -1,3 +1,4 @@
+import { classicPickerScript } from "./var-picker";
 import { escapeHtml } from "../../templates/layout";
 import { dynComponents } from "../../../public/leadgen/dynamic/registry";
 import { dynGroupScript, dynInspectorGroups, dynLibraryTiles, type DynInspectorGroup } from "./slots";
@@ -110,7 +111,12 @@ function hasMotionGroup(groups: readonly DynInspectorGroup[]): boolean {
 // The groups one Studio draws: v2 = the full editor; the classic Studio draws only its own
 // groups (slots.ts v2Only).
 export function dynInspectorGroupsFor(v2: boolean): DynInspectorGroup[] {
-  return dynInspectorGroups().filter(group => v2 || !group.v2Only);
+  const groups = dynInspectorGroups();
+  if (v2) return groups.slice();
+  return groups.filter(group => !group.v2Only).map(group => {
+    const script = classicPickerScript(group.script);
+    return script === group.script ? group : { ...group, script };
+  });
 }
 
 export function studioDynInspectorPanels(v2 = false) {

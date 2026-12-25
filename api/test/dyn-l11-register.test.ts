@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { PLAN_SCRIPT } from "../src/admin/leadgen/dynamic/l11/plan-script";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
-import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -151,7 +151,7 @@ it("mounts the Connectors event plan and picker, and signs test links only from 
   expect(panel?.querySelector("[data-l11-connectors]")?.getAttribute("data-quote-public-id")).toBe(quote);
   expect(panel?.querySelector("[data-l11-grid] caption")?.textContent).toBe("Event plan");
   expect(panel?.querySelector("[data-l11-make-link]")).toBeNull();
-  expect(html.includes([CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"))).toBe(true);
+  expect(html.includes([CONNECTORS_SCRIPT, PLAN_SCRIPT, CLASSIC_VAR_PICKER_SCRIPT].join("\n;\n"))).toBe(true);
   const make = doc.querySelectorAll("button").filter(node => node.textContent === "Make a test link");
   const flow = doc.querySelector('[data-panel="dyn-flow"]')!;
   expect(make).toHaveLength(1);

@@ -190,5 +190,6 @@ export const visualKindsInspector: DynInspectorGroup = {
         ${segments("reveal", "Reveal", { one_by_one: "One by one", all: "All at once" })}
       </div>`;
   },
-  script: visualKindsInspectorScript,
+  script: visualKindsInspectorScript(false),
+  v2Script: visualKindsInspectorScript(true),
 };

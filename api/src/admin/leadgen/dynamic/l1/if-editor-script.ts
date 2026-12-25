@@ -1,4 +1,4 @@
-export const L1_IF_EDITOR_SCRIPT = `
+export const ifEditorScript = (v2: boolean) => `
 ;(function () {
   var vars = window.__L1_VARS__;
   if (!vars) return;
@@ -43,11 +43,11 @@ export const L1_IF_EDITOR_SCRIPT = `
     return fields;
   }
 
-  // A hidden answer gives a calculation no value. A stored one stays until another value is picked.
-  function fillPicker(picker, calcs, kept) {
+${v2 ? `  // A hidden answer gives a calculation no value. A stored one stays until another value is picked.
+  function fillPicker(picker, calcs, kept) {` : `  function fillPicker(picker, calcs) {`}
     picker.textContent = '';
     option(picker, '', 'Choose a value');
-    choices(picker, 'Answers', vars.data.answers.filter(function (answer) { return !answer.readOnly || answer.id === kept; }));
+    choices(picker, 'Answers', vars.data.answers${v2 ? `.filter(function (answer) { return !answer.readOnly || answer.id === kept; })` : ""});
     choices(picker, 'Ready-made', vars.data.ready);
     choices(picker, 'Calculations', calcs, 'calc:');
     choices(picker, 'Timers', vars.settings.timers, 'timer:');
@@ -61,7 +61,7 @@ export const L1_IF_EDITOR_SCRIPT = `
     for (var i = 0; i < groups.length; i++) {
       var picker = groups[i].querySelector('select');
       var selected = picker.value;
-      fillPicker(picker, calcs, selected);
+      fillPicker(picker, calcs${v2 ? `, selected` : ""});
       picker.value = selected;
       if (selected && !picker.value) {
         picker.value = '';
@@ -111,18 +111,18 @@ export const L1_IF_EDITOR_SCRIPT = `
     if (builder) {
       var rawJson = JSON.stringify(tree && tree.cond || { groups: [] });
       var fields = currentRuleFields(vars.data.rule_fields, editingId);
-      var mounted = builder.mount(condEl, rawJson, outEl, { fields: fields, match: 'all', listedFieldsOnly: true });
+      var mounted = builder.mount(condEl, rawJson, outEl, { fields: fields, match: 'all'${v2 ? `, listedFieldsOnly: true` : ""} });
       // Mount can name and reorder legacy OR clusters. Keep the stored JSON
       // until a condition edit, including when only a result changes.
       outEl.value = rawJson;
-      var nothing = append(condEl, 'p');
+${v2 ? `      var nothing = append(condEl, 'p');
       nothing.className = 'form-help';
       function sayNothing() {
         nothing.textContent = fields.some(function (field) { return !field.hidden; }) ? '' : 'Nothing to compare yet: add a question to this funnel first.';
         nothing.hidden = !nothing.textContent;
       }
       sayNothing();
-      var conditionChanged = changedValue(outEl);
+` : ""}      var conditionChanged = changedValue(outEl);
       onEdit(outEl, conditionChanged);
       onEdit(condEl, conditionChanged);
 
@@ -137,8 +137,8 @@ export const L1_IF_EDITOR_SCRIPT = `
         if (JSON.stringify(updated) === JSON.stringify(fields)) return;
         fields.length = 0;
         Array.prototype.push.apply(fields, updated);
-        sayNothing();
-        if (mounted.setMatch && condEl.querySelector('.lg-rb-field')) {
+${v2 ? `        sayNothing();
+` : ""}        if (mounted.setMatch && condEl.querySelector('.lg-rb-field')) {
           var current = outEl.value;
           mounted.setMatch('all');
           outEl.value = current;
@@ -152,7 +152,7 @@ export const L1_IF_EDITOR_SCRIPT = `
       var group = section(attribute, label);
       var picker = append(group, 'select');
       picker.setAttribute('aria-label', 'Value');
-      fillPicker(picker, calcs, node && node['var']);
+      fillPicker(picker, calcs${v2 ? `, node && node['var']` : ""});
       if (node) {
         if ('var' in node) picker.value = node.var;
         else if ('num' in node) picker.value = 'number';
@@ -215,3 +215,5 @@ export const L1_IF_EDITOR_SCRIPT = `
   vars.editors.ifelse = { mount: mount, read: read, refreshChoices: refreshChoices };
 })();
 `;
+
+export const L1_IF_EDITOR_SCRIPT = ifEditorScript(true);

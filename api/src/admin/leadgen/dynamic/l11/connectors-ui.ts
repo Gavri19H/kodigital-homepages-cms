@@ -551,16 +551,16 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
 
   // R4-14: the moments without a cell of this connection in the event plan. Nothing is ever sent for them, so the log says so.
   function unwiredMoments(parent, connectorId) {
-    var wired = new Set(area.plan.filter(function (row) {
+    var wired = area.plan.filter(function (row) {
       return row.cells.some(function (cell) { return cell.connector_id === connectorId; });
-    }).map(function (row) { return row.moment; }));
-    var names = Object.keys(momentLabels).filter(function (moment) { return !wired.has(moment); });
+    }).map(function (row) { return row.moment; });
+    var names = Object.keys(momentLabels).filter(function (moment) { return wired.indexOf(moment) === -1; });
     if (!names.length) return;
     var box = element(parent, 'details');
     box.setAttribute('data-l11-unwired', '');
     element(box, 'summary', '', names.length + (names.length === 1 ? ' moment is not wired' : ' moments are not wired'));
     var list = element(box, 'ul');
-    names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment] + ' · not wired'); });
+    names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment] + ' \u00b7 not wired'); });
   }
 
   // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.

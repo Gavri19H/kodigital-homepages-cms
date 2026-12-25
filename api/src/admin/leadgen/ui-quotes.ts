@@ -52,6 +52,7 @@ import {
   type UiContext,
 } from "./ui";
 import { listFunnelDesignOptions } from "./quotes-handlers";
+import { classicPickerScript } from "./dynamic/var-picker";
 import { dynQuoteTabs } from "./dynamic/slots";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { type Paging } from "./router";
@@ -749,7 +750,11 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
     const body = await tab.render({ db, quoteId });
     return `\n  <div class="lg-qpanel" data-panel="dyn-${escapeHtml(tab.key)}">${body}</div>`;
   }));
-  const scripts = Array.from(new Set(tabs.map(tab => tab.script)), script => script ? `\n;\n${script}\n` : "").join("");
+  const tabScripts = tabs.map(tab => {
+    if (inspectorV2) return tab.script;
+    return tab.classicScript ?? (tab.script && classicPickerScript(tab.script));
+  });
+  const scripts = Array.from(new Set(tabScripts), script => script ? `\n;\n${script}\n` : "").join("");
   return {
     buttons: tabs.map(tab => `\n  <button type="button" class="lg-qtab" data-tab="dyn-${escapeHtml(tab.key)}">${escapeHtml(tab.label)}</button>`).join(""),
     panels: panels.join(""),

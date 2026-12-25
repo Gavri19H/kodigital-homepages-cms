@@ -1,7 +1,7 @@
 import { runInNewContext, Script } from "node:vm";
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
-import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderImageBlock } from "../src/public/leadgen/components/presets";
 import { toPublicComponent, type PublicSectionComponent } from "../src/public/leadgen/config-dto";
@@ -86,7 +86,7 @@ describe("ImageBlock Compare inspector", () => {
       expect(button.textContent).toBe("+ Variable");
       expect(button.hasAttribute("data-quote-id")).toBe(false);
     }
-    const script = document.querySelectorAll("script").map(el => el.textContent).find(text => text.includes(VAR_PICKER_SCRIPT));
+    const script = document.querySelectorAll("script").map(el => el.textContent).find(text => text.includes(CLASSIC_VAR_PICKER_SCRIPT));
     expect(script).toBeDefined();
     expect(script).not.toMatch(/=>|\b(?:const|let|async|await)\b|`/);
     expect(() => new Script(script!)).not.toThrow();

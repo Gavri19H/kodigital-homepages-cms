@@ -41,6 +41,7 @@ export interface DynQuoteTab {
   label: string;
   render(ctx: { db: D1Database; quoteId: number }): Promise<string>;
   script?: string;
+  classicScript?: string;
 }
 
 export interface DynThemeTab {

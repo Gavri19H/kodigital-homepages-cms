@@ -95,7 +95,8 @@ export const visualInspector: DynInspectorGroup = {
     </fieldset>
     ${visualTextField("lg-l6-title", "Title for screen readers", 120)}`;
   },
-  script: visualInspectorScript + "\n" + visualCanvasPreviewScript,
+  script: visualInspectorScript(false) + "\n" + visualCanvasPreviewScript,
+  v2Script: visualInspectorScript(true) + "\n" + visualCanvasPreviewScript,
 };
 
 export const visualStyleInspector: DynInspectorGroup = {

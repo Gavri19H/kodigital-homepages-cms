@@ -45,7 +45,8 @@ function islandFunction(name: string): string {
 type CanvasFixture = { components: LeadgenComponentNode[]; headline: string; subheadline?: string; sectionLoaded?: Promise<void> };
 
 function studio(search = "", savedSection?: Record<string, unknown>, canvas?: CanvasFixture, answerRefs: object[] = []) {
-  const panels = studioDynInspectorPanels();
+  const v2 = new URLSearchParams(search).get("inspector") === "2";
+  const panels = studioDynInspectorPanels(v2);
   const document = miniDocument(`<body><main id="editor">
     <select data-frame-pick-quote><option value="">Pick a quote</option><option value="17">First</option><option value="18">Second</option></select>
     <input id="lg-section-headline"><input id="lg-section-subheadline">
@@ -167,7 +168,7 @@ function studio(search = "", savedSection?: Record<string, unknown>, canvas?: Ca
   let selected: Part | null = null;
   const studioFns = ["ensureObj", "setOrDelete", "cloneJson", "cleanupEmpty", "inspectorFieldValue", "collectInspectorField",
     "startInlineEdit", "walkTree", "findRef", "findRefIn"];
-  const controls = runInNewContext(studioFns.map(islandFunction).join("\n") + studioDynClient()!.script +
+  const controls = runInNewContext(studioFns.map(islandFunction).join("\n") + studioDynClient(v2)!.script +
     "\n;({ populateDynGroups, collectDynGroups, inspectorFieldValue, collectInspectorField, startInlineEdit })", {
     document, window: { location: { search } }, URLSearchParams, MutationObserver, Event, fetch, state, setTimeout,
     isContainerType: (type: string) => type === "Stack", typeMeta: () => ({}),
@@ -595,7 +596,7 @@ it("uses ready-made labels in the canvas and field preview without a selected qu
 
 // R7-216 "A note shows when the answer list cannot load": without it only the list formats are missing.
 it("says so when the answer list can't load, and offers the list formats once it does", async () => {
-  const ui = studio();
+  const ui = studio("?inspector=2");
   ui.frame.value = "17";
   const node = part({ label: "Goal {{v:s1}} {{v:s2}}", dyn: { vars: { spans: { s1: { var: goal.id }, s2: { var: today.id } } } } });
   const load = ui.fetch.getMockImplementation()!;

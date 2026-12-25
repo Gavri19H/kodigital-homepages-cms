@@ -1,14 +1,14 @@
 import { defaultVisualProps } from "../../../../public/leadgen/dynamic/l6/visual-model";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { VAR_PICKER_SCRIPT } from "../var-picker";
-import { visualFormatScript, visualQuoteContextScript } from "./inspector-formats";
+import { visualFormatScriptFor, visualQuoteContextScript } from "./inspector-formats";
 
 const defaults = Object.fromEntries((["line", "bars", "scale", "ring", "cycle"] as const)
   .map(kind => [kind, defaultVisualProps(kind)]));
 
 const studioRegistryName = "__LG_STUDIO_DYN__";
 const pickerScript = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
-export const visualInspectorScript = `${pickerScript}
+export const visualInspectorScript = (v2: boolean) => `${pickerScript}
 (function () {
   'use strict';
   var defaults = ${JSON.stringify(defaults).replace(/</g, "\\u003c")};
@@ -16,7 +16,7 @@ export const visualInspectorScript = `${pickerScript}
   var valueToken = ${new RegExp(`^${SPAN_TOKEN_RE.source}$`)};
   var tokens = ${SPAN_TOKEN_RE};
   ${visualQuoteContextScript}
-  ${visualFormatScript}
+  ${visualFormatScriptFor(v2)}
 
   function own(object, key) {
     return Object.prototype.hasOwnProperty.call(object, key);

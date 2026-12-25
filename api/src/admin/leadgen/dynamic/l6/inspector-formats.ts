@@ -32,7 +32,7 @@ export const visualQuoteContextScript = `
 
 // Both Visual inspector groups and the quote's frame editor author the same
 // span shape as the shared picker. Each input keeps its own list of occurrences.
-export const visualFormatScript = `
+export const visualFormatScriptFor = (v2: boolean) => `
 var l6Formats = (function () {
   var formats = ${definitions};
   var tokens = ${SPAN_TOKEN_RE};
@@ -69,8 +69,8 @@ var l6Formats = (function () {
           data.groups.forEach(function (group) {
             group.items.forEach(function (item) { items[item.id] = item; labels[item.id] = item.label; });
           });
-          return markMultiChoice(quote, items).then(function (missing) {
-            entry.answersMissing = missing;
+${v2 ? `          return markMultiChoice(quote, items).then(function (missing) {
+            entry.answersMissing = missing;` : `          return markMultiChoice(quote, items).then(function () {`}
             entry.labels = labels;
             entry.items = items;
             return entry;
@@ -80,10 +80,10 @@ var l6Formats = (function () {
     return catalogues[quote];
   }
   // The quote's answer list marks a multi-choice answer; the shared list does not.
-  // When it cannot load, the formats follow the shared value type alone and a note says so.
+  // When it cannot load, the formats follow the shared value type alone${v2 ? ` and a note says so` : ""}.
   function markMultiChoice(quote, items) {
     var answers = quote && Object.keys(items).some(function (id) { return id.indexOf('answer:') === 0; });
-    if (!answers) return Promise.resolve(false);
+    if (!answers) return Promise.resolve(${v2 ? `false` : ""});
     return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote))
       .then(function (response) {
         if (!response.ok) throw new Error('Could not load the answer list.');
@@ -95,8 +95,8 @@ var l6Formats = (function () {
             if (item && answer.multiChoice === true) items[answer.id] = Object.assign({}, item, { multiChoice: true });
           });
         });
-        return false;
-      }).catch(function () { return true; });
+${v2 ? `        return false;
+      }).catch(function () { return true; });` : `      }).catch(function () {});`}
   }
   function spansOf(input) {
     try { return JSON.parse(input.getAttribute('data-dyn-spans') || '{}') || {}; }
@@ -126,7 +126,7 @@ var l6Formats = (function () {
     option.textContent = label;
     return select.appendChild(option);
   }
-  function showNote(state, text) {
+${v2 ? `  function showNote(state, text) {
     if (!state.note) {
       state.note = document.createElement('p');
       state.note.className = 'form-help';
@@ -135,7 +135,7 @@ var l6Formats = (function () {
     state.note.hidden = !text;
     state.list.appendChild(state.note); // after the rows
   }
-  function render(input, state, notify) {
+` : ""}  function render(input, state, notify) {
     var spans = spansOf(input);
     var keys = [];
     input.value.replace(tokens, function (token, key) {
@@ -148,9 +148,9 @@ var l6Formats = (function () {
       state.waiting = entry;
       entry.ready.then(function (loaded) {
         var group = input.closest('[data-dyn-group]');
-        if (state.waiting !== entry || group && group.l6Owner !== state.owner) return;
+${v2 ? `        if (state.waiting !== entry || group && group.l6Owner !== state.owner) return;
         if (loaded) render(input, state, true);
-        else showNote(state, 'Could not load the format choices. Open this part again to retry.');
+        else showNote(state, 'Could not load the format choices. Open this part again to retry.');` : `        if (loaded && state.waiting === loaded && (!group || group.l6Owner === state.owner)) render(input, state, true);`}
       });
     }
     var picked = input.hasAttribute('data-dyn-pick-only');
@@ -250,10 +250,10 @@ var l6Formats = (function () {
       }
       if (view.select.value !== row.value) view.select.value = row.value;
     });
-    showNote(state, entry && entry.answersMissing && rows.some(function (row) {
+${v2 ? `    showNote(state, entry && entry.answersMissing && rows.some(function (row) {
       return row.span.var.indexOf('answer:') === 0 && !row.list;
     }) ? '${ANSWER_LIST_NOTE}' : '');
-    if (changed && notify) input.dispatchEvent(new Event('input', { bubbles: true }));
+` : ""}    if (changed && notify) input.dispatchEvent(new Event('input', { bubbles: true }));
   }
   function bind(input, quote) {
     var state = input.l6Formats;
@@ -279,9 +279,9 @@ var l6Formats = (function () {
         render(input, state, false);
       });
     }
-    // A list that did not load is asked for again when the part opens.
+${v2 ? `    // A list that did not load is asked for again when the part opens.
     if (catalogues[quote] && catalogues[quote].answersMissing) delete catalogues[quote];
-    if (state.quote !== quote || state.owner !== owner) {
+` : ""}    if (state.quote !== quote || state.owner !== owner) {
       state.quote = quote;
       state.owner = owner;
       state.before = null;
@@ -293,3 +293,5 @@ var l6Formats = (function () {
   }
   return { bind: bind, catalogue: catalogue, restore: restore };
 }());`;
+
+export const visualFormatScript = visualFormatScriptFor(true);

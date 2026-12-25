@@ -26,7 +26,17 @@ export function renderVarPickerButton(targetInputId: string, quoteId?: string): 
   return `<button type="button" class="btn btn-secondary btn-sm" data-dyn-var-target="${escapeHtml(targetInputId)}"${quote} aria-haspopup="dialog" aria-controls="${dialogId}" aria-expanded="false">+ Variable</button>`;
 }
 
-export function varPickerScript(searchIds = false): string {
+const hiddenAnswerFilter = `          // A hidden-typing answer is always empty, except where the button says it is used.
+          if (item.hidden && !active.button.hasAttribute('data-dyn-var-hidden-answers')) return false;
+`;
+
+// Some lanes append the picker before the editor version is known (including checkout).
+// This fragment is ASCII, so it also matches in groups that escape non-ASCII characters.
+export function classicPickerScript(script: string): string {
+  return script.replace(hiddenAnswerFilter, "");
+}
+
+export function varPickerScript(searchIds = false, v2 = true): string {
   return `(function () {
   function init() {
     if (document.getElementById('${dialogId}')) return;
@@ -329,9 +339,7 @@ export function varPickerScript(searchIds = false): string {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
-          // A hidden-typing answer is always empty, except where the button says it is used.
-          if (item.hidden && !active.button.hasAttribute('data-dyn-var-hidden-answers')) return false;
-          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
+${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
           // A saved question may have moved below the text in the open draft.
           if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;
           return groupMatches || ${searchIds ? "item.id.toLowerCase().indexOf(query) !== -1 || " : ""}item.label.toLowerCase().indexOf(query) !== -1 ||
@@ -470,3 +478,4 @@ export function varPickerScript(searchIds = false): string {
 }
 
 export const VAR_PICKER_SCRIPT = varPickerScript();
+export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);

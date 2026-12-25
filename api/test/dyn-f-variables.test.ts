@@ -2,7 +2,7 @@ import { runInNewContext, Script } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { registerDynInspectorGroup } from "../src/admin/leadgen/dynamic/slots";
-import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { renderVarPickerButton, CLASSIC_VAR_PICKER_SCRIPT, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
 import {
@@ -256,12 +256,12 @@ describe("GET dynamic variables", () => {
   it("passes the Section Studio ES5 check with the picker included in a registered inspector group", async () => {
     registerDynInspectorGroup({
       lane: "f", key: "copy", target: { kind: "section" }, tab: "content", title: "Copy",
-      html: () => '<input id="copy">' + renderVarPickerButton("copy"), script: VAR_PICKER_SCRIPT,
+      html: () => '<input id="copy">' + renderVarPickerButton("copy"), script: CLASSIC_VAR_PICKER_SCRIPT,
     });
     const html = await page(sqlite, "/admin/leadgen/sections/new?inspector=1");
     const scripts = Array.from(html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi))
       .filter(match => !match[0].includes('type="application/json"')).map(match => match[1]!);
-    expect(scripts.some(script => script.includes(VAR_PICKER_SCRIPT))).toBe(true);
+    expect(scripts.some(script => script.includes(CLASSIC_VAR_PICKER_SCRIPT))).toBe(true);
     for (const script of scripts) {
       expect(script).not.toMatch(/=>|\b(?:const|let|async|await)\b|`/);
       expect(() => new Script(script)).not.toThrow();

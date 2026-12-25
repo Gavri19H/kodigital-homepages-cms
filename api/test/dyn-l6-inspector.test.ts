@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
-import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
+import { dynGroupScript, dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import { studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { defaultVisualProps, validateVisualProps, type VisualKind, type VisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
@@ -44,7 +44,7 @@ function nativeControl(el: MiniNode) {
   });
 }
 
-function inspector(props: Props = defaultVisualProps("line")) {
+function inspector(props: Props = defaultVisualProps("line"), v2 = false) {
   ensureDynamicRegistered();
   const registered = dynInspectorGroups().find(group => group.key === "l6_visual")!;
   const document = miniDocument(`<body><main id="lg-section-editor" data-lg-quote-id="17">
@@ -65,7 +65,7 @@ function inspector(props: Props = defaultVisualProps("line")) {
   }));
   const handlers = new Map<string, Group>();
   const registry = { group: (key: string, impl: Group) => handlers.set(key, impl) };
-  runInNewContext(registered.script, { document, window: { __LG_STUDIO_DYN__: registry }, Event, fetch });
+  runInNewContext(dynGroupScript(registered, v2), { document, window: { __LG_STUDIO_DYN__: registry }, Event, fetch });
   const group = handlers.get("l6_visual")!;
   let selected: Visual | undefined;
   function select(node: Visual) {
@@ -339,7 +339,7 @@ it("keeps a full message after a pick exceeds the limit and accepts a replacemen
 
 // R7-216 "A note shows when the answer list cannot load": without it the list formats, or all formats, are missing.
 it.each(["the answer list", "every list"])("says so when %s can't load, and offers the list formats once it does", async failed => {
-  const ui = inspector();
+  const ui = inspector(undefined, true);
   ui.selectQuote("42");
   const key = ui.root.querySelectorAll("[data-dyn-var-target]").map(el => el.getAttribute("data-dyn-var-target")!)
     .find(id => !id.endsWith("-var"))!.replace("lg-l6-", "");
@@ -349,7 +349,7 @@ it.each(["the answer list", "every list"])("says so when %s can't load, and offe
     : "Could not load the answer list, so the list formats are missing here. Open this part again to retry.";
   expect(list().textContent).not.toContain("Could not load");
   // The same part in a fresh editor, with the request refused.
-  const next = inspector(JSON.parse(JSON.stringify(ui.node.props)));
+  const next = inspector(JSON.parse(JSON.stringify(ui.node.props)), true);
   const saved = JSON.stringify(next.node.props);
   const load = next.fetch.getMockImplementation()!;
   next.fetch.mockImplementation(async url => failed === "every list" || url.includes("answer_refs=1") ? new Response(null, { status: 503 }) : load(url));

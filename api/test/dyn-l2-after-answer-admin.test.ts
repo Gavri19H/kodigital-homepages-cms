@@ -1,7 +1,7 @@
 import { ok } from "node:assert/strict";
 import { Script, runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
+import { dynGroupScript, dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import type { LeadgenChoice } from "../src/public/leadgen/components/content-schema";
 import * as l2 from "../src/public/leadgen/dynamic/l2";
@@ -45,7 +45,7 @@ function choose(select: MiniNode, value: string) {
   select.fire("change");
 }
 
-function editor() {
+function editor(v2 = false) {
   const document = miniDocument(`<body><select data-frame-pick-quote>
     <option value=""></option><option value="first">First</option><option value="second">Second</option>
     </select><div id="block">${group().html()}</div></body>`);
@@ -64,7 +64,7 @@ function editor() {
   const fetch = vi.fn(async (_url: string) => Response.json({ screens: [] }));
   const register = vi.fn<(key: string, inspector: Inspector) => void>();
   const location = { search: "" };
-  runInNewContext(group().script, {
+  runInNewContext(dynGroupScript(group(), v2), {
     window: { __LG_STUDIO_DYN__: { group: register }, location }, document, fetch, state, setContinueMode, URLSearchParams, Event,
   });
   expect(register).toHaveBeenCalledExactlyOnceWith("after_answer", { populate: expect.any(Function), collect: expect.any(Function) });
@@ -472,7 +472,7 @@ it("uses the URL without a preview selection and ignores a response for a previo
 
 // R7-216 "A note shows when the answer list cannot load": without it only the list formats are missing.
 it("says so when the answer list can't load, and offers the list formats once it does", async () => {
-  const ui = editor();
+  const ui = editor(true);
   ui.location.search = "?quote_id=walk";
   const items = [{ id: "answer:goal", label: "Walking goal", valueType: "number" }];
   let answers = () => new Response(null, { status: 503 });

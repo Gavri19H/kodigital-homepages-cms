@@ -1,18 +1,18 @@
 import { defaultVisualProps } from "../../../../public/leadgen/dynamic/l6/visual-model";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
-import { cycleChoicesPath, visualFormatScript, visualQuoteContextScript } from "./inspector-formats";
+import { cycleChoicesPath, visualFormatScriptFor, visualQuoteContextScript } from "./inspector-formats";
 
 const defaults = Object.fromEntries((["line", "bars", "scale", "ring", "cycle"] as const)
   .map(kind => [kind, defaultVisualProps(kind)]));
 
 // l6_visual loads the shared picker before this group registers.
-export const visualKindsInspectorScript = `(function () {
+export const visualKindsInspectorScript = (v2: boolean) => `(function () {
   'use strict';
   var defaults = ${JSON.stringify(defaults).replace(/</g, "\\u003c")};
   var valueToken = ${new RegExp(`^${SPAN_TOKEN_RE.source}$`)};
   var tokens = ${SPAN_TOKEN_RE};
   ${visualQuoteContextScript}
-  ${visualFormatScript}
+  ${visualFormatScriptFor(v2)}
 
   function own(object, key) {
     return Object.prototype.hasOwnProperty.call(object, key);

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { inspectorWidgets, isLazyWidget, lazyWidgetChunk, lazyWidgetChunkFile, lazyWidgetChunkUrl } from "../src/admin/leadgen/inspector/adapter";
 import { inspectorClientScript, inspectorClientScriptLazy } from "../src/admin/leadgen/inspector/engine";
 import admin from "../src/admin/router";
@@ -79,10 +79,10 @@ it("requests variables with only the quote ID when the classic Studio picker ope
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   const document = miniDocument(await page(db, edit + "?inspector=1&quote_id=17"));
   const studioScript = document.querySelectorAll("script").at(-1)!.textContent;
-  const start = studioScript.indexOf(VAR_PICKER_SCRIPT);
+  const start = studioScript.indexOf(CLASSIC_VAR_PICKER_SCRIPT);
   expect(start, "value picker in the served Studio script").toBeGreaterThanOrEqual(0);
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ groups: [] }));
-  runInNewContext(studioScript.slice(start, start + VAR_PICKER_SCRIPT.length), { document, window: {}, fetch });
+  runInNewContext(studioScript.slice(start, start + CLASSIC_VAR_PICKER_SCRIPT.length), { document, window: {}, fetch });
 
   const button = document.querySelector("button[data-dyn-var-target]")!;
   const field = document.getElementById(button.getAttribute("data-dyn-var-target")!)!;

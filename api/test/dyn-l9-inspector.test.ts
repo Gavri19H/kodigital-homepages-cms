@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
-import { dynInspectorGroups, dynThemeTabSections } from "../src/admin/leadgen/dynamic/slots";
-import { studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
-import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { dynThemeTabSections } from "../src/admin/leadgen/dynamic/slots";
+import { dynInspectorGroupsFor, studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
+import { CLASSIC_VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
 import { paymentTextDefaults } from "../src/public/leadgen/dynamic/l10/shared/texts";
 import * as l9 from "../src/public/leadgen/dynamic/l9";
@@ -48,7 +48,7 @@ beforeEach(() => {
 afterEach(__resetDynamicRegistryForTests);
 
 function group() {
-  const group = dynInspectorGroups().find(entry => entry.key === "checkout" && entry.lane === "l9");
+  const group = dynInspectorGroupsFor(false).find(entry => entry.key === "checkout" && entry.lane === "l9");
   if (!group) throw new Error("Missing Checkout inspector");
   return group;
 }
@@ -133,7 +133,7 @@ it("serves the Checkout content group, labelled controls and picker targets on a
   expect(root.querySelector(".studio-panel-eyebrow")?.textContent).toBe("Checkout");
   const { script } = group();
   expect(document.querySelectorAll("script").some(el => el.textContent.includes(script))).toBe(true);
-  const pickerScript = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  const pickerScript = CLASSIC_VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   expect(script.split(pickerScript)).toHaveLength(2);
   expect(control(root, "Offer from").tagName).toBe("SELECT");
   for (const [name, options] of [

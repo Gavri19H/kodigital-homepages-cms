@@ -5,7 +5,7 @@ import { MESSAGE_CHIPS_SCRIPT as inlineChipScript } from "./message-chips";
 const formats = JSON.stringify(FORMAT_DEFS).replace(/[^\x00-\x7f]/g,
   ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 
-export const MESSAGE_CHIPS_SCRIPT = `
+export const messageChipsScript = (v2: boolean) => `
   var messageFormats = ${formats};
   var messageFormatLabels = Object.create(null);
   messageFormats.forEach(function (def) { messageFormatLabels[def.id] = def.label; });
@@ -24,8 +24,8 @@ export const MESSAGE_CHIPS_SCRIPT = `
     preview.setAttribute('aria-live', 'polite');
     var controls = row.appendChild(document.createElement('div'));
     var items = Object.create(null);
-    var answersMissing = false;
-
+${v2 ? `    var answersMissing = false;
+` : ""}
     function render(buildControls) {
       if (buildControls) controls.textContent = '';
       preview.hidden = controls.hidden = parts.hidden;
@@ -69,12 +69,12 @@ export const MESSAGE_CHIPS_SCRIPT = `
           used[key] = true;
         }
       });
-      if (buildControls && answersMissing && Object.keys(used).some(function (key) { return spans[key].var.indexOf('answer:') === 0; })) {
+${v2 ? `      if (buildControls && answersMissing && Object.keys(used).some(function (key) { return spans[key].var.indexOf('answer:') === 0; })) {
         var note = controls.appendChild(document.createElement('p'));
         note.className = 'form-help';
         note.textContent = '${ANSWER_LIST_NOTE}';
       }
-    }
+` : ""}    }
 
     function choose(event) {
       var key = event.target.getAttribute('data-l2-message-format');
@@ -91,8 +91,8 @@ export const MESSAGE_CHIPS_SCRIPT = `
     parts.l2SetItems = function (catalogue) {
       if (items === catalogue.items) return;
       items = catalogue.items;
-      answersMissing = catalogue.answersMissing;
-      parts.l2SetNames(catalogue.labels);
+${v2 ? `      answersMissing = catalogue.answersMissing;
+` : ""}      parts.l2SetNames(catalogue.labels);
       render(true);
     };
     field.addEventListener('input', function () {
@@ -104,10 +104,10 @@ export const MESSAGE_CHIPS_SCRIPT = `
   }
 
   // The quote's answer list marks a multi-choice answer; the shared list does not.
-  // When it cannot load, the formats follow the shared value type alone and a note says so.
+  // When it cannot load, the formats follow the shared value type alone${v2 ? ` and a note says so` : ""}.
   function markMultiChoice(quote, items) {
     var answers = quote && Object.keys(items).some(function (id) { return id.indexOf('answer:') === 0; });
-    if (!answers) return Promise.resolve(false);
+    if (!answers) return Promise.resolve(${v2 ? `false` : ""});
     return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote))
       .then(function (response) {
         if (!response.ok) throw new Error('Could not load the answer list.');
@@ -119,8 +119,8 @@ export const MESSAGE_CHIPS_SCRIPT = `
             if (item && answer.multiChoice === true) items[answer.id] = Object.assign({}, item, { multiChoice: true });
           });
         });
-        return false;
-      }).catch(function () { return true; });
+${v2 ? `        return false;
+      }).catch(function () { return true; });` : `      }).catch(function () {});`}
   }
 
   function loadMessageNames(root, quote) {
@@ -136,14 +136,16 @@ export const MESSAGE_CHIPS_SCRIPT = `
         data.groups.forEach(function (group) {
           group.items.forEach(function (item) { labels[item.id] = item.label; items[item.id] = item; });
         });
-        return markMultiChoice(quote, items).then(function (missing) { return { labels: labels, items: items, answersMissing: missing }; });
+        return markMultiChoice(quote, items).then(function (${v2 ? "missing" : ""}) { return { labels: labels, items: items${v2 ? ", answersMissing: missing" : ""} }; });
       }) };
     }
     cached.load.then(function (catalogue) {
       if (root.l2MessageNames !== cached) return;
       root.querySelectorAll('.l2-message-parts').forEach(function (parts) { parts.l2SetItems(catalogue); });
-      if (catalogue.answersMissing) root.l2MessageNames = null;
-    }, function () {
+${v2 ? `      if (catalogue.answersMissing) root.l2MessageNames = null;
+` : ""}    }, function () {
       if (root.l2MessageNames === cached) root.l2MessageNames = null;
     });
   }`;
+
+export const MESSAGE_CHIPS_SCRIPT = messageChipsScript(true);

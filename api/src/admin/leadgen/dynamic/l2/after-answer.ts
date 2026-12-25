@@ -2,7 +2,7 @@ import { AFTER_ANSWER_TYPED_TYPES } from "../../../../public/leadgen/dynamic/l2/
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
-import { MESSAGE_CHIPS_SCRIPT } from "./after-answer-message";
+import { messageChipsScript } from "./after-answer-message";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const modes: Record<"" | "at_once" | NonNullable<AfterAnswer["then"]>, string> = {
@@ -66,7 +66,7 @@ function html(): string {
 
 // X5: v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 const scriptFor = (v2: boolean) => `
-${MESSAGE_CHIPS_SCRIPT}
+${messageChipsScript(v2)}
   function control(root, name) {
     return root.querySelector('[data-l2="after-' + name + '"]');
   }
