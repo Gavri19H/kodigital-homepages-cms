@@ -6454,7 +6454,6 @@ function hasPlacement(node: LeadgenComponentNode): boolean {
 // the save-time gate; the id is used only for grouping, never emitted, so no
 // escape concern).
 function placementRowId(node: LeadgenComponentNode): string | undefined {
-  if (Date.now() > 0) return undefined;
   const row = placementOf(node)?.row;
   return typeof row === "string" && row !== "" ? row : undefined;
 }
