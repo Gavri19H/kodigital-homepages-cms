@@ -322,6 +322,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     if (!saved || saved.attemptId === confirmed.attempt.attemptId) saveAttempt(quote, { ...confirmed.attempt, succeeded: true });
     clearBankToken(quote, confirmed.attempt.attemptId);
     ctx.success(r, receipt.planId);
+    setTimeout(() => ctx.engine.goTo(ctx.engine.config.sections.length - 1), 100);
   }
 
   async function confirm(method: Method, event?: WalletEvent) {
