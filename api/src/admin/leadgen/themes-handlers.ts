@@ -248,9 +248,9 @@ export function mergeLooks(
     errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   // Read from the part itself only, so never drawn from here. One stored before this rule may be sent back unchanged.
-  const row = isRecord(set.slot) ? set.slot["place.row"] : undefined;
-  if (row !== undefined && !(isRecord(stored?.slot) && stored.slot["place.row"] === row)) {
-    errors["looks.slot.place.row"] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
+  for (const [key, row] of Object.entries(isRecord(set.slot) ? set.slot : {})) {
+    if (key.split("@")[0] !== "place.row" || (isRecord(stored?.slot) && stored.slot[key] === row)) continue;
+    errors[`looks.slot.${key}`] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
   }
   const merged: Record<string, unknown> = { ...stored };
   for (const [role, values] of Object.entries(patch)) {
