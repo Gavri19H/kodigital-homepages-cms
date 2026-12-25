@@ -1,4 +1,5 @@
 // Throw-away measurement, never merged: each part of the picker, canvas against page at 390. It prints, it judges nothing.
+import sharp from "sharp";
 import { afterAll, beforeAll, it } from "vitest";
 import "../src/admin/router";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
@@ -86,4 +87,30 @@ for (let g = 0; g < 6; g++) it.each(cases.filter(c => group(c[0]) === g))(`walk$
     } catch (e) { out.result = "NOT MEASURED"; out.why = String(e).slice(0, 220); }
     console.log("CANVASWALK " + JSON.stringify(out));
   }
+}, 150_000);
+
+const SHOTS: [string, RegExp][] = [["part-in-page-progress", /^(as added|look Dots)$/], ["part-story", /^(as added|look Card)$/], ["part-contact", /^(as added|look Labels above)$/],
+  ["part-reviews", /^layout Carousel$/], ["part-name", /^layout /], ["part-slider", /^look Ruler$/], ["part-number", /^look Stepper/], ["part-cycle", /^as added$/], ["part-beforeafter", /^as added$/],
+  ["part-foldout", /^as added$/], ["part-slides", /^as added$/], ["part-scratch", /^as added$/]];
+it.each(cases.filter(c => SHOTS.some(([e, r]) => e === c[0] && r.test(c[1]))))("shots %s: %s", async (entry, choice, c) => {
+  const part = example(entry), name = (entry.slice(5) + "-" + choice).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  if (c) put(part, c.path, c.stored);
+  try {
+    await both.show([text("q_first", "Words before"), part, next()]);
+    const wheres = /foldout|slides|scratch/.test(entry) ? ["page", "preview"] as const : ["page", "canvas"] as const, pics: Buffer[] = [];
+    for (const where of wheres) {
+      const seen = await both.measure(where, 390, read, "q_m");
+      await both.editor.waitForTimeout(3000);
+      const host = where === "page" ? both.page : both.editor;
+      let shot: Buffer | undefined;
+      for (const f of host.frames()) {
+        const el = f.locator('[data-question-id="q_m"],[data-lg-dyn-id="q_m"]').first();
+        if (await el.count() && await el.isVisible()) { shot = await el.screenshot({ timeout: 8000 }).catch(() => undefined); if (shot) break; }
+      }
+      console.log("SHOTINFO", name, where, JSON.stringify([seen.words, seen.box]));
+      pics.push(shot ? await sharp(shot).resize({ width: 350, height: 600, fit: "inside" }).flatten({ background: "#fff" }).png().toBuffer() : await sharp({ create: { width: 350, height: 40, channels: 3, background: "#f0f" } }).png().toBuffer());
+    }
+    const both2 = await sharp({ create: { width: 720, height: 600, channels: 3, background: "#888" } }).composite([{ input: pics[0]!, left: 0, top: 0 }, { input: pics[1]!, left: 370, top: 0 }]).jpeg({ quality: 55 }).toBuffer();
+    console.log("SHOT " + name + " " + both2.toString("base64"));
+  } catch (e) { console.log("SHOTFAIL", name, String(e).slice(0, 300)); }
 }, 150_000);
