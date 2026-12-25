@@ -998,7 +998,6 @@ async function prepareSave(
   c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
 ): Promise<SaveOutcome> {
   ensureDynamicRegistered();
-  if (typeof body.content_json === "string") body.content_json = body.content_json.replace(/,"layout":\{"row":"[^"]*"\}/g, "");
   const { errors, value, problems } = validateSection(body);
   const dyn = parseDynamicSectionFields(body, errors, value?.content);
   if (value === null || Object.keys(errors).length > 0) {
