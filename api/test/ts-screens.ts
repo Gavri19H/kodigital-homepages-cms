@@ -39,8 +39,8 @@ const THEME: Obj = {
   roles: { brand_primary: "#1B3A5C", accent: "#2E6BB0", page_bg: "#FFFFFF", card: "#FFFFFF", text: "#1A1F36", success: "#0E7C3A", error: "#B23A2C" },
   typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16, headline_weight: 700 },
   controls: { field_height: "medium", button_size: "m", corners: "rounded" },
-  button_style: { fill: "solid" },
-  dyn: { popups: { shape: "card", corner: 16 }, visuals: { good: "success" } },
+  button_style: { fill: "fill" },
+  dyn: { popups: { shape: "card", corner: "small" }, visuals: { good: "success" } },
 };
 const theme = (id: string, path: string, value: unknown): Screen => ({
   id, open: { path: i => `/themes?theme=${i.theme}&screen=${id}`, ready: panel(id) },
@@ -93,9 +93,9 @@ const CONNECT = (): Obj => ({
 
 export const SCREENS: Screen[] = [
   theme("theme-colours", "roles.accent", "#C2185B"), theme("theme-fonts", "typography.base_px", 18),
-  theme("theme-popups", "dyn.popups.corner", 24), theme("theme-charts", "dyn.visuals.good", "accent"),
+  theme("theme-popups", "dyn.popups.corner", "large"), theme("theme-charts", "dyn.visuals.good", "accent"),
   theme("theme-library", "name", "Example theme two"), theme("part-defaults", "button_style.fill", "outline"),
-  frame("theme-header", "header.logo_size", "l"), frame("theme-progress", "progress.style", "steps"), frame("theme-frame", "section_slot.max_width_px", 640),
+  frame("theme-header", "header.logo_size", "l"), frame("theme-progress", "progress.style", "dots"), frame("theme-frame", "section_slot.max_width_px", 640),
   {
     id: "scr-lead-offer", open: { path: i => `/offers/${i.offer}/edit?screen=scr-lead-offer`, ready: panel("scr-lead-offer") },
     example: () => structuredClone(LEAD), change: { path: "cap_amount", value: 72 },
@@ -171,21 +171,25 @@ export function lost(sent: any, got: any, path = ""): string[] {
 
 /** Local test database with one record per screen. `ui()` starts the browser when first asked. */
 export async function openScreens() {
+  (globalThis as any).__LG_DYN_LANES_OFF__ = false; // the test set-up leaves the newer engine's parts out unless asked
   const db: CatalogueDb = await openCatalogue(), go = db.request;
   const quote = "/quotes/" + db.quote.public_id, funnel = db.quote.funnels[0].public_id as string;
   await markNewerEngine(db.db, funnel);
-  const split = await go("POST", "/auctions", { auction_name: "Example split", quote_id: db.quote.id });
-  await go("PUT", `/auctions/${split.public_id}/offers`, { offers: db.targets.map(t => ({ offer_placement_id: t.placement })) });
-  const bucket = (await go("GET", `/auctions/${split.public_id}/buckets`)).items.at(-1), share = bucket.shares[0];
-  const offerRule = await go("POST", `/auctions/${split.public_id}/rules`, { rule_level: "offer", target_offer_id: db.targets[0]!.id, action: "exclude", share_id: share.public_id, conditions_json: { groups: [] } });
-  const popup = await go("POST", "/sections", { section_name: "Example pop-up", activity: "quote_funnel", vertical: "finance", headline_text: "Wait", display_mode: "popup", content_json: { components: [{ type: "ContinueButton", question_id: "ok" }] } });
-  const rule = await go("POST", quote + "/routing-rules", { rule_name: "Example rule", feed_name: "referral" });
-  const product = await go("POST", "/dyn/l8/offers", structuredClone(PRODUCT));
-  const made = await go("POST", "/themes", structuredClone(THEME));
+  const refused: string[] = [];
+  /** A record the server refuses leaves its id empty and its name in `refused`; the other screens go on. */
+  const make = async (what: string, run: () => Promise<any>): Promise<any> => { try { return await run(); } catch (e: any) { refused.push(`${what}: ${e.message}`); return {}; } };
+  const split = await make("split", () => go("POST", "/auctions", { auction_name: "Example split", quote_id: db.quote.id }));
+  await make("split offers", () => go("PUT", `/auctions/${split.public_id}/offers`, { offers: db.targets.map(t => ({ offer_placement_id: t.placement })) }));
+  const bucket = await make("bucket", async () => (await go("GET", `/auctions/${split.public_id}/buckets`)).items.at(-1)), share = bucket.shares?.[0] ?? {};
+  const offerRule = await make("offer rule", () => go("POST", `/auctions/${split.public_id}/rules`, { rule_level: "offer", target_offer_id: db.targets[0]!.id, action: "exclude", share_id: share.public_id, conditions_json: { groups: [] } }));
+  const popup = await make("pop-up", () => go("POST", "/sections", { section_name: "Example pop-up", activity: "quote_funnel", vertical: "finance", headline_text: "Wait", display_mode: "popup", content_json: { components: [{ type: "ContinueButton", question_id: "ok" }] } }));
+  const rule = await make("routing rule", () => go("POST", quote + "/routing-rules", { rule_name: "Example rule", feed_name: "referral" }));
+  const product = await make("product offer", () => go("POST", "/dyn/l8/offers", structuredClone(PRODUCT)));
+  const made = await make("theme", () => go("POST", "/themes", structuredClone(THEME)));
   const first = (await go("GET", quote)).funnels[0].variants[0].public_id;
-  await go("PUT", `/variants/${first}`, { sections: [{ section_id: db.section.id, position: 0 }] });
-  const second = await go("POST", `/funnels/${funnel}/variants`, { variant_label: "B" });
-  db.db.prepare("INSERT OR IGNORE INTO sites (id, name) VALUES ('example', 'Example')").run();
+  await make("screen in the funnel", () => go("PUT", `/variants/${first}`, { sections: [{ section_id: db.section.id, position: 0 }] }));
+  const second = await make("version B", () => go("POST", `/funnels/${funnel}/experiments`, {}));
+  await make("site", async () => db.db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) SELECT 'example', 'Example', 'example.com', slug, 'active' FROM verticals LIMIT 1").run());
   const ids: Ids = {
     quote: db.quote.public_id, quoteNo: db.quote.id, funnel, variant: first, variantB: second.public_id, section: db.section.public_id, popup: popup.public_id,
     offer: db.offer.public_id, offerNo: db.offer.id, split: split.public_id, bucket: bucket.public_id, share: share.public_id, rule: rule.public_id, offerRule: offerRule.public_id,
@@ -195,7 +199,7 @@ export async function openScreens() {
   const ui = () => editor ??= adminBrowser(db);
   const read = async (s: Screen): Promise<Obj> => { const json = await go("GET", s.read.url(ids)); return (s.read.pick ?? (j => j))(json, ids); };
   return {
-    db, ids, ui, read,
+    db, ids, refused, ui, read,
     /** Sends the record the way the screen's Save does; throws with the server's words when refused. */
     async save(s: Screen, record: Obj) { await go(s.save.method, s.save.url(ids), s.save.body ? s.save.body(record, await read(s)) : structuredClone(record)); return read(s); },
     /** Opens the screen in the real editor and waits until its panel stands. */

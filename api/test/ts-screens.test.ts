@@ -4,6 +4,8 @@ import { lost, openScreens, put, SCREENS, type Obj } from "./ts-screens";
 
 const [part, parts] = (process.env.SHARD ?? "0/1").split("/").map(Number) as [number, number];
 const mine = SCREENS.filter((_, i) => i % parts === part % parts), rows: Obj[] = [];
+// Playwright's own switch-off of service workers trips in the editor's sandboxed frames; no browser of a person says it.
+const SANDBOX = /serviceWorker.*sandboxed/;
 let kit: Awaited<ReturnType<typeof openScreens>>;
 beforeAll(async () => { kit = await openScreens(); }, 100_000);
 afterAll(() => kit?.close());
@@ -16,6 +18,7 @@ function row(setting: string, start: string, value: unknown, place: string, expe
 }
 
 it("every screen opens and keeps its example", async () => {
+  for (const what of kit.refused) console.log("TS|" + JSON.stringify({ script: "ts-screens", refused_seed: what }));
   for (const s of mine) {
     const example = s.example(kit.ids), changed = put(example, s.change.path, s.change.value);
     for (const [start, value, record] of [["example", "unchanged", example], ["example", s.change, changed]] as const) {
@@ -30,7 +33,7 @@ it("every screen opens and keeps its example", async () => {
     try {
       const before = (await kit.ui()).failures.length;
       await kit.open(s);
-      const errors = (await kit.ui()).failures.slice(before);
+      const errors = (await kit.ui()).failures.slice(before).filter(m => !SANDBOX.test(m));
       row(s.id, "changed", null, "editor", "opens without an error", errors.join("; ") || "open", errors.length ? "WRONG" : "RIGHT", t);
     } catch (e: any) { row(s.id, "changed", null, "editor", "opens", String(e.message).slice(0, 300), "NOT CHECKED (does not open)", t); }
   }
