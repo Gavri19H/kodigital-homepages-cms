@@ -22,10 +22,11 @@ export const texts = (p: Page): Promise<string[]> => p.evaluate(() => [...(globa
     && [...e.childNodes].some((n: any) => n.nodeType === 3 && n.data.trim()) && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
   .map((e: any) => e.textContent.replace(/\s+/g, " ").trim()).filter((t: string) => t.length < 400));
 
-/** Waits up to `ms` for a readable text that fulfils every pattern; "" when none came. */
+/** Waits up to `ms` for a readable text that fulfils every pattern; "" when none came. An inner name such as
+ *  region_rules[0].priority names nothing to a person, so it doesn't count. */
 export async function reads(p: Page, all: RegExp[], ms = 6000): Promise<string> {
   for (const end = Date.now() + ms; ;) {
-    const hit = (await texts(p).catch(() => [] as string[])).filter(t => all.every(r => r.test(t))).sort((a, b) => a.length - b.length)[0];
+    const hit = (await texts(p).catch(() => [] as string[])).filter(t => all.every(r => r.test(t.replace(/\w+\[\d+\]\.\w+/g, "")))).sort((a, b) => a.length - b.length)[0];
     if (hit || Date.now() > end) return hit ?? "";
     await p.waitForTimeout(100);
   }
