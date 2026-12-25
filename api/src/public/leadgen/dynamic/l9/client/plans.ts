@@ -366,7 +366,10 @@ export function renderPlans(
   const tokens = /\{+[^{}]*\}+/g;
   if ((picked.interval.unit === "once" || unit === "once") && tokens.test(template)) return;
   const text = template.replace(tokens, token => {
-    if (token === "{renews_at}") return money(renewal.regular_cents);
+    if (token === "{renews_at}") {
+      const charged = options?.charged, cents = renewal === picked ? charged?.regular : charged?.renewal;
+      return cents === undefined ? money(renewal.regular_cents) : formatMoney(cents, chargedCurrency(answer.currency, charged));
+    }
     if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;
     return token;
   });

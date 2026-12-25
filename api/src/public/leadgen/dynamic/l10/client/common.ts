@@ -44,6 +44,8 @@ export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
   amountCents?: number;
   currency?: string;
   shownAmount?: ShownAmount;
+  /** The prices the page draws besides today's: the plan's regular price and that of the plan it renews into. Asked at the preparation. */
+  names?: () => ("regular" | "renewal")[];
   productKey?: string;
   checkoutSource?: string;
   receiptOnly?: boolean;
@@ -57,6 +59,9 @@ export interface Prepared {
   mode: "test" | "live";
   identity: "email" | "app_account";
   amountCents: number;
+  /** What a renewal will be charged, for the prices the page named. */
+  regularCents?: number;
+  renewalCents?: number;
   currency: string;
   wallets: { apple_pay: boolean; google_pay: boolean; paypal?: boolean; layout?: "choice" };
   publishableKey?: string;

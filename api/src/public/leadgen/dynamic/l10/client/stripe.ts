@@ -245,12 +245,19 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     }
   }
 
+  // The plan cards and the line about the renewal read these beside Pay.
+  function stateCharge() {
+    for (const [name, cents] of [["charge", amountCents], ["regular", prepared.regularCents], ["renewal", prepared.renewalCents]] as const) {
+      if (cents !== undefined) ui.pay.setAttribute("data-lg-pay-" + name, String(majorAmount(cents, currency)));
+    }
+    ui.pay.setAttribute("data-lg-pay-currency", currency.toUpperCase());
+  }
+
   function showRevisedTotal(): string {
     const total = payAmounts(req.shownAmount, amountCents, currency);
     const message = text("revised_total", { total: total.charged });
     ui.showTotal(message);
-    ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(amountCents, currency)));
-    ui.pay.setAttribute("data-lg-pay-currency", currency.toUpperCase());
+    stateCharge();
     ui.pay.textContent = text("pay_amount", { amount: total.pay });
     ui.showCharge(total.beside);
     return message;
@@ -634,7 +641,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();
-    }
+    } else if (prepared.regularCents !== undefined || prepared.renewalCents !== undefined) stateCharge();
     return install();
   }
   const { attempt, token } = returned;
