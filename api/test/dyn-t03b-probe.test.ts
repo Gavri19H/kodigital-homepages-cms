@@ -19,7 +19,7 @@ it("A: what is typed goes as typed", () => {
   const f = new Function(code + "return typedPriority;")() as (box: unknown) => unknown;
   const ok = (value: string, badInput = false) => {
     const priority = f({ value, validity: { badInput } });
-    const r = validateRegionRule(JSON.parse(JSON.stringify({ dimension: "state", action: "", values: ["CA"], priority })));
+    const r = validateRegionRule(JSON.parse(JSON.stringify({ dimension: "state", action: "include_only", values: ["CA"], priority })));
     return r.value === null ? r.errors.priority : r.value.priority;
   };
   const no = "Priority must be a whole number, 0 or higher. The lowest number goes first.";
