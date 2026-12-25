@@ -52,6 +52,7 @@ const visitor = async (width: number) => {
 /** A visitor's press on the Button, which floats without end: as soon as it has come in and its place differs between two frames,
  *  the mouse presses where it is at that moment. Only the button itself may lie there. */
 const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
+  const t0 = Date.now();
   const button = page.locator('[data-question-id="q_allparts_1"]').first();
   const floating = await page.waitForFunction(async (el: any) => {
     if (el.getAttribute("data-lg-motion") !== "done" || !el.getAnimations().some((run: any) => run.animationName === "lg-dyn-float" && run.playState === "running")) return null;
@@ -61,6 +62,10 @@ const press = async (page: Awaited<ReturnType<typeof visitor>>) => {
     return box.top === before ? null : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   }, await button.elementHandle(), { timeout: 10_000 });
   const at = (await floating.jsonValue())!;
+  const seen = await button.evaluate(async (el: any) => { const g = globalThis as any, tops: number[] = []; const now = Math.round(g.performance.now());
+    for (let i = 0; i < 4; i++) { tops.push(Math.round(el.getBoundingClientRect().top * 1000) / 1000); await new Promise(next => g.requestAnimationFrame(next)); }
+    return { now, floatAge: el.getAnimations().map((a: any) => a.animationName + " " + Math.round(a.currentTime)), tops, tag: el.tagName, reduced: g.matchMedia("(prefers-reduced-motion: reduce)").matches, dialogs: g.document.querySelectorAll("[role=dialog]").length }; });
+  console.log("T09SEEN " + page.viewportSize()!.width + " waited " + (Date.now() - t0) + " " + JSON.stringify(seen));
   expect(await button.evaluate((el: any, { x, y }) => el.contains((globalThis as any).document.elementFromPoint(x, y)), at), "the button lies under the press").toBe(true);
   await page.mouse.click(at.x, at.y);
 };
@@ -106,7 +111,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     expect(await sheetOpen.getAttribute("class")).toContain(width === 390 ? "lg-dyn-popup--sheet" : "lg-dyn-popup--card");
     await page.close();
     expect(editor.errors).toEqual([]);
-  }, 90_000);
+  }, { timeout: 90_000, repeats: 9 });
 
   it("a Scratch card's menu makes a reward sheet with nothing written for the visitor", async () => {
     await editor.open("part-scratch", width);
@@ -222,7 +227,7 @@ describe.each([1280, 390])("Remove it, at %i", width => {
     await press(page);
     await page.getByRole("dialog").waitFor();
     await page.close();
-  }, 90_000);
+  }, { timeout: 90_000, repeats: 9 });
 
   it("a link that is stored keeps it, though the draft has none", async () => {
     const id = await madeAndLeft(), before = await rules();
