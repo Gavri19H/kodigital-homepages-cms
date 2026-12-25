@@ -440,6 +440,8 @@ export function studioRecordsScript(): string {
 
   function request(path, options) {
     var init = !options && path.endsWith('/frame') ? { headers: { 'X-Look-Version': '1' } } : options;
+    // A request without an answer ends after 15 seconds: the saves behind it go on, its own work stays unsaved.
+    if (window.AbortSignal && window.AbortSignal.timeout) init = Object.assign({ signal: window.AbortSignal.timeout(15000) }, init);
     return fetch('/api/admin/leadgen' + path, init).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
         var message = text, body;

@@ -121,7 +121,7 @@ export function lookPanelScript(): string {
     }).join(' ') || error.message;
   }
   function call(method, url, body) {
-    return fetch(url, { method: method, credentials: 'same-origin',
+    return fetch(url, { signal: window.AbortSignal && window.AbortSignal.timeout ? window.AbortSignal.timeout(15000) : undefined, method: method, credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (reply) { return read(reply, body.changes); });
   }
@@ -130,7 +130,7 @@ export function lookPanelScript(): string {
   function sendAll(requests) {
     return requests.reduce(function (chain, r) {
       return chain.then(function () {
-        return fetch(r.url, { method: r.method, credentials: 'same-origin',
+        return fetch(r.url, { signal: window.AbortSignal && window.AbortSignal.timeout ? window.AbortSignal.timeout(15000) : undefined, method: r.method, credentials: 'same-origin',
           headers: Object.assign({ 'Accept': 'application/json', 'Content-Type': 'application/json' }, r.headers || {}),
           body: JSON.stringify(r.body) }).then(read);
       });
