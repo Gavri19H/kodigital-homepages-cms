@@ -3,6 +3,7 @@
 // Nothing here waits a fixed time: each wait hangs on a named event, and `within` only says which one never came.
 import type { Page, Route } from "playwright";
 import { API, EDITOR, openKit, type Obj } from "./t02-nothing-lost";
+import { addSite } from "./x06-a2-sqlite";
 
 export type Which = "head" | "sub";
 type Step = "making" | "storing";
@@ -78,7 +79,10 @@ export async function startEditor() {
     await kit.send("PUT", `/dyn/l6/progress?quote=${quote.id}`, { sections: { hide_unmapped: false, hide_on: [last!],
       segments: [{ label: "Begin", screens: mine(starts) }, { label: "Roof", screens: [original] }, { label: "End", screens: mine(ends) }] } });
     kit.live({ id: quote.public_id });
-    if (otherQuote) db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('sample', ?, 1)").run(quoteB.id);
+    if (otherQuote) { // a site carries one quote
+      addSite(db as never, `second${made}`, "Second", "finance");
+      db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES (?, ?, 1)").run(`second${made}`, quoteB.id);
+    }
     const usage = await kit.send("GET", `/sections/${original}/usage`);
     if (usage.live_funnels !== 2) throw new Error("set-up: not two live funnels: " + JSON.stringify(usage).slice(0, 400));
     const newest = Number(all("SELECT MAX(id) AS n FROM leadgen_sections")[0]!.n);
