@@ -161,7 +161,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
     // Stripe drops what an update leaves out: without trial_end a running trial ends and charges at once.
     const trialEnd = running?.trial_end ?? sub.trial_end;
     const length = typeof trialEnd === "number" && trialEnd > start && trialEnd * 1000 > Date.now()
-      ? { trial_end: trialEnd, end_date: trialEnd + (transition.weeks - 1) * 7 * 86_400 }
+      ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
       : { duration: { interval: "week", interval_count: transition.weeks } };
     const method = idOf(sub.default_payment_method);
     await api.call({
