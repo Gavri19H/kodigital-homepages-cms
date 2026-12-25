@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkoutInspector } from "../src/admin/leadgen/dynamic/l9/inspector";
 import type { PaymentHost } from "../src/public/leadgen/dynamic/client/hooks";
 import { projectCheckout, type CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
-import { productPrice, type OfferAnswer, type OfferPriceList, type OfferProduct } from "../src/public/leadgen/dynamic/l9/client/price";
+import { formatMoney, productPrice, type OfferAnswer, type OfferPriceList, type OfferProduct } from "../src/public/leadgen/dynamic/l9/client/price";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { ACTION_APPLY_PRICE_LIST, DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -72,6 +72,13 @@ describe("the Walk order summary and payment request", () => {
       // contract B3, L9a-41
       quote: config.quote_id, variantLabel: config.variant_label, emit_moments: true, checkoutSource: walk.offer.id,
     });
+  });
+
+  // S0-0368
+  it.each([[3, "¥3,098.450"], [0, "¥3,098"]])("writes a yen price with %s decimals and still charges the dollars", (decimals, text) => {
+    const yen = { ...walk, currency: { code: "USD", display: "JPY", rate: 155, decimals } };
+    expect(formatMoney(1999, yen.currency)).toBe(text);
+    expect(buildPaymentRequest(yen, four, { cents: 1999, savingPct: 0 }, config)).toMatchObject({ amountCents: 1999, currency: "USD" });
   });
 
   it("asks for 2,788 yen when the offer itself charges in yen", () => {

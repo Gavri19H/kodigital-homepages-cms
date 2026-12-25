@@ -8,8 +8,6 @@ import { createProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { OFFER_FORCE_PARAM, TEST_VISIT_PARAM, testVisitSecret } from "../src/public/leadgen/dynamic/l8/test-link";
 import { mintOfferTicket, verifyOfferTicket, type OfferTicketClaims } from "../src/public/leadgen/dynamic/l8/ticket";
 import { mintTestToken, testVisitSecret as sharedTestVisitSecret } from "../src/public/leadgen/dynamic/shared/test-visit-server";
-import { buildPaymentRequest } from "../src/public/leadgen/dynamic/l9/client/pay";
-import { formatMoney } from "../src/public/leadgen/dynamic/l9/client/price";
 import { grantExtraList } from "./helpers/sell-snapshot";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -401,16 +399,13 @@ describe("checkout price and product projection", () => {
   });
 
   // S0-0368: 'Decimals' of a rate writes the converted price; empty = the currency's own. What is charged stays USD.
-  it.each([[3, 3, "¥3,098.450"], [undefined, 0, "¥3,098"]])("writes a yen price with decimals %s", async (decimals, shown, text) => {
+  it.each([[3, 3], [undefined, 0]])("answers a yen rate with decimals %s", async (decimals, shown) => {
     const currencies: OfferDoc["settings"]["currency"] = {
       code: "USD", show: "visitor", rates: [{ country: "JP", currency: "JPY", rate: 155, ...(decimals !== undefined && { decimals }) }],
     };
     const offer = await seedOffer("stripe", { settings: { ...DEFAULT_OFFER_SETTINGS, currency: currencies } });
     const reply = await answer({ source: { offer: offer.id! }, cf: { country: "JP" } });
     expect(reply.currency).toEqual({ code: "USD", display: "JPY", rate: 155, decimals: shown });
-    expect(formatMoney(1999, reply.currency)).toBe(text);
-    const request = buildPaymentRequest(reply, reply.products[0]!, { cents: 1999, savingPct: 0 }, { quote_id: "q", variant_label: "A" });
-    expect(request).toMatchObject({ amountCents: 1999, currency: "USD" });
   });
 
   it("uses the rate row's own number of decimals over the converted currency's precision", async () => {
