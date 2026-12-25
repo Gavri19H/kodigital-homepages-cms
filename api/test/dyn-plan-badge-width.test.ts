@@ -25,7 +25,7 @@ const read = (ids: string[]): Seen | null => {
     const badges = [...(root?.querySelectorAll("[data-l9-badge]") ?? [])].filter((e: any) => e.getClientRects().length);
     if (!root || (!id.startsWith("t_") && !badges.length)) return null;
     // A text wears its width on the element inside its row, the plan cards on their own root.
-    const box = id.startsWith("t_") ? [root, ...root.querySelectorAll("*")].find((e: any) => /max-width/.test(e.getAttribute("style") ?? "")) ?? root : root;
+    const box = id.startsWith("t_") ? [root, ...root.querySelectorAll("*")].find((e: any) => /^\d+(\.\d+)?px$/.test((globalThis as any).getComputedStyle(e).maxWidth)) ?? root : root;
     out[id] = { width: Math.round(box.getBoundingClientRect().width), badges: badges.map((e: any) => { const s = (globalThis as any).getComputedStyle(e); return s.backgroundColor + " / " + s.color; }) };
   }
   return out;
