@@ -1,4 +1,4 @@
-import { formattedAmount, majorAmount } from "./money";
+import { majorAmount, payAmounts } from "./money";
 import type { PaymentHost } from "../../client/hooks";
 import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
@@ -245,12 +245,13 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   function showRevisedTotal(): string {
-    const total = formattedAmount(amountCents, currency);
-    const message = text("revised_total", { total });
+    const total = payAmounts(req.shownAmount, amountCents, currency);
+    const message = text("revised_total", { total: total.charged });
     ui.showTotal(message);
     ui.pay.setAttribute("data-lg-pay-charge", String(majorAmount(amountCents, currency)));
     ui.pay.setAttribute("data-lg-pay-currency", currency.toUpperCase());
-    ui.pay.textContent = text("pay_amount", { amount: total });
+    ui.pay.textContent = text("pay_amount", { amount: total.pay });
+    ui.showCharge(total.beside);
     return message;
   }
 
@@ -624,7 +625,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   ui.express.hidden = true;
   if (!returned) {
     // Without the operator's own words the button names the amount.
-    ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: formattedAmount(amountCents, currency) });
+    const total = payAmounts(req.shownAmount, amountCents, currency);
+    ui.pay.textContent = text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: total.pay });
+    ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();
     }

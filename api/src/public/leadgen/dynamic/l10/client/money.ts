@@ -17,6 +17,17 @@ export function majorAmount(minor: number, currency: string, provider: "stripe" 
   return minor / 10 ** chargeDigits(currency, provider);
 }
 
+/** The price of the plan card in the visitor's own currency. Undefined when the charge is not the offer's currency. */
+export type ShownAmount = (cents: number, currency: string) => string | undefined;
+
+/** Pay repeats the price of the card. When that one is converted, the real charge and its currency stand beside Pay. */
+export function payAmounts(shownAmount: ShownAmount | undefined, minor: number, currency: string, provider: "stripe" | "paypro" = "stripe") {
+  const code = currency.toUpperCase();
+  const charged = formattedAmount(minor, currency, provider);
+  const shown = shownAmount?.(Math.round(majorAmount(minor, currency, provider) * 100), code);
+  return { charged, pay: shown ?? charged, beside: shown === undefined ? "" : charged.includes(code) ? charged : charged + " " + code };
+}
+
 export function formattedAmount(minor: number, currency: string, provider: "stripe" | "paypro" = "stripe"): string {
   const digits = chargeDigits(currency, provider);
   // The display locale can default to fewer digits than the amount the visitor must approve.

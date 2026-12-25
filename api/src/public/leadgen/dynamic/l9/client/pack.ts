@@ -534,8 +534,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (!retainedSlot && slot && current() && total && product && price) {
         const req = payment.request(answer, product, price, engine.config);
         const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
-        // For a timed price, Pay displays the charge currency even when the plan cards use a converted currency.
-        total.requested = () => formattedAmount(req.amountCents, req.currency, answer.offer.provider);
+        const { currency } = answer;
+        // A converted price is display only. Pay repeats it and names the real charge beside it.
+        if (currency.display !== currency.code) req.shownAmount = (cents, code) => code === currency.code ? formatMoney(cents, currency) : undefined;
+        total.requested = () => req.shownAmount?.(price.cents, currency.code) ?? formattedAmount(req.amountCents, req.currency, answer.offer.provider);
         const quoted = props.timed_list?.timer ? total.requested() : undefined;
         const showTotal = (payable = quoted, charge?: Charge) => {
           total.amount = payable;
