@@ -993,12 +993,12 @@ export class LgEngine {
     wireMapsFields(root, { emit: (type, fields) => this.enqueue(type, this.currentSection(), fields) });
     // The noted entries count like entries made now, on their own screen only.
     if (this.visiblePageIndices().includes(0)) for (const [input, value] of early) {
+      input.value = value;
       /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
       if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
       if (this.handleInputEvent(input, true)) continue;
       /*LG_DYN*/ if (__LG_DYN__) {
         // The packs hear of it as of a later entry. A ZIP lookup leaves the noted fields alone.
-        for (const type of ["input", "change"]) input.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: early }));
       } /*END_LG_DYN*/
     }
     this.enterPage(null, false, true, savedPage);
