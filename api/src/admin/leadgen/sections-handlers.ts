@@ -34,6 +34,7 @@ import {
 // the SAME serve-owned pieces as the live /lg frame path and the variant
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
+import { highlightCss } from "../../public/leadgen/dynamic/highlight/client/css";
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
@@ -2875,6 +2876,11 @@ function previewDynRoleCss(
     partLookSheet(LOOK_SCOPE, parts, design.breakpoints, { design, levels });
 }
 
+/** The canvas runs no visitor script, so it takes the sheet the Highlight's script adds on the page. */
+const canvasHighlightCss = (nodes: LeadgenComponentNode[]): string =>
+  packsFor({ sections: [{ components: draftPackComponents(nodes) }] } as unknown as LeadgenPublicConfig).first.includes("highlight")
+    ? highlightCss() : "";
+
 async function previewRuntimeScripts(
   config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
   markupParts: PublicSectionComponent[] | undefined,
@@ -3426,6 +3432,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
         css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
+        (inspector && body.runtime !== true ? canvasHighlightCss(nodes) : "") +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.
@@ -3479,6 +3486,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         ? DYN_DIMMED_BUTTON_CSS.replaceAll("#lg-funnel-root", "[data-funnel-design].lg-preview") : "") +
       answerMediaPreviewCss(renderNodes, !inspector && !dynPage, unitDesign, sectionCtx.preview.theme,
         inspector ? pickedTick(levels.saved, levels.funnel) : undefined) +
+      (inspector && body.runtime !== true ? canvasHighlightCss(nodes) : "") +
       previewDynRoleCss(nodes, themeTokens?.roles ?? resolveTokens(design).roles, inspector, pageEngine, inspector
         ? { levels, parts: lookNodes, design: unitDesign }
         : undefined) +

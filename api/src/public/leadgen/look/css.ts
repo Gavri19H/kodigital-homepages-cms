@@ -880,6 +880,12 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const at = baseDecls.findIndex(([p]) => p === `margin-${side}`);
     if (at >= 0) out.push(rule(edge.map(sel => scoped(scope, sel)), baseDecls.splice(at, 1)));
   }
+  // The Highlight's number is an inline strong, and space above or below moves nothing around an inline element. No weight of
+  // its own, so the tile row still hides the number and a grid look keeps its layout.
+  if (def.id === "big_number" && (c.has("box.pad.top") || c.has("box.pad.bottom"))) {
+    const number = els.filter(el => el.sel === "figure.lg-dyn-highlight > strong").flatMap(el => forms(scope, el, partScope));
+    if (number.length) out.push(`:where(${number.join(",")}){display:block}`);
+  }
   if (c.has("box.fit")) {
     // A role may declare the image/video itself or its media wrapper. Leave nested parts alone.
     const media = els.flatMap(el => el.pseudo ? [] : forms(scope, el, partScope))

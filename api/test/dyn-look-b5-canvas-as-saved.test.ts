@@ -82,7 +82,9 @@ describe("the inner space above a Highlight number", () => {
   const seen = (ids: string[]) => {
     const w = globalThis as any, at = (id: string) => w.document.querySelector(`[data-question-id="${id}"],[data-lg-dyn-id="${id}"]`);
     const all = ids.map(id => {
-      const before = at("t_" + id), figure = at(id)?.querySelector("figure"), number = figure?.querySelector("[data-hl-value]");
+      const before = at("t_" + id), figure = at(id)?.querySelector("figure"), digits = figure?.querySelector("[data-hl-value]");
+      // A row of tiles hides the number: its first tile is what stands there.
+      const number = digits?.getClientRects().length ? digits : figure?.querySelector("[data-hl-tile-value]");
       if (!before || !number) return null;
       const s = w.getComputedStyle(number.parentElement), f = w.getComputedStyle(figure);
       return { id, gap: Math.round(number.getBoundingClientRect().top - before.getBoundingClientRect().bottom), tall: Math.round(figure.getBoundingClientRect().height),
@@ -97,6 +99,7 @@ describe("the inner space above a Highlight number", () => {
     const ids = cases.map(c => c[0]), page = await both.measure("page", width, seen, ids), editor = await both.measure(where, width, seen, ids);
     console.log("B080", where, width, JSON.stringify({ page, editor }));
     expect(page[0]!.gap - page.at(-1)!.gap, "the page draws all of it").toBe(201);
+    expect(page.at(-1)!.why, "without a space nothing changes").toMatch(/^inline \| 0px \| block \| 0px/);
     const drawn = (list: typeof page) => list.map(({ id, gap, tall }) => ({ id, gap, tall }));
     expect(drawn(editor)).toEqual(drawn(page));
   }, 120_000);
