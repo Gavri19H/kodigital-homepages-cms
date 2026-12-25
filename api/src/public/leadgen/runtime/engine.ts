@@ -996,7 +996,7 @@ export class LgEngine {
       input.value = value;
       /*LG_DYN*/ // A secret or replaced field lost its mark at boot: only its own pack may read it.
       if (!__LG_DYN__ || input.matches(INPUT_SEL)) /*END_LG_DYN*/
-      continue;
+      if (this.handleInputEvent(input, true)) continue;
       /*LG_DYN*/ if (__LG_DYN__) {
         // The packs hear of it as of a later entry. A ZIP lookup leaves the noted fields alone.
         for (const type of ["input", "change"]) input.dispatchEvent(new CustomEvent(type, { bubbles: true, detail: early }));
@@ -2009,7 +2009,7 @@ export class LgEngine {
         internalField = mapped;
       }
     }
-    if (internalField === "") return;
+    if (internalField !== "~") return;
 
     const { type, checked, value: text } = input as HTMLInputElement;
     let value: unknown = type === "checkbox" ? checked : text || "";
