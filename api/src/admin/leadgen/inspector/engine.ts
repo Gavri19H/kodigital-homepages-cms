@@ -1931,20 +1931,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function inUse(owner) { return !!owner.record && (owner.name !== primaryOwner || (!!primary && primary.owner === owner)); }
   function sameAt(left, path, right, at) { return JSON.stringify(readPath(left, path)) === JSON.stringify(readPath(right, at)); }
   // What stands there at a press on Save: every record's changed settings with their values, or why it can't be read.
-  // While an earlier write is on its way, a value is a change when it differs from what was stored before it or by it.
+  // While an earlier press is on its way or waits for its turn, a value is a change when it differs from what was stored
+  // before that press or will be by it: a value put back since is stored again.
+  var waiting = []; // {name, note} of every press whose turn is not over
   function notePress() {
     var press = Object.create(null);
     Object.keys(providers).forEach(function (name) {
       var owner = providers[name];
       if (!inUse(owner)) return;
-      var note = press[name] = { writes: new Map() };
+      var note = press[name] = { owner: owner, writes: new Map() };
       try { note.record = cloneRecord(providerDraft(owner)); } catch (error) { note.error = error; return; }
       var writes = new Map(owner.saving ? owner.saving.paths : []);
+      var earlier = waiting.filter(function (item) { return item.name === name; }).map(function (item) { return item.note; });
+      earlier.forEach(function (before) { before.writes.forEach(function (item, initial) { writes.set(initial, item.write); }); });
       owner.paths.forEach(function (write, initial) { writes.set(initial, write); });
       writes.forEach(function (write, initial) {
         var path = pathForRecord(owner.record, write.path, write.bound);
         if (path === undefined || (sameAt(owner.snapshot, initial, note.record, path) &&
-            (!owner.saving || sameAt(owner.saving.snapshot, initial, note.record, path)))) return;
+            (!owner.saving || sameAt(owner.saving.snapshot, initial, note.record, path)) &&
+            earlier.every(function (before) {
+              var item = before.writes.get(initial);
+              return !item || sameAt(before.record, item.path, note.record, path);
+            }))) return;
         note.writes.set(initial, { path: path, write: write });
       });
     });
@@ -1976,6 +1984,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       });
     }
     if (!inUse(owner)) return;
+    // Registered again as another record (another theme was assigned): the note is not for this one.
+    if (owner !== note.owner && ['id', 'public_id', 'theme_id'].some(function (key) { return !sameAt(owner.record, key, note.record, key); })) return;
     var sent = cloneRecord(owner.snapshot), paths = [], writes = new Map(owner.paths);
     note.writes.forEach(function (item, initial) {
       var path = item.path;
@@ -2051,13 +2061,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var except = (options && options.except) || [];
     var press = (options && options.press) || notePress();
     var report = { saved: [], failed: [] };
+    var turns = Object.keys(press).filter(function (name) { return except.indexOf(name) === -1; })
+      .map(function (name) { return { name: name, note: press[name] }; });
+    waiting = waiting.concat(turns);
     saveQueue = saveQueue.then(function () {
       var next = Promise.resolve();
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
         next = next.then(function () { return saveOwner(name, press[name], report); }).catch(function (error) {
           report.failed.push({ owner: name, message: String(error && error.message || error) });
-        });
+        }).then(function () { waiting = waiting.filter(function (item) { return item.name !== name || turns.indexOf(item) === -1; }); });
       });
       return next.then(function () {
         unread().forEach(function (item) {
