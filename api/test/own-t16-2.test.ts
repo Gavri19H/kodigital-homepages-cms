@@ -179,7 +179,7 @@ describe("own check", () => {
     expect(t.val()).toBe(id === "B" ? "77" : "10");
   });
   it("any order of typing, pressing and answers, some refused", async () => {
-    let seed = 7; const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % 65536 % n;
+    let seed = 7; const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 65536 | 0) % n;
     const bad: string[] = [];
     for (let run = 0; run < 40; run++) {
       const t = setup(); t.s.hold = true; t.block(); let log = "", pressed = "10", typed = "10", opened = false;
