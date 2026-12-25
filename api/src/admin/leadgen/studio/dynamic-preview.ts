@@ -42,9 +42,11 @@ function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, d
       const price = productPrice(answer, product);
       const unit = (cents: number) => money(perUnit(cents, product.interval, props.mode === "one_tap" ? "total" : props.price_shown));
       return { key: product.key, name: product.name, total: money(price.cents), price: unit(price.cents),
+        unit: props.price_shown === "total" || product.interval.unit === "once" ? undefined
+          : money(perUnit(price.cents, product.interval, props.price_shown)),
         comparison: props.mode === "one_tap" ? addonComparison(props.items?.[product.key]?.compare_at_cents, price.cents, answer.currency) : undefined,
         crossed: price.crossed === undefined ? undefined : money(price.crossed),
-        crossedUnit: props.cross_unit && price.crossed !== undefined ? unit(price.crossed) : undefined, badge: price.badge };
+        crossedUnit: props.cross_unit && price.crossed !== undefined ? money(perUnit(price.crossed, product.interval, props.price_shown)) : undefined, badge: price.badge };
     }),
   });
 }

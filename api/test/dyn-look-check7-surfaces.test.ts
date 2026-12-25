@@ -109,7 +109,10 @@ it("selects a badged product in plans-only, buy and one-tap Checkout drawings", 
       expect(html).toContain(`data-l9-plan="${picked.key}" data-l9-preview-plan aria-checked="true" data-picked`);
       expect(html).toContain(`<span data-l9-badge>${badge}</span>`);
     } else {
-      expect(html).toContain(`data-l9-preview-plan data-picked><span><b>${props.items![picked.key]!.name}</b><small>${badge}</small>`);
+      // The buy cards are the page's own cards now (contract section 30): the badge stands in the picked card.
+      const card = html.slice(html.indexOf(`data-l9-plan="${picked.key}"`));
+      expect(card).toMatch(/^[^>]* data-picked>/);
+      expect(card.slice(0, card.indexOf("</button>"))).toContain(`<b data-l9-name>${props.items![picked.key]!.name}</b><span data-l9-badge>${badge}</span>`);
     }
   }
 });
