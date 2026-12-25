@@ -9,7 +9,7 @@ const mine = SCREENS.filter((_, i) => i % parts === part % parts), rows: Obj[] =
 const SANDBOX = /serviceWorker.*sandboxed/;
 let kit: Awaited<ReturnType<typeof openScreens>>;
 beforeAll(async () => { kit = await openScreens(); }, 100_000);
-afterAll(() => kit?.close());
+afterAll(() => kit?.close(), 60_000);
 
 function row(setting: string, start: string, value: unknown, place: string, expected: string, got: string, answer: string, t: number) {
   const line = { script: "ts-screens", setting, start, value, width: null, place, expected, got, contract: SCREENS.find(s => s.id === setting)?.contract ?? "28.A A7", answer, ms: Date.now() - t };

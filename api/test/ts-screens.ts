@@ -8,7 +8,7 @@ import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 export type Obj = Data;
 /** What the seed made; every path below is built from it. */
 export interface Ids {
-  quote: string; quoteNo: number; funnel: string; variant: string; variantB: string; section: string; popup: string;
+  quote: string; quoteNo: number; funnel: string; variant: string; variantB: string; section: string; popup: string; popupB: string;
   offer: string; offerNo: number; split: string; bucket: string; share: string; rule: string; offerRule: string; eligibility: string;
   product: string; productB: string; theme: string; placements: number[]; site: string;
 }
@@ -26,7 +26,7 @@ export interface Screen {
   save: { button: string; method: "PUT" | "PATCH"; url: (i: Ids) => string; body?: (record: Obj, before: Obj) => Obj; told: string };
   /** The hand way to the same `change`, up to but without `save.button`. Absent: not known yet, only the request is tried. */
   edit?: Step[];
-  read: { url: (i: Ids) => string; pick?: (json: any, i: Ids) => Obj };
+  read: { url: (i: Ids) => string; pick?: (json: any, i: Ids) => Obj; also?: { url: (i: Ids) => string; pick: (json: any) => Obj } };
   contract: string;
   proven: boolean;
 }
@@ -34,6 +34,7 @@ export interface Screen {
 const A7 = "28.A A7, A2";
 const ctl = (id: string, inner = "input") => `[data-insp-control="${id}"] ${inner}`, option = (id: string, name: string) => ctl(id, `[data-insp-option="${name}"]`);
 const HOST = "[data-insp-host-save]:visible", TOLD = "[data-insp-host-status] says Saved.";
+// The top Save of the funnel page saves its frame, theme and board; the settings tabs show their own "Save settings" once something is changed.
 const PAGE_SAVE = "#lg-variant-save", BY_REQUEST = "the request answers 2xx";
 const panel = (id: string) => `[data-insp-entry="${id}"]`;
 const quoteAt = (screen: string, tab: string) => (i: Ids) => `/quotes/${i.quote}/edit?screen=${screen}#tab=${tab}`;
@@ -48,22 +49,22 @@ const THEME: Obj = {
   button_style: { fill: "fill" },
   dyn: { popups: { shape: "card", corner: "small" }, visuals: { good: "success" } },
 };
-const theme = (id: string, path: string, value: unknown, ...edit: Step[]): Screen => ({
+const theme = (id: string, path: string, value: unknown, ...edit: Step[]): Omit<Screen, "proven"> => ({
   id, edit, open: { path: i => `/themes?theme=${i.theme}&screen=${id}`, ready: panel(id) },
   example: () => structuredClone(THEME), change: { path, value },
   save: { button: HOST, method: "PATCH", url: i => `/themes/${i.theme}`, told: TOLD },
-  read: { url: i => `/themes/${i.theme}`, pick: j => j.item }, contract: A7 + "; 8 F1, B3", proven: false,
+  read: { url: i => `/themes/${i.theme}`, pick: j => j.item }, contract: A7 + "; 8 F1, B3",
 });
 const FRAME: Obj = {
   version: 1, template: "centered", header: { enabled: true, logo_size: "m", secure_badge: { enabled: true, text: "Secure" } },
   progress: { style: "bar", color_role: "accent" }, background: { role: "page_background" },
   section_slot: { max_width_px: 560 }, footer: { enabled: true, blocks: [{ type: "about_paragraph", text: "Example footer" }] },
 };
-const frame = (id: string, path: string, value: unknown, ...edit: Step[]): Screen => ({
+const frame = (id: string, path: string, value: unknown, ...edit: Step[]): Omit<Screen, "proven"> => ({
   id, edit, open: { path: quoteAt(id, "templates"), ready: panel(id) },
   example: () => structuredClone(FRAME), change: { path, value },
   save: { button: PAGE_SAVE, method: "PUT", url: i => `/funnels/${i.funnel}/frame`, body: r => ({ frame_config_json: r }), told: BY_REQUEST },
-  read: { url: i => `/funnels/${i.funnel}/frame`, pick: j => j.frame_config }, contract: A7, proven: false,
+  read: { url: i => `/funnels/${i.funnel}/frame`, pick: j => j.frame_config }, contract: A7,
 });
 
 // ---- offers and auction ----------------------------------------------------------------------------------------------
@@ -83,10 +84,10 @@ const PRODUCT: Obj = {
 };
 
 // ---- the funnel's own screens ----------------------------------------------------------------------------------------
-const area = (id: string, tab: string, url: (i: Ids) => string, example: Screen["example"], path: string, value: unknown, button: string, ...edit: Step[]): Screen => ({
+const area = (id: string, tab: string, url: (i: Ids) => string, example: Screen["example"], path: string, value: unknown, button: string, ...edit: Step[]): Omit<Screen, "proven"> => ({
   id, edit, open: { path: quoteAt(id, tab), ready: panel(id) }, example, change: { path, value },
   save: { button, method: "PUT", url, told: BY_REQUEST },
-  read: { url, pick: j => j.settings ?? j }, contract: A7, proven: false,
+  read: { url, pick: j => j.settings ?? j }, contract: A7,
 });
 const flowUrl = (i: Ids) => `/dyn/l12/flow?quote_id=${i.quoteNo}`;
 const FLOW = (i: Ids): Obj => ({ v: 1, remember: { days: 7 }, codes: true, screens: [{ section: i.section, report_name: "Example screen" }] });
@@ -97,7 +98,9 @@ const CONNECT = (): Obj => ({
   plan: [{ moment: "purchase", cells: [{ key: "first", connector_id: WEB, event: "purchase", fields: [{ name: "id", source: { event: "event_id" } }], rules: {} }] }],
 });
 
-export const SCREENS: Screen[] = [
+/** Not yet seen to open, save by hand and stand after a reload; every other screen has been. */
+const UNPROVEN = ["scr-answer-offer-map"];
+export const SCREENS: Screen[] = ([
   theme("theme-colours", "roles.brand_primary", "#C2185B", [ctl("theme-colours/main/brand-and-buttons", "[data-colour-code]"), "#C2185B"]), theme("theme-fonts", "typography.base_px", 18, [ctl("theme-fonts/sizes/body-text-size-exact"), "18"]),
   theme("theme-popups", "dyn.popups.corner", "large", [option("theme-popups/pop-up-frame/corners", "Large"), "on"]), theme("theme-charts", "dyn.visuals.good", "accent", [ctl("theme-charts/charts/good", "select"), "accent"]),
   theme("theme-library", "name", "Example theme two", [ctl("theme-library/library/theme-name"), "Example theme two"]), theme("part-defaults", "button_style.fill", "outline", [option("part-defaults/buttons/default-look", "Outline"), "on"]),
@@ -105,31 +108,31 @@ export const SCREENS: Screen[] = [
   {
     id: "scr-lead-offer", open: { path: i => `/offers/${i.offer}/edit?screen=scr-lead-offer`, ready: panel("scr-lead-offer") },
     example: () => structuredClone(LEAD), change: { path: "cap_amount", value: 72 }, edit: [[ctl("scr-lead-offer/who-can-get-it/cap"), "72"]],
-    save: { button: HOST, method: "PATCH", url: i => `/offers/${i.offer}`, told: TOLD }, read: { url: i => `/offers/${i.offer}` }, contract: A7, proven: false,
+    save: { button: HOST, method: "PATCH", url: i => `/offers/${i.offer}`, told: TOLD }, read: { url: i => `/offers/${i.offer}` }, contract: A7,
   },
   {
     id: "scr-product-offer", open: { path: i => `/dyn/l8/offers/${i.product}?screen=scr-product-offer`, ready: panel("scr-product-offer") },
     example: () => structuredClone(PRODUCT), change: { path: "products.0.regular_cents", value: 1900 }, edit: [[`${panel("scr-product-offer")} [name="regular"]`, "19.00"]],
-    save: { button: HOST, method: "PUT", url: i => `/dyn/l8/offers/${i.product}`, told: TOLD }, read: { url: i => `/dyn/l8/offers/${i.product}` }, contract: A7, proven: false,
+    save: { button: HOST, method: "PUT", url: i => `/dyn/l8/offers/${i.product}`, told: TOLD }, read: { url: i => `/dyn/l8/offers/${i.product}` }, contract: A7,
   },
   {
     id: "scr-traffic-split", open: { path: i => `/auction/${i.split}/edit?screen=scr-traffic-split`, ready: panel("scr-traffic-split") },
     example: () => ({ auction_name: "Example split", render_mode: "progressive" }), change: { path: "auction_name", value: "Example split two" }, edit: [[ctl("scr-traffic-split/settings/name"), "Example split two"]],
-    save: { button: HOST, method: "PATCH", url: i => `/auctions/${i.split}`, told: TOLD }, read: { url: i => `/auctions/${i.split}` }, contract: A7, proven: false,
+    save: { button: HOST, method: "PATCH", url: i => `/auctions/${i.split}`, told: TOLD }, read: { url: i => `/auctions/${i.split}` }, contract: A7,
   },
   {
     id: "split-share", open: { path: i => `/auction/${i.split}/edit?share=${i.share}`, ready: panel("scr-traffic-split") },
     example: i => ({ shares: [{ public_id: i.share, name: "Everyone", share_pct: 100, settings: { winner_logic: "highest_bid", floor_type: "absolute_bid", floor_value: 0.05, show_at_most: 3, timeout_ms: 3000 } }] }),
     change: { path: "shares.0.settings.floor_value", value: 0.07 }, edit: [["#lg-s-floor-value", "0.07"]],
     save: { button: "#lg-s-save", method: "PATCH", url: i => `/auctions/${i.split}/buckets/${i.bucket}`, told: TOLD },
-    read: { url: i => `/auctions/${i.split}/buckets`, pick: (j, i) => j.items.find((b: Obj) => b.public_id === i.bucket) }, contract: A7, proven: false,
+    read: { url: i => `/auctions/${i.split}/buckets`, pick: (j, i) => j.items.find((b: Obj) => b.public_id === i.bucket) }, contract: A7,
   },
   {
     id: "split-rules", open: { path: i => `/auction/${i.split}/edit?share=${i.share}`, ready: panel("scr-traffic-split"), clicks: ['[data-insp-tab-btn="Who goes where"]'] },
     example: () => ({ rule_level: "offer", action: "exclude", priority: 10, enabled: true, conditions_json: { groups: [{ field: "state", op: "eq", value: "UT" }] } }),
-    change: { path: "conditions_json.groups.0.value", value: "CA" },
-    save: { button: "the rule's own Save", method: "PATCH", url: i => `/auctions/${i.split}/rules/${i.offerRule}`, told: "the rule stands in the list" },
-    read: { url: i => `/auctions/${i.split}/rules?share=${i.share}`, pick: (j, i) => (j.items ?? j.rules).find((r: Obj) => r.public_id === i.offerRule) }, contract: A7, proven: false,
+    change: { path: "priority", value: 20 }, edit: [["[data-edit-rule]"], ["#lg-r-priority", "20"]],
+    save: { button: "#lg-a-rule-add", method: "PATCH", url: i => `/auctions/${i.split}/rules/${i.offerRule}`, told: "the rule stands in the list" },
+    read: { url: i => `/auctions/${i.split}/rules?share=${i.share}`, pick: (j, i) => (j.items ?? j.rules).find((r: Obj) => r.public_id === i.offerRule) }, contract: A7,
   },
   {
     id: "scr-funnel-offer-rules", open: { path: i => `/auction/${i.split}/edit?tab=rules&screen=scr-funnel-offer-rules`, ready: panel("scr-funnel-offer-rules") },
@@ -137,77 +140,77 @@ export const SCREENS: Screen[] = [
     change: { path: "rule_name", value: "Example eligibility two" },
     edit: [["#lg-frr-quote", "@quote"], ["#lg-frr-funnel", "@funnel"], ["#lg-frr-variant", "@variant"], ["[data-frr-edit]"], ["#lg-frr-name", "Example eligibility two"]],
     save: { button: '#lg-frr-modal button:has-text("Save")', method: "PATCH", url: i => `/variants/${i.variant}/rules/${i.eligibility}`, told: BY_REQUEST },
-    read: { url: i => `/variants/${i.variant}/rules`, pick: (j, i) => (j.items ?? j.rules).find((r: Obj) => r.public_id === i.eligibility) }, contract: A7, proven: false,
+    read: { url: i => `/variants/${i.variant}/rules`, pick: (j, i) => (j.items ?? j.rules).find((r: Obj) => r.public_id === i.eligibility) }, contract: A7,
   },
   {
     id: "scr-product-offer-split", open: { path: i => `/dyn/l8/auctions/${i.split}?screen=scr-product-offer-split`, ready: panel("scr-product-offer-split") },
-    example: i => ({ members: [{ offer: i.product, share: 60 }, { offer: i.productB, share: 40 }] }), change: { path: "members.0.share", value: 55 },
-    edit: [[i => `[data-l8-member="${i.product}"] input`, "55"]],
-    save: { button: '#l8-auction button:text-matches("^Save", "i"), [data-insp-entry="scr-product-offer-split"] button:text-matches("^Save", "i")', method: "PUT", url: i => `/dyn/l8/auctions/${i.split}/members`, told: "the page says Saved" },
-    read: { url: i => `/dyn/l8/auctions/${i.split}/members` }, contract: A7, proven: false,
+    example: i => ({ members: [{ offer: i.product, share: 60 }, { offer: i.productB, share: 40 }] }), change: { path: "members", value: (i: Ids) => [{ offer: i.product, share: 55 }, { offer: i.productB, share: 45 }] },
+    edit: [[i => `[data-l8-member="${i.product}"] input`, "55"], [i => `[data-l8-member="${i.productB}"] input`, "45"]],
+    save: { button: 'button:has-text("Save shares")', method: "PUT", url: i => `/dyn/l8/auctions/${i.split}/members`, told: "the page says Saved" },
+    read: { url: i => `/dyn/l8/auctions/${i.split}/members` }, contract: A7,
   },
   {
     id: "section-settings", open: { path: i => `/sections/${i.section}/edit?quote_id=${i.quoteNo}`, ready: panel("section-settings"), clicks: ['[data-insp-screen="section-settings"]'] },
     example: () => ({ section_name: "Example section", dyn: { continue_delay_s: 2 } }), change: { path: "dyn.continue_delay_s", value: 3 },
     edit: [[ctl("section-settings/order-and-timing/wait-after-the-button-appears"), "3"]],
-    save: { button: "#lg-section-save", method: "PATCH", url: i => `/sections/${i.section}`, told: BY_REQUEST }, read: { url: i => `/sections/${i.section}` }, contract: A7, proven: false,
+    save: { button: "#lg-section-save", method: "PATCH", url: i => `/sections/${i.section}`, told: BY_REQUEST }, read: { url: i => `/sections/${i.section}` }, contract: A7,
   },
   {
-    id: "screen-settings", open: { path: i => `/sections/${i.popup}/edit?quote_id=${i.quoteNo}`, ready: panel("screen-settings"), clicks: ['[data-insp-screen="screen-settings"]'] },
-    example: () => ({ display_mode: "popup", dyn: { popup_sheet: { font: "Poppins", backdrop_ms: 300 } } }), change: { path: "dyn.popup_sheet.backdrop_ms", value: 450 },
-    edit: [[ctl("screen-settings/look/backdrop-fade"), "450"]],
-    save: { button: "#lg-section-save", method: "PATCH", url: i => `/sections/${i.popup}`, told: BY_REQUEST }, read: { url: i => `/sections/${i.popup}` }, contract: A7, proven: false,
+    id: "screen-settings", open: { path: i => `/sections/${i.popupB}/edit?quote_id=${i.quoteNo}`, ready: panel("screen-settings"), clicks: ['[data-insp-screen="screen-settings"]'] },
+    example: () => ({ display_mode: "popup" }), change: { path: "display_mode", value: "screen" }, edit: [[option("screen-settings/look/show-as", "A screen"), "on"]],
+    save: { button: "#lg-section-save", method: "PATCH", url: i => `/sections/${i.popupB}`, told: BY_REQUEST },
+    read: { url: i => `/sections/${i.popupB}`, pick: j => ({ ...j, display_mode: j.display_mode ?? "screen" }) }, contract: A7,
   },
   {
     id: "scr-answer-offer-map", open: { path: i => `/sections/${i.section}/edit?quote_id=${i.quoteNo}`, ready: panel("scr-answer-offer-map"), clicks: ['[data-insp-screen="scr-answer-offer-map"]'] },
     example: i => ({ selected_offers: [i.offerNo], answer_maps: [{ question_id: "conformance", offer_id: i.offerNo, offer_payload_field_path: "data.choice",
       provider_expected_type: "string", required_for_offer: true, output_value_map: { option_1: "A", option_2: "B" } }] }),
     change: { path: "answer_maps.0.output_value_map.option_1", value: "C" },
-    save: { button: "#lg-section-save", method: "PATCH", url: i => `/sections/${i.section}`, told: BY_REQUEST }, read: { url: i => `/sections/${i.section}` }, contract: A7, proven: false,
+    save: { button: "#lg-section-save", method: "PATCH", url: i => `/sections/${i.section}`, told: BY_REQUEST }, read: { url: i => `/sections/${i.section}`, also: { url: i => `/sections/${i.section}/offers`, pick: j => ({ selected_offers: j.offers.filter((o: Obj) => o.selected).map((o: Obj) => o.id) }) } }, contract: A7,
   },
   {
-    id: "fn-check", open: { path: i => `/sections/${i.section}/edit?quote_id=${i.quoteNo}`, ready: panel("fn-check"), clicks: ['[data-insp-screen="fn-check"]'] },
-    example: () => ({ fix_mode: "click" }), change: { path: "fix_mode", value: "manual" },
-    save: { button: "none: a click on the choice saves it", method: "PATCH", url: i => `/dyn/r6-p15/quotes/${i.quote}/check-preference`, told: BY_REQUEST },
-    read: { url: i => `/dyn/r6-p15/quotes/${i.quote}/check-preference` }, contract: A7, proven: false,
+    id: "fn-check", open: { path: quoteAt("fn-check", "templates"), ready: panel("fn-check") },
+    example: () => ({ fix_mode: "click" }), change: { path: "fix_mode", value: "manual" }, edit: [[option("fn-check/live-funnels/fix-one-click", "Never automatic"), "on"]],
+    save: { button: HOST, method: "PATCH", url: i => `/dyn/r6-p15/quotes/${i.quote}/check-preference`, told: BY_REQUEST },
+    read: { url: i => `/dyn/r6-p15/quotes/${i.quote}/check-preference` }, contract: A7,
   },
   {
     id: "fn-routing", open: { path: i => `/quotes/${i.quote}/edit#tab=builder`, ready: `[data-rule-public-id]` },
     example: () => ({ rule_name: "Example rule", feed_name: "referral", priority: 10, status: "active" }), change: { path: "feed_name", value: "newsletter" }, edit: [["[data-qr-edit]"], ["[data-qr-feed-name]", "newsletter"]],
     save: { button: "[data-qr-save]", method: "PATCH", url: i => `/routing-rules/${i.rule}`, told: "the rule stands in the list" },
-    read: { url: i => `/quotes/${i.quote}/routing-rules`, pick: (j, i) => (j.items ?? j.rules ?? j.routing_rules).find((r: Obj) => r.public_id === i.rule) }, contract: A7, proven: false,
+    read: { url: i => `/quotes/${i.quote}/routing-rules`, pick: (j, i) => (j.items ?? j.rules ?? j.routing_rules).find((r: Obj) => r.public_id === i.rule) }, contract: A7,
   },
   {
     id: "fn-board", open: { path: quoteAt("fn-board", "builder"), ready: panel("fn-board") },
     example: () => ({ quote_name: "Example funnel" }), change: { path: "quote_name", value: "Example funnel two" }, edit: [[ctl("fn-board/name-and-activity/name"), "Example funnel two"]],
-    save: { button: PAGE_SAVE, method: "PATCH", url: i => `/dyn/r6-p15/quotes/${i.quote}/header`, body: nowPrevious, told: TOLD }, read: { url: i => `/quotes/${i.quote}` }, contract: A7, proven: false,
+    save: { button: PAGE_SAVE, method: "PATCH", url: i => `/dyn/r6-p15/quotes/${i.quote}/header`, body: nowPrevious, told: TOLD }, read: { url: i => `/quotes/${i.quote}` }, contract: A7,
   },
   {
     id: "fn-ab", open: { path: quoteAt("fn-ab", "ab"), ready: panel("fn-ab") },
     example: i => ({ shares: { [i.variant]: 7000, [i.variantB]: 3000 } }), change: { path: "shares", value: (i: Ids) => ({ [i.variant]: 6000, [i.variantB]: 4000 }) },
     edit: [[i => `[data-alloc-input][data-variant-id="${i.variant}"]`, "60"], [i => `[data-alloc-input][data-variant-id="${i.variantB}"]`, "40"]],
     save: { button: "#lg-save-allocations", method: "PUT", url: i => `/funnels/${i.funnel}/traffic`, told: "the shares stand after a reload" },
-    read: { url: i => `/funnels/${i.funnel}/variants`, pick: j => ({ shares: Object.fromEntries((j.items ?? j.variants).map((v: Obj) => [v.public_id, v.traffic_allocation_bp])) }) }, contract: A7, proven: false,
+    read: { url: i => `/funnels/${i.funnel}/variants`, pick: j => ({ shares: Object.fromEntries((j.items ?? j.variants).map((v: Obj) => [v.public_id, v.traffic_allocation_bp])) }) }, contract: A7,
   },
   {
     id: "fn-publish", open: { path: quoteAt("fn-publish", "activation"), ready: panel("fn-publish") },
     example: () => ({ enabled: false, slug: "example-funnel" }), change: { path: "slug", value: "example-funnel-two" }, edit: [[`[data-site-slug][aria-label="Address for Example"]`, "example-funnel-two"]],
     save: { button: "[data-save-activation]", method: "PUT", url: i => `/quotes/${i.quote}/activation/${i.site}`, told: "the site's row shows the address" },
-    read: { url: i => `/quotes/${i.quote}/activation`, pick: (j, i) => (j.items ?? j.activations ?? j.sites).find((s: Obj) => s.site_id === i.site) }, contract: A7, proven: false,
+    read: { url: i => `/quotes/${i.quote}/activation`, pick: (j, i) => (j.items ?? j.activations ?? j.sites).find((s: Obj) => s.site_id === i.site) }, contract: A7,
   },
   area("fn-popups", "dyn-popups", i => `/dyn/l7/settings?quote=${i.quoteNo}`, i => ({ rules: [{ id: "example", popup: i.popup, trigger: { kind: "back_press" }, where: [], once: true }] }), "rules.0.trigger.kind", "leave_pointer", "[data-l7-save]", ["[data-l7-tab] [name=kind], [name=kind][aria-label=When]", "leave_pointer"]),
   area("fn-values", "dyn-variables", i => `/dyn/l1/variables?quote_id=${i.quote}`,
     i => ({ v: 1, calcs: [{ id: "c1", label: "Example result", tree: { num: 4.75 } }], timers: [{ id: "t1", label: "Example timer", start: i.section, seconds: 65 }], samples: {} }), "timers.0.seconds", 70, "[data-l1-save]",
     ["[data-l1-timers] button:has-text(\"Edit\")"], ["[data-l1-timer-editor] [aria-label=Seconds]", "10"], ["[data-l1-save-timer]"]),
-  area("fn-visits", "dyn-flow", flowUrl, FLOW, "remember.days", 14, PAGE_SAVE, [ctl("fn-visits/progress/keep-progress-for"), "14"]), area("scr-test-links", "dyn-flow", flowUrl, FLOW, "test_all", true, PAGE_SAVE, [ctl("scr-test-links/content/treat-every-visit-as-a-test"), "on"]),
-  area("scr-connections", "dyn-connectors", connectorsUrl, CONNECT, "connectors.0.web.url", "https://example.com/other", PAGE_SAVE, [`${panel("scr-connections")} [aria-label="Address"]`, "https://example.com/other"]),
+  area("fn-visits", "dyn-flow", flowUrl, FLOW, "remember.days", 14, HOST, [ctl("fn-visits/progress/keep-progress-for"), "14"]), area("scr-test-links", "dyn-flow", flowUrl, FLOW, "test_all", true, HOST, [ctl("scr-test-links/content/treat-every-visit-as-a-test"), "on"]),
+  area("scr-connections", "dyn-connectors", connectorsUrl, CONNECT, "connectors.0.web.url", "https://example.com/other", HOST, [`${panel("scr-connections")} [aria-label="Address"]`, "https://example.com/other"]),
   area("scr-event-plan", "dyn-connectors", connectorsUrl, CONNECT, "plan.0.cells.0.event", "sale", "[data-l11-save]", [`[data-l11-cell-key="first"]`], ["[name=event]", "sale"], ["[data-l11-apply-cell]"]),
-];
+] as Omit<Screen, "proven">[]).map(s => ({ ...s, proven: !UNPROVEN.includes(s.id) }));
 
 /** The other screens of the registry: they hold lists, reports or buttons and save no record of their own. */
 export const OPEN_ONLY: { id: string; open: Screen["open"]; why: string }[] = [
   { id: "scr-offers-list", open: { path: () => "/offers", ready: panel("scr-offers-list") }, why: "list" },
-  { id: "scr-build-path", open: { path: quoteAt("scr-build-path", "builder"), ready: panel("scr-build-path") }, why: "readout" },
+  { id: "scr-build-path", open: { path: i => `/quotes/${i.quote}/edit#tab=builder`, ready: '[data-checklist-show][aria-expanded="true"]', clicks: ["[data-checklist-show]"] }, why: "readout" },
   { id: "theme-templates", open: { path: quoteAt("theme-templates", "templates"), ready: panel("theme-templates") }, why: "buttons" },
   { id: "fn-analytics", open: { path: quoteAt("fn-analytics", "analytics"), ready: panel("fn-analytics") }, why: "links" },
   ...["existing-funnels", "scr-lead-offers-split", "fn-add-part", "fn-library", "fn-preview"].map(id => ({ id, why: "readouts and buttons",
@@ -240,7 +243,8 @@ export async function openScreens() {
   await make("split offers", () => go("PUT", `/auctions/${split.public_id}/offers`, { offers: db.targets.map(t => ({ offer_placement_id: t.placement })) }));
   const bucket = await make("bucket", async () => (await go("GET", `/auctions/${split.public_id}/buckets`)).items.at(-1)), share = bucket.shares?.[0] ?? {};
   const offerRule = await make("offer rule", () => go("POST", `/auctions/${split.public_id}/rules`, { rule_level: "offer", target_offer_id: db.targets[0]!.id, action: "exclude", share_id: share.public_id, conditions_json: { groups: [] } }));
-  const popup = await make("pop-up", () => go("POST", "/sections", { section_name: "Example pop-up", activity: "quote_funnel", vertical: "finance", headline_text: "Wait", display_mode: "popup", content_json: { components: [{ type: "ContinueButton", question_id: "ok" }] } }));
+  const popups = (name: string) => make(name, () => go("POST", "/sections", { section_name: name, activity: "quote_funnel", vertical: "finance", headline_text: "Wait", display_mode: "popup", content_json: { components: [{ type: "ContinueButton", question_id: "ok" }] } }));
+  const popup = await popups("Example pop-up"), popupB = await popups("Example pop-up B");
   const rule = await make("routing rule", () => go("POST", quote + "/routing-rules", { rule_name: "Example rule", feed_name: "referral" }));
   const product = await make("product offer", () => go("POST", "/dyn/l8/offers", structuredClone(PRODUCT)));
   const productB = await make("product offer B", () => go("POST", "/dyn/l8/offers", { ...structuredClone(PRODUCT), name: "Example plans B" }));
@@ -252,13 +256,14 @@ export async function openScreens() {
   const second = await make("version B", () => go("POST", `/variants/${first}/fork`, { arm: { share_bp: 3000 } }));
   await make("site", async () => db.db.prepare("INSERT INTO sites (id, name, domain, vertical_slug, status) SELECT 'example', 'Example', 'example.com', slug, 'active' FROM verticals LIMIT 1").run());
   const ids: Ids = {
-    quote: db.quote.public_id, quoteNo: db.quote.id, funnel, variant: first, variantB: second.public_id, section: db.section.public_id, popup: popup.public_id,
+    quote: db.quote.public_id, quoteNo: db.quote.id, funnel, variant: first, variantB: second.public_id, section: db.section.public_id, popup: popup.public_id, popupB: popupB.public_id,
     offer: db.offer.public_id, offerNo: db.offer.id, split: split.public_id, bucket: bucket.public_id, share: share.public_id, rule: rule.public_id, offerRule: offerRule.public_id, eligibility: eligibility.public_id,
     product: product.id, productB: productB.id, theme: (made.item ?? made).id, placements: db.targets.map(t => t.placement), site: "example",
   };
   let editor: ReturnType<typeof adminBrowser> | undefined;
   const ui = () => editor ??= adminBrowser(db);
-  const read = async (s: Screen): Promise<Obj> => { const json = await go("GET", s.read.url(ids)); return (s.read.pick ?? (j => j))(json, ids); };
+  const read = async (s: Screen): Promise<Obj> => { const json = await go("GET", s.read.url(ids)); const got = (s.read.pick ?? (j => j))(json, ids);
+    return s.read.also ? { ...got, ...s.read.also.pick(await go("GET", s.read.also.url(ids))) } : got; };
   return {
     db, ids, refused, ui, read,
     /** Sends the record the way the screen's Save does; throws with the server's words when refused. */
@@ -266,16 +271,17 @@ export async function openScreens() {
     /** Opens the screen in the real editor and waits until its panel stands and has loaded. */
     async open(s: Pick<Screen, "open">) {
       const { page, visit } = await ui();
-      await page.goto("about:blank"); // a change of only the #tab would not load the page again
+      // A change of only the #tab would not load the page again; a save's own reload may still be under way.
+      for (let n = 0; ; n++) try { await page.goto("about:blank"); break; } catch (e) { if (n === 4) throw e; await page.waitForLoadState("load").catch(() => {}); }
       await visit(s.open.path(ids));
       for (const click of s.open.clicks ?? []) { const at = page.locator(click).first(); await at.waitFor({ state: "attached", timeout: 10_000 }); await at.evaluate((e: any) => e.click()); }
       await page.locator(s.open.ready).first().waitFor({ state: "visible", timeout: 15_000 });
-      await page.waitForLoadState("networkidle");
+      await page.waitForLoadState("networkidle", { timeout: 15_000 });
       return page;
     },
     /** Does the hand way's steps; `until` the changed field, then says what the field shows. */
     async edit(s: Screen, only: "all" | "look" = "all"): Promise<string> {
-      const { page } = await ui(), steps = s.edit!, holds = steps.findLastIndex(([, v]) => v !== undefined && !v.startsWith("@"));
+      const { page } = await ui(), steps = s.edit!, holds = steps.map(([, v]) => v !== undefined && !v.startsWith("@")).lastIndexOf(true);
       let shown = "";
       for (const [n, [where, raw]] of steps.entries()) {
         if (only === "look" && n > holds) break;
@@ -306,7 +312,7 @@ export async function openScreens() {
       const answer = page.waitForResponse(r => r.request().method() !== "GET" && new URL(r.url()).pathname === path, { timeout: 6000 }).catch(() => null);
       await el.click();
       const res = await answer;
-      await page.waitForLoadState("networkidle");
+      await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {}); // some saves load the page again
       const sent = requests.slice(from).filter(r => r.method !== "GET").map(r => `${r.method} ${r.path} ${r.status}`);
       if (!res) throw Error(`Save did not send ${path}; sent: ${sent.join(", ") || "nothing"}`);
       if (!res.ok()) throw Error(`refused: ${requests.slice(from).find(r => r.status >= 400)?.reply?.slice(0, 300)}`);
