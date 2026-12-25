@@ -1952,7 +1952,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
         if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0;" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
-        return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
+${inspectorHost ? "        sentVariant = deepClone(collectPayload());\n" : ""}        return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
