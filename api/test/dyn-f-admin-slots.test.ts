@@ -96,7 +96,9 @@ describe("empty admin registries", () => {
     // 093ab98f… before. Then the card look's save tells the settings panel whether the server said yes
     // (ui-auctions.ts saveBanner, that script only); e36fb48f… before. Then a refused offer list says why
     // (saveParticipating, that script only); 6bc6893d… before.
-    [auctionPath, "48307398523f52b3e50edbc3fee5d803105d229251a2bd65e03f52d5ffe10fae"],
+    // R6B-29: the rule builder in this page leaves out answers with hidden typing and, where only listed fields work, a typed
+    // field name; with the ui-rules-builder.ts of 2f3f04d0e the page is 48307398… again, nothing else differs.
+    [auctionPath, "70293ac22878b9cd4eddd74cdce4097a84b7a0d52c8dff510a34e16898b23913"],
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.

@@ -50,6 +50,9 @@ it.each(["Weight loss", "Existing activity"])("submits and stores the activity %
     quote_name: "First funnel", activity: "Existing activity", verticals: ["Health"],
   });
   expect(seed.status).toBe(201);
+  // R8-179: the list offers the activities that offers and sections use, not those only a funnel has.
+  db.prepare("INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("lgs_fbc1002words", "Words", "Existing activity", "Health", "Words", '{"components":[]}');
   const doc = miniDocument(await page(db, listPath + "/new"));
   const location = { href: listPath + "/new" };
   const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env(db)));
@@ -88,7 +91,9 @@ it.each(["Weight loss", "Existing activity"])("submits and stores the activity %
   expect(row.activity).toBe(activity);
   await vi.waitFor(() => expect(location.href).toBe(listPath + "/" + row.public_id + "/edit"));
   const next = miniDocument(await page(db, listPath + "/new"));
-  expect(next.querySelectorAll("#lg-q-activity option").find(option => option.value === activity)?.textContent).toBe(activity);
+  const offered = next.querySelectorAll("#lg-q-activity option").map(option => option.value);
+  expect(offered).toContain("Existing activity");
+  expect(offered).not.toContain("Weight loss");
 });
 
 it("uses funnel wording throughout the mounted editor, including accessible labels", async () => {

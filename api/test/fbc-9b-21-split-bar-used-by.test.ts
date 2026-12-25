@@ -125,7 +125,9 @@ it("renders proportional shares and updates them on input and Make shares equal 
   const bar = doc.getElementById("l8-share-bar")!;
   const segments = () => bar.children.map(span => [span.textContent, span.style.width ?? span.getAttribute("style")?.replace("width:", "")]);
   const siblings = bar.parentNode!.children;
-  expect(siblings[siblings.indexOf(bar) - 1]?.querySelector("tbody")?.id).toBe("l8-members");
+  // R7-429: one line between the table and the bar says how offers are split by percentage.
+  expect(siblings[siblings.indexOf(bar) - 1]?.hasAttribute("data-l8-share-help")).toBe(true);
+  expect(siblings[siblings.indexOf(bar) - 2]?.querySelector("tbody")?.id).toBe("l8-members");
   expect(segments()).toEqual([["Plan <A> · 25 %", "25%"], ["Plan B · 75 %", "75%"]]);
   expect(stored()).toBe(before);
   const fetch = mount(doc);

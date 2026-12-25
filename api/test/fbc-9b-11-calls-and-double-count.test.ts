@@ -246,7 +246,8 @@ it("checks all distinct funnel and connector pixels, displays both senders and p
   const ui = await mount({ v: 1, connectors: [fb], plan: [] });
   const before = stored();
   ui.open(fb);
-  const lines = () => ui.editor.querySelectorAll("li").map(li => li.textContent);
+  // R4-14: the log's list of moments that are not wired stands in the same editor; it is no warning.
+  const lines = () => ui.editor.querySelectorAll("li").filter(li => !li.closest("[data-l11-unwired]")).map(li => li.textContent);
   await vi.waitFor(() => expect(lines()).toHaveLength(2));
   expect(lines()[0]).toContain(destination);
   expect(lines()[0]).toContain(pixelA);
@@ -288,7 +289,7 @@ it.each([403, 503])("clears stale warnings and keeps the Facebook editor usable 
   release();
   await Promise.all(ui.fetch.mock.results.map(result => result.value));
   await new Promise(resolve => setTimeout(resolve, 0));
-  expect(ui.editor.querySelector("li,[role=alert]")).toBeNull();
+  expect(ui.editor.querySelectorAll("li,[role=alert]").filter(el => !el.closest("[data-l11-unwired]"))).toEqual([]);
   expect(ui.get("[data-l11-editor-status]").textContent).toBe("");
   expect(ui.get("[data-l11-status]").textContent).toBe("");
   await ui.save();

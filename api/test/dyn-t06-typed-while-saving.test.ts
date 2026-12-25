@@ -85,7 +85,7 @@ const box: Field = {
 const funnelName: Field = { async show(p) { await p.locator("[data-tab=builder]").click(); await visible(p, '[data-insp-tab-btn="Name and activity"]').click(); }, at: p => visible(p, 'input[aria-label="Name"]'), value: n => "Name " + n };
 const backLabel: Field = { async show(p) { await p.locator("[data-tab=templates]").click(); await p.locator("[data-tplbox-pick=back]").click(); }, at: p => visible(p, 'input[data-frame-key="back.label"]'), value: n => "Back " + n };
 const sidebar = async (p: Page) => visible(p, 'a[href="/admin/leadgen"]');
-const funnels = async (p: Page) => { await p.locator('summary[title="Funnel actions"]').click(); return visible(p, 'a[href="/admin/leadgen/quotes"]'); };
+const funnels = async (p: Page) => { await p.locator('summary[title="Settings"]').click(); return visible(p, 'a[href="/admin/leadgen/quotes"]'); };
 const quoteUrl = () => `/admin/leadgen/quotes/${QUOTE}/edit`, quoteSave = (p: Page) => p.locator("#lg-variant-save"), themeSave = (p: Page) => visible(p, "[data-insp-host-save]");
 
 const PLACES: Record<string, Place> = {
