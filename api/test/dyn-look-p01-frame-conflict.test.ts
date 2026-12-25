@@ -487,8 +487,10 @@ async function themesPage() {
     async press() {
       const button = field("[data-insp-host-save]");
       if (button.disabled) return "Save is off";
+      field("[data-insp-host-status]").textContent = "";
       button.click();
-      for (let n = 0; n < 60; n++) await settle();
+      // Until the page answers: on a slow machine a fixed number of turns ended before that.
+      for (let n = 0; n < 60 || (n < 2000 && !field("[data-insp-host-status]").textContent); n++) await settle();
       return field("[data-insp-host-status]").textContent;
     },
   };

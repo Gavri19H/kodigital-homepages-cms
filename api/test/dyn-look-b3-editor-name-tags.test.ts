@@ -48,6 +48,7 @@ describe("the names on Card, Group and Columns in the editor", () => {
     }, 120_000);
   }
 
+  // 60, not 40: on a card with its own padding 40 comes out as high as no space at all (24 + 16), so it said nothing.
   // A name at the END of the box must not count as its last part: the space a person set below the real last part stays drawn.
   it.each(WIDTHS)("canvas, %s: the space below the last part of a Card is the page's", async width => {
     const rest = (space?: number) => both.show([holds("CardPanel", "q_card", [text("q_first", "First"),
@@ -59,7 +60,7 @@ describe("the names on Card, Group and Columns in the editor", () => {
     };
     await rest();
     const bare = await both.measure("page", width, below, undefined);
-    await rest(40);
+    await rest(60);
     const page = await both.measure("page", width, below, undefined), canvas = await both.measure("canvas", width, below, undefined);
     console.log("B3 last", width, JSON.stringify({ bare, page, canvas }));
     expect(page.below, "the page draws the space, or this case says nothing").not.toBe(bare.below);
