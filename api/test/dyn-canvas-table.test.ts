@@ -4,17 +4,19 @@ import "../src/admin/router";
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { next, startBoth, text, type Both, type Obj } from "./helpers/dyn-look-editor-page";
 import { plainPart } from "./helpers/dyn-look-p05-asold";
-import { ROLES as DEFS } from "../src/public/leadgen/look/roles";
+import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
+import { call } from "./helpers/x06-a2-sqlite";
 import { SEC } from "./helpers/dyn-look-s6-apply";
 
 const own: Record<string, Obj> = {
   "part-highlight": { label: "kg", tiles_under_number: [{ label: "Age", value: "42" }] }, "part-legal": { html: "<p>Some terms</p>" },
   "part-table": { columns: ["One", "Two"], rows: [["a", "b"], ["c", "d"]] }, "part-trust": { items: [{ text: "Checked" }, { text: "Safe" }] },
 };
-const rolesOf = (entry: string) => DEFS.filter(d => d.elements.some(e => e.part === entry)).map(d => d.id);
-const SETS: Obj[] = [{ "box.fill.colour": "#E3FAEF" }, { "box.pad.top": 30 }, { "text.size": 23 }, { "text.colour": "#123456" }, { "place.above": 20 }];
 let both: Both;
-beforeAll(async () => { both = await startBoth({ cars: true }); }, 120_000);
+beforeAll(async () => { both = await startBoth({ cars: true });
+  const quote = both.db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = 61").get() as Obj;
+  const res = await call(both.db, "PUT", `/api/admin/leadgen/dyn/l1/variables?quote_id=${quote.public_id}`, { v: 1, calcs: [], samples: {}, timers: [{ id: "t1", label: "Offer lasts", start: SEC.a, seconds: 3000 }] });
+  console.log("CANVASTIMER", res.status, JSON.stringify(res.json).slice(0, 200)); }, 120_000);
 afterAll(async () => { await both?.stop(); });
 
 const read = (id: string) => {
@@ -33,32 +35,55 @@ const read = (id: string) => {
   return { none: false, words: root.innerText.replace(/\s+/g, " ").slice(0, 160), box: [Math.round(o.width), Math.round(o.height)], sheets: d.querySelectorAll("style").length, list };
 };
 
-it.each(Object.keys(ADD_PART_TYPES))("%s", async entry => {
-  const out: Obj = { part: entry };
+const W = [390, 1280] as const, PICTURE = "pictures/a.jpg", TIMER = "t1";
+const kids = [text("q_k1", "First words"), text("q_k2", "Second words"), text("q_k3", "Third words")];
+const HOLDS = ["columns", "grid", "slides", "scratch", "foldout", "card", "group", "sticky"].map(n => "part-" + n);
+type Choice = { control: string; option: string; path: string; stored: unknown };
+const CHOICES: Record<string, Choice[]> = {};
+for (const r of MAP_ROWS as readonly any[]) {
+  if (!r.binding?.valueMap || r.binding.owner !== "part" || !Object.hasOwn(ADD_PART_TYPES, r.entry) || ["part-plan-cards", "part-checkout", "part-addon-offer"].includes(r.entry)) continue;
+  if (!/\/style\/([a-z-]*-)?(look|layout|shape|style|show-as|arrange)$/.test(r.control)) continue;
+  for (const v of r.binding.valueMap) (CHOICES[r.entry] ??= []).push({ control: r.control, option: v.option, path: v.path ?? r.binding.path, stored: v.stored });
+}
+const put = (o: Obj, path: string, value: unknown) => { const k = path.split("."), last = k.pop()!; k.reduce((a: Obj, x) => a[x] ??= {}, o)[last] = value; };
+function example(entry: string): Obj {
+  const part = structuredClone(plainPart(entry, { props: own[entry] ?? {} })) as Obj;
+  part.question_id = "q_m"; part.props ??= {};
+  if (HOLDS.includes(entry)) part.children = structuredClone(kids);
+  if (["part-picture", "part-beforeafter"].includes(entry)) Object.assign(part.props, { source: "media", logoMediaId: PICTURE, alt: "A picture" });
+  if (entry === "part-beforeafter") put(part, "props.dyn.compare.right", "pictures/b.jpg");
+  if (entry === "part-table") Object.assign(part.props, { columns: ["One", "Two"], rows: [[{ text: "a" }, { text: "b" }], [{ text: "c" }, { text: "d" }]] });
+  if (entry === "part-number") Object.assign(part.props, { label: "Your number" });
+  if (entry === "part-timer") part.props.timer_id = TIMER;
+  return part;
+}
+const cases = Object.keys(ADD_PART_TYPES).filter(e => !["part-plan-cards", "part-checkout", "part-addon-offer"].includes(e))
+  .flatMap(entry => [undefined, ...(CHOICES[entry] ?? [])].map(c => [entry, c ? `${c.control.split("/").pop()} ${c.option}` : "as added", c] as const));
+const group = (entry: string) => Object.keys(ADD_PART_TYPES).indexOf(entry) % 6;
+for (let g = 0; g < 6; g++) it.each(cases.filter(c => group(c[0]) === g))(`walk${g} %s: %s`, async (entry, choice, c) => {
+  let parts: Obj[] = [], why = "";
   try {
-    const id = "q_m", make = (look?: Obj): Obj[] => [text("q_first", "Words before"), { ...plainPart(entry, { props: own[entry] ?? {} }), question_id: id, ...(look && { look }) }, next()];
-    await both.show(make());
-    let look: Obj = {};
-    for (const role of rolesOf(entry)) for (const set of SETS) {
-      if (Object.keys(look).length >= 3 && !look[role]) break;
-      const more = { ...look, [role]: { ...look[role], ...set } };
-      try { await both.show(make(more)); look = more; } catch { /* not a setting of this part */ }
-    }
-    await both.show(make(look));
-    const row = both.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) as { content_json: string };
-    out.look = JSON.parse(row.content_json).components[1].look;
-    const page = await both.measure("page", 390, read, id), canvas = await both.measure("canvas", 390, read, id);
-    const diff: string[] = [];
-    if (page.words !== canvas.words) diff.push(`words: page "${page.words}" canvas "${canvas.words}"`);
-    const left = [...canvas.list];
-    for (const p of page.list) {
-      const i = left.findIndex(c => c.tag === p.tag);
-      if (i < 0) { diff.push(`${p.tag}: not on canvas`); continue; }
-      const c = left.splice(i, 1)[0];
-      for (const k of Object.keys(p)) if (!(k === "radius" && c[k] === "4px" && p[k] === "0px") && p[k] !== c[k]) diff.push(`${p.tag} ${k}: page ${p[k]} canvas ${c[k]}`);
-    }
-    for (const c of left) if (!/studio-/.test(c.tag)) diff.push(`${c.tag}: only on canvas`);
-    Object.assign(out, { missing: [page.none && "page", canvas.none && "canvas"].filter(Boolean), words: page.words, box: [page.box, canvas.box], elements: [page.list.length, canvas.list.length], sheets: [page.sheets, canvas.sheets], result: diff.length ? "different" : "same", count: diff.length, diff: diff.slice(0, 5) });
-  } catch (e) { out.result = "NOT MEASURED"; out.why = String(e).slice(0, 250); }
-  console.log("CANVASTABLE " + JSON.stringify(out));
+    const part = example(entry);
+    if (c) put(part, c.path, c.stored);
+    parts = [text("q_first", "Words before"), part, next()];
+    await both.show(parts);
+  } catch (e) { why = String(e).slice(0, 220); }
+  for (const width of W) {
+    const out: Obj = { part: entry, choice, width };
+    try {
+      if (why) throw new Error(why);
+      const page = await both.measure("page", width, read, "q_m"), canvas = await both.measure("canvas", width, read, "q_m");
+      const diff: string[] = [], left = [...canvas.list];
+      if (page.words !== canvas.words) diff.push(`words: page "${page.words.slice(0, 60)}" canvas "${canvas.words.slice(0, 60)}"`);
+      for (const p of page.list) {
+        const i = left.findIndex(x => x.tag === p.tag);
+        if (i < 0) { diff.push(`${p.tag}: not on canvas`); continue; }
+        const x = left.splice(i, 1)[0];
+        for (const k of Object.keys(p)) if (!(k === "radius" && x[k] === "4px" && p[k] === "0px") && p[k] !== x[k]) diff.push(`${p.tag} ${k}: page ${p[k]} canvas ${x[k]}`);
+      }
+      for (const x of left) if (!/studio-|lg-get-app-hint/.test(x.tag)) diff.push(`${x.tag}: only on canvas`);
+      Object.assign(out, { box: [page.box, canvas.box], result: !page.list.length ? "EMPTY" : diff.length ? "different" : "same", count: diff.length, diff: diff.slice(0, 4) });
+    } catch (e) { out.result = "NOT MEASURED"; out.why = String(e).slice(0, 220); }
+    console.log("CANVASWALK " + JSON.stringify(out));
+  }
 }, 150_000);
