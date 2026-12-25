@@ -1297,7 +1297,16 @@ async function saveBatch(edits: Edit[], refused: SaveLooksResult["refused"], o: 
       if (response) o.onResponse?.({ ...q, headers }, status, undo);
       // Read only for accounting. Never adopt an unacknowledged revision for another write.
       const stored = await read(kind, url, true).catch(() => undefined);
-      if (undo) return sameVersion(stored?.version, record.beforeVersion) ? 200 : status;
+      if (undo) {
+        const back = sameVersion(stored?.version, record.beforeVersion) || (kind === "part" && !!stored && Object.keys(parseObj(q.body))
+          .every(key => JSON.stringify(stored.body[key]) === JSON.stringify(record.before[key])));
+        if (back) return 200;
+        // Only our own version still being there proves that the undo did not arrive. Otherwise nobody knows: 0, not the write's 200.
+        if (!sameVersion(stored?.version, version)) {
+          result.written = result.written.map(w => w.url === url ? { ...w, status: 0 } : w);
+        }
+        return status;
+      }
       if (!sameVersion(stored?.version, version)) {
         // A lost frame PUT may have committed both columns. Report each without undoing just its theme.
         if (record.frameRecord) {
