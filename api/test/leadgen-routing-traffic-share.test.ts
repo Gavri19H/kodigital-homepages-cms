@@ -687,6 +687,16 @@ describe("Share of traffic — the admin editor", () => {
     expect(html).toMatch(/<div class="lg-qr-help">Sources:[^<]*Share of traffic[^<]*<\/div>/);
   });
 
+  it.each([["ready:user_agent", "firefox", "Firefox"], ["ready:language", "es", "Spanish"]])(
+    "island: %s is picked by its name, never typed", (field, stored, name) => {
+      const rule = { ...SHARE_RULE, conditions_json: { groups: [{ field, op: "eq", value: stored }] } };
+      const { root, sentence, mount } = bootRail(railData([rule]));
+      click(root, root.querySelector("[data-qr-edit]")!);
+      expect(sentence()).toContain(name);
+      const list = mount.byClass("lg-rb-answer")[0]!;
+      expect(list.children[Number(list.value)]!.textContent).toBe(name);
+    });
+
   it("island: the card chip and the modal's plain-language sentence read '10% of traffic'; the builder shows ONE '% of traffic' box with no operator", () => {
     const { root, modal, sentence, out, mount } = bootRail(railData([SHARE_RULE]));
     const card = root.querySelector("[data-qr-card]")!;

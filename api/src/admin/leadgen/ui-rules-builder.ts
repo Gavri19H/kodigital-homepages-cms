@@ -2723,6 +2723,13 @@ const BROWSER_CHOICES: RulesBuilderFieldChoice[] = [
   ["samsung", "Samsung Internet"], ["opera", "Opera"], ["other", "Other"],
 ].map(([value, label]) => ({ value: value!, label: label! }));
 
+// The first language of the visitor's browser, without its country: "Spanish" is every es-….
+const LANGUAGE_CHOICES: RulesBuilderFieldChoice[] = [
+  ["en", "English"], ["es", "Spanish"], ["zh", "Chinese"], ["vi", "Vietnamese"], ["ko", "Korean"], ["fr", "French"], ["de", "German"],
+  ["pt", "Portuguese"], ["it", "Italian"], ["ru", "Russian"], ["ar", "Arabic"], ["he", "Hebrew"], ["hi", "Hindi"], ["ja", "Japanese"],
+  ["pl", "Polish"], ["nl", "Dutch"], ["tr", "Turkish"], ["uk", "Ukrainian"], ["fil", "Filipino"],
+].map(([value, label]) => ({ value: value!, label: label! }));
+
 export const QR_ENTRY_FIELD_OPTIONS: ReadonlyArray<QuoteRulesRailAnswerField> = [
   { internal_field: "utm_source", label: "UTM Source" },
   { internal_field: "utm_medium", label: "UTM Medium" },
@@ -2736,6 +2743,7 @@ export const QR_ENTRY_FIELD_OPTIONS: ReadonlyArray<QuoteRulesRailAnswerField> = 
   // The ready-made values the server knows, with the names the Variables tab uses.
   ...L1_READY_VARIABLES.filter(({ id }) => ENTRY_KNOWN_ROUTING_FIELDS.has(id)).map(({ id, label }) => ({
     internal_field: id, label, ...(id === "ready:user_agent" && { choices: BROWSER_CHOICES }),
+    ...(id === "ready:language" && { choices: LANGUAGE_CHOICES }),
   })),
   // OWNER 2026-10-18: "using share of traffic as a condition to decide which
   // funnel to run" — e.g. 10% of all traffic runs a different funnel.
@@ -2839,12 +2847,12 @@ function qrFieldLabel(field: string, data: QuoteRulesRailData): string {
 }
 
 // ADJ-N8 — the rail's answer-field choice map for one field (the entry-known
-// sources UTM/device/state/hour/… are free-form and carry none).
+// sources UTM/device/state/hour/… are free-form and carry none; browser and language have their list).
 function qrFieldChoices(
   field: string,
   data: QuoteRulesRailData,
 ): RulesBuilderFieldChoice[] | undefined {
-  for (const a of data.answer_fields) if (a.internal_field === field) return a.choices;
+  for (const a of [...data.answer_fields, ...QR_ENTRY_FIELD_OPTIONS]) if (a.internal_field === field) return a.choices;
   return undefined;
 }
 
@@ -3477,10 +3485,10 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   }
   function choiceValueText(field, v) {
     var raw = (v === undefined || v === null) ? '' : String(v);
-    var i, j, choices;
-    for (i = 0; i < answerFields.length; i++) {
-      if (answerFields[i].internal_field !== field) { continue; }
-      choices = isArr(answerFields[i].choices) ? answerFields[i].choices : null;
+    var i, j, choices, fields = answerFields.concat(entryFields);
+    for (i = 0; i < fields.length; i++) {
+      if (fields[i].internal_field !== field) { continue; }
+      choices = isArr(fields[i].choices) ? fields[i].choices : null;
       if (!choices || choices.length === 0) { return raw; }
       for (j = 0; j < choices.length; j++) {
         if (String(choices[j].value) === raw && choices[j].label) { return String(choices[j].label); }
@@ -3715,7 +3723,9 @@ export const QUOTE_RULES_SCRIPT = `(function () {
     // A "share" entry field keeps its input kind, so the builder shows its
     // single "% of traffic" box (no operator).
     for (i = 0; i < entryFields.length; i++) {
-      var ef = { internal_field: entryFields[i].internal_field, label: entryFields[i].label };
+      var ef = { internal_field: entryFields[i].internal_field, label: entryFields[i].label, choices: isArr(entryFields[i].choices) ? entryFields[i].choices : null };
+      // Browser and language are picked from their list; the stored word is never typed.
+      if (ef.choices) { ef.group = 'visitor'; ef.stored_choices = ef.choices.map(function (c) { return { label: c.label, stored: c.value }; }); }
       if (entryFields[i].input === 'share') { ef.input = 'share'; }
       out.push(ef);
     }

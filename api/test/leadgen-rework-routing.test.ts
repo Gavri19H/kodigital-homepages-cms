@@ -797,7 +797,7 @@ describeDb("M10 os SHELL-SERVE parity (serve.ts entryCtx derives os identically 
   it.each([
     ["ready:visitor_country", "CA", { country: "CA" }, {}],
     ["ready:visitor_city", "Toronto", { city: "Toronto" }, {}],
-    ["ready:language", "fr-CA", {}, { "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.5" }],
+    ["ready:language", "fr", {}, { "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.5" }],
     ["ready:user_agent", "firefox", {}, { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0" }],
   ])("B013: the rule menu offers %s and the funnel page follows it", async (field, value, cf, headers) => {
     expect(QR_ENTRY_FIELD_OPTIONS.map((option) => option.internal_field)).toContain(field);

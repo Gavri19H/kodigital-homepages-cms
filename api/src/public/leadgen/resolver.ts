@@ -1168,7 +1168,7 @@ export interface EntryKnownContext {
 /** The edge gateway hands its own cf values; the shell and the later calls read them from the request. */
 export function readyRoutingFacts(request: Pick<Request, "headers">, cf = readCfSignals(request as Request)): ReadyRoutingFacts {
   const { country, city } = geoFromCf(cf);
-  const language = request.headers.get("Accept-Language")?.split(",")[0]!.split(";")[0]!.trim();
+  const language = request.headers.get("Accept-Language")?.split(",")[0]!.split(/[;-]/)[0]!.trim().toLowerCase();
   return {
     ...(country ? { "ready:visitor_country": country } : {}),
     ...(city ? { "ready:visitor_city": city } : {}),

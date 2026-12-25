@@ -60,7 +60,7 @@ const conditions: Array<{ condition: LeadgenRuleConditionGroup; miss: Partial<Ga
   { condition: { field: "hour", op: "range", from: 13, to: 14 }, miss: { nowMs: time(24, 15) } },
   { condition: { field: "ready:visitor_country", op: "eq", value: "US" }, miss: { cf: { country: "CA" } } },
   { condition: { field: "ready:visitor_city", op: "eq", value: "Fresno" }, miss: { cf: { country: "US" } } },
-  { condition: { field: "ready:language", op: "eq", value: "en-US" }, miss: { headers: new Headers({ "Accept-Language": "es-MX,en-US" }) } },
+  { condition: { field: "ready:language", op: "eq", value: "en" }, miss: { headers: new Headers({ "Accept-Language": "es-MX,en-US" }) } },
   { condition: { field: "ready:user_agent", op: "neq", value: "chrome" }, miss: { headers: new Headers({ "User-Agent": "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" }) } },
 ];
 
