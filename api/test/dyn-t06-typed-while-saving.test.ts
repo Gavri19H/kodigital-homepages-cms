@@ -126,19 +126,19 @@ async function press(p: Page, button: Locator) {
   await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
 }
 const read = async (p: Page, field: Field) => { await field.show(p); return field.at(p).inputValue(); };
-/** What the page says on the screen, without scrolling. The later words are not saved yet: a bare "Saved." that still stands there
+/** What the page says: 'unsaved' counts anywhere on the open page unless it is hidden, "Saved." where it stands on the screen. The later words are not saved yet: a bare "Saved." that still stands there
  *  covers them, also beside a list of changes. "Saved, newer changes are not saved yet" in one sentence would be right. */
 const says = async (p: Page) => {
   const words = await p.evaluate(() => {
-    const d = (globalThis as any).document, w = d.createTreeWalker(d.body, 4), out: string[] = [];
+    const d = (globalThis as any).document, w = d.createTreeWalker(d.body, 4), out: { t: string; seen: boolean }[] = [];
     const onScreen = (el: any) => { const r = el.getBoundingClientRect(), top = d.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && (el.contains(top) || top.contains(el)); };
     while (w.nextNode()) {
       const el = w.currentNode.parentElement;
-      if (!/^(SCRIPT|STYLE|TEMPLATE|OPTION)$/.test(el.tagName) && w.currentNode.data.trim() && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && onScreen(el)) out.push(w.currentNode.data.trim());
+      if (!/^(SCRIPT|STYLE|TEMPLATE|OPTION)$/.test(el.tagName) && w.currentNode.data.trim() && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) out.push({ t: w.currentNode.data.trim(), seen: onScreen(el) });
     }
     return out;
   });
-  const open = words.filter(t => /unsaved|not (yet )?saved|not been saved|^save \d+ changes?$/i.test(t)), done = words.filter(t => /^\W*(all )?(changes )?saved\W*$/i.test(t));
+  const open = words.map(w => w.t).filter(t => /unsaved|not (yet )?saved|not been saved|^save \d+ changes?$/i.test(t)), done = words.filter(w => w.seen).map(w => w.t).filter(t => /^\W*(all )?(changes )?saved\W*$/i.test(t));
   return { unsaved: open.length > 0, saved: done.length > 0, words: [...open, ...done].join(" / ") };
 };
 async function reload(p: Page, place: Place): Promise<Page> {
