@@ -213,7 +213,7 @@ export function savedThemeProviderScript(themeId: string): string {
   if (!inspector || !inspector.records) return;
   var url = '/api/admin/leadgen/themes/' + encodeURIComponent(${JSON.stringify(themeId).replace(/</g, "\\u003c")});
   var loaded = null; // what this page shows, not always what is stored
-  var presses = 0, turn = 0, saveOwners = inspector.saveOwners, refused = Object.create(null); // path: the last press made before its refusal
+  var presses = 0, pressedAt = 0, turn = 0, saveOwners = inspector.saveOwners, refused = Object.create(null); // path: the last press made before its refusal
   function own(object, key) { return object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key); }
   function at(record, path) { return path.split('.').reduce(function (node, key) { return own(node, key) ? node[key] : undefined; }, record); }
   function same(a, b, path) { return JSON.stringify(at(a, path)) === JSON.stringify(at(b, path)); }
@@ -272,15 +272,15 @@ export function savedThemeProviderScript(themeId: string): string {
     });
   }
   inspector.saveOwners = function () {
-    var press = ++presses;
+    var press = Date.now() - pressedAt < 300 ? presses : ++presses; // a double press is one, however fast the refusal came
+    pressedAt = Date.now();
     inspector.enqueue(function () { turn = press; });
     return saveOwners.apply(inspector, arguments);
   };
   inspector.records('theme', {
     label: 'Theme', why: 'Loading the theme…', read: read,
     write: function (record, paths) {
-      if (!paths.length) return;
-      return Promise.resolve(read()).then(function () { return save(record, paths); });
+      if (paths.length) return Promise.resolve(read()).then(function () { return save(record, paths); });
     }
   });
 }());`;
