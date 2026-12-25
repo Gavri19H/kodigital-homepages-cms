@@ -49,7 +49,7 @@ const payable = () => button(PAY).isEnabled({ timeout: 100 }).catch(() => false)
 async function toCheckout(address = shop.address, answer?: string) {
   await shop.page.goto(address);
   if (!await until(10_000, () => now().screens.includes("first"))) throw setUp("the funnel doesn't open on its first screen");
-  if (answer) { await button(answer).click(); await wait(700); }
+  if (answer) { await shop.page.getByText(answer, { exact: true }).filter({ visible: true }).first().click(); await wait(700); }
   if (now().screens.includes("first")) await button(GO).click();
   if (!await until(15_000, async () => now().screens.includes("checkout") && await payable())) throw setUp("the checkout can't be paid");
   await wait(500);
@@ -59,8 +59,8 @@ async function press(by: Way) {
   else await button(/\b(pay|buy|subscribe|purchase|paypal)\b/i).click();
 }
 
-/** A real purchase by card; the buyer has a running membership from here on. Then the browser is emptied. */
-async function member(setup: Setup, answer?: string) {
+/** A real purchase by card; the buyer has a running membership from here on. Then the browser is emptied, or stays. */
+async function member(setup: Setup, answer?: string, stay = false) {
   shop = await openShop(setup);
   // The page is already open at the checkout, and a funnel goes on where its browser left it.
   await shop.empty();
@@ -70,7 +70,7 @@ async function member(setup: Setup, answer?: string) {
   if (setup.after.length && !await until(10_000, () => !now().screens.includes("checkout") && now().screens.length > 0)) throw setUp("the first purchase led nowhere");
   await wait(1000);
   if (shop.side.charges[0]!.cents !== PRICE || (!setup.paypro && told() !== 1)) throw setUp(`the first purchase: ${JSON.stringify(shop.side.charges)}, told ${told()}x`);
-  await shop.empty();
+  if (!stay) await shop.empty();
 }
 
 /** Presses Pay as a member and waits until the page has answered; then a moment more, for a late charge. */
@@ -116,6 +116,36 @@ async function goOn(times: Presses, wanted: Screen, never: Screen[]) {
   wrong.push(...sameMoney(before));
   if (shop.page.context().pages().length > 1) wrong.push("another tab opened");
   return { wrong, note: `painted: ${seen.join(" > ") || "nothing new"}` };
+}
+
+/** Another buyer, without a membership, opens the funnel in this browser and pays. Gives what was seen. */
+async function otherBuyer(by: Way, tab: "the same tab" | "a new tab", wrong: string[]) {
+  await shop.become(BUYERS[1]);
+  if (tab === "a new tab") await shop.newTab();
+  const before = money(), from = shop.painted.length;
+  await shop.page.goto(shop.address);
+  await until(10_000, () => shop.painted.length > from && now().screens.length > 0);
+  await wait(1000);
+  const opened = stands();
+  if (now().screens.includes("first")) await button(GO).click();
+  let backs = 0;
+  while (backs < 4 && !await until(3000, () => now().screens.includes("checkout"))) {
+    backs++;
+    await shop.page.evaluate(() => { (globalThis as unknown as { history: { back(): void } }).history.back(); }).catch(() => {});
+  }
+  if (!await until(15_000, async () => now().screens.join() === "checkout" && await payable())) wrong.push(`the checkout doesn't ask for payment; it stands on ${stands()}: "${now().text.slice(0, 200)}"`);
+  else {
+    if (now().text.includes(PAYPRO_SENTENCE)) wrong.push("this buyer is told of a membership");
+    await wait(500);
+    await press(by);
+    await until(12_000, () => now().screens.join() === "create account");
+    await wait(1500);
+    if (now().screens.join() !== "create account") wrong.push(`after paying it stands on ${stands()}`);
+    const after = money();
+    if (after.charges !== before.charges + 1) wrong.push(`${after.charges - before.charges} charges`);
+    if (after.told !== before.told + 1) wrong.push(`${after.told - before.told} purchases told`);
+  }
+  return `opened on ${opened}; ${backs}x Back; painted: ${way(from).join(" > ")}`;
 }
 
 describe.runIf(hasBrowser)("T26 a buyer who already has the membership", () => {
@@ -209,31 +239,31 @@ describe.runIf(hasBrowser)("T26 a buyer who already has the membership", () => {
     await pressAsMember("card");
     const { wrong, note } = await goOn("once", "get the app", []);
     if (wrong.length) return judge("another buyer", `${by}, ${tab}`, ["not reached: " + wrong.join("; ")], note);
-    await shop.become(BUYERS[1]);
-    if (tab === "a new tab") await shop.newTab();
-    const before = money(), from = shop.painted.length;
-    await shop.page.goto(shop.address);
-    await until(10_000, () => shop.painted.length > from && now().screens.length > 0);
-    await wait(1000);
-    const opened = stands();
-    if (now().screens.includes("first")) await button(GO).click();
-    let backs = 0;
-    while (backs < 4 && !await until(3000, () => now().screens.includes("checkout"))) {
-      backs++;
-      await shop.page.evaluate(() => { (globalThis as unknown as { history: { back(): void } }).history.back(); }).catch(() => {});
-    }
-    if (!await until(15_000, async () => now().screens.join() === "checkout" && await payable())) wrong.push(`the checkout doesn't ask for payment; it stands on ${stands()}: "${now().text.slice(0, 200)}"`);
-    else {
-      if (now().text.includes(PAYPRO_SENTENCE)) wrong.push("this buyer is told of a membership");
-      await wait(500);
-      await press(by);
-      await until(12_000, () => now().screens.join() === "create account");
-      await wait(1500);
-      if (now().screens.join() !== "create account") wrong.push(`after paying it stands on ${stands()}`);
-      const after = money();
-      if (after.charges !== before.charges + 1) wrong.push(`${after.charges - before.charges} charges`);
-      if (after.told !== before.told + 1) wrong.push(`${after.told - before.told} purchases told`);
-    }
-    judge("another buyer", `${by}, ${tab}`, wrong, `opened on ${opened}; ${backs}x Back; painted: ${way(from).join(" > ")}`);
+    const note2 = await otherBuyer(by, tab, wrong);
+    judge("another buyer", `${by}, ${tab}`, wrong, note2);
+  }, 120_000);
+
+  // What the cases above stand on, shown on its own: true on the version before the build too.
+  it("control: the same walk of another buyer after an ordinary purchase", async () => {
+    await member({ after: FULL }, undefined, true);
+    const wrong: string[] = [];
+    judge("control", "another buyer after an ordinary purchase", wrong, await otherBuyer("card", "the same tab", wrong));
+  }, 120_000);
+
+  it.each([["No", "last"], ["Yes", "get the app"]] as const)("control: the rule of row 4 for a new buyer who answers %s", async (answer, wanted) => {
+    await member({ after: ["get the app", "last"], onlyForYes: ["get the app"] }, answer, true);
+    judge("control", `the rule, ${answer}`, now().screens.join() === wanted ? [] : [`it stands on ${stands()}`]);
+  }, 120_000);
+
+  it("control: PayPro opens for a buyer without a membership, and the partner hears that funnel", async () => {
+    shop = await openShop({ after: FULL, paypro: true });
+    await shop.empty();
+    await toCheckout();
+    await press("PayPro");
+    await until(10_000, () => shop.side.payproOpened > 0);
+    await wait(500);
+    const wrong = shop.side.payproOpened === 1 ? [] : [`PayPro opened ${shop.side.payproOpened}x: "${now().text.slice(0, 200)}"`];
+    if (!shop.partner.length) wrong.push("the partner heard nothing");
+    judge("control", "PayPro, a new buyer", wrong, `${shop.partner.length} moments; charges ${shop.side.charges.length}`);
   }, 120_000);
 });
