@@ -9,6 +9,8 @@ export const bindChartCanvas = `(function () {
     frame.chartBinding = true;
     var region, observer, timer, request, loaded, current, previous;
     var chartHost = '[data-lg-dyn="Visual"],[data-lg-dyn="Rating"],[data-lg-dyn="InPageProgress"]';
+    // The edit canvas's Checkouts use the same request (admin/leadgen/studio/checkout-canvas.ts).
+    var checkoutHost = '[data-lg-dyn="Checkout"]', anyHost = chartHost + (preview || !inspector.paintCheckouts ? '' : ',' + checkoutHost);
     var chartPacks = new Set(['l1', 'l1-calc', 'l6-text', 'l6-bars', 'l6-charts', 'l6-cycle', 'l6', 'l6-rating', 'r6-p10', 'inpage-progress']);
     function answers() {
       if (preview) return frame.chartAnswers || {};
@@ -95,14 +97,14 @@ export const bindChartCanvas = `(function () {
       });
     }
     function schedule() {
-      if (!current && !previous && (!region || !region.querySelector(chartHost))) return;
+      if (!current && !previous && (!region || !region.querySelector(anyHost))) return;
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(refresh, 60);
     }
     function refresh() {
       timer = undefined;
       var studio = inspector.studio;
-      if (!region || !studio || !studio.draftSection || !region.querySelector(chartHost)) {
+      if (!region || !studio || !studio.draftSection || !region.querySelector(anyHost)) {
         if (request) request.abort();
         previous = null;
         if (current && helper && helper.contentWindow.__LG_DYN__) helper.contentWindow.__LG_DYN__.c('screenLeave', 0, current);
@@ -131,7 +133,9 @@ export const bindChartCanvas = `(function () {
         if (design && design.value) body.design_id = design.value;
         if (theme && theme.value) body.theme_id = theme.value;
       }
-      var input = JSON.stringify(body), firstHost = region.querySelector(chartHost);
+      var checkout = anyHost !== chartHost && region.querySelector(checkoutHost);
+      if (checkout) body.studio_play = true;
+      var input = JSON.stringify(body), firstHost = region.querySelector(anyHost);
       if (previous && previous.input === input && previous.host === firstHost) return;
       if (request) request.abort();
       previous = { input: input, host: firstHost };
@@ -142,7 +146,8 @@ export const bindChartCanvas = `(function () {
         .then(function (result) {
           if (request !== pending || doc !== frame.contentDocument || !region.contains(firstHost)) return;
           if (!preview) frame.chartAnswers = result.preview.chart_answers || {};
-          paint(doc, result.preview.events_html);
+          if (region.querySelector(chartHost)) paint(doc, result.preview.events_html);
+          if (checkout) inspector.paintCheckouts(doc, region, result.preview, function () { return request === pending && doc.contains(firstHost); });
         }).catch(function () { if (request === pending) previous = null; });
     }
     function attach() {
