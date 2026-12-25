@@ -2,8 +2,7 @@
 // the password itself reaches no partner.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { DYN_MOMENTS } from "../src/public/leadgen/dynamic/shared/moments";
-import { hasBrowser } from "./helpers/t07-checkout";
-import { AFTER_ACCOUNT, BUYER, closeBrowser, GO, MAKE, openShop, type Moments, type Setup, type Shop } from "./helpers/t28-shop";
+import { AFTER_ACCOUNT, BUYER, closeBrowser, hasBrowser, GO, MAKE, openShop, type Moments, type Setup, type Shop } from "./helpers/t28-shop";
 
 const PASSWORD = "Tamberlyn-quay-77", NAME = "Wexcombe";
 const moments: Moments = { email_given: ["email"], account_made: ["email"], paywall_seen: [] };

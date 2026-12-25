@@ -1,7 +1,6 @@
 // T28.2: the exit offer tells a claim as converted, once and with the new price only, and every other way out as closed, once.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { hasBrowser } from "./helpers/t07-checkout";
-import { CLAIM, closeBrowser, NO, openShop, type Shop } from "./helpers/t28-shop";
+import { CLAIM, closeBrowser, hasBrowser, NO, openShop, type Shop } from "./helpers/t28-shop";
 
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);

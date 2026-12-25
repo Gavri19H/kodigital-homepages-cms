@@ -1,8 +1,7 @@
 // T28.1: a payment and a purchase reach every connection once, with the amount as a price and the currency in capitals; a buyer
 // nobody can judge isn't left out, a returning one is, and a reload tells nothing again.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { hasBrowser } from "./helpers/t07-checkout";
-import { closeBrowser, openShop, THANKS, type Setup, type Shop, type Told } from "./helpers/t28-shop";
+import { closeBrowser, hasBrowser, openShop, THANKS, type Setup, type Shop, type Told } from "./helpers/t28-shop";
 
 const moments = { payment_info_added: ["amount", "currency", "plan_type"], purchase: ["amount", "currency", "plan_type", "transaction_id"] };
 let shop: Shop | undefined;

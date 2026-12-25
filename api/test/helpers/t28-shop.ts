@@ -9,7 +9,7 @@ import { expect, vi } from "vitest";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
-import { PriceSide } from "./t07-checkout";
+import { hasBrowser as here, PriceSide } from "./t07-checkout";
 import { addSite, call, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sqlite";
 
 type Fields = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -128,6 +128,7 @@ function memoryKv() {
   };
 }
 
+export const hasBrowser = here || !!process.env.T28_BROWSER;
 let browser: Browser | undefined;
 export async function closeBrowser() { await browser?.close(); browser = undefined; }
 

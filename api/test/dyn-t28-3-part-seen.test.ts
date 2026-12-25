@@ -1,7 +1,6 @@
 // T28.3: 'Part seen' is told once per screen, when at least 30 % of the part stands in view, with the part's name.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { hasBrowser } from "./helpers/t07-checkout";
-import { closeBrowser, openShop, PHOTO, type Shop } from "./helpers/t28-shop";
+import { closeBrowser, hasBrowser, openShop, PHOTO, type Shop } from "./helpers/t28-shop";
 
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);
