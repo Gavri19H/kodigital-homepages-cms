@@ -341,6 +341,28 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     await close(a, b);
   });
 
+  row("4, a fast server: nothing held back, the presses 100 to 250 ms apart", async c => {
+    const at = await savedTheme(), [a, b] = await two(at, c), typed = { brand: BLUE, accent: GREEN };
+    await change(a, { brand: RED });
+    took(c, "A", await press(a));
+    await change(b, typed);
+    const at_ = (await save(b).boundingBox())!, x = at_.x + at_.width / 2, y = at_.y + at_.height / 2;
+    let apart = 0;
+    const s = await press(b, async () => {
+      const first = Date.now();
+      await b.page.mouse.click(x, y);
+      await b.page.waitForTimeout(150);
+      await b.page.mouse.click(x, y);
+      apart = Date.now() - first;
+    });
+    c.note(`the presses were ${apart} ms apart`);
+    c.ok("set-up: the presses were not 100 to 250 ms apart", apart >= 100 && apart <= 250, apart);
+    await refused(c, b, s, typed);
+    await stands(c, "after both presses", at, { ...START, brand: RED });
+    await again(c, b, { ...START, ...typed });
+    await close(a, b);
+  });
+
   row("5: row 1, then Brand blue in B without a reload", async c => {
     const at = await savedTheme(), [a, b] = await two(at, c);
     await change(a, { brand: RED });
@@ -397,6 +419,48 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     await refused(c, b, await between(c, a, b, { brand: RED }, typed), typed);
     await stands(c, "after the refusal", at, { ...START, brand: RED });
     await again(c, b, { ...START, ...typed });
+    await close(a, b);
+  });
+
+  /** A saves twice, each time while a storing request of B is on its way. B may send one, two or more. */
+  async function twice(c: Case, a: Win, b: Win, one: Partial<Values>, other: Partial<Values>, ofB: Partial<Values>): Promise<Said> {
+    await change(b, ofB);
+    const from = b.sent.length, first = hold(b, { before: true, writes: true }), second = hold(b, { before: true, writes: true });
+    const s = await press(b, async () => {
+      await save(b).click();
+      await came(first);
+      await change(a, one);
+      took(c, "A, first save,", await press(a));
+      first.release();
+      const more = await Promise.race([second.came.then(() => true), new Promise<false>(r => { setTimeout(() => r(false), 5000); })]);
+      c.note(more ? "B sent a second request" : "B sent no second request, A's second save came after B's answer");
+      if (!more) b.held.length = 0;
+      await change(a, other);
+      took(c, "A, second save,", await press(a));
+      second.release();
+    });
+    c.note(`B sent [${sent(b, from)}], B says ${JSON.stringify(s.fresh)}`);
+    return s;
+  }
+  row("8, A saves twice in between, other settings than B's: B is stored or told, A's both stay", async c => {
+    const at = await savedTheme(), [a, b] = await two(at, c);
+    const s = await twice(c, a, b, { brand: RED }, { success: PURPLE }, { accent: GREEN });
+    const ofA = { ...START, brand: RED, success: PURPLE };
+    if (s.saved) { await stands(c, "after B's save", at, { ...ofA, accent: GREEN }); }
+    else {
+      c.ok("B says nothing", s.fresh.length > 0);
+      c.ok("Save is off: B's Accent doesn't stand as unsaved", await unsaved(b));
+      c.is("B's accent on B's page", await read(b.page, "accent"), GREEN);
+      await stands(c, "after the refusal", at, ofA);
+      await again(c, b, { ...ofA, accent: GREEN });
+    }
+    await close(a, b);
+  });
+  row("8, A saves twice in between, the second time the same setting: B is refused", async c => {
+    const at = await savedTheme(), [a, b] = await two(at, c), typed = { brand: BLUE, accent: GREEN };
+    await refused(c, b, await twice(c, a, b, { success: PURPLE }, { brand: RED }, typed), typed);
+    await stands(c, "after the refusal", at, { ...START, success: PURPLE, brand: RED });
+    await again(c, b, { ...START, success: PURPLE, ...typed });
     await close(a, b);
   });
 
