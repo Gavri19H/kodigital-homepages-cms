@@ -165,6 +165,21 @@ it("a save the server refuses leaves no half theme, leaves the funnel alone and 
   expect(row()).toEqual(before);
 });
 
+it("a server that fails while a theme is saved: one plain sentence, and the next press offers the typed name again (B059)", async () => {
+  store({ theme_id: await library(), ...OWN, looks: LOOKS });
+  const doc = miniDocument(await (await request(MANAGER)).text()), offered: string[] = [];
+  const location = { href: MANAGER, search: "?" + MANAGER.split("?")[1], hash: "" };
+  const broken = (path: string, init?: RequestInit) => init?.method === "POST" ? Promise.resolve(new Response("<html>502</html>", { status: 502 })) : request(path, init);
+  const button = doc.querySelector("[data-tm-save-funnel]")!;
+  const prompt = (_: string, name: string) => { offered.push(name); return "Typed name"; };
+  runInNewContext(THEME_MGR_SCRIPT, { document: doc, fetch: broken, window: { location, prompt, confirm: () => true, setTimeout: vi.fn() } });
+  for (let i = 0; i < 2; i++) { button.click(); await vi.waitFor(() => { expect(offered).toHaveLength(i + 1); expect(button.disabled).toBe(false); }); }
+  expect(offered[1]).toBe("Typed name");
+  const text = doc.querySelectorAll("*").map(el => String(el.textContent)).join(" ");
+  expect(text).toContain("The theme wasn\u2019t saved. Try again.");
+  expect(text).not.toMatch(/Unexpected token/);
+});
+
 it.each([
   ["Base design, own values removed", (id: string): Obj => ({ theme_id: id, ...OWN, looks: LOOKS }), "", "Remove them", {}],
   ["a whole theme of its own replaced", (): Obj => ({ version: 1, palette: { accent: "success" }, looks: LOOKS }), "other", "Replace it", undefined],

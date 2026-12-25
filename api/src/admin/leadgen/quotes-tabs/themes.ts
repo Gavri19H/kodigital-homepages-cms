@@ -680,6 +680,7 @@ export const THEME_LIBRARY_ACTIONS = `
     describeRemaining(remaining, '');
     return record;
   }
+  var typedThemeName; // of a save that failed: the next press offers it again
   function saveFunnelTheme(funnelId, funnelName) {
     var notes = [];
     return libraryRequest('/api/admin/leadgen/funnels/' + encodeURIComponent(funnelId) + '/theme', { method: 'GET' }).then(function (data) {
@@ -695,10 +696,15 @@ export const THEME_LIBRARY_ACTIONS = `
       if (next.looks) draft.looks = next.looks;
       return draft;
     }).then(function (body) {
-      var name = window.prompt('Name the new theme', funnelName || body.name || 'New theme');
+      var name = window.prompt('Name the new theme', typedThemeName || funnelName || body.name || 'New theme');
       if (name === null) return null;
       if (notes.length && !window.confirm('Save this theme with the following differences?\\n\\n' + notes.join('\\n'))) return null;
-      return createLibraryTheme(Object.assign({}, body, { name: name }));
+      typedThemeName = name;
+      return createLibraryTheme(Object.assign({}, body, { name: name })).then(function (item) { typedThemeName = undefined; return item; });
+    }).catch(function (error) {
+      // No answer, a page in place of one, or a fault of the server: the browser's own words say nothing to a person.
+      if (error.refused === false || error.name !== 'Error') throw new Error('The theme wasn\\u2019t saved. Try again.');
+      throw error;
     });
   }
 `;
