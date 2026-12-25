@@ -239,6 +239,8 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
   it("row 1: Counter number 12, '1' of '16' typed over it while the section is stored", () => typedMeanwhile("1", COUNTER, "12", "1", "6"), T);
   it("row 2: Counter number not changed before Save, '1' of '16' typed while the section is stored", () => typedMeanwhile("2", COUNTER, null, "1", "6"), T);
   it("row 3 like row 1: Stays for 5, '1' of '10' typed over it", () => typedMeanwhile("3 (like 1)", STAYS, "5", "1", "0"), T);
+  // The 1 of 10 is under the lowest number the server takes (2-10); the 2 of 2.5 would be stored without a word.
+  it("row 3 like row 1, a half number the server accepts: Stays for 5, '2' of '2.5' typed over it", () => typedMeanwhile("3 (accepted half)", STAYS, "5", "2", ".5"), T);
   it("row 3 like row 2: Stays for not changed before Save, '1' of '10' typed", () => typedMeanwhile("3 (like 2)", STAYS, null, "1", "0"), T);
 
   it("row 4: Counter number stored as 10, set to 12, Save, 10 typed back while the section is stored", () => run("4", async c => {
