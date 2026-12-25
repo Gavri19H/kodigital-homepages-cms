@@ -1996,7 +1996,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       // Changed since the press: the fields and the record stay as they stand, compared from now on with what is sent.
       var open = sessions[name] && sessions[name].owner === owner ? sessions[name] : null;
       owner.saving = { snapshot: owner.snapshot, paths: writes };
-      owner.snapshot = cloneRecord(sent);
+      owner.snapshot = cloneRecord(providerDraft(owner));
       owner.paths = writes;
       if (open) { open.selectionWrites = writes; open.draft = null; }
       return writeOwner(owner, { record: sent, paths: paths }, report);
@@ -2055,7 +2055,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var next = Promise.resolve();
       Object.keys(providers).sort(function (a, b) { return saveRank(a) - saveRank(b); }).forEach(function (name) {
         if (except.indexOf(name) !== -1) return;
-        next = next.then(function () { return saveOwner(name, notePress()[name], report); }).catch(function (error) {
+        next = next.then(function () { return saveOwner(name, press[name], report); }).catch(function (error) {
           report.failed.push({ owner: name, message: String(error && error.message || error) });
         });
       });
