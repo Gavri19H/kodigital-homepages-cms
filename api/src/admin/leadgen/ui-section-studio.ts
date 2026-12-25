@@ -5998,7 +5998,7 @@ const SECTION_STUDIO_SCRIPT = (
   // dirty=false sites — this just makes the existing state VISIBLE).
   function renderDirtyIndicator() {
     var el = document.querySelector('[data-studio-dirty-indicator]');
-    if (el) { el.setAttribute('data-dirty', dirty && !(typeof saveRunning !== 'undefined' && typeof sentDraft !== 'undefined') ? 'true' : 'false'); }
+    if (el) { el.setAttribute('data-dirty', dirty ? 'true' : 'false'); }
   }
   function markDirty() { dirty = true; renderDirtyIndicator();${inspector ? " emitStudioEvent('change');" : ""} }
   // §4.2 "On answer" segmented — ES5 mirror of the golden's seg() helper
