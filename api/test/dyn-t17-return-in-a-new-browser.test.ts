@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
 import { createHash } from "node:crypto";
 import { request } from "node:http";
-import { BUYERS, CLAIM, closeBrowsers, GO, NEXT, openShop, OTHER, PAID, PLAN, SECOND as SECOND_PLAN, THANKS, type Setup, type Shop, type Trouble, type Visit, type Way, type Who } from "./helpers/t17-new-browser";
+import { BUYERS, CLAIM, closeBrowsers, END, GO, NEXT, openShop, OTHER, PAID, PLAN, SECOND as SECOND_PLAN, THANKS, type Setup, type Shop, type Trouble, type Visit, type Way, type Who } from "./helpers/t17-new-browser";
 
 type InPage = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 declare const sessionStorage: InPage, localStorage: InPage, location: InPage, globalThis: InPage;
@@ -178,6 +178,8 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     const fresh = same ? visit : await shop.browser(), from = await back(fresh, address);
     const ms = await until(fresh, 15_000, () => ready(fresh, RETRY));
     const wrong: string[] = [];
+    // The words are read once per painted picture: the picture with the button must have come in.
+    await fresh.page.waitForTimeout(150);
     if (!shop.trouble.met) wrong.push("the page never asked the server to finish");
     if (ms === undefined) wrong.push(`no "Try again" within 15 s; it says "${now(fresh).slice(0, 160)}"`);
     else if (!UNSURE.test(now(fresh))) wrong.push(`doesn't say that it can't confirm yet: "${now(fresh).slice(0, 160)}"`);
@@ -291,7 +293,8 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
 
   /** The tellings of the purchase that partner one got. */
   const told = () => shop.side.partners.filter(one => one.body.includes('"moment":"purchase"'));
-  const STANDS = /\b(payment|purchase|order|plan)\b.{0,40}\b(received|went through|gone through|confirmed|successful|complete[d]?|active|on its way|is yours|stands)\b/i;
+  // "You already have an active membership." is a sentence the shop had before.
+  const STANDS = /\bactive membership\b|\b(payment|purchase|order|plan)\b.{0,40}\b(received|went through|gone through|confirmed|successful|complete[d]?|active|on its way|is yours|stands)\b/i;
   it.each(["another offer", "no paywall"] as const)("row 1a: the new browser gets a version with %s", async other => {
     const setup: Setup = { way: "bank check", who: "email only", other, partners: true };
     const { address } = await atTheBank(setup);
@@ -306,10 +309,12 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     if (b === undefined) throw new Error("SET-UP: an ordinary visitor doesn't get version B: " + now(plain).slice(0, 300));
     shop.side.partners.length = 0;
     const fresh = await shop.browser(), from = await back(fresh, address), wrong: string[] = [];
-    const ms = await until(fresh, 10_000, async () => await thanked(fresh) || STANDS.test(now(fresh)));
+    // The other version has a screen of its own after its paywall; without a paywall no screen is "after the purchase".
+    const after = async () => await thanked(fresh) || other === "another offer" && now(fresh).includes(END);
+    const ms = await until(fresh, 10_000, async () => await after() || STANDS.test(now(fresh)));
     await fresh.page.waitForTimeout(2500);
     if (ms === undefined) wrong.push(`never told that the purchase stands; it says "${now(fresh).slice(0, 160)}"`);
-    else if (!await thanked(fresh) && !STANDS.test(now(fresh))) wrong.push("the word that the purchase stands went away");
+    else if (!await after() && !STANDS.test(now(fresh))) wrong.push("the word that the purchase stands went away");
     wrong.push(...neverShown(fresh, from), ...oneCharge());
     if (told().length !== 1) wrong.push(`purchase told ${told().length} times`);
     line("1a", `${name(setup)}, version with ${other}`, wrong, `it says "${now(fresh).slice(0, 120)}"; ${money()}; told ${told().length}`);
@@ -375,7 +380,9 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     const after = marks().slice(first.length);
     if (!first.some(one => one.startsWith("purchase"))) wrong.push("no purchase event");
     if (!after.length) wrong.push("no event after the reload");
-    const bad = [...first.filter(one => !one.endsWith(" " + test)), ...after.filter(one => !one.endsWith(" " + test)).map(one => "after the reload: " + one)];
+    // What was told before the server had looked at the payment can't know better, and isn't asked: the purchase and all after it.
+    const since = first.findIndex(one => one.startsWith("purchase"));
+    const bad = [...first.slice(since < 0 ? first.length : since).filter(one => !one.endsWith(" " + test)), ...after.filter(one => !one.endsWith(" " + test)).map(one => "after the reload: " + one)];
     if (bad.length) wrong.push(`${test ? "without the" : "with a"} test mark: ${[...new Set(bad)].join(", ")}`);
     const kept = shop.holding([String(shop.side.owner(payment)!.id)]).filter(([table]) => /pay/.test(table)).map(([, row]) => /"test":(\d)/.exec(row)?.[1]);
     if (kept.some(one => one !== (test ? "1" : "0"))) wrong.push("the shop's own record has test " + kept.join(", "));
@@ -412,5 +419,105 @@ describe.runIf(hasBrowser || !!process.env.T17_BROWSER)("T17 back from the bank 
     const wrong = rows.flatMap((one, i) => hash(one) === RECORDED.split(" ")[i] ? [] : [`${i % 2 ? "Referer" : "u"} ${ordinary[i >> 1]!.slice(0, 40)} keeps ${/"landing_url":"[^"]{0,120}/.exec(one)?.[0]}`]);
     const same = rows.filter((one, i) => i % 2 === 0 && one.includes(`"landing_url":${JSON.stringify(page + ordinary[i >> 1]!)}`)).length;
     line("1d", "twenty ordinary addresses, as u and as Referer", wrong.length ? ["not as recorded: " + wrong.join(" | ")] : [], `${same} of 20 given as u are kept as they are; ${new Set(rows).size} different; ${rows.map(hash).join(" ")}`);
+  }, LONG);
+
+  // Without the setting the same three fire once: in the same browser on every version, which proves the set-up.
+  it.each([[false, "the same browser"], [false, "a new browser"], [true, "a new browser"]] as const)("row 1g: every visit a test %s, %s", async (testAll, where) => {
+    const setup: Setup = { way: "bank check", who: "email only", partners: true, pixels: true, testAll };
+    const { visit: old, address } = await atTheBank(setup), visit = where === "a new browser" ? await shop.browser() : old, wrong: string[] = [];
+    shop.side.partners.length = 0;
+    const from = visit.asked.length;
+    await back(visit, address);
+    if (await until(visit, 10_000, () => thanked(visit)) === undefined) wrong.push("not finished");
+    await visit.page.waitForTimeout(2000);
+    const calls = await visit.page.evaluate(() => globalThis.__standInOwn.pixels as string[]);
+    const fired = ["fbq", "gtag", "axon"].map(one => `${one} ${calls.filter(call => call.startsWith(one) && /purchase/i.test(call)).length}x`);
+    const loaded = [...new Set(visit.asked.slice(from).filter(one => one.from.startsWith("page to ") && !/stripe|example/.test(one.from)).map(one => one.from.slice(8)))];
+    if (testAll && calls.length) wrong.push("fired: " + calls.join(" ").slice(0, 400));
+    if (testAll && loaded.length) wrong.push("loaded: " + loaded.join(", "));
+    if (!testAll && (fired.some(one => !one.endsWith(" 1x")) || !loaded.length)) wrong.push("doesn't fire once: " + fired.join(", "));
+    if (told().length !== 1) wrong.push(`the server's copy of the purchase left ${told().length} times`);
+    const bad = [...new Set(marks().filter(one => !one.endsWith(" " + testAll)))];
+    if (bad.length) wrong.push("wrong test mark: " + bad.join(", "));
+    line(where === "the same browser" ? "0 (set-up of the pixels)" : "1g", `every visit a test: ${testAll}, ${where}`, wrong, `for the purchase: ${fired.join(", ")}; loaded: ${loaded.join(", ") || "none"}; server's copy: ${marks().find(one => one.startsWith("purchase")) ?? "-"}`);
+  }, LONG);
+
+  it("row 1h: finished on a version without a Checkout, later the same browser gets one with a Checkout", async () => {
+    const { address } = await atTheBank({ way: "bank check", who: "email only", other: "no paywall", partners: true });
+    shop.versionB();
+    const fresh = await shop.browser(), wrong: string[] = [];
+    await back(fresh, address);
+    if (await until(fresh, 10_000, async () => STANDS.test(now(fresh))) === undefined) wrong.push("never told that the purchase stands");
+    await fresh.page.waitForTimeout(1500);
+    shop.versionA();
+    const from = await back(fresh, shop.address);
+    await until(fresh, 8000, async () => {
+      const field = fresh.page.locator("input[type=email]:visible").first();
+      if (await field.isVisible().catch(() => false) && !(await field.inputValue().catch(() => "-"))) await field.fill(FIRST.email).catch(() => {});
+      if (await ready(fresh, GO)) await button(fresh, GO).click({ timeout: 1000 }).catch(() => {});
+      return await ready(fresh, PAY) || await thanked(fresh);
+    });
+    await fresh.page.waitForTimeout(1500);
+    wrong.push(...neverShown(fresh, from), ...oneCharge());
+    if (fresh.seen.slice(from.seen).some(one => one.text.includes("Test card"))) wrong.push("a payment form");
+    if (now(fresh).includes(GO)) wrong.push("SET-UP: never came past the first screen");
+    line("1h", "bank check, email only, first a version without a Checkout, then one with", wrong, `it says "${now(fresh).slice(0, 200)}"`);
+  }, LONG);
+
+  it("row 1i: tab storage blocked, a version without a Checkout", async () => {
+    const { address, payment } = await atTheBank({ way: "bank check", who: "email only", other: "no paywall", partners: true });
+    shop.versionB();
+    shop.side.partners.length = 0;
+    const fresh = await shop.browser(), wrong: string[] = [];
+    await fresh.page.addInitScript(() => Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get() { throw new globalThis.DOMException("The operation is insecure.", "SecurityError"); } }));
+    const from = await back(fresh, address);
+    if (await until(fresh, 10_000, async () => STANDS.test(now(fresh))) === undefined) wrong.push("never told that the purchase stands");
+    await fresh.page.waitForTimeout(2500);
+    if (!wrong.length && !STANDS.test(now(fresh))) wrong.push("the sentence went away");
+    if (!naming(fresh, from).length) wrong.push("no answer of the server names $24.99");
+    const record = shop.holding([String(shop.side.owner(payment)!.id)]).find(([table]) => /pay/.test(table))?.[1] ?? "";
+    if (!/"status":"succeeded"/.test(record)) wrong.push("the shop's own record isn't finished");
+    if (told().length !== 1) wrong.push(`purchase told ${told().length} times`);
+    wrong.push(...neverShown(fresh, from), ...oneCharge());
+    line("1i", "bank check, email only, tab storage blocked", wrong, `it says "${now(fresh).slice(0, 120)}"; told ${told().length}; ${fresh.errors.join("; ").slice(0, 200) || "no page error"}`);
+  }, LONG);
+
+  // An ordinary visitor's page: all it asks for, what it does to its address, and what it keeps, as recorded at 780741974.
+  const USUAL: Record<string, string> = {
+    "a paywall ": "first screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l10.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n1x GET /lg/runtime/dyn/l9-guards.js\n1x GET /lg/runtime/dyn/l9-layout.js\n1x GET /lg/runtime/dyn/l9-memory.js\n1x GET /lg/runtime/dyn/l9-onetap.js\n1x GET /lg/runtime/dyn/l9-payment.js\n1x GET /lg/runtime/dyn/l9.js\n5x POST /lg/dyn/events\n1x POST /lg/dyn/l8/offer\n1x POST /lg/track\nat /lg/plans, 2 in the history, changes: \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lgd:routed\nnext screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l10-checkout.js\n1x GET /lg/runtime/dyn/l10-form.js\n1x GET /lg/runtime/dyn/l10-stripe.js\n1x GET /lg/runtime/dyn/l10.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n1x GET /lg/runtime/dyn/l9-guards.js\n1x GET /lg/runtime/dyn/l9-layout.js\n1x GET /lg/runtime/dyn/l9-memory.js\n1x GET /lg/runtime/dyn/l9-onetap.js\n1x GET /lg/runtime/dyn/l9-payment.js\n1x GET /lg/runtime/dyn/l9.js\n13x POST /lg/dyn/events\n1x POST /lg/dyn/l8/offer\n2x POST /lg/dyn/pay/prepare\n2x POST /lg/track\n1x page to js.stripe.com https://js.stripe.com/v3/\nat /lg/plans, 3 in the history, changes: replaceState  pushState \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lg:#, session lg_dyn_l9_pending, session lgd:routed",
+    "a paywall ?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1": "first screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l10.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n1x GET /lg/runtime/dyn/l9-guards.js\n1x GET /lg/runtime/dyn/l9-layout.js\n1x GET /lg/runtime/dyn/l9-memory.js\n1x GET /lg/runtime/dyn/l9-onetap.js\n1x GET /lg/runtime/dyn/l9-payment.js\n1x GET /lg/runtime/dyn/l9.js\n5x POST /lg/dyn/events\n1x POST /lg/dyn/l8/offer\n1x POST /lg/track\nat /lg/plans?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1, 2 in the history, changes: \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lgd:routed\nnext screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l10-checkout.js\n1x GET /lg/runtime/dyn/l10-form.js\n1x GET /lg/runtime/dyn/l10-stripe.js\n1x GET /lg/runtime/dyn/l10.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n1x GET /lg/runtime/dyn/l9-guards.js\n1x GET /lg/runtime/dyn/l9-layout.js\n1x GET /lg/runtime/dyn/l9-memory.js\n1x GET /lg/runtime/dyn/l9-onetap.js\n1x GET /lg/runtime/dyn/l9-payment.js\n1x GET /lg/runtime/dyn/l9.js\n13x POST /lg/dyn/events\n1x POST /lg/dyn/l8/offer\n2x POST /lg/dyn/pay/prepare\n2x POST /lg/track\n1x page to js.stripe.com https://js.stripe.com/v3/\nat /lg/plans?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1, 3 in the history, changes: replaceState  pushState \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lg:#, session lg_dyn_l9_pending, session lgd:routed",
+    "no paywall ": "first screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n5x POST /lg/dyn/events\n1x POST /lg/track\nat /lg/plans, 2 in the history, changes: \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lgd:routed\nnext screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n11x POST /lg/dyn/events\n2x POST /lg/track\nat /lg/plans, 3 in the history, changes: replaceState  pushState \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lg:#, session lgd:routed",
+    "no paywall ?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1": "first screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n5x POST /lg/dyn/events\n1x POST /lg/track\nat /lg/plans?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1, 2 in the history, changes: \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lgd:routed\nnext screen\n1x GET /lg/attempt\n1x GET /lg/plans (page)\n1x GET /lg/runtime/dyn/engine.js\n1x GET /lg/runtime/dyn/f-history.js\n1x GET /lg/runtime/dyn/l1.js\n1x GET /lg/runtime/dyn/l11-account.js\n1x GET /lg/runtime/dyn/l11-pixels.js\n1x GET /lg/runtime/dyn/l11.js\n1x GET /lg/runtime/dyn/l12.js\n1x GET /lg/runtime/dyn/l3-prefetch.js\n11x POST /lg/dyn/events\n2x POST /lg/track\nat /lg/plans?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1, 3 in the history, changes: replaceState  pushState \nkeeps local lg_dyn_vid, session lg-dyn-sid, session lg:#, session lgd:routed"
+  };
+  it.each([["a paywall", ""], ["a paywall", "?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1"], ["no paywall", ""], ["no paywall", "?utm_source=fb&utm_campaign=a+b%20c&fbclid=x1"]] as const)("row 1e: an ordinary page with %s, %s", async (what, query) => {
+    shop = await openShop({ way: "bank check", who: "email only", partners: true, sellsNothing: what === "no paywall" });
+    const visit = await shop.browser(), found: string[] = [];
+    await back(visit, shop.address + query);
+    const plain = (text: string) => text.replaceAll(new URL(shop.address).origin, "").replace(/\.[0-9a-f]{8}\.js/g, ".js").replace(/\b[a-z]+_01[0-9A-Z]{24}/g, "#").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "#");
+    const note = async (where: string) => {
+      await visit.page.waitForTimeout(1500);
+      const state = await visit.page.evaluate(() => ({ at: location.href as string, length: globalThis.history.length as number, history: globalThis.__standInOwn.history as string[], kept: [...Object.keys(localStorage).map(one => "local " + one), ...Object.keys(sessionStorage).map(one => "session " + one)].sort() }));
+      const asked = visit.asked.map(one => plain(one.from + (one.from.startsWith("page to") ? " " + one.url : ""))).sort();
+      found.push(where, ...[...new Set(asked)].map(one => `${asked.filter(row => row === one).length}x ${one}`), plain(`at ${state.at}, ${state.length} in the history, changes: ${state.history.join(" ")}`), plain("keeps " + state.kept.join(", ")));
+    };
+    await until(visit, 10_000, () => ready(visit, GO));
+    await note("first screen");
+    await visit.page.locator("input[type=email]:visible").first().fill("visitor@example.com");
+    await button(visit, GO).click();
+    await note("next screen");
+    const key = what + " " + query, was = (USUAL[key] ?? "").split("\n");
+    if (process.env.T17_LOG) console.error("USUAL" + JSON.stringify([key, found.join("\n")]));
+    const wrong = [...found.filter(one => !was.includes(one)).map(one => "new: " + one), ...was.filter(one => !found.includes(one)).map(one => "gone: " + one)];
+    line("1e", `ordinary page with ${what} ${query}`, wrong, `${visit.asked.length} requests, ${found.length} lines compared`);
+  }, LONG);
+
+  it("row 1f: return words that belong to nobody", async () => {
+    shop = await openShop({ way: "bank check", who: "email only" });
+    const { wrong, note } = await stranger(shop.address + "?lg_pay_return=1&payment_intent=pi_nobody1&payment_intent_client_secret=pi_nobody1_secret_nobody&redirect_status=succeeded");
+    const visit = await shop.browser();
+    await back(visit, shop.address + "?lg_pay_return=1&payment_intent=pi_nobody1&payment_intent_client_secret=pi_nobody1_secret_nobody&redirect_status=succeeded");
+    try { const payment = await pay(visit, FIRST.email); wrong.push(...(await finished(visit, await back(visit, shop.side.decide(payment, true)))).wrong); } catch (error) { wrong.push("can't go on and buy: " + String(error).slice(0, 300)); }
+    if (visit.errors.length) wrong.push("errors in the page: " + visit.errors.join("; "));
+    line("1f", "return words of nobody", wrong, note + "; then bought as usual");
   }, LONG);
 });

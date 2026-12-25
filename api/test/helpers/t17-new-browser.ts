@@ -195,7 +195,13 @@ export interface Setup { way: Way; who: Who; exit?: boolean; width?: number;
   /** A partner that hears every moment, and one that gets the lead of the step after the purchase, both with the page's address. */
   partners?: boolean;
   /** The offer is a test offer and the first visitor comes with a test mark. */
-  test?: boolean }
+  test?: boolean;
+  /** Three partners that listen in the page itself: Facebook, Google Ads and AppLovin. */
+  pixels?: boolean;
+  /** The funnel's own setting "Treat every visit as a test". */
+  testAll?: boolean;
+  /** The whole funnel sells nothing: no Checkout on any screen. */
+  sellsNothing?: boolean }
 export interface Shop {
   side: ManyBuyers; address: string;
   trouble: { payment: string; kind: Trouble; met?: string } | undefined;
@@ -206,6 +212,7 @@ export interface Shop {
   browser(signedIn?: (typeof BUYERS)[number]): Promise<Visit>;
   /** Every row of the shop's database that holds one of these words: table and row. */
   holding(words: string[]): [string, string][];
+  versionA(): void;
   versionB(): void;
   /** The address with a test mark, as the editor makes it. */
   testAddress: string;
@@ -267,7 +274,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: [paywall, thanks].map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
   const versionA = quote.funnels[0].variants[0].public_id;
-  if (setup.partners) await partnersToo(sqlite, quote, versionA, [paywall, thanks]);
+  if (setup.partners) await partnersToo(sqlite, quote, versionA, [paywall, thanks], !!setup.pixels);
+  if (setup.sellsNothing) await ok(sqlite, "PUT", "/variants/" + versionA, { sections: [await screen("Something else", [words("shop_plain", PLAIN)])].map((section_id, position) => ({ section_id, position })) });
+  if (setup.testAll) {
+    const at = "/dyn/l12/flow?quote_id=" + quote.public_id, now = await ok(sqlite, "GET", at);
+    await ok(sqlite, "PUT", at, { ...(now.settings ?? now), v: 1, test_all: true });
+  }
   let versionB = "";
   if (setup.other) {
     let screens = [await screen("Something else", [words("shop_plain", PLAIN), { type: "ContinueButton", question_id: "shop_on", props: { label: "Go on" } }])];
@@ -328,7 +340,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
 
   const mark = await mintTestToken((await testVisitSecret(env))!, quoteId, { test: true }, Math.floor(Date.now() / 1000));
   side.partners.length = 0;
-  const shop: Shop = { side, versionB: () => give(versionB), testAddress: `${address}?lg_test=${encodeURIComponent(mark)}`, address, trouble: undefined, usual: new Set(), aboutMoney: new Set(),
+  const shop: Shop = { side, versionA: () => give(versionA), versionB: () => give(versionB), testAddress: `${address}?lg_test=${encodeURIComponent(mark)}`, address, trouble: undefined, usual: new Set(), aboutMoney: new Set(),
     async browser(signedIn) {
       browser ??= await chromium.launch({ ...(process.env.T17_BROWSER && { executablePath: process.env.T17_BROWSER }), args: ["--host-resolver-rules=MAP *.t17.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t17.test"] });
       const number = visits.length;
@@ -363,6 +375,16 @@ export async function openShop(setup: Setup): Promise<Shop> {
         if (account) win.__LG_DYN_ACCOUNT__ = account;
         win.__standInPayPal = paypal;
         if (win.location.hostname !== host) return;
+        // Every change the page makes to its address, and every call to a partner's own function in the page.
+        const own = win.__standInOwn = { history: [] as string[], pixels: [] as string[] };
+        for (const way of ["pushState", "replaceState"]) { const real = win.history[way]; win.history[way] = function (...args: unknown[]) { own.history.push(way + " " + (args[2] ?? "")); return real.apply(this, args); }; }
+        for (const global of ["fbq", "gtag", "axon"]) {
+          // The page brings the function itself; each call is written down and goes on to it.
+          let real: unknown;
+          Object.defineProperty(win, global, { configurable: true, get: () => real, set: next => {
+            real = typeof next !== "function" ? next : new Proxy(next, { apply(target, self, args) { own.pixels.push(global + " " + JSON.stringify(args)); return Reflect.apply(target, self, args); } });
+          } });
+        }
         // Once per painted picture, so that what stands there only for a moment is seen, and what is never painted isn't.
         let last = "";
         const look = () => {
@@ -407,8 +429,9 @@ async function exitDiscount(sqlite: SqliteDb, quote: Fields, offer: Fields, scre
   await ok(sqlite, "PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "exit", popup: popup.public_id, trigger: { kind: "back_press" }, where: [where], once: false }] });
 }
 
+const PIXELS = [2, 3, 4].map(n => `1111111${n}-1111-4111-8111-111111111111`);
 /** As in dyn-t11-rig.ts: partner one hears every moment, partner two gets the lead when the visitor goes on after the purchase. */
-async function partnersToo(sqlite: SqliteDb, quote: Fields, version: string, screens: number[]): Promise<void> {
+async function partnersToo(sqlite: SqliteDb, quote: Fields, version: string, screens: number[], pixels: boolean): Promise<void> {
   const receiver = await ok(sqlite, "POST", "/offers", { offer_name: "Receiver", provider: "Receiver", activity: "quote_funnel", vertical: "life", conversion_tracking_method: "s2s_postback", offer_type: "cpl",
     placements: ["pl-receiver"], calls_provider_api: true, bid_source: "static", static_bid_value: 5, static_bid_currency: "USD", cap_enabled: false });
   await ok(sqlite, "PATCH", "/offers/" + receiver.id, { endpoint_production: LEADS, endpoint_staging: LEADS, request_method: "POST", static_logo_url: "/media/x.png", static_brand_name: "Receiver", static_headline: END,
@@ -422,8 +445,11 @@ async function partnersToo(sqlite: SqliteDb, quote: Fields, version: string, scr
   await ok(sqlite, "PUT", `/auctions/${auction.id}/offers`, { offers: [{ offer_placement_id: placement, static_order: 0, enabled: true }] });
   await ok(sqlite, "PATCH", "/variants/" + version, { auction_id: auction.id }).catch(() => ok(sqlite, "PUT", "/variants/" + version, { auction_id: auction.id, sections: screens.map((section_id, position) => ({ section_id, position })) }));
   const connector = "11111111-1111-4111-8111-111111111111", at = `/dyn/l11/quotes/${quote.public_id}/connectors`, now = await ok(sqlite, "GET", at);
-  const area = { v: 1, connectors: [{ id: connector, name: "Partner one", kind: "web", web: { method: "POST", url: EVENTS, headers: [], body: "json" } }],
+  const area = { v: 1, connectors: [{ id: connector, name: "Partner one", kind: "web", web: { method: "POST", url: EVENTS, headers: [], body: "json" } },
+    ...(pixels ? [{ id: PIXELS[0], name: "Facebook", kind: "facebook", preset: "facebook_server", facebook: { pixel_ids: ["100000000000001"], browser: true, server: false, api_version: "v21.0" } },
+      { id: PIXELS[1], name: "Google Ads", kind: "google_ads", google_ads: { tag_id: "AW-1234" } }, { id: PIXELS[2], name: "AppLovin", kind: "applovin", applovin: { event_key: "fixture-key" } }] : [])],
     plan: DYN_MOMENTS.map(moment => ({ moment, cells: [{ key: "cell-" + moment, connector_id: connector, event: moment, rules: {}, fields: [{ name: "moment", source: { const: moment } },
-      ...["page_url", "referrer", "test"].map(event => ({ name: event, source: { event } }))] }] })) };
+      ...["page_url", "referrer", "test"].map(event => ({ name: event, source: { event } }))] },
+      ...(pixels && moment === "purchase" ? PIXELS.map((id, i) => ({ key: "pixel-" + i, connector_id: id, event: ["Purchase", "AW-1234/purchase", "purchase"][i], rules: {}, fields: [{ name: "transaction_id", source: { event: "event_id" } }, { name: "value", source: { template: "{{v:a}}", spans: { a: { var: "ready:m_amount" } } } }, { name: "currency", source: { const: "USD" } }, { name: "items[0].item_id", source: { const: "plan" } }] })) : [])] })) };
   await ok(sqlite, "PUT", at, "revision" in now ? { ...area, revision: now.revision } : area);
 }
