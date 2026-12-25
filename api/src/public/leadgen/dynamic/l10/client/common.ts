@@ -271,7 +271,7 @@ function checkReceipt(receipt: StripeReceipt, transactionId: string): void {
 export type AwayReceipt = StripeReceipt & {
   returned: { offerId: string; planId: string; fallback?: Prepared["fallback"]; testToken?: string };
 };
-const AWAY_LIMIT_MS = 900_000;
+const AWAY_LIMIT_MS = 10_000;
 export async function finalizeAway(quote: string, away: AwayReturn, testAll: boolean): Promise<AwayReceipt> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AWAY_LIMIT_MS);
