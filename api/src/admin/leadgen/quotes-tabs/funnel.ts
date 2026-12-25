@@ -5339,7 +5339,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }
       var fields = frameDirty || themeDirty || variantDirty || overridesDirty, half = unread();
       // Changed while this save ran: its answer doesn't cover that.
-      if (id === 'lg-quote-ok' && (fields || typedIn || half.length || pending().length)) {
+      if (id === 'lg-quote-ok' && (fields || half.length || pending().length)) {
         id = 'lg-quote-error';
         text = half.length ? half.map(function (item) { return item.message; }).join(' ') : 'Press Save to keep them.';
       }
