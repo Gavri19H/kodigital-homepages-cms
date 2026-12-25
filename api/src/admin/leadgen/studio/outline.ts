@@ -289,6 +289,10 @@ export const module: StudioModule = {
         var says = (ownText(node)[0] || {}).text || 'Continue', act = dyn.button_action && dyn.button_action.do;
         return fact(act && act !== 'continue' && own(buttonActs, act) ? says + ' · ' + buttonActs[act] : says);
       }
+      // Two charts are told apart by what their bars say.
+      var bars = name === 'Bar chart' && props.bars && Array.isArray(props.bars.items) ? props.bars.items : [];
+      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean);
+      if (barLabels.length && !ownText(node).length) return fact(barLabels.join(', '));
       if (name === 'Stars') return props.stars ? fact(props.stars) : [];
       if (name === 'Slides' && dyn.show_as && dyn.show_as.autoplay_s) return fact(kids + ' · every ' + dyn.show_as.autoplay_s + ' s');
       if (name === 'Sticky bar') return fact((dyn.stick && dyn.stick.to) || '');

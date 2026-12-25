@@ -22212,7 +22212,9 @@ ${inspector ? "" : `
           return choiceName + ': ';
         }
       }
-      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (node.internal_field || node.type);
+      var bars = node.props && node.props.bars && Array.isArray(node.props.bars.items) ? node.props.bars.items : [];
+      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean).join(', ');
+      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (barLabels || node.internal_field || node.type);
       return name + ': ';
     }
     var list = document.createElement('ul');
@@ -22300,7 +22302,9 @@ ${inspector ? "" : `
           return choiceName + ': ';
         }
       }
-      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (node.internal_field || node.type);
+      var bars = node.props && node.props.bars && Array.isArray(node.props.bars.items) ? node.props.bars.items : [];
+      var barLabels = bars.map(function (bar) { return bar && typeof bar.label === 'string' ? bar.label.trim() : ''; }).filter(Boolean).join(', ');
+      var name = (node.props && node.props.label !== undefined && String(node.props.label) !== '') ? String(node.props.label) : (barLabels || node.internal_field || node.type);
       return name + ': ';
     }
     var list = document.createElement('ul');
