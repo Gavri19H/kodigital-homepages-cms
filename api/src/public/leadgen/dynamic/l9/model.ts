@@ -807,7 +807,7 @@ export function renderPricedCheckout(props: ProjectedProps, prices: PreviewPrici
   // The circle at the left is the one picked look that the page keeps outside its layout sheet (client/style.ts installPlanCardStyle).
   const circle = '[data-l9-selected="circle_left"] .l9-cards';
   return `<style>${PART_CSS}.l9-preview-pair{display:flex;justify-content:space-between;align-items:baseline;gap:var(--lg-space-md)}` +
-    `[data-l9-priced]{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--lg-space-md)}${checkoutLayoutCss()}` +
+    `[data-l9-priced][data-l9-mode=buy]{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--lg-space-md)}${checkoutLayoutCss()}` +
     `${circle} .l9-row{position:relative;grid-template-columns:minmax(0,1fr);padding-inline-start:calc(1.15em + var(--lg-space-sm))}` +
     `${circle} .l9-dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%)}` +
     `${circle} [aria-checked=true]{border-color:${role("accent")}}</style>` + renderCheckoutPreview(props, prices);
