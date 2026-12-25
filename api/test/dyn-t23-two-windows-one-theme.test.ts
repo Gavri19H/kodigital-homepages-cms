@@ -32,7 +32,7 @@ async function savedTheme(start: Values = START, used = true): Promise<Place> {
     extra_roles: { brand_secondary: "#2A5080", surface_wash: "#E8EEF4", border: "#D2D9E5", text_muted: "#4A5568", button_primary_bg: start.brand, button_primary_text: "#FFFFFF", button_secondary_bg: "#F2F6FA" },
     typography: { headline_font: "Newsreader", body_font: start.font, base_px: Number(start.size), ...(start.weight ? { headline_weight: 700 } : {}) },
     controls: { field_height: "medium", button_size: "m", corners: "rounded" },
-    ...(start.width ? { dyn: { popups: { width_desktop: Number(start.width), backdrop: Number(start.backdrop) } } } : {}),
+    ...(start.width ? { dyn: { popups: { width_desktop: Number(start.width), ...(start.backdrop ? { backdrop: Number(start.backdrop) } : {}) } } } : {}),
   }, { "X-Look-Version": "1" })).item.id);
   if (!used) return { theme, name, url: `${EDITOR}/admin/leadgen/themes?theme=${theme}` };
   const q = await kit.quote(name, [{ headline: "Screen", parts: [
@@ -378,6 +378,24 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
     await close(a, b);
   });
 
+  row("5, after a refusal: a setting of A's that the refusal didn't name is refused too", async c => {
+    const at = await savedTheme(), [a, b] = await two(at, c);
+    await change(a, { brand: RED, success: PURPLE });
+    took(c, "A", await press(a));
+    await change(b, { brand: BLUE });
+    await refused(c, b, await press(b), { brand: BLUE });
+    took(c, "B, pressed again,", await press(b));
+    await inStore(c, "after B's press again", at, { ...START, brand: BLUE, success: PURPLE });
+    const seen = await read(b.page, "success");
+    c.note(`B's page shows Success ${seen}`);
+    if (seen !== START.success) throw new Error("set-up: B has seen A's Success by now, so this case says nothing");
+    await change(b, { success: GREEN });
+    await refused(c, b, await press(b), { success: GREEN });
+    await stands(c, "after the second refusal", at, { ...START, brand: BLUE, success: PURPLE });
+    await again(c, b, { ...START, brand: BLUE, success: GREEN });
+    await close(a, b);
+  });
+
   row("6: both save the same value", async c => {
     const [a, b] = await two(await savedTheme(), c);
     await bothStay(c, a, b, START, { brand: RED }, { brand: RED });
@@ -390,6 +408,55 @@ describe.skipIf(!hasSqlite)("T23: two windows on one saved theme", () => {
   });
 
   halves("7", FILLED, [{ weight: "" }, { font: "Roboto" }], [{ width: "" }, { backdrop: "40" }], ["Heading weight 'Theme default' in A, Body font in B", "Width emptied in A, Backdrop in B"]);
+
+  // Row 7 the other way round: Width is the only one of the newer settings that the theme holds, and A empties it last.
+  const LONE: Values = { ...START, width: "500" };
+  /** A saves last; its own change is stored, B's stays, nothing is refused. */
+  async function last(c: Case, a: Win, want: Values) {
+    const from = a.sent.length, s = await press(a);
+    c.note(`A sent [${sent(a, from)}], A says ${JSON.stringify(s.fresh)}`);
+    took(c, "A", s);
+    await stands(c, "after A's save", a.at, want);
+  }
+  row("7, the other way round: B saves Backdrop, then A empties Width, the theme's only pop-up value", async c => {
+    const [a, b] = await two(await savedTheme(LONE), c, LONE);
+    await change(b, { backdrop: "40" });
+    took(c, "B", await press(b));
+    await change(a, { width: "" });
+    await last(c, a, { ...START, backdrop: "40" });
+    await close(a, b);
+  });
+  row("7, the other way round: B saves Motion, Speed, then A empties Width", async c => {
+    const at = await savedTheme(LONE), [a, b] = await two(at, c, LONE), SPEED = '[data-insp-control="part-defaults/motion/speed"] [data-insp-option]';
+    const showSpeed = (p: Page) => until(p, p.locator(SPEED).first(), async () => { await screen(p, "part-defaults"); await p.locator('[data-insp-tab-btn="Motion"]:visible').first().click({ timeout: 2000 }); });
+    await showSpeed(b.page);
+    const other = b.page.locator(`${SPEED}[aria-pressed="false"]`).last(), name = await other.getAttribute("data-insp-option");
+    await other.click();
+    took(c, "B", await press(b));
+    await change(a, { width: "" });
+    await last(c, a, START);
+    const w = await openWindow(at);
+    await showSpeed(w.page);
+    c.is("B's Speed after a reload", await w.page.locator(`${SPEED}[aria-pressed="true"]`).getAttribute("data-insp-option"), name);
+    await close(a, b, w);
+  });
+  row("7, the other way round: A empties Width, opens another panel, comes back and types a new Width", async c => {
+    const [a, b] = await two(await savedTheme(LONE), c, LONE);
+    await change(b, { backdrop: "40" });
+    took(c, "B", await press(b));
+    await change(a, { width: "" });
+    await show(a.page, "font");
+    c.is("Width when A comes back", await read(a.page, "width"), "");
+    await change(a, { width: "600" });
+    await last(c, a, { ...START, width: "600", backdrop: "40" });
+    await close(a, b);
+  });
+  row("7, alone: Width, the theme's only pop-up value, is emptied and saved", async c => {
+    const at = await savedTheme(LONE), a = await openWindow(at);
+    await change(a, { width: "" });
+    await last(c, a, START);
+    await close(a);
+  });
 
   /** B presses; B's storing request waits in B's browser, after anything B's page reads first; A saves; then B's goes on. */
   async function between(c: Case, a: Win, b: Win, ofA: Partial<Values>, ofB: Partial<Values>): Promise<Said> {
