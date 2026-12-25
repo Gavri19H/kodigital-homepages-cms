@@ -100,7 +100,6 @@ function load(): void {
     const away = readAwayReturn(config.quote_id, captureStripeReturn());
     if (away) {
       keepAwayReturn(config.quote_id, away);
-      handAwayReturn(away);
       window.__LG_DYN__.loadPack("/lg/dyn/pay/return.js").catch(error => console.warn("l10", error));
     }
   }
