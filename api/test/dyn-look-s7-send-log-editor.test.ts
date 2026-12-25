@@ -181,3 +181,21 @@ it("the editor draws plain labels", async () => {
   expect(sendsTable(ui.editor)).toBeUndefined();
   expect(ui.fetch.mock.calls.slice(before).some(([p]) => String(p).endsWith("/sends"))).toBe(false);
 });
+
+// R4-14 "Log lists moments that are not connected yet".
+it("names the moments this connection has no event for, below its sends", async () => {
+  const hook = web("Partner"), other_ = web("Second");
+  const cell = (connector_id: string) => ({ key: crypto.randomUUID(), connector_id, event: "Lead", fields: [], rules: {} });
+  const saved = await put({ v: 1, connectors: [hook, other_], plan: [
+    { moment: "answer", cells: [cell(hook.id)] }, { moment: "checkout_opened", cells: [cell(other_.id)] }] });
+  expect(saved.ok, await saved.clone().text()).toBe(true);
+  const ui = await mount();
+  button(ui.card(hook.id), "Edit").click();
+  await settle();
+  const box = ui.editor.querySelector("[data-l11-unwired]")!;
+  const named = box.querySelectorAll("li").map(li => li.textContent);
+  const all = Object.values(DYN_MOMENT_LABELS);
+  expect(named).toEqual(all.filter(label => label !== DYN_MOMENT_LABELS.answer).map(label => label + " · not wired"));
+  expect(named).toContain("Checkout opened · not wired");
+  expect(box.querySelector("summary")!.textContent).toBe(all.length - 1 + " moments are not wired");
+});

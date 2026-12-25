@@ -40,7 +40,7 @@ registerInspectorWidget({
               if (refPattern.test(ref)) choices.set(ref, item.label);
             });
           }
-          add(data.answers, '');
+          add(data.answers.filter(function (item) { return !item.readOnly; }), '');
           add(data.ready, '');
           add(data.settings.calcs, 'calc:');
           add(data.settings.timers, 'timer:');

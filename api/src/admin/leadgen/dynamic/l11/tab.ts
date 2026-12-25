@@ -1,13 +1,14 @@
-import { leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
+import { flattenComponents, leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
-import { dynPartId } from "../../../../public/leadgen/config-dto";
+import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { unmatchedLoopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/test-endings";
+import { validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
 import { escapeHtml } from "../../../templates/layout";
 import { parseJsonColumn } from "../../offers-handlers";
-import { dynLibraryTiles } from "../slots";
+import { CATALOGUE } from "../../inspector/catalogue.generated";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
-import { popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
+import { connectorAnswerNames, hiddenAnswersForSave, popupIdsForSections, readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
 
 export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
@@ -47,7 +48,27 @@ export async function renderConnectorsPanel(
     const unmatched = unmatchedLoopsTestEndings(pattern).join(", ");
     if (unmatched) unmatchedEndings.set(pattern, unmatched);
   }
-  const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
+  // OL-07: a stored pixel that never sends says so at its field. The values are compared again in the open form.
+  const pixelProblems = validateConnectorsForSave(area).flatMap(({ path, code, message }) => {
+    const at = /^connectors\[(\d+)\]\.pixel\.(?:call\.)?(\w+)$/.exec(path);
+    const connector = at && area.connectors[Number(at[1])];
+    if (!at || !connector?.pixel || (code !== "pixel_name_taken" && code !== "unusable_address")) return [];
+    const key = at[2]!;
+    const text = message.slice(connector.name.length + 2);
+    return [{ id: connector.id, key, value: key === "script_url" ? connector.pixel.script_url : connector.pixel.call[key as "global"],
+      message: text[0]!.toUpperCase() + text.slice(1) }];
+  });
+  // Loaded here: the inspector itself imports this lane's scripts.
+  const { entryForNode } = await import("../../inspector/engine");
+  // A part is called what the editor's panel calls it (inspector/engine.ts partName); an older type has only its own name.
+  // The whole part decides: a Tick box and a Yes / No have one type and other settings.
+  const editorName = (node: Parameters<typeof entryForNode>[0]) => {
+    const entry = entryForNode(node);
+    return entry === "part-older" ? leadgenComponentName(node.type) : CATALOGUE.find(item => item.id === entry)?.name;
+  };
+  // R7-033: the report name, with the name the event carries beside it (client/parts.ts partName).
+  // By screen, then part: two screens can use the same part id.
+  const partNames: Record<string, Record<string, string>> = {};
   const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
     public_id, name,
     ...(display_mode === "popup" && { popup: true }),
@@ -56,27 +77,48 @@ export async function renderConnectorsPanel(
       const props = node.props ?? {};
       const label = [props.label, props.name, props.title, props.text].find((text): text is string =>
         typeof text === "string" && text.trim().length > 0);
-      const typeLabel = tileLabels.get(node.type) ??
+      const typeLabel = editorName(node) ??
         (Object.hasOwn(COMPONENT_CATALOG, node.type) ? leadgenComponentName(node.type) : `Part ${index + 1}`);
-      return [{ id: dynPartId(node, index), label: label ?? typeLabel }];
+      const id = dynPartId(node, index);
+      const report = node.question_key?.trim();
+      const text = label?.trim() ?? (report || id);
+      const sent = text.includes("{{") ? "sent as its text on the page" : `sent as "${text.length > 60 ? text.slice(0, 59).trimEnd() + "…" : text}"`;
+      (partNames[public_id] ??= {})[id] ??= report === text ? text : `${report || typeLabel} · ${sent}`;
+      return [{ id, label: label ?? typeLabel }];
     }),
   }));
   const popupIds = await popupIdsForSections(db, quoteId, rows);
   // Placements already have names, including older placements of archived sections.
   const popupNames = new Map(rows.filter(row => row.display_mode === "popup").map(row => [row.public_id, row.name]));
+  const answerScreens: Pick<(typeof rows)[number], "nodes">[] = [...rows];
   if (popupIds.length) {
     const { results } = await db.prepare(`
-      SELECT s.public_id AS id, s.section_name AS name
+      SELECT s.public_id AS id, s.section_name AS name, s.content_json
       FROM json_each(?) ref JOIN leadgen_sections s ON s.public_id = ref.value
       WHERE s.display_mode = ? AND s.status = ? ORDER BY ref.key
-    `).bind(JSON.stringify(popupIds), "popup", "active").all<{ id: string; name: string }>();
-    for (const { id, name } of results) popupNames.set(id, name);
+    `).bind(JSON.stringify(popupIds), "popup", "active").all<{ id: string; name: string; content_json: string | null }>();
+    for (const { id, name, content_json } of results) {
+      popupNames.set(id, name);
+      answerScreens.push({ nodes: flattenComponents(parseSectionComponents(content_json ?? "")) });
+    }
   }
   const popups = Array.from(popupNames, ([id, name]) => ({ id, name }));
   return `<section data-l11-connectors data-quote-public-id="${escapeHtml(quote.public_id)}">
   <style>
     [data-l11-plan] .table-wrapper { max-height: 65vh; overflow: auto; }
     [data-l11-grid] thead th { position: sticky; top: 0; z-index: 1; background: var(--c-bg-alt); }
+    [data-l11-status] { white-space: pre-line; }
+    /* OL-09: on a phone each send is a block of named lines. The window decides, not the box: the editor is 34rem wide on
+       every computer, and there the log stays the table it was. */
+    @media (max-width: 640px) {
+      [data-l11-send-log] .table, [data-l11-send-log] .table tbody, [data-l11-send-log] .table tr, [data-l11-send-log] .table caption { display: block; }
+      [data-l11-send-log] .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      [data-l11-send-log] .table tr { padding: 8px 0; border-bottom: 1px solid var(--c-border); }
+      [data-l11-send-log] .table td { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 8px; padding: 2px 0; border: 0; overflow-wrap: anywhere; }
+      [data-l11-send-log] .table td:not([data-label]) { display: block; }
+      [data-l11-send-log] .table td:empty { display: none; }
+      [data-l11-send-log] .table td[data-label]::before { content: attr(data-label); color: var(--c-muted); }
+    }
     [data-l11-variable] input[readonly][data-dyn-pick-only] { display: none; }
   </style>
   <div class="table-actions">
@@ -91,6 +133,10 @@ export async function renderConnectorsPanel(
   <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
   <script type="application/json" data-l11-loops-unmatched>${jsonForScriptTag([...unmatchedEndings])}</script>
   <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
+  <script type="application/json" data-l11-part-names>${jsonForScriptTag(partNames)}</script>
+  <script type="application/json" data-l11-answers>${jsonForScriptTag(connectorAnswerNames(answerScreens))}</script>
+  <script type="application/json" data-l11-hidden-answers>${jsonForScriptTag(hiddenAnswersForSave(rows))}</script>
+  <script type="application/json" data-l11-pixel-problems>${jsonForScriptTag(pixelProblems)}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;
 }

@@ -21,6 +21,8 @@ export interface RuleBuilderField {
   // The field's value is a number (a calculation): the Studio saves a typed
   // comparison value as a number, the same way it does for a number answer.
   value_type?: "number";
+  // A hidden-typing answer: never sent, so no list offers it. A stored rule keeps its words.
+  hidden?: true;
 }
 
 const listed = (pairs: ReadonlyArray<readonly [string, string]>) => ({

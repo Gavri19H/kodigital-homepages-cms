@@ -1,9 +1,11 @@
 import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { UNIT_CHOSEN_PREFIX } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
-import { DYN_MOMENTS, DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
+import { DYN_MOMENTS } from "../../../../public/leadgen/dynamic/shared/moments";
+import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "./connectors-ui";
+import { USUAL_CELLS } from "./usual-cells";
 import { ACCOUNT_ACTIONS, EVENT_DETAILS, GROUP_LABELS, RULE_FLAGS } from "./plan-ui";
 
 const fieldGroups = Object.fromEntries(Object.values(PRESETS).map(({ key, groups }) => [key, groups]));
@@ -14,11 +16,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var access = window[${JSON.stringify(L11_AREA_GLOBAL)}];
   if (!grid || !access) return;
   var moments = ${jsonForScriptTag(DYN_MOMENTS)};
-  var labels = ${jsonForScriptTag({
-    ...DYN_MOMENT_LABELS,
-    quote_started: "Funnel started",
-    quote_completed: "Funnel completed",
-  })};
+  var labels = ${jsonForScriptTag(PLAN_MOMENT_LABELS)};
   var fieldGroups = ${jsonForScriptTag(fieldGroups)};
   var pixelFields = ${jsonForScriptTag(PIXEL_FIELDS)};
   var pixelFieldIssue = ${embedFn(pixelFieldIssue)};
@@ -30,6 +28,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   // "unit_label" carries the operator's spellings after a colon: "unit_label:lbs=lb".
   var spanFormats = { words: 'words', unit: 'unit_value', unit_label: 'unit_label' };
   var unitPrefix = ${JSON.stringify(UNIT_CHOSEN_PREFIX)};
+  var usualCells = ${jsonForScriptTag(USUAL_CELLS)};
   var slotToken = ${SPAN_TOKEN_RE};
   var sectionData = JSON.parse(panel.querySelector('script[data-l11-sections]').textContent);
   var sections = sectionData.sections;
@@ -38,12 +37,16 @@ export const PLAN_SCRIPT = String.raw`(function () {
     if (!section.popup) screens.set(section.public_id, section.name);
   });
   var popups = new Map((sectionData.popups || []).map(function (popup) { return [popup.id, popup.name]; }));
+  var answerNames = new Set(JSON.parse(panel.querySelector('script[data-l11-answers]').textContent));
+  var partNames = JSON.parse(panel.querySelector('script[data-l11-part-names]').textContent);
+  var hiddenAnswers = new Set(JSON.parse(panel.querySelector('script[data-l11-hidden-answers]').textContent));
   var quote = panel.getAttribute('data-quote-public-id');
   var dialog = panel.querySelector('dialog[data-l11-cell]');
   var bodyTemplate = dialog.querySelector('[data-l11-cell-body]').cloneNode(true);
   var fieldTemplate = panel.querySelector('[data-l11-field-template]');
   var fieldNumber = 0;
   var gridStatus = panel.querySelector('[data-l11-grid-status]');
+  var answerWarning = panel.querySelector('[data-l11-answer-warning]');
   var showChoices = panel.querySelectorAll('[data-l11-show]');
   var onlySending = false;
   // A toggled row retains its full cell order in the editor until Save.
@@ -94,6 +97,37 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return badges;
   }
 
+  // The answers a field reads, by the names in its variables.
+  function answersRead(template, spans) {
+    var names = [];
+    template.replace(slotToken, function (token, key) {
+      var span = Object.prototype.hasOwnProperty.call(spans, key) && spans[key];
+      if (span && typeof span['var'] === 'string' && span['var'].indexOf('answer:') === 0) names.push(span['var'].slice(7));
+      return token;
+    });
+    return names;
+  }
+
+  // A field that reads a hidden answer (R7-246), or one this funnel does not have (R6B-28), goes out without it.
+  // A default text replaces it.
+  function answerProblem(cell) {
+    function fieldsReading(test) {
+      return cell.fields.filter(function (field) {
+        return 'template' in field.source && !(field.transforms || []).some(function (t) { return t && typeof t['default'] === 'string' && t['default'].trim(); }) &&
+          answersRead(field.source.template, field.source.spans).some(test);
+      }).map(function (field) { return field.name; });
+    }
+    function sentence(names, why) {
+      var needed = names.filter(function (name) { return (cell.rules.require || []).includes(name); });
+      if (needed.length) return 'Never sent: ' + needed.join(', ') + ' must be filled, and ' + why + '.';
+      return names.length ? 'Sends no value for ' + names.join(', ') + ': ' + why + '.' : '';
+    }
+    var missing = sentence(fieldsReading(function (name) { return !answerNames.has(name); }), 'this funnel has no such question');
+    var hidden = cell.op === 'set_password' ? '' :
+      sentence(fieldsReading(function (name) { return hiddenAnswers.has(name); }), 'a hidden-typing answer never leaves the funnel');
+    return { missing: !!missing, text: [missing, hidden].filter(Boolean).join(' ') };
+  }
+
   function cellCount(count) { return count + (count === 1 ? ' cell' : ' cells'); }
 
   function isPopupMoment(moment) { return moment.indexOf('popup_') === 0; }
@@ -137,6 +171,44 @@ export const PLAN_SCRIPT = String.raw`(function () {
     if (held || !active) control(true, held);
   }
 
+  // The usual events of a connection, without the answers this funnel does not have.
+  function usualColumn(connector) {
+    var plan = usualCells[connector.preset] || {};
+    return Object.keys(plan).map(function (moment) {
+      return { moment: moment, cells: plan[moment].map(function (cell) {
+        return Object.assign({}, cell, { key: crypto.randomUUID(), connector_id: connector.id, fields: cell.fields.filter(function (field) {
+          return !('template' in field.source) || answersRead(field.source.template, field.source.spans).every(function (name) { return answerNames.has(name); });
+        }) });
+      }).filter(function (cell) {
+        return (cell.rules.require || []).every(function (name) { return cell.fields.some(function (field) { return field.name === name; }); });
+      }) };
+    }).filter(function (row) { return row.cells.length; });
+  }
+
+  function usualButton(header, connector) {
+    var input = append(header, 'input');
+    input.className = 'btn btn-outline btn-sm';
+    input.setAttribute('type', 'button');
+    input.setAttribute('value', 'Add the usual events');
+    input.setAttribute('aria-label', 'Add the usual events \u00b7 ' + connector.name);
+    input.addEventListener('click', function () {
+      var current = access.get();
+      var plan = current.plan.slice();
+      var count = 0;
+      usualColumn(connector).forEach(function (added) {
+        count += added.cells.length;
+        var index = plan.findIndex(function (row) { return row.moment === added.moment; });
+        if (index < 0) { plan.push(added); return; }
+        var next = Object.assign({}, plan[index], { cells: plan[index].cells.concat(added.cells) });
+        var full = fullRows.get(plan[index]);
+        if (full) fullRows.set(next, full.concat(added.cells));
+        plan[index] = next;
+      });
+      access.set(Object.assign({}, current, { plan: plan }));
+      gridStatus.textContent = cellCount(count) + ' added for ' + connector.name + '. Check them, then choose Save.';
+    });
+  }
+
   function gridMark(parent, symbol, meaning) {
     var mark = append(parent, 'span', symbol + ' ');
     mark.setAttribute('role', 'img');
@@ -153,6 +225,10 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var controls = append(header, 'div');
       controls.className = 'table-actions';
       gridToggle(controls, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
+      var used = area.plan.some(function (row) {
+        return (fullRows.get(row) || row.cells).some(function (cell) { return cell.connector_id === connector.id; });
+      });
+      if (!used && usualCells[connector.preset]) usualButton(controls, connector);
     });
     var body = grid.querySelector('tbody');
     var popupBody = grid.querySelector('[data-l11-popup-moments]');
@@ -164,6 +240,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     groupTitle.setAttribute('colspan', String(area.connectors.length + 1));
     append(groupTitle, 'strong', 'Pop-up moments').setAttribute('id', 'l11-popup-moments');
     popupBody.hidden = onlySending;
+    var unanswered = 0;
     moments.forEach(function (moment) {
       if (isPopupMoment(moment)) body = popupBody;
       else if (body === popupBody) body = following;
@@ -197,6 +274,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
           button.setAttribute('type', 'button');
           button.setAttribute('data-l11-cell-key', cell.key);
           badgeLabels(cell.rules, moment).forEach(function (text) { append(line, 'span', text).className = 'badge'; });
+          var problem = answerProblem(cell);
+          if (problem.missing) unanswered++;
+          if (problem.text) append(line, 'p', problem.text).className = 'form-help';
         });
         if (!td.firstChild) gridMark(td, '\u2013', 'Not used by this connection');
         var add = append(td, 'button', '+');
@@ -205,6 +285,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
         add.setAttribute('aria-label', 'Add cell for ' + labels[moment] + ' and ' + connector.name);
       });
     });
+    answerWarning.textContent = !unanswered ? '' : unanswered === 1
+      ? '1 event uses answers this funnel does not have. Open the marked cell and choose a question of this funnel.'
+      : unanswered + ' events use answers this funnel does not have. Open the marked cells and choose questions of this funnel.';
   }
 
   showChoices.forEach(function (choice) {
@@ -341,7 +424,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return { template: input.value, spans: spans };
   }
 
-  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules) {
+  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules, mayReadHidden) {
     var row = document.importNode(fieldTemplate.content, true).querySelector('[data-l11-cell-field]');
     parent.appendChild(row);
     function find(selector) { return row.querySelector(selector); }
@@ -512,7 +595,18 @@ export const PLAN_SCRIPT = String.raw`(function () {
       });
       return pairs.length ? 'unit_label:' + pairs.join('/') : 'unit_label';
     }
+    var hiddenNote = append(find('[data-l11-variable]'), 'p', 'Always empty: a hidden-typing answer can only be used to set an app account password. Choose another answer.');
+    hiddenNote.className = 'form-help';
+    hiddenNote.setAttribute('data-l11-hidden-answer', '');
+    function readsHidden() {
+      var spans;
+      try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
+      return answersRead(variable.value, spans).some(function (name) { return hiddenAnswers.has(name); });
+    }
     function showSource() {
+      hiddenNote.hidden = mayReadHidden() || !readsHidden();
+      if (mayReadHidden()) picker.setAttribute('data-dyn-var-hidden-answers', '');
+      else picker.removeAttribute('data-dyn-var-hidden-answers');
       find('[data-l11-variable]').hidden = mode.value !== 'variable';
       find('[data-l11-fixed]').hidden = mode.value !== 'fixed';
       find('[data-l11-event-detail]').hidden = mode.value !== 'event';
@@ -571,7 +665,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       return result;
     }
     function flags() { return { skip: skip.checked, existing: keep.checked }; }
-    return { row: row, read: read, flags: flags, keepLabel: find('[data-l11-existing-field]') };
+    return { row: row, read: read, flags: flags, refresh: showSource, keepLabel: find('[data-l11-existing-field]') };
   }
 
   function selected(select) {
@@ -666,7 +760,14 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var filter = selected(screen);
       var choices = new Map();
       sections.forEach(function (section) {
-        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) { choices.set(p.id, p.label); });
+        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) {
+          // The rule holds the part id alone, so an id on several shown screens lists each name once.
+          var name = partNames[section.public_id][p.id], names = choices.get(p.id) || [];
+          choices.set(p.id, names.indexOf(name) < 0 ? names.concat(name) : names);
+        });
+      });
+      choices.forEach(function (names, id) {
+        choices.set(id, names.slice(0, 2).join(' / ') + (names.length > 2 ? ' / and ' + (names.length - 2) + ' more' : ''));
       });
       fillFilter(part, choices, ids, keepMissing);
     }
@@ -729,8 +830,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var addButton = find('[data-l11-add-field]');
     var syncExisting = function () {};
     function addField(field) {
-      var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices, details, base.rules);
-      readers.set(editor.row, { read: editor.read, flags: editor.flags, keepLabel: editor.keepLabel, originalName: field && field.name });
+      var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices, details, base.rules,
+        function () { return account && action.value === 'set_password'; });
+      readers.set(editor.row, { read: editor.read, flags: editor.flags, refresh: editor.refresh, keepLabel: editor.keepLabel, originalName: field && field.name });
       syncExisting();
       addButton.disabled = readers.size >= 40;
       editor.row.querySelector('[data-l11-remove-field]').addEventListener('click', function () {
@@ -757,23 +859,50 @@ export const PLAN_SCRIPT = String.raw`(function () {
         readers.forEach(function (reader) { reader.keepLabel.hidden = !(profile && existing.value === 'only'); });
       };
       action.addEventListener('change', syncExisting);
+      action.addEventListener('change', function () { readers.forEach(function (reader) { reader.refresh(); }); });
       existing.addEventListener('change', syncExisting);
       syncExisting();
     } else remove(existingBox);
+    // Everything that still stops Save cell, in the order it is shown.
+    function readDraft() {
+      var draft = { event: account ? base.event : eventName.value, fields: [], entries: [], problems: [] };
+      function problem(kind, message) { draft.problems.push({ kind: kind, message: message }); }
+      if (!account && (!draft.event.trim() || draft.event.length > 60)) problem('event', 'Enter an event name of 1 to 60 characters.');
+      readers.forEach(function (reader) {
+        try {
+          var field = reader.read();
+          draft.fields.push(field);
+          draft.entries.push({ originalName: reader.originalName, name: field.name, flags: reader.flags() });
+        } catch (error) { problem('field', error.message); }
+      });
+      var issue = pixelFieldIssue(connector.kind, draft.event, draft.fields);
+      if (issue) problem('missing', issue);
+      return draft;
+    }
+    var shown;
+    function showProblem(problem) {
+      shown = problem;
+      find('[data-l11-cell-status]').textContent = problem ? problem.message : '';
+    }
+    // R7-336: a shown reason goes away once it no longer holds. A new one waits for Save cell.
+    ['input', 'change', 'click'].forEach(function (type) {
+      form.addEventListener(type, function () {
+        if (!shown) return;
+        var next = readDraft().problems.find(function (problem) {
+          return problem.kind === shown.kind && (problem.kind === 'missing' || problem.message === shown.message);
+        });
+        if (!next || next.message !== shown.message) showProblem(next);
+      });
+    });
     find('[data-l11-apply-cell]').addEventListener('click', function () {
       try {
-        var event = account ? base.event : eventName.value;
-        if (!account && (!event.trim() || event.length > 60)) throw new Error('Enter an event name of 1 to 60 characters.');
+        var draft = readDraft();
+        showProblem(draft.problems[0]);
+        if (shown) return;
+        var event = draft.event;
         var rules = readRules();
-        var fields = [];
-        var entries = [];
-        readers.forEach(function (reader) {
-          var field = reader.read();
-          fields.push(field);
-          entries.push({ originalName: reader.originalName, name: field.name, flags: reader.flags() });
-        });
-        var issue = pixelFieldIssue(connector.kind, event, fields);
-        if (issue) throw new Error(issue);
+        var fields = draft.fields;
+        var entries = draft.entries;
         // Saved order first (following renamed fields), then newly ticked fields.
         function ticked(saved, key) {
           var names = [];
@@ -794,7 +923,6 @@ export const PLAN_SCRIPT = String.raw`(function () {
           if (cell.op !== 'register') delete rules.on_existing;
         }
         if (amplitude && (amp.value !== 'event' || base.op !== undefined)) cell.op = amp.value;
-        find('[data-l11-cell-status]').textContent = '';
         writeCell(moment, connector, original, cell);
       } catch (error) { find('[data-l11-cell-status]').textContent = error.message; }
     });

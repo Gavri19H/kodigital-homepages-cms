@@ -329,6 +329,8 @@ export function varPickerScript(searchIds = false): string {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
+          // A hidden-typing answer is always empty, except where the button says it is used.
+          if (item.hidden && !active.button.hasAttribute('data-dyn-var-hidden-answers')) return false;
           if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
           // A saved question may have moved below the text in the open draft.
           if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;

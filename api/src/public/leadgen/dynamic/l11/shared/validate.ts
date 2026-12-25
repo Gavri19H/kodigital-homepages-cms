@@ -3,11 +3,14 @@ import { DYN_MOMENTS } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
 import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, isRegisterMessageText,
   isRegisterWait, PIXEL_PRESET_KEYS, pixelScriptUrl, REGISTER_MESSAGE_KEYS, SKIP_RETURNING_PURCHASE, type Connector,
-  type ConnectorKind } from "./model";
+  type ConnectorKind, type ConnectorsArea } from "./model";
+import { isTakenPageName } from "./page-names";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
-type ValidationContext = { secretAnswerKeys?: readonly string[]; popupIds?: readonly string[] };
+type ValidationContext = { secretAnswerKeys?: readonly string[]; popupIds?: readonly string[];
+  /** The area this save replaces. What already never works there stays savable; only adding or changing it is refused. */
+  stored?: ConnectorsArea };
 const KINDS = ["web", "facebook", "google_ads", "applovin", "app_account", "pixel"] as const;
 const PRESETS = ["amplitude", "facebook_server", "ga4_server", "loops", "app_account"];
 const OPS = ["event", "identify", "register", "profile", "checkout_opened", "set_password"];
@@ -41,6 +44,22 @@ function choice(value: unknown, allowed: readonly string[]): value is string {
 
 function populated(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+// OL-07: a quote mark breaks the runner's look-up of the script, browsers load no script from an address with a
+// sign-in, and a host without a dot is only on somebody's own network.
+function loadsForVisitors(address: string): boolean {
+  const { hostname, username, password } = new URL(address);
+  return !address.includes('"') && !username && !password && (hostname === "localhost" || hostname.includes("."));
+}
+
+// OL-07: client/pixels.ts leaves such a pixel out. A queue pixel's init verb is the name of the vendor's class.
+function neverSends(call: Fields, key: string): boolean {
+  const value = call[key];
+  if (typeof value !== "string") return false;
+  if (key === "global") return isTakenPageName(value);
+  if (key === "name_var") return isTakenPageName(value) || value === call.global;
+  return key === "init" && call.style === "push" && isTakenPageName(value);
 }
 
 function isGa4CollectUrl(value: unknown): boolean {
@@ -157,8 +176,9 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!populated(input.api_version)) issue(path + ".api_version", "invalid_version", "Enter the Facebook API version.");
   }
 
-  function pixel(input: unknown, path: string): void {
+  function pixel(input: unknown, path: string, connection: unknown, stored: Connector["pixel"]): void {
     if (!object(input, path, PIXEL_KEYS)) return;
+    const label = populated(connection) ? connection + ": " : "";
     for (const key of PIXEL_KEYS) noVault(input[key], path + "." + key);
     if (input.preset !== undefined && !choice(input.preset, PIXEL_PRESET_KEYS)) issue(path + ".preset", "invalid_preset", "Choose a supported pixel preset.");
     if (typeof input.pixel_id !== "string" || !PIXEL_ID.test(input.pixel_id) || PIXEL_RESERVED.includes(input.pixel_id)) {
@@ -167,6 +187,10 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     const address = typeof input.script_url === "string" && typeof input.pixel_id === "string"
       ? pixelScriptUrl({ script_url: input.script_url, pixel_id: input.pixel_id }) : undefined;
     if (!isConnectorUrl(address)) issue(path + ".script_url", "invalid_url", "Enter an HTTPS script address. HTTP is allowed for localhost or 127.0.0.1.");
+    // Stored settings stay readable for repair, so these two are asked only when saving.
+    else if (forSave && input.script_url !== stored?.script_url && !loadsForVisitors(address!)) {
+      issue(path + ".script_url", "unusable_address", `${label}visitors' browsers can't load a script from this address, so this pixel never sends. Enter the public script address from the pixel's own code.`);
+    }
     const call = input.call;
     if (!object(call, path + ".call", PIXEL_CALL_KEYS)) return;
     for (const key of PIXEL_CALL_KEYS) noVault(call[key], path + ".call." + key);
@@ -177,6 +201,8 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const pattern = key === "track" ? PIXEL_TRACK : PIXEL_NAME;
       if (typeof value !== "string" || !pattern.test(value) || PIXEL_RESERVED.includes(value)) {
         issue(path + ".call." + key, "invalid_pixel_name", "Use 1 to 32 letters, digits, $ or underscores, not starting with a digit and not a reserved browser name.");
+      } else if (forSave && neverSends(call, key) && !(stored?.call[key as "global"] === value && neverSends({ ...stored.call }, key))) {
+        issue(path + ".call." + key, "pixel_name_taken", `${label}the browser or the page already uses the name "${value}", so this pixel never sends. Enter the name from the pixel's own code.`);
       }
     }
     if (call.version !== undefined && (typeof call.version !== "string" || !/^[0-9.]{1,8}$/.test(call.version))) {
@@ -193,6 +219,10 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
   const secrets = new Set(ctx?.secretAnswerKeys);
   const popupIds = ctx?.popupIds && new Set(ctx.popupIds);
   const browserSettings = new Map<ConnectorKind, string>();
+  const storedPixels = new Map(ctx?.stored?.connectors.map(item => [item.id, item.pixel]));
+  const storedCells = new Map(ctx?.stored?.plan.flatMap(row => row.cells).map(item => [item.key, item]));
+  // The answers the field being checked already read in the stored cell.
+  let keptAnswers = new Set<string>();
   let cellCount = 0;
 
   function connector(input: unknown, path: string): void {
@@ -226,7 +256,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const app = input.app_account;
       if (object(app, path + ".app_account", ["base_url"])) url(app.base_url, path + ".app_account.base_url", true);
     }
-    if (input.kind === "pixel" || input.pixel !== undefined) pixel(input.pixel, path + ".pixel");
+    if (input.kind === "pixel" || input.pixel !== undefined) pixel(input.pixel, path + ".pixel", input.name, storedPixels.get(input.id as string));
     if (issues.length === issueCount && typeof input.id === "string") {
       connectors.set(input.id, input as Fields & Connector);
     }
@@ -251,7 +281,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       if (!object(span, p, ["var", "format"])) continue;
       const ref = parseVarRef(span.var);
       if (!ref) issue(p + ".var", "invalid_variable", "Choose a variable for this field.");
-      if (ref?.kind === "answer" && secrets.has(ref.name) && !allowSecret) {
+      if (ref?.kind === "answer" && secrets.has(ref.name) && !allowSecret && !keptAnswers.has(span.var as string)) {
         issue(p + ".var", "secret_answer", "A hidden-typing answer can only be used to set an app account password.");
       }
       if (span.format !== undefined && typeof span.format !== "string") issue(p + ".format", "invalid_format", "Choose a text format.");
@@ -387,7 +417,11 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     const fieldNames = new Set<string>();
     const ga4 = forSave && target?.preset === "ga4_server";
     const tids: Partial<Record<"event" | "custom", boolean>> = {};
+    const storedCell = typeof input.key === "string" ? storedCells.get(input.key) : undefined;
+    const sameCell = storedCell?.connector_id === input.connector_id && storedCell?.op === input.op;
     list(input.fields, path + ".fields", (item, p) => {
+      keptAnswers = new Set(sameCell && record(item) ? storedCell!.fields.flatMap(({ name: old, source: from }) =>
+        old === item.name && "spans" in from ? Object.values(from.spans).map(span => span.var) : []) : []);
       field(item, p, kind === "app_account" && input.op === "set_password", browserOnly);
       if (!record(item) || typeof item.name !== "string") return;
       fieldNames.add(item.name);

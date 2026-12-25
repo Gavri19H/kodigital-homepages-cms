@@ -274,16 +274,17 @@ it("round-trips purchase flags, frequency and screen IDs, and shows the pixel ru
   expect(editor.querySelector('[name="only_if_browser_fired"]')).toBeNull();
 });
 
-it("offers Part seen filters by part label and removes excluded part IDs when the selected screens change", async () => {
+// R7-033: the filter names parts by their report name, with the sent name beside it.
+it("offers Part seen filters by report name and removes excluded part IDs when the selected screens change", async () => {
   const loops = partner("loops"), ui = await mount([loops]);
   const editor = ui.open("part_seen", loops);
   set(editor, "event", "viewed");
   const screens = field(editor, "screens"), parts = field(editor, "parts");
   expect(parts.hasAttribute("multiple")).toBe(true);
-  expect(parts.querySelectorAll("option").map(o => o.textContent)).toEqual(["Email", "First name", "Main goal"]);
+  expect(parts.querySelectorAll("option").map(o => o.textContent)).toEqual(['email · sent as "Email"', 'first_name · sent as "First name"', 'goal · sent as "Main goal"']);
   selectMany(parts, "part_first_name", "part_goal");
   selectMany(screens, secondScreen);
-  expect(parts.querySelectorAll("option").map(o => [o.value, o.textContent])).toEqual([["part_goal", "Main goal"]]);
+  expect(parts.querySelectorAll("option").map(o => [o.value, o.textContent])).toEqual([["part_goal", 'goal · sent as "Main goal"']]);
   expect(selections(parts)).toEqual(["part_goal"]);
   ui.apply();
   const [saved] = ui.cells("part_seen");

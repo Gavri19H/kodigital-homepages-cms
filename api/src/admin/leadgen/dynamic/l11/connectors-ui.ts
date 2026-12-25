@@ -2,6 +2,7 @@ import { PIXEL_PRESET_KEYS, type Connector, type ConnectorKind, type PresetKey }
 import { PIXEL_PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/pixel-presets";
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
+import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { escapeHtml } from "../../../templates/layout";
 import { confirmEs5 } from "../../studio/messages";
 
@@ -102,11 +103,13 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   function find(selector) { return panel.querySelector(selector); }
   var choices = ${jsonForScriptTag(choices)};
   var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
+  var planMomentLabels = ${jsonForScriptTag(PLAN_MOMENT_LABELS)};
   var pixelKeys = ${jsonForScriptTag(PIXEL_PRESET_KEYS)};
   var pixelPresets = ${jsonForScriptTag(PIXEL_PRESETS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
   var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
   var unmatchedEndings = new Map(JSON.parse(find('[data-l11-loops-unmatched]').textContent));
+  var pixelProblems = JSON.parse(find('[data-l11-pixel-problems]').textContent);
   var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
   var editor = find('[data-l11-editor]');
@@ -546,6 +549,20 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   };
   var sendLogView = 0;
 
+  // R4-14: the moments without a cell of this connection in the event plan. Nothing is ever sent for them, so the log says so.
+  function unwiredMoments(parent, connectorId) {
+    var wired = new Set(area.plan.filter(function (row) {
+      return row.cells.some(function (cell) { return cell.connector_id === connectorId; });
+    }).map(function (row) { return row.moment; }));
+    var names = Object.keys(momentLabels).filter(function (moment) { return !wired.has(moment); });
+    if (!names.length) return;
+    var box = element(parent, 'details');
+    box.setAttribute('data-l11-unwired', '');
+    element(box, 'summary', '', names.length + (names.length === 1 ? ' moment is not wired' : ' moments are not wired'));
+    var list = element(box, 'ul');
+    names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment] + ' · not wired'); });
+  }
+
   // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.
   function sendLog(parent, connector) {
     var view = sendLogView;
@@ -559,14 +576,17 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       if (view !== sendLogView) return;
       var wrap = element(parent, 'div');
       wrap.setAttribute('style', 'overflow-x:auto');
+      wrap.setAttribute('data-l11-send-log', '');
       var table = element(wrap, 'table', 'table');
       element(table, 'caption', '', 'Last 50 sends');
       var head = element(element(table, 'thead'), 'tr');
-      ['Time (UTC)', 'Moment', 'Event', 'Answer', 'Reason', 'Test'].forEach(function (name) {
+      var columns = ['Time (UTC)', 'Moment', 'Event', 'Answer', 'Reason', 'Test'];
+      columns.forEach(function (name) {
         element(head, 'th', '', name).setAttribute('scope', 'col');
       });
       var body = element(table, 'tbody');
       var rows = result.rows || [];
+      unwiredMoments(parent, connector.id);
       if (!rows.length) {
         element(element(body, 'tr'), 'td', 'form-help', result.failed ? 'Could not load the sends.' : 'No sends yet.').setAttribute('colspan', '6');
         return;
@@ -575,7 +595,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         var tr = element(body, 'tr');
         var answer = row.outcome === 'accepted' && connector.preset === 'ga4_server' ? 'Received' : answerLabels[row.outcome] || '';
         [new Date(row.at).toISOString().slice(0, 19).replace('T', ' '), momentLabels[row.moment] || '', row.event,
-          answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text) { element(tr, 'td', '', text); });
+          answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text, i) { element(tr, 'td', '', text).setAttribute('data-label', columns[i]); });
       });
     });
   }
@@ -707,6 +727,19 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       var initVerb = field(custom, 'Init verb', 'pixel_init', 'text', call.init || '');
       var trackVerb = field(custom, 'Track verb', 'pixel_track', 'text', call.track);
       var initial = { platform: platform.value, script: script.value, id: pixelId.value };
+      // A stored value that never works keeps saving; the warning stays while it is there.
+      [['script_url', script], ['global', globalName], ['name_var', globalName], ['init', initVerb]].forEach(function (entry) {
+        pixelProblems.forEach(function (problem) {
+          if (problem.id !== draft.id || problem.key !== entry[0]) return;
+          var control = entry[1];
+          var warning = element(control.parentNode, 'p', 'form-help', problem.message);
+          warning.setAttribute('id', control.id + '-' + problem.key);
+          control.setAttribute('aria-describedby', ((control.getAttribute('aria-describedby') || '') + ' ' + warning.id).trim());
+          function show() { warning.hidden = problem.key !== 'name_var' && control.value !== problem.value; }
+          control.addEventListener('input', show);
+          show();
+        });
+      });
       var shown = platform.value;
       var showPlatform = function () {
         var preset = pixelPresets[platform.value];
@@ -831,6 +864,29 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     }
   });
 
+  // R6B-30: says where a refused value is. The path counts in the area that was sent.
+  function issueText(issue, sent) {
+    var at = /^(connectors|plan)\[(\d+)\](?:\.cells\[(\d+)\](?:\.fields\[(\d+)\])?)?/.exec(issue.path || '');
+    var item = at && (sent[at[1]] || [])[at[2]];
+    if (!item) return issue.message;
+    if (at[1] === 'connectors') return !item.name || issue.message.indexOf(item.name + ':') === 0 ? issue.message : item.name + ': ' + issue.message;
+    var place = row(item.moment);
+    var cell = at[3] && item.cells[at[3]];
+    if (cell) {
+      var owner = sent.connectors.find(function (connector) { return connector.id === cell.connector_id; });
+      if (owner) place += ' \u203a ' + owner.name;
+      if (cell.event) place += ', event "' + cell.event + '"';
+      var field = at[4] && cell.fields[at[4]];
+      if (field && field.name) place += ', field "' + field.name + '"';
+    }
+    return place + ': ' + issue.message;
+    function row(moment) { return planMomentLabels[moment] || moment; }
+  }
+  function issuesText(issues, sent) {
+    var lines = issues.map(function (issue) { return issueText(issue, sent); });
+    return lines.slice(0, 5).concat(lines.length > 5 ? 'And ' + (lines.length - 5) + ' more.' : []).join('\n');
+  }
+
   function saveArea() {
     // A removed connector's pending key write must finish before the server
     // checks shared references and deletes the last owner's keys.
@@ -872,7 +928,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       return response.json().then(function (result) {
         showStatus(sentRevision === revision
-          ? (result.issues || []).map(function (issue) { return issue.message; }).join(' ') || result.error || 'Could not save the connectors.'
+          ? issuesText(result.issues || [], submitted) || result.error || 'Could not save the connectors.'
           : 'Unsaved changes');
       });
     });
