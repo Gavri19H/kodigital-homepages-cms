@@ -131,3 +131,16 @@ describe("display units and labels", () => {
     expect(fillPattern("{list} {amount}", { list: "$& {%}", pct: 61, amount: "$1" })).toBe("$& {%} $1");
   });
 });
+
+it("a code replaces the lower first payment of a plan that renews into another plan only when it is lower still", () => {
+  const plan = { id: "p", key: "twelve", name: "Twelve", kind: "subscription" as const, addon: false, regular_cents: 5999, first_cents: 4999,
+    interval: { unit: "week" as const, count: 12 }, renews_into: "four" };
+  const priced = (price_cents: number) => todayPrice({
+    offer: { id: "o", name: "Offer", provider: "stripe", mode: "test", wallets: { apple_pay: false, google_pay: false } },
+    currency: usd, products: [plan], arm: "fixed", ticket: "t", applied: { code: { code: "TEN", kind: "discount", list: "ten" } },
+    price_lists: [{ id: "l", key: "ten", name: "Ten", kind: "code", items: [{ product: "twelve", price_cents }] }],
+  }, "twelve");
+  expect(priced(5399)).toMatchObject({ cents: 4999 });
+  expect(priced(5399).list).toBeUndefined();
+  expect(priced(4499)).toMatchObject({ cents: 4499, list: { id: "l" } });
+});

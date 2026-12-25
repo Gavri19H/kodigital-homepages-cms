@@ -91,7 +91,10 @@ export function productPrice(answer: OfferAnswer, product: OfferProduct, applied
     const list = answer.price_lists.find(row => row.key === key && row.kind === kind);
     if (!list || saleEnd(list) <= Date.now()) return;
     const item = list.items.find(row => row.product === product.key);
-    if (!item || (kind === "code" && price.list && item.price_cents >= price.cents)) return;
+    if (!item) return;
+    // A code never raises the lower first payment of a plan that renews into another plan.
+    const firstPayment = product.renews_into && product.renews_into !== product.key && price.cents < regular;
+    if (kind === "code" && (price.list || firstPayment) && item.price_cents >= price.cents) return;
     price.cents = item.price_cents;
     price.list = list;
   }
