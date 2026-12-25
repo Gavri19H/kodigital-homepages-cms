@@ -103,8 +103,7 @@ it("row 4: with a timer of 10 minutes a new visitor sees $12.49 and the purchase
   await editor.getByLabel("Timer name").locator("visible=true").fill("Ten minutes");
   const starts = editor.getByLabel("Starts when").locator("visible=true");
   await expect.poll(() => starts.evaluate((el: Obj) => el.options.length)).toBeGreaterThan(0);
-  console.error("T30.2 starts when: " + await starts.evaluate((el: Obj) => [...el.options].map((o: Obj) => o.value + ":" + o.text).join(" ; ")));
-  await starts.selectOption({ index: await starts.evaluate((el: Obj) => { const at = [...el.options].findIndex((o: Obj) => o.value && /open|start|page|first/i.test(o.text)); return at < 0 ? el.options.length - 1 : at; }) });
+  await starts.selectOption({ label: "Checkout first shows" });
   await editor.getByLabel("Minutes", { exact: true }).locator("visible=true").fill("10");
   await editor.getByLabel("Seconds", { exact: true }).locator("visible=true").fill("0");
   const save = editor.locator("[data-l1-save-timer]");

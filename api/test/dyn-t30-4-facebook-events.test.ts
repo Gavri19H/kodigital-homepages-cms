@@ -6,7 +6,10 @@ import { picture, seen, startRig, type Obj, type Rig, type Visit } from "./helpe
 
 const PIXEL = "100000000000001", BANNER = "Harbor Cover", OLD = ["PageView", "Lead", "AddToCart"];
 /** What version a79bca325 (release 3) sends for the same walk, written down there with this very test. */
-const RELEASE_3 = { open: ["PageView"], answered: ["Lead"], emailed: [] as string[], offers: ["AddToCart"], reloaded: [] as string[] };
+const RELEASE_3 = { open: ["PageView"], answered: ["Lead"], emailed: [] as string[], offers: ["AddToCart"], reloaded: ["PageView"] };
+/** And every call as it stood there, an event's ID by its first letters; after the reload the page opens anew at the first question. */
+const RELEASE_3_CALLS = [["dataProcessingOptions", []], ["init", PIXEL, { external_id: "id" }], ["trackSingle", PIXEL, "PageView", {}, { eventID: "lgp_" }], ["trackSingle", PIXEL, "Lead", {}, { eventID: "lgl_" }],
+  ["trackSingle", PIXEL, "AddToCart", {}, { eventID: "lga_" }], ["dataProcessingOptions", []], ["init", PIXEL, { external_id: "id" }], ["trackSingle", PIXEL, "PageView", {}, { eventID: "lgp_" }]];
 let rig: Rig, one: Awaited<ReturnType<Rig["quote"]>>, two: typeof one;
 beforeEach(async () => {
   rig = await startRig([]);
@@ -70,14 +73,13 @@ async function walk(quote: typeof one, name: string) {
   await page.waitForTimeout(QUIET * 2);
   await picture(page, `4-${name}-reloaded`, false);
   mark("reloaded");
-  const where = await seen(page);
-  console.error(`T30.4 ${name}: ${JSON.stringify(out)} after the reload: ${where.slice(0, 120)} all: ${JSON.stringify(visit.facebook.map(({ call }) => call)).slice(0, 1500)}`);
+  const calls = visit.facebook.map(({ call }) => JSON.parse(JSON.stringify(call), (key, value) => key === "eventID" ? String(value).slice(0, 4) : key === "external_id" ? "id" : value));
   expect(visit.errors).toEqual([]);
-  return out;
+  return { out, calls };
 }
 
 it("rows 1 and 3: quote 1 sends Subscribe once and none of the automatic events, also after a reload at the offers", async () => {
-  const got = await walk(one, "quote-1");
+  const { out: got } = await walk(one, "quote-1");
   expect(got.open, "row 1: when the page opens").toEqual([]);
   expect(got.answered, "row 1: after the first answer").toEqual([]);
   expect(got.emailed, "row 1: the e-mail").toEqual(["Subscribe"]);
@@ -86,7 +88,8 @@ it("rows 1 and 3: quote 1 sends Subscribe once and none of the automatic events,
 }, 90_000);
 
 it("rows 2 and 3: quote 2 sends PageView, Lead and AddToCart once each as on release 3, also after a reload at the offers", async () => {
-  const got = await walk(two, "quote-2");
+  const { out: got, calls } = await walk(two, "quote-2");
   expect([got.open, got.answered, got.emailed, got.offers], "row 2").toEqual([["PageView"], ["Lead"], [], ["AddToCart"]]);
   expect(got, "rows 2 and 3: as on release 3").toEqual(RELEASE_3);
+  expect(calls, "row 2: every call to Facebook's script as on release 3").toEqual(RELEASE_3_CALLS);
 }, 90_000);
