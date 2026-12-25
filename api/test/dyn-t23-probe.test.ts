@@ -21,6 +21,7 @@ async function set(p: any, what: string, value: string) {
       if (b) return b.click();
       el = el.querySelector("select,input"); v = [...(el.options ?? [])].find((o: any) => o.textContent.trim() === v)?.value ?? "";
     }
+    const o = [...(el.options ?? [])].find((o: any) => o.textContent.trim() === v) as any; if (o) v = o.value;
     el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
   }, value);
 }
@@ -30,7 +31,7 @@ const save = async (p: any) => { await click(p); return said(p); };
 beforeAll(async () => { e = await startEditor(); id = e.ids.theme; A = e.page; B = await A.context().newPage(); for (const p of [A, B]) { p.setDefaultTimeout(15000); p.on("dialog", (d: any) => d.accept().catch(() => {})); } }, 120000);
 afterAll(() => e?.stop());
 beforeEach(async () => {
-  await patch({ roles: { brand_primary: START, accent: "#654321" }, extra_roles: { button_primary_bg: START }, typography: { base_px: 16, body_font: "Inter", headline_weight: 700 }, dyn: { popups: { width_desktop: null } } }).catch(() => {});
+  await patch({ roles: { brand_primary: START, accent: "#654321" }, extra_roles: { button_primary_bg: START }, typography: { base_px: 16, body_font: "Inter", headline_weight: 700 } });
   await patch({ dyn: { popups: null } });
   await open(A); await open(B);
 }, 60000);
@@ -42,7 +43,7 @@ it("1 and 5", async () => {
   expect(await save(B)).toBe("Saved."); expect((await theme()).roles.brand_primary).toBe(BLUE); expect((await theme()).extra_roles.button_primary_bg).toBe(BLUE);
 }, T);
 it("2", async () => {
-  await set(A, "size", "18"); expect(await save(A)).toBe("Saved."); await set(B, "font", "Lora"); 
+  await set(A, "size", "18"); expect(await save(A)).toBe("Saved."); await set(B, "font", "Poppins"); 
   const font = await B.locator(F.font).first().inputValue(); expect(await save(B)).toBe("Saved.");
   await set(A, "width", "500"); expect(await save(A)).toBe("Saved."); await set(B, "back", "70"); expect(await save(B)).toBe("Saved.");
   const t = await theme(); console.log("SEEN2", font, JSON.stringify([t.typography, t.dyn])); expect(t.typography.base_px).toBe(18); expect(Object.keys(t.dyn.popups).length).toBe(2);
@@ -61,7 +62,7 @@ it("4", async () => {
 it("6", async () => { for (const p of [A, B]) { await set(p, "brand", RED); expect(await save(p)).toBe("Saved."); } expect((await theme()).roles.brand_primary).toBe(RED); }, T);
 it("7", async () => {
   await patch({ dyn: { popups: (await (async () => { await set(A, "width", "500"); await save(A); return (await theme()).dyn.popups; })()) } }); await open(A); await open(B);
-  await set(A, "weight", "Theme default"); expect(await save(A)).toBe("Saved."); await set(B, "font", "Lora"); expect(await save(B)).toBe("Saved.");
+  await set(A, "weight", "Theme default"); expect(await save(A)).toBe("Saved."); await set(B, "font", "Poppins"); expect(await save(B)).toBe("Saved.");
   let t = await theme(); expect(t.typography).not.toHaveProperty("headline_weight");
   await set(A, "width", ""); expect(await save(A)).toBe("Saved."); await set(B, "back", "70"); expect(await save(B)).toBe("Saved.");
   t = await theme(); console.log("SEEN7", JSON.stringify([t.typography, t.dyn])); expect(Object.values(t.dyn.popups).map(Number)).not.toContain(500); expect(Object.keys(t.dyn.popups).length).toBe(1);
