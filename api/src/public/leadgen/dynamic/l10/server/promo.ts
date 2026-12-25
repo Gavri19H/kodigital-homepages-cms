@@ -29,10 +29,9 @@ export function parseLinkPromoListId(id: unknown): Pick<LinkPromo, "coupon" | "p
   return { coupon, percent };
 }
 
-// What a percentage coupon leaves. Stripe rounds the discount half up to the smallest unit, so 50% off 24.99 leaves 12.49.
-// Percentages have two decimals. Whole numbers up to the one division keep an exact half exact.
+// The live funnel prices a validated promotion code as round(base * (1 - percent / 100)).
 export function linkPromoCents(regularCents: number, percent: number): number {
-  return regularCents - Math.round(regularCents * Math.round(percent * 100) / 10_000);
+  return Math.round(regularCents * (1 - percent / 100));
 }
 
 // The promotion applies to plans only, like the live funnel.

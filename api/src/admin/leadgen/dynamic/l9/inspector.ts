@@ -83,7 +83,7 @@ const MESSAGE_GROUPS: readonly { label: string; mode?: TextField["mode"]; rows: 
   { label: "Plan and price problems", rows: [
     ["Plan no longer exists", "This membership plan is no longer available. Please choose another plan."],
     ["Plan not available", "This membership plan is not available. Please choose another plan."],
-    ["Plan did not load", "We couldn’t load this plan’s price, so nothing was charged. Please try again."],
+    ["Plan did not load", "We couldn’t load this membership plan. Please try again."],
     ["Offer not available", "This membership offer is not available. Please choose another plan."],
     ["Selection not valid", "Checkout is unavailable for this selection. Please go back and choose your plan again."],
     ["Total not confirmed (plan)", "We couldn’t confirm today’s total for this plan. Please choose another plan."],

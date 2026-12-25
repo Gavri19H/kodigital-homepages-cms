@@ -1,7 +1,7 @@
 import { ownColourInk, type FunnelColour } from "../../../designs/colour";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import type { PaymentEngine } from "./pack-payment";
-import { addonComparison, chargedCurrency, chargedPrice, formatMoney, perUnit, productPrice, type Charge, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
+import { addonComparison, formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, installPlanOverrideStyle, role } from "./style";
 import type { SummarySettings } from "./summary";
 import { pickedProduct, shownPlans } from "../product-picks";
@@ -87,8 +87,6 @@ export function createPlanPriceCounter(look: SummarySettings["summary_look"], co
 
 type PlanOptions = {
   activate?: () => void;
-  /** The picked plan's charge, when the payment step set another one than the offer. */
-  charged?: Charge;
   countPrice?: ReturnType<typeof createPlanPriceCounter>;
   formatLine?: (text: string) => string | undefined;
   formatLabel?: (text: string | undefined, fallback: string, defaultLabel?: string) => string;
@@ -268,10 +266,7 @@ export function renderPlans(
       panel.setAttribute("aria-labelledby", button.id);
     }
     const details = panel ?? button;
-    const typed = productPrice(answer, product, extra);
-    const price = chargedPrice(answer, typed, selected ? options?.charged : undefined);
-    const currency = chargedCurrency(answer.currency, selected ? options?.charged : undefined);
-    const money = (cents: number) => formatMoney(cents, currency, addon && cardLook?.hide_zero_decimals);
+    const price = productPrice(answer, product, extra);
     const comparison = addon && addonComparison(item.compare_at_cents, price.cents, answer.currency);
     const badge = comparison ? comparison.badge : addon ? item.badge || price.badge : price.badge || item.badge;
     // A plan's own ribbon text wins over the Checkout's single Most popular ribbon.
@@ -350,7 +345,7 @@ export function renderPlans(
       const label = formatLine(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
       if (label !== undefined) appendElement(unit, "small").textContent = label;
     }
-    if (totalPrice) options?.countPrice?.(key, totalPrice, price.cents, currency, cents => {
+    if (totalPrice) options?.countPrice?.(key, totalPrice, price.cents, answer.currency, cents => {
       writePrice(totalPrice, formatLine(money(cents)) ?? "");
       if (unitPrice) writePrice(unitPrice, money(perUnit(cents, interval, shown)));
     });
