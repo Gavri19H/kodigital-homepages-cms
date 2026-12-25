@@ -12,7 +12,7 @@ function laterScreens(engine: LgDynEngineApi): number[] {
     return section && section.display_mode !== "popup" && engine.sectionEl(i)?.hidden !== false;
   });
   const getsApp = (i: number) => sections[i]!.components.some(part => part.type === "GetApp");
-  return [...later.filter(getsApp), ...later.filter(i => !getsApp(i)).reverse()];
+  return getsApp ? later : [];
 }
 
 /** The buyer already has the membership: the sentence, and a button to the app. Nothing here counts them as paid. */
@@ -20,7 +20,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
   // No payment runs any more. A busy form would dim the button and hold the plan choice.
   ui.busy(false);
   if (!laterScreens(engine).length) return ui.showError(message);
-  ui.showError("Something went wrong.", () => {
+  ui.showError(message, () => {
     const from = engine.current();
     for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.
