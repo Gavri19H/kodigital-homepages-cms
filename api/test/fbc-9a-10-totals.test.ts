@@ -314,7 +314,7 @@ it("keeps a regular checkout's summary markup and request bytes", async () => {
   // contract B3, L9a-41
   expect(JSON.stringify(page.requests)).toBe(JSON.stringify([{ offerId, planId, mode: "buy",
     ticket: "signed", amountCents: 2499, currency: "USD", productKey: "month", variantLabel: "A", quote: "walk", emit_moments: true, checkoutSource: offerId }]));
-  expect(page.pay().textContent).toBe("Pay");
+  expect(page.pay().textContent).toBe("Pay $24.99");
   await page.purchase();
   expect(page.charges).toEqual([2499]);
 });

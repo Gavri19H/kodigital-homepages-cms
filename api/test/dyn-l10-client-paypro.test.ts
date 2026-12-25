@@ -912,7 +912,8 @@ describe("L10 PayPro checkout", () => {
     expect(original.success).not.toHaveBeenCalled();
     expect(replacement.fail).not.toHaveBeenCalled();
     expect(replacement.success).not.toHaveBeenCalled();
-    expect(p.at("prepare")).toHaveLength(2);
+    // The two openings and the price reading at the press. None of them is for the card fallback.
+    expect(p.at("prepare").map(call => call.body.use_fallback)).toEqual([undefined, undefined, undefined]);
     expect(p.at("paypro/technical-failure")).toHaveLength(result === "timeout" ? 1 : 0);
   });
 
@@ -930,7 +931,8 @@ describe("L10 PayPro checkout", () => {
     p.backend.status = paid({ ...primary, providerOrderId: heldOrder });
     await advance(3_000);
     expect(m.success).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ transactionId: "paypro_" + heldOrder }));
-    expect(p.at("prepare")).toHaveLength(1);
+    // The opening and the price reading at the press. Neither is for the card fallback.
+    expect(p.at("prepare").map(call => call.body.use_fallback)).toEqual([undefined, undefined]);
     expect(p.at("stripe/intent")).toHaveLength(0);
     expect(p.at("paypro/mint")).toHaveLength(1);
     expect(p.at("paypro/technical-failure")).toHaveLength(0);
@@ -1166,8 +1168,9 @@ describe("L10 PayPro checkout", () => {
     frame.dispatchFrame("error");
     await advance();
     const prepares = p.at("prepare");
-    expect(prepares).toHaveLength(2);
-    expect(prepares[1]!.body).toMatchObject({ ...selection, use_fallback: true });
+    // The opening, the price reading at the press, then the card fallback.
+    expect(prepares.map(call => call.body.use_fallback)).toEqual([undefined, undefined, true]);
+    expect(prepares[2]!.body).toMatchObject({ ...selection, use_fallback: true });
     expect(m.el.textContent).toContain("19.00");
     expect(m.fail).not.toHaveBeenCalled();
     expect(p.at("stripe/intent")).toHaveLength(0);
@@ -1268,7 +1271,7 @@ describe("L10 PayPro checkout", () => {
     }
     expect(restored.at("prepare")).toHaveLength(retry ? 2 : 1);
     for (const call of restored.at("prepare")) {
-      expect(call.body).toEqual({ quote_id: quote, offer_id: fallback.offerId, product_id: fallback.productId });
+      expect(call.body).toEqual({ quote_id: quote, offer_id: fallback.offerId, product_id: fallback.productId, returning: true });
     }
     expect(restored.at("paypro/mint")).toHaveLength(0);
     expect(restored.at("stripe/intent")).toHaveLength(0);
