@@ -69,6 +69,7 @@ import {
   type ResolvedFunnelSection,
   type FunnelAssignment,
   type EntryKnownContext,
+  readyRoutingFacts,
 } from "./resolver";
 // Round-4 P4a (D-2): the SAME canonical geo/UA primitives /lg/attempt +
 // serve-auction already read (04 §4.2 "bridged, not duplicated") — reused here
@@ -1634,6 +1635,7 @@ function readFunnelVisitor(c: PublicContext) {
     hour: now.getUTCHours(),
     weekday: now.getUTCDay(),
     os: deriveOs(userAgent),
+    ready: readyRoutingFacts(c.req.raw),
     ...(geo.state !== "" ? { state: geo.state } : {}),
     ...(ua.device !== "" ? { device: ua.device } : {}),
     ...parseUtmFromLandingUrl(c.req.url),

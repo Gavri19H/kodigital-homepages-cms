@@ -65,6 +65,7 @@ import {
   computeCtaVerdict,
   deriveOs,
   type EntryKnownContext,
+  readyRoutingFacts,
   type ResolvedActivatedFunnel,
 } from "./resolver";
 import { genSessionId, readCookie, sessionCookie } from "../listicle/experiment-pick";
@@ -327,6 +328,7 @@ function requestEntryCtx(c: PublicContext, landingUrl: string, now: number): Ent
     // M10: os is server-derived from the User-Agent EXACTLY where state/device
     // derive, joining the entry-known routing universe (§4.3-3a).
     os: deriveOs(userAgent),
+    ready: readyRoutingFacts(c.req.raw),
     ...(geo.state !== "" ? { state: geo.state } : {}),
     ...(ua.device !== "" ? { device: ua.device } : {}),
     ...parseUtmFromLandingUrl(landingUrl),

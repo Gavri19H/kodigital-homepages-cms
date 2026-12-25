@@ -2632,6 +2632,7 @@ import {
   type RuleCheckpoint,
   type RuleCheckpointFunnel,
 } from "../../leadgen/rule-checkpoint";
+import { L1_READY_VARIABLES } from "../../public/leadgen/dynamic/l1/ready";
 
 // ---------------------------------------------------------------------------
 // Interface (FROZEN — quotes-tabs/funnel.ts builds exactly this)
@@ -2716,6 +2717,12 @@ export interface QuoteRulesRailData {
 // — this dropdown offered "UTM Campaign" while the evaluator read the creative
 // id. It is now its own captured landing param end to end. Kept in sync with
 // ENTRY_KNOWN_ROUTING_FIELDS below.
+// The browser names parseClientUa gives (analytics/listicle-quality.ts).
+const BROWSER_CHOICES: RulesBuilderFieldChoice[] = [
+  ["chrome", "Chrome"], ["safari", "Safari"], ["edge", "Edge"], ["firefox", "Firefox"],
+  ["samsung", "Samsung Internet"], ["opera", "Opera"], ["other", "Other"],
+].map(([value, label]) => ({ value: value!, label: label! }));
+
 export const QR_ENTRY_FIELD_OPTIONS: ReadonlyArray<QuoteRulesRailAnswerField> = [
   { internal_field: "utm_source", label: "UTM Source" },
   { internal_field: "utm_medium", label: "UTM Medium" },
@@ -2726,6 +2733,10 @@ export const QR_ENTRY_FIELD_OPTIONS: ReadonlyArray<QuoteRulesRailAnswerField> = 
   { internal_field: "state", label: "State" },
   { internal_field: "hour", label: "Hour" },
   { internal_field: "weekday", label: "Weekday" },
+  // The ready-made values the server knows, with the names the Variables tab uses.
+  ...L1_READY_VARIABLES.filter(({ id }) => ENTRY_KNOWN_ROUTING_FIELDS.has(id)).map(({ id, label }) => ({
+    internal_field: id, label, ...(id === "ready:user_agent" && { choices: BROWSER_CHOICES }),
+  })),
   // OWNER 2026-10-18: "using share of traffic as a condition to decide which
   // funnel to run" — e.g. 10% of all traffic runs a different funnel.
   { internal_field: TRAFFIC_SHARE_ROUTING_FIELD, label: "Share of traffic", input: "share" },
@@ -3364,7 +3375,7 @@ export const QUOTE_RULES_SCRIPT = `(function () {
   function qsa(r, s) { return r ? r.querySelectorAll(s) : []; }
   function el(tag, cls) { var n = document.createElement(tag); if (cls) { n.className = cls; } return n; }
   function txt(node, t) { node.textContent = t == null ? '' : String(t); return node; }
-  function ENTRY_KNOWN() { return ['state','device','utm_source','utm_medium','utm_content','utm_campaign','hour','weekday','os','traffic_share']; }
+  function ENTRY_KNOWN() { return ${JSON.stringify([...ENTRY_KNOWN_ROUTING_FIELDS])}; }
   function isEntryKnown(f) { var k = ENTRY_KNOWN(); var i; for (i = 0; i < k.length; i++) { if (k[i] === f) { return true; } } return false; }
   function num(v) { var n = parseFloat(v); return isFinite(n) ? n : null; }
 

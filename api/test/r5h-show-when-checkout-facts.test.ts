@@ -137,8 +137,9 @@ it.each([["q_mxeg38zy_angi", "dyn:l9:exit_claimed", "Exit discount claimed"], ["
 
 it("B013: Show when offers every ready-made value and the answers of the screens before this one, not of those after", async () => {
   registerL1Ready();
-  const question = (field: string, label: string) => JSON.stringify({ components: [{ type: "ShortTextQuestion", question_id: "q_" + field,
-    question_key: field, internal_field: field, answer_type: "string", props: { label } }] });
+  const question = (field: string, label: string) => JSON.stringify({ components: [{ type: "ButtonAnswerGroup", question_id: "q_" + field,
+    question_key: field, internal_field: field, answer_type: "enum", props: { label },
+    choices: [{ label: "Sleep", value: "sleep", analytics_id: "sleep" }, { label: "Energy", value: "energy", analytics_id: "energy" }] }] });
   db.prepare("UPDATE leadgen_funnel_variant_sections SET position = 1 WHERE section_id = 82").run();
   for (const [id, field, label, position] of [[90, "goal", "Your goal", 0], [91, "later", "Asked later", 2]] as const) {
     db.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)

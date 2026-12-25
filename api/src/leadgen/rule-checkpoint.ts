@@ -38,6 +38,11 @@ export const OS_ROUTING_FIELD = "os";
 // condition entry {"field":"traffic_share","op":"eq","value":<pct>}.
 export const TRAFFIC_SHARE_ROUTING_FIELD = "traffic_share";
 
+// The ready-made values (dynamic/l1/ready.ts) every request of a visit carries itself, so the shell, /lg/attempt
+// and /lg/ck read the same one. The referrer is not here: the later requests come from the funnel's own page.
+export const READY_ROUTING_FIELDS = ["ready:visitor_country", "ready:visitor_city", "ready:language", "ready:user_agent"] as const;
+export type ReadyRoutingFacts = Partial<Record<(typeof READY_ROUTING_FIELDS)[number], string>>;
+
 export const ENTRY_KNOWN_ROUTING_FIELDS: ReadonlySet<string> = new Set([
   "state",
   "device",
@@ -51,6 +56,7 @@ export const ENTRY_KNOWN_ROUTING_FIELDS: ReadonlySet<string> = new Set([
   "weekday",
   OS_ROUTING_FIELD, // M10
   TRAFFIC_SHARE_ROUTING_FIELD,
+  ...READY_ROUTING_FIELDS,
 ]);
 
 // A share of traffic the rule editor may store: a percentage above 0 and at

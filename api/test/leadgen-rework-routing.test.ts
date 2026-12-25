@@ -14,6 +14,7 @@
 // one shared first page. node:sqlite (Node >= 22.5); older Node skips the whole
 // suite like its sibling migration/seam suites.
 
+import { QR_ENTRY_FIELD_OPTIONS } from "../src/admin/leadgen/ui-rules-builder";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -791,6 +792,25 @@ describeDb("M10 os SHELL-SERVE parity (serve.ts entryCtx derives os identically 
     const desktopHtml = await desktopRes.text();
     expect(desktopHtml).toContain(f1.variant.public_id);
     expect(desktopHtml).not.toContain(f2.variant.public_id);
+  });
+
+  it.each([
+    ["ready:visitor_country", "CA", { country: "CA" }, {}],
+    ["ready:visitor_city", "Toronto", { city: "Toronto" }, {}],
+    ["ready:language", "fr-CA", {}, { "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.5" }],
+    ["ready:user_agent", "firefox", {}, { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0" }],
+  ])("B013: the rule menu offers %s and the funnel page follows it", async (field, value, cf, headers) => {
+    expect(QR_ENTRY_FIELD_OPTIONS.map((option) => option.internal_field)).toContain(field);
+    const { sdb, env } = newHarness();
+    const q = insertQuote(sdb, "Ready");
+    const f1 = seedFunnelWithSections(sdb, q.id, "Default", 1, [{ field: "a1" }]);
+    const f2 = seedFunnelWithSections(sdb, q.id, "Matched", 2, [{ field: "a2" }]);
+    setDefault(sdb, q.id, f1.funnel.id);
+    activate(sdb, q.id);
+    insertQuoteRule(sdb, q.id, { conditions: { groups: [{ field, op: "eq", value }] }, targetFunnelId: f2.funnel.id, priority: 1 });
+    const request = Object.assign(new Request(`${TENANT_ORIGIN}/lg`, { headers: headers as Record<string, string> }), { cf });
+    expect(await (await app.request(request, undefined, env)).text()).toContain(f2.variant.public_id);
+    expect(await (await httpGet(env, "/lg")).text()).toContain(f1.variant.public_id);
   });
 });
 

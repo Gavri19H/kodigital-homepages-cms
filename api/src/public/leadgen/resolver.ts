@@ -87,7 +87,9 @@ import {
   isEntryPlane as isQuoteRuleEntryPlane,
   routingSharePct,
   TRAFFIC_SHARE_ROUTING_FIELD,
+  type ReadyRoutingFacts,
 } from "../../leadgen/rule-checkpoint";
+import { parseClientUa, readCfSignals } from "../../analytics/listicle-quality";
 
 // One ordered section of the resolved variant (position + the full section
 // row). Ordered ascending by position; the auction runs after the MAX position
@@ -1160,6 +1162,18 @@ export interface EntryKnownContext {
   os?: string;
   hour: number;
   weekday: number;
+  ready?: ReadyRoutingFacts;
+}
+
+export function readyRoutingFacts(request: Request): ReadyRoutingFacts {
+  const { country, city } = readCfSignals(request);
+  const language = request.headers.get("Accept-Language")?.split(",")[0]!.split(";")[0]!.trim();
+  return {
+    ...(country ? { "ready:visitor_country": country } : {}),
+    ...(city ? { "ready:visitor_city": city } : {}),
+    ...(language ? { "ready:language": language } : {}),
+    "ready:user_agent": parseClientUa(request.headers.get("User-Agent")).browser,
+  };
 }
 
 // M10: derive the OS bucket from a User-Agent string, EXACTLY where state/
@@ -1366,6 +1380,7 @@ function entryFlatCtx(ctx: EntryKnownContext): Record<string, unknown> {
     os: ctx.os ?? "", // M10 — joined to the entry-known evaluation context
     hour: ctx.hour,
     weekday: ctx.weekday,
+    ...ctx.ready,
   };
 }
 
