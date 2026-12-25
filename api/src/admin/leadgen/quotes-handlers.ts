@@ -3834,8 +3834,8 @@ function prepareOneRule(
   const conditions = entry["conditions_json"] ?? entry["conditions"] ?? { groups: [] };
   const redirectUrl = trimmedString(entry["redirect_url"]);
   const redirectAllowlisted = asToggle(entry["redirect_url_allowlisted"]) ?? false;
-  const priorityRaw = entry["priority"];
-  const priority = typeof priorityRaw === "number" ? priorityRaw : 100;
+  // Only an absent one is 100; orderProblem refuses what is no number.
+  const priority = (entry["priority"] ?? 100) as number;
   const priorityIssue = orderProblem("Priority", priority, storedPriority);
   if (priorityIssue !== null) {
     errors["priority"] = priorityIssue;
