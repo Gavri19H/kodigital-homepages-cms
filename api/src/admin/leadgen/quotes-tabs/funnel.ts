@@ -4517,7 +4517,7 @@ ${inspectorHost ? `  // This version's own look as last read or saved here. Anot
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ shares: shares })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function (error) { if (error && error.unanswered) { throw error; } return { ok: false, body: null }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function (${inspectorHost ? "error" : ""}) { ${inspectorHost ? "if (error && error.unanswered) { throw error; } " : ""}return { ok: false, body: null }; }); });
   }
   function sharesError(body, fallback) {
     return (body && body.fields && body.fields.traffic_allocation_bp) ? body.fields.traffic_allocation_bp : ((body && body.error) ? body.error : fallback);
@@ -4829,9 +4829,9 @@ ${inspectorHost ? `  // This version's own look as last read or saved here. Anot
       showMsg('lg-quote-ok', allocDirty ? 'Allocations saved. What you typed since then is not saved yet.' : 'Allocations saved.');
       recomputeAllocSum();
       return true;
-    }).catch(function (error) {
+    }).catch(function (${inspectorHost ? "error" : ""}) {
       if (saveAllocBtn) { saveAllocBtn.disabled = false; }
-      showMsg('lg-quote-error', error && error.unanswered ? error.message : 'Network error while saving the shares. Reload the page to see what is stored.');
+      showMsg('lg-quote-error', ${inspectorHost ? "error && error.unanswered ? error.message : " : ""}'Network error while saving the shares. Reload the page to see what is stored.');
       return false;
     });
   }
@@ -5147,9 +5147,9 @@ ${inspectorHost ? "            openedSites[siteId] = siteOpened(res.body.enabled
           if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
-        }).catch(function (error) {
+        }).catch(function (${inspectorHost ? "error" : ""}) {
           el.disabled = false;
-          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', error && error.unanswered ? error.message : 'No answer from the server. Reload the page to see whether this funnel is still on at ' + siteName + '.');
+          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', ${inspectorHost ? "error && error.unanswered ? error.message : " : ""}'No answer from the server. Reload the page to see whether this funnel is still on at ' + siteName + '.');
         });
         });
       }

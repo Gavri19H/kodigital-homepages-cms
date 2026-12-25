@@ -563,7 +563,8 @@ const libraryFonts = Object.fromEntries(THEME_FONT_IDS.map(id => [
 ]));
 const libraryCorners = Object.fromEntries(Object.entries(THEME_RECORD_CORNERS_TO_RADIUS_SCALE).map(([key, value]) => [value, key]));
 
-export const THEME_LIBRARY_ACTIONS = `
+// `told`: a failing server is told in one plain sentence (B059). The old quote editor keeps its script to the byte.
+export const themeLibraryActions = (told: boolean) => `
   function libraryRequest(path, init) {
     return fetch(path, init).then(function (response) {
       return response.json().then(function (data) {
@@ -680,8 +681,8 @@ export const THEME_LIBRARY_ACTIONS = `
     describeRemaining(remaining, '');
     return record;
   }
-  var typedThemeName; // of a save that failed: the next press offers it again
-  function saveFunnelTheme(funnelId, funnelName) {
+${told ? `  var typedThemeName; // of a save that failed: the next press offers it again
+` : ""}  function saveFunnelTheme(funnelId, funnelName) {
     var notes = [];
     return libraryRequest('/api/admin/leadgen/funnels/' + encodeURIComponent(funnelId) + '/theme', { method: 'GET' }).then(function (data) {
       if (!data || data.theme === undefined) throw new Error('Could not read the funnel theme.');
@@ -696,18 +697,20 @@ export const THEME_LIBRARY_ACTIONS = `
       if (next.looks) draft.looks = next.looks;
       return draft;
     }).then(function (body) {
-      var name = window.prompt('Name the new theme', typedThemeName || funnelName || body.name || 'New theme');
+      var name = window.prompt('Name the new theme', ${told ? "typedThemeName || " : ""}funnelName || body.name || 'New theme');
       if (name === null) return null;
       if (notes.length && !window.confirm('Save this theme with the following differences?\\n\\n' + notes.join('\\n'))) return null;
-      typedThemeName = name;
-      return createLibraryTheme(Object.assign({}, body, { name: name })).then(function (item) { typedThemeName = undefined; return item; });
-    }).catch(function (error) {
+${told ? `      typedThemeName = name;
+` : ""}      return createLibraryTheme(Object.assign({}, body, { name: name }))${told ? ".then(function (item) { typedThemeName = undefined; return item; })" : ""};
+${told ? `    }).catch(function (error) {
       // No answer, a page in place of one, or a fault of the server: the browser's own words say nothing to a person.
       if (error.refused === false || error.name !== 'Error') throw new Error('The theme wasn\\u2019t saved. Try again.');
       throw error;
-    });
+` : ""}    });
   }
 `;
+
+export const THEME_LIBRARY_ACTIONS = themeLibraryActions(true);
 
 const themesTabScript = (v2: boolean) => `
 (function () {
@@ -719,7 +722,7 @@ const themesTabScript = (v2: boolean) => `
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet()}
 ${v2 ? `  ${themeSeenSnippet()}
-` : ""}  ${THEME_LIBRARY_ACTIONS}
+` : ""}  ${themeLibraryActions(v2)}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
