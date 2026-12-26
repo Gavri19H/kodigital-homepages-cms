@@ -81,6 +81,9 @@ export async function takeTurn(db: D1Database, { attemptId, updatedAt }: PayAtte
 /** What the server knows about telling the connections of a finished plan. Kept in the attempt's result_json, never part of a reply.
  *  due: from when the minute job sends what the page didn't. Gone once it has. sent: per cell when its send began, true when it is over. */
 export type PurchaseReport = { due?: number; paidAt?: number; sent?: Record<string, number | true> };
+/** What the buyer's browser sent by itself when Pay was pressed, as a page's event would carry it. Kept in result_json only until
+ *  the purchase is reported, or for as long as the job looks at the attempt. Never in a reply, a log or an alert. */
+export type BuyerPage = { url?: string; userAgent: string; clientIp?: string; fbp?: string; fbc?: string };
 // A send that began this long ago and isn't over was cut off.
 const SEND_CLAIM_MS = 120_000;
 const sentName = (cellKey: string) => encodeURIComponent(cellKey);
@@ -142,13 +145,21 @@ export async function confirmCell(db: D1Database, attemptId: string, cellKey: st
     .bind(sentPath(cellKey), attemptId).run());
 }
 
-/** Ends the report when every one of these cells is over. What was sent stays, for a buyer who comes back after days. */
+/** Ends the report when every one of these cells is over, and forgets the buyer's browser. What was sent stays, for a buyer who comes back after days. */
 export async function settleReport(db: D1Database, attemptId: string, cellKeys: string[]): Promise<void> {
   const attempt = await getAttempt(db, attemptId);
   const sent = attempt && purchaseReport(attempt)?.sent;
   if (!cellKeys.every(key => sent?.[sentName(key)] === true)) return;
-  await db.prepare("UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.report.due', '$.report.paidAt') WHERE attempt_id = ?")
+  await db.prepare("UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.report.due', '$.report.paidAt', '$.page') WHERE attempt_id = ?")
     .bind(attemptId).run();
+}
+
+/** Forgets the buyer's browser in attempts of any state that began this long ago, the finished and the never finished. */
+export async function forgetOldPages(db: D1Database, createdBefore: Date, limit: number): Promise<void> {
+  await db.prepare(`UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.page') WHERE attempt_id IN (
+      SELECT attempt_id FROM leadgen_dyn_pay_attempts
+      WHERE created_at < ? AND CASE WHEN json_valid(result_json) THEN json_type(result_json, '$.page') END IS NOT NULL LIMIT ?)`)
+    .bind(createdBefore.toISOString().slice(0, 19).replace("T", " "), limit).run();
 }
 
 /** Counts the looks in a row at which the card company or the store gave no answer. */

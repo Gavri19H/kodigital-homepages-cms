@@ -7,7 +7,7 @@ import { isPublicId } from "../../../../../leadgen/ids";
 import { normalizeMetaValue } from "../../../../../leadgen/meta-hash";
 import { paidInvoice, readActiveSubscription } from "../../l10/server/finalize";
 import { verifyChallenge } from "../../l10/server/one-tap";
-import { claimCells, confirmCell, purchaseReport, settleReport, stripePurchaseAttempt, stripeReceiptAmounts, type PayAttempt } from "../../l10/server/store";
+import { claimCells, confirmCell, purchaseReport, settleReport, stripePurchaseAttempt, stripeReceiptAmounts, type BuyerPage, type PayAttempt } from "../../l10/server/store";
 import { dynProductOfferReader } from "../../registry";
 import { DYN_MOMENTS, type DynEventEnvelope } from "../../shared/moments";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
@@ -396,8 +396,20 @@ async function takePurchase(db: D1Database, quoteId: number, attempt: PayAttempt
   return { taken: queued.length && await markSeen(db, "purchase:" + attempt.providerRef, quoteId, now) ? queued : [] };
 }
 
-/** Reports a purchase the server finished without its browser. Only what the stored receipt holds is told:
- *  no page, device, answer or browser pixel. A cell that depends on one of them is left out (l11/client/core.ts allowed). */
+// Facebook refuses an event that says nothing about the customer, and a browser's name alone says nothing.
+async function facebookCanMatch({ connector, cell }: Queued, ctx: EventContext): Promise<boolean> {
+  if (connector.kind !== "facebook") return true;
+  try {
+    const [request] = await buildCellRequests(connector, cell, ctx);
+    const { data } = JSON.parse(request!.body!) as { data: [{ user_data?: Record<string, unknown> }] };
+    return Object.keys(data[0].user_data ?? {}).some(name => name !== "client_user_agent");
+  } catch {
+    return true; // deliverCell says what is wrong with it.
+  }
+}
+
+/** Reports a purchase the server finished without its browser. Only what the attempt holds is told: the receipt and what
+ *  the browser sent by itself at Pay, no answer or browser pixel. A cell that depends on one of them is left out (l11/client/core.ts allowed). */
 export async function deliverStoredPurchase(env: Env, attempt: PayAttempt): Promise<void> {
   const quote = await env.DB.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
   const loaded = quote && await loadConnectorsArea(env.DB, quote.public_id);
@@ -408,7 +420,7 @@ export async function deliverStoredPurchase(env: Env, attempt: PayAttempt): Prom
     return settleReport(env.DB, attempt.attemptId, []);
   }
   const paidAt = purchaseReport(attempt)?.paidAt ?? Math.floor(Date.now() / 1000);
-  const receipt = JSON.parse(attempt.resultJson!) as { transactionId: string; firstAcquisition: string; cardFunding: string | null; planId: string; planType: string };
+  const receipt = JSON.parse(attempt.resultJson!) as { page?: BuyerPage; transactionId: string; firstAcquisition: string; cardFunding: string | null; planId: string; planType: string };
   const props: Record<string, unknown> = {
     transaction_id: receipt.transactionId, provider: "stripe", kind: "plan", plan_id: receipt.planId, plan_type: receipt.planType,
     content_name: "plan_" + receipt.planType, first_purchase: receipt.firstAcquisition,
@@ -423,10 +435,17 @@ export async function deliverStoredPurchase(env: Env, attempt: PayAttempt): Prom
   values["ready:test_visit"] = test;
   const ecommerce = ecommerceOf(props);
   if (ecommerce) values[ECOMMERCE_REF] = ecommerce;
-  const ctx: EventContext = { envelope: { ...body.envelope, test }, values, page: {} };
+  const { fbp, fbc, ...page } = receipt.page ?? {};
+  if (fbp) values["ready:fbp"] = fbp;
+  if (fbc) values["ready:fbc"] = fbc;
+  if (fbp || fbc) props.attribution = { fbp, fbc };
+  const ctx: EventContext = { envelope: { ...body.envelope, test }, values, page };
   const cells = loaded.area.plan.flatMap(row => row.moment === "purchase" ? row.cells : []).filter(({ rules }) =>
     !rules.screens?.length && !rules.parts?.length && !rules.browser_only && !rules.new_accounts_only && !skipsReturningPurchase(rules, "purchase", props.first_purchase));
-  const queued = await selectCells(loaded.area, new Set(cells.map(cell => cell.key)), new Set(), ctx);
+  const selected = await selectCells(loaded.area, new Set(cells.map(cell => cell.key)), new Set(), ctx);
+  const matched = await Promise.all(selected.map(item => facebookCanMatch(item, ctx)));
+  // What is left out isn't marked as sent: the buyer's own browser can still report it.
+  const queued = selected.filter((_, i) => matched[i]);
   const { taken, over } = await takePurchase(env.DB, attempt.quoteId, attempt, queued, Date.now());
   await finishAll(deliverCells(env, loaded, taken, ctx, over));
   await settleReport(env.DB, attempt.attemptId, queued.map(({ cell }) => cell.key));
