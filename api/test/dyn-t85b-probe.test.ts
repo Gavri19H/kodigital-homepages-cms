@@ -2,6 +2,8 @@
 // twice. Judged only by what the buyer sees from the return on, by the server's answers, and by what the stand-in card
 // company was asked for; see helpers/t17-new-browser.ts. The return address is taken as the page gives it to the card company.
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { forgetConnectorsArea } from "../src/public/leadgen/dynamic/l11/server/area-cache";
+import { validateConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/validate";
 import { vaultPut } from "../src/leadgen/dyn-vault";
 import { hasBrowser } from "./helpers/t07-checkout";
 import { createHash } from "node:crypto";
@@ -177,11 +179,13 @@ describe.runIf(hasBrowser)("T85 probe", () => {
     const row = area.plan.find((one: { moment: string }) => one.moment === "purchase"), cell = (key: string, rules: object) => ({ key, connector_id: id, event: "Purchase", rules, fields });
     row.cells.push(cell("fb", { plans_only: true }), cell("only", { only_if_browser_fired: true }), cell("shown", { screens: ["lgs_x"] }));
     sql("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = ? AND area = 'connectors'", JSON.stringify(area), quote_id);
+    console.error("PROBE area", JSON.stringify(validateConnectorsArea(area, { secretAnswerKeys: [] })));
+    forgetConnectorsArea((shop.sqlite.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").get(quote_id) as { public_id: string }).public_id);
     await vaultPut(shop.env.DB, shop.env, { kind: "connector", id }, "capi_token", "fixture");
     const sent: string[] = [], real = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => { const request = new Request(input, init);
       if (!/facebook/.test(request.url)) return real(request); sent.push(await request.text()); return Response.json({ events_received: 1 }); });
-    await job(); console.error("PROBE facebook", sent.join(" | "));
+    await job(); console.error("PROBE facebook", JSON.stringify(seen()), sent.join(" | "));
     expect(sent.length).toBe(1);
     expect(JSON.parse(sent[0]!).data[0]).toMatchObject({ event_name: "Purchase", event_id: seenId(), custom_data: { value: 59.99, actual_amount: 59.99, currency: "USD" } }); }, 60_000);
 });
