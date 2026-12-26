@@ -18,9 +18,12 @@ describe.skipIf(!hasSqlite)("probe", () => {
   const click = (l: any) => l.first().evaluate((el: any) => el.click());
   const row = (v: string) => e.page.locator(`[data-insp-entry]:visible [data-choice-row]`).nth(V.indexOf(v));
   const screenOf = async (v: string, id: string) => {
-    await e.tab("Action");
     const l = e.page.locator(`[data-insp-entry="part-choice"] select[data-m06-key="${v}"]`).first();
-    await l.scrollIntoViewIfNeeded();
+    const at = await l.evaluate((el: any) => { const t = el.closest("[data-insp-tab]"), p = el.closest("[data-insp-entry]"), name = t && t.getAttribute("data-insp-tab");
+      const b = name && p.querySelector(`[data-insp-tab-btn="${name}"]`); if (b) b.click();
+      for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+      el.scrollIntoView(); const hidden = []; for (let x = el; x; x = x.parentElement) if (x.hidden) hidden.push(x.outerHTML.slice(0, 120)); return { name, button: !!b, hidden }; });
+    console.log("LEFT where", JSON.stringify(at));
     await l.locator(`option[value="${id}"]`).waitFor({ state: "attached" });
     await l.evaluate((el: any, to: string) => { el.value = to; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); }, id);
   };
@@ -101,7 +104,7 @@ describe.skipIf(!hasSqlite)("probe", () => {
     console.log("LEFT pictures-part", r.saved); expect(r.part.choices).toEqual(p.choices.filter((c: Obj) => c.value !== "middle_one"));
   }, 60_000);
   it("left behind: units", async () => {
-    put("part-choice", { after_answer: undefined, choice_units: { pair: "kg_lb", start: "first", labels: { middle_one: "kg", a_one: "lb" } } }); await e.open("part-choice", 1280); await remove("row", "middle_one");
+    put("part-choice", { after_answer: undefined, choice_units: { pair: "kg_lbs", start: "a", labels: { middle_one: "kg", a_one: "lb" } } }); await e.open("part-choice", 1280); await remove("row", "middle_one");
     const r = await outcome("part-choice"); console.log("LEFT units", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn }));
     expect(r.saved).toBe("saved"); expect(JSON.stringify(r.part.props.dyn)).not.toContain("middle_one");
   }, 60_000);
