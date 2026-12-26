@@ -170,6 +170,9 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
 
   it(`T117.4 probe ${width}`, T, async () => {
     w = await startWorld(width); await byEdit(w); const page = w.page, L = async (what: string) => say(`probe ${what}`, { panel: String(await page.evaluate("T117.panel()")).slice(0, 1500), press: (await page.evaluate("T117.clicks('body')") as string[]).join(" | ").slice(0, 900) });
-    await pick(page, "Data"); await L("Data"); for (const t of ["App account", "Pixel", "Web address"]) { await press(page, t); await settle(page); await L(t); } await pick(page, "Logic", "Flow"); await L("Flow");
+    const F = async (what: string) => say(`probe ${what}`, { fields: await page.evaluate(`[...document.querySelectorAll("input, select, textarea")].filter(e => T117.seen(e) && !/checkbox/.test(e.type)).map(e => [e.type, e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.placeholder, e.value])`), press: (await page.evaluate("T117.clicks('body')") as string[]).slice(10).join(" | ").slice(0, 700), dots: await dots(page), words: (await words(page)).slice(0, 45).join(" | ") });
+    await pick(page, "Data"); await press(page, "Web address"); await settle(page); await page.locator("button").filter({ hasText: /^\s*Amplitude\s*$/, visible: true }).last().click(); await settle(page); await F("Amplitude");
+    const keys = page.locator("input[type=password]:visible, input[aria-label*=ey i]:visible"); say("probe keys", await keys.count()); if (await keys.count()) { await keys.first().fill("made-up-0123456789abcdef0123456789"); await F("key typed"); }
+    await again(); await pick(page, "Logic", "Flow"); await press(page, "Add a link answer"); await settle(page); await F("Flow"); await (await field(page, "Link word")).fill("plan").catch(e => say("probe link word", String(e).slice(0, 200))); await F("Flow typed"); await onTop(page, "Save"); await page.waitForTimeout(1500); await F("Flow saved"); await bar(page); await top(page); await hand(page, "Look", "[data-t117=tabs]"); await page.waitForTimeout(1000); await F("Flow left"); void L;
   });
 });
