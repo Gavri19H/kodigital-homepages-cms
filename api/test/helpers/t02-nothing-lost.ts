@@ -21,7 +21,7 @@ export const WIDTHS = [390, 1280] as const;
 export interface Sent { method: string; path: string; status: number; body: Obj | null }
 type Refuse = ((r: { method: string; path: string; body: string | null }) => Response | "lost" | null) | null;
 
-export async function openKit({ seedOffers = true, usVisitor = false } = {}) {
+export async function openKit({ seedOffers = true, usVisitor = false, hasTouch = false } = {}) {
   (globalThis as Obj).__LG_DYN_LANES_OFF__ = false; // test/setup-dyn-lanes.ts turns the parts off for files not named dyn-*
   ensureDynamicRegistered();
   const database = createDb() as unknown as Obj;
@@ -61,7 +61,7 @@ export async function openKit({ seedOffers = true, usVisitor = false } = {}) {
   async function open(width: number, height = 900, editorOrigin?: string): Promise<Page> {
     browser ??= await chromium.launch();
     const editor = editorOrigin ?? EDITOR;
-    const context = await browser.newContext({ baseURL: editorOrigin, viewport: { width, height }, serviceWorkers: "block",
+    const context = await browser.newContext({ baseURL: editorOrigin, viewport: { width, height }, serviceWorkers: "block", hasTouch,
       ...(usVisitor && { locale: "en-US" }) });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);

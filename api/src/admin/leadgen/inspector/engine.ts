@@ -59,6 +59,13 @@ const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => s
   // A theme whose answers are cards draws them in one column (presets.ts planAnswerGridColumns).
   "part-yes-no/style/look": design => readButtonStyle(design)?.layout === "card" ? "Stacked" : "Side by side",
 };
+
+// Older text shares a read-only catalogue entry. Only the full inspector adds this row.
+const olderShowWhen: CatalogueControl = {
+  ...CATALOGUE.find(entry => entry.id === "part-text")!.controls.find(row => row.id === "part-text/action/show-when")!,
+  id: "part-older/action/show-when",
+};
+
 // CR-S8-4 (draw-api §10): a spec binding may be a DesignBinding (a scalar's absentOption { byDesign }). Markup and JSON
 // are made only from bindingsForDesign(mergedBindings(), design), which gives every byDesign binding its label.
 function mergedBindings(): Record<ControlId, DesignBinding> {
@@ -67,6 +74,10 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
     const binding = bindings[id];
     if (binding?.kind === "scalar") bindings[id] = { ...binding, overruledBy: fields };
   }
+  bindings[olderShowWhen.id] = {
+    kind: "widget", widget: "rules", config: { use: "show-when" },
+    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText"],
+  };
   const drawn: Record<ControlId, DesignBinding> = bindings;
   for (const [id, byDesign] of Object.entries(DRAWN_BY_DESIGN)) {
     const binding = bindings[id];
@@ -352,7 +363,10 @@ function renderPanels(requestedEntries: readonly string[] | undefined, specBindi
       if (section && label === "Content") fields = SECTION_SLOTS.titles + fields.replace('<details class="lg-insp-group"', tag => SECTION_SLOTS.place + tag);
       if (section && label === "Timing") fields += SECTION_SLOTS.timing;
       if (entry.kind === "part" && label === "Animation") fields += PART_TIMING_LINK;
-      if (entry.kind === "part" && label === "Show when" && !controls.length) fields = '<p class="form-help">This part has no rule to set here.</p>';
+      if (entry.kind === "part" && label === "Show when" && !controls.length) {
+        const empty = '<p class="form-help" data-insp-no-rule>This part has no rule to set here.</p>';
+        fields = entry.id === "part-older" ? renderControl(olderShowWhen) + empty : empty;
+      }
       if (label === "Show when" && hideable.has(entry.id)) fields += PART_HIDDEN;
       return `<section data-insp-tab="${escapeHtml(label)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
@@ -1265,6 +1279,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (binding.forTypes) {
         // A row for other part types stays hidden and unbound, so it is never collected.
         field.hidden = !own(session.bindings, id);
+        if (id === '${olderShowWhen.id}') {
+          var empty = root.querySelector('[data-insp-entry="part-older"] [data-insp-no-rule]');
+          if (empty) empty.hidden = !field.hidden;
+        }
         if (field.hidden) return clearSource(id);
       }
       populateWidget(id, field, binding, displayScreenTiming(id, shown));
@@ -2621,7 +2639,9 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
   const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
     name: entry.name,
     tabs: entry.tabs,
-    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] }))
+    controls: flattenControls(entry.controls)
+      .concat(entry.id === "part-older" ? [olderShowWhen] : [])
+      .map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] }))
       // The hidden value store is named like the catalogue's own row in "Changes".
       .concat(anchors[entry.id + VALUE_ANCHOR_SUFFIX] ? [{ id: entry.id + VALUE_ANCHOR_SUFFIX, t: "group", label: "Values from answers", options: [] }] : []),
   }]));
