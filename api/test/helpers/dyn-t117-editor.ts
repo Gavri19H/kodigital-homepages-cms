@@ -18,7 +18,7 @@ export const ROWS: Record<string, string[]> = {
 export const PLACES: { old: string; tab: string; label: string; shows: RegExp }[] = [
   { old: "builder", tab: "Screens", label: "Funnel", shows: /Welcome/ },
   { old: "templates", tab: "Look", label: "Templates", shows: /Saved templates/ },
-  { old: "themes", tab: "Look", label: "Themes", shows: /Funnel theme/ },
+  { old: "themes", tab: "Look", label: "Themes", shows: /Second brand/ },
   { old: "ab", tab: "Launch", label: "A/B", shows: /Traffic allocation/ },
   { old: "activation", tab: "Launch", label: "Activation", shows: /\bWest\b/ },
   { old: "analytics", tab: "Launch", label: "Analytics", shows: /Funnel analytics/ },
@@ -92,7 +92,7 @@ const EYES = String.raw`window.T117 = (() => {
       if ([...p.querySelectorAll("*")].some(e => seen(e) && (own(e) === other || e.matches("input") && e.value === other))) break;
       const hit = clicks(p).find(e => re.test(text(e)) || re.test(e.getAttribute("aria-label") || "") || re.test(e.title)); near.push(...clicks(p).map(spoken)); if (hit) { hit.setAttribute("data-t117-press", ""); return "ok"; } }
     return "near " + name + ": " + JSON.stringify([...new Set(near)]); };
-  const chosen = () => [...document.querySelectorAll("select, [aria-pressed=true], [aria-selected=true], [aria-current]:not([aria-current=false]), h1, h2, h3, h4, legend")].filter(seen).map(e => e.matches("select") ? e.selectedOptions[0]?.text || "" : text(e));
+  const chosen = () => [...document.querySelectorAll("select, summary[aria-labelledby^=lg-funnel-label], [aria-pressed=true], [aria-selected=true], [aria-current]:not([aria-current=false]), h1, h2, h3, h4, legend")].filter(seen).map(e => e.matches("select") ? e.selectedOptions[0]?.text || "" : text(e));
   const names = root => { const R = document.querySelector(root) || document; return clicks(R).filter(e => { const p = e.closest(POP); return !p || p === R || !R.contains(p); }); };
   /** Everything a panel shows: words, buttons, fields and what stands in them. */
   const panel = () => [...document.querySelectorAll("body *")].filter(e => seen(e) && !outer(e) && !e.closest("option, script, style, svg") && (own(e) || e.matches(CLICK + "," + FIELD))).map(e => e.matches(FIELD) ? nameOf(e)[0] + "=" + (e.type === "checkbox" ? e.checked : e.value) : own(e) || spoken(e)).join(" | ");

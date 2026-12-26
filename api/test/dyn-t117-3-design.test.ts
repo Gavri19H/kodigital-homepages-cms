@@ -37,7 +37,7 @@ async function placeRule(page: Page, own?: Screen["own"], label = ""): Promise<s
   out.push(...(await page.evaluate("T117.sites()") as string[]).map(x => `a site for the preview outside Preview: ${x}`));
   const page_ = await page.evaluate("[...T117.visible('body'), ...(document.querySelector('[data-t117=menu]') ? T117.visible('[data-t117=menu]') : [])]") as string[];
   for (const n of ["Publish", "Checks"]) if (page_.filter(x => x === n).length > 1) out.push(`${n} stands ${page_.filter(x => x === n).length} times on the page`);
-  for (const [n, here] of [["Name", label === "Name"], ["Activity", label === "Name"], ["Preview in", own === "preview"]] as const) { const c = await settings(page, n); if (own !== "menu" && own !== "checks" ? c !== (here ? 1 : 0) : c > 1) out.push(`the setting ${n} stands ${c} times on ${own ?? "a tab"}`); }
+  for (const [n, here] of [["Name", label === "Name"], ["Activity", label === "Name" || label === "Themes"], ["Preview in", own === "preview"]] as const) { const c = await settings(page, n); if (own !== "menu" && own !== "checks" ? c !== (here ? 1 : 0) : c > 1) out.push(`the setting ${n} stands ${c} times on ${own ?? "a tab"}`); }
   return out;
 }
 
