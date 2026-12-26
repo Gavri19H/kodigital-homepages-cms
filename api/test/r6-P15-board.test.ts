@@ -85,19 +85,20 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     ["verticals", "verticals_json", "Home"],
   ])("shows and saves the quote's %s independently", async (slug, key, value) => {
     const ui = await host("fn-board");
-    const name = "name-and-activity/" + slug;
+    const name = "name/" + slug;
     await ui.wait(name);
     await ui.save();
     expect(ui.requests).toEqual([]);
     expect(row("leadgen_quotes", quote.id)).toEqual(quote);
     const field = ui.control(name);
     if (slug === "verticals") {
-      const chips = field.querySelectorAll("button");
-      expect(chips.filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.textContent)).toEqual(JSON.parse(quote[key]));
-      const option = chips.find(c => c.textContent !== JSON.parse(quote[key])[0])!;
+      const named = (node: MiniNode) => node.closest("label")!.querySelector(".form-label")!.textContent;
+      const switches = field.querySelectorAll('input[role="switch"]');
+      expect(switches.filter(s => s.checked).map(named)).toEqual(JSON.parse(quote[key]));
+      const option = switches.find(s => named(s) !== JSON.parse(quote[key])[0])!;
       expect(option).toBeDefined();
-      option.click();
-      value = JSON.stringify([...JSON.parse(quote[key]), option.textContent]);
+      option.checked = true; option.fire("change");
+      value = JSON.stringify([...JSON.parse(quote[key]), named(option)]);
     } else {
       const initial = ui.input(name)!;
       expect(initial.value).toBe(quote[key]);
@@ -122,7 +123,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
   });
 
   it("keeps an interleaved activity save when an editor only renames walk", async () => {
-    const ui = await host("fn-board"), name = "name-and-activity/name";
+    const ui = await host("fn-board"), name = "name/name";
     await ui.wait(name);
     ui.input(name)!.value = "Walk renamed"; ui.input(name)!.fire("input");
     const prepare = db.prepare.bind(db);
@@ -144,7 +145,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
   });
 
   it("refuses a stale rename and keeps the other author's name and verticals", async () => {
-    const ui = await host("fn-board"), name = "name-and-activity/name";
+    const ui = await host("fn-board"), name = "name/name";
     await ui.wait(name);
     ui.input(name)!.value = "Local draft"; ui.input(name)!.fire("input");
     db.prepare("UPDATE leadgen_quotes SET quote_name=?, verticals_json=? WHERE id=?").run("Saved elsewhere", '["Walking","Health"]', quote.id);
@@ -157,7 +158,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
 
   it("shows the stored, read-only Reference ID", async () => {
     const ui = await host("fn-board");
-    const id = "name-and-activity/reference-id";
+    const id = "name/reference-id";
     await ui.wait(id);
     expect(ui.input(id)?.value).toBe(quote.public_id);
     await ui.save();
@@ -191,7 +192,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
   it("shows the stored lander picture and offers all three media sources", async () => {
     db.prepare("UPDATE leadgen_funnel_variants SET lander_hero_media_url=? WHERE id=?").run("/media/existing-walk.webp", armA.id);
     const ui = await host("fn-board");
-    const id = "funnel-settings/lander-picture";
+    const id = "settings/lander-picture";
     await ui.wait(id);
     const field = ui.control(id);
     expect(field.querySelector("img")?.getAttribute("src")).toBe("/media/existing-walk.webp");

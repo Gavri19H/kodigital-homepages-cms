@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { EDITOR, THEME, WIDTHS, chosen, editor, eyes, go, go_on, openPart, openStage, option, pick, run, save, stores, tab, tapNext, text, unfold, visitor, type Obj, type Page, type Stage } from "./helpers/t41-stage";
+import { openPlace } from "./helpers/quote-tabs";
 
 const T = 150_000, BOX = "part-choice/action/message-after-an-answer", GROUP = `[data-insp-group="${BOX}"]`;
 const choice = { type: "ButtonAnswerGroup", question_id: "q_c", question_key: "c", internal_field: "c", answer_type: "enum", required: true,
@@ -173,7 +174,7 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
       await s.section(`Pop-up ${width}`, [text("x", "Wait"), go_on("x_go")], { display_mode: "popup" });
       const p = await editor(s, width); c.look(p);
       await p.addInitScript(() => { Object.defineProperty(globalThis, "lgRulesBuilder", { get: () => undefined, set() {}, configurable: false }); });
-      await go(p, `${EDITOR}/admin/leadgen/quotes/${A.id}/edit?funnel=${A.funnel}`); await eyes(p, "[data-tab=dyn-popups]").click(); await p.waitForTimeout(700);
+      await go(p, `${EDITOR}/admin/leadgen/quotes/${A.id}/edit?funnel=${A.funnel}`); await openPlace(p, "dyn-popups"); await p.waitForTimeout(700);
       await eyes(p, "[data-l7-add]").click(); await p.waitForTimeout(500);
       const kind = eyes(p, "select[name=kind]"); await tab(p, "When").catch(() => {});
       for (const [when, name] of [["A timer ends", "Set timer"], ["A condition becomes true", "Set condition"]] as const) {

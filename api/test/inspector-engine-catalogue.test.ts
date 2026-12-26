@@ -100,7 +100,7 @@ function assertCatalogue(entries: readonly CatalogueEntry[]): void {
     "theme-progress/look/width-on-desktop", "theme-progress/look/sticky-row-minimum-height", "theme-progress/look/space-above-sticky-row",
     "theme-progress/look/sticky-row-vertical-padding", "part-number/style/live-value-size",
     "part-number/style/live-value-colour", "part-number/style/space-above-live-value", "part-number/style/space-below-live-value",
-    "part-picture/style/allow-picture-past-padding", "fn-board/funnel-settings/show-lander-as-a-pop-up-on-dynamic-pages",
+    "part-picture/style/allow-picture-past-padding", "fn-board/settings/show-lander-as-a-pop-up-on-dynamic-pages",
     "scr-traffic-split/settings/use-card-timing-and-slot-filling-on-dynamic-pages",
     "part-picture-answers/style/exact-tile-width", "part-picture-answers/style/exact-tile-height",
     "part-number/style/show-live-value-above-the-number-field",
