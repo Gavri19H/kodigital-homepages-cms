@@ -1232,7 +1232,11 @@ function sideRules(out: string[], scope: string, def: RoleDef, registry: Readonl
   };
   const inside = (from: string, side: "top" | "bottom", withPadding: boolean, filter = "") => {
     const edge = side === "top" ? FIRST : LAST;
-    const down = (k: number) => `${from} > ${`*${edge}${open} > `.repeat(k - 1)}*${edge}`;
+    // Like l3/client/place.ts, clear the slot and the layout's outer margin, then stop at the layout.
+    // A leaf can share this slot look, so keep walking through its wrappers.
+    const stop = withPadding && els.some(el => el.layoutBox === "slot")
+      ? ":not(.lg-stack,.lg-grid-container,.lg-columns,.lg-card-panel)" : "";
+    const down = (k: number) => `${from} > ${`*${edge}${open}${stop} > `.repeat(k - 1)}*${edge}`;
     zero(levels.map(down), [`margin-${side}`]);
     if (withPadding) innerPadding(from, levels.map(down), side, filter);
   };

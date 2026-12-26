@@ -29,7 +29,7 @@ const CARS = "2026-01-01", carFiles: Obj = { [VEHICLE_LIVE_KEY]: { snapshot: CAR
   [vehicleMakesKey(CARS)]: { snapshot: CARS, makes: [{ make_id: 1, name: "Make A", slug: "make-a" }, { make_id: 2, name: "Make B", slug: "make-b" }] } };
 const MEDIA = { get: async (key: string) => carFiles[key] ? { text: async () => JSON.stringify(carFiles[key]), httpEtag: '"1"' } : null };
 
-export async function startBoth({ cars = false } = {}) {
+export async function startBoth({ cars = false, scrollPreview = false } = {}) {
   const db = seed();
   await markNewerEngine(db, FUNNEL);
   addSite(db, "visitor", "Example", "finance");
@@ -124,6 +124,8 @@ export async function startBoth({ cars = false } = {}) {
       let frame: Frame;
       if (where === "canvas") frame = asShown ? (await (await editor.waitForSelector("#lg-studio-canvas-frame")).contentFrame())! : await wide("#lg-studio-canvas-frame", width);
       else if (where === "preview") {
+        // preview-overlay.ts fit() grows the iframe to the whole page. Keep a device viewport for scroll tests.
+        if (scrollPreview) await editor.addStyleTag({ content: `[data-overlay-page] iframe{max-height:${HEIGHT}px}` });
         await editor.locator("[data-preview-show]").first().click();
         frame = await wide(`[data-overlay-page="${width < 1000 ? "phone" : "desktop"}"] iframe`, width);
       } else if (where === "play") {

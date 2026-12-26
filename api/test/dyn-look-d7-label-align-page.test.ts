@@ -5,11 +5,12 @@ import { next, startBoth, WIDTHS, type Both, type Obj } from "./helpers/dyn-look
 
 const picture = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#888"/></svg>');
 const part = (align?: string): Obj => ({ type: "ImageCardAnswerGrid", question_id: "q_pic", internal_field: "pic", answer_type: "enum",
-  choices: ["One", "Two"].map((label, i) => ({ label, value: "v" + i, analytics_id: "id_" + i, image_url: "https://example.com/a.png" })), props: { columns: 2, ...(align && { choice_text: { align } }) } });
+  choices: ["One", "Two"].map((label, i) => ({ label, value: "v" + i, analytics_id: "id_" + i, imageMediaId: "a.png", image_alt: label })), props: { columns: 2, ...(align && { choice_text: { align } }) } });
 /** Where the words stand in their card: -1 = left of the middle, 0 = in the middle, 1 = right of it. */
 const read = (src: string) => {
   const w = globalThis as any, d = w.document, card = d.querySelector('[data-question-id="q_pic"] .lg-card'), title = card?.querySelector(".lg-card-title"), img = card?.querySelector(".lg-card-img");
   if (!title || !card.getClientRects().length) return null;
+  img?.removeAttribute("srcset");
   if (img && img.getAttribute("src") !== src) img.setAttribute("src", src);
   const range = d.createRange(); range.selectNodeContents(title);
   const words = range.getBoundingClientRect(), box = card.getBoundingClientRect(), by = words.left + words.width / 2 - box.left - box.width / 2;

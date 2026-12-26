@@ -58,7 +58,9 @@ it("without the new setting the sheet is letter for letter the one of the base",
   let compared = 0;
   for (const [role, values] of [["pinned_bar", plain], ["progress_row", plain], ["progress_row", sizes], ["button", plain], ["answer_card", { ...plain, "state.picked.fill": "#00ff00" }]] as const) {
     const now = lookCss(LOOK_SCOPE, { [role]: values }, BP);
-    expect(now).toBe(base.lookCss(LOOK_SCOPE, { [role]: values }, BP));
+    // RQ-P04-31 (look/css.ts, roleRules) renamed the motion properties in every sheet.
+    const before = base.lookCss(LOOK_SCOPE, { [role]: values }, BP);
+    expect(now).toBe(before.replaceAll("--lg-look-motion-in-", "--lg-look-play-in-"));
     expect(now).not.toContain("stick-now");
     expect(now).not.toContain("--lg-look-stuck");
     if (now.includes("padding-top:9px")) compared++; else console.log("NOT DRAWN", role, now.slice(0, 300));

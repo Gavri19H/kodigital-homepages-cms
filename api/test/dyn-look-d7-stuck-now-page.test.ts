@@ -24,7 +24,7 @@ describe("a pinned bar's own look while it is held", () => {
     if (looks) theme.looks = looks; else delete theme.looks;
     both.db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ? WHERE public_id = ?").run(JSON.stringify(theme), frame ? JSON.stringify({ ...stored, ...frame }) : row.frame_config_json, FUNNEL);
   };
-  beforeAll(async () => { both = await startBoth(); }, 120_000);
+  beforeAll(async () => { both = await startBoth({ scrollPreview: true }); }, 120_000);
   afterAll(async () => { await both?.stop(); });
 
   for (const width of WIDTHS) {
