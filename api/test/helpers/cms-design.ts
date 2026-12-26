@@ -60,7 +60,7 @@ function measure(o: Region): Finding[] {
   const kind = (e: Element): string => {
     if (e.matches(".tile, button:has([data-insp-drawing])")) return "tile";
     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
-    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
+    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
     if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
     if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog]")) return "row";
     if (e.matches("button") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
@@ -197,7 +197,8 @@ export function noteBreak(rule: string, what: string, says: string): void {
 }
 /** Puts a fault into the loaded page, asks the same measurement again, notes the message, takes the fault out. False = the check didn't notice. */
 export async function breakIt(page: Page, region: Region, rule: string, what: string, put: string, undo: string): Promise<boolean> {
-  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule); await page.evaluate(undo);
+  const old = (await judge(page, region)).map(f => f.says); // the page's own faults don't prove that the check saw this one
+  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule && !old.includes(f.says)); await page.evaluate(undo);
   if (red) noteBreak(rule, what, red.says);
   return !!red;
 }
