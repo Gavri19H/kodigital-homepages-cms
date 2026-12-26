@@ -78,7 +78,9 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
 
   it(`T117.4 row 4 ${width} a funnel that isn't ready: one short line per step, the full reasons in ⋯`, T, async () => {
     w = await startWorld(width, { blocked: true }); await byEdit(w); const page = w.page, long = await page.evaluate(`T117.long(document.querySelector("${await openChecks(page)}"))`) as string[], hints = await words(page, "[data-t117=checks]");
-    await again(); await show(page, "menu"); const menu = await words(page, "[data-t117=menu]"); say(`row 4 ${width}`, { hints, menu });
+    await again(); await show(page, "menu"); let menu = await words(page, "[data-t117=menu]");
+    if (menu.some(t => /^Blocked/.test(t))) { await page.locator("[data-t117=menu]").getByText(/^\s*Blocked/).filter({ visible: true }).first().click(); await settle(page); menu = await isOpen(page, "menu") ? await words(page, "[data-t117=menu]") : await words(page); } // the reasons stand folded behind it
+    say(`row 4 ${width}`, { hints, menu });
     expect(long, JSON.stringify(long)).toEqual([]); const why = menu.filter(t => /section|page/i.test(t) && /\b(no|not|without|add|needs?|empty|at least|missing|must)\b/i.test(t));
     expect(why.some(t => /first page|shared/i.test(t)), "the first page's reason in ⋯: " + JSON.stringify(menu)).toBe(true); expect(why.length, "the way's reason beside it: " + JSON.stringify(menu)).toBeGreaterThanOrEqual(2);
   });
@@ -102,7 +104,9 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Screens", "Name"); const was = await rows(page); expect(await dots(page), "as opened").toEqual([]);
     if (what === "refused") { const list = await field(page, "Activity"), o = (await list.locator("option").allInnerTexts()).find(t => /^\s*\+\s*New activity/i.test(t))!; await list.selectOption({ label: o.trim() }); } else await nameIs(page, "Summer");
     if (what !== "typed") { await onTop(page, "Save"); if (what === "saved") await expect.poll(() => w.stored(), { timeout: 10_000 }).toBe("Summer"); await page.waitForTimeout(1500); await settle(page); }
-    const want = what === "saved" ? [] : ["Unsaved changes"]; expect.soft(await dots(page), what).toEqual(want); expect((await rows(page)).bar, "the bar keeps its line").toEqual(was.bar);
+    const want = what === "saved" ? [] : ["Unsaved changes"]; for (let i = 0; i < 20 && JSON.stringify(await dots(page)) !== JSON.stringify(want); i++) await page.waitForTimeout(150);
+    const round = await page.evaluate(`[...document.querySelectorAll("[data-t117=bar] *")].filter(e => e === document.querySelector("[data-t117-name]") || /Unsaved changes/.test(e.textContent + e.getAttribute("aria-label") + e.title) && !e.children.length).map(e => { const r = e.getBoundingClientRect(); return [e.outerHTML.slice(0, 200), r.left, r.top, r.width, r.height, getComputedStyle(e).backgroundColor, T117.seen(e)]; })`);
+    expect.soft(await dots(page), what + ": " + JSON.stringify(round)).toEqual(want); expect((await rows(page)).bar, "the bar keeps its line").toEqual(was.bar);
     w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); expect(w.asked.length > 0, "Back asks: " + JSON.stringify(w.asked)).toBe(what !== "saved");
   });
 });
