@@ -16,7 +16,7 @@ import {
   type ParsedQuoteRule,
 } from "../public/leadgen/resolver";
 import type { GatewayRequestInput } from "./types";
-
+import { servedVersion } from "../leadgen/served-version";
 interface EntryVariant {
   public_id: string;
   variant_label: string;
@@ -57,7 +57,7 @@ type RuleOfferRow = Parameters<typeof parseQuoteRoutingRule>[0] & {
 export type LeadgenSnapshotResults = [
   activations: D1Result<Activation>,
   quoteFunnels: D1Result<QuoteFunnelRow>,
-  variants: D1Result<EntryVariant & { funnel_id: number }>,
+  variants: D1Result<EntryVariant & { funnel_id: number; id: number }>,
   ruleOffers: D1Result<RuleOfferRow>,
 ];
 
@@ -78,7 +78,7 @@ export function leadgenSnapshotStatements(db: D1Database, siteId: string): D1Pre
       LEFT JOIN leadgen_funnel_ab_tests t ON t.funnel_id = f.id AND t.status = 'running'
       ORDER BY q.id, COALESCE(f.display_order, f.id), f.id`).bind(siteId),
     db.prepare(SITE_QUOTES + `
-      SELECT v.funnel_id, v.public_id, v.variant_label, v.traffic_allocation_bp
+      SELECT v.id, v.funnel_id, v.public_id, v.variant_label, v.traffic_allocation_bp
       FROM site_quotes s JOIN leadgen_funnels f ON f.quote_id = s.quote_id AND f.status = 'active'
       JOIN leadgen_funnel_variants v ON v.funnel_id = f.id AND v.status = 'active'
       ORDER BY v.funnel_id, v.variant_label, v.id`).bind(siteId),
@@ -116,12 +116,18 @@ export function assembleLeadgenSnapshot(
     quote.funnels.push(funnel);
     funnels.set(funnel.id, funnel);
   }
-  for (const { funnel_id, public_id, variant_label, traffic_allocation_bp } of variants.results) {
+  const winners = new Map<number, typeof variants.results[number]>();
+  for (const row of variants.results) {
+    const { funnel_id, public_id, variant_label, traffic_allocation_bp } = row;
     const funnel = funnels.get(funnel_id);
-    // Without a running test the resolver serves only the first active variant in label/id order.
-    if (funnel && (funnel.abTest !== null || funnel.variants.length === 0)) {
-      funnel.variants.push({ public_id, variant_label, traffic_allocation_bp });
+    if (!funnel) continue;
+    if (!funnel.abTest) {
+      const prior = winners.get(funnel_id);
+      if (prior && servedVersion([prior, row]) === prior) continue;
+      winners.set(funnel_id, row);
+      funnel.variants.length = 0;
     }
+    funnel.variants.push({ public_id, variant_label, traffic_allocation_bp });
   }
   for (const row of ruleOffers.results) {
     const quote = quotes.get(row.quote_id);

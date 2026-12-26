@@ -2,7 +2,7 @@ import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
 import { dynComponents } from "../../../../public/leadgen/dynamic/registry";
 import type { CheckModel, CheckScreen, CheckNode, CheckFinding, CheckLevel, CheckRule, CheckContext } from "./traps";
 import { isRecord, walkNodes } from "./traps";
-
+import { servedFirstSql } from "../../../../leadgen/served-version";
 export async function isLiveQuote(db: D1Database, quoteId: number): Promise<boolean> {
   // quotes-handlers.ts:6659-6665 reads the site links; :8407-8419 stores enabled as 1 or 0.
   return Boolean(await db.prepare(
@@ -108,7 +108,7 @@ async function waitingVersions(db: D1Database, quoteId: number): Promise<CheckFi
       FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
       WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'
         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = f.id AND ab.status = 'running')
-      WINDOW own AS (PARTITION BY f.id ORDER BY v.variant_label, v.id))
+      WINDOW own AS (PARTITION BY f.id ORDER BY ${servedFirstSql("v.")}))
     SELECT public_id, variant_label, funnel_name, first_label FROM versions
     WHERE id <> first_id AND EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections p WHERE p.variant_id = versions.id
       AND p.section_id NOT IN (SELECT section_id FROM leadgen_funnel_variant_sections WHERE variant_id = versions.first_id))

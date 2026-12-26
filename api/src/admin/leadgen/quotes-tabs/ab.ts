@@ -1,8 +1,8 @@
 // LeadGen admin UI — Quotes editor, A/B tab module. LEADGEN-REWORK-03 §8.5:
 // the consolidated per-funnel test view (traffic allocation + template A/B +
-// lifecycle). Rework M1 (§4.3-10): NO control concept — with no running test a
-// funnel has exactly one active variant; the deterministic head (variant_label
-// ASC) is just the "base" arm, never a "control". All "(control)" / "Differs
+// lifecycle). Rework M1 (§4.3-10): NO control concept — the first label is
+// the base for comparing overrides. Stored shares decide who gets visitors
+// when no test runs. All "(control)" / "Differs
 // from control" / "Same as control" copy is REMOVED (plain variant labels +
 // what each arm overrides). §8.5 also ADDS the delete-variant affordance
 // (DELETE /variants/:id + its running-test / last-active guards → the island
@@ -15,6 +15,7 @@ import {
   OVERRIDE_GROUP_LABELS,
   primaryVariantOf,
 } from "./shared";
+import { servedVersion } from "../../../leadgen/served-version";
 
 
 // §4.5 — the operator labels of the groups a sparse frame_overrides_json patch
@@ -53,9 +54,7 @@ function variantVariesLine(primary: VariantNode | null, variant: VariantNode): s
 // A/B panel (§8.5) — per-variant percent allocation (stored server-side as an
 // integer scaled ×100, so 10000 == 100%), a live Σ indicator, the test
 // lifecycle (create / start / stop), per-arm delete, and an assignment
-// preview. Scoped to the SELECTED variant's funnel (its arms). No control
-// label anywhere; the funnel's single active variant with no running test is
-// just its one arm.
+// preview. Scoped to the SELECTED variant's funnel (its arms). The base for editing stays independent of visitor selection.
 export function renderAbPanel(structure: StructureBody, selected: VariantNode, builder = false): string {
   const funnel =
     structure.funnels.find((f) => f.funnel_id === selected.funnel_id) ?? structure.funnels[0] ?? null;
@@ -132,6 +131,7 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     <span class="lg-alloc-label"><strong>${escapeHtml(v.variant_label)}</strong></span>
     <label class="lg-alloc-pct"><input type="number" class="form-input lg-alloc-input" data-alloc-input
       data-variant-id="${escapeHtml(v.public_id)}" data-variant-label="${escapeHtml(v.variant_label)}"
+      data-active-id="${activeVariants.includes(v) ? v.id : ""}"
       min="0" max="100" step="0.01" value="${escapeHtml(String(pct))}" /> %</label>
     ${overridesLine}
     ${variesLine}
@@ -152,12 +152,14 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
     lifecycle = `<button type="button" id="lg-create-experiment" class="btn btn-secondary" data-quote-public-id="${escapeHtml(structure.quote.public_id)}">Create A/B test</button>`;
   }
 
-  // R7-233: without a running test only the first version has visitors; the others' screens can be changed without the live question.
-  const waiting = running === null ? activeVariants.filter((v) => v !== primaryVariantOf(activeVariants)).map((v) => v.variant_label) : [];
-  const waitingNote = waiting.length === 0 ? "" : `
-    <p class="form-help" data-ab-waiting role="note">${escapeHtml(waiting.length === 1
-    ? `Version ${waiting[0]} has no visitors now. They get it as it is once the test starts, so look through its screens first.`
-    : `Versions ${waiting.join(", ")} have no visitors now. They get them as they are once the test starts, so look through their screens first.`)}</p>`;
+  const winner = servedVersion(activeVariants);
+  const winnerNote = winner === null ? "" : `
+    <p class="form-help" data-ab-winner role="status">With no test running, version ${escapeHtml(winner.variant_label)} gets all visitors.</p>`;
+  const waiting = running === null ? activeVariants.filter((v) => v !== winner).map((v) => v.variant_label) : [];
+  const waitingNote = activeVariants.length < 2 ? "" : `
+    <p class="form-help" data-ab-waiting role="note"${waiting.length ? "" : " hidden"}>${escapeHtml(waiting.length === 0 ? "" : waiting.length === 1
+    ? `Version ${waiting[0]} has no visitors now. Check its screens before sending visitors to it.`
+    : `Versions ${waiting.join(", ")} have no visitors now. Check their screens before sending visitors to them.`)}</p>`;
 
   const preview =
     activeTest !== null
@@ -192,8 +194,8 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
       <button type="button" id="lg-save-allocations" class="btn btn-primary">Save allocations</button>
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>
       ${lifecycle}
-    </div>${waitingNote}
-    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>`}${addVariantWhy}
+    </div>${winnerNote}${waitingNote}
+    ${builder ? "" : `<p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>`}${addVariantWhy}
   </div>
   ${preview}
 </div>`;

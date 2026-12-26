@@ -51,7 +51,7 @@
 // (production never accepts unsigned); without a secret, only the `unsigned.`
 // dev token whose tuple matches is accepted, and a signed token is rejected
 // (nothing to verify against). Production (secret present) is always signed.
-
+import { servedFirstSql } from "../../leadgen/served-version";
 import { renderReadDb } from "../../db/read-session";
 import type { Env } from "../../env";
 import { readEnvSecret } from "../../env";
@@ -323,7 +323,7 @@ const SERVED_ATTEMPT_VARIANT = `WITH served AS (
   WHERE sq.site_id = ? AND v.public_id = ? AND v.status = 'active' AND (
     EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests WHERE funnel_id = f.id AND status = 'running')
     OR v.id = (SELECT id FROM leadgen_funnel_variants WHERE funnel_id = f.id AND status = 'active'
-               ORDER BY variant_label, id LIMIT 1)
+               ORDER BY ${servedFirstSql()} LIMIT 1)
   )
 )`;
 

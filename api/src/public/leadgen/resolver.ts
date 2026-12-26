@@ -21,7 +21,7 @@
 // the same funnel-scoping getControlVariantForFunnel already uses).
 //
 // Missing / disabled activation → returns null (the caller 404s per §17.2).
-
+import { servedFirstSql, servedVersion } from "../../leadgen/served-version";
 import type { Env } from "../../env";
 import type { MediaRow } from "../../db";
 import type {
@@ -591,9 +591,9 @@ const VARIANT_COLUMNS = "*";
 
 // The funnel's PRIMARY active variant — the single_control path when no test
 // runs. LeadGen Rework §4.3-10 (M1): there is NO `is_control` concept anymore;
-// with no running test a funnel has exactly one active variant (validation
-// enforces this — this code tolerates 1..n and picks deterministically). Order
-// = variant_label ASC, id ASC (labels A/B/C). Name kept for its existing
+// with no running test the largest stored share wins. Equal shares go to
+// the oldest active version, even after a rename.
+// Name kept for its existing
 // callers (runtime-routes.ts + the reverse-lookup servability check).
 export async function getControlVariantForFunnel(
   db: D1Database,
@@ -604,7 +604,7 @@ export async function getControlVariantForFunnel(
       `SELECT ${VARIANT_COLUMNS}
        FROM leadgen_funnel_variants
        WHERE funnel_id = ? AND status = 'active'
-       ORDER BY variant_label ASC, id ASC LIMIT 1`,
+       ORDER BY ${servedFirstSql()} LIMIT 1`,
     )
     .bind(funnelId)
     .first<LeadgenFunnelVariantRow>();
@@ -1889,8 +1889,8 @@ export function deriveQuoteCheckpointPages(
 
 // A/B-assign a variant within a funnel at funnel ENTRY (§4.3-10): a RUNNING test
 // buckets the session across the funnel's active variants (ab_hash); with no
-// running test the single active variant serves (single_control — no control
-// concept, getControlVariantForFunnel orders variant_label ASC). Returns null
+// running test the largest share serves (single_control), with ties
+// going to the oldest active version. Returns null
 // only when the funnel has NO active variant (a mis-activated funnel → 404).
 export interface FunnelEntryVariants<V extends AbVariantLike> {
   abTest: Pick<LeadgenFunnelAbTestRow, "public_id" | "revision"> | null;
@@ -1910,9 +1910,9 @@ export async function loadFunnelEntryVariants(
     getRunningAbTestForFunnel(db, funnelId),
     getActiveVariantsForFunnel(db, funnelId),
   ]);
-  // Both variant queries order by label, then id. Without a running test only
-  // the first active variant is served, including in the gateway snapshot.
-  return { abTest, variants: abTest === null ? variants.slice(0, 1) : variants };
+  if (abTest !== null) return { abTest, variants };
+  const winner = servedVersion(variants);
+  return { abTest, variants: winner ? [winner] : [] };
 }
 
 export function selectFunnelEntryVariant<V extends AbVariantLike>(
@@ -1920,7 +1920,7 @@ export function selectFunnelEntryVariant<V extends AbVariantLike>(
   sessionId: string,
   routedHash: string | null = null,
 ): { variant: V; assignment: FunnelAssignment } | null {
-  const first = variants[0]; // loader order is variant_label ASC, id ASC
+  const first = variants[0];
   if (first === undefined) return null;
   let variant = first;
   let assignment: FunnelAssignment;
@@ -2249,7 +2249,7 @@ const VARIANT_BUNDLE_SQL = `WITH served AS (
       AND (? = 0 OR sq.slug IS ?)
       AND (ab.id IS NOT NULL OR v.id = (
         SELECT id FROM leadgen_funnel_variants WHERE funnel_id = f.id AND status = 'active'
-        ORDER BY variant_label, id LIMIT 1
+        ORDER BY ${servedFirstSql()} LIMIT 1
       ))
   ), bundle_pages AS (
     SELECT id, public_id, position, name, quote_id FROM leadgen_funnel_pages

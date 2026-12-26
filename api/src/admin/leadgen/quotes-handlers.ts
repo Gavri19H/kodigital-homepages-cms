@@ -24,7 +24,7 @@
 // computes traffic_allocation_bp buckets or session assignment — that ships in
 // P8. Variant `/fork` is a real editable-clone (new lgn_), also a P8-adjacent
 // affordance. Each seam is commented at its handler.
-
+import { servedVersion } from "../../leadgen/served-version";
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
@@ -5548,7 +5548,7 @@ export async function deleteVariantHandler(c: AdminContext): Promise<Response> {
     // Slice 3.1e: with no running test the page serves the first active version (resolver.ts
     // getControlVariantForFunnel); deleting it serves the next one, refused when that one draws with another engine. A
     // later active version is not served (a running test refuses above), and an archived one never is.
-    if (activeSiblings[0]?.id === variant.id) {
+    if (servedVersion(activeSiblings)?.id === variant.id) {
       const refused = await engineSwitchRefusal(c.env, { served: [{ funnelId: variant.funnel_id, drop: variant.id }] });
       if (refused) return c.json(refused, 409);
     }

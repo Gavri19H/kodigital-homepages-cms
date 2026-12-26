@@ -14,6 +14,7 @@
 // schema pin until its mapping inputs change.
 
 import { destinationsOf, sameDestination } from "./dynamic/check/destinations";
+import { servedFirstSql } from "../../leadgen/served-version";
 import { getFunnelDesign, type FunnelDesign } from "../../public/leadgen/designs/registry";
 import { headerScreenFor } from "../../public/leadgen/dynamic/l6/progress-types";
 import { funnelColourCss } from "../../public/leadgen/designs/colour";
@@ -1275,12 +1276,12 @@ async function hasSectionQuoteSettings(db: D1Database): Promise<boolean> {
   ).bind("leadgen_dyn_quote_settings").first());
 }
 
-// R7-233: an active version v can reach a visitor when its funnel runs a test, or when it is the first active version
-// (resolver.ts loadFunnelEntryVariants, VARIANT_BUNDLE_SQL: same order). A test that is made but not started counts too: one
-// press starts it, so its sections stay locked.
-const REACHABLE_VARIANT_SQL = `(
-  EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = v.funnel_id AND ab.status <> 'stopped')
-  OR v.id = (SELECT id FROM leadgen_funnel_variants WHERE funnel_id = v.funnel_id AND status = 'active' ORDER BY variant_label, id LIMIT 1))`;
+// Only reachable active versions lock their own sections. Draft tests do not route visitors.
+const REACHABLE_VARIANT_SQL = `(CASE WHEN EXISTS (
+  SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = v.funnel_id AND ab.status = 'running'
+) THEN v.traffic_allocation_bp > 0 ELSE v.id = (
+  SELECT id FROM leadgen_funnel_variants WHERE funnel_id = v.funnel_id AND status = 'active'
+  ORDER BY ${servedFirstSql()} LIMIT 1) END)`;
 
 // Shared pages and rule-only pop-ups belong to every active variant of their quote.
 // Before 0084 only the placement branches apply. SELECT * on the patched section

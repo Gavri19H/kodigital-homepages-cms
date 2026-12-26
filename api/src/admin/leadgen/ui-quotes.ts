@@ -1364,8 +1364,8 @@ interface QuoteRulesRailRuleWire {
 // its active auction → enabled participating rows of active offers (the same
 // filters loadAuctionBundle + serve-auction apply). The SERVED versions follow
 // resolver.ts assignVariantForFunnel: with a RUNNING A/B test, its arms (the
-// active variants with a traffic share); with none, only the control (first
-// active variant by label, then id) — the other active versions get nobody.
+// active variants with a traffic share); with none, only the version with
+// the largest share (oldest first on ties).
 // `live` = live for every served version, `partly` = for some only (a served
 // version with no live auction counts as "not live" for its visitors). Feeds
 // the rules rail's "Present only this offer" warning. null on a read error,
@@ -1384,7 +1384,8 @@ async function readLiveOffersByFunnel(db: D1Database, quoteId: number): Promise<
            FROM leadgen_funnels f
            JOIN leadgen_funnel_variants v ON v.funnel_id = f.id AND v.status = 'active'
           WHERE f.quote_id = ?
-          ORDER BY f.id, v.variant_label ASC, v.id ASC`,
+          ORDER BY f.id, CASE WHEN ab_running THEN 0 ELSE v.traffic_allocation_bp END DESC,
+                   CASE WHEN ab_running THEN v.variant_label END, v.id`,
       )
       .bind(quoteId)
       .all<{ funnel_id: number; variant_id: number; variant_label: string; traffic_allocation_bp: number | null; ab_running: number }>();
@@ -1414,7 +1415,7 @@ async function readLiveOffersByFunnel(db: D1Database, quoteId: number): Promise<
         if ((v.traffic_allocation_bp ?? 0) > 0) servedByFunnel.set(v.funnel_id, [...(served ?? []), v.variant_id]);
         else if (served === undefined) servedByFunnel.set(v.funnel_id, []);
       } else if (served === undefined) {
-        // no running test: the control only (rows arrive label ASC, id ASC)
+        // no running test: only the largest share, oldest first
         servedByFunnel.set(v.funnel_id, [v.variant_id]);
       }
     }

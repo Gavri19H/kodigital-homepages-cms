@@ -32,7 +32,7 @@ import {
 } from "../resolver";
 import { resolveFrameComposition } from "../serve";
 import { decideEngine, readEngineMarker, stripLooks, writeEngineMarker, type Engine } from "./engine";
-
+import { servedFirstSql } from "../../../leadgen/served-version";
 /** The rows a save would store. A funnel whose stored inputs none of these touch is not affected. */
 export interface EngineChange {
   /** Sections as the save would store them, wherever they are placed. */
@@ -294,7 +294,7 @@ async function loadFunnel(db: D1Database, funnelId: number, baseline = true): Pr
     // every active version is served.
     const [bundle, variants] = await Promise.all([
       getBundleQuote(db, funnel.quote_id),
-      db.prepare("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY variant_label ASC, id ASC")
+      db.prepare(`SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY ${servedFirstSql()}`)
         .bind(funnel.id).all<LeadgenFunnelVariantRow>(),
     ]);
     if (bundle === null) return null;
