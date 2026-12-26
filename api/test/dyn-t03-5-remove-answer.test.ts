@@ -85,7 +85,7 @@ const without = (at: Place, label: string) => at.answers.filter(a => a[0] !== la
 
 /* ---------- the visitor ---------- */
 
-/** The headline of the screen a visitor lands on after this answer. */
+/** The screen a visitor lands on after this answer, known by its text. */
 async function lands(label: string, width: number): Promise<string> {
   const p = await kit.open(width, 900), odd: string[] = [];
   p.on("console", m => { if (m.type() === "error") odd.push(m.text().slice(0, 160)); }); p.on("pageerror", e => { odd.push(String(e).slice(0, 160)); });
@@ -93,10 +93,10 @@ async function lands(label: string, width: number): Promise<string> {
   try {
     await visit(p, `${VISITOR}/lg`); await p.waitForTimeout(1000);
     await p.getByText(label, { exact: true }).filter({ visible: true }).first().click();
-    await p.waitForTimeout(300); await p.getByText("Continue", { exact: true }).filter({ visible: true }).first().click();
-    for (let i = 0; i < 40; i++) {
-      for (const h of HEADS) if (await p.getByText(h, { exact: true }).filter({ visible: true }).count()) return h;
+    for (let i = 0; i < 40; i++) { // an answer with a screen goes there by itself; Continue is pressed only while the question still stands
       await p.waitForTimeout(150);
+      for (const h of HEADS) if (await p.getByText(`Text of ${h}`, { exact: true }).filter({ visible: true }).count()) return h;
+      if (i === 12 && await p.getByText(label, { exact: true }).filter({ visible: true }).count()) await p.getByText("Continue", { exact: true }).filter({ visible: true }).first().click();
     }
     return `none of the four screens: ${[...new Set([...(await texts(p)), ...odd])].join(" / ").slice(0, 700)}`;
   } finally { await p.context().close(); }
