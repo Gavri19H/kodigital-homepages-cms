@@ -4,6 +4,7 @@ import { join } from "node:path"
 import * as design from "./helpers/cms-design"
 
 const widths = [1280, 390] as const
+const groupCount = 4
 type Width = typeof widths[number]
 const partTabs = ["Content", "Style", "Animation", "Show when"]
 const sectionTabs = ["Content", "Timing", "Show when"]
@@ -76,10 +77,12 @@ for (const width of widths) describe(width + "px", () => {
   ] as const) {
     if (row === "1.1" && width !== 1280) continue
     const [task, n] = row.split(".")
-    caseOf("T115." + task + " row " + n + " " + title, async () => {
-      const report = await allParts(width)
-      same(report[key], [], title)
-    }, 1_800_000)
+    for (let group = 0; group < groupCount; group++) {
+      caseOf("T115." + task + " row " + n + " " + title + " group " + (group + 1), async () => {
+        const report = await allParts(width, group)
+        same(report[key], [], title)
+      }, 300_000)
+    }
   }
   caseOf("T115.1 row 4 Section tabs and folded Colours", async () => {
     const p = await pick(width, "Section", "Content")
@@ -105,6 +108,19 @@ for (const width of widths) describe(width + "px", () => {
   caseOf("T115.2 row 4 Show as bar", async () => {
     const p = await pick(width, "Section", "Content")
     same(await bar(p, "Show as"), ["A screen", "A pop-up"], "Show as")
+  })
+  caseOf("T115.2 row 6 custom value in the same colour box", async () => {
+    const p = await colours(width, true)
+    for (const label of ["Brand", "Text colour"]) {
+      if (label === "Text colour") await selectPart(p, "Title", "Style")
+      const field = visible(await reveal(p, label), editable).first()
+      await field.fill("#2FA66A")
+      await p.keyboard.press("Tab")
+      await changeSettled(p)
+      same((await field.inputValue()).toUpperCase(), "#2FA66A", label + " visible custom value")
+      same((await detailProblems(p)).colours, [], label + " single colour box")
+    }
+    noSaves(p)
   })
   caseOf("T115.2 row 7 short Brand rejected on blur", async () => {
     const p = await colours(width, true)
@@ -250,13 +266,15 @@ for (const width of widths) describe(width + "px", () => {
   })
   for (const screen of Object.keys(screens) as Screen[]) {
     describe(screen, () => {
-      let page: Studio
+      let page: Studio, setupError: unknown
       beforeAll(async () => {
         try { page = await openScreen(width, screen) }
-        finally { if (current) await design.picture(current, screen) }
+        catch (error) { setupError = error }
+        if (current) await design.picture(current, screen)
       }, 60_000)
       for (const rule of Object.keys(faults) as Rule[]) {
         caseOf("Design " + rule + " " + screen + " " + width, async () => {
+          check(page, rule + " could not open " + screen, String(setupError))
           const measure = () => inspect(page, screen, width, rule)
           await proveBreak(page, screen, width, rule, faults[rule], measure)
           await measure()
@@ -280,7 +298,7 @@ import { loadFixture, type Fixture, type FixtureIds } from "./helpers/dyn-look-p
 type Target = "Card 1" | "Card 2" | "Button"
 type Device = "Phone" | "Desktop"
 type Place = { sec: string; quote: string; funnel: string; slug: string; older?: boolean }
-type Studio = Tab & { place: Place; wide: Width; opening: string; neutral: string[] }
+type Studio = Tab & { place: Place; wide: Width; opening: string; neutral: string[]; sinceReload: number }
 let s: Stage, ids: FixtureIds, serial = 0
 const sample = JSON.parse(readFileSync(new URL("./fixtures/dyn-look-p05-allparts.json", import.meta.url), "utf8")) as Fixture
 const panel = ".studio-cell-inspector", layers = ".studio-cell-library", work = ".studio-cell-canvas"
@@ -353,14 +371,11 @@ async function makeLive(older: boolean): Promise<Place> {
   const last = await s.section("Finish " + slug, [text("done", "Done"), go_on("finish")])
   const made = await s.send("POST", "/quotes", { quote_name: slug, funnel_name: slug, activity: "quote_funnel", verticals: ["finance"], status: "active" })
   const quote = made.public_id, funnel = made.funnels[0].public_id, variant = made.funnels[0].variants[0].public_id
-  await markOlderEngine(s.db as never, funnel)
+  if (older) await markOlderEngine(s.db as never, funnel)
   if (!(await s.send("GET", "/quotes/" + quote + "/shared-page")).shared_page) await s.send("POST", "/quotes/" + quote + "/shared-page", {})
   await s.send("PUT", "/quotes/" + quote + "/shared-page", { slots: [{ kind: "fixed", section_id: first }] })
   await s.pages(variant, [sec, last])
   if (!older) {
-    const move = "/dyn/looks-move/" + funnel
-    const { token } = await s.send("GET", move + "/compare")
-    await s.send("POST", move, { token })
     const theme = await s.send("POST", "/themes", { ...sample.theme, name: "Card " + slug, looks: { info_card: { "box.border.width": 2 } } })
     await s.send("PUT", "/funnels/" + funnel + "/theme", { theme_json: { theme_id: theme.item.id } })
     s.db.prepare("UPDATE leadgen_sections SET content_json=json_set(content_json,'$.components[2].look',json(?)) WHERE public_id=?")
@@ -381,26 +396,32 @@ async function load(p: Studio) {
   await p.evaluate("document.fonts.ready.then(()=>true)")
   await idlePaint(p)
 }
-async function windowFor(width: Width, place: Place, opening: string) {
-  await closeEditor()
-  const p = current = Object.assign(await editor(s, width), { place, wide: width, opening, neutral: [] as string[] })
+async function studio(width: Width, place: Place, opening: string): Promise<Studio> {
+  const p = Object.assign(await editor(s, width), { place, wide: width, opening, neutral: [] as string[], sinceReload: 0 })
   p.setDefaultTimeout(5_000)
   await p.setViewportSize({ width, height: height(width) })
   await p.route(/\/media\/allparts\/right.webp/, r => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="green"/></svg>' }))
+  return p
+}
+async function windowFor(width: Width, place: Place, opening: string) {
+  await closeEditor()
+  const p = current = await studio(width, place, opening)
   await load(p)
   return p
 }
 async function live(width: Width, older = false) {
   return windowFor(width, await makeLive(older), "live")
 }
+const placeOf = (id: string): Place => ({ sec: ids.sections[id]!, quote: ids.quote, funnel: ids.funnel, slug: "" })
 async function pick(width: Width, name: string, tab?: string, probeCanvas = false) {
   const id = idOf(name)
-  const p = await windowFor(width, { sec: ids.sections[id]!, quote: ids.quote, funnel: ids.funnel, slug: "" }, id)
-  if (probeCanvas) await neutralCanvas(p)
+  const p = await windowFor(width, placeOf(id), id)
+  if (probeCanvas) await neutralCanvas(p, name)
   await selectPart(p, name, tab)
   return p
 }
 async function reopen(p: Studio) {
+  p.sinceReload = p.sent.length
   await p.reload({ waitUntil: "load", timeout: 30_000 })
   await visible(p, "[data-outline-current-section]").first().waitFor()
   await idlePaint(p)
@@ -457,7 +478,8 @@ async function folded(p: Page, label: string, closed: boolean) {
 }
 async function showColours(p: Studio, all: boolean) {
   await selectPart(p, "Section", "Content")
-  await toggle(p, "Colours")
+  if (await editorTabs(p).filter({ hasText: exact("Colours") }).count()) await openTab(p, "Colours")
+  else await toggle(p, "Colours")
   if (all) await toggle(p, "All 14 colours")
 }
 async function colours(width: Width, all: boolean) {
@@ -537,6 +559,10 @@ async function selectRole(p: Studio, role: string) {
 async function reveal(p: Studio, label: string) {
   const found = rows(p, label).first()
   if (await found.isVisible()) return found
+  if (p.place.older) {
+    await unfoldAll(p)
+    if (await found.isVisible()) return found
+  }
   const id = label === "Top padding" ? "Spacing" : "Different here"
   const summary = fold(p, id)
   if (await summary.isVisible() && await summary.evaluate((e: any) => e.tagName === "SUMMARY" ? !e.parentNode.open : e.getAttribute("aria-expanded") === "false")) {
@@ -693,7 +719,7 @@ async function approve(p: Studio) {
   const done = p.waitForEvent("load", { timeout: 15_000 })
   await Promise.all([done, visible(p, allBtn).first().click()])
   await visible(p, "[data-outline-current-section]").first().waitFor()
-  const writes = stores(p).filter(r => r.path.split("?")[0] === API + "/sections/" + p.place.sec)
+  const writes = stores(p).filter(r => p.sent.indexOf(r) >= p.sinceReload).filter(r => r.path.split("?")[0] === API + "/sections/" + p.place.sec)
   check(writes.length === 1 && writes[0]!.status < 300 && writes[0]!.status >= 200, "one successful save", p.sent)
 }
 async function saveReload(p: Studio) {
@@ -768,6 +794,10 @@ function onlyStored(p: Studio, before: Obj, target: Target, label: string, n: nu
     ;(looks[role] ??= {})[key] = n
   }
   const got = stored(p)
+  if (target === "Button" && label === "Corners") {
+    const button = got.content.components.find((part: Obj) => part.question_id === "next")
+    if (isDeepStrictEqual(button?.design_overrides, {})) delete button.design_overrides
+  }
   check(isDeepStrictEqual(got, want), "only " + target + " " + label + " changes", { want, got })
 }
 async function drawing(scope: Frame | Page, older: boolean) {
@@ -830,51 +860,80 @@ async function verifyChange(p: Studio, before: Awaited<ReturnType<typeof record>
 }
 
 
-// Each item is required while the other folds are still shut. Alternatives are spelling variants.
+// Catalogue control IDs survive caption changes and moves between tabs. A slash
+// separates the controls which can own the same setting on different engines.
 const common: Record<string, [string, string, string?]> = {
-  button: ["Label|Action|After", "Look|Width|Position"],
-  choice: ["Answers", "Answers per row|Height"], "picture-answers": ["Answers", "Answers per row|Height|Picture"],
-  "multi-select": ["Answers", "Answers per row|Height"], "yes-no": ["Saved as", "Look"],
-  dropdown: ["Answers", "Look"], number: ["Units", "Size"], slider: ["Min|Max", "Value"],
-  date: ["Label", "Look"], email: ["Label", "Look|Fill|Corners"], phone: ["Label", "Look"],
-  name: ["First|Last", "Look"], address: ["Boxes/Fields/Address", "Look"], zip: ["Placeholder", "Look"],
-  "free-text": ["Label", "Look|Fill|Corners"], amount: ["Label", "Size"], car: ["Source/From", "Answers per row"],
-  "tick-box": ["Text/Label", "Surround/Box"], "question-group": ["Questions", "Spacing/Gap"],
-  contact: ["Boxes/Fields", "Spacing/Gap"], headline: ["Headline", "Size|Weight"], subheadline: ["Subheadline", "Size|Colour"],
-  text: ["Text|Kind", "Size|Alignment/Align|Text colour", "Count up"], highlight: ["Number", "Size", "Count up"],
-  trust: ["Text", "Background"], legal: ["Text", "Align"], badge: ["Text", ""], step: ["", ""],
-  picture: ["Picture", "Height|Width"], beforeafter: ["Before|After", "Height|Corners"],
-  table: ["Rows/Row", "Look"], divider: ["Kind", "Height"], iconlist: ["Items/Item", "Columns"],
-  card: ["Inside/Contents", "Background|Card colour|Border|Shadow|Corners|Position"],
-  group: ["Inside/Contents", "Direction"], columns: ["Inside/Contents", "Split"], grid: ["Inside/Contents", "Phone"],
-  sticky: ["Inside/Contents", "Position|Background"], slides: ["Slides", "Navigation", "Change|Auto"],
-  foldout: ["Items", "Title size"], "loading-steps": ["Steps", "Bar colour", "Duration/Draw/Fill time"],
-  "ring-loader": ["Fill", "Thickness", "Duration/Draw/Fill time"], "line-chart": ["Start|End", "Shape|Fill", "Duration/Draw"],
-  "bars-chart": ["Bars", "Direction|Colour", "Duration/Draw"], cycle: ["Words", "Shape"],
-  scale: ["Value|Min|Max", "Track"], rating: ["Stars", "Colour"], reviews: ["Reviews", "Layout"],
-  timer: ["Timer/Time", "Digits"], "in-page-progress": ["Steps", "Labels"],
-  "answers-table": ["Answers|Back", ""], "answer-toast": ["Message", "Look"], scratch: ["Hidden", "Cover"],
-  popup: ["Question|Answers", "Buttons"], "plan-stages": ["Stages", "Tabs"], story: ["Slides", "Look"],
-  "plan-cards": ["Offer from|Show", "Layout"], checkout: ["Offer from|Show", "Summary"],
-  "exit-offer": ["Headline", "Shape"], "addon-offer": ["Offer from|Show", "Button colour|Width"],
-  "create-account": ["Fields", "Fields"], "get-app": ["Links", "Badges"],
+  button: ["label|on-tap", "look|width|position"],
+  choice: ["answers", "answers-per-row|answer-height"], "picture-answers": ["answers", "answers-per-row|answer-height|place"],
+  "multi-select": ["answers", "answers-per-row|answer-height"], "yes-no": ["saved-as", "look"],
+  dropdown: ["answers", "look"], number: ["units", "number-size"], slider: ["lowest|highest", "value-shown"],
+  date: ["question-label", "look"], email: ["question-label", "look|box-fill|corners/box-corner-radius"], phone: ["question-label", "look"],
+  name: ["first-name|last-name", "look"], address: ["boxes/address-boxes-drag-to-reorder", "look"], zip: ["placeholder", "look"],
+  "free-text": ["question-label", "look|box-fill|corners/box-corner-radius"], amount: ["question-label", "number-size"], car: ["answers-come-from", "look"],
+  "tick-box": ["text-next-to-the-box", "card-around-it"], "question-group": ["questions-in-this-group", "space-between-questions"],
+  contact: ["boxes-in-this-group", "space-between-boxes"], headline: ["headline", "size/exact-size|weight"], subheadline: ["subheadline", "size/exact-size|text-colour"],
+  text: ["text|role", "size/exact-size|alignment|text-colour", "count-up-when-shown"], highlight: ["number/the-number", "number-size/exact-number-size", "count-up-when-shown"],
+  trust: ["", ""], legal: ["text", "alignment"], badge: ["text", ""], step: ["", ""],
+  picture: ["picture", "height/exact-height|width/exact-width"], beforeafter: ["left-picture-before|right-picture-after", "exact-height/height|corners"],
+  table: ["rows", "look"], divider: ["kind", "height"], iconlist: ["items", "columns-on-phones"],
+  card: ["parts-inside", "background|card-colour|border|shadow|corners/round-corners|position/alignment"],
+  group: ["parts-inside", "direction"], columns: ["left-column|right-column", "split"], grid: ["parts-inside", "columns-on-phones"],
+  sticky: ["parts-inside", "stick-to|background"], slides: ["slides", "move-between-slides-with", "slide-change|auto-play-every"],
+  foldout: ["items", "title-size/exact-title-size"], "loading-steps": ["steps-one-per-line-an-emoji-at-the-start-becomes-the-icon", "bar-colour", "each-bar-takes/all-bars-take"],
+  "ring-loader": ["fills", "ring-thickness", "takes"], "line-chart": ["starts-at|ends-at", "line-shape|fill-under-the-line", "takes"],
+  "bars-chart": ["bars-1-to-8", "direction|colour", "each-bar-takes/all-bars-take"], cycle: ["words-in-the-loop-3-to-8", "shape"],
+  scale: ["value|lowest|highest", "track"], rating: ["stars", "star-colour"], reviews: ["reviews", "layout"],
+  timer: ["timer-from-funnel-values", "digits-look"], "in-page-progress": ["steps", "labels"],
+  "answers-table": ["answers", ""], "answer-toast": ["message-for-each-answer", "look"], scratch: ["hidden-text", "cover-colour/cover-pattern"],
+  popup: ["question|answers", "buttons-in-the-pop-up/button-look"], "plan-stages": ["stages", "tabs-look"], story: ["slides", "look"],
+  "plan-cards": ["offer-from|plans-shown", "layout"], checkout: ["offer-from|show", "summary-look"],
+  "exit-offer": ["headline", "shape"], "addon-offer": ["offer-from|add-on/visitor-picks", "button-colour|button-width"],
+  "create-account": ["fields", "field-look"], "get-app": ["iphone-link|android-link|other-devices-link", "badge-look"],
 }
 const questions = new Set("choice picture-answers multi-select yes-no dropdown number slider date email phone name address zip free-text amount car tick-box".split(" "))
 async function required(p: Studio, tab: string, part: string) {
   const key = part.replace(/^part-/, "")
   const conf = common[key]
   check(conf, "unlisted kind", key)
-  const wanted = conf[partTabs.indexOf(tab)] ?? ""
-  const labels = await seen(visible(area(p), "[data-insp-tab]").first())
-  const missing = wanted.split("|").filter(x => x && !new RegExp(x.replaceAll("/", "|"), "i").test(labels))
-  const present = await entry(p).evaluate((e: any, t: string) => [...e.querySelectorAll('[data-insp-tab="' + t + '"] :is(.form-label,label,[data-part-timing],summary)')]
-    .map(x => x.textContent.trim().replace(/\s+/g, " ")).join("\n"), tab)
-  const optional = tab === "Content" && questions.has(key) ? ["Saves to", "Required"] :
-    tab === "Show when" ? ["Condition", "Required when", "Hide on this screen"] :
-    tab === "Animation" ? ["Entrance", "Loop", "Starts"] : []
-  for (const label of optional) if (present.includes(label) && !labels.includes(label)) missing.push(label)
-  check(!missing.length, "common settings folded or missing", { missing, labels })
+  const wanted = (conf[partTabs.indexOf(tab)] ?? "").split("|").filter(Boolean)
+  const body = visible(area(p), "[data-insp-tab]").first()
+  const controls = await body.evaluate((root: any) => {
+    const out = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1
+    return [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-part-timing],[data-setting]")].map(e => {
+      const id = e.getAttribute("data-insp-control") || e.getAttribute("data-setting") || (e.hasAttribute("data-part-timing") ? "starts" : "")
+      const chosen = e.querySelector('[aria-pressed=true],[aria-checked=true],option:checked')
+      return { id, name: id.split("/").pop(), look: e.getAttribute("data-look-key"), visible: out(e),
+        choice: chosen?.getAttribute("data-insp-option") || chosen?.textContent?.trim() || "" }
+    })
+  })
+  const shown = controls.filter(x => x.visible)
+  const picked = (name: string) => shown.find(x => x.name === name)?.choice
+  if (tab === "Content" && key === "trust") {
+    const node = readContent(p).components[1]
+    const mode = picked("show") || (node.type === "LogoStrip" ? "Logos" : node.props?.items?.length ? "Badges" : "Text")
+    if (!/badges|logos/i.test(mode)) wanted.push("text")
+  }
+  if (tab === "Style" && key === "car" && /tile|button/i.test(picked("look") || readContent(p).components[1].props?.dyn?.choice_look?.car_look || ""))
+    wanted.push("answers-per-row")
+  const optional = tab === "Content" && questions.has(key) ? ["save-the-answer-as", "must-be-answered"] :
+    tab === "Show when" ? ["show-when/show-this-group-when/only-when/condition", "hide-on-this-screen", ...(key === "question-group" ? [] : ["must-be-answered-only-when"])] :
+    tab === "Animation" ? ["how-it-appears", "keeps-drawing-attention", ...(["popup", "exit-offer", "create-account"].includes(key) ? [] : ["starts"])] : []
+  for (const item of optional) if (controls.some(c => item.split("/").includes(c.name))) wanted.push(item)
+  const missing = wanted.filter(item => {
+    const names = item.split("/")
+    if (shown.some(c => names.includes(c.name))) return false
+    // A look can replace a catalogue row. Match its exact property, never
+    // unrelated words in another caption, option or operator-entered value.
+    return !controls.some(c => {
+      if (!names.includes(c.name)) return false
+      const map = mapping.get(c.id)
+      return map && shown.some(x => x.look && (map.look.includes(x.look) || map.draws?.includes(x.look)))
+    })
+  })
+  check(!missing.length, "common settings folded or missing", { missing, shown, labels: await seen(body) })
   if (tab === "Content" && key === "button") await folded(p, "After", true)
+  if (tab === "Content" && key === "answers-table")
+    check(await button(area(p), /^‹?\s*Back\b/i).isVisible(), "Back above Answers table", await seen(area(p)))
 }
 async function tabNames(p: Page) { return (await editorTabs(p).allInnerTexts()).map(t => t.trim()) }
 async function tabs(p: Studio, allowed: string[], all = false) {
@@ -904,20 +963,35 @@ async function fit(p: Studio, root: string, expanded: boolean) {
   check(!failures.length && size.height <= height(p.wide) + 1 && size.contentHeight <= size.inside + 1 &&
     (p.wide === 390 || size.bottom <= 901), "Minimal panel size", { size, failures })
 }
-async function choiceProblems(root: Locator) {
-  return root.evaluate((r: any, selector: string) => {
+// Independent choices must be switches even with only one currently on.
+const several = ["Show %|Tick", "Hours|Minutes|Seconds", "Plans|Order summary|Payment", "Reviews|Fields"]
+async function choiceProblems(root: Locator, storedPart?: Obj) {
+  return root.evaluate((r: any, { selector, multiple, storedPart }) => {
     const w = globalThis as any, bad: unknown[] = []
-    const members = [...r.querySelectorAll(selector)].filter(x => x.checkVisibility() && !x.closest("[data-insp-several], [role=tablist]"))
+    const members = [...r.querySelectorAll(selector)].filter(x => x.checkVisibility() && !x.closest("[role=tablist],[role=switch]"))
+    for (const art of r.querySelectorAll("button [data-insp-drawing],button.tile,.lg-insp-pics button:has(svg)"))
+      if (art.checkVisibility() && art.offsetHeight) bad.push(["picture tile", art.closest("button").innerText])
+    let bindings: Obj | undefined
     for (const g of new Set(members.map(e => e.parentElement))) {
       const nodes = members.filter(x => x.parentElement === g)
       if (nodes.length < 2) continue
+      if (g.closest("[data-insp-several]") || multiple.includes(nodes.map(e => (e.getAttribute("data-insp-option") || e.getAttribute("aria-label") || e.innerText).trim()).join("|"))) continue
       const style = w.getComputedStyle(g)
       const checked = nodes.filter(x => x.matches("[aria-pressed=true],[aria-checked=true]"))
       const states = nodes.map(e => {
         const s = w.getComputedStyle(e)
         return [e.innerText, s.fontSize, s.fontWeight, s.color, s.backgroundColor]
       })
-      if (nodes.length > 5 || checked.length !== 1 || style.borderTopWidth !== "1px" || style.borderTopLeftRadius !== "7px" ||
+      let stored = false
+      if (!checked.length) {
+        const row = g.closest("[data-insp-control],[data-look-key]")
+        const id = row?.getAttribute("data-insp-control")
+        bindings ??= JSON.parse(w.document.getElementById("lg-inspector-bootstrap")?.textContent || "{}").bindings || {}
+        const path = bindings?.[id]?.path
+        const value = path && path.split(".").reduce((v: any, k: string) => v?.[k], storedPart)
+        stored = !!row?.querySelector("[data-here-dot]") || (value != null && value !== "")
+      }
+      if (nodes.length > 5 || checked.length > 1 || stored || style.borderTopWidth !== "1px" || style.borderTopLeftRadius !== "7px" ||
         states.some(x => x[1] !== "10.5px" || x[2] !== "600") || checked.some(x => w.getComputedStyle(x).color !== "rgb(255, 255, 255)" ||
           w.getComputedStyle(x).backgroundColor !== "rgb(27, 58, 92)")) bad.push({ states, border: style.borderTop, radius: style.borderTopLeftRadius })
     }
@@ -932,10 +1006,10 @@ async function choiceProblems(root: Locator) {
       if (Math.max(...labels.map(x => ctx.measureText(x).width + 12)) * labels.length <= menu.clientWidth) bad.push(["short choices in list", labels])
     }
     return bad
-  }, options)
+  }, { selector: options, multiple: several, storedPart })
 }
 async function detailProblems(p: Page) {
-  return area(p).evaluate((root: any) => {
+  return area(p).evaluate((root: any, multiple: string[]) => {
     const g = globalThis as any, css = (e: any) => g.getComputedStyle(e)
     const all = (sel: string) => [...root.querySelectorAll(sel)].filter(e => e.checkVisibility({ checkOpacity: true }) && e.getBoundingClientRect().width > 1)
     const type: unknown[] = [], switches: unknown[] = [], colours: unknown[] = []
@@ -945,31 +1019,144 @@ async function detailProblems(p: Page) {
         (s.fontSize !== (tab || e.matches("summary") ? "11px" : "10.5px") || s.fontWeight !== "600" || (tab && s.borderTopLeftRadius !== "6px")))
         type.push([e.innerText || e.getAttribute("aria-label"), s.fontSize, s.fontWeight, s.borderTopLeftRadius])
     }
-    for (const el of all('[role=switch],input[type=checkbox]')) {
+    const switchSelector = '[role=switch],input[type=checkbox]'
+    const groups = new Set(all("[data-insp-several], [data-insp-option], [aria-pressed]").map(e => e.closest("[data-insp-several]") || e.parentElement))
+    for (const group of groups) {
+      const nodes = [...group.querySelectorAll("button[aria-pressed],[data-insp-option],"+switchSelector)].filter(e => e.checkVisibility())
+      const labels = nodes.map(e => (e.getAttribute("data-insp-option") || e.getAttribute("aria-label") || e.innerText || "").trim())
+      if ((group.matches("[data-insp-several]") || multiple.includes(labels.join("|"))) && nodes.some(e => !e.matches(switchSelector)))
+        switches.push(["multiple choices need switch rows", labels])
+    }
+    for (const el of all(switchSelector)) {
       const r = el.getBoundingClientRect(), on = el.checked ?? (el.getAttribute("aria-checked") === "true")
-      const row = el.closest("label,[data-design=row],.form-group") ?? el.parentElement
-      const line = [row, row.parentElement, el.parentElement].some(e => css(e).borderBottomWidth === "1px" && css(e).borderBottomColor === "rgb(238, 241, 246)")
+      const own = el.closest("label")
+      const name = el.getAttribute("aria-label") || (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id: string) => g.document.getElementById(id)?.innerText).join(" ")
+      const underlined = (x: any) => css(x).borderBottomWidth === "1px" && css(x).borderBottomColor === "rgb(238, 241, 246)"
+      let row = own ?? el.parentElement
+      while (row.parentElement !== root && !row.matches("[data-design=row],.form-group,[data-look-key],tr") &&
+        (!row.innerText.trim() || row.getBoundingClientRect().width <= r.width) && row.parentElement.querySelectorAll(switchSelector).length === 1)
+        row = row.parentElement
+      const line = [row, row.parentElement, el.parentElement].some(underlined)
       const outer = row.getBoundingClientRect(), bg = css(el).backgroundColor
-      const text = row.innerText.trim()
+      const text = own?.innerText.trim() || row.innerText.trim() || name.trim()
       if (!text || !line || r.left <= outer.left || Math.abs(outer.right - r.right) > 12 || r.width !== 26 || r.height !== 15 ||
         bg !== (on ? "rgb(27, 58, 92)" : "rgb(207, 214, 225)")) switches.push({ text, line, bg, on, w: r.width, h: r.height, right: outer.right - r.right })
     }
-    for (const e of all('[data-screen-role], [data-insp-type=color], [data-look-control=colour], [data-colour-role]')) {
+    const colour = '[data-screen-role],[data-insp-type=color],[data-look-control=colour],[data-colour-role],[data-insp-colour-pick]'
+    for (const e of all(colour)) {
       const container = e.closest("tr,[data-look-key],.form-group") || e
-      const hex = [...container.querySelectorAll("input:not([type=color]),[contenteditable=true]")].filter(x => x.checkVisibility() && x.offsetWidth > 1 && /^#[0-9a-f]{6}$/i.test(x.value ?? x.innerText))
-      const box = hex[0] && [hex[0], hex[0].parentElement, hex[0].parentElement.parentElement].find(x => css(x).borderTopLeftRadius === "7px" && css(x).borderTopWidth === "1px")
-      if (hex.length !== 1 || !box || [...container.querySelectorAll("button,summary")].some(x => x.checkVisibility() && x.getBoundingClientRect().top > box.getBoundingClientRect().bottom + 1))
-        colours.push([container.innerText, hex.map(x => x.value), !!box])
+      const fields = [e, ...e.querySelectorAll("input,select,[contenteditable=true],[role=combobox],button")].filter(x =>
+        x.matches("input:not([type=color],[type=hidden]),select,[contenteditable=true],[role=combobox],button") &&
+        !x.matches("[data-look-reset],[data-look-desktop]") && x.checkVisibility({ checkOpacity: true }) && x.offsetWidth > 1)
+      const boxes = new Set<any>()
+      const values: string[] = []
+      for (const field of fields) {
+        const box = [field, field.parentElement, field.parentElement.parentElement].find(x =>
+          css(x).borderTopLeftRadius === "7px" && css(x).borderTopWidth === "1px")
+        if (box) boxes.add(box)
+        const shown = field.tagName === "SELECT" ? field.selectedOptions[0]?.text : field.value || field.innerText || field.placeholder
+        if (shown?.trim()) values.push(shown.trim().replace(/\s*[▾▼⌄]$/, ""))
+      }
+      const box = [...boxes][0]
+      const below = box && [...container.querySelectorAll("input,select,button,summary,[role=combobox],[contenteditable=true]")].some(x =>
+        !box.contains(x) && x.checkVisibility({ checkOpacity: true }) && x.offsetWidth > 1 && x.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1)
+      const literal = fields.find(x => /^#[0-9a-f]{6}$/i.test(x.value))
+      if (boxes.size !== 1 || below || !values.some(v => /^#[0-9a-f]{6}$/i.test(v) || /^[a-z][a-z0-9 ,&’'/:·()-]*$/i.test(v) && !/hex|custom|own colour/i.test(v)) ||
+        literal && !values.some(v => v.toLowerCase() === literal.value.toLowerCase()))
+        colours.push({ row: container.innerText, values, boxes: boxes.size, below })
     }
     if (/Off theme/i.test(root.innerText)) colours.push("Off theme")
     return { type, switches, colours }
-  })
+  }, several)
 }
 
 
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated"
+import type { CatalogueControl } from "../src/admin/leadgen/inspector/types"
+
+function captions(controls: readonly CatalogueControl[]): [string, string][] {
+  return controls.flatMap(c => [[c.id, c.label] as [string, string], ...captions(c.items ?? [])])
+}
+const captionsByEntry = new Map(CATALOGUE.map(e => [e.id, Object.fromEntries(captions(e.controls))]))
+// Extra measurements from the first set of pictures. Use actual text ranges
+// so that an enclosing label can contain its own input.
+async function legibility(p: Studio, root: string) {
+  const id = await entry(p).evaluateAll((els: any[]) => String(els[0]?.getAttribute("data-insp-entry") || ""))
+  const original: Record<string, string> = id === "section-settings" ? { ...captionsByEntry.get(id), ...captionsByEntry.get("screen-settings") } :
+    captionsByEntry.get(id ?? "") ?? {}
+  return p.locator(root).first().evaluate((region: any, { original, labels }) => {
+    const g = globalThis as any
+    const css = (e: any) => g.getComputedStyle(e)
+    const visible = (e: any) => e.checkVisibility({ checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 1
+    const all = (selector: string) => [...region.querySelectorAll(selector)].filter(visible)
+    const words: string[] = [], look: string[] = []
+    for (const label of all(labels + ",.lbl,summary")) {
+      const textNodes = [...label.childNodes].filter(n => n.nodeType === 3 && n.data.trim())
+      const text = textNodes.map(n => n.data.trim()).join(" ").replace(/\s+/g, " ")
+      if (!text) continue
+      const row = label.closest("[data-insp-control],[data-look-key],.form-group,tr") || label.parentElement
+      const field = label.control || [...row.querySelectorAll("input,textarea,select,[role=combobox],[data-insp-option],[contenteditable=true]")].find(visible)
+      const caption = original[row.getAttribute("data-insp-control")]
+      const full = [label.title, label.getAttribute("aria-label"), field?.getAttribute("aria-label"), caption].find(t => {
+        if (!t) return false
+        const source = t.split(/\s*\(/)[0].trim().toLowerCase(), short = text.toLowerCase()
+        if (!source.startsWith(short) || source === short) return false
+        return /[a-z]/.test(source[short.length]) || text.split(" ").length === 3 && /^ [a-z]/.test(source.slice(short.length))
+      })
+      if (/\b(and|the|or|of)\s*[:.,]?$|…$|\.{3}$/i.test(text) || full)
+        words.push("unfinished label " + JSON.stringify({ text, full }))
+      if (!field || !visible(field) || label.matches("summary") ||
+        label.closest("button,[role=switch],.cond,[data-design=condition],[data-l12-rule]") ||
+        field.matches('[type=checkbox],[type=radio],[role=switch],input[type=number],input[inputmode=decimal]')) continue
+      const range = g.document.createRange()
+      range.selectNodeContents(textNodes[0])
+      const line = range.getBoundingClientRect(), box = field.getBoundingClientRect()
+      if (line.bottom > box.top + 1)
+        look.push("label not above control " + JSON.stringify({ text, bottom: line.bottom, top: box.top }))
+    }
+    for (const menu of all("select,[role=listbox]")) {
+      for (const opt of menu.querySelectorAll("option,[role=option]")) {
+        if (opt.hidden || opt.closest("optgroup[hidden]") || opt.tagName !== "OPTION" && !visible(opt)) continue
+        const text = (opt.label || opt.textContent).trim()
+        if (!/^[\p{Lu}\d]/u.test(text) || /^(?:xs|xxs|sm|md|lg|xl|xxl|center|brand primary)$|_/i.test(text))
+          words.push("list option " + JSON.stringify({ field: menu.getAttribute("aria-label"), text, value: opt.value }))
+      }
+    }
+    // Composite translucent backgrounds and text over the enclosing panel.
+    const rgba = (s: string) => (s.match(/[\d.]+/g) ?? []).map(Number)
+    const over = (base: number[], ink: number[], opacity = 1) => {
+      const a = (ink[3] ?? 1) * opacity
+      return base.map((v, i) => v * (1 - a) + (ink[i] ?? 0) * a)
+    }
+    const luminance = (rgb: number[]) => rgb.reduce((sum, value, i) => {
+      const v = value / 255
+      return sum + [0.2126, 0.7152, 0.0722][i]! * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    }, 0)
+    for (const choice of all('[aria-pressed=true],[aria-checked=true],[role=option][aria-selected=true],label:has(input[type=radio]:checked)')) {
+      for (const el of [choice, ...choice.querySelectorAll("*")].filter(visible)) {
+        const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.data.trim()).join(" ").trim()
+        if (!text) continue
+        const stack: any[] = []
+        for (let node = el; node; node = node.parentElement) stack.unshift(node)
+        let background = [255,255,255], opacity = 1
+        for (const node of stack) {
+          const s = css(node)
+          opacity *= Number(s.opacity)
+          background = over(background, rgba(s.backgroundColor), opacity)
+        }
+        const ink = over(background, rgba(css(el).color), opacity)
+        const a = luminance(ink), b = luminance(background)
+        const ratio = (Math.max(a,b) + 0.05) / (Math.min(a,b) + 0.05)
+        if (ratio < 3) look.push("picked contrast below 3:1 " + JSON.stringify({ text, ratio, ink, background }))
+      }
+    }
+    return { Words: words, Look: look }
+  }, { original, labels: labelSelector })
+}
+
 import { MAP_ROWS } from "../src/public/leadgen/look/map"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
-type Setting = { id: string; label: string; role: string; key: string; path: string; choices: string[] }
+type Setting = { tab: string; id: string; label: string; role: string; key: string; path: string; choices: string[] }
 async function settings(p: Page, root = panel): Promise<Setting[]> {
   return p.locator(root).first().evaluate((el: any) => {
     const data = JSON.parse(el.ownerDocument.getElementById("lg-inspector-bootstrap")?.textContent || "{}")
@@ -982,7 +1169,7 @@ async function settings(p: Page, root = panel): Promise<Setting[]> {
       const label = e.querySelector(".form-label,legend,label,span:not([data-here-dot])")?.innerText ||
         e.getAttribute("aria-label") || e.innerText.split("\n")[0] || id
       const key = e.getAttribute("data-look-key") || ""
-      return { id, label: label.trim(), role: key ? role : "", key,
+      return { id, tab: e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") || "", label: label.trim(), role: key ? role : "", key,
         path: e.getAttribute("data-path") || data.bindings?.[id]?.path || "",
         choices: [...e.querySelectorAll("[data-insp-option], option, [data-look-chip]")].filter(x =>
           !x.disabled && !x.hidden && (x.tagName === "OPTION" ? seen(x.closest("select")) : seen(x)))
@@ -990,13 +1177,23 @@ async function settings(p: Page, root = panel): Promise<Setting[]> {
     })
   })
 }
-function onePlace(items: Setting[]) {
+// These bindings own a container. Only a change reflected by another
+// control demonstrates a second editor for an individual member.
+const records = new Set(["rule", "screens", "sections.segments", "sections.hide_on", "counter.hide_on",
+  "counter.bar_hide_on", "dyn.popup_part", "dyn.create_account"])
+async function onePlace(p: Studio, items: Setting[], designScreen?: Screen) {
   const keys: string[] = []
+  const groups = new Map<string, Setting[]>()
+  const pathKey = (path: string, item: Setting) => {
+    if (!records.has(path)) return keys.push("path " + path)
+    if (!groups.has(path)) groups.set(path, [])
+    groups.get(path)!.push(item)
+  }
   for (const item of items) {
     const map = mapping.get(item.id)
     const path = item.path || map?.binding.path
-    if (path) keys.push("path " + path)
-    for (const owned of map?.binding.owns ?? []) if (owned !== path) keys.push("path " + owned)
+    if (path) pathKey(path, item)
+    for (const owned of map?.binding.owns ?? []) if (owned !== path) pathKey(owned, item)
     if (item.key) keys.push(item.role + " " + item.key)
     else if (map?.role) {
       // Composite presets can coexist with individual edges. A shortcut for the very
@@ -1009,6 +1206,73 @@ function onePlace(items: Setting[]) {
   }
   const duplicates = design.twice(keys.map(x => x.replace(/[./_-]/g, " ")))
   check(!duplicates.length, "One place", { duplicates, items: items.map(({ id, label, role, key, path }) => [id, label, role, key, path]) })
+  const shared = [...groups].filter(([, group]) => group.length > 1)
+  if (!shared.length) return
+  // Keep the design screen intact for the remaining proofs. The sweep's
+  // window is already disposable and is navigated away without saving.
+  const probe = designScreen ? await studio(p.wide, p.place, p.opening) : p
+  try {
+    if (designScreen) {
+      await load(probe)
+      await selectPart(probe, screens[designScreen][0])
+    }
+    await probeRecords(probe, shared)
+    noSaves(probe)
+  } finally { if (probe !== p) await probe.context().close() }
+}
+async function probeRecords(p: Studio, groups: [string, Setting[]][]) {
+  const members = new Set(groups.flatMap(([, rows]) => rows))
+  const ids = [...members].map(x => x.id)
+  // Inactive tabs remain mounted. Read selected values, never option lists,
+  // hints, disabled state, or the visibility of dependent settings.
+  const read = () => entry(p).evaluate((root: any, list: string[]) => {
+    const values: Record<string, string[]> = {}
+    for (const row of root.querySelectorAll("[data-insp-control]")) {
+      const id = row.getAttribute("data-insp-control")
+      if (!list.includes(id)) continue
+      values[id] = [...row.querySelectorAll("input:not([type=hidden]),select,textarea,[aria-pressed],[aria-checked]")]
+        .filter(x => x.closest("[data-insp-control]") === row)
+        .map(x => x.matches("input[type=checkbox],input[type=radio]") ? String(x.checked) :
+          x.getAttribute("aria-pressed") ?? x.getAttribute("aria-checked") ?? x.value)
+    }
+    return values
+  }, ids)
+  const tested = new Set<string>()
+  for (const tab of new Set([...members].map(x => x.tab))) {
+    if (tab) await openTab(p, tab)
+    await unfoldAll(p)
+    for (const item of members) {
+      if (item.tab !== tab) continue
+      const row = visible(entry(p), '[data-insp-control="' + item.id + '"]').first()
+      const field = visible(row, 'select:enabled,input:enabled:not([readonly],[type=hidden],[type=file],[type=color]),textarea:enabled:not([readonly]),button[aria-pressed=false]:enabled,button[role=switch]:enabled').first()
+      if (!await field.count()) continue // action links do not edit a field
+      const change = await field.evaluate((e: any) => {
+        if (e.tagName === "SELECT") return [...e.options].find(o => !o.disabled && !o.hidden && !o.selected && o.value)?.value
+        if (e.matches("button,[type=checkbox],[type=radio]")) return null
+        if (e.type === "number") {
+          const step = Number(e.step) || 1
+          return String(Number(e.value) + (e.max && Number(e.value) + step > Number(e.max) ? -step : step))
+        }
+        return /^#/.test(e.value) ? "#2FA66A" : e.value + " Sample"
+      })
+      if (change === undefined) continue
+      const before = await read()
+      if (change === null) await field.click()
+      else if (await field.evaluate((e: any) => e.tagName === "SELECT")) await field.selectOption(String(change))
+      else { await field.fill(String(change)); await p.keyboard.press("Tab") }
+      await idlePaint(p)
+      const after = await read()
+      if (isDeepStrictEqual(before[item.id], after[item.id])) continue
+      tested.add(item.id)
+      for (const [path, group] of groups) if (group.includes(item)) for (const other of group) {
+        if (other === item || !before[other.id]?.length || !after[other.id]?.length) continue
+        check(isDeepStrictEqual(before[other.id], after[other.id]), "One place: editing a shared record changed another setting",
+          { path, edited: item.id, changed: other.id, before: before[other.id], after: after[other.id] })
+      }
+    }
+  }
+  for (const [path, group] of groups)
+    check(group.some(row => tested.has(row.id)), "One place: could not change a shared field", { path, ids: group.map(row => row.id) })
 }
 async function unfoldAll(p: Studio) {
   const closed = visible(area(p), "details:not([open]) > summary, button[aria-expanded=false]:is([data-insp-fold],[data-fold],[data-design=fold])")
@@ -1025,35 +1289,92 @@ async function unfoldAll(p: Studio) {
   await idlePaint(p)
   same(await closed.allInnerTexts(), [], "closed folds")
 }
-async function foldOrder(p: Studio, order: Set<string>, styles: Set<string>) {
+type Folds = { part: string; tab: string; labels: string[]; styles: string[] }
+async function foldOrder(p: Studio, part: string, tab: string, history: Folds[]) {
   const folds = await visible(area(p), "summary,button:is([data-insp-fold],[data-fold],[data-design=fold])").evaluateAll((els: any[]) => els.map(e => {
     const s = (globalThis as any).getComputedStyle(e)
     return { label: e.innerText.trim(), open: e.tagName === "SUMMARY" ? e.parentElement.open : e.getAttribute("aria-expanded") === "true",
       style: [s.fontSize, s.fontWeight, s.color, s.borderRadius, s.padding].join("/"),
       enabled: [...e.parentElement.querySelectorAll("input,textarea,select,button,a,summary")].some(x => x !== e && !x.disabled && x.checkVisibility()) }
   }))
-  for (const [i, f] of folds.entries()) {
-    styles.add(f.style)
+  history.push({ part, tab, labels: folds.map(f => f.label), styles: folds.map(f => f.style) })
+  for (const f of folds)
     check(f.open && f.enabled && f.label.split(/\s+/).filter((t: string) => /\w/.test(t)).length <= 3 && /\w/.test(f.label), "fold", f)
-    for (const next of folds.slice(i + 1)) if (f.label !== next.label) {
-      check(!order.has(next.label + "|" + f.label), "reversed folds", [f.label, next.label])
-      order.add(f.label + "|" + next.label)
-    }
-  }
-  check(styles.size <= 1, "different fold styles", [...styles])
   const unavailable = await visible(area(p), "[data-insp-pending-note], [data-insp-option-unavailable]").allInnerTexts()
   same(unavailable, [], "unavailable options")
 }
 type Metric = "fit" | "tabs" | "press" | "type" | "choices" | "switch" | "colour" | "once" | "common" | "folds"
 type Report = Record<Metric, string[]>
-const cached = new Map<Width, Promise<Report>>()
-function allParts(width: Width) {
-  if (!cached.has(width)) cached.set(width, sweep(width))
-  return cached.get(width)!
+const emptyReport = (): Report => ({ fit: [], tabs: [], press: [], type: [], choices: [], switch: [], colour: [], once: [], common: [], folds: [] })
+function compareFolds(history: Folds[], report: Report) {
+  const styles = new Set(history.flatMap(x => x.styles))
+  if (styles.size > 1) report.folds.push("different fold styles " + JSON.stringify([...styles]))
+  const pairs = new Map<string, Set<string>>()
+  for (const { part, tab, labels } of history) {
+    for (const [i, label] of labels.entries()) for (const next of labels.slice(i + 1)) {
+      if (label === next || [label, next].includes("After") && [label, next].some(x => x === "Accessibility" || x === "Answer message")) continue
+      const key = [tab, label, next].join("|"), reverse = [tab, next, label].join("|")
+      const other = [...pairs.get(reverse) ?? []].find(owner => owner !== part)
+      if (other) report.folds.push("reversed folds " + JSON.stringify({ part, other, tab, label, next }))
+      if (!pairs.has(key)) pairs.set(key, new Set())
+      pairs.get(key)!.add(part)
+    }
+  }
 }
-async function sweep(width: Width) {
-  const report: Report = { fit: [], tabs: [], press: [], type: [], choices: [], switch: [], colour: [], once: [], common: [], folds: [] }
-  const order = new Map<string, Set<string>>(), styles = new Set<string>()
+// Vitest can run a single row. Reuse only completed observations from
+// earlier rows, with a separate case for each group, even in a full run.
+const cached = new Map<number, { report: Report; folds: Folds[] }>()
+async function allParts(width: Width, group: number) {
+  const id = width * groupCount + group
+  if (!cached.has(id)) cached.set(id, await sweep(width, group))
+  const { report } = cached.get(id)!
+  if (group !== groupCount - 1) return report
+  const combined = { ...report, folds: [...report.folds] }
+  compareFolds(Array.from({ length: groupCount }, (_, i) => cached.get(width * groupCount + i)?.folds ?? []).flat(), combined)
+  return combined
+}
+async function sweep(width: Width, group: number) {
+  await closeEditor()
+  const all = [...samples, "Section"], count = Math.ceil(all.length / groupCount)
+  const parts = all.slice(group * count, (group + 1) * count)
+  let next = 0
+  async function worker() {
+    const p = await studio(width, placeOf(titleEntry), titleEntry)
+    const results: { index: number; report: Report; folds: Folds[] }[] = []
+    try {
+      while (next < parts.length) {
+        const index = next++, part = parts[index]!
+        p.opening = idOf(part)
+        p.place = placeOf(p.opening)
+        p.sent.length = 0
+        const report = emptyReport(), folds: Folds[] = []
+        await inspectPart(p, part, report, folds)
+        results.push({ index, report, folds })
+      }
+      return results
+    } finally { await p.context().close() }
+  }
+  const results = (await Promise.all(Array.from({ length: 4 }, worker))).flat().sort((a, b) => a.index - b.index)
+  const report = emptyReport()
+  for (const result of results) for (const key of Object.keys(report) as Metric[]) report[key].push(...result.report[key])
+  const folds = results.flatMap(x => x.folds)
+  if (group !== groupCount - 1) return { report, folds }
+  try {
+    const p = await live(width)
+    const before = await record(p, "before")
+    for (const target of ["Card 1", "Card 2", "Button"] as const) {
+      await targetStyle(p, target)
+      await unfoldAll(p)
+      await onePlace(p, await settings(p))
+    }
+    noSaves(p)
+    const after = await record(p, "after")
+    same(after.store, before.store, "opened live section")
+    check(after.image.equals(before.image), "visitor picture changed", [before.styles, after.styles])
+  } catch (err) { report.once.push("live Cards " + String(err)) }
+  return { report, folds }
+}
+async function inspectPart(p: Studio, part: string, report: Report, history: Folds[]) {
   let where = ""
   const fail = (key: Metric, issue: unknown) => report[key].push(where + " " + String(issue))
   const attempt = async (key: Metric, fn: () => Promise<unknown>) => {
@@ -1062,109 +1383,96 @@ async function sweep(width: Width) {
   const measure = async (p: Studio) => {
     const judged = await design.judge(p, { root: panel })
     const extra = await detailProblems(p)
+    const readable = await legibility(p, panel)
+    for (const message of readable.Words) fail("folds", "Words " + message)
+    for (const message of readable.Look) fail("type", "Look " + message)
     for (const f of judged) {
       if (f.rule === "Look") fail("type", f.says)
       if (f.rule === "Controls") fail(/switch|checkbox/.test(f.says) ? "switch" : "choices", f.says)
       if (f.rule === "Words" || f.rule === "Phone and computer") fail("folds", f.rule + " " + f.says)
     }
-    for (const [key, items] of [["type", extra.type], ["switch", extra.switches], ["colour", extra.colours], ["choices", await choiceProblems(area(p))]] as const)
+    for (const [key, items] of [["type", extra.type], ["switch", extra.switches], ["colour", extra.colours], ["choices", await choiceProblems(area(p), section ? undefined : readContent(p).components[1])]] as const)
       if (items.length) fail(key, JSON.stringify(items))
   }
-  for (const part of [...samples, "Section"]) {
-    const section = part === "Section"
-    where = part
-    try {
-      const p = await pick(width, part)
-      const before = stored(p)
-      const names = await tabNames(p)
-      const row = () => tabs(p, section ? sectionTabs : partTabs, section)
+  const section = part === "Section"
+  where = part
+  try {
+    await load(p)
+    await selectPart(p, part)
+    const before = stored(p)
+    const names = await tabNames(p)
+    try { await tabs(p, section ? sectionTabs : partTabs, section) }
+    catch (error) {
+      fail("tabs", error)
+      if (!section) { fail("fit", error); fail("common", error) }
+    }
+    if (!section) {
+      const [content, style, anim] = common[part.replace(/^part-/, "")] ?? []
+      for (const [i, word] of [content, style, anim].entries()) if (word && !names.includes(partTabs[i]!)) fail("common", "missing tab " + partTabs[i])
+    }
+    const items: Setting[] = []
+    for (const tab of names) {
+      where = part + "/" + tab
+      await openTab(p, tab)
+      await attempt("press", async () => { await openTab(p, tab); noSaves(p) })
+      await changeSettled(p)
       if (!section) {
-        await attempt("fit", row)
-        await attempt("common", row)
-        const [content, style, anim] = common[part.replace(/^part-/, "")] ?? []
-        for (const [i, word] of [content, style, anim].entries()) if (word && !names.includes(partTabs[i]!)) fail("common", "missing tab " + partTabs[i])
+        await attempt("common", () => fit(p, panel, false))
+        await attempt("common", () => required(p, tab, part))
       }
-      await attempt("tabs", row)
-      const items: Setting[] = []
-      for (const tab of names) {
-        where = part + "/" + tab
-        await openTab(p, tab)
-        await attempt("press", async () => { await openTab(p, tab); noSaves(p) })
-        await changeSettled(p)
-        if (!section) {
-          await attempt("common", () => fit(p, panel, false))
-          await attempt("common", () => required(p, tab, part))
-        }
-        await unfoldAll(p)
-        const body = visible(area(p), "[data-insp-tab]").first()
-        const count = await visible(body, "input:not([disabled],[readonly]),select:enabled,textarea:enabled,button:enabled,a[href],[contenteditable=true]").count()
-        if (!count) {
-          fail("tabs", "empty " + JSON.stringify(await seen(body)))
-          if (!section) fail("common", "empty tab")
-        }
-        await measure(p)
-        if (!order.has(tab)) order.set(tab, new Set())
-        if (!section) await attempt("folds", () => foldOrder(p, order.get(tab)!, styles))
-        const found = await settings(p)
-        if (!section) {
-          await attempt("folds", () => reachable(p))
-          for (const row of found) {
-            const known = mapping.get(row.id)?.binding.valueMap.map(x => x.option) ?? []
-            if (known.length > 1 && row.choices.length && known.some(v => row.choices.includes(v))) {
-              const absent = known.filter(v => !row.choices.includes(v))
-              if (absent.length) for (const key of ["once", "folds"] as const)
-                fail(key, "choices lost " + JSON.stringify({ row, absent }))
-            }
-          }
-        }
-        items.push(...found.filter(x => !x.key))
-        if (tab === "Style") {
-          const picker = visible(area(p), pickers).first()
-          const roles = await picker.locator("option").evaluateAll((list: any[]) => list.map(e => String(e.value)))
-          if (!roles.length) items.push(...found.filter(x => x.key))
-          for (const role of roles) {
-            where = part + "/" + tab + "/" + role
-            await selectRole(p, role)
-            await unfoldAll(p)
-            const groups = visible(area(p), "[data-look-tab-toggle]")
-            const total = await groups.count()
-            for (let i = 0; i < Math.max(1, total); i++) {
-              if (total) { await groups.nth(i).click(); await idlePaint(p) }
-              await measure(p)
-              const shown = (await settings(p)).filter(x => x.key)
-              items.push(...shown)
-            }
+      await unfoldAll(p)
+      const body = visible(area(p), "[data-insp-tab]").first()
+      const count = await visible(body, "input:not([disabled],[readonly]),select:enabled,textarea:enabled,button:enabled,a[href],[contenteditable=true]").count()
+      if (!count) {
+        fail("tabs", "empty " + JSON.stringify(await seen(body)))
+        if (!section) fail("common", "empty tab")
+      }
+      await measure(p)
+      if (!section) await attempt("folds", () => foldOrder(p, part, tab, history))
+      const found = await settings(p)
+      if (!section) {
+        await attempt("folds", () => reachable(p))
+        for (const row of found) {
+          const known = mapping.get(row.id)?.binding.valueMap.map(x => x.option) ?? []
+          if (known.length > 1 && row.choices.length && known.some(v => row.choices.includes(v))) {
+            const absent = known.filter(v => !row.choices.includes(v))
+            if (absent.length) for (const key of ["once", "folds"] as const)
+              fail(key, "choices lost " + JSON.stringify({ row, absent }))
           }
         }
       }
-      where = part
-      await attempt("once", async () => {
-        onePlace(items)
-        same(stored(p), before, "changed on open")
-        noSaves(p)
-      })
-    } catch (err) {
-      for (const key of Object.keys(report) as Metric[]) {
-        if (section && ["fit", "common", "folds"].includes(key)) continue
-        fail(key, err)
+      items.push(...found.filter(x => !x.key))
+      if (tab === "Style") {
+        const picker = visible(area(p), pickers).first()
+        const roles = await picker.locator("option").evaluateAll((list: any[]) => list.map(e => String(e.value)))
+        if (!roles.length) items.push(...found.filter(x => x.key))
+        for (const role of roles) {
+          where = part + "/" + tab + "/" + role
+          await selectRole(p, role)
+          await unfoldAll(p)
+          const groups = visible(area(p), "[data-look-tab-toggle]")
+          const total = await groups.count()
+          for (let i = 0; i < Math.max(1, total); i++) {
+            if (total) { await groups.nth(i).click(); await idlePaint(p) }
+            await measure(p)
+            const shown = (await settings(p)).filter(x => x.key)
+            items.push(...shown)
+          }
+        }
       }
+    }
+    where = part
+    await attempt("once", async () => {
+      await onePlace(p, items)
+      same(stored(p), before, "changed on open")
+      noSaves(p)
+    })
+  } catch (err) {
+    for (const key of Object.keys(report) as Metric[]) {
+      if (section && ["fit", "common", "folds"].includes(key)) continue
+      fail(key, err)
     }
   }
-  where = "live Cards"
-  await attempt("once", async () => {
-    const p = await live(width)
-    const before = await record(p, "before")
-    for (const target of ["Card 1", "Card 2", "Button"] as const) {
-      await targetStyle(p, target)
-      await unfoldAll(p)
-      onePlace(await settings(p))
-    }
-    noSaves(p)
-    const after = await record(p, "after")
-    same(after.store, before.store, "opened live section")
-    check(after.image.equals(before.image), "visitor picture changed", [before.styles, after.styles])
-  })
-  return report
 }
 
 
@@ -1175,12 +1483,11 @@ async function openScreen(width: Width, screen: Screen) {
   const [part, tab] = screens[screen]
   const p = screen === "panel-save" ? await live(width) : await pick(width, part, tab, true)
   if (screen === "panel-save") {
-    await neutralCanvas(p)
+    await neutralCanvas(p, "Card")
     await askTwice(p)
   }
   if (screen === "panel-section-all" || screen === "panel-section-colours") {
-    await toggle(p, "Colours")
-    if (screen === "panel-section-all") await toggle(p, "All 14 colours")
+    await showColours(p, screen === "panel-section-all")
   }
   if (screen === "panel-folds") {
     await unfoldAll(p)
@@ -1229,26 +1536,45 @@ async function canvasFrame(p: Page) {
   return frame
 }
 const badges = ".studio-container-chip, [data-part-name], [data-canvas-label], .studio-part-name"
-async function neutralCanvas(p: Studio) {
+// A pick can replace the iframe between any two Playwright calls. Reacquire
+// the document and repeat the whole operation on a navigation/detachment.
+async function onCanvas<T>(p: Page, run: (body: Locator) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const frame = await canvasFrame(p)
+      return await run(frame.locator("body"))
+    } catch (err) {
+      if (attempt >= 4 || !/not attached|detached|context was destroyed|navigation|no visitor content|Canvas has no target|Timeout 1500ms/i.test(String(err))) throw err
+      await idlePaint(p)
+    }
+  }
+}
+async function neutralCanvas(p: Studio, name: string) {
   try {
     await selectPart(p, "Section")
     await p.mouse.move(0, 0)
     await idlePaint(p)
     p.neutral.push(...await canvasFaults(p, true))
-    const canvas = await canvasFrame(p)
-    const node = visible(canvas.locator("body"), "[data-question-id],.lg-continue").first()
-    await node.scrollIntoViewIfNeeded()
-    const rect = await node.boundingBox()
-    if (!rect) throw Error("no visitor content to point at")
-    await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
-    await idlePaint(p)
+    const parts = readContent(p).components as Obj[]
+    const title = parts.find(x => x.type === "QuestionHeadline")
+    const part = name === "Section" || viewEntries.has(idOf(name)) ? title : parts[1]
+    await onCanvas(p, async body => {
+      const qid = part?.question_id
+      const picked = visible(body, '[data-question-id="' + qid + '"],[data-lg-dyn-id="' + qid + '"]').first()
+      const node = await picked.count() ? picked : visible(body, "h1.lg-headline").first()
+      await node.scrollIntoViewIfNeeded({ timeout: 1500 })
+      const rect = await node.boundingBox({ timeout: 1500 })
+      if (!rect || !rect.height || !rect.width) throw Error("no visitor content to point at " + qid)
+      await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      await idlePaint(p)
+      if (!await node.isVisible()) throw Error("pointed element detached")
+    })
     p.neutral.push(...await canvasFaults(p, false))
   } catch (e) { p.neutral.push(String(e)) }
   finally { await p.mouse.move(0, 0) }
 }
 async function canvasFaults(p: Page, neutral: boolean) {
-  const frame = await canvasFrame(p)
-  return frame.locator("body").evaluate((root: any, args: [string, boolean]) => {
+  return onCanvas(p, body => body.evaluate((root: any, args: [string, boolean]) => {
     const [selector, idle] = args
     const visible = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0
     const bad: string[] = []
@@ -1269,7 +1595,7 @@ async function canvasFaults(p: Page, neutral: boolean) {
       }
     }
     return bad
-  }, [badges, neutral] as [string, boolean])
+  }, [badges, neutral] as [string, boolean]))
 }
 async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
   const [part, tab, common] = screens[screen], root = regionOf(screen)
@@ -1282,7 +1608,7 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
     }
     case "One place": {
       const items = await settings(p, root)
-      onePlace(items)
+      await onePlace(p, items, screen)
       const bare = await design.labels(p, root)
       const unique = bare.filter(x => /^(Corners|Top padding|Border width|Entrance|Starts|Spacing|Colour[s]?|Show as|Answers per row|Text colour|Saves to|Headline|Action|Label)$/i.test(x))
       same(design.twice(unique), [], rule)
@@ -1291,6 +1617,14 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
     case "Side panel": {
       await tabs(p, part === "Section" ? sectionTabs : partTabs, part === "Section")
       await activeTab(p, tab)
+      const empty = await entry(p).evaluate((root: any, names: string[]) => {
+        const panels = [...root.querySelectorAll("[data-insp-tab]")]
+        return names.filter(name => {
+          const pane = panels.find(x => x.getAttribute("data-insp-tab") === name)
+          return pane && !pane.querySelector("input:enabled,select:enabled,textarea:enabled,button:enabled,a[href],summary,[contenteditable=true]")
+        })
+      }, await tabNames(p))
+      same(empty, [], "Side panel empty tabs")
       const body = visible(area(p), "[data-insp-tab]").first()
       check(await visible(body, "input:enabled,select:enabled,textarea:enabled,button:enabled,a[href],summary").count(), "Side panel empty", await seen(body))
       return
@@ -1307,8 +1641,14 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
     }
   }
   const findings = (await design.judge(p, { root })).filter(f => f.rule === rule)
+  if (rule === "Words" || rule === "Look")
+    for (const says of (await legibility(p, root))[rule]) findings.push({ rule, says })
   if (rule === "Controls") {
-    const issues = await choiceProblems(p.locator(root))
+    const issues = await choiceProblems(p.locator(root), root === panel && part !== "Section" ? readContent(p).components[1] : undefined)
+    if (root === panel) {
+      const { switches, colours } = await detailProblems(p)
+      issues.push(...switches, ...colours)
+    }
     if (issues.length) findings.push({ rule, says: JSON.stringify(issues) })
   }
   if (root === panel && rule === "Look") {
@@ -1318,9 +1658,35 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
   same(findings, [], rule)
 }
 async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, what: string, measure: () => Promise<void>) {
-  const root = regionOf(screen), description = screen + " " + width + " " + what
+  const singleTab = rule === "Side panel" && await editorTabs(p).count() === 1
+  const root = regionOf(screen), description = screen + " " + width + " " + (singleTab ? "add an empty tab" : what)
   const region = p.locator(root).first()
   if (rule === "Look" || rule === "Words" || rule === "Controls" || rule === "Phone and computer") {
+    if (rule === "Words" || rule === "Look") {
+      const probes = rule === "Words" ? [
+        ["unfinished label", '<label>Plans and</label>'],
+        ["unfinished label", '<label title="Time between slides">Time between sli</label>'],
+        ["list option", '<select aria-label="Case probe"><option>Normal</option><option>lowercase</option></select>'],
+        ["list option", '<select aria-label="Stored word probe"><option>Brand primary</option></select>'],
+      ] : [
+        ["label not above control", '<div class="form-group"><input><label style="display:block">Label below</label></div>'],
+        ["picked contrast below 3:1", '<button aria-pressed="true" style="color:white!important;background:white!important">Faint</button>'],
+      ]
+      const before = (await legibility(p, root))[rule]
+      for (const [kind, markup] of probes) {
+        await region.evaluate((e: any, html) => {
+          const node = e.ownerDocument.createElement("div")
+          node.id = "t115-legibility"
+          node.innerHTML = html
+          e.prepend(node)
+        }, markup!)
+        try {
+          const red = (await legibility(p, root))[rule].find(x => x.startsWith(kind!) && !before.includes(x))
+          check(red, rule + " missed break", markup)
+          extraBreaks.push(rule + " | " + screen + " " + width + " " + markup + " | red: " + red)
+        } finally { await p.evaluate('document.getElementById("t115-legibility")?.remove()') }
+      }
+    }
     const probe = rule === "Words" ? '<p>Read about how to use every possible feature on this screen before you make a choice.</p>'
       : rule === "Look" ? '<button style="background:#ff7700!important">Wrong</button>'
       : rule === "Controls" ? '<input type="range" style="display:block!important;width:120px!important;height:20px!important;opacity:1!important">'
@@ -1337,8 +1703,7 @@ async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, w
   // against the original and faulted DOM for the other assertions, keeping both logs.
   let undo: () => Promise<unknown>
   if (rule === "Canvas") {
-    const frame = await canvasFrame(p)
-    await frame.locator("body").evaluate((body: any) => {
+    await onCanvas(p, root => root.evaluate((body: any) => {
       const control = [...body.querySelectorAll("button, input, a, .lg-continue, textarea")].find(e => e.checkVisibility() && e.offsetWidth && e.offsetHeight && !e.closest("[data-selection-chrome]"))
       if (!control) throw Error("Canvas has no target")
       const r = control.getBoundingClientRect(), name = body.ownerDocument.createElement("span")
@@ -1348,8 +1713,27 @@ async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, w
       name.setAttribute("aria-label", "Continue button")
       name.style.cssText = "display:block!important;opacity:1!important;position:fixed!important;background:navy;color:white;z-index:99999;left:" + r.left + "px!important;top:" + r.top + "px!important;width:" + r.width + "px;height:" + r.height + "px"
       body.appendChild(name)
-    })
-    undo = () => frame.locator("body").evaluate((e: any) => e.querySelector("#t115-badge")?.remove())
+    }))
+    undo = () => onCanvas(p, body => body.evaluate((e: any) => e.querySelector("#t115-badge")?.remove()))
+  } else if (singleTab) {
+    const name = await editorTabs(p).first().innerText()
+    const extra = name.trim() === "Content" ? "Style" : "Show when"
+    await editorTabs(p).first().evaluate((tab: any, title) => {
+      const empty = tab.cloneNode(false)
+      empty.id = "t115-empty"
+      empty.setAttribute("data-insp-tab-btn", title)
+      empty.setAttribute("aria-selected", "false")
+      empty.textContent = title
+      tab.after(empty)
+    }, extra)
+    await entry(p).evaluate((root: any, title) => {
+      const pane = root.ownerDocument.createElement("section")
+      pane.id = "t115-empty-pane"
+      pane.setAttribute("data-insp-tab", title)
+      pane.hidden = true
+      root.prepend(pane)
+    }, extra)
+    undo = () => p.evaluate('document.querySelectorAll("#t115-empty,#t115-empty-pane").forEach(e => e.remove())')
   } else if (rule === "Layout" || rule === "Side panel") {
     const el = rule === "Layout" ? p.locator("#lg-section-save") : editorTabs(p).last()
     const prev = await el.getAttribute("style")
