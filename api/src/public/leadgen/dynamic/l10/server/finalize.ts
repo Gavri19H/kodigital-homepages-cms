@@ -142,13 +142,15 @@ async function resolveRenewalPrice(env: Env, offer: DynPaymentOffer, productId: 
 
 async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, productId: string) {
   const state = await scheduleAlreadyExists(api, sub);
-  if (state.kind !== "none") return "already";
+  if (state.kind === "already") return "already";
   const transition = deriveTransition(sub);
   if (!transition) return state.kind === "partial" ? "already" : "none-needed";
   const price = await resolveRenewalPrice(env, offer, productId, transition);
   try {
     let schedule: Schedule;
-    {
+    if (state.kind === "partial") {
+      schedule = state.schedule;
+    } else {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.id));
       const prefix = Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
       schedule = await api.call<Schedule>({
@@ -176,7 +178,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
           default_payment_method: method, metadata: { phase_type: transition.renewalPhase } },
       ] },
     });
-    return "created";
+    return state.kind === "partial" ? "already" : "created";
   } catch {
     throw new OfferError("FINALIZE_SCHEDULE_FAILED", 502);
   }
