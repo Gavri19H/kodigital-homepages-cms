@@ -21,7 +21,7 @@ const PLANS = [plan("A", 1, 699), plan("B", 4, 2499)];
 
 export class ClubSide extends Side {
   readonly spring: Coupon;
-  coupon?: (read: number) => Response | Promise<Response> | undefined; reads = 0; declines = 0;
+  override coupon?: (read: number) => Response | Promise<Response> | undefined; reads = 0; declines = 0;
   /** The first good answer to this request happens, and its reply stops halfway, once. */
   cut: RegExp | undefined;
   cutAt = "";
@@ -98,7 +98,7 @@ export async function openClub({ spring, trialDays, text, width = 390, couponOff
     payment_settings: { identity: "email", plan_source: "offer" },
   });
   for (const [slot, value] of Object.entries({ stripe_secret_key: "sk_test_fixture", stripe_publishable_key: "pk_test_fixture" })) {
-    for (const one of [offer, south]) if (one) await vaultPut(env.DB, env, { kind: "product_offer", id: one.id }, slot, value);
+    for (const one of [offer]) await vaultPut(env.DB, env, { kind: "product_offer", id: one.id }, slot, value);
   }
   return offer; };
   const offer = await sell(two ? "North" : "Club"), south = two ? await sell("South") : undefined;

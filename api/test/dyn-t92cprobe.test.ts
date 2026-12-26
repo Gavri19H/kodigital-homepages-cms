@@ -94,3 +94,20 @@ it.each([1, 2] as const)("same as before, %i on the page: double click", async c
   await open(count); club!.side.hold = 1500; await pay(0).dblclick();
   await end(`double click, ${count}`, "");
 }, 60000);
+it.each([[7, 499, 200, 100], [0, 499, 200, 100]])("5 the words that ask for a new press, trial %i", async trialDays => {
+  club = await openClub({ spring: true, trialDays, text: "Club" }); const page = club.page;
+  await page.getByRole("textbox").fill(club.email); await page.getByRole("button", { name: "Continue" }).click();
+  await until(async () => await pay(0).count() > 0 && await pay(0).isEnabled(), 15000);
+  await page.evaluate(() => { const g = globalThis as any, d = g.document, t0 = Date.now(); g.__seen = []; let last = ""; // eslint-disable-line
+    const look = () => { const all = [...d.querySelectorAll(".lg-dyn-pay-total")].map((e: any, i: number) => `${i}:${e.hidden ? "hidden" : e.checkVisibility() ? "seen" : "covered"}:${e.textContent}`).join("+"); const form = d.querySelector(".lg-dyn-pay-form"); if (form && !form.__n) form.__n = g.__k = (g.__k ?? 0) + 1; // eslint-disable-line
+      const pay = d.querySelector(".lg-dyn-pay-submit"), now = `form${form?.__n} ${all} busy=${pay?.getAttribute("aria-busy")} reopened=${pay?.getAttribute("data-lg-pay-reopened")} regular=${pay?.getAttribute("data-lg-pay-regular")} crossed=${d.querySelector("[data-l9-crossed]")?.textContent}`; if (now !== last) g.__seen.push(`${Date.now() - t0}ms ${last = now}`); };
+    look(); new g.MutationObserver(look).observe(d.body, { subtree: true, childList: true, characterData: true, attributes: true }); });
+  const asked: string[] = []; page.on("request", r => { if (r.method() === "POST" && /prepare|intent/.test(r.url())) asked.push(new URL(r.url()).pathname + " " + String(r.postData()).slice(0, 700)); });
+  page.on("response", async r => { if (/prepare|intent/.test(r.url())) asked.push("-> " + (await r.text().catch(() => "")).slice(0, 400)); });
+  club.side.spring.cents = 100;
+  await click(pay(0)); await wait(2500);
+  const said = await page.getByText("Confirm this amount to pay").isVisible(), seen = await page.evaluate(() => (globalThis as any).__seen); // eslint-disable-line
+  const body = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 400);
+  await click(pay(0)); await until(thanks);
+  lines.push(`PROBE 5 trial ${trialDays} | words ${said} | body ${body} | then ${await thanks() ? "THANKS" : "no"} charges ${club.side.cardCompany.charges.length}\n   ${[...seen, ...asked].join("\n   ")}`);
+}, 60000);
