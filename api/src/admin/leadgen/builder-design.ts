@@ -834,6 +834,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] .studio-check :is([data-check-again],[data-check-fix]){flex:none;min-height:0;margin:0;padding:0;border:0;background:none;color:#2A5D93;font:600 11.5px/17px var(--a-font);text-decoration:none;white-space:nowrap;cursor:pointer}
 [data-builder-studio] .studio-check :is([data-check-again],[data-check-fix]):hover{text-decoration:underline}
 [data-builder-studio] .studio-check :is(button,a,summary):focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px;border-radius:4px}
+[data-builder-studio] .studio-check :is([data-check-again],[data-check-fix]):focus-visible{outline-offset:2px}
 [data-builder-studio] .studio-check ul{min-width:0;margin:0;padding:0;list-style:none}
 [data-builder-studio] .studio-check>[data-check-rows]{flex:0 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 [data-builder-studio] .studio-check li{margin:0;border-top:1px solid #EEF1F6}
