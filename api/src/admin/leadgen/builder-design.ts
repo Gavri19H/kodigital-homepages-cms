@@ -822,6 +822,14 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & .lg-flow-state:empty,& details[open] .lg-flow-state{display:none}
   & :is(label,td)>:is(input:not([type=checkbox]),select),& #l12-extra-click-ids{display:block;width:100%;margin-top:3px}
   & [data-l12-show]{background:white;padding:0;border:0;margin:9px 0 0;min-inline-size:0}
+  & [data-l12-prefill-add]{margin-top:6px}
+  & [data-l12-show] [data-l12-rule] input[type=number]{padding-block:6px}
+  & [data-l12-show] [data-l12-rule] select[name=rule_value]:has(+ [data-l12-back-choice]:not([hidden])){display:none}
+  & [data-l12-show] [data-l12-rule] .lg-insp-chips[data-l12-back-choice]{
+    flex:1 1 94px;min-width:0;align-self:stretch;border-color:#E4E8EF;
+    & >button{flex:1;justify-content:center;align-items:center}
+    &[hidden]{display:none}
+  }
   & [data-l12-show] legend{margin:0 0 3px;padding:0}
   & [data-l12-rule]{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 8px;margin:3px 0;
     background:#F7F9FC;border:1px solid #E1E6EE;border-radius:7px}

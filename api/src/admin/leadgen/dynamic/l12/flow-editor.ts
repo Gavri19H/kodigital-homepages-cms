@@ -1,3 +1,27 @@
+export const FLOW_READ_ERROR = "Settings not loaded. Reload the page.";
+
+// Shared by the two independently mounted V2 scripts. Only successful links
+// may supply a short warning. Never interpolate a transport error.
+export const FLOW_MESSAGE = String.raw`function flowMessage(group, status, detail) {
+  switch (group) {
+    case 'read': return '${FLOW_READ_ERROR}';
+    case 'pending': return 'Save not confirmed. Try again.';
+    case 'save':
+      if (status === 413) return 'Too many settings. Remove some, then save.';
+      return detail || 'Not saved. Try again.';
+    case 'empty': return 'Switch on Mark test visit or Start fresh.';
+    case 'link':
+      if (status === 404) return 'Switch this funnel on for a site first.';
+      if (status === 503) return "Test links aren't set up yet.";
+      if (status === 400 && detail) return 'Choose another offer.';
+      return 'No test link. Try again.';
+    case 'valid':
+      var line = 'Valid for 7 days.' + (typeof detail === 'string' && detail.trim() ? ' ' + detail.trim() : '');
+      return line.split(/\s+/).length <= 12 ? line : 'Valid for 7 days. This offer may not show.';
+    case 'copy': return 'Could not copy; select the link and copy it.';
+  }
+}`;
+
 // Quote V2 only. Keep the native Flow form and its listeners intact, including
 // the widget that reclaims the same form for A/B > Names.
 export const flowEditorScript = `(function () {
@@ -132,7 +156,8 @@ export const flowEditorScript = `(function () {
   caption('[data-l12-no-questions]', 'Add a typed question first.');
   caption('[data-l12-no-screens]', 'Add a screen first.');
   caption('[data-l12-no-versions]', 'Add a funnel first.');
-  flow.querySelector('[data-l12-prefill-add]').lastChild.nodeValue = 'Add answer';
+  caption('[data-l12-prefill-add]', '+ Add answer');
+  caption('[data-l12-add]', '+ Add a link');
 
   var names = flow.querySelector('[data-l12-part="ab-names"]');
   var fold = document.createElement('details');
@@ -220,10 +245,28 @@ export const flowEditorScript = `(function () {
       });
       bar.appendChild(button);
     });
+    bar.paint = paint;
     select.addEventListener('change', paint);
     paint();
     return bar;
   }
+
+  // The select remains the source for collection, including closed rows.
+  flow.syncBackChoice = function (rule) {
+    var select = rule.querySelector('[name="rule_value"]');
+    var bar = rule.querySelector('[data-l12-back-choice]');
+    var fixed = rule.querySelector('[name="rule_field"]').value === 'dyn:l12:opened_with_back';
+    if (fixed && !select.hidden && !bar) {
+      bar = choiceBar(select, select.getAttribute('aria-label'));
+      bar.setAttribute('data-l12-back-choice', '');
+      select.after(bar);
+    }
+    if (bar) {
+      bar.hidden = !fixed || select.hidden;
+      if (!bar.hidden) bar.paint();
+    }
+  };
+  Array.prototype.forEach.call(flow.querySelectorAll('[data-l12-rule]'), flow.syncBackChoice);
 
   function link(row) {
     var who = row.querySelector('[name="who"]');

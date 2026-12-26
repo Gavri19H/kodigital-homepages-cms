@@ -1,3 +1,4 @@
+import { FLOW_MESSAGE } from "./flow-editor";
 import { SAVE_FETCH } from "../../save-fetch";
 import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
@@ -102,7 +103,7 @@ const EDITOR_SAVE = `    var pending;
         if (check.some(function (key) {
           var now = JSON.stringify(fresh[key]);
           return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
-        })) throw new Error('Changed in another window. Copy your change, reload, then save again.');
+        })) throw new FlowError('Changed in another window. Copy your change, reload, then save again.');
         if (!changed.length) return accept(sent);
         changed.forEach(function (key) {
           if (edited[key] === undefined) delete fresh[key];
@@ -111,13 +112,15 @@ const EDITOR_SAVE = `    var pending;
         return request(flowUrl, 'PUT', fresh).then(function () {
           accept(sent);
         }, function (error) {
-          if (error.refused) throw error;
+          if (error instanceof FlowError && error.refused) throw error;
           // A lost reply can mean a committed write. Even reverting every
           // input cannot make the form clean until the record is checked.
           pending = sent;
           return request(flowUrl, 'GET').then(function (record) {
-            if (!confirmed(record.settings)) throw error;
+            if (!confirmed(record.settings)) throw new FlowError(flowMessage('pending'));
             accept(sent);
+          }, function () {
+            throw new FlowError(flowMessage('pending'));
           });
         });
       });
@@ -179,7 +182,7 @@ const flowScript = (v2: boolean) => `(function () {
         case 'unknown_prefill_question': return 'Choose a question for each link word.';
         case 'duplicate_prefill_question': return 'Fill each question from one link word.';
         case 'hidden_prefill_question': return "A hidden question can't be filled from the link.";
-        case 'invalid_click_id': return 'Extra click IDs: only letters, numbers and _.';
+        case 'invalid_click_id': return 'Click IDs: up to 40 letters, numbers and _.';
         case 'reserved_click_id': return 'This click ID is kept already. Remove it.';
         case 'duplicate_click_id': return 'The same click ID is there twice.';
       }
@@ -199,23 +202,43 @@ const flowScript = (v2: boolean) => `(function () {
           case 'no_app_account_screen_rule_field': return where + 'connect an App account first.';
         }
       }
+      return;
     }
     ` : ""}return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
   }
 
-  ${v2 ? SAVE_FETCH + "\n  " : ""}function request(url, method, body) {
+  ${v2 ? `${SAVE_FETCH}
+  ${FLOW_MESSAGE}
+  function FlowError(line, refused) {
+    this.line = line;
+    this.refused = refused;
+  }
+  ` : ""}function request(url, method, body) {
     var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    return ${v2 ? "(inEditor ? saveFetch : fetch)" : "fetch"}(url, options).then(function (response) {
+    ${v2 ? `if (inEditor) return Promise.resolve().then(function () {
+      return saveFetch(url, options);
+    }).then(function (response) {
+      return Promise.resolve().then(function () { return response.json(); }).catch(function () { return null; }).then(function (result) {
+        if (!response.ok) {
+          var issue = result && Array.isArray(result.issues) && result.issues[0];
+          var refused = response.status >= 400 && response.status < 500;
+          throw new FlowError(flowMessage('save', response.status, issue && issueText(issue)), refused);
+        }
+        if (!result || !result.settings || typeof result.settings !== 'object' || Array.isArray(result.settings) || result.error) {
+          throw new FlowError(flowMessage('save'));
+        }
+        return result;
+      });
+    });
+    ` : ""}return fetch(url, options).then(function (response) {
       return response.json().then(function (result) {
         if (!response.ok) {
           var messages = (result.issues || []).map(issueText);
-          ${v2 ? `var error = new Error((inEditor ? messages[0] : messages.join(' ')) || result.error || 'Flow settings request failed.');
-          error.refused = response.status >= 400 && response.status < 500;
-          throw error;` : "throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');"}
+          throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
         }
         return result;
       });
@@ -243,7 +266,17 @@ const flowScript = (v2: boolean) => `(function () {
   }
 
   function copyLink(input, note) {
-    function byHand() { note.textContent = 'Could not copy; select the link and copy it.'; }
+    ${v2 ? `if (inEditor) {
+      var url = input.value;
+      function failed() { if (input.value === url) note.textContent = flowMessage('copy'); }
+      try {
+        navigator.clipboard.writeText(url).then(function () {
+          if (input.value === url) note.textContent = 'Copied';
+        }, failed);
+      } catch (_) { failed(); }
+      return;
+    }
+    ` : ""}function byHand() { note.textContent = 'Could not copy; select the link and copy it.'; }
     if (!navigator.clipboard) return byHand();
     var copied = input.value;
     navigator.clipboard.writeText(copied).then(function () {
@@ -410,7 +443,8 @@ const flowScript = (v2: boolean) => `(function () {
       label.appendChild(document.createTextNode(' ' + choice.label));
       ticks.appendChild(label);
     });
-    valueSelect.hidden = !pickOne;
+    valueSelect.hidden = !pickOne;${v2 ? `
+    if (inEditor && root.syncBackChoice) root.syncBackChoice(rule);` : ""}
     ticks.hidden = !pickMany;
     textInput.hidden = op === 'range' || Boolean(choices) && (pickOne || pickMany);
     textInput.setAttribute('placeholder', isListOp(op) ? 'values, comma-separated' : 'value');
@@ -516,7 +550,7 @@ const flowScript = (v2: boolean) => `(function () {
     var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), function (rule, index) {
       var condition = collectCondition(rule);
       if (condition === null) {
-        ${v2 ? `if (inEditor) throw new Error(row.querySelector('[data-l12-screen-name]').textContent + ', condition ' + (index + 1) + ': choose a field.');
+        ${v2 ? `if (inEditor) throw new FlowError(row.querySelector('[data-l12-screen-name]').textContent + ', condition ' + (index + 1) + ': choose a field.');
         ` : ""}throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
           + (index + 1) + ' in "Show this screen only when", or remove the condition.');
       }
@@ -610,7 +644,13 @@ const flowScript = (v2: boolean) => `(function () {
     versionRows.appendChild(row);
   }
 
-  function showError(error) { ${v2 ? "if (inEditor) status.removeAttribute('data-l12-saved'); " : ""}status.textContent = error.message; }
+  function showError(error) { ${v2 ? `
+    if (inEditor) {
+      status.removeAttribute('data-l12-saved');
+      status.textContent = error instanceof FlowError ? error.line : flowMessage('save');
+      return;
+    }
+    ` : ""}status.textContent = error.message; }
   function clearTestLink() {
     testLink.value = '';
     testWarning.textContent = '';
@@ -673,7 +713,7 @@ const flowScript = (v2: boolean) => `(function () {
     });
     mark.addEventListener('change', clearTestLink);
     offer.addEventListener('change', clearTestLink);
-    onAction('[data-l12-test]', function () {
+    ${v2 ? "if (!inEditor) " : ""}onAction('[data-l12-test]', function () {
       clearTestLink();
       var quote = root.closest('[data-quote-public-id]').getAttribute('data-quote-public-id');
       var body = { quote: quote, mark: mark.checked };
@@ -717,7 +757,7 @@ ${FORM_SAVE}
     controls.removeAttribute('disabled');
   }
 
-  request(flowUrl, 'GET').then(showFlow).catch(showError);
+  request(flowUrl, 'GET').then(showFlow).catch(${v2 ? "inEditor ? function () { status.textContent = flowMessage('read'); } : " : ""}showError);
   loadOffers();
 })();`;
 

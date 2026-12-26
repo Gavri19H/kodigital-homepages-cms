@@ -20,6 +20,7 @@
 import { DYN_MOMENT_LABELS } from "../../../public/leadgen/dynamic/shared/moments";
 import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { FLOW_MESSAGE } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { CATALOGUE } from "./catalogue.generated";
 
@@ -394,11 +395,12 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     function report(message) {
       if (testLink === currentLink) say(LINK + 'test-link', message, group);
     }
-    function byHand() { report('Could not copy; select the link and copy it.'); }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () {
-      report(site ? 'Copied ' + site : 'Copied.');
-    }, byHand);
-    else byHand();
+    function byHand() { report(flowMessage('copy')); }
+    try {
+      navigator.clipboard.writeText(url).then(function () {
+        report(site ? 'Copied ' + site : 'Copied.');
+      }, byHand);
+    } catch (_) { byHand(); }
   }
   // R7-341: the field shows the first active site's link; every other site stands under it.
   function otherSites(links) {
@@ -496,6 +498,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (fresh) fresh.addEventListener('change', clearLink);
   }
   ${SAVE_FETCH}
+  ${FLOW_MESSAGE}
   inspector.action('test-link', function (ctx) {
     var id = ctx.controlId;
     if (['Copy', 'Copy link'].includes(String(ctx.caption).trim())) {
@@ -508,24 +511,30 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (offer && offer.value) body.force = offer.value;
     if (fresh && fresh.checked) body.fresh = true;
     clearLink();
+    if (!body.mark && !body.fresh && !body.force) return say(id, flowMessage('empty'));
     var generation = linkGeneration;
     say(id, 'Making the test link…');
-    saveFetch('/api/admin/leadgen/dyn/l8/test-link', {
-      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
-    }).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (json) {
-        if (!response.ok) throw new Error(json.error || 'Could not make a test link.');
-        return json;
+    function failed(status) {
+      if (generation === linkGeneration) say(id, flowMessage('link', status, body.force));
+    }
+    Promise.resolve().then(function () {
+      return saveFetch('/api/admin/leadgen/dyn/l8/test-link', {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
       });
-    }).then(function (link) {
-      if (generation !== linkGeneration) return;
-      testLink = link;
-      inspector.readonly('test-link.url', function () { return link.url; });
-      otherSites((link.links || []).slice(1));
-      say(id, 'Valid for 7 days.' + (link.warning ? ' ' + link.warning : ''));
-    }, function (error) {
-      if (generation === linkGeneration) say(id, error && error.message ? error.message : 'Could not make a test link.');
-    });
+    }).then(function (response) {
+      if (!response.ok) return failed(response.status);
+      return response.json().then(function (link) {
+        if (generation !== linkGeneration) return;
+        if (!link || typeof link.url !== 'string' || !link.url ||
+            (link.links && (!Array.isArray(link.links) || link.links.some(function (item) {
+              return !item || typeof item.url !== 'string' || !item.url || typeof item.site !== 'string';
+            })))) return failed();
+        testLink = link;
+        inspector.readonly('test-link.url', function () { return link.url; });
+        otherSites((link.links || []).slice(1));
+        say(id, flowMessage('valid', 200, link.warning));
+      });
+    }).catch(function () { failed(); });
   });
 
   // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"

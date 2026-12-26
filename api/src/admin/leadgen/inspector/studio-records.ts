@@ -1,3 +1,4 @@
+import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
@@ -693,7 +694,8 @@ export function studioRecordsScript(): string {
         if (current !== pending) return pending;
         pending = null;
         // FULL-V2: a disabled control never shows raw server text as its reason, nor the browser's own (a lost connection).
-        why = error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
+        why = flow && quoteEditor ? '${FLOW_READ_ERROR}'
+          : error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
         throw error;
       });
       return pending;
