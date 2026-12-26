@@ -26,8 +26,12 @@ export class ClubSide extends Side {
   cutAt = "";
   /** How long the card company thinks about the buyer's card, in milliseconds. */
   hold = 0;
-  constructor() {
-    const coupon = { cents: 200, products: ["prod_A"], uses: 0 };
+  /** Notes only: the first answer to this request is a 500 that is given again for the same Idempotency-Key. */
+  stuck: RegExp | undefined;
+  readonly stuckAnswers: string[] = [];
+  private stuckKey: string | undefined;
+  constructor(more: Partial<Coupon> = {}) {
+    const coupon: Coupon = { cents: 200, products: ["prod_A"], uses: 0, ...more };
     super(PLANS, new Map([[COUPON, coupon]]));
     this.spring = coupon;
   }
@@ -36,8 +40,15 @@ export class ClubSide extends Side {
     if (url.origin === "https://api.stripe.com" && line === "GET /v1/coupons/" + COUPON) {
       // docs.stripe.com/api/coupons/object: applies_to comes only when a request expands it.
       const whole = [...url.searchParams].some(([name, value]) => name.startsWith("expand") && value === "applies_to");
-      return Response.json({ id: COUPON, object: "coupon", valid: true, duration: "forever", duration_in_months: null, currency: "usd", amount_off: this.spring.cents, percent_off: null,
-        max_redemptions: null, redeem_by: null, times_redeemed: this.spring.uses, metadata: {}, ...(whole && { applies_to: { products: this.spring.products } }) });
+      return Response.json({ id: COUPON, object: "coupon", valid: true, duration: this.spring.once ? "once" : "forever", duration_in_months: null, currency: "usd", amount_off: this.spring.cents, percent_off: null,
+        max_redemptions: null, redeem_by: null, times_redeemed: this.spring.uses, metadata: {}, ...(whole && this.spring.products.length === 1 && { applies_to: { products: this.spring.products } }) });
+    }
+    if (this.stuck?.test(line)) {
+      const key = request.headers.get("Idempotency-Key") ?? "";
+      if (!this.stuckAnswers.length || key && key === this.stuckKey) {
+        this.stuckKey = key; this.stuckAnswers.push(key || "no key");
+        return Response.json({ error: { type: "api_error", message: "An unknown error occurred" } }, { status: 500 });
+      }
     }
     const reply = await super.answer(request);
     if (!this.cut?.test(line) || !reply.ok) return reply;
@@ -51,7 +62,7 @@ export class ClubSide extends Side {
 }
 
 export interface Club { page: Page; side: ClubSide; /** The page's own requests: address, status, answer. */ posts: string[]; email: string; close(): Promise<void> }
-export interface Sold { spring: boolean; trialDays: number; text: string; width?: number }
+export interface Sold { spring: boolean; trialDays: number; text: string; width?: number; coupon?: Partial<Coupon> }
 
 let browser: Browser | undefined, visits = 0;
 export async function closeBrowser() { await browser?.close(); browser = undefined; }
@@ -62,11 +73,11 @@ async function ok(sqlite: SqliteDb, method: string, path: string, body?: unknown
 }
 
 /** Email, Pay, Thanks in a new private window, open on Email. */
-export async function openClub({ spring, trialDays, text, width = 390 }: Sold): Promise<Club> {
+export async function openClub({ spring, trialDays, text, width = 390, coupon }: Sold): Promise<Club> {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb();
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t64-fixture", CACHE: memoryKv() } as unknown as Env;
-  const side = new ClubSide(), posts: string[] = [];
+  const side = new ClubSide(coupon), posts: string[] = [];
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
   addSite(sqlite, "t64", "Club", "health");
   sqlite.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t64', ?, 'active')").run(HOST);
