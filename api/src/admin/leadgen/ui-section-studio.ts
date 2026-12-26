@@ -6024,7 +6024,7 @@ ${ENGINE_WAY_SCRIPT}
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
           var reason = failure.message.replace(/[.]$/, '');
-          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 ? '. Save again to retry.' : '.');
+          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 && reason.indexOf('Save again') === -1 ? '. Save again to retry.' : '.');
         }).join(' ');
         error.hidden = false;
       }
