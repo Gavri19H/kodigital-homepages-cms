@@ -46,6 +46,17 @@ export const flowEditorScript = `(function () {
   if (makeLink) {
     makeLink.setAttribute('aria-label', makeLink.textContent);
     makeLink.textContent = 'Make test link';
+    // Keep both actions in their bound control while aligning Copy with the URL.
+    var actions = makeLink.closest('[data-insp-control]');
+    var result = editor.querySelector('[data-insp-control="scr-test-links/content/test-link"]');
+    var copy = makeLink.nextElementSibling;
+    if (actions && result && copy) {
+      var links = document.createElement('div');
+      links.className = 'lg-test-links';
+      actions.before(links);
+      links.append(actions, result);
+      copy.textContent = 'Copy link';
+    }
   }
   caption('[data-l12-part="from-link"] caption', 'Link answers');
   caption('[for="l12-extra-click-ids"]', 'Extra click IDs');

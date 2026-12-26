@@ -396,6 +396,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   function otherSites(links) {
     var row = control(LINK + 'test-link');
     if (!row) return;
+    var first = testLink && testLink.links && testLink.links[0];
+    row.querySelector('.form-label').textContent = first && first.site || 'Test link';
+    say(LINK + 'test-link', '');
     var list = row.querySelector('[data-fo-sites]');
     if (list) list.parentNode.removeChild(list);
     if (!links.length) return;
@@ -406,8 +409,10 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       field.value = link.url;
       copy.addEventListener('click', function () { copyUrl(link.url, LINK + 'test-link'); });
       label.appendChild(field);
-      list.appendChild(label);
-      list.appendChild(copy);
+      var group = make('div', { 'class': 'form-group' });
+      group.appendChild(label);
+      group.appendChild(copy);
+      list.appendChild(group);
     });
     row.appendChild(list);
   }
@@ -478,9 +483,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   }
   inspector.action('test-link', function (ctx) {
     var id = ctx.controlId;
-    if (String(ctx.caption).trim() === 'Copy') {
+    if (['Copy', 'Copy link'].includes(String(ctx.caption).trim())) {
       if (!testLink) return say(id, 'Make a test link first.');
-      return copyUrl(testLink.url, id);
+      return copyUrl(testLink.url, LINK + 'test-link');
     }
     var mark = input('mark-as-a-test-visit'), fresh = input('start-fresh-clear-saved-progress-answers-and-timers'), offer = input('force-a-product-offer');
     var body = { quote: quote, mark: !!(mark && mark.checked) };

@@ -769,7 +769,22 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-insp-type=num]{display:flex;align-items:center;gap:5px}
   & [data-insp-host] [data-insp-type=num] .form-label{margin:0}
   & [data-insp-host] [data-insp-type=num] input[type=number]{width:55px;text-align:center}
-  & [data-fo-sites] input{width:100%;margin:3px 0}
+  & :is(.lg-test-links,[data-fo-sites] .form-group,[data-l12-site-links] .form-group){
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:6px;margin-bottom:6px;
+    & input.form-input{width:100%;margin:0;opacity:1;-webkit-text-fill-color:currentColor}
+    & button{margin:0;white-space:nowrap}
+    & [role=status]{grid-column:1/-1}
+  }
+  & .lg-test-links{
+    & >[data-insp-control]:not([hidden]), & .lg-insp-buttons{display:contents}
+    & [data-insp-type=btns]>.form-label, & [data-insp-readonly]>.form-help{display:none}
+    & .lg-insp-buttons>button:first-child{grid-area:1/1/2/-1;justify-self:start}
+    & [data-insp-type=btns]>[data-fo-note]{grid-row:2}
+    & [data-insp-readonly]>.form-label{grid-area:3/1/4/-1}
+    & [data-insp-input]{grid-area:4/1}
+    & .lg-insp-buttons>button:last-child{grid-area:4/2}
+    & [data-fo-sites]{grid-column:1/-1}
+  }
   & [data-insp-entry=fn-visits] [data-insp-control]:has(>[data-insp-widget-slot="funnel-board"]):not([data-insp-unavailable]){display:none}
   & [data-insp-entry=fn-visits] [data-l12-flow] :is([data-l12-part=ads],[data-l12-part=codes]){display:none}
   & [data-insp-entry=fn-visits]:has([data-insp-tab="Progress"]:not([hidden])) [data-l12-part]:is([data-l12-part=screens],[data-l12-part=ab-names]){display:block}
@@ -800,9 +815,13 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-l12-show] [data-l12-rule] select[name=rule_field]{flex-basis:155px}
   & [data-l12-rule-choices]{flex-basis:100%}
   & [data-l12-link]{padding:8px;margin-bottom:8px}
-  & [data-l12-site-links] .form-group{display:flex;align-items:center;gap:6px;margin-bottom:6px}
-  & [data-l12-site-links] label{flex:1;min-width:0;margin:0}
-  & [data-l12-site-links] .form-group>button{align-self:flex-end;margin-bottom:1px}
+  & :is([data-l12-site-links],[data-fo-sites]) .form-group{
+    row-gap:3px;
+    & label{display:contents}
+    & input{grid-area:2/1}
+    & button{grid-area:2/2}
+    & [role=status]:empty{display:none}
+  }
   & table{table-layout:fixed;min-width:0}
   & :is(th,td):last-child{width:86px}
   & caption{display:table-caption;caption-side:top;text-align:left}
