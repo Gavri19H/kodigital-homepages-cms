@@ -310,12 +310,17 @@ describe.runIf(hasBrowser)("probe", () => {
       await h.g.open(); wrong.push(...await thanks(now.payer, "payer"), ...wrongMoney(now)); verdict("R1a " + order, wrong); }, 90_000);
     it("R1a 1c after 25 seconds", async () => { const now = await twoTabs("email", order), h = await holdIntent(now.payer);
       await press(now.payer); await h.hit.wait; await wait(25_000); await press(now.other); const wrong = await thanks(now.other, "other");
-      await h.g.open(); await now.payer.bringToFront(); wrong.push(...await replaced(now.payer), ...wrongMoney(now)); verdict("R1c " + order, wrong); }, 90_000);
+      await h.g.open(); await now.payer.bringToFront(); if (!await has(now.payer, SUCCESS)) wrong.push("payer isn't DONE: " + (await words(now.payer)).slice(0, 200)); wrong.push(...wrongMoney(now)); verdict("R1a 25s " + order, wrong); }, 90_000);
     it.each(["unnamed", "named old"])("R1b paid between reading and closing: %s", async kind => { const now = await twoTabs("email", order), side = now.shop.side as any; // eslint-disable-line @typescript-eslint/no-explicit-any
       const h = kind === "unnamed" ? await holdIntent(now.payer) : undefined, c = h ? undefined : holdConfirm(now, "before");
       await press(now.payer); await (h ?? c!).hit.wait; older(h ? "-30 seconds" : "-1 hour"); late = intent => side.pay(intent, "card");
       await press(now.other); const wrong = await has(now.other, PROGRESS) ? [] : ["no progress: " + (await words(now.other)).slice(0, 200)];
       await h?.g.open(); c?.hold.open(); wrong.push(...await thanks(now.payer, "payer"), ...wrongMoney(now)); verdict("R1b " + kind + order, wrong); }, 90_000);
+    it("R1c no shared storage", async () => { const now = await twoTabs("email", order, false, { script: NOSTORE }), h = await holdIntent(now.payer);
+      await press(now.payer); await h.hit.wait; older("-130 seconds"); await press(now.other); const wrong = await thanks(now.other, "other");
+      await now.payer.bringToFront(); await h.g.open(); wrong.push(...await replaced(now.payer), ...wrongMoney(now));
+      if (await tryAgain(now.payer).count()) { await tryAgain(now.payer).click(); await press(now.payer); wrong.push(...await member(now.payer), ...wrongMoney(now)); }
+      verdict("R1c gone " + order, wrong); }, 90_000);
     it("R1c revised total", async () => { const now = await twoTabs("email", order), side = now.shop.side as any; side.plans[0].atCard = 1399; // eslint-disable-line @typescript-eslint/no-explicit-any
       const revised = (tab: Page) => until(9000, async () => /13\.99/.test(await pay(tab).innerText({ timeout: 200 })));
       await press(now.payer); const wrong = await revised(now.payer) ? [] : ["payer sees no new total"]; older("-30 seconds");
@@ -334,13 +339,16 @@ describe.runIf(hasBrowser)("probe", () => {
       const there = await pay(now.other).count(); if (!there) wrong.push("SET-UP no Pay after another plan"); else { await pay(now.other).click(); await wait(4000); }
       verdict("R2 " + order + " other says " + (await words(now.other)).slice(0, 200), [...wrong, ...wrongMoney(now)]); }, 90_000);
     it("R3 a lock never given back", async () => { const now = await twoTabs("email", order, false, { script:
-      "{const l=navigator.locks,r=l.request.bind(l);l.request=(k,...a)=>{r(k,()=>new Promise(()=>{}));return r(k,...a)}}" });
+      "Object.defineProperty(navigator,'locks',{value:{request:(k,o,f)=>new Promise((_,no)=>o.signal?.addEventListener('abort',()=>no(o.signal.reason)))}})" });
       await press(now.payer); verdict("R3 " + order, [...await thanks(now.payer, "payer"), ...wrongMoney(now)]); }, 90_000);
     it.each(["no matching Checkout", "payer first", "other first", "together"])("R4 T68.2 %s", async kind => { const now = await twoTabs("email", order), none = kind.startsWith("no "), g = gate(), o = gate(), hit = gate(), seen = gate();
       await now.payer.route(finalizeUrl, async route => { hit.open(); await g.wait; await route.continue(); });
       await now.other.route(finalizeUrl, async route => { seen.open(); await o.wait; await route.continue(); });
       await press(now.payer); await hit.wait;
-      if (none) await now.payer.evaluate(() => { const l = (globalThis as any).localStorage; for (const k of Object.keys(l)) if (k.startsWith("lg-dyn-finalize")) { const e = JSON.parse(l.getItem(k)); e.attempt.section = 0; e.attempt.checkoutSource = "gone"; l.setItem(k, JSON.stringify(e)); } }); // eslint-disable-line @typescript-eslint/no-explicit-any
+      // The stand-in's address is http, where the browser keeps no purchase cookie: the entry carries the proof, as older tabs wrote it.
+      await now.payer.evaluate(none => { const win = globalThis as any, l = win.localStorage, proofs = Object.entries(win.sessionStorage) as [string, string][]; // eslint-disable-line @typescript-eslint/no-explicit-any
+        for (const k of Object.keys(l)) if (k.startsWith("lg-dyn-finalize")) { const e = JSON.parse(l.getItem(k)), id = e.attempt.attemptId; e.token = proofs.find(([key]) => key.endsWith(id) && key !== k)?.[1];
+          if (none) { e.attempt.section = 0; e.attempt.checkoutSource = "gone"; } l.setItem(k, JSON.stringify(e)); } }, none);
       now.other.on("response", async reply => { if (finalizeUrl.test(reply.url())) console.error("R4 reply", kind, reply.status(), await reply.text().catch(e => String(e))); });
       now.other.on("requestfailed", request => { if (finalizeUrl.test(request.url())) console.error("R4 failed", kind, request.failure()?.errorText); });
       await now.other.goto("about:blank"); await now.other.goto(now.shop.address); await seen.wait;
