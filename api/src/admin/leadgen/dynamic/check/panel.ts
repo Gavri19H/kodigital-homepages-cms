@@ -25,7 +25,7 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
       // What tells two of these apart stands first; the title keeps the whole sentence.
       var coupon = row.rule === 'price_list_coupon' && /^Price list "(.*)" in (.*) has no coupon ID for (.*?): buyers/.exec(bare(row));
       if (coupon) return coupon[3] + ': no coupon ID in ' + coupon[1] + ', ' + coupon[2];
-      return (row.choice ? row.choice + ' — ' : '') + bare(row) + (row.theme_context ? ' · ' + row.theme_context : '');
+      return (row.choice ? row.choice + ' — ' : '') + bare(row) + (row.theme_context ? ' · ' + row.theme_context.split(' · ').pop() : '');
     }
     // Said by both sides = one row. What blocks saving stays and takes one finding away; a hint gives way to the finding, which knows its level.
     function twin(row) {
@@ -56,6 +56,15 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
     blocks.forEach(function (block) {
       var same = twin(block), at = list.findIndex(function (line) { return line.here && line.quote && same(line); });
       if (at >= 0) list.splice(at, 1);
+    });
+    // Two funnels may both have a version A: then the funnel's part of the name stands there too, without the quote's.
+    list.map(function (line) {
+      return line.theme_context && list.some(function (other) {
+        return other.theme_context && other.quote === line.quote && other.said === line.said && other.theme_context !== line.theme_context;
+      });
+    }).forEach(function (twice, i) {
+      var line = list[i], context = line.theme_context;
+      if (twice) line.said = bare(line) + ' · ' + (line.quote_name && context.indexOf(line.quote_name + ' — ') === 0 ? context.slice(line.quote_name.length + 3) : context);
     });
     // The same words about two checkouts: which one stands first.
     list.map(function (line) {
@@ -104,12 +113,12 @@ export const checkPanelScript = `
         var level = row.level, line = make('li');
         line.setAttribute('data-level', level);
         if (row.rule) { line.setAttribute('data-check-rule', row.rule); }
-        var icon = make('span', 'data-check-icon', level === 'ok' ? '✓' : '!');
+        var icon = make('span', 'data-check-icon', level === 'ok' ? '✓ ' : '! ');
         icon.setAttribute('role', 'img');
         icon.setAttribute('aria-label', { block: 'Block', warning: 'Warning', ok: 'Passed' }[level]);
         line.appendChild(icon);
         var message = make('span', 'data-check-said', row.said);
-        message.setAttribute('title', row.rule === 'price_list_coupon' ? row.message : row.said);
+        message.setAttribute('title', row.rule === 'price_list_coupon' ? row.message : row.theme_context ? row.message + ' · ' + row.theme_context : row.said);
         line.appendChild(message);
         into.appendChild(line);
         if (row.failed) { return; }
@@ -165,9 +174,10 @@ export const checkPanelScript = `
         if (opened[key]) { box.open = true; }
         box.addEventListener('toggle', function () { opened[key] = box.open; });
         head.setAttribute('data-check-key', key);
-        head.setAttribute('title', name + tail);
         head.appendChild(make('span', 'data-check-said', name));
-        head.appendChild(make('span', '', tail));
+        var end = head.appendChild(make('span'));
+        inside.tail = function (text) { end.textContent = text; head.setAttribute('title', name + text); };
+        inside.tail(tail);
         box.appendChild(head);
         box.appendChild(inside);
         line.appendChild(box);
@@ -240,7 +250,8 @@ export const checkPanelScript = `
         list.textContent = '';
         rows.forEach(function (row) { if (row.failed) { draw(row, list); } });
         var here = rows.filter(function (row) { return row.here; });
-        if (!lines(here, '', list) && !state && !(rows[0] && rows[0].failed)) { list.insertBefore(make('li', 'data-check-none', 'Nothing to fix here.'), list.firstChild); }
+        if (!state && !(rows[0] && rows[0].failed) && here.every(function (row) { return row.level === 'ok'; })) { list.appendChild(make('li', 'data-check-none', 'Nothing to fix here.')); }
+        lines(here, '', list);
         var funnels = [], byFunnel = Object.create(null);
         rows.forEach(function (row) {
           if (row.here || row.failed) { return; }
@@ -249,9 +260,8 @@ export const checkPanelScript = `
           byFunnel[key].rows.push(row);
         });
         funnels.forEach(function (funnel) {
-          var inside = fold(funnel.key, funnel.name, '', list), count = lines(funnel.rows, funnel.key, inside), head = inside.parentNode.querySelector('summary');
-          head.lastChild.textContent = ' · ' + count;
-          head.setAttribute('title', funnel.name + ' · ' + count);
+          var inside = fold(funnel.key, funnel.name, '', list), count = lines(funnel.rows, funnel.key, inside);
+          inside.tail(' · ' + count);
         });
         if (top) { list.scrollTop = top; }
         if (held) {
