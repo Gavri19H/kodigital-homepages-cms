@@ -142,7 +142,7 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:1 1 0;min-width:0;margin-inline-start:2px}
     @media(max-width:900px){[data-builder-studio] aside.studio-cell-library:has([data-part-palette][open]){max-height:none;overflow:visible}
-      [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:calc(13 * 23px);overflow:auto}}
+      [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:var(--outline-limit,299px);overflow:auto}}
     [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools>.builder-menu>summary{list-style:none;padding:0 4px;font:600 11.5px/17px var(--a-font);width:24px;min-width:24px;color:inherit;background:none;border:0;cursor:pointer}
@@ -173,6 +173,27 @@ export const module: StudioModule = {
     }
     var general = root.querySelector('[data-outline-general]');
     var parts = root.querySelector('[data-outline-parts]');
+    // Marks and inline editors can add lines. Measure from the start of
+    // the list even when the operator is scrolled to a later part.
+    function fitOutlineRows() {
+      if (window.innerWidth > 900 || !parts.clientWidth) return;
+      var rows = parts.querySelectorAll('.studio-outline-line');
+      var limit = 299, height = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var next = rows[i].getBoundingClientRect().height;
+        if (height + next > limit) break;
+        height += next;
+      }
+      var cap = i < rows.length && height > 0 ? height : limit;
+      parts.style.setProperty('--outline-limit', cap + 'px');
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(fitOutlineRows).observe(parts, {
+        subtree: true, childList: true, attributeFilter: ['hidden']
+      });
+    }
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitOutlineRows).observe(parts);
+    window.addEventListener('resize', fitOutlineRows);
     var breadcrumb = document.querySelector('[data-studio-breadcrumb]');
     var meta = document.getElementById('lg-studio-meta');
     var studioMeta = meta ? JSON.parse(meta.textContent || '{}') : {};

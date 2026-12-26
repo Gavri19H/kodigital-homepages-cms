@@ -30,10 +30,9 @@ const FIELD_PART: Record<string, string> = {
 };
 
 // The editor checks for changes outside an unanswered PATCH before adopting
-// the new tag. Writing content also advances the mapping version.
+// the new tag. Maps are checked by their authored values separately.
 export const sectionRevisionInputs = SECTION_REVISION_PARTS.map(([part]) => [
   part, ...Object.keys(FIELD_PART).filter(key => FIELD_PART[key] === part),
-  ...(part === "maps" ? ["content_json"] : []),
 ]);
 
 async function partHash(value: unknown): Promise<string> {

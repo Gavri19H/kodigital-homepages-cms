@@ -416,8 +416,9 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
  [data-builder-studio] .studio-cell-library,[data-builder-studio] .studio-cell-inspector{border:0;border-top:1px solid var(--a-line)}
  [data-builder] .builder-menu .builder-pop{position:fixed;top:12vh;left:5vw;right:5vw;width:auto;max-height:76vh}
  [data-builder-studio] .studio-cell-canvas{height:520px}
- /* Override the shared studio's narrow-screen border reset for Phone only. */
+ /* Override the shared studio's narrow-screen border reset for each device. */
  [data-builder-studio] .builder-desk .studio-cell-canvas:not([data-device=desktop]){border-inline-width:6px !important;border-radius:22px !important}
+ [data-builder-studio] .builder-desk .studio-cell-canvas[data-device=desktop]{border-inline-width:4px !important;border-radius:10px !important}
  [data-builder-studio] .studio-topbar :is(.studio-back,[data-preview-show]) span{display:none}
  [data-builder-studio] .studio-topbar .builder-context .builder-pop{left:5vw;right:5vw;top:52px;max-height:calc(100dvh - 60px);grid-auto-rows:max-content;box-sizing:border-box}
  [data-builder-studio] .studio-topbar .builder-spacer{display:none}

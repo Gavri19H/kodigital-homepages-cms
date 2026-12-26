@@ -505,7 +505,6 @@ function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolea
     offer_values: section?.offer_values ?? [],
     design_overrides: section?.design_overrides_json ?? null,
     ...(inspectorEnabled && studioSectionBootstrap(section)),
-    ...(inspectorEnabled && section && { section_mapping_version: section.section_mapping_version }),
     // The Studio sends this back as If-Match, so a save over another operator's newer save is refused.
     ...(revision && { revision }),
   };

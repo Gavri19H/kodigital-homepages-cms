@@ -5768,9 +5768,61 @@ ${ENGINE_WAY_SCRIPT}
     visit(content.components, false);
     body.content_json = JSON.stringify(content);
   }
+  // Keep returned values separate from the editable form. A successful
+  // content write can remove mappings without the mapping widget being edited.
+  var confirmedMappings;
+  function selectedOfferIds(saved) {
+    return saved.available_offers.filter(function (row) { return row.selected; })
+      .map(function (row) { return row.offer_id; });
+  }
+  function rememberMappings(saved) {
+    confirmedMappings = cloneJson({
+      answer_maps: saved.answer_maps,
+      selected_offers: Array.isArray(saved.available_offers) ? selectedOfferIds(saved) : saved.selected_offers
+    });
+  }
+  // Only authored fields identify a mapping. Storage ids, timestamps and
+  // validation results can change when the same graph is written again.
+  function mappingRows(rows) {
+    var fields = ['question_id', 'question_key', 'internal_field', 'answer_type', 'offer_id',
+      'offer_payload_field_path', 'provider_expected_type', 'output_value_map', 'value_transform',
+      'required_for_offer', 'default_value', 'fallback_value', 'send_as'];
+    function identity(row) {
+      return JSON.stringify([row.question_id, row.offer_id, row.offer_payload_field_path]);
+    }
+    return rows.map(function (row) {
+        var edge = {};
+        fields.forEach(function (key) { edge[key] = row[key]; });
+        return edge;
+      }).sort(function (a, b) { return identity(a).localeCompare(identity(b)); });
+  }
+  function mapsMatch(sent, saved) {
+    var baseline = confirmedMappings || savedSectionBody;
+    var check = {};
+    if (!('selected_offers' in sent)) check.selected_offers = baseline.selected_offers;
+    if (!('answer_maps' in sent)) {
+      var removed = new Set();
+      function visit(nodes, prior) {
+        (nodes || []).forEach(function (node) {
+          if (prior) removed.add(node.question_id);
+          else removed.delete(node.question_id);
+          visit(node.children, prior);
+        });
+      }
+      if (sent.content_json) {
+        visit(JSON.parse(savedSectionBody.content_json).components, true);
+        visit(JSON.parse(sent.content_json).components, false);
+      }
+      if (!Array.isArray(baseline.answer_maps) || !Array.isArray(saved.answer_maps)) return false;
+      function retained(row) { return !removed.has(row.question_id); }
+      check.answer_maps = baseline.answer_maps.filter(retained);
+      saved = Object.assign({}, saved, { answer_maps: saved.answer_maps.filter(retained) });
+    }
+    return matchesSubmission(check, saved);
+  }
   // Compare removals as well as additions, including on a lost-reply read.
   function matchesSubmission(sent, saved, content) {
-    var savedParts = new Map();
+    var savedParts = new Map(), comparingMaps = false;
     function indexParts(nodes) {
       (nodes || []).forEach(function (node) {
         if (node.question_id) savedParts.set(node.question_id, node);
@@ -5780,8 +5832,9 @@ ${ENGINE_WAY_SCRIPT}
     function has(record, key) {
       return record != null && Object.prototype.hasOwnProperty.call(record, key);
     }
+    function empty(value) { return value == null || value === ''; }
     function matches(expected, actual, before, partList) {
-      if (expected === actual) return true;
+      if (expected === actual || (empty(expected) && empty(actual))) return true;
       if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
       if (Array.isArray(expected)) {
         if (!Array.isArray(actual) || expected.length !== actual.length) return false;
@@ -5801,15 +5854,20 @@ ${ENGINE_WAY_SCRIPT}
       if (Array.isArray(actual)) return false;
       // A server addition is harmless unless it restores a key the editor removed.
       return Object.keys(actual).every(function (key) {
-        return has(expected, key) || !has(before, key);
+        return has(expected, key) || empty(actual[key]) || (!comparingMaps && !has(before, key));
       }) && Object.keys(expected).every(function (key) {
-        return has(actual, key) && matches(expected[key], actual[key], has(before, key) ? before[key] : undefined,
+        return matches(expected[key], has(actual, key) ? actual[key] : undefined, has(before, key) ? before[key] : undefined,
           key === 'components' || key === 'children');
       });
     }
     return Object.keys(sent).every(function (key) {
       var actual = saved[key];
       var before = savedSectionBody && savedSectionBody[key];
+      comparingMaps = key === 'answer_maps';
+      if (comparingMaps) {
+        return Array.isArray(actual) && Array.isArray(sent[key]) &&
+          matches(mappingRows(sent[key]), mappingRows(actual));
+      }
       if (key === 'content_json') {
         var tree = before && JSON.parse(before);
         if (tree) indexParts(tree.components);
@@ -5817,7 +5875,7 @@ ${ENGINE_WAY_SCRIPT}
       }
       if (key === 'design_overrides' && actual === undefined) actual = saved.design_overrides_json;
       if (key === 'selected_offers' && Array.isArray(saved.available_offers)) {
-        actual = saved.available_offers.filter(function (row) { return row.selected; }).map(function (row) { return row.offer_id; });
+        actual = selectedOfferIds(saved);
         return matches(sent[key].slice().sort(), actual.sort());
       }
       // Cleared optional columns are omitted by the detail endpoint.
@@ -5866,21 +5924,18 @@ ${ENGINE_WAY_SCRIPT}
             var prior = oldTag.split('.');
             var current = newTag.split('.');
             var inputs = ${JSON.stringify(sectionRevisionInputs)};
-            var unrelated = prior.length === inputs.length && inputs.some(function (keys, i) {
-              return prior[i] !== current[i] && !keys.some(function (key) { return key in pending.sent; });
+            if (oldTag !== newTag && (prior.length !== inputs.length || current.length !== inputs.length)) return conflictReply();
+            var changed = inputs.filter(function (keys, i) {
+              return keys[0] !== 'maps' && prior[i] !== current[i];
             });
-            // One committed content or mapping write advances this counter once.
-            // A second increment belongs to a different write, even if the parts match.
-            var touchesMaps = 'content_json' in pending.sent || Object.keys(pending.sent).some(mapPath);
-            if (touchesMaps && newTag !== oldTag) {
-              if (!Number.isSafeInteger(pending.mappingVersion) || !Number.isSafeInteger(saved.section_mapping_version)) {
-                throw new Error('Save not confirmed. Try again.');
-              }
-              if (saved.section_mapping_version !== pending.mappingVersion + 1) return conflictReply();
+            if (changed.some(function (keys) {
+              return !keys.some(function (key) { return key in pending.sent; });
+            })) return conflictReply();
+            if (!Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
+              throw new Error('Save not confirmed. Try again.');
             }
-            if (!unrelated && matchesSubmission(pending.sent, saved, stored)) {
-              state.revision = tag;
-              state.section_mapping_version = saved.section_mapping_version;
+            if (matchesSubmission(pending.sent, saved, stored) && mapsMatch(pending.sent, saved)) {
+              rememberMappings(saved);
               // Optional fields absent when the page opened can now need an
               // explicit reset, even if the form omitted them again at this press.
               Object.keys(clearedSectionColumns).forEach(function (key) {
@@ -5894,9 +5949,10 @@ ${ENGINE_WAY_SCRIPT}
                 acceptStoredSection(pending.authored.content_json, stored);
               }
               if (Object.keys(pending.sent).some(mapPath)) mapsWidgetTouched = true;
-            } else if (newTag !== oldTag) {
+            } else if (changed.length || !mapsMatch({}, saved)) {
               return conflictReply();
             }
+            state.revision = tag;
             uncertainSection = null;
             return write(draft);
           });
@@ -5939,7 +5995,7 @@ ${ENGINE_WAY_SCRIPT}
         if (!patch && !creationAttempts.some(function (prior) { return JSON.stringify(prior) === options.body; })) {
           creationAttempts.push(sent);
         }
-        if (patch) uncertainSection = { url: url, revision: revision, mappingVersion: state.section_mapping_version, sent: JSON.parse(options.body), authored: authored };
+        if (patch) uncertainSection = { url: url, revision: revision, sent: JSON.parse(options.body), authored: authored };
         throw new Error('Save not confirmed. Try again.');
       }
       function read(reply) {
@@ -5969,7 +6025,7 @@ ${ENGINE_WAY_SCRIPT}
             });
             state.public_id = saved.public_id;
             state.revision = revision = tag;
-            state.section_mapping_version = saved.section_mapping_version;
+            rememberMappings(saved);
             savedSectionBody = prior;
             url += '/' + encodeURIComponent(saved.public_id);
             patch = true;
@@ -5985,7 +6041,7 @@ ${ENGINE_WAY_SCRIPT}
           delete saved.problems;
           delete saved.fields;
           if (tag) { state.revision = tag; }
-          state.section_mapping_version = saved.section_mapping_version;
+          rememberMappings(saved);
           // Compare pending edits against the form as it stood at the press.
           Object.assign(savedSectionBody, authored);
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&

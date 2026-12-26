@@ -458,11 +458,11 @@ export const module = {
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
-          // A text range includes leading above and below the letters.
+          // Ignore leading above letters, but protect descenders to the bottom.
           // Keep controls and pictures at their full size.
           Array.prototype.forEach.call(range.getClientRects(), function (r) {
-            if (r.height > 6) protect({ left: r.left, right: r.right, width: r.width,
-              top: r.top + 3, bottom: r.bottom - 3, height: r.height - 6 });
+            if (r.height > 3) protect({ left: r.left, right: r.right, width: r.width,
+              top: r.top + 3, bottom: r.bottom, height: r.height - 3 });
           });
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
@@ -532,8 +532,9 @@ export const module = {
         function namePart(part, index) {
           if (!part) return;
           var anchor = part.getBoundingClientRect();
-          if (!anchor.width || !anchor.height) return;
           var picked = part === selected;
+          // An empty text part still has a selectable frame and resize handles.
+          if (!anchor.width || (!picked && !anchor.height)) return;
           if (picked) {
             var wrap = region.querySelector('[data-selection-wrap]');
             if (wrap && wrap.studioTarget) anchor = wrap.getBoundingClientRect();
