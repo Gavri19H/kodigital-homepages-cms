@@ -146,8 +146,15 @@ function checklistClient(inspectorV2 = true): string {
     var planVersion = 0, checkVersion = 0, observer;
     var destinations = [], fixes = [];
 
-    function tabPlace(tab, target) {
-      return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
+    ${inspectorV2 ? `function hasScreens() {
+      return typeof window !== 'undefined' && window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.screens;
+    }
+    ` : ""}function tabPlace(tab, target) {
+      ${inspectorV2 ? `if (tab === 'dyn-flow') return {
+        href:base + (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-test-links#tab=dyn-flow' + targetHash,
+        tab:tab, target:'[data-insp-screen="scr-test-links"]'
+      };
+      ` : ""}return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
     }
     function openPlace(index) {
       return fixes[index] && !fixes[index].inline ? fixes[index] : destinations[index];
@@ -223,7 +230,12 @@ function checklistClient(inspectorV2 = true): string {
         if (options && settings) { options.click(); settings.click(); }
       }
       var target = place.target && editor.querySelector(place.target);
-      if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
+      ${inspectorV2 ? `if (place.tab === 'dyn-flow') {
+        if (!hasScreens()) target = null;
+        if (target && target.getAttribute('aria-pressed') !== 'true') target.click();
+        if (!target) target = editor.querySelector(targets[7]);
+      }
+      ` : ""}if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;
     }
     root.addEventListener('click', function (event) {
@@ -365,9 +377,9 @@ function checklistClient(inspectorV2 = true): string {
       read('/api/admin/leadgen/dyn/l8/quotes/' + encodeURIComponent(publicId || requestKey) + '/test-visits?summary=1').then(function (visits) {
         if (version !== checkVersion) return;
         var at = visits && visits.last_reached_offer_at;
-        if (visits && at === null) setStep(7, ${inspectorV2 ? "'No test reached an offer (7 days)'" : "'No test visit reached an offer in the last 7 days'"}, 'open');
+        if (visits && at === null) setStep(7, ${inspectorV2 ? "hasScreens() ? 'No test reached an offer (7 days)' : " : ""}'No test visit reached an offer in the last 7 days', 'open');
         else if (typeof at === 'number' && isFinite(at)) {
-          setStep(7, ${inspectorV2 ? "'Offer reached ' + new Date(at * 1000).toUTCString().slice(5, 22) + ' GMT'" : "'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString()"}, 'done');
+          setStep(7, ${inspectorV2 ? "hasScreens() ? 'Offer reached ' + new Date(at * 1000).toUTCString().slice(5, 22) + ' GMT' : " : ""}'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString(), 'done');
         } else setStep(7, unreadable, 'unknown');
         suggest();
       });

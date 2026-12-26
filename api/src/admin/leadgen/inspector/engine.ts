@@ -918,6 +918,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         }
       }
     }
+    // Returning to Visits after turning Remember off must not clear the
+    // still-mounted box. A newly enabled group starts with the binding default.
+    if (id === daysId && input && !record.remember) {
+      value = input.value || data.bindings[rememberId].presence.on.days;
+    }
     if (type === 'chips' || type === 'pics') press(field, value, binding.multi);
     else if (input && type === 'toggle') {
       input.checked = binding.presence ? stored !== undefined
@@ -1069,7 +1074,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     show('each-bar-takes', 'bar_seconds', used, number);
     show('gap-between-bars', 'bar_gap', used && chart.bar_grow !== 'together', number);
   }
+  var rememberId = 'fn-visits/progress/remember-progress';
+  var daysId = 'fn-visits/progress/keep-progress-for';
   function updateVisibility() {
+    // Also runs after a delayed owner read, once availability has been restored.
+    if (fields[daysId] && !fields[daysId].flowInput) {
+      var days = fields[daysId].querySelector('[data-insp-input]');
+      if (days) days.disabled = !inputSessions[daysId] || !readControl(rememberId);
+    }
     syncTextBackground();
     syncBarTiming();
     Object.keys(inputSessions).forEach(function (id) {
@@ -1263,6 +1275,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       field.hidden = false;
     }
     availability(field, reason);
+    // In the full quote editor these inputs belong to the mounted Flow form.
+    // A late provider read must neither replace its draft nor unlock a save.
+    if (field.flowInput) {
+      field.flowInput();
+      return;
+    }
     if (coveredFields[id]) Object.keys(coveredFields[id]).forEach(function (control) {
       availability(coveredFields[id][control], reason);
     });
@@ -1650,6 +1668,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!session) return;
     if (!allowScreenHide(id, session.owner.record)) return;
     touch(session.state, id);
+    if (id === rememberId && readControl(id) && !session.owner.record.remember) touch(session.state, daysId);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
     syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
@@ -1785,6 +1804,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
     }
     var result = binderCollect(session.state, bindings, function (id) {
+      // A previously edited child must not recreate a switched-off group.
+      if (id === daysId && !readControl(rememberId)) return undefined;
       return own(session.paired, id) ? session.paired[id] : readControl(id);
     }, function (id, scratch) {
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
@@ -2397,7 +2418,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function edited(event) {
     if (event.target === sourceSwitch) return;
     var field = event.target.closest('[data-insp-control]');
-    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
+    if (!field || field.flowInput || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
     var id = field.getAttribute('data-insp-control');
     if (data.bindings[id] && data.bindings[id].kind === 'swap' && !field.hasAttribute('data-insp-covered-by')) {
       if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);
