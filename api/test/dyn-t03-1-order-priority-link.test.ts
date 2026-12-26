@@ -340,7 +340,7 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
   const FRR = "#lg-frr-priority";
   let auction = "";
   async function ownWindow(p: Page, s: Set, which: "new" | "old", name = "Own") {
-    auction ||= String((await kit.send("POST", "/auctions", { auction_name: "Sample" })).public_id);
+    auction ||= String((await kit.send("POST", "/auctions", { auction_name: "Sample", quote_id: one("SELECT id FROM leadgen_quotes WHERE public_id = ?", s.quote).id })).public_id);
     await p.goto(`${EDITOR}/admin/leadgen/auctions/${auction}/edit?quote=${s.quote}&version=${s.variant}#rules`);
     const press = which === "new" ? p.locator("[data-lg-frr-new]") : p.locator("[data-frr-row]").filter({ hasText: name }).locator("[data-frr-edit]");
     await until(p, press.first(), () => p.locator("button, a, [role=tab]").filter({ hasText: /^\s*(Funnel eligibility.*|Rules.*)$/, visible: true }).first().click({ timeout: 1500 }));
