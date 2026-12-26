@@ -852,7 +852,24 @@ const themesTabScript = (v2: boolean) => `
       if (fs[i].public_id === want) { opt.selected = true; }
       sel.appendChild(opt);
     }
-    sel.value = want;
+    sel.value = want;${v2 ? `
+    var menu = root.querySelector('[data-funnel-menu]');
+    if (!menu) { return; }
+    clearChildren(menu);
+    fs.forEach(function (funnel) {
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'lg-pick-act';
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(funnel.public_id === want));
+      item.textContent = funnel.name;
+      item.addEventListener('click', function () {
+        if (sel.value === funnel.public_id) { return; }
+        sel.value = funnel.public_id;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      menu.appendChild(item);
+    });` : ""}
   }
   // --- P8-1 F6: the rail's CONTROLS follow the target too --------------------
   // FAIL-BEFORE (driven 2026-08-03): a Theme-chip click on P8-Charlie repainted
@@ -1059,15 +1076,55 @@ const themesTabScript = (v2: boolean) => `
     btn.setAttribute('data-lg-theme-filter-kind', kind);
     btn.setAttribute('data-lg-theme-filter-value', value.toLowerCase());
     btn.textContent = label;
-    btn.addEventListener('click', function () {
+${v2 ? "    btn.setAttribute('aria-pressed', String(active));\n" : ""}    btn.addEventListener('click', function () {
       if (kind === 'activity') { activityFilter = (activityFilter === value.toLowerCase()) ? '' : value.toLowerCase(); }
       else { verticalFilter = (verticalFilter === value.toLowerCase()) ? '' : value.toLowerCase(); }
       renderFilters();
-      renderCards();
+      renderCards();${v2 ? `
+      focusFilter(kind);` : ""}
     });
     mount.appendChild(btn);
   }
-
+${v2 ? `
+  // The filters are drawn anew on every choice: the hand stays on the one it chose.
+  function focusFilter(kind) {
+    var group = root.querySelector('[data-filter-group="' + kind + '"]');
+    var at = group && (group.querySelector('select') || group.querySelector('[aria-pressed="true"]'));
+    if (at) { at.focus(); }
+  }
+  // Two to five short choices are one bar. More, or longer ones, are a list that presses the same buttons.
+  function filterGroup(mount, kind, label, values, chosen) {
+    var group = document.createElement('div'), bar = document.createElement('div'), name = document.createElement('span');
+    group.className = 'lg-set';
+    group.setAttribute('data-filter-group', kind);
+    name.className = 'form-label';
+    name.textContent = label;
+    bar.className = 'lg-bar';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', label);
+    addPill(bar, kind, '', 'All', chosen === '');
+    values.forEach(function (value) { addPill(bar, kind, value, value, chosen === value.toLowerCase()); });
+    group.appendChild(name);
+    group.appendChild(bar);
+    var wide = values.reduce(function (sum, value) { return sum + value.length * 6 + 17; }, 35);
+    if (values.length > 4 || wide > 212) {
+      var list = document.createElement('select');
+      list.className = 'form-select';
+      list.setAttribute('aria-label', label);
+      Array.prototype.forEach.call(bar.children, function (button, i) {
+        var option = document.createElement('option');
+        option.value = String(i);
+        option.textContent = i === 0 ? 'All ' + (kind === 'activity' ? 'activities' : 'verticals') : button.textContent;
+        option.selected = button.getAttribute('aria-pressed') === 'true';
+        list.appendChild(option);
+      });
+      list.addEventListener('change', function () { bar.children[Number(list.value)].click(); });
+      bar.hidden = true;
+      group.appendChild(list);
+    }
+    mount.appendChild(group);
+  }
+` : ""}
   function renderFilters() {
     var mount = byId('lg-theme-chooser-filters');
     if (!mount) { return; }
@@ -1083,7 +1140,10 @@ const themesTabScript = (v2: boolean) => `
       if (a !== '' && !seenA[a.toLowerCase()]) { seenA[a.toLowerCase()] = true; activities.push(a); }
       if (v !== '' && !seenV[v.toLowerCase()]) { seenV[v.toLowerCase()] = true; verticals.push(v); }
     }
-    addPill(mount, 'activity', '', 'All activities', activityFilter === '');
+${v2 ? `    filterGroup(mount, 'activity', 'Activity', activities, activityFilter);
+    filterGroup(mount, 'vertical', 'Vertical', verticals, verticalFilter);
+    return;
+` : ""}    addPill(mount, 'activity', '', 'All activities', activityFilter === '');
     for (i = 0; i < activities.length; i++) { addPill(mount, 'activity', activities[i], activities[i], activityFilter === activities[i].toLowerCase()); }
     addPill(mount, 'vertical', '', 'All verticals', verticalFilter === '');
     for (i = 0; i < verticals.length; i++) { addPill(mount, 'vertical', verticals[i], verticals[i], verticalFilter === verticals[i].toLowerCase()); }
@@ -1095,7 +1155,7 @@ const themesTabScript = (v2: boolean) => `
     for (i = 0; i < cards.length; i++) {
       var match = chosenSection !== null && cards[i].getAttribute('data-section-public-id') === chosenSection.public_id;
       cards[i].className = match ? 'lg-lib-card in-current' : 'lg-lib-card';
-    }
+${v2 ? "      cards[i].setAttribute('aria-pressed', String(match));\n" : ""}    }
   }
 
   function selectSection(s) {
@@ -1130,7 +1190,7 @@ const themesTabScript = (v2: boolean) => `
         card.setAttribute('data-activity-key', String(s.activity || '').toLowerCase());
         card.setAttribute('data-vertical-key', String(s.vertical || '').toLowerCase());
         card.setAttribute('role', 'button');
-        card.setAttribute('tabindex', '0');
+${v2 ? "        card.setAttribute('aria-pressed', String(chosenSection !== null && chosenSection.public_id === s.public_id));\n" : ""}        card.setAttribute('tabindex', '0');
         card.setAttribute('aria-label', 'Preview section ' + s.section_name);
         var top = document.createElement('div');
         top.className = 'lg-lc-top';
@@ -1320,7 +1380,16 @@ const themesTabScript = (v2: boolean) => `
     if (window.setTimeout) { window.setTimeout(run, 250); }
   }
 
-  function refreshCanvas() {
+${v2 ? `  // The phone is 390 wide inside at every size of the screen; it is only drawn smaller.
+  function fitPhone() {
+    var frame = byId('lg-theme-canvas-frame'), stage = frame && frame.parentNode;
+    if (!stage || !stage.clientWidth) { return; }
+    var high = stage.clientHeight, scale = Math.min(1, stage.clientWidth / 408, high < 400 ? 0.6 : high / 758);
+    frame.style.zoom = String(scale);
+    frame.style.height = Math.min(844, Math.floor(high / scale) - 18) + 'px';
+  }
+  if (typeof ResizeObserver === 'function' && byId('lg-theme-canvas-frame')) { new ResizeObserver(fitPhone).observe(byId('lg-theme-canvas-frame').parentNode); }
+` : ""}  function refreshCanvas() {
     var frame = byId('lg-theme-canvas-frame');
     if (!frame || chosenSection === null) { return; }
     canvasSeq += 1;
@@ -1348,7 +1417,7 @@ const themesTabScript = (v2: boolean) => `
       continue_mode: chosenSection.continue_mode,
       design_overrides_json: chosenSection.design_overrides_json,
       dyn: chosenSection.dyn,
-      viewport: 'desktop',
+      viewport: ${v2 ? "'mobile',\n      match_live: true" : "'desktop'"},
       frame_context: frameCtx
     };
     setStatus('Loading preview\\u2026');
@@ -1765,9 +1834,9 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
   // ONLY thing that ever enables the two buttons, and only once it has
   // CONFIRMED at least one preset exists via the SAME read-only list GET
   // funnel.ts's own loadThemePresetOptions already calls (no new endpoint).
-  var PRESET_ZERO_HELP = 'No presets saved yet \\u2014 save one from the Themes manager, then it can be applied here.';
-  var PRESET_READY_HELP = 'Save the current look as a reusable preset from the Themes manager, then apply or delete any preset there. Presets are shared across every funnel.';
-  var PRESET_FAILED_HELP = 'Could not check for saved presets \\u2014 reload the page to try again.';
+  var PRESET_ZERO_HELP = ${v2 ? "'No presets saved yet.'" : `'No presets saved yet \\u2014 save one from the Themes manager, then it can be applied here.'`};
+  var PRESET_READY_HELP = ${v2 ? "''" : `'Save the current look as a reusable preset from the Themes manager, then apply or delete any preset there. Presets are shared across every funnel.'`};
+  var PRESET_FAILED_HELP = ${v2 ? "'Could not load the presets. Reload the page.'" : `'Could not check for saved presets \\u2014 reload the page to try again.'`};
   var PRESET_ZERO_TITLE = 'No presets saved yet \\u2014 create one from the Themes manager first.';
   var PRESET_AB_READY_TITLE = 'Fork this variant with the picked preset as its theme, then set the traffic split';
   var PRESET_TICK_MS = 400;
@@ -1923,6 +1992,99 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
 `;
 
 
+// T121 — the funnel editor's own rail (?inspector=1 keeps renderThemeEditorPanel). Same ids, keys and actions; the eleven
+// settings the funnels really use stand open, every other one once in a closed group.
+const COMMON_COLOURS = ["brand_secondary", "accent", "success", "page_background", "card_background", "border", "text_primary"];
+
+function renderThemeSettings(isControl: boolean): string {
+  const list = (label: string, key: string, options: string): string =>
+    `<label class="lg-set"><span class="form-label">${escapeHtml(label)}</span><select class="form-select" data-theme-key="${escapeHtml(key)}"><option value="">Inherit from base</option>${options}</select></label>`;
+  const size = (label: string, key: string, rangeKey: ThemePxKey): string => {
+    const { min, max } = THEME_PX_RANGES[rangeKey];
+    return `<label class="lg-set lg-set-px"><span class="form-label">${escapeHtml(label)}</span><input class="form-input" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" placeholder="Base" data-theme-key="${escapeHtml(key)}" aria-label="${escapeHtml(label)} in pixels" /></label>`;
+  };
+  const role = (label: string, key: string): string =>
+    `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;
+  const colour = (r: (typeof ROLE_META)[number]): string => `<div class="lg-set" data-theme-role="${escapeHtml(r.role)}">
+    <span class="form-label">${escapeHtml(r.label)}</span>
+    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" data-role-source>Base design</span></summary>
+      <div class="lg-pick-menu" role="dialog" aria-label="${escapeHtml(r.label)}">
+        ${renderRoleStrip(`palette.${r.role}`)}
+        ${renderHarmonyRow(r.role)}
+        <button type="button" class="lg-pick-act" data-role-reset="${escapeHtml(r.role)}">Reset to inherited</button>
+      </div>
+    </details>
+  </div>`;
+  const fold = (name: string, body: string, id = ""): string =>
+    `<details class="lg-fold"${id}><summary>${name}</summary><div>${body}</div></details>`;
+  const pixels = `<p class="form-help">In pixels. Empty keeps the base.</p>`;
+  const common = ROLE_META.filter((r) => COMMON_COLOURS.includes(r.role));
+  return `<div class="lg-panel-card" id="lg-theme-editor">
+  <div class="lg-set"><span class="form-label">Funnel</span>
+    <details class="lg-pick"><summary class="lg-pick-box" aria-haspopup="menu"><span class="lg-pick-name" id="lg-theme-target-name" data-lg-target-funnel-name>this funnel</span></summary><div class="lg-pick-menu" role="menu" aria-label="Funnel" data-funnel-menu></div></details>
+    <select id="lg-theme-target-select" data-lg-target-funnel aria-label="Funnel this theme edits" hidden></select>
+  </div>
+  ${renderOverrideSwitch("theme", isControl)
+    .replace(" Same as funnel (default)", "Same as funnel").replace(" Override for this variant", "Override")}
+  <div id="lg-theme-palette">${common.map(colour).join("")}</div>
+  ${list("Display font", "typography.display", themeFontOptions())}
+  ${list("Body font", "typography.body", themeFontOptions())}
+  ${list("Body text size", "typography.size", enumOptions(THEME_SIZE_SCALES, { s: "Small", m: "Medium", l: "Large" }))}
+  ${list("Fill", "button_defaults.fill", enumOptions(THEME_BUTTON_STYLES, { fill: "Solid (default)", outline: "Outline", soft: "Soft pill + shadow" }))}
+  <div class="lg-folds">
+  ${fold("More colours", ROLE_META.filter((r) => !COMMON_COLOURS.includes(r.role)).map(colour).join(""))}
+  ${fold("Typography", list("Display size", "typography.display_size", enumOptions(THEME_DISPLAY_SIZE_SCALES, { m: "Base", l: "Large", xl: "X-Large", xxl: "XX-Large" })))}
+  ${fold("Scales", list("Spacing", "scales.spacing", enumOptions(THEME_SPACING_SCALES, { compact: "Compact", regular: "Regular", roomy: "Roomy" }))
+    + list("Corners", "scales.radius", enumOptions(THEME_RADIUS_SCALES, { sharp: "Sharp", soft: "Soft", round: "Round" }))
+    + list("Shadows", "scales.shadow", enumOptions(THEME_SHADOW_SCALES, { none: "None", low: "Low", mid: "Mid", high: "High" })))}
+  ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Button text", "theme:button_defaults.text_role")
+    + list("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
+    + list("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS))
+    + list("Button casing", "button_defaults.casing", enumOptions(["none", "upper"], { none: "As written", upper: "UPPERCASE" }))
+    + pixels + size("Height", "button_defaults.min_height_px", "min_height_px") + size("Padding", "button_defaults.padding_px", "padding_px")
+    + size("Space between", "button_defaults.gap_px", "gap_px") + size("Border thickness", "button_defaults.border_width_px", "border_width_px")
+    + size("Corner radius", "button_defaults.radius_px", "radius_px"))}
+  ${fold("Fields", list("Field height", "field_defaults.min_height", enumOptions(THEME_FIELD_MIN_HEIGHTS, FIELD_HEIGHT_LABELS)))}
+  ${fold("Button style", list("Answer layout", "button_defaults.layout", enumOptions(THEME_BUTTON_LAYOUTS, { grid: "Grid (default)", list: "Single-column list", card: "Full-width cards" }))
+    + list("Selected style", "button_defaults.selected", enumOptions(THEME_BUTTON_SELECTED_STYLES, { wash: "Soft wash (default)", mark: "Bigger + check badge" })))}
+  ${fold("Cards", role("Card background", "theme:card_defaults.background_role") + role("Card border", "theme:card_defaults.border_role")
+    + list("Card corners", "card_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
+    + list("Card shadow", "card_defaults.shadow", enumOptions(THEME_SHADOW_STEPS, THEME_SHADOW_STEP_LABELS))
+    + pixels + size("Padding", "card_defaults.padding_px", "padding_px") + size("Margin", "card_defaults.margin_px", "margin_px")
+    + size("Border thickness", "card_defaults.border_width_px", "border_width_px") + size("Corner radius", "card_defaults.radius_px", "radius_px"))}
+  ${fold("Theme presets", `<label class="lg-set"><span class="form-label">Preset</span><select class="form-select" id="lg-theme-preset-select"><option value="" data-lg-preset-ssr="1">Loading presets&#8230;</option></select></label>
+    <p class="form-help" id="lg-theme-preset-help"></p>
+    <div class="lg-acts"><button type="button" class="btn" id="lg-theme-preset-apply" disabled>Apply</button><button type="button" class="btn" id="lg-theme-ab-this" disabled>Test</button><button type="button" class="btn" id="lg-theme-save-new">Save as new</button></div>
+    <a class="lg-link" href="/admin/leadgen/themes" target="_blank" rel="noopener" id="lg-theme-manage-link">Manage all presets &#8250;</a>`, ' id="lg-theme-presets"')}
+  </div>
+  <div id="lg-theme-advanced" hidden>
+    <select id="lg-theme-hex-role" aria-label="Colour" hidden>${ROLE_META.map((r) => `<option value="${escapeHtml(r.role)}">${escapeHtml(r.label)}</option>`).join("")}</select>
+    <div class="lg-acts"><input class="form-input" id="lg-theme-hex-value" placeholder="#1a2b3c" aria-label="Exact colour" /><button type="button" class="btn" id="lg-theme-hex-apply">Apply</button></div>
+    <p class="form-help" data-colour-hint>Check the contrast.</p>
+  </div>
+</div>`;
+}
+
+function renderThemesScreen(isControl: boolean, sites: PreviewSiteOption[]): string {
+  return `<div class="lg-qpanel" data-panel="themes">
+  <div class="lg-themes" data-lg-themes-tab data-is-control="${isControl ? "true" : "false"}" data-pin="8.4-themes-tab-layout">
+    <div class="lg-board-left" data-pin="r2-theme-chooser">
+      <input type="search" class="form-input" id="lg-theme-chooser-search" placeholder="Search sections" aria-label="Search sections" />
+      <div id="lg-theme-chooser-filters" data-lg-theme-filters></div>
+      <div class="lg-lib-list" id="lg-theme-chooser-list" data-lg-theme-list><p class="form-help">Loading sections&#8230;</p></div>
+    </div>
+    <div class="lg-theme-canvas-pane" id="lg-theme-canvas-pane" data-pin="r2-sticky-canvas">
+      <div><span></span><span>${renderSiteSelect("lg-theme-site-select", sites)}</span></div>
+      <div class="lg-phone-name" id="lg-theme-canvas-section-name"></div>
+      <div class="lg-phone-stage"><iframe id="lg-theme-canvas-frame" class="lg-theme-canvas-frame" title="Theme live preview" sandbox="allow-same-origin"></iframe></div>
+      <p class="lg-phone-says" id="lg-theme-canvas-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="lg-theme-rail" id="lg-theme-rail" data-pin="r2-theme-rail"><div id="lg-themes-panel-mount">${renderThemeSettings(isControl)}</div></div>
+  </div>
+  <script>${themesTabScript(true)}</script>
+</div>`;
+}
+
 export function renderThemesTabPanel(
   isControl: boolean,
   // P8-2 B4: the activation sites the canvas may preview under, threaded from
@@ -1949,6 +2111,7 @@ export function renderThemesTabPanel(
   // "Preview site" picker sat at x 403..621, off the 375px screen and with no
   // scrollable ancestor to bring it back. Wrapping stacks the panes instead of
   // clipping them, so every control stays reachable at 375.
+  if (v2) return renderThemesScreen(isControl, sites);
   return `<div class="lg-qpanel" data-panel="themes">
   <div class="lg-theme-3pane" data-lg-themes-tab data-is-control="${isControl ? "true" : "false"}" data-pin="8.4-themes-tab-layout" style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px">
     ${renderSectionChooserPane()}
