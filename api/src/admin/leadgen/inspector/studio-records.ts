@@ -1177,7 +1177,6 @@ export function studioRecordsScript(): string {
     // edited path's place takes what the editor now shows there. A cleared path drops the funnel's value, so the
     // saved theme's shows again.
     function editOwnValues(values, record, path) {
-      if (path === 'dyn.toast.corner') return;
       var keys = path.split('.'), saved = savedItem || {};
       var place = keys.slice(0, isObject(record[keys[0]]) || isObject(saved[keys[0]]) ? 2 : 1);
       var shown = pathValue(record, place), value = pathValue(record, keys);

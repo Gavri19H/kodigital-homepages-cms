@@ -231,7 +231,7 @@ registerInspectorWidget({
     if (!view.funnels) return null;
     var picked = m02Target(view), all = picked ? [picked] : view.funnels;
     var styled = all.filter(function (funnel) { return Object.keys((funnel.looks || {})[view.entry] || {}).length; }).length;
-    return !styled ? 'the whole funnel look' : styled === all.length ? 'the whole funnel look' : 'the whole funnel look, or the theme in a funnel without one,';
+    return !styled ? 'the theme' : styled === all.length ? 'the whole funnel look' : 'the whole funnel look, or the theme in a funnel without one,';
   }
   function m02Reset(slot) {
     var view = slot.m02;
