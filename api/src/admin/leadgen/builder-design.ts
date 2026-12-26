@@ -630,6 +630,110 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-entry=scr-answer-offer-map] .studio-mapping-table .studio-pair{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 [data-builder] [data-insp-entry=scr-answer-offer-map] .studio-mapping-table :is(.btn,button){padding:3px 8px;font-size:11px}
 [data-builder] [data-insp-entry=scr-answer-offer-map] .lg-insp-control:has(>[data-insp-widget-slot]>[data-studio-payload-preview]:empty){display:none}
+
+/* The quote host moves beside some panels and inside others. Leave the header,
+   visitor previews and Studio outside the panel control rules. */
+@scope (#lg-quote-editor) to (.lg-board-center,.lg-tpl2-center,.lg-theme-canvas-pane,.tm-preview,.builder-workbar,.lg-editor-head,[data-template-preview]) {
+  #lg-quote-editor :is(.lg-qpanel,[data-insp-host]) {
+    font:400 12.5px/1.45 var(--a-font);
+    & :is(.card-title,h2,h3){font:700 12.5px/1.45 var(--a-font);white-space:normal;overflow-wrap:anywhere;color:var(--a-ink)}
+    & :is(label,.form-label,legend,.lg-insp-label){font:600 10.5px/1.45 var(--a-font);text-transform:none;letter-spacing:normal;color:var(--a-muted)}
+    & :is(.form-label,legend){margin:9px 0 3px}
+    & .form-help{font:400 10.5px/1.45 var(--a-font);color:var(--a-faint);margin:3px 0}
+    & :is(select,textarea,input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=range],[type=color],[type=hidden])){
+      font:400 11.5px/1.45 var(--a-font);color:var(--a-ink);background:white;padding:6px 8px;
+      border:1px solid #E1E6EE;border-radius:7px;min-height:0;height:auto;min-width:0;max-width:100%;box-shadow:none}
+    & textarea{min-height:40px}
+    & select:not([multiple]){padding-right:23px;background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath fill='%236B7486' d='M0 0h8L4 5z'/%3E%3C/svg%3E") no-repeat right 8px center}
+    & input[type=number]{width:68px;border-radius:5px;font-weight:700;padding:2px 5px}
+    & :is(.btn,button):not([data-insp-option],[role=switch],[role=tab],[data-insp-screen],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-swi){
+      font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border-radius:7px}
+    & :is(.studio-tabs,.lg-insp-screens) button{font:600 11px/1.45 var(--a-font);border-radius:6px;padding:3px 8px}
+    & label:has(>input[type=checkbox]){
+      display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:5px 0;
+      border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+    & .lg-insp-toggle .form-label{font:inherit;color:inherit;margin:0}
+    & label>input[type=checkbox]{order:1;flex:none;margin:0 0 0 auto;appearance:none;width:26px;height:15px;min-height:0;
+      border:0;border-radius:999px;padding:2px;background:#CFD6E1}
+    & label>input[type=checkbox]:checked{background:var(--a-navy)}
+    & label>input[type=checkbox]::after{content:none}
+    & .lg-insp-chips:not(:has(>button:nth-child(6))){
+      display:flex;gap:0;flex-wrap:nowrap;border:1px solid #E1E6EE;border-radius:7px;background:white;
+      & button{flex:1 1 auto;min-width:0;border:0;border-radius:0;background:white;color:var(--a-muted);padding:5px 3px;font:600 10.5px/1.45 var(--a-font)}
+      & button+button{border-left:1px solid #EEF1F6}
+      & button:first-child{border-radius:6px 0 0 6px}
+      & button:last-child{border-radius:0 6px 6px 0}
+      & button[aria-pressed=true]{color:white;background:var(--a-navy)}
+    }
+    & table{width:100%;border-collapse:collapse;background:white;font-size:11.5px}
+    & :is(td,th){font:400 11.5px/1.45 var(--a-font);padding:3px 5px;border-bottom:1px solid #EEF1F6;text-align:left;white-space:normal}
+    & th{font-size:9.5px;font-weight:700;text-transform:uppercase;color:var(--a-muted);background:white;letter-spacing:.05em}
+  }
+}
+
+#lg-quote-editor [data-panel="dyn-flow"] {
+  &>[data-l12-flow]{display:none}
+  & [data-insp-host]{max-width:660px;margin:12px auto;border:1px solid var(--a-line);border-radius:9px;background:white}
+  & .builder-head{border-radius:9px 9px 0 0;gap:4px}
+  & .lg-insp-host-save{min-width:0}
+  & .lg-insp-host-save p{font-size:11.5px;overflow-wrap:anywhere}
+  & .lg-insp-host-save:has(p:not([hidden])){flex:1 1 100%;justify-content:space-between}
+  & [data-insp-host-save]{white-space:nowrap;flex:none}
+  & [data-insp-screen="scr-test-links"]::before{content:"▸"}
+  & [data-insp-screen="scr-test-links"][aria-expanded=true]::before{content:"▾"}
+  & .studio-tabs{flex-wrap:nowrap;margin-bottom:4px;padding-bottom:6px}
+  & .studio-tabs button{white-space:nowrap}
+  & .lg-insp-screens{flex-wrap:nowrap}
+  & .lg-insp-screens button{white-space:nowrap}
+  & .lg-insp-buttons [data-insp-action=test-link]:first-child{background:var(--a-navy);color:white;border-color:var(--a-navy)}
+  & .lg-insp-control{margin:0 0 5px}
+  & [data-insp-type=num]{display:flex;align-items:center;gap:5px}
+  & [data-insp-type=num] .form-label{margin:0}
+  & [data-insp-type=num] input{width:55px;text-align:center}
+  & [data-fo-sites] input{width:100%;margin:3px 0}
+  & [data-insp-entry=fn-visits] [data-insp-control]:has(>[data-insp-widget-slot="funnel-board"]):not([data-insp-unavailable]){display:none}
+  & [data-insp-entry=fn-visits] [data-l12-flow] :is([data-l12-part=ads],[data-l12-part=codes]){display:none}
+  & [data-insp-entry=fn-visits]:has([data-insp-tab="Progress"]:not([hidden])) [data-l12-part]:is([data-l12-part=screens],[data-l12-part=ab-names]){display:block}
+  & [data-insp-entry=fn-visits]:not(:has([data-insp-tab="Links to a screen"]:not([hidden]))) [data-l12-part=links],
+  & [data-insp-entry=fn-visits]:not(:has([data-insp-tab="From the link"]:not([hidden]))) [data-l12-part=from-link]{display:none}
+}
+#lg-quote-editor [data-insp-entry=fn-ab] [data-insp-control]:has([data-l12-flow])>.form-label{display:none}
+#lg-quote-editor [data-l12-flow] {
+  & [data-l12-part].card{padding:0;border:0;margin:8px 0}
+  & [data-l12-part]:not([data-l12-part=screens])>.card-title{display:none}
+  & :is([data-l12-part=from-link],[data-l12-part=screens],[data-l12-part=ab-names])>p:not([data-l12-no-questions],[data-l12-no-screens],[data-l12-no-versions],#l12-click-help){display:none}
+  & [data-l12-screens]{margin:6px 0;max-height: min(450px,52dvh);overflow:auto;border:1px solid var(--a-line);border-radius:9px}
+  & [data-l12-screen].card{padding:0 8px;border:0;border-radius:0;border-bottom:1px solid #EEF1F6}
+  & [data-l12-screen]:last-child{border-bottom:0}
+  & details[open]{padding-bottom:8px}
+  & summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;padding:5px;
+    font:600 11.5px/1.45 var(--a-font);color:var(--a-navy);border-radius:6px;overflow-wrap:anywhere}
+  & summary::before{content:"▸"}
+  & details[open]>summary::before{content:"▾"}
+  & details[open]>summary,& summary:hover{background:var(--a-tint)}
+  & [data-flow-state]{margin-left:auto;font:400 10.5px/1.45 var(--a-font);color:var(--a-muted);text-align:right}
+  & :is(label,td)>:is(input:not([type=checkbox]),select),& #l12-extra-click-ids{display:block;width:100%;margin-top:3px}
+  & [data-l12-show]{padding:0;border:0;margin:9px 0 0;min-inline-size:0}
+  & [data-l12-show] legend{margin:0 0 3px;padding:0}
+  & [data-l12-rule]{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 8px;margin:3px 0;
+    background:#F7F9FC;border:1px solid #E1E6EE;border-radius:7px}
+  & [data-l12-rule] :is(select,input:not([type=checkbox])){border-radius:5px;flex:1 1 94px;width:0}
+  & [data-l12-rule] select[name=rule_field]{flex-basis:155px}
+  & [data-l12-rule-choices]{flex-basis:100%}
+  & [data-l12-link]{padding:8px;margin-bottom:8px}
+  & [data-l12-site-links] .form-group{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  & [data-l12-site-links] label{flex:1;min-width:0;margin:0}
+  & table{table-layout:fixed;min-width:0}
+  & :is(th,td):last-child{width:86px}
+  & caption{text-align:left}
+  & [data-l12-status]{font-size:11.5px;overflow-wrap:anywhere}
+  & [data-l12-status]:empty{display:none}
+}
+@media(max-width:500px){
+  #lg-quote-editor [data-panel=dyn-flow] .studio-tabs button{padding-inline:5px}
+  #lg-quote-editor [data-l12-flow] [data-l12-rule] select[name=rule_field]{flex-basis:100%}
+  #lg-quote-editor [data-l12-flow] [data-l12-rule-remove]{margin-left:auto}
+}
 `;
 
 // Form-help is also used for actual data (including an auction's IF clause).

@@ -37,7 +37,7 @@ export const QUOTE_OFFER_SCREEN_TABS: Readonly<Record<(typeof QUOTE_OFFER_SCREEN
 // FIX-Z3 (review M8): the six "Funnel tools" screens the Templates switcher draws (spec/screens-engine.ts
 // quoteScreensScript) each open from the funnel editor tab a person looks for them on: opening that tab shows the
 // screen's new-editor panel (and its own block moves into it, as from the switcher). Visits and links shares the Flow
-// tab with Test links (Test links stays that tab's first screen; the switcher above it opens Visits and links).
+// tab with Test links. Visits opens first unless a link requested Test links.
 export const FUNNEL_TOOL_SCREEN_TABS: Readonly<Record<string, string>> = {
   "fn-board": "builder",
   "fn-ab": "ab",
@@ -67,7 +67,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var editorRoot = document.getElementById('lg-quote-editor');
   if (!inspector || !inspector.records || !editorRoot) return;
   var quote = editorRoot.getAttribute('data-quote-public-id');
-  var HOMES = ${jsonForScriptTag({ ...QUOTE_OFFER_SCREEN_TABS, ...FUNNEL_TOOL_SCREEN_TABS })};
+  var HOMES = ${jsonForScriptTag({ ...FUNNEL_TOOL_SCREEN_TABS, ...QUOTE_OFFER_SCREEN_TABS })};
   var BESIDE = ${jsonForScriptTag(BESIDE_TABS)};
   var MINE = Object.keys(HOMES);
   var TABS = ${jsonForScriptTag(connectionTabs)};
@@ -671,6 +671,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var id = button.getAttribute('data-insp-screen');
     var tab = HOMES[id] || 'templates';
     if (tab === 'templates') templateView('settings');
+    // The screen host handles the press in the bubble phase. On the same tab
+    // there is no tab class mutation to prepare the newly opened screen.
+    if (tab === 'dyn-flow') Promise.resolve().then(sync);
     if (activeTab() === tab) return;
     var tabButton = document.querySelector('.lg-qtab[data-tab="' + tab + '"]');
     if (tabButton) tabButton.click();

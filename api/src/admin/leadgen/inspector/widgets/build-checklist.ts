@@ -147,7 +147,11 @@ function checklistClient(inspectorV2 = true): string {
     var destinations = [], fixes = [];
 
     function tabPlace(tab, target) {
-      return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
+      ${inspectorV2 ? `if (tab === 'dyn-flow') return {
+        href:base + (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-test-links#tab=dyn-flow' + targetHash,
+        tab:tab, target:'[data-insp-screen="scr-test-links"]'
+      };
+      ` : ""}return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
     }
     function openPlace(index) {
       return fixes[index] && !fixes[index].inline ? fixes[index] : destinations[index];
@@ -223,7 +227,8 @@ function checklistClient(inspectorV2 = true): string {
         if (options && settings) { options.click(); settings.click(); }
       }
       var target = place.target && editor.querySelector(place.target);
-      if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
+      ${inspectorV2 ? `if (target && place.tab === 'dyn-flow' && target.getAttribute('aria-pressed') !== 'true') target.click();
+      ` : ""}if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;
     }
     root.addEventListener('click', function (event) {
