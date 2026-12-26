@@ -597,7 +597,7 @@ export async function putFunnelThemeHandler(c: AdminContext): Promise<Response> 
   // Whole themes replace the assignment. Own groups merge into the theme we read.
   let bumped: number | Response;
   if (own) {
-    bumped = await putFunnelOwnDyn(c, funnel, serialized);
+    bumped = await putFunnelOwnDyn(c, funnel, serialized.includes("\"soft\"") ? funnel.theme_json as string : serialized);
     if (bumped instanceof Response) return bumped;
   } else {
     const update = await c.env.DB.prepare(
