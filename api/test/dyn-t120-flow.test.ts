@@ -320,8 +320,6 @@ async function linkColours(p: Page): Promise<Finding[]> {
 
 async function design(p: Tab, screen: Screen, width: number, shot: string, common: Locator[], findings: Finding[],
   screenNames: string[]) {
-  await p.evaluate("document.fonts.ready.then(()=>true)");
-  await picture(p, shot);
   const region: Region = { root: flowRoot, tabs, tabsAt };
   // The shared judge treats a summary as a label, and reports only the first
   // 60 characters of a wrapping hint. Match the exact seeded names. Recheck
@@ -581,7 +579,9 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
     const state = await readFailure(p);
     findings.push(...state.map(f => ({ ...f, rule: "State" })));
     if (shot.endsWith("-timeout") && !state.some(f => f.rule === "Words")) {
-      const line = flow(p).getByText(notLoaded, { exact: true }).filter({ visible: true }).first();
+      // The text locator stops matching as soon as we plant Loading.
+      const line = await flow(p).getByText(notLoaded, { exact: true }).filter({ visible: true }).first().elementHandle();
+      if (!line) throw new Error("Reload notice disappeared before the Loading check");
       const html = await line.innerHTML();
       try {
         await line.evaluate((e: any) => { e.textContent = "Loading…"; });
@@ -1046,6 +1046,7 @@ for (const width of widths) describe(`${width}px`, () => {
         for (const [screen, shot, act] of views) {
           const findings: Finding[] = [];
           results.set(shot, findings);
+          let pictured = false;
           try {
             check(await flow(p).isVisible(), "missing Flow panel", shot);
             if (isRepair(shot)) {
@@ -1066,10 +1067,13 @@ for (const width of widths) describe(`${width}px`, () => {
                 common = [matchButtons(item).first(), matchButtons(item).last(), ...await visible(item, "[data-l12-rule] :is(select,input)").all()];
               }
             }
+            await p.evaluate("document.fonts.ready.then(()=>true)");
+            await picture(p, shot);
+            pictured = true;
             await design(p, screen, width, shot, common, findings, f.screenNames);
           } catch (error) {
             findings.push({ rule: "Clear", says: shot + " | " + String(error) + " | saw " + JSON.stringify(await seen(p)) });
-            await picture(p, shot);
+            if (!pictured) await picture(p, shot);
           }
         }
       }, group === "flow-condition-list" ? "two" : group === "long" ? "long" : isAnswerState(group) && answerStates[group].many ? "eight"
