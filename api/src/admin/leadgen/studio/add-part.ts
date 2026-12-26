@@ -673,12 +673,12 @@ export const module: StudioModule = {
         if (!palette.open || !groups.offsetHeight) return;
         initialFolds.disconnect();
         var stacked = window.matchMedia('(max-width:900px)').matches;
-        var bottom = Math.min(window.innerHeight, rail.getBoundingClientRect().top + rail.clientHeight);
+        var available = Math.min(rail.clientHeight, Math.ceil(window.innerHeight - rail.getBoundingClientRect().top - rail.clientTop));
         // Fold from the end so even collapsed headings and the link have room.
         var sections = groups.querySelectorAll('[data-part-group]');
         for (var i = sections.length - 1; i >= 0; i--) {
           if (stacked) sections[i].open = sections[i].getAttribute('data-part-group') === 'Parts · Questions';
-          else if (groups.getBoundingClientRect().bottom > bottom) sections[i].open = false;
+          else if (rail.scrollHeight > available) sections[i].open = false;
           else break;
         }
       });
