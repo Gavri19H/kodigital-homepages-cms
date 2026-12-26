@@ -60,7 +60,8 @@ export function screenHistory(): Partial<LgDynHooks> {
     const screen = engine.current();
     if (last && last.screen !== screen && time - last.time <= DOUBLE_TAP_MS &&
       Math.hypot(x - last.x, y - last.y) <= DOUBLE_TAP_PX) {
-      void event;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     } else if (button) press = { screen, time, x, y };
   }
   return {
