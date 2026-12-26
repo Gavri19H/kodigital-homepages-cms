@@ -2246,9 +2246,6 @@ export class LgEngine {
   // page. A single-section/legacy page's "structural last index" is just
   // itself, so this is byte-identical to the pre-amendment per-section walk.
   private advance(): void {
-    const w = window as unknown as { lgLast?: number };
-    if (Date.now() - (w.lgLast ?? 0) < 1090) return;
-    w.lgLast = Date.now();
     const section = this.currentSection();
     const current = this.si;
     this.enqueue("section_continue", section, {
