@@ -1280,7 +1280,7 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
         ? `Blocked (${errors} ${errors === 1 ? "error" : "errors"})`
         : warnings > 0
           ? `Ready (${warnings} ${warnings === 1 ? "warning" : "warnings"})`
-          : "Ready";
+          : "Ready to publish";
       return { verdict: errors === 0 ? "ok" : "blocked", errors, warnings, text };
     };
 
