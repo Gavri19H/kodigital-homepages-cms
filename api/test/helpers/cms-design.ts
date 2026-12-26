@@ -105,7 +105,7 @@ function measure(o: Region): Finding[] {
   }
   for (const g of new Set(all.filter(e => kind(e) === "button" && !mine(e)).map(e => e.parentElement as HTMLElement))) {
     const L = [...g.children].filter(e => seen(e) && kind(e) === "button"), y = L.map(e => box(e).top + box(e).height / 2);
-    if (getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
+    if (/flex/.test(getComputedStyle(g).display) && getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
   }
   for (const e of all) if (!mine(e) && e.matches("input[type=range], input[type=file], select[multiple], select[size]:not([size='1'])")) say("Controls", `not an approved control: ${e.getAttribute("type") || "open list"}`);
   for (const e of all) if (!mine(e) && e.matches("input[type=radio], input[type=checkbox], [role=switch]")) {
@@ -188,6 +188,7 @@ export async function labels(page: Page, root: string): Promise<string[]> {
 export async function picture(page: Page, screen: string): Promise<void> {
   const dir = process.env.DESIGN_PICS; if (!dir) return;
   mkdirSync(dir, { recursive: true });
+  await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish(); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"); // no picture half way through a change
   await page.screenshot({ path: join(dir, `${screen}-${page.viewportSize()!.width}.png`) });
 }
 const broken: string[] = [];
