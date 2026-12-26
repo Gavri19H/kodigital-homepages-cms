@@ -19,8 +19,12 @@ export const parts = (words: string): Obj[] => [{ type: "QuestionHeadline", ques
 export const control = (p: Page, id: string) => p.locator(`[data-insp-control="${id}"]:visible`).first();
 /** Presses until it stands there: a press can come before the page listens. */
 export async function until(p: Page, there: Locator, press: () => Promise<unknown>) {
-  for (let i = 0; i < 40 && !await there.isVisible(); i++) { await press().catch(() => {}); await p.waitForTimeout(200); }
-  await there.waitFor({ timeout: 2000 });
+  let last = "";
+  for (let i = 0; i < 12 && !await there.isVisible(); i++) {
+    await press().then(() => { last = ""; }, e => { last = String(e).slice(0, 300); });
+    await there.waitFor({ timeout: 1500 }).catch(() => {}); // a panel may be fetched first; a press too early would close it again
+  }
+  if (!await there.isVisible()) throw new Error(`set-up: ${there} never came; last press: ${last || "went through"}; at ${p.url()}; there: ` + (await p.locator("[data-insp-control]:visible").evaluateAll((all: any[]) => all.map(e => e.dataset.inspControl))).slice(0, 12).join(", "));
 }
 export const tap = (p: Page, sel: string, words?: RegExp) => p.locator(`${sel}:visible`).filter(words ? { hasText: words } : {}).first().click({ timeout: 2000 });
 export const option = (p: Page, id: string, name: string) => control(p, id).locator(`[data-insp-option="${name}"]`);
