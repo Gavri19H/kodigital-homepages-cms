@@ -438,6 +438,12 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 /* Under Screens the Save on top stores these same fields; a second one would only push the row down. */
 html:not([data-studio-embed]) [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden])) :is([data-insp-host-save],.builder-head:has([data-insp-host-status][hidden])){display:none}
+/* On another tab than its own the message of that Save takes no room; it is only read out. */
+[data-builder] #lg-quote-editor [data-insp-host-status][data-elsewhere],
+html:not([data-studio-embed]) [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden])) .builder-head,
+[data-builder] #lg-quote-editor .builder-head:has([data-elsewhere]):has(.lg-insp-screens[data-single-screen]):has([data-insp-host-save]:disabled){
+  position:absolute;width:1px;height:1px;min-height:0;margin:0;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-builder] #lg-quote-editor [data-elsewhere]~[data-insp-host-save]:disabled{display:none}
 /* The site is picked in Preview; the pickers of the two canvases follow it. */
 html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-select,div:has(>span>#lg-theme-site-select)){display:none!important}
 @media(max-width:640px){
@@ -455,6 +461,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .form-label{display:block;margin:0 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] :is(input:not([type=checkbox]),select){width:100%;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] :is(input,select){outline-offset:-2px}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .form-help{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238A93A3'/%3E%3C/svg%3E") calc(100% - 8px) 50%/8px 5px no-repeat}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle input::before{content:none}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle{display:flex;flex-direction:row;justify-content:space-between;align-items:center;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6}

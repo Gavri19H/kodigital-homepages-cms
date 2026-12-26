@@ -1538,6 +1538,7 @@ const TOP_PREVIEW = `  (function () {
       frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:'
         + (reply.body.page_margin ? '8px' : '0') + '}' + (view.css || '') + '</style></head><body>' + (view.html || '') + '</body></html>');
       watchCanvasLogo(frame);
+      frame.addEventListener('load', function () { frame.contentDocument.addEventListener('keydown', escape); });
       stage.appendChild(frame);
       fit();
     }
@@ -1572,7 +1573,8 @@ const TOP_PREVIEW = `  (function () {
     button.addEventListener('click', function () { show(panel.hidden); });
     site.addEventListener('change', function () { if (!panel.hidden) { ask(); } });
     document.addEventListener('click', function (event) { if (!panel.contains(event.target) && !button.contains(event.target)) { show(false); } });
-    document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !panel.hidden) { show(false); button.focus(); } });
+    function escape(event) { if (event.key === 'Escape' && !panel.hidden) { show(false); button.focus(); } }
+    document.addEventListener('keydown', escape);
     if (window.addEventListener) { window.addEventListener('resize', fit); }
   }());
 

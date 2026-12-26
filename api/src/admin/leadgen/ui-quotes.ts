@@ -184,7 +184,7 @@ const QUOTE_TABS_SCRIPT = `
 (function () {
   var editor = document.getElementById('lg-quote-editor'), nav = editor && editor.querySelector('.lg-qtabs');
   if (!nav || !window.MutationObserver) return;
-  var tabs = Array.prototype.slice.call(nav.querySelectorAll('.lg-qtab'));
+  var tabs = Array.prototype.slice.call(nav.querySelectorAll('.lg-qtab')), said = editor.querySelector('[data-insp-host-status]');
   function sync() {
     var active = nav.querySelector('.lg-qtab.active');
     if (!active) return;
@@ -197,6 +197,8 @@ const QUOTE_TABS_SCRIPT = `
     Array.prototype.forEach.call(nav.querySelectorAll('.lg-qrow'), function (row) {
       row.hidden = row.getAttribute('data-qrow') !== group || row.querySelectorAll('.lg-qtab').length < 2;
     });
+    // What the tabs' own Save says stands only on the tab where it was pressed; elsewhere it is still read out.
+    if (said) said.toggleAttribute('data-elsewhere', said.hasAttribute('data-said-on') && said.getAttribute('data-said-on') !== active.getAttribute('data-tab'));
   }
   // The board's screen is put back into its panel right after the press (quote-offer-screens.ts), so its strip answers then.
   window.__lgBoardTab = function (name) {
@@ -221,16 +223,27 @@ const QUOTE_TABS_SCRIPT = `
     if (toChecks) checks.click();
     else window.__lgBoardTab('Name').then(function () { openField(name.getAttribute('data-name-field'), 50); });
   });
-  // One thing at a time hangs under the bar.
+  // One thing at a time hangs under the bar. The list is closed here without a click: that one would close Preview again.
+  var list = editor.querySelector('.lg-editor-head [data-checklist-body]');
+  function closeList() { list.hidden = true; checks.setAttribute('aria-expanded', 'false'); }
   document.addEventListener('click', function (event) {
-    var list = editor.querySelector('.lg-editor-head [data-checklist-body]');
-    if (list && !list.hidden && event.target.closest('#lg-preview-show,#lg-publish-goto,.lg-qgroup,.lg-qtab,[data-insp-tab-btn],.lg-editor-head .builder-context>summary')) checks.click();
+    if (!list.hidden && !event.target.closest('.lg-editor-head .lg-build-checklist,[data-top-checks]')) closeList();
     if (event.target.closest('.lg-editor-head [data-checklist-hide]')) backToMenu();
   });
   // On a phone the list was opened from the menu, so closing it leads back there.
   function backToMenu() { if (!checks.getClientRects().length) menu.querySelector('summary').focus(); }
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && event.target.closest('.lg-editor-head .lg-build-checklist')) backToMenu();
+    if (event.key !== 'Escape') return;
+    if (!list.hidden) { closeList(); checks.focus(); backToMenu(); }
+    else if (event.target.closest('.lg-editor-head .lg-build-checklist')) backToMenu();
+    if (menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
+  });
+  // A press in a drawing (a frame of its own) never reaches this page, but it is a press beside what is open.
+  if (window.addEventListener) window.addEventListener('blur', function () {
+    window.setTimeout(function () {
+      var at = document.activeElement, open = menu.open || !list.hidden || editor.querySelector('#lg-preview:not([hidden])');
+      if (open && at && at.tagName === 'IFRAME') at.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }, 0);
   });
   nav.addEventListener('click', function (event) {
     var group = event.target.closest('.lg-qgroup');
@@ -241,6 +254,7 @@ const QUOTE_TABS_SCRIPT = `
   });
   var observer = new MutationObserver(sync);
   tabs.forEach(function (tab) { observer.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
+  if (said) observer.observe(said, { attributes: true, attributeFilter: ['data-said-on'] });
   sync();
 })();`;
 const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
