@@ -9,7 +9,8 @@ describe("boxes", () => {
     e = await startEditor();
     const made = async (p: string, b: Obj) => { const r = await e.call("POST", p, b); expect(r.status, r.text).toBe(201); return JSON.parse(r.text).public_id as string; };
     offer = await made("/offers", { ...base, offer_name: "Local offer", cap_enabled: true, cap_amount: 40, cap_timezone: "America/New_York", cap_count_by: "clicks", static_bid_value: 5 });
-    split = await made("/auctions", { auction_name: "Local split", activity: "quote_funnel", vertical: "auto", quote_id: get("SELECT id FROM leadgen_quotes WHERE public_id = ?", e.ids.quote).id });
+    const quote = await made("/quotes", { quote_name: "Local quote", activity: "quote_funnel", verticals: ["auto"] });
+    split = await made("/auctions", { auction_name: "Local split", activity: "quote_funnel", vertical: "auto", quote_id: get("SELECT id FROM leadgen_quotes WHERE public_id = ?", quote).id });
     placement = get("SELECT p.id FROM leadgen_offer_placements p JOIN leadgen_offers o ON o.id = p.offer_id WHERE o.public_id = ?", offer).id;
   }, T);
   afterAll(async () => { await e?.stop(); });
