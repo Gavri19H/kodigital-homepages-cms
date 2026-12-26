@@ -669,21 +669,23 @@ export const module: StudioModule = {
       var section = studio.state && studio.state();
       return section && section.public_id;
     }
-    function fetchUsage(fetch, url, options) {
+    // A standalone palette has no editor save guard.
+    function standaloneUsage(section, fetch) {
       ${SAVE_FETCH}
-      return saveFetch(url, options);
+      return saveFetch('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', {
+        credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
+      }).then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      });
     }
     function readCardUsage() {
       var section = currentSection();
       if (!section) return null;
       if (cardUsage && cardUsage.section === section) return cardUsage;
       var check = cardUsage = { section: section, count: null, fromPalette: palette && palette.open };
-      check.ready = fetchUsage(window.fetch || fetch, '/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', {
-        credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
-      }).then(function (response) {
-        if (!response.ok) throw new Error();
-        return response.json();
-      }).then(function (reply) {
+      var usage = studio.readUsage ? studio.readUsage(true) : standaloneUsage(section, window.fetch || fetch);
+      check.ready = usage.then(function (reply) {
         if (!Number.isSafeInteger(reply.live_funnels) || reply.live_funnels < 0) throw new Error();
         check.count = reply.live_funnels;
       }).catch(function () {
