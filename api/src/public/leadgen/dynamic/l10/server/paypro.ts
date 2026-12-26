@@ -141,7 +141,7 @@ interface CheckoutUrlInput {
 }
 
 export async function buildPayProCheckoutUrl(input: CheckoutUrlInput): Promise<string> {
-  const planId = input.planId;
+  const planId = requirePlanId(input.planId);
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", encoder.encode(input.signingKey),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -541,7 +541,7 @@ async function mintCheckout(
     funnel_source: checkoutFunnelSource(offer.label_settings, input.attribution),
   };
   const checkoutUrl = await buildPayProCheckoutUrl({
-    ...input, productId: product.provider_ref, planId: configuredAppPlanId(product.app_plan_id) ?? "",
+    ...input, productId: product.provider_ref, planId: configuredAppPlanId(product.app_plan_id) ?? product.id,
     variant: product.paypro_variant,
     userId: buyer.userId, email: buyer.email, parentDomain: paypro?.parent_domain, pageTemplate: paypro?.page_template,
     attribution, couponCode, testMode, signingKey, secretKey,
