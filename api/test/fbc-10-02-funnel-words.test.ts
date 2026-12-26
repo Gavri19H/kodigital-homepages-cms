@@ -105,8 +105,7 @@ it("uses funnel wording throughout the mounted editor, including accessible labe
   expect(doc.querySelector(".lg-qtabs")?.getAttribute("aria-label")).toBe("Funnel editor tabs");
   const rename = doc.getElementById("lg-quote-rename"); // its words are its name for a screen reader too
   expect(rename?.getAttribute("aria-label") ?? rename?.textContent).toBe("Rename funnel");
-  // The entry leads to the one field, under Screens, Name.
-  expect(doc.querySelector('[data-insp-control="fn-board/name/name"] .form-label')?.textContent).toBe("Name");
+  // The field it leads to is drawn by the script: its name for a screen reader is asked in r6-P15-board.test.ts.
   expect(doc.querySelector("[data-l12-no-sites]")?.textContent).toBe("Active site required");
 
   const words = doc.root.all().filter(node => node.tagName !== "SCRIPT" && node.tagName !== "STYLE").flatMap(node => [
