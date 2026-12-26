@@ -71,7 +71,7 @@ async function shown(at: Place): Promise<Answer[]> {
   await until(p, goesTo(p, l[0]!), () => p.locator(`${PANEL} summary`).filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 }));
   const out: Answer[] = [];
   for (const [n, label] of l.entries()) out.push([label, v[n]!, i[n]!, await goesTo(p, label).inputValue() || null]);
-  await shot(p, "answers-fold"); await p.locator(`${PANEL} [data-choice-field=label]`).first().evaluate((e: any) => e.scrollIntoView({ block: "center" })); await shot(p, "answers"); await p.context().close(); return out;
+  await goesTo(p, l[0]!).evaluate((e: any) => e.scrollIntoView({ block: "center" })); await shot(p, "answers-goes-to"); await p.locator(`${PANEL} [data-choice-field=label]`).first().evaluate((e: any) => e.scrollIntoView({ block: "center" })); await shot(p, "answers"); await p.context().close(); return out;
 }
 /** Removes answers and saves; the rest has to stand as it was, in the store and after a reload. */
 async function removed(c: Case, at: Place, label: string, want: Answer[], beside?: (p: Page) => Promise<void>, first = false) {

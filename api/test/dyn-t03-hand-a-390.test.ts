@@ -71,7 +71,7 @@ async function refused(c: Case, at: Box, s: Set, typed: string, first?: (p: Page
     c.note(`sent ${got.join(",") || "nothing"}; new on the page: ${said.map(t => `"${t}"`).join(", ").slice(0, 400) || "nothing"}`);
     c.ok("accepted", got.every(x => x >= 400), got);
     c.ok("no sentence names the box and the reason", named.length > 0);
-    await shot(p, at === CAP ? "daily-cap" : "auction-order", at.sel);
+    await shot(p, at === CAP ? "daily-cap" : "auction-order", at.sel); if (at === CAP) { await shot(p, "daily-cap-sentence", "[data-insp-host-save]"); c.note(`odd line: ${await p.getByText("could not be found").filter({ visible: true }).count()}`); }
     c.is("the box after the refusal", await boxOf(p, at).inputValue().catch(() => "gone"), typed);
   });
   c.is("the store changed", store() === before, true);
