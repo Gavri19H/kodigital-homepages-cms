@@ -1,8 +1,25 @@
+import { lookEntryOf } from "../../../../public/leadgen/dynamic/r6-m02/looks";
+import { rowsFor } from "../../../../public/leadgen/look/map/index";
+import { rowFor } from "../../../../public/leadgen/look/project";
+import { PART_ENTRIES } from "../../../../public/leadgen/look/save";
 import { isRecord, numberedPages, type CheckFinding, type CheckRule } from "./traps";
 
 // Children of these stand beside each other, so a Spacer there adds no height to its neighbour's space.
 const sideBySide = (node: Record<string, unknown>) => node.type === "Columns" || node.type === "GridContainer"
   || (node.type === "Stack" && isRecord(node.props) && node.props.direction === "horizontal");
+
+// The part's own space on one side adds height at some width. Its outer elements are the one its "Space above and below" is
+// mapped to and the slot around it. A look wins over the older setting, a value for one width over the look's plain one.
+const ownSpace = (node: Record<string, unknown>, side: "place.above" | "place.below"): boolean => {
+  const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : {};
+  const older = isRecord(dyn.spacing) ? dyn.spacing.space_above_below : undefined;
+  const row = rowsFor(lookEntryOf(PART_ENTRIES, node) ?? "").find(r => r.binding.path === "props.dyn.spacing.space_above_below");
+  const outer = [row && rowFor(row, node).role, "slot"].map(role => role && isRecord(node.look) ? node.look[role] : undefined).filter(isRecord);
+  return ["", "@phone", "@desktop"].some(width => {
+    const set = outer.flatMap(look => look[side + width] ?? look[side] ?? []);
+    return (set.length ? set : [older]).some(v => typeof v === "number" ? v > 0 : typeof v === "string" && !/^(-.*|none|0(px)?)?$/.test(v));
+  });
+};
 
 // R8-058. "Space above and below" is a margin on the part (l3/options.ts spacingOption). A Spacer next to it adds its own height.
 export const spaceTwice: CheckRule = model => {
@@ -14,10 +31,8 @@ export const spaceTwice: CheckRule = model => {
       for (const [i, raw] of nodes.entries()) {
         if (!isRecord(raw)) continue;
         ordinal++;
-        const dyn = isRecord(raw.props) && isRecord(raw.props.dyn) ? raw.props.dyn : {};
-        const space = isRecord(dyn.spacing) ? dyn.spacing.space_above_below : undefined;
-        if (stacked && raw.type !== "Spacer" && typeof space === "string" && space !== "none"
-          && (isSpacer(nodes[i - 1]) || isSpacer(nodes[i + 1]))) {
+        if (stacked && raw.type !== "Spacer"
+          && ((isSpacer(nodes[i - 1]) && ownSpace(raw, "place.above")) || (isSpacer(nodes[i + 1]) && ownSpace(raw, "place.below")))) {
           const qid = typeof raw.question_id === "string" ? raw.question_id : undefined;
           const key = `space_twice.${section}.${qid ?? `#${ordinal}`}`;
           findings.set(key, { rule: "space_twice", key, level: "warning", section, qid, tab: "style",
