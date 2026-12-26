@@ -1307,7 +1307,7 @@ export function studioRecordsScript(): string {
         // Emptying a group's last value reports its parents too. They are no change of their own.
         var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
           .sort(function (a, b) { return b.length - a.length; });
-        var edited = paths.filter(function (path) { return parents.indexOf(path) === -1 && pathValue(record, path.split('.')) != null; });
+        var edited = paths.filter(function (path) { return parents.indexOf(path) === -1; });
         return request(savedThemeUrl(row), { headers: lookVersion }).then(function (theme) {
           if (!theme.body || !theme.body.item) throw new Error(couldNotLoad);
           savedItem = theme.body.item;
