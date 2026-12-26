@@ -8,6 +8,49 @@ export const flowEditorScript = `(function () {
   var visits = editor.querySelector('[data-insp-entry="fn-visits"]');
   if (!flow || !visits) return;
 
+  // The inspector owns these inputs. Keep the native collector in step even
+  // when its initial GET finishes after a switch was edited.
+  var adsId = 'fn-visits/from-the-link/keep-ad-details-for-90-days';
+  var mirrors = {
+    remember: 'fn-visits/progress/remember-progress',
+    days: 'fn-visits/progress/keep-progress-for',
+    ads: adsId,
+    codes: 'fn-visits/from-the-link/apply-codes-from-the-link-promo-coupon-ref',
+    test_all: 'scr-test-links/content/treat-every-visit-as-a-test'
+  };
+  var pending = {};
+  Object.keys(mirrors).forEach(function (key) {
+    var source = editor.querySelector('[data-insp-control="' + mirrors[key] + '"] [data-insp-input]');
+    var target = flow.querySelector('[name="' + key + '"]');
+    function update() {
+      if (key === 'days') target.value = source.value;
+      else target.checked = source.checked;
+      if (flow.syncSave) flow.syncSave();
+      else pending[key] = update;
+    }
+    if (!source) return;
+    source.addEventListener('input', update);
+    source.addEventListener('change', update);
+  });
+  var saved = [];
+  inspector.flowSaved = function (record, paths) {
+    if (flow.acceptSettings) flow.acceptSettings(record, paths);
+    else saved.push({ record: record, paths: paths });
+  };
+  flow.restoreEdits = function () {
+    saved.forEach(function (item) { flow.acceptSettings(item.record, item.paths); });
+    saved = [];
+    Object.keys(pending).forEach(function (key) { pending[key](); });
+    pending = {};
+  };
+  var ids = flow.querySelector('[name="extra_click_ids"]');
+  function editIds() { inspector.onInput(adsId); }
+  ids.addEventListener('input', editIds);
+  ids.addEventListener('change', editIds);
+  inspector.collectFlowAds = function (ads) {
+    if (flow.collectIds) flow.collectIds(ads);
+  };
+
   var slot = visits.querySelector('[data-insp-widget-slot="funnel-board"]');
   function placeFlow() {
     // coverRows follows Links and From the link. The form itself must also
@@ -42,6 +85,15 @@ export const flowEditorScript = `(function () {
   caption('[data-insp-control$="/mark-as-a-test-visit"] .form-label', 'Mark test visit');
   caption('[data-insp-control$="/force-a-product-offer"] .form-label', 'Force offer');
   caption('[data-insp-control^="scr-test-links/content/start-fresh"] .form-label', 'Start fresh');
+  var fresh = editor.querySelector('[data-insp-control^="scr-test-links/content/start-fresh"]');
+  if (fresh) {
+    var hint = document.createElement('div');
+    hint.className = 'form-help';
+    hint.textContent = 'Clears saved answers and timers.';
+    fresh.appendChild(hint);
+  }
+  caption('[data-insp-entry="fn-visits"] [data-insp-tab-btn="Links to a screen"]', 'Screen links');
+  caption('[data-l12-part="links"] .card-title', 'Screen links');
   var makeLink = editor.querySelector('[data-insp-action="test-link"]');
   if (makeLink) {
     makeLink.setAttribute('aria-label', makeLink.textContent);
@@ -84,6 +136,9 @@ export const flowEditorScript = `(function () {
     var details = document.createElement('details');
     var summary = document.createElement('summary');
     summary.appendChild(row.querySelector('[data-l12-screen-name]'));
+    var state = document.createElement('span');
+    state.className = 'lg-flow-state';
+    summary.appendChild(state);
     details.appendChild(summary);
     details.appendChild(row.querySelector('[name="report_name"]').closest('label'));
     var show = row.querySelector('[data-l12-show]');
@@ -92,6 +147,21 @@ export const flowEditorScript = `(function () {
     row.querySelector('[name="quiz_end"]').parentNode.lastChild.nodeValue = ' End quiz here';
     while (row.firstChild) details.appendChild(row.firstChild);
     row.appendChild(details);
+    var back = row.querySelector('[name="back"]');
+    var address = row.querySelector('[name="address"]');
+    var end = row.querySelector('[name="quiz_end"]');
+    function describe() {
+      var parts = [];
+      if (show.querySelector('[data-l12-rule]')) parts.push('when');
+      if (back.value) parts.push(back.value === ':stay' ? 'Stay' : 'Back to ' + back.options[back.selectedIndex].textContent);
+      if (address.value.trim()) parts.push('/' + address.value.trim());
+      if (end.checked) parts.push('ends quiz');
+      state.textContent = parts.join(' · ');
+    }
+    row.addEventListener('input', describe);
+    row.addEventListener('change', describe, true);
+    new MutationObserver(describe).observe(show.querySelector('[data-l12-show-rows]'), { childList: true });
+    describe();
     details.addEventListener('toggle', function () {
       if (details.open) details.scrollIntoView({ block: 'nearest' });
     });

@@ -647,6 +647,7 @@ export function studioRecordsScript(): string {
           confirmedProgress[group] = saved[group];
         });
       }
+      if (flow && saved && inspector.flowSaved) inspector.flowSaved(record, paths);
       if (def.assigned) def.assigned(funnel, record);
       return cached;
     }
@@ -905,6 +906,13 @@ export function studioRecordsScript(): string {
       funnel = row;
       pending = cached = etag = undefined;
       failedFramePaths = unansweredFrame = null;
+    };
+    if (flow && quoteEditor) inspector.acceptFlow = function (edited, changed) {
+      if (!cached || !changed.some(function (key) { return ['ads', 'remember', 'codes', 'test_all'].includes(key); })) return;
+      var updated = JSON.parse(snapshot);
+      changed.forEach(function (key) { copyPath(updated, edited, [key], 0); });
+      inspector.records(owner, provider, remember(updated));
+      inspector.refreshChanges();
     };
     if (owner === 'frame') provider.target = function () { return funnel && funnel.public_id; };
     // With every failed field reverted, saveOwner has no change to submit.

@@ -172,9 +172,10 @@ const flowScript = (v2: boolean) => `(function () {
     });
     setRows(settings, 'links', links);
     if (field('ads').checked) {
-      var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
+      ${v2 ? `if (!settings.ads) settings.ads = {};
+      root.collectIds(settings.ads);` : `var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
       if (!settings.ads) settings.ads = {};
-      setRows(settings.ads, 'extra_click_ids', names);
+      setRows(settings.ads, 'extra_click_ids', names);`}
     } else delete settings.ads;
     setOptional(settings, 'codes', field('codes').checked);
     setOptional(settings, 'test_all', field('test_all').checked);
@@ -384,7 +385,10 @@ const flowScript = (v2: boolean) => `(function () {
     quizEnd.addEventListener('change', function () {
       if (!quizEnd.checked) return;
       Array.prototype.forEach.call(screenRows.querySelectorAll('[name="quiz_end"]'), function (box) {
-        if (box !== quizEnd) box.checked = false;
+        ${v2 ? `if (box !== quizEnd && box.checked) {
+          box.checked = false;
+          box.dispatchEvent(new Event('change'));
+        }` : "if (box !== quizEnd) box.checked = false;"}
       });
     });
     if (saved) {
@@ -447,7 +451,10 @@ const flowScript = (v2: boolean) => `(function () {
       if (selector === '[data-l12-save]') button.ariaBusy = 'true';
       controls.setAttribute('disabled', '');
       status.textContent = '';
-      Promise.resolve().then(action).catch(showError).then(function () {
+      ${v2 ? `var inspector = window.__LG_INSPECTOR__;
+      var run = selector === '[data-l12-save]' && inspector && inspector.enqueue
+        ? inspector.enqueue(action) : Promise.resolve().then(action);
+      run` : "Promise.resolve().then(action)"}.catch(showError).then(function () {
         if (selector === '[data-l12-save]') button.ariaBusy = 'false';
         controls.removeAttribute('disabled');
       });
@@ -516,7 +523,29 @@ const flowScript = (v2: boolean) => `(function () {
     // without a change never writes (a stored Flow turns a live funnel dynamic).
     // INT-M18: combined with WC-10c's diffed save below (INT-F10 gating + L10 only-changed-settings save).
     var save = find('[data-l12-save]');
-    var clean;
+    var clean;${v2 ? `
+    root.collectIds = function (ads) {
+      var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
+      setRows(ads, 'extra_click_ids', names);
+    };
+    // Advance only the groups the inspector actually stored. Native row
+    // changes still compare against the same opening values.
+    root.acceptSettings = function (record, paths) {
+      var baseline = JSON.parse(clean || '{}');
+      paths.forEach(function (path) {
+        var key = path.split('.')[0];
+        if (['ads', 'remember', 'codes', 'test_all'].indexOf(key) < 0) return;
+        if (record[key] === undefined) {
+          delete settings[key];
+          delete baseline[key];
+        } else {
+          settings[key] = JSON.parse(JSON.stringify(record[key]));
+          baseline[key] = settings[key];
+        }
+      });
+      clean = JSON.stringify(baseline);
+      syncSave();
+    };` : ""}
     function signature() {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
     }
@@ -563,13 +592,17 @@ const flowScript = (v2: boolean) => `(function () {
             if (edited[key] === undefined) delete settings[key];
             else settings[key] = JSON.parse(JSON.stringify(edited[key]));
           });
-          status.textContent = 'Saved';
-          clean = signature();
+          ${v2 ? `var inspector = window.__LG_INSPECTOR__;
+          if (inspector && inspector.acceptFlow) inspector.acceptFlow(edited, changed);
+          ` : ""}status.textContent = 'Saved';
+          clean = ${v2 ? "JSON.stringify(edited)" : "signature()"};
           syncSave();
         });
       });
     });
-    clean = signature();
+    clean = signature();${v2 ? `
+    root.syncSave = function () { syncDays(); syncSave(); };
+    if (root.restoreEdits) root.restoreEdits();` : ""}
     syncSave();
     controls.removeAttribute('disabled');
   }

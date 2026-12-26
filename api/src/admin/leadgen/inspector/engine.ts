@@ -1831,6 +1831,19 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
+    // The native click-ID box and the presence switch share one saved group.
+    // Include the box in the same draft, even when only its text changed.
+    var adsControl = 'fn-visits/from-the-link/keep-ad-details-for-90-days';
+    if (session.state.touched.has(adsControl) && result.record.ads && window.__LG_INSPECTOR__.collectFlowAds) {
+      var ads = cloneRecord(result.record.ads);
+      window.__LG_INSPECTOR__.collectFlowAds(ads);
+      if (JSON.stringify(ads) !== JSON.stringify(result.record.ads)) {
+        result.record = Object.assign({}, result.record, { ads: ads });
+        if (result.paths.indexOf('ads') < 0) result.paths.push('ads');
+        result.changed = true;
+        writes.set('ads', { control: adsControl, path: 'ads' });
+      }
+    }
     removeEmptyAnswerLook(result.record, result.paths);
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];

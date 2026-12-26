@@ -794,6 +794,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 }
 #lg-quote-editor [data-insp-entry=fn-ab] [data-insp-control]:has([data-l12-flow])>.form-label{display:none}
 #lg-quote-editor [data-l12-flow] {
+  & [data-l12-part=from-link]:not(:has([name=ads]:checked)) > :is([for=l12-extra-click-ids],#l12-extra-click-ids,#l12-click-help){display:none}
   & [data-l12-part].card{padding:0;border:0;margin:8px 0}
   & [data-l12-part]:not([data-l12-part=screens])>.card-title{display:none}
   & :is([data-l12-part=from-link],[data-l12-part=screens],[data-l12-part=ab-names])>p:not([data-l12-no-questions],[data-l12-no-screens],[data-l12-no-versions],#l12-click-help){display:none}
@@ -801,12 +802,15 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-l12-screen].card{padding:0 8px;border:0;border-radius:0;border-bottom:1px solid #EEF1F6}
   & [data-l12-screen]:last-child{border-bottom:0}
   & details[open]{padding-bottom:8px}
-  & summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;padding:5px;
+  & summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;padding:3px 5px;
     font:600 11.5px/1.45 var(--a-font);color:var(--a-navy);border-radius:6px;overflow-wrap:anywhere}
   & summary::before{content:"▸"}
   & details[open]>summary::before{content:"▾"}
   & details[open]>summary,& summary:hover{background:var(--a-tint)}
-  & [data-l12-screen-name]{font-weight:600}
+  & :is([data-l12-screen-name],.lg-flow-state){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & [data-l12-screen-name]{font-weight:600;flex-shrink:0;max-width:75%}
+  & .lg-flow-state{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
+  & .lg-flow-state:empty,& details[open] .lg-flow-state{display:none}
   & :is(label,td)>:is(input:not([type=checkbox]),select),& #l12-extra-click-ids{display:block;width:100%;margin-top:3px}
   & [data-l12-show]{background:white;padding:0;border:0;margin:9px 0 0;min-inline-size:0}
   & [data-l12-show] legend{margin:0 0 3px;padding:0}

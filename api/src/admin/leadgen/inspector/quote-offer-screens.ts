@@ -424,7 +424,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     });
     row.appendChild(list);
   }
+  var linkGeneration = 0;
   function clearLink() {
+    linkGeneration++;
     testLink = null;
     inspector.readonly('test-link.url', function () { return undefined; });
     say(LINK + 'btns-6', '');
@@ -485,6 +487,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     offers();
     var source = flowOffer();
     if (source && typeof MutationObserver === 'function') new MutationObserver(offers).observe(source, { childList: true });
+    var all = input('treat-every-visit-as-a-test');
+    if (all) all.addEventListener('change', clearLink);
     mark.addEventListener('change', markChanged);
     offer.addEventListener('change', forceChanged);
     if (fresh) fresh.addEventListener('change', clearLink);
@@ -501,6 +505,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (offer && offer.value) body.force = offer.value;
     if (fresh && fresh.checked) body.fresh = true;
     clearLink();
+    var generation = linkGeneration;
     say(id, 'Making the test link…');
     fetch('/api/admin/leadgen/dyn/l8/test-link', {
       method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
@@ -510,11 +515,14 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
         return json;
       });
     }).then(function (link) {
+      if (generation !== linkGeneration) return;
       testLink = link;
       inspector.readonly('test-link.url', function () { return link.url; });
       otherSites((link.links || []).slice(1));
       say(id, 'Valid for 7 days.' + (link.warning ? ' ' + link.warning : ''));
-    }, function (error) { say(id, error && error.message ? error.message : 'Could not make a test link.'); });
+    }, function (error) {
+      if (generation === linkGeneration) say(id, error && error.message ? error.message : 'Could not make a test link.');
+    });
   });
 
   // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"
