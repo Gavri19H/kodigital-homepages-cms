@@ -36,6 +36,8 @@ export type PaymentSuccessExtra = {
   contentName?: string;
   addonId?: string;
   addonName?: string;
+  /** Another tab of this browser has already reported this purchase. */
+  replay?: true;
 };
 export type PaymentResult = Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0] & PaymentSuccessExtra;
 export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
@@ -307,6 +309,9 @@ export async function finalizeAway(quote: string, away: AwayReturn, testAll: boo
     throw new Error();
   } finally { clearTimeout(timer); }
 }
+/** The purchase is known in this browser, from this tab or another one (l9/client/guards.ts). */
+export const purchased = (): boolean => runtime.c?.("ruleValue", "dyn:l9:has_purchased") === "yes";
+
 const attemptKey = (quote: string): string => "lg-dyn-pay:" + quote;
 const proofKey = (id: string): string => "lg_dyn_ft_" + id;
 const pendingKey = (quote: string, id = ""): string => "lg-dyn-finalize:" + quote + ":" + id;
@@ -357,13 +362,48 @@ export function readBankToken(attemptId: string): string | null {
   } catch { return null; }
 }
 
-export function clearBankToken(quote: string, attemptId: string): void {
+// The shared entry of a reported purchase. It holds nothing but the word and its end.
+function reported(key: string): boolean {
+  try {
+    const entry = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    return entry?.reported === true && entry.expiresAt > Date.now();
+  } catch { return false; }
+}
+
+// The page's own record (l9/client/pay.ts) or the event of a Checkout without one (pack-checkout.ts).
+function recorded(quote: string, transactionId: string): boolean {
+  const storage = window.sessionStorage;
+  return !!storage.getItem("lg-dyn-moment:" + quote + ":" + transactionId) ||
+    JSON.parse(storage.getItem("lg_dyn_l9_purchase:" + quote) ?? "null")?.transactionId === transactionId;
+}
+
+/** Tabs that hold the same receipt report it one after the other. Only the first one counts it. */
+export async function reportOnce(quote: string, { attemptId, subscriptionId }: SavedAttempt, report: (replay: boolean) => void): Promise<void> {
+  const key = pendingKey(quote, attemptId);
+  let ran = false;
+  function run() {
+    ran = true;
+    let shared = false;
+    try { shared = window.localStorage.getItem(key) !== null; } catch { /* Storage unavailable. */ }
+    report(reported(key));
+    // A purchase that was never shared has no other tab to tell. One that no part here recorded stays for the other tab.
+    if (shared) try { if (recorded(quote, subscriptionId)) window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
+  }
+  try { await window.navigator.locks.request(key, { signal: AbortSignal.timeout(2000) }, run); }
+  catch (error) { if (ran) throw error; }
+  // An older browser, a refused lock, or a tab that never gave it back. Nothing waits between the check and the mark.
+  if (!ran) run();
+}
+
+/** `declined` leaves a word for the other tabs: they needn't wait for this attempt. The next page load removes it. */
+export function clearBankToken(quote: string, attemptId: string, declined = false): void {
   forgetAwayReturn(quote, attemptId);
   try {
     window.sessionStorage.removeItem(proofKey(attemptId));
     window.sessionStorage.removeItem(pendingKey(quote, attemptId));
   } catch { /* Storage unavailable. */ }
-  try { window.localStorage.removeItem(pendingKey(quote, attemptId)); } catch { /* Storage unavailable. */ }
+  try { if (!reported(pendingKey(quote, attemptId))) window.localStorage.removeItem(pendingKey(quote, attemptId)); } catch { /* Storage unavailable. */ }
+  if (declined) try { window.localStorage.setItem(pendingKey(quote, attemptId), DECLINED); } catch { /* Storage unavailable. */ }
 }
 
 type Confirmation = { attempt: SavedAttempt; token: string | null };
@@ -380,6 +420,7 @@ function validConfirmation(attempt: SavedAttempt | undefined, expiresAt: unknown
     (attempt.fallback === undefined || nonempty(attempt.fallback?.offerId) && nonempty(attempt.fallback?.productId));
 }
 function readLocalConfirmation(storage: Storage, key: string, prefix: string): Confirmation | undefined {
+  if (reported(key)) return;
   try {
     const record = JSON.parse(storage.getItem(key) ?? "null");
     // Older tabs stored the signed proof here before the server issued a cookie.
@@ -404,6 +445,7 @@ export function otherConfirmations(quote: string): Confirmation[] {
           const record = readLocalConfirmation(storage, key, prefix);
           if (record) pending.set(record.attempt.attemptId, record);
         } else {
+          if (reported(key)) continue;
           const attempt = loadAttempt(quote, key);
           if (!attempt || attempt.paymentMethod === "paypro" || attempt.succeeded || key !== prefix + attempt.attemptId) continue;
           const token = readBankToken(attempt.attemptId);
@@ -413,6 +455,22 @@ export function otherConfirmations(quote: string): Confirmation[] {
     } catch { /* Either store can be unavailable independently. */ }
   }
   return [...pending.values()];
+}
+
+const DECLINED = '{"declined":true}';
+/** The attempts of this browser that a tab has sent to the card company, and those it declined.
+ *  `dropped` are those this page gave up itself. A browser that doesn't let its tabs share anything names only them. */
+export function sharedAttempts(quote: string, dropped: readonly string[] = []): { confirming?: string[]; declined?: string[] } {
+  const prefix = pendingKey(quote);
+  try {
+    const storage = window.localStorage;
+    const confirming: string[] = [], declined = [...dropped];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) (storage.getItem(key) === DECLINED ? declined : confirming).push(key.slice(prefix.length));
+    }
+    return { confirming, ...(declined.length && { declined }) };
+  } catch { return dropped.length ? { declined: [...dropped] } : {}; }
 }
 
 export function cleanPayProReturnUrl(url: URL): URL {

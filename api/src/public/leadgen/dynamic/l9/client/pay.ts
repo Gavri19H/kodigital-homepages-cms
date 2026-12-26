@@ -18,6 +18,8 @@ type PaymentReqExtra = {
   emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount; names?: (pressed?: boolean) => ("regular" | "renewal" | "crossed")[];
 };
 type PaymentSuccessExtra = {
+  /** Another tab has already reported this purchase. */
+  replay?: true;
   planName?: string;
   planType?: string;
   firstPurchase?: "first" | "returning" | "unknown";
@@ -204,7 +206,7 @@ export function recordPurchase(result: PaymentSuccess, planKey: string, quote: s
   paymentState.purchase = { ...(receiptFields(result, false) as PaymentSuccess), planKey };
   save(key, paymentState.purchase);
   notify();
-  return replay ? "replay" : "new";
+  return replay || result.replay ? "replay" : "new";
 }
 
 function totalPrompt(child: HTMLElement): string | null | undefined {
