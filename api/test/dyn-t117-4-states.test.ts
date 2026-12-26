@@ -168,11 +168,18 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     expect(said.filter(t => /failed to fetch|networkerror|load failed|typeerror|undefined|\[object/i.test(t)), JSON.stringify(said)).toEqual([]); expect(said.some(t => t.split(" ").length >= 4), "a sentence: " + JSON.stringify(said)).toBe(true); expect(said).not.toContain("Saved."); expect(await (await field(page, "Name")).inputValue()).toBe("Summer"); expect(w.stored()).toBe("Member cover");
   });
 
-  it(`T117.4 probe ${width}`, T, async () => {
-    w = await startWorld(width); await byEdit(w); const page = w.page, L = async (what: string) => say(`probe ${what}`, { panel: String(await page.evaluate("T117.panel()")).slice(0, 1500), press: (await page.evaluate("T117.clicks('body')") as string[]).join(" | ").slice(0, 900) });
-    const F = async (what: string) => say(`probe ${what}`, { fields: await page.evaluate(`[...document.querySelectorAll("input, select, textarea")].filter(e => T117.seen(e) && !/checkbox/.test(e.type)).map(e => [e.type, e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.placeholder, e.value])`), press: (await page.evaluate("T117.clicks('body')") as string[]).slice(10).join(" | ").slice(0, 700), dots: await dots(page), words: (await words(page)).slice(0, 45).join(" | ") });
-    await pick(page, "Data"); await press(page, "Web address"); await settle(page); await page.locator("button").filter({ hasText: /^\s*Amplitude\s*$/, visible: true }).last().click(); await settle(page); await F("Amplitude");
-    const keys = page.locator("input[type=password]:visible, input[aria-label*=ey i]:visible"); say("probe keys", await keys.count()); if (await keys.count()) { await keys.first().fill("made-up-0123456789abcdef0123456789"); await F("key typed"); }
-    await again(); await pick(page, "Logic", "Flow"); await press(page, "Add a link answer"); await settle(page); await F("Flow"); await (await field(page, "Link word")).fill("plan").catch(e => say("probe link word", String(e).slice(0, 200))); await F("Flow typed"); await onTop(page, "Save"); await page.waitForTimeout(1500); await F("Flow saved"); await bar(page); await top(page); await hand(page, "Look", "[data-t117=tabs]"); await page.waitForTimeout(1000); await F("Flow left"); void L;
+  it(`T117.4 row 12 ${width} Data: a stored connector key leaves no dot`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Data"); await press(page, "Web address"); await settle(page);
+    await page.locator("button").filter({ hasText: /^\s*Amplitude\s*$/, visible: true }).last().click(); await settle(page); await page.locator("input[type=password]:visible").first().fill("made-up-value-for-the-test"); await bar(page);
+    const before = await words(page), n = w.writes.length; await page.locator("button").filter({ hasText: /^\s*Save\s*$/, visible: true }).locator("xpath=self::*[not(ancestor::*[@data-t117='bar'])]").first().click(); await page.waitForTimeout(2500); await settle(page);
+    const said = (await words(page)).filter(t => !before.includes(t)); say(`row 12 ${width}`, { said, writes: w.writes.slice(n).map(x => x.method + " " + x.path.slice(-50)), dots: await dots(page) });
+    expect(w.writes.length, "stored: " + JSON.stringify(said)).toBeGreaterThan(n); expect(await dots(page), "no dot once the key is stored: " + JSON.stringify(said)).toEqual([]);
+    w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); expect(w.asked, "Back doesn't ask").toEqual([]);
+  });
+
+  it(`T117.4 row 13 ${width} Logic, Flow: a typed link word shows the dot, and Back asks`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Logic", "Flow"); await press(page, "Add a link answer"); await settle(page); await (await field(page, "Link word")).fill("plan");
+    for (let i = 0; i < 20 && !(await dots(page)).length; i++) await page.waitForTimeout(150); const d = await dots(page); w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200);
+    expect({ dot: d.length > 0, asks: w.asked.length > 0 }).toEqual({ dot: true, asks: true });
   });
 });
