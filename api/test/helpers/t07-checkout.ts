@@ -547,7 +547,9 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const pay = { type: "Checkout", question_id: "shop_pay",
     props: { source: { offer: shown }, mode: "buy", show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total",
       ...(setup.apart !== true && { picked_first: buy.props.picked_first }) } };
-  const checkout = await screen("Choose your plan", [buy, ...(setup.apart === true ? [pay] : []),
+  if ((globalThis as any).P48?.hide) Object.assign(buy, { conditional: { when: "goal", op: "eq", value: "lose" } });
+  const checkout = await screen("Choose your plan", [...((globalThis as any).P48?.hide ? [{ type: "ButtonAnswerGroup", question_id: "q_goal", question_key: "goal", internal_field: "goal", answer_type: "enum",
+    choices: [{ label: "Lose weight", value: "lose", analytics_id: "lose" }, { label: "Keep fit", value: "keep", analytics_id: "keep" }] }] : []), buy, ...(setup.apart === true ? [pay] : []),
     ...(setup.apart === "screen" ? [{ type: "ContinueButton", question_id: "shop_on", props: { label: "On to the payment" } }] : [])]);
   const payPart = typeof setup.apart === "string" && await screen("Pay for your plan", [pay]);
   const upsell = setup.addon && await screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: shown }, mode: "one_tap",
