@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { addSite } from "./helpers/x06-a2-sqlite";
 import { publishChecks } from "./helpers/publish-checks";
 const p = publishChecks();
 it("split levels: draft, live, paused", async () => {
@@ -9,7 +10,8 @@ it("split levels: draft, live, paused", async () => {
   await p.place([plans]);
   const level = async () => (await p.rows("checkout_not_connected")).map((r: any) => r.severity).join(); // eslint-disable-line
   const seen: string[] = [await level()];
-  const site = p.sqlite.prepare("SELECT id AS site_id FROM sites LIMIT 1").get() as { site_id: string };
+  addSite(p.sqlite as never, "p48", "Shop", "health");
+  const site = { site_id: "p48" };
   p.sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES (?, ?, 1, 'p48')").run(site.site_id, p.quote.id);
   seen.push(await level());
   p.sqlite.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = '2099-01-01 00:00:00'").run();

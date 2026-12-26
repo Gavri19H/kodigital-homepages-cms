@@ -114,6 +114,11 @@ export async function openTill(order: Order): Promise<Till> {
     async before(page) {
       page.setDefaultTimeout(NET);
       await page.exposeFunction("__t21Note", (moment: Moment) => { moments.push(moment); for (const go of waiting) go(); });
+      if ((globalThis as any).P48?.hide) await page.addInitScript(() => {
+        const g = globalThis as any;
+        const hide = () => { const el = g.document.querySelector("[data-l9-checkout]"); if (el && !g.p48done) { g.p48done = el; el.hidden = true; } };
+        new g.MutationObserver(hide).observe(g.document, { subtree: true, childList: true });
+      });
       await page.addInitScript(takeNotes, { plans: [[four, PLAN], ["B", WEEK]], thanks: THANKS });
     },
   });

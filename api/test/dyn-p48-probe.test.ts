@@ -48,3 +48,16 @@ it("row 8: typed is real", async () => {
   const t = await open({ picked: "A", typed: 2999 });
   try { const m = await t.firstPayable(); process.stdout.write("\nP48TEXT " + JSON.stringify(m.text) + "\n"); expect(lines(t)).toEqual([R]); expect(await t.press()).toBe("bought"); } finally { tell("8", t); }
 }, M);
+it("late: the plans with the line appear after Pay", async () => {
+  g.P48 = { noFirst: true, hide: true };
+  const t = await open({ picked: "A", apart: true });
+  try {
+    await t.firstPayable();
+    const before = reads(t).length, from = t.moments.length;
+    await t.page.evaluate(() => { (globalThis as any).p48done.hidden = false; }); // eslint-disable-line
+    await t.until("the line", m => m.payable && !!m.line, from);
+    await t.untouched();
+    process.stdout.write("\nP48 before " + before + "\n");
+    expect(before).toBe(0); expect(lines(t)).toEqual(["", R]); expect(t.preparations()).toBe(2); expect(reads(t).length).toBe(1);
+  } finally { tell("late", t); }
+}, M);
