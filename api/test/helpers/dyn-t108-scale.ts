@@ -21,7 +21,7 @@ const measure = (f: Frame): Promise<Drawn | null> => f.evaluate(() => {
   const box = (r: any) => ({ x: r.left, right: r.right, y: r.top, bottom: r.bottom });
   const numbers: any[] = [], labels: any[] = [], walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-    const words = node.data.trim(), label = zones.some((z: any) => z.contains(node));
+    const label = zones.some((z: any) => z.contains(node)), words = label ? node.data.trim() : node.data.trim().replace(/,/g, ""); // 1,180 = 1180
     if (!words || !shows(node.parentElement) || (!label && !/^\d+$/.test(words))) continue;
     const digits = [...node.data].flatMap((c: string, i: number) => {
       if (!c.trim()) return [];
@@ -73,3 +73,23 @@ export function wrong(d: Drawn, expected: Expected, wide: number): string[] {
   });
   return out;
 }
+
+/** How much of the labels each number covers, in px² of an unscaled page. */
+const covers = (d: Drawn, m: Mark) => d.labels.flatMap(l => l.digits).reduce((sum, l) => sum + m.digits.reduce((all, n) =>
+  all + Math.max(0, Math.min(n.right, l.right) - Math.max(n.x, l.x)) * Math.max(0, Math.min(n.bottom, l.bottom) - Math.max(n.y, l.y)), 0), 0) / d.scale ** 2;
+/** Where a number stands from its own point on the bar, unscaled: its left and right edge, and its line under the bar. */
+const stands = (d: Drawn, m: Mark, percent: number) => { const e = edges(m), at = d.bar.x + (d.bar.right - d.bar.x) * percent / 100; return { left: (e.left - at) / d.scale, right: (e.right - at) / d.scale, top: (e.top - d.bar.bottom) / d.scale, bottom: (e.bottom - d.bar.bottom) / d.scale }; };
+/** What an editor's view draws in another way than the visitor's page. */
+export function unlike(d: Drawn, theirs: Drawn, expected: NonNullable<Expected>): string[] {
+  const out: string[] = [];
+  expected.forEach(([words, , percent], i) => {
+    const mine = d.numbers[i], other = theirs.numbers[i];
+    if (!mine || !other) { out.push(`${words} is missing`); return; }
+    const a = stands(d, mine, percent), b = stands(theirs, other, percent);
+    for (const side of ["left", "right", "top", "bottom"] as const) if (Math.abs(a[side] - b[side]) > PIXEL) out.push(`${words}'s ${side} edge is ${round(a[side] - b[side])} px off the visitor's`);
+    if (covers(d, mine) > covers(theirs, other) + 1) out.push(`${words} covers ${round(covers(d, mine))} px² of the labels, the visitor's ${round(covers(theirs, other))}`);
+  });
+  return out;
+}
+/** The space between neighbouring numbers, unscaled; below 0 they overlap. */
+export const gaps = (d: Drawn) => d.numbers.slice(1).map((m, i) => `${d.numbers[i]!.words}-${m.words}: ${round((edges(m).left - edges(d.numbers[i]!).right) / d.scale)} px`).join(", ");
