@@ -4,9 +4,10 @@
 // attempts, and the browser's purchase events of both tabs together.
 // Reading: "release on its answer or after two seconds" = the first reply the second tab gets from the till after its press,
 // or two seconds after the press. Where a tab offers no Pay any more, the press is left out and only the outcome counts.
+import type { Page } from "playwright";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { hasBrowser } from "./helpers/t07-checkout";
-import { BUYER, CHECKOUT, closeBrowser, count, DOWNLOAD, Gate, lists, next, ONE, openTill, pay, proven, retry, setUp, THANKS, toCheckout, until, wait, words, wrongMoney,
+import { BUYER, CHECKOUT, closeBrowser, count, DOWNLOAD, EMAIL, Gate, lists, next, ONE, openTill, pay, proven, retry, setUp, THANKS, toCheckout, until, wait, words, wrongMoney,
   type Counts, type Name, type Setup, type Till } from "./helpers/dyn-t68-till";
 
 const MEMBER = "You already have an active membership. Open Account to manage your plan instead of checking out again.";
@@ -63,14 +64,14 @@ async function member(now: Till, name = now.other) {
   if (await pay(tab).count()) wrong.push("a Pay button is there");
   return wrong.length ? [`${name} isn't MEMBER: ${wrong.join(", ")}; it says "${said.slice(0, 300)}"`] : [];
 }
-async function judge(row: string, now: Till, wrong: string[], note = "") {
+async function judge(row: string, now: Till, wrong: string[], note = "", newVisitor = false) {
   const said = [];
   for (const name of [now.payer, now.other]) said.push(`${name === now.payer ? "PAYING" : "OTHER"} ${name}: "${(await words(now.tabs[name]).catch(() => "?")).slice(0, 170)}"`);
   // The set-up's own proof: one visitor, and no sign-in on an email payment.
   const sids = new Set(now.asked.map(one => one.sid)), signed = now.asked.filter(one => one.auth).length;
   const attempts = new Set(now.asked.map(one => one.body.attempt_id ?? one.body.attempt).filter(Boolean));
   console.error(`T68.1 row ${row} | ${now.payer} pays | ${wrong.length ? "WRONG: " + wrong.join("; ") : "RIGHT"} | ${note} | ${said.join(" ")} | visitors ${sids.size}, attempts named ${attempts.size}, signed ${signed} | ${lists(now)}`);
-  if (sids.size > 1 || (now.setup.identity === "email" && signed)) throw await setUp(now, "two visitors, or a sign-in on an email payment");
+  if (sids.size > (newVisitor ? 2 : 1) || (now.setup.identity === "email" && signed)) throw await setUp(now, "two visitors, or a sign-in on an email payment");
   expect(wrong).toEqual([]);
 }
 
@@ -213,14 +214,17 @@ describe.runIf(hasBrowser)("T68.1 pay while the other tab is paying", () => {
     }, 90_000);
 
     // Not rows of the page: asked for after the review.
-    // While the other tab's own payment is still under way, the first tab can't count on "Payment successful!" from there.
-    it.each([["", false], [", and the other tab's payment is still under way when it comes", true]] as const)("extra: our own server's answer to the first press is held on its way, Pay in the other tab%s: ONE, and every tab has a sentence and a way on", async (_, open) => {
+    // While a payment is under way, the tab that pays shows Processing, whichever of the two that is; the one that doesn't pay
+    // has a sentence and a button and can't count on "Payment successful!" from the other.
+    it.each([["", false], [", and a payment is still under way when it comes", true]] as const)("extra: our own server's answer to the first press is held on its way, Pay in the other tab%s: ONE, and every tab has a sentence and a way on", async (_, open) => {
       const now = await twoTabs(payer), gate = new Gate(), other = new Gate(), names = ["tab one", "tab two"] as const, wrong: string[] = [];
+      let payers = "";
       const before = Object.fromEntries(await Promise.all(names.map(async name => [name, await words(now.tabs[name])]))) as Record<Name, string>;
       const stands = async (name: Name, when: string) => {
         const tab = now.tabs[name], said = await words(tab), ways: string[] = [];
         for (const [way, button] of [["Continue", next(tab)], ["Try again", retry(tab)], ["Pay", pay(tab)]] as const) if (await button.count() && await button.first().isEnabled()) ways.push(way);
         // At the Checkout a sentence has to stand there that wasn't there before the press.
+        if (now.paying.has(name)) { if (!said.includes("Processing")) wrong.push(`${when} ${name} pays and doesn't show Processing; it says "${said.slice(0, 260)}"`); return; }
         const told = !said.includes(CHECKOUT) || said.replace(before[name], "").split(/[.!?]/).some(one => !before[name].includes(one.trim()) && one.trim().split(" ").length > 1);
         if (!told || !ways.length) wrong.push(`${when} ${name} stands there ${told ? "" : "without a sentence "}${ways.length ? "" : "without a way on"}; it says "${said.slice(0, 260)}"`);
       };
@@ -233,14 +237,88 @@ describe.runIf(hasBrowser)("T68.1 pay while the other tab is paying", () => {
         await until(2000, () => other.came);
         gate.release();
         await wait(4000);
-        if (other.came) await stands(payer, "while the other tab pays,");
+        await until(4000, () => other.came);
+        await wait(1000);
+        payers = [...now.paying].join(" and ");
+        if (now.paying.size !== 1) wrong.push(`${now.paying.size} tabs pay at the same time`);
+        for (const name of names) await stands(name, `while ${payers} pays,`);
         other.release();
       }
-      const note = open ? `our answer to the first press held; the other tab's payment ${other.came ? "held" : "NOT BEGUN"}` : await against(now, gate, "our answer to the first press");
+      const note = open ? `our answer to the first press held; a payment ${other.came ? "held, that of " + payers : "NOT BEGUN"}` : await against(now, gate, "our answer to the first press");
       await now.quiet(2500);
       for (const name of names) await stands(name, "at the end");
       await judge("extra x" + (open ? "2" : ""), now, [...wrong, ...wrongMoney(now)], note);
     }, 90_000);
+
+    describe("extra: the first tab stopped at the bank's question", () => {
+      /** Both tabs at the Checkout, the first at the bank's question for longer than the two minutes. */
+      async function atTheBank() {
+        const now = await twoTabs(payer), gate = now.hold.confirm = new Gate();
+        await press(now);
+        await reached(now, gate, "the bank's question");
+        const intent = [...now.inner.intents.values()].at(-1)!, sub = [...now.inner.subs.values()].at(-1)!;
+        intent.status = "requires_action";
+        (now.sqlite as unknown as { exec(sql: string): void }).exec("UPDATE leadgen_dyn_pay_attempts SET updated_at = datetime('now', '-130 seconds')");
+        return { now, intent, sub };
+      }
+      const form = async (tab: Page) => await pay(tab).count() > 0 || await tab.getByText("Test card", { exact: true }).filter({ visible: true }).count() > 0;
+      /** One step on, as a buyer: the email, Try again or Continue. */
+      async function step(now: Till, tab: Page) {
+        if ((await words(tab)).includes(EMAIL)) await tab.locator("input:visible").first().fill(`buyer${runs}@example.com`);
+        const way = await retry(tab).count() ? retry(tab) : next(tab);
+        await way.first().click({ timeout: 2000 }).catch(() => {});
+        await wait(1500);
+        await now.quiet(1000);
+      }
+
+      describe.each([["the other tab", false], ["the first tab", true], ["the other tab, its visitor cookie gone", false], ["the first tab, its visitor cookie gone", true]] as const)("reload %s", (which, own) => {
+        it("extra: the other tab has paid: no payment form and no way to one, one charge", async () => {
+          const { now } = await atTheBank();
+          if (!await pressOther(now)) throw await setUp(now, "no Pay in the other tab");
+          const paid = [...await thanks(now, now.other), ...wrongMoney(now)];
+          if (paid.length) throw await setUp(now, "the other tab didn't buy: " + paid.join("; "));
+          if (which.includes("gone")) await now.context.clearCookies({ name: "ko_sid" });
+          const tab = now.tabs[own ? now.payer : now.other], wrong: string[] = [], seen: string[] = [];
+          await tab.bringToFront();
+          await tab.reload();
+          await wait(3000);
+          await now.quiet();
+          for (let i = 0; i < 4; i++) {
+            const said = await words(tab);
+            seen.push(said.slice(0, 200));
+            if (await form(tab)) { wrong.push(`a payment form ${i ? `after ${i} presses` : "after the reload"}: "${said.slice(0, 260)}"`); break; }
+            if ([THANKS, DOWNLOAD].some(line => said.includes(line))) break;
+            await step(now, tab);
+          }
+          await judge("extra z", now, [...wrong, ...wrongMoney(now)], `reloaded ${which}: ${JSON.stringify(seen)}`, true);
+        }, 120_000);
+      });
+
+      it.each(["was replaced by the other tab, whose card is refused", "ran out at the card company"] as const)("extra: nobody paid, the first tab's attempt %s: after a reload the buyer can pay, one charge", async how => {
+        const { now, intent, sub } = await atTheBank(), tab = now.tabs[now.payer];
+        if (how.startsWith("ran")) { intent.status = "canceled"; sub.canceled = true; }
+        else {
+          now.declineNext();
+          await pressOther(now);
+          if (!await until(8000, () => now.confirms.some(one => one.tab === now.other && one.said === "card_declined"))) throw await setUp(now, "the other tab's card wasn't refused");
+          await now.quiet(1500, 5000);
+          if (!sub.canceled) throw await setUp(now, "the first tab's attempt wasn't replaced");
+        }
+        await tab.bringToFront();
+        await tab.reload();
+        await wait(2000);
+        const seen: string[] = [];
+        for (let i = 0; i < 6 && !(await words(tab)).includes(THANKS); i++) {
+          await until(3000, async () => await pay(tab).count() > 0 && await pay(tab).isEnabled());
+          seen.push((await words(tab)).slice(0, 200));
+          if (await pay(tab).count() && await pay(tab).isEnabled()) { await pay(tab).click(); await until(6000, async () => (await words(tab)).includes(THANKS)); }
+          else await step(now, tab);
+        }
+        const wrong = await thanks(now, now.payer);
+        await now.quiet();
+        await judge("extra z, nobody paid", now, [...wrong, ...wrongMoney(now)], `the first attempt ${how}; after the reload: ${JSON.stringify(seen)}`);
+      }, 120_000);
+    });
 
     it("extra: two plans, the other plan is chosen under the membership message and Pay pressed: no second charge", async () => {
       const { now, wrong: before, note } = await ENDS_AT_MEMBER["4"](payer, { twoPlans: true }), tab = now.tabs[now.other];

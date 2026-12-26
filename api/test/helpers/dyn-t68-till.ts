@@ -72,6 +72,8 @@ export async function openTill(setup: Setup) {
 
   /** Each is armed by a test before the press; the first one that comes by is held and the place is free again. */
   const hold: { created?: Gate; confirm?: Gate; charged?: Gate; request?: { tab: Name; gate: Gate }; intent?: { tab: Name; gate: Gate }; receipts: Partial<Record<Name, Gate>> } = { receipts: {} };
+  /** The tabs whose payment is at the card company right now. */
+  const paying = new Set<Name>();
   const cut = new Set<Name>(), cuts: string[] = [], asked: Asked[] = [], sales: Sale[] = [], confirms: { tab: Name; intent: string; said: string }[] = [], errors: string[] = [];
   /** What the card company's side does with a request before it is answered: nothing, an error, or silence. */
   const trouble: { with?: (method: string, path: string) => "fails" | "silent" | undefined; met: string[] } = { met: [] };
@@ -97,7 +99,7 @@ export async function openTill(setup: Setup) {
   /** The browser's half of the card company. */
   async function bank(tab: Name, operation: "read" | "pay", secret: string, wallet: boolean): Promise<unknown> {
     if (operation === "read") return structuredClone(side.browser(operation, secret, wallet));
-    running++;
+    running++; paying.add(tab);
     try {
       const intent = [...inner.intents.values()].find(row => row.client_secret === secret);
       if (hold.confirm) { const gate = hold.confirm; hold.confirm = undefined; await gate.pass(); }
@@ -117,7 +119,7 @@ export async function openTill(setup: Setup) {
       confirms.push({ tab, intent: String(intent?.id), said: said.error?.code ?? said.paymentIntent?.status ?? "?" });
       if (!said.error && hold.charged) { const gate = hold.charged; hold.charged = undefined; await gate.pass(); }
       return said;
-    } finally { running--; last = Date.now(); }
+    } finally { running--; paying.delete(tab); last = Date.now(); }
   }
 
   /* ---------- the funnel, made through the editor's own addresses ---------- */
@@ -242,7 +244,7 @@ export async function openTill(setup: Setup) {
   const tabs: Record<Name, Page> = { "tab one": await newTab("tab one"), "tab two": await newTab("tab two") };
   const other: Name = setup.payer === "tab one" ? "tab two" : "tab one";
 
-  return { sqlite, trouble, side, inner, hold, cut, cuts, asked, sales, confirms, errors, address, context, tabs, payer: setup.payer, other, setup,
+  return { sqlite, trouble, paying, side, inner, hold, cut, cuts, asked, sales, confirms, errors, address, context, tabs, payer: setup.payer, other, setup,
     /** The tab is closed; the same tab name stands for a new one of the same window. */
     async reopen(name: Name) { await tabs[name].close(); tabs[name] = await newTab(name); },
     declineNext(times = 1) { decline = times; },
