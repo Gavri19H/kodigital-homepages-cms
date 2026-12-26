@@ -335,26 +335,46 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     await typeOver(p, p.locator("#lg-qr-name"), "New way"); for (const n of [3, 4]) await p.locator("[data-qr-action-toggle]").nth(n).click();
     await click(p, "[data-qr-mode=url]"); await typeOver(p, p.locator(pctBox.sel), "50"); await typeOver(p, p.locator(urlBox.sel), GOOD);
   };
-  const byName = (s: Set, name: string) => kit.database.prepare("SELECT r.priority AS p FROM leadgen_quote_routing_rules r JOIN leadgen_quotes q ON q.id = r.quote_id WHERE q.public_id = ? AND r.rule_name = ?").all(s.quote, name).map((r: Obj) => r.p);
-  for (const which of ["new", "old"] as const) for (const [typed, want] of [["0", 0], ["", 100]] as const)
-    it(`more, the rule window, ${which} rule: Priority ${typed || "emptied"}`, () => run(`T03.1 more E window ${which} rule Priority ${typed || "emptied"}`, async c => {
-      const s = await set(), name = which === "new" ? "New way" : "Way", p = await kit.open(1280, 1000);
-      await openRule(p, s, which); if (which === "new") await fillNew(p);
-      await typeOver(p, p.locator(ruleBox.sel), typed); const came = answer(p); await click(p, ruleBox.save); const status = await came; await p.waitForTimeout(400);
-      const said = (await p.locator(".lg-qr-error").filter({ visible: true }).allInnerTexts()).join(" + "); c.note(`${status ?? "nothing sent"} "${said}", stored ${byName(s, name)}`);
-      c.ok("the save", status === 200 || status === 201, status); c.is("stored", byName(s, name), [want]);
-      await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), async () => { await p.locator(".lg-qr-card").filter({ hasText: name }).last().locator("[data-qr-edit]").click({ timeout: 2000 }); });
-      c.is("the window after a reload", [await p.locator("#lg-qr-name").inputValue(), await p.locator(ruleBox.sel).inputValue()], [name, String(want)]);
+  // A funnel version's own rules DO have a window: '+ New rule' under "Funnel eligibility rules" (an auction's page, Rules).
+  // The quote's routing rule has another window of the same button name; its Priority runs from 1 to 100 by its own rule, so 0 isn't asked there.
+  const FRR = "#lg-frr-priority";
+  let auction = "";
+  async function ownWindow(p: Page, s: Set, which: "new" | "old", name = "Own") {
+    auction ||= String((await kit.send("POST", "/auctions", { auction_name: "Sample" })).public_id);
+    await p.goto(`${EDITOR}/admin/leadgen/auctions/${auction}/edit?quote=${s.quote}&version=${s.variant}#rules`);
+    const press = which === "new" ? p.locator("[data-lg-frr-new]") : p.locator("[data-frr-row]").filter({ hasText: name }).locator("[data-frr-edit]");
+    await until(p, press.first(), () => p.locator("button, a, [role=tab]").filter({ hasText: /^\s*(Funnel eligibility.*|Rules.*)$/, visible: true }).first().click({ timeout: 1500 }));
+    await until(p, p.locator(FRR), () => press.first().click({ timeout: 1500 }));
+  }
+  async function saveOwn(p: Page) {
+    // A new rule needs a condition; it isn't what is tested, so it is put in the way the condition builder does.
+    await p.evaluate(v => { const o = (globalThis as any).document.querySelector("#lg-frr-cond-out"); if (!/utm_source/.test(o.value)) o.value = v; }, JSON.stringify(CONDITION));
+    const came = p.waitForResponse(r => r.request().method() !== "GET" && /\/variants\/[^/]+\/rules(\/[^/]+)?$/.test(new URL(r.url()).pathname), { timeout: 5000 }).then(r => r.status(), () => null);
+    await click(p, "[data-lg-frr-save]"); const status = await came; await p.waitForTimeout(500);
+    return { status, said: await p.locator("#lg-frr-error").isVisible() ? await p.locator("#lg-frr-error").innerText() : "" };
+  }
+  const ownBy = (s: Set, name: string) => kit.database.prepare("SELECT r.priority AS p FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE v.public_id = ? AND r.rule_name = ?").all(s.variant, name).map((r: Obj) => r.p);
+  for (const which of ["new", "old"] as const) for (const [typed, want] of [["0", 0], ["", 100], ["1.5", null], ["-1", null]] as const)
+    it(`more, the funnel rule window, ${which} rule: Priority ${typed || "emptied"}`, () => run(`T03.1 more E window ${which} rule Priority ${typed || "emptied"}`, async c => {
+      const s = await set(), before = store(), name = which === "new" ? "New way" : "Own", p = await kit.open(1280, 1000);
+      await ownWindow(p, s, which); if (which === "new") await typeOver(p, p.locator("#lg-frr-name"), name);
+      await typeOver(p, p.locator(FRR), typed); const r = await saveOwn(p); c.note(`${r.status ?? "nothing sent"} "${r.said}", stored ${ownBy(s, name)}`);
+      if (want === null) {
+        c.ok("accepted", r.status === null || r.status >= 400, r.status); c.ok("no sentence", PRIORITY.test(r.said) && NUMBER.test(r.said), r.said);
+        c.is("the box", await p.locator(FRR).inputValue(), typed); c.is("the store changed", store() === before, true);
+      } else {
+        c.ok("the save", r.status === 200 || r.status === 201, r.status); c.is("stored", ownBy(s, name), [want]);
+        await ownWindow(p, s, "old", name); c.is("the window after a reload", [await p.locator("#lg-frr-name").inputValue(), await p.locator(FRR).inputValue()], [name, String(want)]);
+      }
       await p.context().close();
     }), T);
-  it("more, the rule window: a rule stored at 0 is renamed", () => run("T03.1 more E window rule at 0 renamed", async c => {
-    const s = await set(); kit.database.prepare("UPDATE leadgen_quote_routing_rules SET priority = 0 WHERE public_id = ?").run(s.routing);
-    const p = await kit.open(1280, 1000); await openRule(p, s, "old"); c.is("the box", await p.locator(ruleBox.sel).inputValue(), "0");
-    await typeOver(p, p.locator("#lg-qr-name"), "Renamed"); const came = answer(p); await click(p, ruleBox.save); const status = await came; await p.waitForTimeout(400);
-    c.note(`${status ?? "nothing sent"} "${(await p.locator(".lg-qr-error").filter({ visible: true }).allInnerTexts()).join(" + ")}", stored ${ofRouting(s).priority}`);
-    c.is("the save", status, 200); c.is("stored", [ofRouting(s).rule_name, ofRouting(s).priority], ["Renamed", 0]); await p.context().close();
+  for (const at of [0, 1.5]) it(`more, the funnel rule window: a rule stored at ${at} is renamed`, () => run(`T03.1 more E window rule at ${at} renamed`, async c => {
+    const s = await set(); kit.database.prepare("UPDATE leadgen_funnel_rules SET priority = ? WHERE public_id = ?").run(at, s.own);
+    const p = await kit.open(1280, 1000); await ownWindow(p, s, "old"); c.is("the box", await p.locator(FRR).inputValue(), String(at));
+    await typeOver(p, p.locator("#lg-frr-name"), "Renamed"); const r = await saveOwn(p); c.note(`${r.status ?? "nothing sent"} "${r.said}", stored ${ownBy(s, "Renamed")}`);
+    c.is("the save", r.status, 200); c.is("stored", ownBy(s, "Renamed"), [at]); await p.context().close();
   }), T);
-  it("more, the rule window, new rule: Priority 1.5", () => run("T03.1 more E window new rule Priority 1.5", async c => {
+  it("more, the routing rule's window, new rule: Priority 1.5", () => run("T03.1 more E routing window new rule Priority 1.5", async c => {
     const s = await set(), before = store(), p = await kit.open(1280, 1000); await openRule(p, s, "new"); await fillNew(p);
     await typeOver(p, p.locator(ruleBox.sel), "1.5"); const came = answer(p); await click(p, ruleBox.save); const status = await came, said = await reads(p, [PRIORITY, NUMBER], 4000);
     c.note(`${status ?? "nothing sent"} "${said}"`); c.ok("accepted", status === null || status >= 400, status); c.ok("no sentence", !!said);
