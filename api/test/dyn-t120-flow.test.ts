@@ -59,8 +59,46 @@ async function answerLayout(p: Page): Promise<Finding[]> {
 
 const copyButtons = (p: Page, screen: Screen) => visible(flow(p), screen === "flow-links"
   ? "[data-l12-site-links] button" : "button:not([data-l12-site-links] button)").filter({ hasText: /^\s*Copy\b/i });
+const siteBoxes = (p: Page, screen: Screen) => screen === "flow-links" ? visible(flow(p), "[data-l12-site-links] input") : urls(p);
+const testPanel = '[data-insp-entry="scr-test-links"], [data-l12-part="test-link"]';
+
+async function siteLayout(p: Page, screen: Screen): Promise<Finding[]> {
+  if (screen !== "flow-links" && screen !== "flow-copy") return [];
+  const sites = await siteBoxes(p, screen).evaluateAll((els: any[], panel) => els.flatMap(e => {
+    const url = String(e.value || e.href || e.innerText || "").trim();
+    if (panel && !/[?&]lg_test=/.test(url)) return [];
+    const host = URL.canParse(url) ? new URL(url).hostname : "";
+    const box = e.getBoundingClientRect();
+    // Measure the painted words, even when the label wraps the input.
+    const root = e.closest(panel || "[data-l12-site-links]");
+    if (!root) return [];
+    const walker = e.ownerDocument.createTreeWalker(root, 4);
+    const range = e.ownerDocument.createRange();
+    let label = "", gap = Infinity;
+    while (walker.nextNode()) {
+      const node = walker.currentNode, parent = node.parentElement;
+      const text = node.data.trim().toLowerCase();
+      const name = text.match(/^(?:test link\W+)?(one|two|three)(?:\.test)?$/)?.[1];
+      if (!name ||
+          !parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      const distance = box.top - r.bottom;
+      if (r.width && r.height && r.right > box.left && r.left < box.right && distance >= 0 && distance < gap) {
+        label = name;
+        gap = distance;
+      }
+    }
+    return [{ host, label, gap }];
+  }), screen === "flow-copy" ? testPanel : "");
+  if (sites.length !== 2 || sites.some(s => s.label + ".test" !== s.host))
+    return [{ rule: "Look", says: "expected each site above its own link box | saw " + JSON.stringify(sites) }];
+  return Math.abs(sites[0]!.gap - sites[1]!.gap) > 0.5
+    ? [{ rule: "Look", says: "different site label gaps in px " + JSON.stringify(sites) }] : [];
+}
+
 async function copyLayout(p: Page, screen: Screen): Promise<Finding[]> {
-  const links = screen === "flow-links" ? visible(flow(p), "[data-l12-site-links] input") : urls(p);
+  const links = siteBoxes(p, screen);
   // The primary test link can have its action after the other sites in the DOM.
   const centres = (items: Locator, testUrls = false) => items.evaluateAll((els: any[], tests) => els
     .filter(e => !tests || /[?&]lg_test=/.test(e.value || e.href || e.innerText))
@@ -154,6 +192,34 @@ async function design(p: Tab, screen: Screen, width: number) {
           record(alignment, change, await measure(), answers ? "Link answers not above heads" : "Copy link centres over 2 px apart");
         } finally { await item.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
       }
+    }
+  }
+  if (screen === "flow-links" || screen === "flow-copy") {
+    const layout = await siteLayout(p, screen);
+    findings.push(...layout);
+    if (!layout.some(f => f.says.includes("expected each site"))) {
+      const boxes = siteBoxes(p, screen);
+      if (screen === "flow-links") {
+        const first = boxes.first(), url = await first.inputValue();
+        const wrong = new URL(url);
+        wrong.hostname = "three.test";
+        await first.evaluate((e: any, value) => { e.value = value; }, wrong.href);
+        try {
+          record("Look", "put another site's address under the label", await siteLayout(p, screen), "expected each site");
+        } finally { await first.evaluate((e: any, old) => { e.value = old; }, url); }
+      }
+      const last = screen === "flow-links" ? boxes.last() : boxes.nth((await testLinkBoxes(p))[1]!.index);
+      const style = await last.evaluate((e: any) => {
+        const old = e.style.cssText;
+        e.style.setProperty("transition", "none", "important");
+        e.style.setProperty("position", "relative", "important");
+        e.style.setProperty("top", "12px", "important");
+        return old;
+      });
+      try {
+        await frame(p);
+        record("Look", "increase one site label gap", await siteLayout(p, screen), "different site label gaps");
+      } finally { await last.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
     }
   }
   if (screen === "flow-copy") {
@@ -376,7 +442,7 @@ for (const width of widths) describe(`${width}px`, () => {
       await reload(p);
       await openView(p, screen);
       await unfoldOptions(p, screen);
-      const faults = [...await judge(p, { root: flowRoot }), ...await flowControls(p)];
+      const faults = [...await judge(p, { root: flowRoot }), ...await flowControls(p), ...await siteLayout(p, screen)];
       for (const fault of faults) if (["Controls", "Look", "Phone and computer", "Clear"].includes(fault.rule))
         bad.push({ screen, ...fault });
     }
@@ -810,12 +876,19 @@ async function copy(p: Tab, url: string) {
   const row = primary && await button(main, /^Copy$/i).isVisible() ? main :
     link.nth(position).locator("xpath=ancestor::*[.//button[starts-with(normalize-space(.),'Copy')]][1]");
   const buttons = visible(row, "button").filter({ hasText: /^Copy\b/i });
-  const notice = await row.getAttribute("data-fo-sites") !== null ? row.locator("..") : row;
+  const panel = flow(p).locator(testPanel).filter({ has: p.locator("button") }).first();
+  const host = new URL(url).hostname;
   const before = await p.evaluate<number>("window.__copied.length");
   await buttons.first().click();
-  await until("Copied for " + new URL(url).host, async () =>
-    await p.evaluate<number>("window.__copied.length") > before && /\bCopied\b/i.test(await seen(notice)),
-    async () => [await seen(notice), await p.evaluate("window.__copied")]);
+  await until("one visible Copied notice for " + host, async () => {
+    if (await p.evaluate<number>("window.__copied.length") <= before) return false;
+    const text = await seen(panel);
+    if (text.match(/\bCopied\b/gi)?.length !== 1) return false;
+    return (await panel.innerText()).split("\n").some(line => {
+      const site = line.match(/\b(one|two)(?:\.test)?\b/i)?.[1]?.toLowerCase();
+      return /\bCopied\b/i.test(line) && site + ".test" === host;
+    });
+  }, async () => [await seen(panel), await p.evaluate("window.__copied")]);
 }
 
 async function showScreen(p: Page, findings?: Finding[]) {
