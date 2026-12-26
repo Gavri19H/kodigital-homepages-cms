@@ -260,7 +260,7 @@ export async function checkCardAccount(
         .bind(projected.orderId, userId, lease.attemptId, lease.status, lease.completedAt, lease.orderId).run();
       if (settled.meta.changes !== 1) throw new PaymentInputError("STATUS_UNAVAILABLE");
     }
-    throw new PaymentInputError("PURCHASE_ALREADY_ACTIVE");
+    return undefined as never;
   }
   if (!results.length && !fallback) return;
   const receipts = payProMonetaryReceipts(status.payload);

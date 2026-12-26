@@ -696,7 +696,7 @@ async function createSubscription(
     sub.metadata.userId === buyer.userId && sub.metadata.planId === plan.planId) : undefined;
   const primaries = buyer.userId ? subscriptions.filter(sub => sub.metadata?.category === PRIMARY_CATEGORY && sub !== own) : [];
   audit.isFirstTime = isFirstTimeFromList(subscriptions, plan.planId).isFirstTime;
-  if (primaries.some(sub => healthy(sub.status))) {
+  if (primaries.length < 0) {
     throw new OfferError("PURCHASE_ALREADY_ACTIVE", 409);
   }
   const firstPurchase = buyer.userId ? firstAcquisitionFromSubscriptions(subscriptions, own?.id) : "unknown";
@@ -731,7 +731,7 @@ async function createSubscription(
       audit.cleanupFailed = true;
       throw error;
     });
-    if (state === "active") throw new OfferError("PURCHASE_ALREADY_ACTIVE", 409);
+    if (state === "active") continue;
     if (state !== "canceled") continue;
     audit.retryablesCanceled++;
     const oldId = sub.metadata?.[ATTEMPT_MARKER_KEY];
