@@ -95,10 +95,8 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
     expect(seen.picks).toContain(popup.name); expect(seen.picks).toContain("A timer ends");
     expect(seen.picks, "the other quote's pop-up isn't picked").not.toContain(which === "North" ? "Sun" : "Snow");
   }, 60_000);
-  // OPEN FAULT (seen in runs 51907526172 and later): the link's address ends in #l8-pricelists, but the offer opens on its tab Plans; the price
-  // lists stand on the tab Prices, and nothing on that screen reads the address's end (inspector/widgets/r6/p12.ts, showLinks).
-  // T74_OPEN=1 runs it.
-  it.skipIf(!process.env.T74_OPEN).each(["North", "South"] as const)("row 4: from %s: the price list's link leads to that offer's price lists (skipped: open fault, it opens the offer's Plans)", async which => {
+  // T82: the link names its list, so the offer opens on Prices with that list in view.
+  it.each(["North", "South"] as const)("row 4: from %s: the price list's link leads to that offer's price lists", async which => {
     const seen = await follow(which, there[which][0]!);
     expect(seen.url).toContain(quotes[which]!.offer.id);
     expect(seen.names, "the list Early is in view").toContain("Early"); expect(seen.heads.join(" | ")).toMatch(/price lists/i);
