@@ -38,7 +38,10 @@ function attributionLabels() {
 const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
 type Acquisition = "first" | "returning" | "unknown";
-type StripeError = { type?: string; code?: string; message?: string; reason?: string };
+type StripeError = {
+  type?: string; code?: string; message?: string; reason?: string;
+  payment_intent?: { status?: string }; setup_intent?: { status?: string };
+};
 type WalletMethods<T> = Partial<Record<"applePay" | "googlePay" | "paypal", T>>;
 type WalletEvent = {
   availablePaymentMethods?: WalletMethods<boolean> | null;
@@ -468,9 +471,14 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       // The response can be lost after authorization. Finalize the original attempt to find out.
       return;
     }
-    if (isDecline(result.error)) throw result.error;
-    const status = (setup ? result.setupIntent : result.paymentIntent)?.status;
-    if (status === "requires_payment_method" || status === "canceled") throw new CheckoutError("declined", "");
+    const { error } = result;
+    // A bank question that failed or was closed inside the page brings its intent inside the error.
+    const status = (setup ? result.setupIntent ?? error?.setup_intent : result.paymentIntent ?? error?.payment_intent)?.status;
+    // Money is on its way or held, whatever the error is called: ask the server.
+    if (status === "processing" || status === "succeeded" || status === "requires_capture") return;
+    if (isDecline(error)) throw error;
+    if (status === "requires_payment_method" || status === "canceled" ||
+        error?.code === (setup ? "setup_intent_authentication_failure" : "payment_intent_authentication_failure")) throw new CheckoutError("declined", "");
   }
 
   async function pay(method: Method, event?: WalletEvent) {
