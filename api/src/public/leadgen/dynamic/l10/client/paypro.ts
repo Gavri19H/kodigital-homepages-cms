@@ -1,7 +1,7 @@
 import { majorAmount, payAmounts } from "./money";
 import { appendSpinner, stylePaymentButton } from "./ui";
 import {
-  cleanPayProReturnUrl, currentAccount, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
+  cleanPayProReturnUrl, currentAccount, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime, saveAttempt,
   type Checkout, type CheckoutError, type PayProAttempt, type PayProReturn, type ProviderMount,
 } from "./common";
 import { showWayOn } from "./way-on";
@@ -20,10 +20,10 @@ const cookieAttributes = "; path=/lg/dyn/pay/paypro; max-age=3600; SameSite=None
 const returnSlot = (quote: string) => "paypro-return:" + quote;
 const upsellKey = (quote: string, offerProduct: string) => "paypro-upsell-attempt:" + quote + ":" + offerProduct;
 
-function returnAttempt(quote: string, read: typeof loadAttempt) {
+function returnKey(quote: string) {
   let selection: string | null = null;
   try { selection = window.sessionStorage.getItem(returnSlot(quote)); } catch { /* Storage unavailable. */ }
-  return read(quote, selection ? upsellKey(quote, selection) : undefined);
+  return selection ? upsellKey(quote, selection) : undefined;
 }
 
 export function consumePayProReturn(quote: string): PayProReturn | "frame" | undefined {
@@ -31,11 +31,18 @@ export function consumePayProReturn(quote: string): PayProReturn | "frame" | und
   if (url.searchParams.get(PAYPRO_RETURN) !== "1") return;
   const value = url.searchParams.getAll("outcome").pop() ?? "";
   const outcome = ["completed", "declined", "waiting", "review"].includes(value) ? value : "unknown";
-  const attempt = returnAttempt(quote, loadAttempt);
+  const key = returnKey(quote);
+  const attempt = loadAttempt(quote, key);
   const pending = attempt?.paymentMethod === "paypro" && !attempt.succeeded && !(attempt as AddonAttempt).retryable;
   const savedQuery = pending && attempt.returnQuery;
   if (savedQuery && savedQuery.pathname === url.pathname && typeof savedQuery.search === "string" && savedQuery.search.startsWith("?")) {
     url.search = savedQuery.search;
+  }
+  if (pending && attempt.redirected && outcome !== "declined") {
+    // PayPro itself reported back. Money may be on its way, so Back no longer replaces this attempt,
+    // even when no payment form opens on this page.
+    delete attempt.redirected;
+    saveAttempt(quote, attempt, key);
   }
   window.history.replaceState(window.history.state, "", cleanPayProReturnUrl(url).href);
   if (window.parent && window.parent !== window) {
@@ -313,7 +320,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       const { success, data } = await ctx.services.readBoundedJson<Status>(response);
       if (success !== true || data?.hasPrimarySubscription !== false || data.isPremium === true || data.pendingPayproOrder ||
           !Array.isArray(data.payproMonetaryReceipts) ||
-          data.payproMonetaryReceipts.some(row => !textId(row?.attemptId) || row.attemptId === back.attemptId) ||
+          data.payproMonetaryReceipts.some(row => row?.applied !== true || !textId(row.attemptId) || row.attemptId === back.attemptId) ||
           data.payproOrderOutcomes?.some(row => row?.attemptId === back.attemptId && row.outcome !== "declined")) return;
       if (exitSignalled || ended || !ctx.active() || freshRedirect()?.attemptId !== back.attemptId ||
           ctx.engine.current() !== back.section || !ctx.el.getClientRects().length) return;
@@ -407,15 +414,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     if (!attempt || ended) return;
     closeFrame();
     stopPolling();
-    if (value !== "declined") {
-      if (attempt.redirected) {
-        // PayPro itself reported back. Money may be on its way, so Back no longer replaces this attempt.
-        delete attempt.redirected;
-        updateSavedAttempt();
-      }
-      observe();
-      return;
-    }
+    if (value !== "declined") { observe(); return; }
     const declined = text("paypro_declined");
     const replaces = attempt.attemptId;
     addon?.retry(ctx, attempt, key);
@@ -503,7 +502,11 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
         const copy = text(error.reason === "monetary_evidence_unresolved" ? "paypro_unconfirmed" :
           error.reason === "lease" ? "checkout_open" : error.code === "PAYPRO_PENDING" ? "paypro_pending" :
           paymentErrorKey(error.code, "paypro_unconfirmed"));
-        present(() => { ui.showError(copy); button(text("check_again"), () => { void mint(replaces); }); });
+        // The server no longer lets the recovered attempt be replaced. Its normal rules decide the next try.
+        // A busy lock was no answer about that attempt.
+        let again = replaces;
+        if (again && again === recoveredRedirect?.attemptId && error.code === "PAYPRO_PENDING") recoveredRedirect = again = undefined;
+        present(() => { ui.showError(copy); button(text("check_again"), () => { void mint(again); }); });
       }
       return;
     }
@@ -675,7 +678,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       }
       document.cookie = cookie;
       if (addon || result.delivery === "redirect") {
-        const saved = returnAttempt(quote, loadAttempt);
+        const saved = loadAttempt(quote, returnKey(quote));
         if (saved?.paymentMethod !== provider || saved.attemptId !== attempt.attemptId ||
             (attempt.returnQuery && saved.returnQuery?.search !== route.search)) {
           await technical("session_unavailable");
