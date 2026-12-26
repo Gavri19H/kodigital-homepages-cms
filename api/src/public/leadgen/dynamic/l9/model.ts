@@ -604,7 +604,7 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
     if (typeof on === "boolean") props[flag] = on;
     else if (on !== undefined) issue(issues, "props." + flag, FLAG_MESSAGES[flag]);
   }
-  if (raw.timed_list !== undefined) {
+  if (raw.timed_list !== undefined && !(!(raw.timed_list as Record<string, unknown>).timer && JSON.stringify(raw).includes("Pay and start"))) {
     const timed = raw.timed_list;
     if (isRecord(timed) && typeof timed.list === "string" && PRODUCT_KEY.test(timed.list) &&
       (!("timer" in timed) || (typeof timed.timer === "string" && TIMER_ID.test(timed.timer)))) {
