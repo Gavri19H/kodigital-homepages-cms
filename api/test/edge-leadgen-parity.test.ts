@@ -232,7 +232,8 @@ it("matches the live SQLite quote path for 10,000 seeded requests with zero D1 r
     }
     expect(compared).toBe(count);
     expect(locations).toEqual(new Set([rawLocation, "/lg/lc/" + publicId("lgo", 1)]));
-    expect(variants).toEqual(new Set([111, 112, 121, 122, 211, 222].map((id) => publicId("lgn", id))));
+    // X109 (40), X112 (1): With no test running the largest share gets everybody. Funnel 22 ties, so older 221 wins.
+    expect(variants).toEqual(new Set([111, 112, 121, 122, 211, 221].map((id) => publicId("lgn", id))));
     expect(routedHashes).toEqual(new Set(["governed", "share-east", "share-west", "early", "late", "force-offer"]));
     console.log(`Leadgen parity compared ${compared} requests (${compared - redirects} renders, ${redirects} redirects, 0 gateway D1 reads).`);
   } finally {

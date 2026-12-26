@@ -4831,8 +4831,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (warning) {
       warning.hidden = !waiting.length;
       warning.textContent = waiting.length === 0 ? '' : waiting.length === 1
-        ? 'Version ' + waiting[0] + ' has no visitors now. Check its screens before sending visitors to it.'
-        : 'Versions ' + waiting.join(', ') + ' have no visitors now. Check their screens before sending visitors to them.';
+        ? 'Version ' + waiting[0] + ' has no visitors now. They get it as it is once the test starts, so look through its screens first.'
+        : 'Versions ' + waiting.join(', ') + ' have no visitors now. They get them as they are once the test starts, so look through their screens first.';
     }
     var status = root.querySelector('[data-ab-status]');
     if (status && allocationRunning) status.textContent = 'Running · rev ' + revision;

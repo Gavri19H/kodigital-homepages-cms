@@ -12,6 +12,7 @@
     <span class="lg-alloc-label"><strong>A</strong></span>
     <label class="lg-alloc-pct"><input type="number" class="form-input lg-alloc-input" data-alloc-input
       data-variant-id="lgn_01KZ92AQ0WSSF2ZPWZKN82TGDS" data-variant-label="A"
+      data-active-id="1"
       min="0" max="100" step="0.01" value="100" /> %</label>
     <p class="form-help" data-arm-overrides="lgn_01KZ92AQ0WSSF2ZPWZKN82TGDS">Same layout as funnel (no overrides)</p>
     <p class="form-help" data-arm-varies="lgn_01KZ92AQ0WSSF2ZPWZKN82TGDS">Base variant</p>
@@ -24,7 +25,7 @@
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="no-test" disabled aria-disabled="true" aria-describedby="lg-add-variant-why" title="a second variant exists only as an arm of a RUNNING A/B test, and this funnel has no test yet — press &quot;Create A/B test&quot;, then &quot;Start A/B test&quot;, then add the variant.">Add variant&#8230;</button>
       <button type="button" id="lg-create-experiment" class="btn btn-secondary" data-quote-public-id="lgq_01KZ92AQ0W941B10PW7PRAS5S5">Create A/B test</button>
     </div>
-    <p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>
+    <p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>
     <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="no-test" role="status">&#9888; <strong>Add variant is unavailable:</strong> a second variant exists only as an arm of a RUNNING A/B test, and this funnel has no test yet — press &quot;Create A/B test&quot;, then &quot;Start A/B test&quot;, then add the variant.</p>
   </div>
   

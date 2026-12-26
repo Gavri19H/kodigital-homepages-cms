@@ -5711,6 +5711,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <span class="lg-alloc-label"><strong>A</strong></span>
     <label class="lg-alloc-pct"><input type="number" class="form-input lg-alloc-input" data-alloc-input
       data-variant-id="lgn_00000000000000000000000061" data-variant-label="A"
+      data-active-id="61"
       min="0" max="100" step="0.01" value="100" /> %</label>
     <p class="form-help" data-arm-overrides="lgn_00000000000000000000000061">Same layout as funnel (no overrides)</p>
     <p class="form-help" data-arm-varies="lgn_00000000000000000000000061">Base variant</p>
@@ -5723,7 +5724,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="no-test" disabled aria-disabled="true" aria-describedby="lg-add-variant-why" title="a second variant exists only as an arm of a RUNNING A/B test, and this funnel has no test yet — press &quot;Create A/B test&quot;, then &quot;Start A/B test&quot;, then add the variant.">Add variant&#8230;</button>
       <button type="button" id="lg-create-experiment" class="btn btn-secondary" data-quote-public-id="lgq_00000000000000000000000041">Create A/B test</button>
     </div>
-    <p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). Until a test is running the funnel keeps exactly one variant.</p>
+    <p class="form-help lg-ab-order" data-ab-order>Order to A/B this funnel: <strong>1.</strong> Create A/B test &rarr; <strong>2.</strong> Start A/B test &rarr; <strong>3.</strong> Add variant (it becomes the test&#39;s second arm, split 50/50). After you stop the test, the largest share wins. Ties go to the oldest version.</p>
     <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="no-test" role="status">&#9888; <strong>Add variant is unavailable:</strong> a second variant exists only as an arm of a RUNNING A/B test, and this funnel has no test yet — press &quot;Create A/B test&quot;, then &quot;Start A/B test&quot;, then add the variant.</p>
   </div>
   
@@ -6167,7 +6168,12 @@ if (!document.getElementById('toast-animations')) {
     if (cut < 1) { return; }
     var slot = raw.substring(0, cut);
     if (slot !== 'lg-quote-ok' && slot !== 'lg-quote-error') { return; }
-    showMsg(slot, raw.substring(cut + 1));
+    var message = raw.substring(cut + 1);
+    // Only the reloaded page has the server's shares at Stop.
+    if (slot === 'lg-quote-ok' && message === 'A/B test stopped.') {
+      message += winnerSentence(allocationWinner(null));
+    }
+    showMsg(slot, message);
     offerUndo(byId(slot), step, function () { flashAfterReload('lg-quote-ok', 'Undone.'); window.location.reload(); });
   }
 
@@ -9926,8 +9932,19 @@ if (!document.getElementById('toast-animations')) {
   // shares = { <version public id>: bp }.
   // The A/B tab writes to the funnel it is DRAWN for: while a person stays on this page, the chosen one may be another.
   function abTabFunnelPublicId() { return funnelPublicId; }
+  function saveFetch(url, options) {
+  var signal = window.AbortSignal && typeof window.AbortSignal.timeout === 'function' && window.AbortSignal.timeout(15000);
+  return fetch(url, signal ? Object.assign({}, options, { signal: signal }) : options).then(function (reply) {
+    // Fetch resolves at the headers. Wait for the body before callers can treat it as a success.
+    if (!signal || typeof reply.clone !== 'function') return reply;
+    return reply.clone().arrayBuffer().then(function () { return reply; });
+  }).catch(function (error) {
+    if ((signal && signal.aborted) || (error && error.name === 'TimeoutError')) throw new Error('The server gives no answer. Check your connection and try again.');
+    throw error;
+  });
+}
   function saveSharesReq(shares) {
-    return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(abTabFunnelPublicId()) + '/traffic', {
+    return saveFetch('/api/admin/leadgen/funnels/' + encodeURIComponent(abTabFunnelPublicId()) + '/traffic', {
       method: 'PUT', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ shares: shares })
@@ -10224,29 +10241,115 @@ if (!document.getElementById('toast-animations')) {
     return shares;
   }
   var saveAllocBtn = byId('lg-save-allocations');
-  // Saves the shares on the A/B tab. Always a promise: true when what was typed at the press is stored.
+  var allocationRunning = !!root.querySelector('[data-ab-status="running"]');
+  var checkAllocations = false;
+  window.addEventListener('pageshow', function (event) {
+    var nav = window.performance && window.performance.getEntriesByType && window.performance.getEntriesByType('navigation')[0];
+    if (event.persisted || (nav && nav.type === 'back_forward')) checkAllocations = true;
+  });
+  // The value attribute tracks acknowledged shares. The live value belongs to the editor.
+  function allocationWinner(shares) {
+    var best = null;
+    Array.prototype.forEach.call(allocInputs(), function (input) {
+      var id = Number(input.getAttribute('data-active-id'));
+      if (!id) return;
+      var bp = shares ? shares[input.getAttribute('data-variant-id')] : Math.round(Number(input.getAttribute('value')) * 100);
+      if (!best || bp > best.bp || (bp === best.bp && id < best.id)) {
+        best = { id: id, bp: bp, label: input.getAttribute('data-variant-label') };
+      }
+    });
+    return best;
+  }
+  function winnerSentence(winner) {
+    return !allocationRunning && winner ? ' Version ' + winner.label + ' gets all visitors.' : '';
+  }
+  function acknowledgeShares(shares, revision) {
+    var wasRunning = allocationRunning;
+    allocationRunning = revision !== null;
+    var inputs = allocInputs(), waiting = [], i;
+    var winner = allocationWinner(shares);
+    for (i = 0; i < inputs.length; i++) {
+      var input = inputs[i], id = Number(input.getAttribute('data-active-id'));
+      var typed = input.value;
+      input.setAttribute('value', String(shares[input.getAttribute('data-variant-id')] / 100));
+      if (input.value !== typed) input.value = typed;
+      if (!allocationRunning && id && id !== winner.id) waiting.push(input.getAttribute('data-variant-label'));
+    }
+    allocDirty = JSON.stringify(typedShares()) !== JSON.stringify(shares);
+    var note = root.querySelector('[data-ab-winner]');
+    if (note && winner) note.textContent = 'With no test running, version ' + winner.label + ' gets all visitors.';
+    var warning = root.querySelector('[data-ab-waiting]');
+    if (warning) {
+      warning.hidden = !waiting.length;
+      warning.textContent = waiting.length === 0 ? '' : waiting.length === 1
+        ? 'Version ' + waiting[0] + ' has no visitors now. They get it as it is once the test starts, so look through its screens first.'
+        : 'Versions ' + waiting.join(', ') + ' have no visitors now. They get them as they are once the test starts, so look through their screens first.';
+    }
+    var status = root.querySelector('[data-ab-status]');
+    if (status && allocationRunning) status.textContent = 'Running · rev ' + revision;
+    if (status && wasRunning && !allocationRunning) status.textContent = 'Stopped';
+    if (wasRunning !== allocationRunning) {
+      var lifecycle = root.querySelector('[data-start-experiment], [data-stop-experiment]');
+      if (lifecycle) {
+        lifecycle.disabled = true;
+        lifecycle.textContent = 'Reload to update test controls';
+      }
+    }
+    recomputeAllocSum();
+  }
+  function reconcileShares() {
+    return saveFetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/structure', {
+      credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
+    }).then(function (r) {
+      if (!r.ok) throw new Error();
+      return r.json();
+    }).then(function (tree) {
+      var funnel = tree.funnels.find(function (f) { return f.public_id === abTabFunnelPublicId(); });
+      var inputs = allocInputs(), stored = {};
+      if (!funnel || funnel.variants.length !== inputs.length) throw new Error();
+      Array.prototype.forEach.call(inputs, function (input) {
+        var key = input.getAttribute('data-variant-id');
+        var v = funnel.variants.find(function (row) { return row.public_id === key; });
+        if (!v || (v.status === 'active' ? v.id : 0) !== Number(input.getAttribute('data-active-id')) ||
+            v.variant_label !== input.getAttribute('data-variant-label') || !Number.isInteger(v.traffic_allocation_bp)) throw new Error();
+        stored[key] = v.traffic_allocation_bp;
+      });
+      var running = funnel.ab_tests.find(function (t) { return t.status === 'running'; });
+      acknowledgeShares(stored, running ? running.revision : null);
+      checkAllocations = false;
+    });
+  }
   function saveAllocations() {
+    if (saveAllocBtn.disabled) return Promise.resolve(false);
     var shares = typedShares();
     if (!shares) { showMsg('lg-quote-error', 'Enter a number between 0 and 100.'); return Promise.resolve(false); }
     hideMsg('lg-quote-error');
-    if (saveAllocBtn) { saveAllocBtn.disabled = true; }
-    return saveSharesReq(shares).then(function (res) {
-      if (saveAllocBtn) { saveAllocBtn.disabled = false; }
-      if (!res.ok) { showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed')); return false; }
-      // Shares typed while the save was on its way are not stored: the page still asks before they are lost.
-      allocDirty = JSON.stringify(typedShares()) !== JSON.stringify(shares);
-      // What a field was sent as is what it goes back to: its value attribute, which typing never changes.
-      var inputs = allocInputs(), i;
-      for (i = 0; i < inputs.length; i++) { inputs[i].setAttribute('value', String(shares[inputs[i].getAttribute('data-variant-id')] / 100)); }
-      var status = root.querySelector('[data-ab-status="running"]');
-      if (status && res.body.running_revision) { status.textContent = 'Running · rev ' + res.body.running_revision; }
-      showMsg('lg-quote-ok', allocDirty ? 'Allocations saved. What you typed since then is not saved yet.' : 'Allocations saved.');
-      recomputeAllocSum();
-      return true;
-    }).catch(function () {
-      if (saveAllocBtn) { saveAllocBtn.disabled = false; }
+    saveAllocBtn.disabled = true;
+    function submitShares() {
+      var before = allocationWinner(null), after = allocationWinner(shares);
+      if (!allocationRunning && before && after && before.id !== after.id &&
+          !window.confirm('Switch all visitors from version ' + before.label + ' to version ' + after.label + '?')) return false;
+      return saveSharesReq(shares).then(function (res) {
+        if (!res.ok) {
+          checkAllocations = true;
+          showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed'));
+          return false;
+        }
+        if (!res.body || res.body.ok !== true ||
+            !(res.body.running_revision === null || Number.isInteger(res.body.running_revision))) throw new Error();
+        acknowledgeShares(shares, res.body.running_revision);
+        showMsg('lg-quote-ok', 'Allocations saved.' + winnerSentence(after) +
+          (allocDirty ? ' What you typed since then is not saved yet.' : ''));
+        return true;
+      });
+    }
+    return (checkAllocations ? reconcileShares() : Promise.resolve()).then(submitShares).catch(function () {
+      checkAllocations = true;
       showMsg('lg-quote-error', 'Network error while saving the shares. Reload the page to see what is stored.');
       return false;
+    }).then(function (saved) {
+      saveAllocBtn.disabled = false;
+      return saved;
     });
   }
   if (saveAllocBtn) { saveAllocBtn.addEventListener('click', function () { saveAllocations(); }); }

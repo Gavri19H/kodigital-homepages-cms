@@ -153,13 +153,13 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode, b
   }
 
   const winner = servedVersion(activeVariants);
-  const winnerNote = winner === null ? "" : `
+  const winnerNote = activeVariants.length < 2 || winner === null ? "" : `
     <p class="form-help" data-ab-winner role="status">With no test running, version ${escapeHtml(winner.variant_label)} gets all visitors.</p>`;
   const waiting = running === null ? activeVariants.filter((v) => v !== winner).map((v) => v.variant_label) : [];
   const waitingNote = activeVariants.length < 2 ? "" : `
     <p class="form-help" data-ab-waiting role="note"${waiting.length ? "" : " hidden"}>${escapeHtml(waiting.length === 0 ? "" : waiting.length === 1
-    ? `Version ${waiting[0]} has no visitors now. Check its screens before sending visitors to it.`
-    : `Versions ${waiting.join(", ")} have no visitors now. Check their screens before sending visitors to them.`)}</p>`;
+    ? `Version ${waiting[0]} has no visitors now. They get it as it is once the test starts, so look through its screens first.`
+    : `Versions ${waiting.join(", ")} have no visitors now. They get them as they are once the test starts, so look through their screens first.`)}</p>`;
 
   const preview =
     activeTest !== null
