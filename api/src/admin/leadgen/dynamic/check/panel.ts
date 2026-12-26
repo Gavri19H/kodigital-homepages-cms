@@ -165,9 +165,10 @@ export const checkPanelScript = `
         if (opened[key]) { box.open = true; }
         box.addEventListener('toggle', function () { opened[key] = box.open; });
         head.setAttribute('data-check-key', key);
-        head.setAttribute('title', name + tail);
         head.appendChild(make('span', 'data-check-said', name));
-        head.appendChild(make('span', '', tail));
+        var end = head.appendChild(make('span'));
+        inside.tail = function (text) { end.textContent = text; head.setAttribute('title', name + text); };
+        inside.tail(tail);
         box.appendChild(head);
         box.appendChild(inside);
         line.appendChild(box);
@@ -250,9 +251,8 @@ export const checkPanelScript = `
           byFunnel[key].rows.push(row);
         });
         funnels.forEach(function (funnel) {
-          var inside = fold(funnel.key, funnel.name, '', list), count = lines(funnel.rows, funnel.key, inside), head = inside.parentNode.querySelector('summary');
-          head.lastChild.textContent = ' · ' + count;
-          head.setAttribute('title', funnel.name + ' · ' + count);
+          var inside = fold(funnel.key, funnel.name, '', list), count = lines(funnel.rows, funnel.key, inside);
+          inside.tail(' · ' + count);
         });
         if (top) { list.scrollTop = top; }
         if (held) {
