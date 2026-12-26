@@ -46,13 +46,11 @@ function publish(req: PaymentRequest, result: PaymentResult, planId: string): vo
   }
 }
 
-function setupFailure(view: View, code: string | undefined, texts: PaymentTexts | undefined, provider: Prepared["provider"] | undefined, fallback: boolean, retry: () => void, returning?: boolean) {
+function setupFailure(view: View, code: string | undefined, texts: PaymentTexts | undefined, provider: Prepared["provider"] | undefined, fallback: boolean, retry: () => void) {
   const emit = provider && ((provider !== "paypro" && !fallback) || view.req.emit_moments !== false);
   if (emit && code === "PACK_LOAD") runtime.emit(PAYMENT_FORM_FAILED, { provider, reason: "load_failure" });
   const text = paymentText(texts);
-  // The price sentence says nothing was charged. That is untrue once a plan was paid.
-  const paid = view.req.mode === "one_tap" ? "addon_failed" : returning ? "finalize_failed" : undefined;
-  feedback(view.el, text("retry")).showError(text(code === "PLANS_UPSTREAM" && paid || paymentErrorKey(code, "open_failed")), () => {
+  feedback(view.el, text("retry")).showError(text(paymentErrorKey(code, "open_failed")), () => {
     if (!view.active()) return;
     if (emit) runtime.emit(PAYMENT_RETRIED, { provider });
     retry();
