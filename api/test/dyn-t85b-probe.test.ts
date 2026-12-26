@@ -2,6 +2,7 @@
 // twice. Judged only by what the buyer sees from the return on, by the server's answers, and by what the stand-in card
 // company was asked for; see helpers/t17-new-browser.ts. The return address is taken as the page gives it to the card company.
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { vaultPut } from "../src/leadgen/dyn-vault";
 import { hasBrowser } from "./helpers/t07-checkout";
 import { createHash } from "node:crypto";
 import { RETRY_TASK } from "../src/public/leadgen/dynamic/l11/server/retry";
@@ -95,6 +96,7 @@ function hook(fn?: Hook) {
     return fn?.(new URL(request.url).pathname, request.method, go) ?? go();
   };
 }
+const seenId = () => row().provider_ref;
 const inner = () => [...(shop.side as any).subs.values()][0]; // eslint-disable-line @typescript-eslint/no-explicit-any
 const seen = () => ({ status: row().status, charges: shop.side.charges.length,
   schedules: shop.side.calls.filter(one => /^POST api\/v1\/subscription_schedules$/.test(one)).length,
@@ -106,11 +108,11 @@ async function gone(yes = true) {
   await at.visit.context.close();
   return at;
 }
-async function thanks(visit: Visit, ms = 15_000) {
+async function thanks(visit: Visit, since = 0, ms = 15_000) {
   const took = await until(visit, ms, () => thanked(visit));
   await visit.page.waitForTimeout(700);
   expect(took, now(visit)).toBeDefined();
-  expect(visit.seen.flatMap(one => one.buttons).filter(one => PAY.test(one) || RETRY.test(one))).toEqual([]);
+  expect(visit.seen.slice(since).flatMap(one => one.buttons).filter(one => PAY.test(one) || RETRY.test(one))).toEqual([]);
 }
 describe.runIf(hasBrowser)("T85 probe", () => {
   it("nobody comes back; another run changes nothing", async () => { await gone(); await job(); expect(seen()).toEqual(DONE); await job(); expect(seen()).toEqual(DONE);
@@ -158,8 +160,8 @@ describe.runIf(hasBrowser)("T85 probe", () => {
     hook((path, method, go) => method === "POST" && /subscription_schedules\/./.test(path) && !held ? (held = true, gate.then(go)) : undefined);
     const running = job(); await expect.poll(() => held, { timeout: 5000 }).toBe(true);
     const buyer = which === "new browser" ? await shop.browser() : visit;
-    await back(buyer, address); setTimeout(open, 3000);
-    await thanks(buyer); await running; expect(seen()).toEqual(DONE);
+    const from = await back(buyer, address); setTimeout(open, 3000);
+    await thanks(buyer, from.seen); await running; expect(seen()).toEqual(DONE);
     await buyer.page.reload(); await thanks(buyer).catch(() => {}); expect(seen()).toEqual(DONE); }, 90_000);
   it("the buyer first, the job during it", async () => {
     const { address } = await atTheBank({ way: "bank check", who: "email only", partners: true, ...{ plan: OTHER } } as Setup);
@@ -167,4 +169,19 @@ describe.runIf(hasBrowser)("T85 probe", () => {
     hook((path, method, go) => method === "POST" && /subscription_schedules\/./.test(path) && !held ? (held = true, gate.then(go)) : undefined);
     const buyer = await shop.browser(); await back(buyer, address); await expect.poll(() => held, { timeout: 8000 }).toBe(true);
     await job(); expect(row().status).toBe("requires_payment"); open(); await thanks(buyer); await job(); expect(seen()).toEqual(DONE); }, 90_000);
+  it("Facebook gets the amount, and nothing about the browser", async () => { await gone();
+    const { quote_id, json } = shop.sqlite.prepare("SELECT quote_id, json FROM leadgen_dyn_quote_settings WHERE area = 'connectors'").get() as { quote_id: number; json: string };
+    const area = JSON.parse(json), id = "22222222-2222-4222-8222-222222222222", from = (ref: string) => ({ template: "{{v:a}}", spans: { a: { var: ref } } });
+    area.connectors.push({ id, name: "Shop", kind: "facebook", preset: "facebook_server", facebook: { pixel_ids: ["1234567890"], browser: true, server: true, api_version: "v21.0" } });
+    const fields = [["value", "ready:predicted_value"], ["actual_amount", "ready:m_amount"], ["currency", "ready:m_currency"]].map(([name, ref]) => ({ name, group: "custom", source: from(ref!) }));
+    const row = area.plan.find((one: { moment: string }) => one.moment === "purchase"), cell = (key: string, rules: object) => ({ key, connector_id: id, event: "Purchase", rules, fields });
+    row.cells.push(cell("fb", { plans_only: true }), cell("only", { only_if_browser_fired: true }), cell("shown", { screens: ["lgs_x"] }));
+    sql("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = ? AND area = 'connectors'", JSON.stringify(area), quote_id);
+    await vaultPut(shop.env.DB, shop.env, { kind: "connector", id }, "access_token", "fixture");
+    const sent: string[] = [], real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => { const request = new Request(input, init);
+      if (!/facebook/.test(request.url)) return real(request); sent.push(await request.text()); return Response.json({ events_received: 1 }); });
+    await job(); console.error("PROBE facebook", sent.join(" | "));
+    expect(sent.length).toBe(1);
+    expect(JSON.parse(sent[0]!).data[0]).toMatchObject({ event_name: "Purchase", event_id: seenId(), custom_data: { value: 59.99, actual_amount: 59.99, currency: "USD" } }); }, 60_000);
 });
