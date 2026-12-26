@@ -1,0 +1,301 @@
+// Embedded only in Section Studio. Keep the actual field nodes (including lazy
+// widget slots) in their original tab. A disclosure belongs to the entry, so
+// neither a plan reply nor a widget redraw replaces its open state.
+export function partPanel(doc: any) {
+  const order = ["Size", "Colour", "Corners", "Border", "Shadow", "Spacing", "Position", "More"];
+  function category(name: string) {
+    if (/shadow/i.test(name)) return "Shadow";
+    if (/corner|radius/i.test(name)) return "Corners";
+    if (/border|outline/i.test(name)) return "Border";
+    if (/colour|color|background|fill|gradient|overlay|strength/i.test(name)) return "Colour";
+    if (/spacing|space|padding|gap|\.pad\.|place\.(above|below|left|right)/i.test(name)) return "Spacing";
+    if (/position|placement|align|offset|place\.|stick|inset/i.test(name)) return "Position";
+    if (/size|width|height|weight|font|text\./i.test(name)) return "Size";
+    return "More";
+  }
+  function fold(tab: any, name: string) {
+    let box = tab.querySelector(':scope > [data-part-fold="' + name + '"]');
+    if (box) return box;
+    box = doc.createElement("details");
+    box.className = "lg-insp-group";
+    box.setAttribute("data-part-fold", name);
+    const title = doc.createElement("summary");
+    title.textContent = name;
+    box.appendChild(title);
+    const next = Array.from<any>(tab.children).find(child => order.indexOf(child.dataset.partFold) > order.indexOf(name));
+    tab.insertBefore(box, next || null);
+    return box;
+  }
+  function place(tab: any, row: any, name: string, common: boolean) {
+    if (!common) fold(tab, tab.dataset.inspTab === "Style" ? category(name) : "More").appendChild(row);
+    else tab.insertBefore(row, tab.querySelector(":scope > [data-part-fold]"));
+  }
+  function everyday(entry: string, tab: string, name: string) {
+    if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Answers come from|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)
+      || entry === "part-zip" && name === "Placeholder";
+    if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
+    if (entry === "part-card") return /^(Background|Card colour|Strength|Border|Shadow|Corners|Position|Alignment)$/i.test(name);
+    if (entry === "part-button") return /^(Look|Width|Position|Corners)$/i.test(name);
+    if (/^part-(choice|picture-answers|multi-select|car)$/.test(entry)) return /^(Look|Answers per row|On phones|Answer height|Answer pictures|Picture placement|Picture place)$/i.test(name);
+    if (/^part-(text|headline|subheadline)$/.test(entry)) return /^(Size|Exact size|Text size|Weight|Text weight|Alignment|Text alignment|Text colour)$/i.test(name);
+    if (/^part-(picture|beforeafter)$/.test(entry)) return /^(Width|Height|Exact width|Exact height|Corners)$/i.test(name);
+    return /^(Look|Number size|Exact number size|Value shown|Card around it|Space between questions|Space between boxes|Height|Columns on phones|Direction|Split|Navigation|Title size|Stick to|Background|Bar colour|Ring thickness|Line shape|Area fill|Colour|Shape|Track|Star colour|Layout|Digits look|Labels|Cover colour|Pop-up buttons|Tabs look|Plans look|Summary look|Button colour|Button width|Field look|Badge look|Alignment)$/i.test(name)
+      || /^part-(email|free-text)$/.test(entry) && /^(Box fill|Corners|Box corner radius)$/.test(name);
+  }
+  function prepare(panel: any) {
+    if (!panel || panel.partPrepared) return;
+    panel.partPrepared = true;
+    const entry = panel.dataset.inspEntry;
+    panel.querySelectorAll("[data-insp-look-held]").forEach((el: any) => { el.hidden = false; });
+    panel.querySelector("[data-insp-look-held-note]")?.remove();
+    // The Show when switch already edits dyn.hidden.
+    const hide = panel.querySelector('[data-insp-control$="/hide-on-this-screen-the-text-is-kept"]');
+    if (hide && panel.querySelector("[data-part-hidden]")) hold(hide, true);
+    for (const tab of panel.querySelectorAll("[data-insp-tab]")) {
+      const type = tab.dataset.inspTab;
+      if (type === "Show when") continue;
+      const after = tab.querySelector(':scope > [data-insp-group$="/after"]');
+      const required = after?.querySelector('[data-insp-control$="/must-be-answered"]');
+      if (required) after.before(required);
+      // The two generic Style groups contain ordinary fields. Sort those
+      // into the same disclosures as the exact look fields.
+      if (type === "Style") for (const group of tab.querySelectorAll(':scope > [data-insp-group$="/more-placement"],:scope > [data-insp-group$="/more-style"]')) {
+        for (const child of Array.from<any>(group.children)) if (child.tagName !== "SUMMARY") group.before(child);
+      }
+      for (const row of Array.from<any>(tab.children)) {
+        const control = row.matches("[data-insp-look-held]") ? row.firstElementChild : row;
+        if (!control?.matches("[data-insp-control],[data-insp-group]") || row === after) continue;
+        const name = control.querySelector(":scope > .form-label,:scope > label > .form-label,:scope > summary")?.textContent.trim() || "";
+        const common = everyday(entry, type, name);
+        if (common && control.tagName === "DETAILS" && /^(First name|Last name|Answer pictures|Units)$/.test(name)) {
+          const keep = name === "Units" ? "Units" : name === "Answer pictures" ? "Place" : "Label";
+          for (const child of Array.from<any>(control.children)) {
+            if (child.tagName === "SUMMARY" || child.querySelector(".form-label")?.textContent === keep) continue;
+            // Preserve which of the two name boxes owns the extra fields.
+            if (keep === "Label") fold(control, "More").appendChild(child);
+            else place(tab, child, name, false);
+          }
+        }
+        if (control.tagName === "DETAILS") control.open = common;
+        if (after && name === "Action settings") {
+          control.open = true;
+          after.querySelector("summary").after(row);
+        }
+        else if (!common) place(tab, row, name, false);
+      }
+      if (after) { after.open = false; tab.appendChild(after); }
+    }
+  }
+  function hold(field: any, permanent = false) {
+    let box = field.parentElement;
+    if (!box.hasAttribute("data-insp-look-held")) {
+      box = doc.createElement("div");
+      box.setAttribute("data-insp-look-held", "");
+      field.before(box);
+      box.appendChild(field);
+    }
+    box.hidden = true;
+    if (!permanent) held.push(box);
+  }
+  const held: any[] = [], moved: any[] = [], restore: (() => void)[] = [];
+  function release() {
+    restore.splice(0).forEach(putBack => putBack());
+    held.splice(0).forEach(box => { box.hidden = false; });
+    moved.splice(0).forEach(row => row.remove());
+  }
+  function active() {
+    const panel = doc.querySelector?.('[data-builder-studio] [data-insp-entry^="part-"]:not([hidden])');
+    prepare(panel);
+    return panel;
+  }
+  function reveal(key: string) {
+    const row = moved.find(r => r.dataset.lookKey === key.split("@")[0]);
+    if (!row) return;
+    const panel = row.closest("[data-insp-entry]");
+    panel.querySelector('[data-insp-tab-btn="' + row.closest("[data-insp-tab]").dataset.inspTab + '"]')?.click();
+    for (let el = row.parentElement; el !== panel; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
+    const desktop = row.querySelector("[data-look-desktop]");
+    if (desktop && key.endsWith("@desktop") !== (desktop.getAttribute("aria-pressed") === "true")) desktop.click();
+    row.scrollIntoView?.({ block: "nearest" });
+  }
+  // A weight, for example, is mapped as a number but also has named
+  // shortcuts. Let the shell draw and update both from that same number.
+  function shortcuts(panel: any, data: any) {
+    for (const map of data.controls || []) {
+      if (!map.choices?.length) continue;
+      const key = map.keys[0];
+      const tab = data.model.tabs.find((t: any) => t.keys.some((k: any) => k.key === key && k.control.kind === "number"));
+      if (!tab || tab.presets.some((p: any) => p.field === key)) continue;
+      const label = panel.querySelector('[data-insp-control="' + map.id + '"] .form-label')?.textContent;
+      if (label) tab.presets.push({ control: map.id, label, field: key,
+        options: map.choices.map((c: any) => ({ label: c.label, values: { [key]: c.value } })) });
+    }
+  }
+  function arrange(panel: any, host: any, data: any) {
+    const entry = panel.dataset.inspEntry;
+    const style = panel.querySelector('[data-insp-tab="Style"]');
+    const animation = panel.querySelector('[data-insp-tab="Animation"]');
+    const keys = new Map<string, any>(), presets = new Map<string, any>();
+    const rows = host.querySelectorAll("[data-look-key],[data-look-preset]");
+    for (const row of rows) {
+      if (row.dataset.lookKey) for (const key of (row.dataset.lookEditing || row.dataset.lookKey).split(" ")) keys.set(key, row);
+      if (row.dataset.lookPreset) presets.set(row.dataset.lookPreset, row);
+    }
+    const original = (id: string) => panel.querySelector('[data-insp-control="' + id + '"]');
+    const names = new Map<any, string>();
+    const compact: Record<string, string> = {
+      "text.balance": "Balance lines", "place.left": "Left space", "place.right": "Right space",
+      "box.shadow.x": "Horizontal offset", "box.shadow.y": "Vertical offset",
+      "motion.in.duration_ms": "Entrance time", "motion.loop.duration_ms": "Loop time",
+      "motion.count.duration_ms": "Count-up time", "motion.in.stagger_ms": "Item gap",
+    };
+    // The older horizontal slide is distinct from the vertical look slide.
+    // Keep that action, and the original default, in the same entrance list.
+    for (const [key, suffix, name] of [
+      ["motion.in.type", "how-it-appears", "Entrance"],
+      ["motion.loop.effect", "keeps-drawing-attention", "Loop"],
+    ] as const) {
+      const row = keys.get(key), field = original(entry + "/animation/" + suffix);
+      if (!row || !field?.querySelector("[data-insp-option]")) continue;
+      names.set(row, name);
+      const sync = () => {
+        const select = row.querySelector("select");
+        if (!select || select.partOptions) return;
+        select.partOptions = true;
+        select.setAttribute("aria-label", name);
+        for (const option of select.options) {
+          const word = option.textContent;
+          if (option.value) option.textContent = word.charAt(0).toUpperCase() + word.slice(1);
+        }
+        if (row.dataset.lookEditing.endsWith("@desktop")) return;
+        const shortcuts = new Map<string, any>();
+        for (const button of field.querySelectorAll("[data-insp-option]")) {
+          const text = button.dataset.inspOption;
+          let value = text.toLowerCase().replace(/ /g, "_");
+          if (text === "Slide in") {
+            const extra = doc.createElement("option");
+            extra.value = value;
+            extra.textContent = text;
+            select.appendChild(extra);
+          } else if (text === "Funnel default" || text === "No") {
+            value = "";
+            if (data.grey?.[key] == null) select.options[0].textContent = text;
+          }
+          shortcuts.set(value, button);
+          if (!row.querySelector("[data-here-dot]") && data.grey?.[key] == null && button.getAttribute("aria-pressed") === "true") select.value = value;
+        }
+        select.addEventListener("change", (event: any) => {
+          const button = shortcuts.get(select.value);
+          if (!button || (select.value !== "slide_in" && (row.querySelector("[data-here-dot]") || data.grey?.[key] != null))) return;
+          event.stopImmediatePropagation();
+          if (row.querySelector("[data-here-dot]")) row.querySelector("[data-look-reset]").click();
+          button.click();
+        }, true);
+      };
+      row.querySelector("[data-look-desktop]")?.addEventListener("click", sync);
+      row.partSync = sync;
+      sync();
+      hold(field);
+    }
+    for (const map of data.controls || []) {
+      const field = original(map.id);
+      if (!field || !map.keys.length || !map.keys.every((key: string) => {
+        const row = keys.get(key.split("@")[0]!);
+        return row && (!key.includes("@") || key.endsWith("@desktop") && row.querySelector("[data-look-desktop]"));
+      })) continue;
+      const preset = presets.get(map.id);
+      if (map.preset && !preset) continue;
+      // Compound editors have independent actions/ranges. Keep those unless
+      // the panel supplies the complete widget, including all of its choices.
+      const exact = keys.get(map.keys[0].split("@")[0]);
+      const caption = field.querySelector(".form-label")?.textContent;
+      if (map.compound && !preset && !map.choices?.length && !map.id.includes("/animation/")) {
+        // A drag range, row action or a relative size cannot be replaced by
+        // a pixel field. Keep the live widget with its exact counterpart.
+        const marker = doc.createComment("original field");
+        const owner = field.parentElement.hasAttribute("data-insp-look-held") ? field.parentElement : field;
+        owner.before(marker);
+        exact.appendChild(owner);
+        const number = field.querySelector('input[type="number"][data-insp-input]');
+        field.setAttribute("data-part-shortcut", number && field.dataset.inspType === "num" ? (number.value ? "original" : "empty") : "choices");
+        restore.push(() => { marker.replaceWith(owner); field.removeAttribute("data-part-shortcut"); });
+        if (caption && !names.has(exact)) names.set(exact, caption);
+        continue;
+      }
+      if (map.choices?.length && !preset) {
+        exact.partSync = () => {
+          const select = exact.querySelector("select");
+          if (!select || select.partOptions) return;
+          select.partOptions = true;
+          for (const option of select.options) {
+            const choice = map.choices.find((c: any) => c.value === option.value);
+            if (choice) option.textContent = choice.label;
+          }
+        };
+        exact.partSync();
+        exact.querySelector("[data-look-desktop]")?.addEventListener("click", exact.partSync);
+      }
+      if (caption && !names.has(exact) && map.keys.length === 1 && !exact.dataset.lookPreset) names.set(exact, caption);
+      if (preset) {
+        const bar = preset.querySelector('[data-look-control="chips"]');
+        for (const option of field.querySelectorAll("button[data-insp-option]")) {
+          const label = option.dataset.inspOption;
+          if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;
+          const extra = doc.createElement("button");
+          extra.type = "button";
+          extra.textContent = option.dataset.inspOption;
+          extra.disabled = option.disabled;
+          const refresh = () => {
+            const desktop = preset.dataset.lookEditing?.includes("@desktop");
+            extra.hidden = !!desktop;
+            extra.setAttribute("aria-pressed", String(!desktop && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
+              !map.keys.some((k: string) => data.values[k] !== undefined) && option.getAttribute("aria-pressed") === "true"));
+          };
+          refresh();
+          preset.querySelector("[data-look-desktop]")?.addEventListener("click", refresh);
+          extra.partSync = refresh;
+          extra.addEventListener("click", () => option.click());
+          bar.appendChild(extra);
+        }
+      }
+      hold(field);
+    }
+    for (const row of rows) {
+      const key = row.dataset.lookKey || "", id = row.dataset.lookPreset || "";
+      const motion = key.startsWith("motion.") || id.includes("/animation/");
+      if (key === "motion.in.start" || key === "motion.in.delay_ms") {
+        row.remove(); // the selected timeline row owns these
+        continue;
+      }
+      const label = row.querySelector(":scope > span:not([data-here-dot],[data-look-control],[data-look-input])");
+      const name = names.get(row) || compact[key] || label?.textContent || "";
+      if (label) {
+        label.setAttribute("data-part-caption", "");
+        label.textContent = name;
+        if (key.startsWith("place.above_after.")) label.textContent = name.replace(/^Space above after (an? )?/i, "");
+        else if (name.split(/\s+/).length > 3) label.textContent = name.replace(/ in milliseconds| overrides the section gap| on the /g, " ").trim().split(/\s+/).slice(0, 3).join(" ");
+      }
+      const tab = motion ? animation : style;
+      const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name)) || (entry === "part-card" && key === "place.align")
+        || key.startsWith("motion.count.");
+      if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Space above after").appendChild(row);
+      else place(tab, row, key + " " + name, common);
+      moved.push(row);
+    }
+    host.hidden = true;
+    // The shell defers a redraw until the pressed field has been released.
+    for (const row of moved) {
+      const chips = row.querySelector('[data-look-control="chips"]');
+      if (chips) chips.setAttribute("aria-label", row.querySelector("[data-part-caption]")?.textContent || "Choose");
+      row.onpointerdown = host.parentElement.onpointerdown;
+      row.onkeydown = host.onkeydown;
+    }
+  }
+  function sync() {
+    for (const row of moved) {
+      row.partSync?.();
+      row.querySelectorAll("[data-look-control=chips] > button").forEach((button: any) => button.partSync?.());
+    }
+  }
+  return { active, shortcuts, arrange, release, reveal, sync };
+}

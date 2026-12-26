@@ -102,6 +102,9 @@ ${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]{d
  [data-builder-studio][data-timing-view] .studio-cell-inspector{order:-1;border-left:0;border-right:1px solid var(--a-line)}
  [data-builder-studio][data-timing-view] .studio-cell-canvas{width:262px}
 }
+[data-builder-studio] .studio-cell-inspector [data-insp-live-notice] :is([data-insp-save-all],[data-insp-save-cancel]){
+ font:600 11.5px/1.45 var(--insp-font);padding:5px 12px;border-radius:7px;white-space:nowrap;border:1px solid #E1E6EE;color:#1B3A5C;background:white}
+[data-builder-studio] .studio-cell-inspector [data-insp-live-notice] [data-insp-save-all]{background:#1B3A5C;border-color:#1B3A5C;color:white}
 /* Only Studio's Section and part entries. The strip borrows both panel gutters. */
 ${studioPanel}{font:400 12.5px/1.45 var(--insp-font);color:#1A1F36}
 ${studioPanel}>.studio-tabs{flex-wrap:nowrap;gap:0;max-width:none;margin:0 -10px 8px;padding:0 0 6px;overflow:visible}
@@ -138,6 +141,29 @@ ${studioPanel} [data-insp-list],${studioPanel} [data-look-control=chips]{width:1
 ${studioPanel} [data-look-control=chips]{display:flex;min-width:0}
 ${studioPanel} button[data-look-desktop]{padding:0}
 ${studioPanel} [data-look-input] [data-look-control=colour]>input[type=text]{width:0;min-width:0;flex:1 1 0}
+${studioPanel} [data-insp-look-held]:not([hidden]){display:contents}
+${studioPanel} [data-part-fold]{min-width:0}
+${studioPanel} [data-part-shortcut]{order:-1;flex:1 0 100%}
+${studioPanel} [data-part-shortcut]>.form-label,
+${studioPanel} [data-part-shortcut=empty],
+${studioPanel} [data-look-key]:is(:has([data-here-dot]),[data-look-editing*="@desktop"]) [data-part-shortcut=original],
+${studioPanel} [data-look-key]:has([data-part-shortcut=original]:not([hidden])):not(:has([data-here-dot]),[data-look-editing*="@desktop"])>[data-look-input]{display:none}
+${studioPanel} [data-timing-desktop][aria-pressed=true]{background:#1B3A5C;color:white}
+${studioPanel} [data-insp-tab=Animation]:has([data-insp-control$="/count-up-when-shown"] input:not(:checked)) [data-look-key^="motion.count."]:not(:has([data-here-dot])){display:none}
+${studioPanel} [data-part-fold] summary{padding:3px 0}
+${studioPanel} [data-studio-module=different-here] select{display:block;width:100%;margin-top:3px}
+${studioPanel} :is([data-look-key],[data-look-preset]){display:flex;flex-wrap:wrap;align-items:center;gap:3px 5px;margin:9px 0 0;min-width:0}
+${studioPanel} [data-part-caption]{flex:1 0 calc(100% - 18px);font:600 10.5px/1.45 var(--insp-font);color:#6B7486}
+${studioPanel} [data-here-dot]{color:#1B3A5C;margin:0;font-size:9px}
+${studioPanel} [data-look-input],${studioPanel} [data-look-input]:has([data-look-control=colour]){flex:1 1 110px;min-width:0;max-width:100%}
+${studioPanel} [data-look-input] select{width:100%}
+${studioPanel} [data-look-input] input::placeholder,${studioPanel} [data-look-key]:not(:has([data-here-dot])) [data-look-input] select{color:#8A93A3}
+${studioPanel} [data-look-input] [data-look-control=number] input[type=number]{min-width:0!important;width:68px}
+${studioPanel} [data-look-control=chips]{flex:1 0 100%}
+${studioPanel} :is([data-look-key],[data-look-preset]) button[data-look-desktop]{margin-left:auto;border:1px solid #E1E6EE;border-radius:7px;padding:0;opacity:1;color:#1B3A5C}
+${studioPanel} :is([data-look-key],[data-look-preset]) button[data-look-desktop][aria-pressed=true]{background:#1B3A5C;color:white}
+${studioPanel} [data-look-key] button[data-look-reset]:not([hidden]){text-decoration:none;color:#2A5D93;font:600 11px/1.45 var(--insp-font);padding:3px 5px}
+${studioPanel} [data-look-status]:not(:empty){position:static;font:400 10.5px/1.45 var(--insp-font)}
 ${studioPanel} [data-look-tabs] button[data-look-tab-toggle]{font:600 10.5px/1.45 var(--insp-font)!important;border-radius:6px!important;padding:3px 8px!important}
 ${studioPanel} [data-look-tabs] button[data-look-tab-toggle][aria-expanded=true]{background:#EAF0F6!important;color:#1B3A5C!important}
 ${studioPanel} .studio-segmented:not([data-insp-form],[data-insp-several],.lg-insp-pics):has(>button.active){display:flex;gap:0;padding:0;border:1px solid #E1E6EE;border-radius:7px;overflow:hidden}
@@ -303,6 +329,7 @@ export const sectionViewScript = String.raw`
       afterModelChange();
       drawTimeline(node);
     });
+    if (inspectorApi.partLookTiming) inspectorApi.partLookTiming(node, editor).catch(function () { /* keep the original */ });
   }
   function startWords(node) {
     var motion = node && node.props && node.props.dyn && node.props.dyn.motion || {};

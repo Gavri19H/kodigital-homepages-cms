@@ -6,6 +6,7 @@ import { PART_ENTRIES } from "../../../public/leadgen/look/save";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../look-panel/plan-route";
 import { kindsSource } from "../look-panel/kinds/index";
 import { lookTabs } from "../look-panel/shell";
+import { partPanel } from "./part-panel";
 import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { embedFn } from "../embed-fn";
@@ -63,7 +64,7 @@ const drawnByKind = Object.fromEntries(MAP_ROWS.filter(r => r.role_by_node).map(
 
 function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf, types: typeof PART_ENTRIES,
   roles: typeof partRoles, draw: typeof hereTabs, shell: typeof lookTabs, refusals: typeof lookRefusals,
-  older: string, noFunnel: string, drawn: typeof drawnByKind, kinds?: unknown) {
+  older: string, noFunnel: string, drawn: typeof drawnByKind, panel: ReturnType<typeof partPanel>, kinds?: unknown) {
   const inspector = win.__LG_INSPECTOR__;
   const api = "/api/admin/leadgen";
   let generation = 0, editing: any;
@@ -107,7 +108,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (!typing) return;
     if (field && field !== active) field.dispatchEvent(new win.Event("change", { bubbles: true })); else active?.blur();
   }
-  root.addEventListener?.("input", (event: any) => { editing = event.target; }, true);
+  // Merged rows live in the part's own disclosures, outside the role picker.
+  root.ownerDocument.addEventListener?.("input", (event: any) => {
+    if (event.target.closest?.("[data-insp-entry^=part-] [data-look-key]")) editing = event.target;
+  }, true);
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
   function unsettled() {
     const left = live();
@@ -169,6 +173,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         try { studio.settle(rest, h.qid, reply.node); } finally { own = false; }
       }
       show(h.qid, h.role, message);
+      // Reset can expose a surviving original shortcut (e.g. one side of
+      // Inner space). Read its resolved value instead of leaving a blank.
+      if (reply && !message && Object.values(h.edits).includes(null)) refreshReset(h.qid, h.role);
       unsettled();
     }
   }
@@ -181,6 +188,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (live().some(h => reasons[id(h)] === undefined)) start(); else unsettled();
     });
   }
+  let refreshReset = (_qid: string, _role: string) => {};
   let markShown = () => {};
   let show = (_qid: string, _role: string, _message: string) => {};
   // The press that leaves a field lands on what stood under it: nothing here is redrawn until it is let go. As in the look
@@ -193,23 +201,96 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const ends = letGo; // after the click that belongs to this press
     if (pressed) win.setTimeout(() => ends(), 0);
   });
+  let step = false;
+  function change(at: Omit<Waiting, "edits">, key: string, value: unknown) {
+    typing = false;
+    const before = all().find(same({ ...at, edits: {} })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
+    delete reasons[id(next)];
+    own = true;
+    // A chip gives several values in one go: they are one change, and one Undo step.
+    try { studio.hold([...all().filter(h => h !== before), next], step); unsettled(); } finally { own = false; }
+    if (!step) { step = true; Promise.resolve().then(() => { step = false; }); }
+    start();
+  }
+
+  // Timing uses the same planner, waiting list and Undo as the part. Leave
+  // the original widget in place until a matching plan has actually arrived.
+  let timingRole = "", timingId = "", desktop = false;
+  inspector.partLookTiming = async function (node: any, host: any) {
+    const qid = node.question_id, entry = entryOf(types, node) || "";
+    if (!roles[entry]?.length || !studio.state().public_id) return;
+    const role = timingId === qid && timingRole || drawn[entry]?.kinds[node.props?.role || "heading"]
+      || roles[entry]!.find(r => !["slot", "field_label", "error_text", "pinned_bar", "chart_label"].includes(r.role))?.role;
+    if (!role) return;
+    const funnelId = (await inspector.funnelContext?.())?.public_id;
+    if (!host.isConnected) return;
+    const data = await plan(qid, node.type, funnelId, role);
+    if (!host.isConnected || !data.model?.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"))) return;
+    models[role] = data.model;
+    const at = { qid, type: node.type, name: studio.nameOf(node), role, funnelId };
+    const values = { ...data.values, ...all().find(same({ ...at, edits: {} }))?.edits };
+    const old = node.props?.dyn?.motion || {};
+    const drawTiming = () => {
+      const suffix = desktop ? "@desktop" : "";
+      const start = "motion.in.start" + suffix, delay = "motion.in.delay_ms" + suffix;
+      const motion = {
+        start: values[start] ?? data.grey?.[start] ?? values["motion.in.start"] ?? data.grey?.["motion.in.start"] ?? old.start,
+        delay_s: (values[delay] ?? data.grey?.[delay] ?? values["motion.in.delay_ms"] ?? data.grey?.["motion.in.delay_ms"] ?? (old.delay_s || 0) * 1000) / 1000,
+      };
+      const draft = { props: { dyn: { motion } } };
+      for (const child of Array.from<any>(host.children)) child.remove();
+      inspector.partTiming(draft, host, () => {
+        const next = draft.props?.dyn?.motion;
+        if (next?.start !== motion.start) change(at, start, next?.start ?? "show");
+        if ((next?.delay_s ?? 0) !== motion.delay_s) change(at, delay, Math.round((next?.delay_s ?? 0) * 1000));
+      });
+      const toggle = add(host, "button", "Desktop");
+      toggle.type = "button";
+      toggle.setAttribute("data-timing-desktop", "");
+      toggle.setAttribute("aria-pressed", String(desktop));
+      toggle.addEventListener("click", () => { desktop = !desktop; drawTiming(); });
+      const rows = Array.from<any>(host.children);
+      for (const [index, key] of [start, delay].entries()) {
+        const row = add(host, "div");
+        row.setAttribute("data-look-key", key.split("@")[0]);
+        row.setAttribute("data-look-editing", key);
+        rows[index].before(row);
+        row.appendChild(rows[index]);
+        if (values[key] == null) continue;
+        const dot = add(row, "span", "●");
+        dot.setAttribute("data-here-dot", "");
+        const reset = add(row, "button", "Reset");
+        reset.type = "button";
+        reset.setAttribute("data-look-reset", "");
+        reset.addEventListener("click", () => change(at, key, null));
+      }
+    };
+    drawTiming();
+  };
+  let home: any;
   function select() {
     if (own) return; // the change came from here: the panel already shows it
+    panel.release();
+    home = panel.active();
     const turn = ++generation;
     if (typing) { typing = false; unsettled(); } // the field being typed in goes with the panel
+    refreshReset = () => {};
     reload = () => {};
     markShown = () => {};
     show = () => {};
     while (root.firstChild) root.removeChild(root.firstChild);
     root.hidden = true;
     const selected = studio.selected();
-    if (!selected) return;
+    if (!selected || (!home && root.closest?.("[data-builder-studio]"))) return;
     const open = studio.state();
     const targetId = open.public_id;
     const partType = selected.type;
     const entry = entryOf(types, selected) || "", choices = roles[entry];
     if (!choices?.length || !targetId) return;
 
+    if (home && home.dataset.inspEntry !== entry) return;
+    const style = home?.querySelector('[data-insp-tab="Style"]');
+    if (style) style.prepend(root);
     const qid = selected.question_id;
     if (!partOf(qid).node) return;
     root.hidden = false;
@@ -229,17 +310,23 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     picker.value = text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
     const waiting = all().filter(h => h.qid === qid && reasons[id(h)]).pop();
+    if (timingId === qid && choices.some(choice => choice.role === timingRole)) picker.value = timingRole;
     if (waiting) picker.value = waiting.role; // what is still to be put right is what the panel opens on
     const tabs = add(root, "fieldset");
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
-    let funnelId: string | undefined, loads = 0, step = false;
-    const lookNow = () => JSON.stringify(partOf(qid).node?.look || null);
+    let funnelId: string | undefined, loads = 0;
+    const lookNow = () => {
+      const node = partOf(qid).node;
+      return JSON.stringify([node?.look, node?.props, node?.design_overrides, node?.layout]);
+    };
     let shown = "";
     markShown = () => { shown = lookNow(); };
     show = (part, role, message) => { if (part === qid) { markShown(); if (role === picker.value) status.textContent = message; } };
     async function load() {
       const mine = ++loads;
+      const twins = home && picker.value === showing ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
+      panel.release();
       picker.disabled = tabs.hidden = true;
       status.textContent = "Loading…";
       const role = showing = picker.value;
@@ -248,31 +335,51 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       let asked;
       do { asked = lookNow(); data = await plan(qid, partType, funnelId, role); } while (turn === generation && mine === loads && lookNow() !== asked);
       if (turn !== generation || mine !== loads) return;
+      if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
       shown = asked;
+      timingId = qid;
+      timingRole = role;
+      desktop = false;
       const model: LookPanelRole = models[role] = data.model;
       const at = { qid, type: partType, name: studio.nameOf(selected), role, funnelId };
       const still = all().find(same({ ...at, edits: {} })), values = { ...data.values, ...still?.edits };
-      for (const key of Object.keys(values)) if (values[key] === null) delete values[key];
+      for (const key of Object.keys(values)) {
+        const source = data.sources?.[key];
+        if (values[key] === null || (source && (source.level ?? source.from) !== "part" && !Object.hasOwn(still?.edits || {}, key))) delete values[key];
+      }
+      if (home) panel.shortcuts(home, data);
       draw(tabs, {
         role, model, kinds,
         view: { values, grey: data.grey, dots: Object.keys(values) },
+        onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },
-        onChange(key, value) {
-          typing = false;
-          const before = all().find(same({ ...at, edits: {} })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
-          delete reasons[id(next)];
-          own = true;
-          // A chip gives several values in one go: they are one change, and one Undo step.
-          try { studio.hold([...all().filter(h => h !== before), next], step); unsettled(); } finally { own = false; }
-          if (!step) { step = true; Promise.resolve().then(() => { step = false; }); }
-          start();
-        },
+        onChange(key, value) { change(at, key, value); },
       }, shell);
       picker.disabled = tabs.hidden = false;
+      if (home) panel.arrange(home, tabs, { ...data, values });
+      for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();
       status.textContent = still && reasons[id(still)] || "";
+      if (still && status.textContent) panel.reveal(Object.keys(still.edits)[0]!);
     }
-    function fail(error: Error) { status.textContent = error.message === SLOW ? SLOW.replace("press Save again", "pick this part again") : error.message; }
-    reload = () => { if (turn === generation && !tabs.hidden && !own && lookNow() !== shown) load().catch(fail); };
+    function fail(error: Error) {
+      if (turn !== generation) return;
+      panel.release();
+      picker.disabled = false;
+      label.hidden = tabs.hidden = true;
+      status.textContent = error.message === older || error.message === noFunnel ? "" : "Look unavailable";
+      root.hidden = !status.textContent;
+    }
+    refreshReset = (part, role) => {
+      if (qid === part && picker.value === role && !typing && !picker.disabled && !all().some(h => h.qid === qid && h.role === role)) load().catch(fail);
+    };
+    let kind = props.role;
+    reload = () => {
+      if (turn !== generation || picker.disabled || label.hidden || own || lookNow() === shown) return;
+      const next = partOf(qid).node?.props?.role;
+      if (text && next !== kind) picker.value = text.kinds[next || "heading"] || text.role;
+      kind = next;
+      load().catch(fail);
+    };
     picker.addEventListener("change", () => { load().catch(fail); });
     picker.disabled = tabs.hidden = true;
     Promise.resolve(inspector.funnelContext?.()).then(row => {
@@ -300,6 +407,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const last = left[left.length - 1]!;
     if ((studio.selected() || {}).question_id !== last.qid) studio.select(last.qid);
     else if (showing !== last.role) select();
+    else panel.reveal(Object.keys(last.edits)[0]!);
   });
   // Undo and Redo change the part under the panel, and can bring back a value that still has to go into the section.
   studio.on("change", () => {
@@ -309,10 +417,17 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     reload();
   });
   studio.on("select", select);
+  // Nested views and Back call populate without selecting another node.
+  inspector.on?.("populate", () => {
+    const current = panel.active();
+    if (current !== home && !own) Promise.resolve().then(() => {
+      if (panel.active() !== home) select();
+    });
+  });
   // What is being typed while the section is saved belongs to the next Save.
   studio.on("saved", () => {
     const active = root.ownerDocument.activeElement;
-    if (active?.tagName === "INPUT" && root.contains(active)) { markShown(); return; }
+    if (active?.tagName === "INPUT" && (root.contains(active) || active.closest?.("[data-look-key]"))) { markShown(); return; }
     leave();
     select();
   });
@@ -329,6 +444,6 @@ export const differentHereModule = {
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
-      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${kindsSource()});
+      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${embedFn(partPanel)}(root.ownerDocument), ${kindsSource()});
   } });`,
 } as const;
