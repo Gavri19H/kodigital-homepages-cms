@@ -193,6 +193,8 @@ describe("T39.1: a test link for each site and a read that fails", () => {
       const said = (await seen(p)).split("\n").filter(w => FAILED.test(w));
       c.note(`says ${JSON.stringify(said)}`);
       c.ok("no sentence that the settings couldn't be read and to reload", said.some(w => /reload/i.test(w) && /settings/i.test(w)), said);
+      const days = field(p, "Keep progress for"); // Save is off anyway until something changes, so something is changed if that is possible
+      if (await days.isEnabled()) { await days.fill("12"); await p.waitForTimeout(200); }
       c.is("Save after the failed read: off", await save.isDisabled(), true);
       await save.click({ force: true, timeout: 1500 }).catch(() => {});
       await p.waitForTimeout(600);
