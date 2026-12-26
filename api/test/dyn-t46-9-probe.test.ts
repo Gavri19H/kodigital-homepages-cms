@@ -15,7 +15,7 @@ it("probe", async () => {
   await s.send("POST", "/offers", { offer_name: "Cover", provider: "Cover", activity: "Buyers", vertical: "finance", conversion_tracking_method: "s2s_postback", offer_type: "cpc", placements: ["pl-39"], calls_provider_api: true, bid_source: "response", cap_enabled: false });
   const welcome = await s.section("Welcome", [words("Welcome text"), next(1)], { activity: "Readers" });
   const ready = await s.section("Ready", [yesNo("Ready?", "ready"), words("A text one", 1), words("C ".repeat(200), 2), next(2)], { activity: "Readers" });
-  const f = await s.funnel("Hidden", welcome, [ready], "Buyers"); s.link("hid", f.id, null);
+  const f = await s.funnel("Hidden", welcome, [ready], "Readers"); s.link("hid", f.id, null);
   for (const w of [1280, 390]) {
     const p = await s.open(w); p.setDefaultTimeout(8000);
     await step("open" + w, () => go(p, editSection(ready, f.id)));
