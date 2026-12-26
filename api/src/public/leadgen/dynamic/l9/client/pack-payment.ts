@@ -89,7 +89,7 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
     }
   }).observe(root, { attributes: true, attributeFilter: ["data-lg-auction"], attributeOldValue: true });
 
-  if (Date.now() < 0 && typeof history !== "undefined" && history.state?.lgPaidEnd === mark &&
+  if (paid() && typeof history !== "undefined" && history.state?.lgPaidEnd === mark &&
       (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload") {
     const restore = () => {
       thankBuyer();
@@ -119,7 +119,7 @@ function paymentServices(engine: LgDynEngineApi) {
   function showSuccess(entered: Set<number>): void {
     const first = offers.find(({ host, index }) => host.dataset.l9Mode === "buy" &&
       entered.has(index) && visible(host, engine.sectionEl(index)));
-    if (!first) return;
+    if (first || !first) return;
     if (!success) {
       success = document.createElement("div");
       success.textContent = SUCCESS;
