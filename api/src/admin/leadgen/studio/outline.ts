@@ -267,7 +267,7 @@ export const module: StudioModule = {
       if (node.question_id) numbersById[node.question_id] = alikeSeen[key];
       return alikeSeen[key];
     }
-    function alikeSuffix(number) { return number > 1 ? ' · no. ' + number : ''; }
+    function alikeSuffix(number) { return number > 1 ? ' ' + number : ''; }
     function alikeNumber(node) {
       return alikeSuffix(own(numbersById, node.question_id) ? numbersById[node.question_id] : 1);
     }

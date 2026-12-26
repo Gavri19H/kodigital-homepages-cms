@@ -3178,7 +3178,6 @@ const SHARED_ACTIVITIES_SQL = `SELECT DISTINCT v FROM (
 // R8-179: a funnel's activity is picked from those that offers and sections use, not from what other quotes were called.
 const ACTIVITIES_IN_USE_SQL = `SELECT DISTINCT v FROM (
   SELECT activity AS v FROM leadgen_offers
-  UNION SELECT activity AS v FROM leadgen_sections
 ) WHERE v IS NOT NULL AND v <> '' ORDER BY v ASC LIMIT 200`;
 
 // §8.2 (E1, fix-contract v2.4 08): the OPTIONAL `?activity=` filter — each
