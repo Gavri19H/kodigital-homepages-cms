@@ -126,6 +126,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     say(`row 12 ${width}`, { items, words });
     for (const [what, re] of STAYS) expect(words, `${what} stays in ⋯`).toMatch(re);
     expect(items.filter(t => /^Publish$/.test(t)), "Publish in ⋯").toEqual([]); expect(await page.evaluate(`T117.inputs("${root}")`), "fields inside ⋯").toBe(0);
+    await page.keyboard.press("Escape"); // at 390 the open menu lies over the tabs
     for (const [item, label] of [["/^Rename funnel/", "Name"], ["/^Activity/", "Activity"]] as const) {
       await pick(page, "Look"); await onTop(page, "⋯"); await press(page, item, await region(page, "menu")); await settle(page);
       const t = await top(page); expect(JSON.stringify([t.line, t.picked]), item).toBe(JSON.stringify([["Screens"], ["Name"]]));

@@ -12,18 +12,18 @@ export const ROWS: Record<string, string[]> = {
   Screens: ["Funnel", "Pages", "First page", "Settings", "Name"], Look: ["Themes", "Templates"],
   Logic: ["Variables", "Flow", "Pop-ups"], Data: [], Launch: ["A/B", "Activation", "Analytics"],
 };
-/** The old bookmarks in the order of T117.1 row 3, where each opens now, and a word only that destination shows. */
+/** The old bookmarks in the order of T117.1 row 3, where each opens now, and words only that destination shows (read off the page of 5dac4f693). */
 export const PLACES: { old: string; tab: string; label: string; shows: RegExp }[] = [
   { old: "builder", tab: "Screens", label: "Funnel", shows: /Welcome/ },
-  { old: "templates", tab: "Look", label: "Templates", shows: /template/i },
-  { old: "themes", tab: "Look", label: "Themes", shows: /theme/i },
-  { old: "ab", tab: "Launch", label: "A/B", shows: /A\/B|version/i },
+  { old: "templates", tab: "Look", label: "Templates", shows: /Saved templates/ },
+  { old: "themes", tab: "Look", label: "Themes", shows: /Funnel theme/ },
+  { old: "ab", tab: "Launch", label: "A/B", shows: /Traffic allocation/ },
   { old: "activation", tab: "Launch", label: "Activation", shows: /\bWest\b/ },
-  { old: "analytics", tab: "Launch", label: "Analytics", shows: /analytics|visit/i },
-  { old: "dyn-variables", tab: "Logic", label: "Variables", shows: /variable/i },
-  { old: "dyn-popups", tab: "Logic", label: "Pop-ups", shows: /pop-?up/i },
-  { old: "dyn-connectors", tab: "Data", label: "", shows: /connect/i },
-  { old: "dyn-flow", tab: "Logic", label: "Flow", shows: /flow|screen/i },
+  { old: "analytics", tab: "Launch", label: "Analytics", shows: /Funnel analytics/ },
+  { old: "dyn-variables", tab: "Logic", label: "Variables", shows: /Ready-made/ },
+  { old: "dyn-popups", tab: "Logic", label: "Pop-ups", shows: /Pop-ups in this funnel/ },
+  { old: "dyn-connectors", tab: "Data", label: "", shows: /Funnel connections/ },
+  { old: "dyn-flow", tab: "Logic", label: "Flow", shows: /Test links/ },
 ];
 export const NAVY = "rgb(27, 58, 92)", LIGHT = "rgb(234, 240, 246)", WHITE = "rgb(255, 255, 255)";
 export const FIRST = "First way", SECOND = "Second way";
