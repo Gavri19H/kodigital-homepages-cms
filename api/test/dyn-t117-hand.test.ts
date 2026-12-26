@@ -127,8 +127,14 @@ async function withName(page: Page, name: string, hurt: () => Promise<void> = as
   if (!about(said, name).length) F.push({ kind: "name and panel: named", saw: JSON.stringify(said) }); if (said.includes("Saved.")) F.push({ kind: "name and panel: no plain Saved.", saw: JSON.stringify(said) }); return F;
 }
 
-it("probe: when does Variables show the dot", T, async () => { const page = await open(1280), out: unknown[] = []; const f = () => page.locator('input[aria-label="Sample value for City"]:visible').first();
-  const see = async (what: string) => { await page.waitForTimeout(1000); out.push([what, await dots(page), await PANELS.Variables!.own(page).isEnabled(), page.locator ? await f().inputValue().catch(() => "") : ""]); };
-  await to("Variables"); await page.waitForTimeout(3000); await f().click(); await page.keyboard.press("End"); await page.keyboard.type(" Park"); await see("typed by keys"); await page.keyboard.press("Tab"); await see("left the field"); await f().fill("Boston"); await see("second value");
-  await again(); await to("Variables"); await page.locator("[data-l1-new-timer]:visible").click(); await see("a new timer"); await again(); await to("Variables"); await page.locator("[data-l1-new-calc]:visible").click(); await see("a new calculation"); say("probe", out); void [walk, back, refused, two, withName, right0]; });
-const right0 = 0;
+it("look 1280", T, async () => { const page = await open(1280); let seen = w.writes.length;
+  const look = async (what: string) => { await settle(page); const d = await page.evaluate(`(() => { const F = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter(T117.seen).map(e => [e.type, e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.placeholder, e.tagName === "SELECT" ? [...e.options].map(o => o.value + "=" + o.text).join("/").slice(0, 200) + "@" + e.value : e.type === "checkbox" ? e.checked : e.value, Object.keys(e.dataset).filter(k => !/t117/.test(k)).join()].join("~")).filter(t => !/Sample value|Row on/.test(t));
+    const B = [...document.querySelectorAll("button, summary")].filter(T117.seen).map(e => (e.innerText || e.ariaLabel || "").trim().replace(/\\s+/g, " ").slice(0, 40) + (e.disabled ? "(off)" : "") + "{" + Object.keys(e.dataset).filter(k => !/t117/.test(k)).join() + "}"); return { F, B: B.slice(12) }; })()`); say("look " + what, { d, w: w.writes.slice(seen).map(x => [x.method, x.path.slice(-50), x.body.slice(0, 500)]) }); seen = w.writes.length; };
+  const go = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { say("look " + what + " STOPPED", String(e).slice(0, 300)); } await look(what); };
+  await go("popups", () => to("Pop-up rules"));
+  await go("activation", () => to("Activation")); for (const t of ["Per site", "Live funnel", "Status"]) await go("activation " + t, () => page.locator("[data-insp-tab-btn]:visible").filter({ hasText: t }).click());
+  await again(); await to("Variables"); await go("timer", () => page.locator("[data-l1-new-timer]:visible").click());
+  await go("timer saved", async () => { await page.locator("[data-l1-save]:visible").first().click(); await page.waitForTimeout(1500); });
+  await again(); await to("Variables"); await go("timer again", async () => {});
+  await go("calc", () => page.locator("[data-l1-new-calc]:visible").click()); await go("calc saved", async () => { await page.locator("[data-l1-save]:visible").first().click(); await page.waitForTimeout(1500); });
+  say("look stored", await w.kit.ask("/api/admin/leadgen/dyn/l1/variables?quote_id=1", { method: "GET" }).then((r: any) => r.text())); });
