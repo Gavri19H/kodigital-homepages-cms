@@ -5962,6 +5962,15 @@ ${ENGINE_WAY_SCRIPT}
     },
     openMediaPicker: function (target) { openMediaPicker(target); },
     applyMediaPick: function (storageKey) { applyMediaPick(storageKey); },
+    insertRefusal: function (type, target) {
+      var bind = bindForType(type);
+      if (bind && findBoundNode(bind)) return type === 'QuestionHeadline' ? 'Edit the existing Title in Layers.' : 'Edit the existing Subtitle in Layers.';
+      var ref = target.ref && findRef(target.ref);
+      if (target.ref && !ref) return 'Part gone. Pick another in Layers.';
+      var parent = ref && (target.where === 'inside' ? ref.node : ref.parent);
+      if (parent && isQuestionGroupType(parent.type)) return 'Questions only. Pick Section first.';
+      return 'Too deep. Pick Section first.';
+    },
     insert: function (type, target, childTypes, defaultProps) {
       if (target.where === 'after' || target.where === 'before') {
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
@@ -11105,6 +11114,14 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     var node = selectedNode();
     var choiceFocused = scopeState === 'choice' && selectedChoiceValue !== null;
     var visible = toolbarClustersFor(node, choiceFocused);${inspector ? `
+    var addQuestion = document.querySelector('[data-add-question]');
+    if (addQuestion) {
+      var ref = node && findRef(node.question_id);
+      var group = ref && (typeMeta(node.type).question_group ? node : ref.parent);
+      addQuestion.hidden = !group || !typeMeta(group.type).question_group;
+      if (addQuestion.hidden) addQuestion.removeAttribute('data-question-ghost');
+      else addQuestion.setAttribute('data-question-ghost', group.question_id);
+    }
     var addAnswer = document.querySelector('[data-add-answer]');
     if (addAnswer) {
       addAnswer.hidden = !node || !typeMeta(node.type).choice ||
@@ -19268,7 +19285,7 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   }
   if (toolbarEl) {
     toolbarEl.addEventListener('click', function (ev) {${inspector ? `
-      if (ev.target && ev.target.closest && ev.target.closest('[data-choice-ghost]')) { onCanvasClick(ev); return; }` : ""}
+      if (ev.target && ev.target.closest && ev.target.closest('[data-choice-ghost],[data-question-ghost]')) { onCanvasClick(ev); return; }` : ""}
       // §6.4 choice cluster acts (R5 D3: now inside the toolbar's "More"
       // popover — still a descendant of toolbarEl, delegation unaffected).
       var choiceBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-act]') : null;

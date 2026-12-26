@@ -51,6 +51,7 @@ export function selectionTools(): string {
       <button type="button" data-studio-act="move-up">↑ Move up</button>
       <button type="button" data-studio-act="move-down">↓ Move down</button>
     </div>
+    <button type="button" data-add-question hidden>+ Add a question</button>
     <div data-toolbar-cluster="choice" hidden>
       <button type="button" data-choice-value-chip title="Open this answer's settings">Edit</button>
       <button type="button" data-choice-act="image" title="Image / icon…">Image</button>

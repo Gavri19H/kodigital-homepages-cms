@@ -143,9 +143,54 @@ registerInspectorWidget({
     m04Queued = true;
     Promise.resolve().then(function () { m04Queued = false; m04Place(); });
   }
-  function m04HandleTop(rect) {
-    // The 8px grip has a 2px border on each side. Leave 3px below it.
-    return rect.height >= 40 ? rect.bottom - 15 : Math.round(rect.bottom - 4);
+  function m04Position(doc, rect) {
+    // Include the white border in the 48 x 12 grip. Slide along the
+    // lower edge first, then try the nearest clear line of the part.
+    var centre = rect.left + rect.width / 2;
+    var y = rect.height >= 40 ? rect.bottom - 15 : Math.round(rect.bottom - 4);
+    var words = [], rows = [y];
+    var range = doc.createRange && doc.createRange();
+    if (doc.createTreeWalker && range && range.getClientRects) {
+      var walker = doc.createTreeWalker(doc.body, 4), text;
+      while ((text = walker.nextNode())) {
+        if (!text.data.trim() || text.parentElement.closest('script,style,[data-canvas-name],[data-container-chip],[data-selection-chrome]')) continue;
+        range.selectNodeContents(text);
+        Array.prototype.forEach.call(range.getClientRects(), function (r) {
+          if (!r.width || !r.height || r.bottom < rect.top - 16 || r.top > rect.bottom + 16) return;
+          words.push(r);
+          rows.push(r.top - 14, r.bottom + 2);
+        });
+      }
+    }
+    rows.sort(function (a, b) { return Math.abs(a-y) - Math.abs(b-y); });
+    rows.push(rect.bottom + 2, rect.top - 14);
+    function fit(width) {
+      var x = centre - width / 2;
+      var columns = [x];
+      words.forEach(function (r) { columns.push(r.left - width - 2, r.right + 2); });
+      columns.sort(function (a, b) { return Math.abs(a-x) - Math.abs(b-x); });
+      for (var i = 0; i < rows.length; i++) {
+        var top = rows[i];
+        if (top < 0 || top < rect.top - 14 || top > rect.bottom + 2) continue;
+        for (var j = 0; j < columns.length; j++) {
+          var left = columns[j];
+          if (left < rect.left || left + width > rect.right) continue;
+          if (words.some(function (r) {
+            return r.right > left && r.left < left + width && r.bottom > top && r.top < top + 12;
+          })) continue;
+          m04Handle.style.width = (width - 4) + 'px';
+          m04Handle.style.left = left + 'px';
+          m04Handle.style.top = top + 'px';
+          return true;
+        }
+      }
+      return false;
+    }
+    // In a tightly set paragraph a shorter grip can fit in a free margin.
+    if (!fit(48) && !fit(16)) {
+      m04Handle.style.left = (centre - 24) + 'px';
+      m04Handle.style.top = y + 'px';
+    }
   }
   function m04Place() {
     if (m04Dragging) return;
@@ -169,9 +214,10 @@ registerInspectorWidget({
     }
     m04Handle.setAttribute('data-m04-height-handle', active.qid);
     m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
-    m04Handle.style.cssText = 'position:fixed;left:' + Math.round(rect.left + rect.width / 2 - 22) + 'px;top:' + m04HandleTop(rect) + 'px;'
+    m04Handle.style.cssText = 'position:fixed;'
       + 'width:44px;height:8px;border-radius:4px;background:#1B3A5C;border:2px solid #fff;box-sizing:content-box;'
       + 'cursor:ns-resize;z-index:2147483000;pointer-events:auto;box-shadow:0 1px 3px rgba(0,0,0,.35)';
+    m04Position(doc, rect);
     if (m04Handle.parentNode !== doc.body) doc.body.appendChild(m04Handle);
   }
   function m04Down(event) {
@@ -205,7 +251,7 @@ registerInspectorWidget({
       el.style.minHeight = heightAt(ev.clientY, viaParent) + 'px';
       if (m04Handle) {
         var rect = el.getBoundingClientRect();
-        m04Handle.style.top = m04HandleTop(rect) + 'px';
+        m04Position(doc, rect);
         m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
       }
     }

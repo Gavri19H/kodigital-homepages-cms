@@ -147,7 +147,7 @@ export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is se
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
 export const ANSWER_TOAST_TYPES: readonly string[] =
   toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
-export const ANSWER_TOAST_BLOCKED = "Question already has an action.";
+export const ANSWER_TOAST_BLOCKED = "Clear After an answer first, in Content.";
 
 // Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
 // "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a
@@ -517,7 +517,7 @@ export const module: StudioModule = {
         var where = placementFor(groupType(selected));
         var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end' };
         var group = studio.insert('Stack', target, fields.map(function (field) { return field[0]; }), {});
-        if (!group || !group.children) return false;
+        if (!group || !group.children) return insertRefusal('Stack', target);
         var password = null;
         group.children.forEach(function (child, i) {
           var field = fields[i];
@@ -529,7 +529,7 @@ export const module: StudioModule = {
         studio.afterModelChange();
         form = accountForm(studio.state().content.components);
       }
-      if (!form) return false;
+      if (!form) return 'Check the account fields in Layers.';
       studio.select(null);
       if (window.__LG_INSPECTOR__.openView) window.__LG_INSPECTOR__.openView('part-create-account', form.submit || form.password, {});
       count.textContent = button.getAttribute('data-part-hint');
@@ -620,12 +620,15 @@ export const module: StudioModule = {
       }
       return seed;
     }
+    function insertRefusal(type, target) {
+      return studio.insertRefusal ? studio.insertRefusal(type, target) : 'Pick Section and try again.';
+    }
     function insertSpec(spec, id) {
       if (spec.starter) {
         var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
         var selected = studio.selected();
         if (starter && (selected ? selected.question_id === spec.ref : !spec.ref)) {
-          if (starter.getAttribute('data-bind-disabled') !== 'true') { starter.click(); remember(id); } else refuse();
+          if (starter.getAttribute('data-bind-disabled') !== 'true') { starter.click(); remember(id); } else refuse('Edit the existing title in Layers.');
           return;
         }
       }
@@ -637,7 +640,7 @@ export const module: StudioModule = {
         if (studio.showAddedPart) studio.showAddedPart(node.question_id);
         remember(id);
       }
-      if (!node) { refuse(); return; }
+      if (!node) { refuse(insertRefusal(spec.type, target)); return; }
       if (node.type === 'CardPanel') {
         count.textContent = 'Card added';
         if (palette) palette.open = false;
@@ -652,9 +655,10 @@ export const module: StudioModule = {
     var cardError = root.querySelector('[data-card-usage-error]');
     function refuse(message, hint) {
       // Standalone library callers still use the search status for guidance.
-      if (!palette) count.textContent = hint || message || 'Not available here.';
+      if (!palette) count.textContent = hint || message;
       var notice = cardError || count;
-      notice.textContent = message || 'Not available here.';
+      notice.textContent = message;
+      if (cardError && cardError.toggleAttribute) cardError.toggleAttribute('data-long-notice', message.length > 32);
       notice.hidden = false;
       if (notice.scrollIntoView) notice.scrollIntoView({ block: 'nearest' });
     }
@@ -694,9 +698,21 @@ export const module: StudioModule = {
     var palette = dialog && dialog.closest('[data-part-palette]');
     if (palette) {
       palette.parentNode.appendChild(dialog);
+      // A close and reopen can coalesce into a single toggle event.
+      function leaveAdd() {
+        if (cardUsage && cardUsage.fromPalette) cardUsage = null;
+        if (pressedCard && pressedCard.check.fromPalette) pressedCard = null;
+        if (cardError) cardError.hidden = true;
+      }
+      if (window.MutationObserver) new window.MutationObserver(function (records) {
+        if (records.some(function (record, i) {
+          var next = records[i + 1];
+          return record.oldValue !== null && (next ? next.oldValue === null : !palette.open);
+        })) leaveAdd();
+      }).observe(palette, { attributes: true, attributeFilter: ['open'], attributeOldValue: true });
       palette.addEventListener('toggle', function () {
         refreshPlacement();
-        if (!palette.open && cardError) cardError.hidden = true;
+        if (!palette.open) leaveAdd();
       });
     }
     // Set the initial folds only once, when the rail can actually be measured.
@@ -731,7 +747,8 @@ export const module: StudioModule = {
       dialog.addEventListener('cancel', function () { pendingCard = null; });
     }
     function approveCard(check, add, drag) {
-      if (cardUsage === check) cardUsage = null;
+      if (cardUsage !== check || (check.fromPalette && !palette.open)) return;
+      cardUsage = null;
       if (check.section !== currentSection() || check.count === null || pendingCard) return;
       if (check.count === 0) { add(); return; }
       var message = 'Live in ' + check.count +
@@ -822,7 +839,11 @@ export const module: StudioModule = {
       if (cardError && button.getAttribute('data-part-id') !== 'part-card') cardError.hidden = true;
       if (button.hasAttribute('href')) return;
       if (button.hasAttribute('data-part-toast')) { addToast(button); return; }
-      if (button.hasAttribute('data-part-account')) { if (addAccount(button) === false) refuse(); return; }
+      if (button.hasAttribute('data-part-account')) {
+        var error = addAccount(button);
+        if (error) refuse(error);
+        return;
+      }
       if (button.hasAttribute('data-part-popup')) {
         // The same view as the outline's pop-up row: the open section is the pop-up (display_mode popup).
         var section = typeof sectionProvider !== 'undefined' && sectionProvider.read();
@@ -830,7 +851,11 @@ export const module: StudioModule = {
         else refuse('Set Show as to A pop-up first.', button.getAttribute('data-part-hint'));
         return;
       }
-      if (!button.hasAttribute('data-part-seed')) { refuse(); return; }
+      if (!button.hasAttribute('data-part-seed')) {
+        refuse(button.getAttribute('data-part-id') === 'part-exit-offer'
+          ? 'Add it in the funnel, under Logic, Pop-ups.' : 'Part missing. Reload the editor.');
+        return;
+      }
       var spec = specFor(button);
       var id = button.getAttribute('data-part-id');
       if (spec.type === 'CardPanel') { addCard(function () { insertSpec(spec, id); }, button); return; }

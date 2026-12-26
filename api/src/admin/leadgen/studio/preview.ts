@@ -335,8 +335,8 @@ export const module = {
       // but return the part to its exact slot before the browser paints.
       function liftSelection() {
         // The shared decoration pass builds these for the classic editor.
-        // Remove only answer rows before measuring the full editor's frame.
-        region.querySelectorAll('[data-add-ghost-row]:has([data-choice-ghost])').forEach(function (row) { row.remove(); });
+        // Remove answer and question rows before measuring the full editor's frame.
+        region.querySelectorAll('[data-add-ghost-row]:has([data-choice-ghost],[data-question-ghost])').forEach(function (row) { row.remove(); });
         var part = region.querySelector('[data-selection-wrap] > [data-question-id]');
         if (!part) return;
         var layer = part.parentNode;
@@ -449,7 +449,7 @@ export const module = {
           entry = null;
         }
         if ((!selected && !hovered) || right <= left || bottom <= top) return;
-        var blocked = [];
+        var blocked = [], words = [];
         function protect(r) {
           if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
         }
@@ -457,15 +457,20 @@ export const module = {
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
-          Array.prototype.forEach.call(range.getClientRects(), protect);
+          Array.prototype.forEach.call(range.getClientRects(), function (r) {
+            if (r.width && r.height) words.push(r);
+            protect(r);
+          });
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
         });
+        var grip = doc.querySelector('[data-m04-height-handle]');
+        if (grip) protect(grip.getBoundingClientRect());
         alignSelection(blocked);
         // Each free rectangle can slide up to the edge of an obstacle or the pane.
         // At each such height, scan the horizontal gaps nearest the part first.
-        function place(tag, anchor, near) {
+        function place(tag, anchor, near, picked) {
           tag.style.left = tag.style.top = '0px';
           var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
           if (!w || !h || w > right - left || h > bottom - top) return;
@@ -475,11 +480,20 @@ export const module = {
           blocked.sort(function (a, b) { return a.left - b.left; });
           blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
           rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
+          if (picked) {
+            // Try the two edges before searching the remaining visible space.
+            // A name level with a neighbour's words reads as its label.
+            rows.unshift(anchor.top - h - 3, anchor.bottom + 3);
+          }
           for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
+            if (picked && words.some(function (r) {
+              return r.bottom > row && r.top < row + h && r.right > anchor.left && r.left < anchor.right;
+            })) continue;
             if (row < top || row + h > bottom) continue;
-            var start = left, best = null;
+            var start = picked ? Math.max(left, Math.min(anchor.left, right - w)) : left, best = null;
             function gap(end) {
+              if (picked) end = Math.min(end, Math.max(anchor.right, anchor.left + w));
               if (end - start < w) return;
               var at = Math.max(start, Math.min(end - w, preferred));
               if (best === null || Math.abs(at - preferred) < Math.abs(best - preferred)) best = at;
@@ -502,8 +516,13 @@ export const module = {
           if (!part) return;
           var anchor = part.getBoundingClientRect();
           if (!anchor.width || !anchor.height) return;
-          if (part === selected && labels.length) {
-            labels.forEach(function (tag) { place(tag, anchor); });
+          var picked = part === selected;
+          if (picked) {
+            var wrap = region.querySelector('[data-selection-wrap]');
+            if (wrap && wrap.studioTarget) anchor = wrap.getBoundingClientRect();
+          }
+          if (picked && labels.length) {
+            labels.forEach(function (tag) { place(tag, anchor, null, true); });
             return;
           }
           var chip = part.querySelector(':scope > [data-container-chip]');
@@ -514,7 +533,7 @@ export const module = {
           });
           var kind = row && row.querySelector('[data-outline-row] > b');
           tag.setAttribute('aria-label', kind ? kind.textContent : chip ? chip.getAttribute('aria-label') : 'Part');
-          place(tag, anchor, chip && index === 1 && entry);
+          place(tag, anchor, chip && index === 1 && entry, picked);
         }
         namePart(selected, 0);
         if (hovered !== selected) namePart(hovered, 1);
@@ -569,25 +588,6 @@ export const module = {
       editorFrame.addEventListener('load', fitEditorDocument);
     }
     if (window.ResizeObserver) {
-      // The stacked desk normally grows with its contents. Keep its original
-      // height while the extra row is present so the scroll can absorb that row.
-      var controls = document.querySelector('.builder-desk .studio-canvas-controls');
-      if (controls) {
-        var deskPane = controls.parentNode;
-        var extraHeight = 0;
-        new window.ResizeObserver(function () {
-          var extra = Math.max(0, controls.offsetHeight - 29);
-          var delta = extra - extraHeight;
-          if (!delta) return;
-          extraHeight = extra;
-          var scroll = deskPane.scrollTop;
-          var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
-          if (extra && narrow && narrow.matches) {
-            deskPane.style.maxHeight = (deskPane.offsetHeight - delta) + 'px';
-          } else deskPane.style.maxHeight = '';
-          deskPane.scrollTop = scroll + delta;
-        }).observe(controls);
-      }
       var lastPaneWidth;
       new window.ResizeObserver(function (entries) {
         var width = entries[0].contentRect.width;
