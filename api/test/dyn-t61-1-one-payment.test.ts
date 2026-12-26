@@ -14,7 +14,7 @@ import { addSite, call, createDb, env as sqliteEnv } from "./helpers/x06-a2-sqli
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Shape = "with Order summary" | "without Order summary" | "SPLIT";
 type Identity = "Email address" | "App account";
-interface Order { width: number; trial: 0 | 7; shape: Shape; identity: Identity; refused?: true }
+interface Order { width: number; trial: 0 | 7; shape: Shape; identity: Identity; refused?: true; declined?: true }
 
 const SITE = "https://shop.t61.test", CARDS = "https://api.stripe.com", BEFORE = "https://from.t61.test/";
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
@@ -28,6 +28,8 @@ class Cards extends PriceSide {
   readonly trials = new Map<string, number>();
   readonly attempts: { how: string; ok: boolean }[] = [];
   readonly wrong: string[] = [];
+  /** The next confirmation is declined, as a bank does it: nothing is taken and the form may be used again. */
+  decline = false;
   override async answer(request: Request): Promise<Response> {
     const url = new URL(request.url), form = request.method === "POST" ? new URLSearchParams(await request.clone().text()) : undefined;
     this.sent.push(`${request.method} ${url.origin === CARDS ? "" : url.origin === this.home ? "app" : url.origin}${url.pathname}`);
@@ -50,6 +52,11 @@ class Cards extends PriceSide {
     if (how === "read") return this.browser("read", secret, false);
     const fits = secret.startsWith("seti") === (how === "confirmSetup");
     if (!fits) { this.wrong.push(`${how} for ${secret.split("_")[0]}`); return { error: { type: "invalid_request_error", message: "Wrong way to confirm." } }; }
+    if (this.decline) {
+      this.decline = false;
+      this.attempts.push({ how, ok: false });
+      return { error: { type: "card_error", code: "card_declined", decline_code: "generic_decline", message: "Your card was declined." } };
+    }
     const reply = this.browser("pay", secret, false);
     this.attempts.push({ how, ok: !("error" in reply) });
     return reply;
@@ -126,7 +133,7 @@ async function openShop(order: Order) {
   const app = order.identity === "App account", split = order.shape === "SPLIT";
   const side = new Cards([{ appId: "100000000000000000000001", ref: REF, introRef: REF + "first", name: "Four", weeks: 4, price: { regular: CENTS } }], undefined, buyer);
   const sqlite = createDb(), { kv, store } = makeKvStub(), posts: string[] = [], trouble: string[] = [], purchases: string[] = [];
-  const state = { finalized: 0, held: 0, answered: 0, open: 0 };
+  const state = { finalized: 0, held: 0, answered: 0, open: 0, refuse: !!order.refused };
   Object.assign(kv, { list: async ({ prefix = "" } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix)).map(name => ({ name })), list_complete: true, cursor: "" }),
     getWithMetadata: async (key: string, options?: unknown) => ({ value: await (kv as Any).get(key, options), metadata: null, cacheStatus: null }) });
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t61-fixture", CACHE: kv } as unknown as Env;
@@ -181,7 +188,7 @@ async function openShop(order: Order) {
       state.open++;
       try {
         // Rows 6 and 7: only the step after the payment is slow, and then refused.
-        if (order.refused && post && url.pathname === "/lg/auction" && state.finalized) {
+        if (state.refuse && post && url.pathname === "/lg/auction" && state.finalized) {
           state.held++;
           await new Promise(done => setTimeout(done, 2000));
           await route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ ok: false, error: "forbidden" }) }).catch(() => {});
@@ -256,6 +263,25 @@ async function openShop(order: Order) {
       if (!box) return "Pay went away";
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       return `pressed Pay ${count} of ${count}${off ? ", which was off" : ""}`;
+    },
+    /** The middle of each Pay that shows, from the top down. */
+    async spots() {
+      const all: { x: number; y: number }[] = [], pays = page.locator(".lg-dyn-pay-submit:visible");
+      for (let i = 0; i < await pays.count(); i++) { const box = (await pays.nth(i).boundingBox())!; all.push({ x: box.x + box.width / 2, y: box.y + box.height / 2 }); }
+      return all;
+    },
+    /** Enter where the focus stands, then Tab by Tab through the page, Enter on every Pay that is reached. */
+    async keys() {
+      const at = () => page.evaluate(() => { const el = (globalThis as Any).document.activeElement; return `${el?.matches?.(".lg-dyn-pay-submit") ? "PAY" : el?.tagName} ${String(el?.innerText ?? "").slice(0, 20).trim()}`; });
+      const way = [await at()];
+      await page.keyboard.press("Enter");
+      for (let i = 0; i < 10; i++) {
+        await page.keyboard.press("Tab");
+        const now = await at();
+        way.push(now.startsWith("BODY") ? "BODY" : now);
+        if (now.startsWith("PAY")) await page.keyboard.press("Enter");
+      }
+      return way.join(" > ");
     },
     picture: async (name: string) => { await page.screenshot({ fullPage: true, path: `${process.env.HAND_PICTURES ?? "/tmp"}/t61-${name.replace(/\W+/g, "-")}.png` }).catch(() => {}); },
     async close() { await context.close(); vi.unstubAllGlobals(); vi.restoreAllMocks(); sqlite.close(); },
@@ -355,6 +381,10 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
       expect.soft(seen.at("tried once more") && seen.story.notes.press).toBe("no Pay on the page");
       expectOne(seen.at("tried once more").lists, trial);
     });
+    it("row 3: the Email screen shows no old success line", () => {
+      const { now } = seen.at("back");
+      expect(now.success, now.words).toBe(0);
+    });
     it("row 4: Continue with the same email, PAID before any reload", () => {
       const { now: back } = seen.at("back");
       if (!back.email) return say(`T61 | ${name} | row 4: Email didn't appear after Back (${seen.story.notes.destination})`);
@@ -384,17 +414,26 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
 
   for (const identity of ["Email address", "App account"] as const) describe.skipIf(!hasBrowser)(`T61.1 ${name}, ${identity}, the next step refused`, () => {
     const seen = visit({ width, trial, shape, identity, refused: true }, `${name} ${identity} refused`, async (s, story, step) => {
+      const stood = (await s.spots()).at(-1)!;
       await s.page.locator(".lg-dyn-pay-submit:visible").first().click();
       for (const end = Date.now() + 20_000; !s.state.held; await s.page.waitForTimeout(20)) if (Date.now() > end) throw new Error("The next step was never asked for; " + s.trouble.join("; ") + JSON.stringify(await s.look()));
       await s.page.waitForTimeout(300);
       const meanwhile = await s.look();
-      story.notes.meanwhile = await s.tryPay() + (s.state.answered ? ", TOO LATE" : "");
+      story.notes.meanwhile = await s.tryPay();
+      // Also where the last Pay stood before, and by keyboard.
+      await s.page.mouse.click(stood.x, stood.y);
+      story.notes.keys = await s.keys();
+      story.notes.meanwhile += (s.state.answered ? ", TOO LATE" : "");
       await step("meanwhile", meanwhile);
       for (const end = Date.now() + 8000; Date.now() < end && !(await s.look()).notice;) await s.page.waitForTimeout(50);
       await step("refused", await s.quiet());
       story.notes.after = await s.tryPay();
       await s.page.waitForTimeout(3000);
       await step("tried once more", await s.quiet());
+      // A note, no judgement: the next step works again and the buyer presses Continue.
+      s.state.refuse = false;
+      await s.page.getByRole("button", { name: "Continue", exact: true }).filter({ visible: true }).first().click({ timeout: 3000 }).catch(() => {});
+      await step("Continue once it works again", await s.quiet());
       story.notes.held = `${s.state.held} times refused, ${s.state.finalized} finalized`;
     });
     it(`row ${shape === "SPLIT" ? 7 : 6}: Pay again meanwhile and after buys nothing more`, () => {
@@ -408,5 +447,41 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
         expect.soft({ what, notice: now.notice > 0, goOn: now.goOn }, now.words).toEqual({ what, notice: true, goOn: true });
       }
     });
+  });
+
+  if (shape === "with Order summary") describe.skipIf(!hasBrowser)(`T61.1 ${name}, the card is declined`, () => {
+    const seen = visit({ width, trial, shape, identity: "Email address", declined: true }, `${name} declined`, async (s, _story, step) => {
+      s.side.decline = true;
+      await s.page.locator(".lg-dyn-pay-submit:visible").first().click();
+      for (const end = Date.now() + 15_000; !s.side.attempts.length && Date.now() < end;) await s.page.waitForTimeout(50);
+      await step("declined", await s.quiet());
+      await s.page.locator(".lg-dyn-pay-submit:visible").last().click({ timeout: 5000 });
+      for (const end = Date.now() + 15_000; !(await s.look().catch(() => undefined))?.success && Date.now() < end;) await s.page.waitForTimeout(100);
+      await step("paid in the second", await s.quiet());
+    });
+    it("declined card: nothing is bought, and both Checkouts still sell", () => {
+      const { now, lists } = seen.at("declined");
+      expect.soft({ pays: now.pays, success: now.success }, now.words).toEqual({ pays: 2, success: 0 });
+      expect.soft(now.words).toContain("declined");
+      expect(lists).toEqual({ charges: [], subscriptions: [], attempts: [], purchases: 0 });
+    });
+    it("declined card: the second Checkout sells, once, PAID", () => {
+      const { now, lists } = seen.at("paid in the second");
+      expectPaid(now); expectOne(lists, trial);
+    });
+  });
+
+  if (shape === "with Order summary" && !trial) describe.skipIf(!hasBrowser)(`T61.1 ${name}, NOTE both Pays at once`, () => {
+    const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} both at once`, async (s, _story, step) => {
+      const [one, two] = await s.spots();
+      await s.page.mouse.click(one!.x, one!.y);
+      await s.page.mouse.click(two!.x, two!.y);
+      const now = await s.look();
+      say(`T61 | ${name} both at once | right after | ${now.words} | ${JSON.stringify(s.lists())}`);
+      await s.page.waitForTimeout(4000);
+      await step("at the end", await s.quiet());
+    });
+    // Not asked on the page: what stands in the lists is only written down.
+    it("note: what the lists hold", () => { say(`T61 | NOTE ${name} | ${JSON.stringify(seen.at("at the end").lists)}`); });
   });
 }
