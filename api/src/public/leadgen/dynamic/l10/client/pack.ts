@@ -1,7 +1,7 @@
 import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
-  checkoutSection, CheckoutError, checkoutServices, finalizeAway, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
-  otherConfirmations, postJson, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
+  checkoutSection, CheckoutError, checkoutServices, clearAttempt, clearBankToken, finalizeAway, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
+  otherConfirmations, postJson, purchased, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
   type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
@@ -140,7 +140,7 @@ function finishAway(engine: LgDynEngineApi, quote: string, away: AwayReturn, res
         const refused = code === "BANK_DECLINED";
         if (!refused && code !== "FINALIZE_NOT_OWNER" && code !== "FINALIZE_GONE") return say("finalize_failed", ask);
         forgetAwayReturn(quote, away.attemptId);
-        if (code !== "FINALIZE_NOT_OWNER") say(refused ? "bank_declined" : "finalize_gone");
+        if (code !== "FINALIZE_NOT_OWNER" && !purchased()) say(refused ? "bank_declined" : "finalize_gone");
       }
       done();
     }
@@ -154,7 +154,11 @@ async function mount(view: View, recovery?: Returning): Promise<void> {
   const { req } = view;
   const quote = req.quote ?? engine.config.quote_id;
   const returning = recovery ?? recoveryState.pending;
-  if (req.receiptOnly && !returning) return;
+  // Every payment form starts here. A buyer who has paid gets none, whoever asks for it.
+  if (!returning && (req.receiptOnly || req.mode === "buy" && purchased())) {
+    view.el.textContent = "";
+    return;
+  }
   if (returning) {
     const saved = returning.attempt;
     const mode = "mode" in saved ? saved.mode ?? "buy" : "buy";
@@ -274,7 +278,7 @@ runtime.register("l10", { boot(engine) {
     selected = null;
   }
   const token = selected ? readBankToken(selected.attemptId) ?? confirmations.find(({ attempt }) => attempt.attemptId === selected.attemptId)?.token : undefined;
-  const returned = consumeStripeAddonReturn(quote, arrival) ?? consumePayProReturn(quote) ?? restoreBankReturn(quote, selected, token);
+  const returned = consumeStripeAddonReturn(quote, arrival) ?? consumePayProReturn(quote) ?? restoreBankReturn(quote, selected, token, !purchased());
   arrival.search = "";
   if (returned === "frame") return;
   function resumeCheckout(returned: Returning, background = false) {
@@ -309,11 +313,21 @@ runtime.register("l10", { boot(engine) {
       mountView(el, req, cb, undefined, returned);
     });
   }
-  if (returned) resumeCheckout(returned);
+  function resume(returned: Returning, background = false) {
+    if (!purchased() || !("receipt" in returned) || !returned.receipt) return resumeCheckout(returned, background);
+    const { attemptId } = returned.attempt;
+    // The buyer has paid and stays where they stand. Only a receipt goes on. An attempt that was replaced ends without a word.
+    returned.receipt.then(() => resumeCheckout(returned, !!recoveryState.pending), error => {
+      if (!(error instanceof CheckoutError) || error.code !== "FINALIZE_GONE") return;
+      clearAttempt(quote, attemptId);
+      clearBankToken(quote, attemptId);
+    });
+  }
+  if (returned) resume(returned);
   for (const { attempt, token } of confirmations) {
     if (attempt.attemptId === returned?.attempt.attemptId || attempt.attemptId === away?.attemptId) continue;
     const other = restoreBankReturn(quote, attempt, token, false);
-    if (other) resumeCheckout(other, !!recoveryState.pending);
+    if (other) resume(other, !!recoveryState.pending);
   }
   if (away) void finishAway(engine, quote, away, resumeCheckout).then(() => start(engine));
   else start(engine);

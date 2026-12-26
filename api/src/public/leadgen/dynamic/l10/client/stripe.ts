@@ -4,7 +4,7 @@ import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, reportOnce, runtime, sharedAttempts, STRIPE_JS_URL,
+  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, purchased, reportOnce, runtime, sharedAttempts, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
@@ -173,6 +173,8 @@ async function statusData(ctx: Checkout, token: string | undefined, timeout: num
   finally { clearTimeout(timer); }
 }
 
+// The attempts this page gave up before their confirmation. They never charge, so the next one needn't wait for them.
+const dropped: string[] = [];
 const reportedConflicts = new Set<string>();
 async function firstPurchase(ctx: Checkout, receipt: StripeReceipt, token?: string): Promise<Acquisition> {
   const hint = receipt.firstAcquisition;
@@ -357,9 +359,17 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     });
   }
 
+  function dropDraft() {
+    if (draft?.intent) {
+      dropped.push(draft.attemptId);
+      clearBankToken(quote, draft.attemptId, true);
+    }
+    draft = undefined;
+  }
+
   async function confirm(method: Method, event?: WalletEvent) {
     const group = method === "card" ? cardGroup : walletGroup;
-    if (draft && draft.method !== method) draft = undefined;
+    if (draft && draft.method !== method) dropDraft();
     if (emitMoments && (!draft || draft.revisedTotal)) {
       runtime.emit(PAYMENT_INFO_ADDED, {
         plan_id: prepared.appPlanId ?? req.planId, plan_type: prepared.planType ?? prepared.productKind,
@@ -376,17 +386,21 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       if (result.error || !result.paymentMethod?.id) throw result.error;
       if (!ctx.active() || blocked()) return;
       if (draft && draft.pm.card?.funding === result.paymentMethod.card?.funding) draft.pm = result.paymentMethod;
-      else draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
+      else {
+        dropDraft();
+        draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
+      }
     }
     draft.revisedTotal = false;
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
-      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, ...sharedAttempts(quote),
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, ...sharedAttempts(quote, dropped),
       ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
-    if (!ctx.active() || blocked()) return;
+    // This form was replaced while the reply travelled. The new form begins an attempt of its own.
+    if (!ctx.active() || blocked()) return dropDraft();
     const revise = (total: { amountCents: number; currency: string }) => {
       amountCents = total.amountCents;
       currency = total.currency.toLowerCase();
@@ -469,6 +483,17 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const message = text(bankDeclined ? "bank_declined" : declined ? "declined" :
         // After the confirmation the price sentence would be untrue: it says nothing was charged.
         proof && code === "PLANS_UPSTREAM" ? "finalize_failed" : services.paymentErrorKey(replaced ? "ATTEMPT_SUPERSEDED" : code, proof ? "finalize_failed" : "technical"));
+      if (returned && purchased()) {
+        // Paid in another tab meanwhile: no message, and no way to a second payment.
+        if (proof && (declined || terminal || replaced)) {
+          clearAttempt(quote, proof.attempt.attemptId);
+          clearBankToken(quote, proof.attempt.attemptId, declined);
+        }
+        proof = undefined;
+        uiHost.textContent = "";
+        ctx.fail(reason);
+        return;
+      }
       if (proof && !declined && !expired) {
         // A missing receipt is not evidence of a failed charge. Only recheck this attempt.
         awaitingRetry = true;
@@ -636,7 +661,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       });
       card.on("change", () => {
         // Before confirmation a changed card requires its own payment method and attempt.
-        if (!busy && draft?.method === "card") draft = undefined;
+        if (!busy && draft?.method === "card") dropDraft();
       });
       card.on("loaderror", () => loadFailed());
       card.mount(ui.createCardMount?.() ?? ui.payment);
