@@ -373,9 +373,9 @@ export async function reportOnce(quote: string, attemptId: string, report: (repl
     ran = true;
     let shared = false;
     try { shared = window.localStorage.getItem(key) !== null; } catch { /* Storage unavailable. */ }
-    report(reported(key));
     // A purchase that was never shared has no other tab to tell.
-    if (shared && key === "") try { window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
+    if (shared) try { window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
+    report(reported(key));
   }
   try { await window.navigator.locks.request(key, run); }
   catch (error) { if (ran) throw error; }
