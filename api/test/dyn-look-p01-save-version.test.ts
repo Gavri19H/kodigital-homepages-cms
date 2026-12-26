@@ -191,7 +191,7 @@ it("Studio save on a funnel with a saved theme", async () => {
     if (init?.method === "PUT") puts.push({ path, status: reply.status });
     return reply;
   }
-  runInNewContext(studioRecordsScript(), { window: { __LG_INSPECTOR__: inspector }, document, fetch, URLSearchParams });
+  runInNewContext(studioRecordsScript(), { window: { __LG_INSPECTOR__: inspector }, document, fetch, URLSearchParams, setTimeout, clearTimeout });
   const provider = providers.get("theme")!;
   const opened = await provider.read();
   expect(opened).toMatchObject({ id: saved.id, roles: { brand_primary: saved.roles.brand_primary } });

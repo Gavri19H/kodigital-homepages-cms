@@ -156,6 +156,9 @@ test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request b
 test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches the complete I3 identify request
 test/dyn-l11-parity.test.ts > walk preset parity with the funnel's own request builders > matches the complete I5 identify request
 test/dyn-l11-presets.test.ts > event-map coverage skipped because Error: ENOENT: no such file or directory, open '/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/notes/event-map.md'
+test/dyn-look-d7-same-page.test.ts > letter for letter as before > order 211: pinned bars and a progress row that stays on top, with looks but no pinned look; only the script's name differs
+test/dyn-look-d7-same-page.test.ts > letter for letter as before > order 211: with a pinned look of the row the script is there
+test/dyn-look-d7-same-page.test.ts > letter for letter as before > order 220: picture answers with every label style, nothing stored, Centre, and Left or Right with a Plain label
 test/dyn-look-i1-identity.test.ts > I1 corpus missing — SKIPPED: no MANIFEST.json in LOOKS_CORPUS (unset) or <mission>/local/prodsnap
 test/dyn-look-l1-shape.test.ts > shape file and constants > shape.v1.json is a byte copy of interface/look-shape.v1.json
 test/dyn-look-l1-shape.test.ts > shape file and constants > shape.v2.json is a byte copy of interface/look-shape.v2.json

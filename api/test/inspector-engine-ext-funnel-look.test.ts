@@ -104,7 +104,7 @@ function page(source: ReturnType<typeof example>, confirmed = true, otherParts: 
   const markDirty = vi.fn();
   const window = { location: { search: "?inspector=2&funnel=" + row.public_id }, confirm, alert: notify } as
     { location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
-  const context = createContext({ document, window, URLSearchParams, fetch, confirm, alert: notify, showRefusal: notify,
+  const context = createContext({ document, window, URLSearchParams, setTimeout, clearTimeout, fetch, confirm, alert: notify, showRefusal: notify,
     selectedNode, markDirty });
   new Script(inspectorClientScript()).runInContext(context);
   const client = window.__LG_INSPECTOR__;

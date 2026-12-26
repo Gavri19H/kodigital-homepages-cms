@@ -77,7 +77,7 @@ function page(options: { look: string; colours?: boolean; theme?: "saved" | "gon
   const tree = { public_id: section.public_id, content: { components: [part] }, answer_maps: [] };
   const window = { location: { search: "?inspector=2&funnel=" + funnel.public_id }, confirm, alert: notify } as
     { location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
-  const context = createContext({ document, window, URLSearchParams, fetch, confirm, alert: notify, showRefusal: notify,
+  const context = createContext({ document, window, URLSearchParams, setTimeout, clearTimeout, fetch, confirm, alert: notify, showRefusal: notify,
     selectedNode: () => part, markDirty: vi.fn() });
   new Script(inspectorClientScript()).runInContext(context);
   const client = window.__LG_INSPECTOR__;
