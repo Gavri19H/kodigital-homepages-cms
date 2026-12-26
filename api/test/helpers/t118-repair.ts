@@ -1,5 +1,5 @@
 import type { Locator, Page } from "playwright";
-import { judge, noteBreak, twice, type Finding } from "./cms-design";
+import { judge, noteBreak, twice, type Region, type Finding } from "./cms-design";
 
 export const groups = "[data-part-group]";
 export const head = groups + " > summary";
@@ -242,7 +242,7 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
     }
     return {issues,names,choiceTools};
   },{view,groups,head,switchInput,liveNotice,menuAction});
-  const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
+  const shared=await (view.kind==="menu" ? menuJudge : judge)(page,{root:view.root,fits:view.kind==="live"});
   // The measurements above use the canvas edge and tool typography. Only
   // replace the two generic classifications superseded by those rules.
   const common=shared.filter(f=>view.kind!=="tools" || !(
@@ -923,12 +923,16 @@ export async function groupDrawing(page:Page, frame:string, tags:string) {
 // Compare two readings of the same surface, retaining pre-existing findings
 // as failures of the page. No particular wording is required of the probe.
 export async function plant(page:Page, target:Locator, rule:string, what:string,
-  change:{text:string}|{css:string}, measure:()=>Promise<string[]>) {
+  change:{text:string}|{css:string}|{split:true}, measure:()=>Promise<string[]>) {
   const before=await measure();
   if (!await target.isVisible()) return [...before,"missing break target "+what];
   const undo=await target.evaluateHandle((el:any,change)=>{
     const children=[...el.childNodes], style=el.getAttribute("style");
-    if ("text" in change) el.textContent=change.text;
+    if ("split" in change) {
+      const doc=el.ownerDocument;
+      el.replaceChildren(doc.createTextNode("First"),doc.createElement("br"),doc.createTextNode("Second"));
+      el.style.setProperty("display","block","important");
+    } else if ("text" in change) el.textContent=change.text;
     else {
       const props=el.ownerDocument.createElement("div").style;
       props.cssText=change.css;
@@ -936,8 +940,8 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
       for (const prop of props) el.style.setProperty(prop,props.getPropertyValue(prop),"important");
     }
     return ()=>{
-      if ("text" in change) el.replaceChildren(...children);
-      else if (style===null) el.removeAttribute("style");
+      if ("text" in change || "split" in change) el.replaceChildren(...children);
+      if (style===null) el.removeAttribute("style");
       else el.setAttribute("style",style);
     };
   },change);
@@ -951,6 +955,67 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
     await undo.evaluate(restore=>restore());
     await undo.dispose();
   }
+}
+
+// S0 21:40. The shared judge treats menu actions as ordinary 11.5px
+// buttons or list rows. Only replace its size diagnosis for actual 12.5px
+// menu text. Native lists, including Move into, keep their own box checks.
+const actionsInMenu=menuAction+",label:has(input[type=checkbox])";
+export async function menuJudge(page:Page,region:Region) {
+  const findings=await judge(page,region);
+  const names=await page.locator(region.root).locator(actionsInMenu).evaluateAll((els:any[])=>els.flatMap(el=>{
+    if (!el.closest(".builder-pop,[data-lake-picture-menu],[data-lake-tool-pop]") ||
+        el.ownerDocument.defaultView.getComputedStyle(el).fontSize!=="12.5px") return [];
+    const own=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").replace(/\s+/g," ").trim();
+    return [(own || el.getAttribute("aria-label") || el.tagName.toLowerCase()).slice(0,40)];
+  }));
+  return findings.filter(f=>{
+    const size=/^(?:row|label|link|button|choice) in 12\.5 px instead of [\d. or]+: (.+)$/.exec(f.says);
+    return f.rule!=="Look" || !size || !names.includes(size[1]!);
+  });
+}
+
+export async function menuRows(page:Page,menu:Locator,screen:string) {
+  const rows=menu.locator(actionsInMenu).filter({visible:true});
+  const read=()=>menu.evaluate((root:any,actions)=>{
+    const doc=root.ownerDocument, win=doc.defaultView, errors:string[]=[];
+    for (const el of root.querySelectorAll(actions+",label,select")) {
+      const s=win.getComputedStyle(el), b=el.getBoundingClientRect();
+      if (el.closest("[hidden]") || s.display!=="contents" && (!el.checkVisibility() || !b.height)) continue;
+      const words=doc.createTreeWalker(el,4), range=doc.createRange(), lines:any[]=[];
+      while (words.nextNode()) {
+        const n=words.currentNode, parent=n.parentElement;
+        if (!n.data.trim() || parent.closest("option,svg,script,style") || win.getComputedStyle(parent).visibility!=="visible") continue;
+        range.selectNodeContents(n);
+        lines.push(...[...range.getClientRects()].filter(r=>r.width && r.height));
+      }
+      const name=el.innerText.trim();
+      if (lines.length && Math.max(...lines.map(r=>r.top))>=Math.min(...lines.map(r=>r.bottom)))
+        errors.push("Phone and computer menu row wraps "+JSON.stringify({name,lines,b}));
+      if (el.matches("[data-outline-move-into]")) {
+        if (s.padding!=="6px 8px" || s.borderRadius!=="7px")
+          errors.push("Look Move into box "+JSON.stringify({padding:s.padding,radius:s.borderRadius}));
+      }
+      if (!el.matches(actions) || s.display==="contents") continue;
+      const red=/^(Delete|Archive)$/i.test(name) && s.color==="rgb(192, 57, 43)";
+      const white=["rgb(255, 255, 255)","rgba(0, 0, 0, 0)"].includes(s.backgroundColor);
+      if (s.fontSize!=="12.5px" || s.padding!=="4px 7px" || !red && s.color!=="rgb(27, 58, 92)" || !white && !el.matches(":hover"))
+        errors.push("Look menu row "+JSON.stringify({name,font:s.fontSize,color:s.color,padding:s.padding,background:s.backgroundColor}));
+    }
+    return errors;
+  },actionsInMenu);
+  const fold=menu.locator("[data-outline-group] > summary");
+  const target=await fold.isVisible() ? fold : rows.first();
+  const issues=await plant(page,target,"Phone and computer",screen+" row on two lines",{split:true},read);
+  issues.push(...await plant(page,target,"Look",screen+" grey menu row",{css:"background:#888;font-size:17px"},read));
+  issues.push(...await plant(page,target,"Look",screen+" menu row padding",{css:"padding:1px 2px"},read));
+  const list=menu.locator("[data-outline-move-into]");
+  if (await list.isVisible()) {
+    issues.push(...await plant(page,list,"Look",screen+" Move into at row size",{css:"padding:4px 7px;border-radius:6px"},read));
+    const remove=menu.locator('[data-outline-act="delete"]');
+    issues.push(...await plant(page,remove,"Look",screen+" unapproved red",{css:"color:#a3302a"},read));
+  }
+  return [...new Set(issues)];
 }
 
 function menuPadding(rows:Locator) {
@@ -1256,28 +1321,34 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
 
 // The four neighbours in testCorners are still in place. Even if a
 // fallback has to shift down at the rim, its whole name must remain visible.
-export async function cornerAtRim(page:Page,selectors:CanvasSelectors) {
-  const before=await selectedGeometry(page,"card",selectors);
+export async function cornerAtRim(page:Page,selectors:CanvasSelectors,offset:number) {
+  const before=await decoration(page,"card",selectors);
   const edge=before.frames[0];
   if (!edge) return ["Canvas no frame before scroll "+JSON.stringify(before.nameFaults)];
-  await page.locator(selectors.phone).evaluate((p:any,{frame,edge})=>{
+  const scale=await page.locator(selectors.phone).evaluate((p:any,{frame,edge,offset})=>{
     p.scrollIntoView({block:"center",behavior:"instant"});
-    const f=p.ownerDocument.querySelector(frame), r=f.getBoundingClientRect();
-    p.scrollTop+=r.top+(f.clientTop+edge.top)*r.width/f.offsetWidth-p.getBoundingClientRect().top-p.clientTop-3;
-  },{frame:selectors.frame,edge});
+    const f=p.ownerDocument.querySelector(frame), r=f.getBoundingClientRect(), scale=r.width/f.offsetWidth;
+    // Chromium scrolls by integral CSS pixels. Round towards the inside,
+    // then verify the actual distance, including the phone's scale.
+    const distance=r.top+(f.clientTop+edge.top)*scale-p.getBoundingClientRect().top-p.clientTop;
+    p.scrollTop+=Math.floor(distance+.001)-offset;
+    return Number(scale);
+  },{frame:selectors.frame,edge,offset});
   await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
   const state=await selectedGeometry(page,"card",selectors), tag=state.tags[0];
-  if (!tag) return ["Canvas lost fallback at top "+JSON.stringify({viewport:state.viewport,frames:state.frames})];
+  if (!tag) return ["Canvas lost fallback at top "+JSON.stringify({offset,scale,viewport:state.viewport,frames:state.frames})];
   const read=async()=>{
     const {viewport,tags,frames}=await decoration(page,"card",selectors);
     const name=tags[0], frame=frames[0];
-    if (name && frame && frame.top>=viewport.top-1 && frame.top<=viewport.top+9 &&
+    const distance=frame && (frame.top-viewport.top)*scale;
+    if (name && frame && distance!==undefined && distance>=offset-.01 && distance<offset+1.01 &&
+        frame.top>=viewport.top-1 && frame.top<=viewport.top+9 &&
         name.top>=viewport.top-1 && name.bottom<=viewport.bottom+1 &&
         name.left>=viewport.left-1 && name.right<=viewport.right+1 &&
-        name.left>=frame.left-1 && name.left<=frame.left+10 && name.top<=frame.top+1 && name.bottom>=frame.top-1)
+        name.left>=frame.left-1 && name.left<=frame.left+10 && name.top<=Math.max(frame.top+1,viewport.top+3) && name.bottom>=frame.top-1)
       return [];
-    return ["Canvas fallback must stay at the upper left inside Phone "+JSON.stringify({viewport,tags,frames})];
+    return ["Canvas fallback must stay at the upper left inside Phone "+JSON.stringify({offset,distance,scale,viewport,tags,frames})];
   };
   const target=page.frameLocator(selectors.frame).locator(state.tagSelector).nth(tag.index);
-  return plant(page,target,"Canvas","canvas-phone fallback clipped above the pane",{css:"translate:0 -40px"},read);
+  return plant(page,target,"Canvas","canvas-phone fallback clipped at "+offset+"px",{css:"translate:0 -40px"},read);
 }
