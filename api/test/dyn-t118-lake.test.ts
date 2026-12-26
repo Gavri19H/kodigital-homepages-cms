@@ -131,11 +131,13 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       await challenge(lake, "Canvas", where("permanent name on the first text"),
         selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"])).catch(e=>faults.push(String(e)));
       if (canvas) {
+        if (width===390) await phoneFrame(lake, "Section", faults);
         const before = await marks(lake);
         try {
           await pickCard(lake);
           await challenge(lake, "Canvas", where("Move up inside the phone"), selectors.phone,
             "tool", () => pickedPage(lake, before)).catch(e=>faults.push(String(e)));
+          if (width===390) await phoneFrame(lake, "Card", faults);
         } finally {
           await section(lake);
           await frameScreen(lake, screen);
@@ -441,6 +443,49 @@ async function selectedCard({page}:Lake) {
 
 async function phoneChoice(page:Page) {
   return (await page.locator('[data-canvas-switch][aria-pressed="true"]').allInnerTexts()).join();
+}
+
+async function phoneFrame(lake:Lake, picked:"Section"|"Card", faults:string[]) {
+  const {page}=lake;
+  await frameScreen(lake,"canvas-phone");
+  if (picked==="Card") await picture(page,"canvas-phone-card");
+  const probes = [
+    ["line", "thin left edge", "border-left:2px solid black"],
+    ["corners", "square bottom right", "border-bottom-right-radius:0"],
+    ["width", "phone past right edge", "translate:410px 0"],
+    ["gap", "phone too far below device row", "translate:0 80px"],
+  ] as const;
+  for (const [part, fault, css] of probes) {
+    await challenge(lake, "Canvas", `canvas-phone 390 ${picked} · ${fault}`, selectors.phone,
+      `transition:none!important;${css}!important`, async () => {
+        await page.evaluate(stable);
+        const seen = await page.locator(selectors.phone).evaluate((el:any, sizes:string)=>{
+          const doc=el.ownerDocument, win=doc.defaultView, style=win.getComputedStyle(el);
+          const r=el.getBoundingClientRect(), row=doc.querySelector(sizes).getBoundingClientRect();
+          const edges=["Top","Right","Bottom","Left"].map(side=>({
+            side, width:style["border"+side+"Width"], style:style["border"+side+"Style"],
+            color:style["border"+side+"Color"]
+          }));
+          const corners=["TopLeft","TopRight","BottomRight","BottomLeft"].map(c=>String(style["border"+c+"Radius"]));
+          let left=0, right=win.innerWidth;
+          for (let p=el.parentElement;p;p=p.parentElement) {
+            if (win.getComputedStyle(p).overflowX==="visible") continue;
+            const start=p.getBoundingClientRect().left+p.clientLeft;
+            left=Math.max(left,start);
+            right=Math.min(right,start+p.clientWidth);
+          }
+          return {edges,corners,left:r.left,right:r.right,visible:[left,right] as const,
+            rowBottom:row.bottom,top:r.top,gap:r.top-row.bottom};
+        },selectors.sizes);
+        const ok = {
+          line: seen.edges.every(e=>e.width==="6px" && e.style==="solid" && e.color!=="rgba(0, 0, 0, 0)"),
+          corners: seen.corners.every(c=>c.split(" ").every(v=>parseFloat(v)>0)),
+          width: seen.left>=seen.visible[0] && seen.right<=seen.visible[1] && seen.right>seen.left,
+          gap: seen.gap>=0 && seen.gap<=24,
+        };
+        check(ok[part], "Canvas phone "+part, {picked,seen});
+      }).catch(e=>faults.push(String(e)));
+  }
 }
 
 // Work in the frame's CSS pixels for comparison, and the editor's viewport pixels for the
@@ -791,13 +836,14 @@ async function pickedHeading({page}: Lake, isSection:boolean) {
   const shown = await page.locator(selectors.settings)
     .locator("[data-insp-entry] > .builder-group, header, [role=heading], h2, h3")
     .filter({visible:true}).allInnerTexts();
-  check(shown.some(t=>t.replace(/^[^a-z]+/i,"").trim().toLowerCase()===expected.toLowerCase()),
+  const beginsWithKind = new RegExp(`^[^\\p{L}\\p{N}]*${expected}\\b`, "iu");
+  check(shown.some(t=>beginsWithKind.test(t)),
     "Side panel picked name", {expected,shown});
 }
 
-// Both line colours belong to the palette. Check which one each control uses.
+// Boxes, white buttons and the navy main button each have their own line.
 async function borderFindings(page:Page, root:string):Promise<Finding[]> {
-  return page.locator(root).evaluate((region:any)=>{
+  return page.locator(root).evaluate((region:any, navy:string)=>{
     const fields='input:not([type=checkbox],[type=radio],[type=hidden],[type=button],[type=submit]),textarea,select';
     const controls='button,.btn,.builder-context,[data-part-id],.studio-back,'+fields;
     const wrong:Finding[]=[];
@@ -805,8 +851,9 @@ async function borderFindings(page:Page, root:string):Promise<Finding[]> {
       if (!e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !e.offsetWidth || !e.offsetHeight) continue;
       if (!e.matches(controls+',.studio-canvas-switch,[data-studio-topbar]')) continue;
       const s=e.ownerDocument.defaultView.getComputedStyle(e);
-      const expected=e.matches(fields) ? "rgb(225, 230, 238)" : "rgb(228, 232, 239)";
-      const required=e.matches('[data-part-id],.studio-canvas-switch,[data-studio-validation-chip],[data-preview-show]');
+      const main=e.matches("button,.btn") && s.backgroundColor===navy;
+      const expected=e.matches(fields) ? "rgb(225, 230, 238)" : main ? navy : "rgb(228, 232, 239)";
+      const required=e.matches('#lg-section-save,[data-part-id],.studio-canvas-switch,[data-studio-validation-chip],[data-preview-show]');
       const edges:Record<string,string>={};
       for (const side of ["Top","Right","Bottom","Left"]) {
         const color=s["border"+side+"Color"];
@@ -818,7 +865,7 @@ async function borderFindings(page:Page, root:string):Promise<Finding[]> {
       })});
     }
     return wrong;
-  });
+  },navy);
 }
 
 async function lines({page}:Lake,screen:Screen) {
