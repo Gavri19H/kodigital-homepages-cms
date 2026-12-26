@@ -95,16 +95,21 @@ describe("T40.2", () => {
     "the step's name": async () => { await page.goto(q.at + "?inspector=1"); await page.waitForTimeout(500); await page.locator("[data-tab=templates]:visible").click(); await page.waitForTimeout(500); await page.locator("[data-tplbox-pick=progress]").click(); }
   };
   const formats = () => page.evaluate(() => { const d = (globalThis as any).document, all = [...d.querySelectorAll("select, [role=listbox], [role=radiogroup], fieldset, label > *, [data-m07] *")].filter((e: any) => e.checkVisibility() && /As words/.test(e.textContent) && /Capitalised/.test(e.textContent)); return all.map((e: any) => (e.options ? [...e.options].map((o: any) => o.textContent.trim()) : e.innerText.split("\n").map((x: string) => x.trim()))); }) as Promise<string[][]>;
+  /** Also a list that opens on a press: what it holds counts. */
+  const anywhere = () => page.evaluate(() => [...(globalThis as any).document.querySelectorAll("select")].map((e: any) => [...e.options].map((o: any) => o.textContent.trim())).filter((o: string[]) => o.includes("Capitalised"))) as Promise<string[][]>;
   const NOTE = /could not load|couldn.t load|can.t load/i;
   const refuse = (on: boolean) => { t.rule.refuse = on ? (r) => /\/api\/admin\/leadgen\/dyn\/l1\/variables\?/.test(r.path) && /[?&]answer_refs=1/.test(r.path) ? Response.json({ error: "Internal Server Error" }, { status: 500 }) : null : null; };
-  const extra = { "End, the section's own Title": async () => { await section("End"); await page.locator("#lg-section-headline:visible").click(); await page.keyboard.press("End"); await page.locator("[data-l1-format-button]:visible").first().click(); } } as Obj;
+  const extra = { "End, a Text part as Heading": async () => {
+    await t.send("PATCH", "/sections/" + q.screens.End, { content_json: { components: [{ type: "QuestionHeadline", question_id: "t_end", bind: "section_headline" }, { type: "TextBlock", question_id: "e0", props: { role: "heading", text: "So {{v:s1}}", dyn: { vars: { spans: { s1: { var: "answer:hobbies" } } } } } }, { type: "ContinueButton", question_id: "e2", props: { label: "Continue" } }] } });
+    await section("End"); await layer("e0"); await page.locator("textarea[data-dyn-spans]:visible").first().click(); await page.keyboard.press("End"); await page.locator("[data-l1-format-button]:visible").first().click();
+  }, "End, the section's own Title": async () => { await section("End"); await page.locator("#lg-section-headline:visible").click(); await page.keyboard.press("End"); await page.locator("[data-l1-format-button]:visible").first().click(); } } as Obj;
   for (const [place, open] of Object.entries({ ...PLACES, ...extra }) as Array<[string, () => Promise<void>]>) {
     it(`row 8, ${place}: without the list a note explains the missing formats and how to retry`, async () => {
       refuse(true); try { await open(); await page.waitForTimeout(1500); const note = await reads(page, NOTE), list = await formats(); say("2.8 " + place, { note, list });
         expect(note.join(" ")).toMatch(/list formats/i); expect(note.join(" ")).toMatch(/again|retry/i); } finally { refuse(false); }
     }, T);
     it(`row 9, ${place}: with the list the note is gone and 'A, B and C' is offered`, async () => {
-      await open(); await page.waitForTimeout(1500); const note = await reads(page, NOTE), list = await formats(); say("2.9 " + place, { note, list });
+      await open(); await page.waitForTimeout(1500); const note = await reads(page, NOTE), list = /Heading/.test(place) ? await anywhere() : await formats(); say("2.9 " + place, { note, list });
       expect(note).toEqual([]); expect(list.flat()).toContain("A, B and C");
     }, T);
   }

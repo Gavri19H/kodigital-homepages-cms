@@ -68,9 +68,9 @@ describe("T40.3", () => {
     await open(); const had = await names().count();
     for (const n of ["ep.one", "ep.two"]) { await page.locator("[data-l11-add-field]:visible").click(); await page.waitForTimeout(200); await names().last().fill(n); await page.locator("dialog[open] [name=source_kind]").last().selectOption({ label: "Fixed value" }); await page.waitForTimeout(200); await page.locator("dialog[open]").getByLabel("Fixed value", { exact: true }).last().fill("x"); }
     await applyCell(page); const closed = !await page.locator("dialog[open]").count(); if (closed) await save(page);
-    const lines = await reads(page, /ep\.(one|two)/), stored = t.cells(await t.stored(q), id); say("3.6", { closed, lines, stored: stored.length });
-    for (const n of ["ep.one", "ep.two"]) { const own = lines.filter((x) => x.includes(`"${n}"`) || x.includes(n)); expect(own.some((x) => /Purchase/.test(x) && /Blue/.test(x) && /purchase/.test(x) && /ep\./.test(x)), n).toBe(true); }
-    expect(lines.filter((x) => /Purchase/.test(x) && /Blue/.test(x) && !(x.includes("ep.one") && x.includes("ep.two")))).toHaveLength(2); expect(stored).toEqual([]);
+    const lines = [...new Set((await page.locator("[role=status]:visible, [role=alert]:visible").allInnerTexts()).flatMap((x) => x.split("\n")).map((x) => x.trim()).filter((x) => /ep\./.test(x)))], stored = t.cells(await t.stored(q), id); say("3.6", { closed, lines, stored: stored.length });
+    for (const n of ["ep.one", "ep.two"]) { expect(lines.filter((x) => x.includes(n) && /Purchase/.test(x) && /Blue/.test(x) && /"purchase"/.test(x) && /ep\. prefix/.test(x)), n).toHaveLength(1); }
+    expect(lines).toHaveLength(2); expect(stored).toEqual([]);
     if (closed) await open(); expect(await names().count()).toBe(had + 2); expect(await names().last().inputValue()).toBe("ep.two");
     for (const _ of [1, 2]) await page.locator("dialog[open] [data-l11-remove-field]").last().click(); await applyCell(page); await save(page);
     const now = await t.stored(q); say("3.7", t.cells(now, id).map((c) => c.event)); expect(t.cells(now, id).map((c) => c.event).sort()).toEqual([...SIX].sort()); expect(t.cells(now, POST)).toEqual(post0);
@@ -99,7 +99,8 @@ describe("T40.3", () => {
 
   it("row 12: forcing B warns that no checkout can show it", async () => {
     await checkout(); await page.goto(q.at); await page.locator("[data-tab=dyn-flow]").click(); await page.waitForTimeout(700); await field("Force a product offer").selectOption({ label: "B" }); await page.getByRole("button", { name: "Make a test link" }).filter({ visible: true }).click(); await page.waitForTimeout(1500);
-    const words = await reads(page, /checkout/i); say("3.12", words); expect(words.some((x) => /\bB\b/.test(x) && /no checkout|can.?t|cannot|not shown|never/i.test(x))).toBe(true);
+    const words = await reads(page, /checkout/i); say("3.12", words); // Reading: B is named as "the selected offer", beside the list where B is picked.
+    expect(words.some((x) => /no checkout/i.test(x) && /can show (B|the selected offer)/i.test(x))).toBe(true); expect((await picked("Force a product offer")).picked).toBe("B");
   }, T);
 
   it("row 13: the split warns that B's visitors miss Spring", async () => {

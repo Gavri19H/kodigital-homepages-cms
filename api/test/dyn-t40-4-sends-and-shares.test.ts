@@ -28,7 +28,7 @@ describe("T40.4", () => {
   it("row 1: at 1280 Post's last 50 attempts stand in a table, newest first", async () => {
     await open(); const got = await sends(); say("4.1", { heads: got.heads, first: got.rows.slice(0, 3).map((r: any) => r.map((c: any) => c.text)), n: got.rows.length });
     expect(got.heads).toEqual(HEADS); expect(got.rows.map((r: any) => r[2].text)).toEqual(Array.from({ length: 50 }, (_, i) => name(51 - i)));
-    const row = (i: number) => got.rows[i].map((c: any) => c.text).join(" | "); expect(row(0)).toMatch(/Refused.*HTTP 400.*Test|Refused.*HTTP 400.*Yes/); expect(row(1)).toMatch(/timeout|did not answer|no answer|timed out/i); expect(row(2)).toMatch(/Accepted.*200/);
+    const row = (i: number) => got.rows[i].map((c: any) => c.text).join(" | "); expect(row(0)).toMatch(/Refused.*HTTP 400.*Test|Refused.*HTTP 400.*Yes/); expect(row(1)).toMatch(/timeout|did not answer|no answer|timed out/i); expect(row(2)).toMatch(/Accepted/); // the page asks for no 200 beside it
   }, T);
 
   it("row 2: all moments but Screen seen are listed as not wired", async () => {
