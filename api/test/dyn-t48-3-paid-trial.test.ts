@@ -22,7 +22,7 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
     const posts: string[] = [];
     page.on("request", r => { if (r.method() === "POST") posts.push(new URL(r.url()).pathname); });
     const before = await s.payable();
-    expect(before.line, "SET-UP: the line stands there before").toBe("Renews at $29.99 every 4 weeks");
+    expect.soft(before.line, "the line before the payment").toBe("Renews at $29.99 every 4 weeks");
     // The moment of the payment: when the page hands the card to the card company.
     let paidAt = -1, postsAt = -1;
     const real = side.browser.bind(side);
