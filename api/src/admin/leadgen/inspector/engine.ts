@@ -2321,6 +2321,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   // The edits waiting in the open panel go into this part, and the panel reads it again; its view stays open.
   function reread(record) {
+    acceptCollected(record); // the copy a Save that then failed had already put in the part's place
     if (!state || !panel || primaryOwner !== 'part' || record !== activeRecord) return;
     var entryId = panel.getAttribute('data-insp-entry');
     populate(entryId, record, { owner: 'part', row: -1 });
