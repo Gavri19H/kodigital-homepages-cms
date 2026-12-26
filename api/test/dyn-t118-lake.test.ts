@@ -129,8 +129,13 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     });
     design("Canvas", async () => {
       const faults:string[] = [];
-      await challenge(lake, "Canvas", where("permanent name on the first text"),
-        selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"])).catch(e=>faults.push(String(e)));
+      if (add && width===390) await frameScreen(lake,"canvas-phone");
+      try {
+        await challenge(lake, "Canvas", where("permanent name on the first text"),
+          selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"])).catch(e=>faults.push(String(e)));
+      } finally {
+        if (add && width===390) await frameScreen(lake,screen);
+      }
       if (canvas) {
         if (width===390) await phoneFrame(lake, "Section", faults);
         const before = await marks(lake);
@@ -222,10 +227,12 @@ async function challenge(lake: Lake, rule: string, fault: string, selector: stri
   const before = await test().then(() => "", String);
   const saved = await lake.page.evaluateHandle(`(() => {
     const matches = [...document.querySelectorAll(${JSON.stringify(selector)})];
-    const el = matches.find(e=>e.checkVisibility() && e.offsetWidth);
-    if (!el) throw Error("missing " + ${JSON.stringify(selector)});
     const mode = ${JSON.stringify(change)};
-    if (mode === "duplicate") {
+    const el = matches.find(e=>e.checkVisibility() && e.offsetWidth &&
+      (mode !== "duplicate-new-tab" || (e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        /new\\s+tab/i.test(e.innerText || e.getAttribute("aria-label") || e.title))));
+    if (!el) throw Error("missing " + mode + " in " + JSON.stringify(matches.map(e=>e.innerText)));
+    if (mode === "duplicate" || mode === "duplicate-new-tab") {
       const clone = el.cloneNode(true); clone.id = "lakeFault"; el.after(clone);
     } else if (mode === "tool") {
       const tool = document.createElement("button");
@@ -1000,6 +1007,7 @@ async function surfaceBreak(lake:Lake, view:Surface, rule:string, what:string, s
   const {page,width}=lake;
   const target=page.locator(view.root).locator(selector).filter({visible:true}).first();
   const old=await review(page,view);
+  check(await target.isVisible(),rule+" missing break target",{what,selector,old});
   const original=await target.evaluate((e:any,css:string)=>{
     const was=e.getAttribute("style");
     const style=e.ownerDocument.createElement("div").style;
@@ -1038,6 +1046,12 @@ async function catalogue(lake:Lake) {
     "position:relative;left:-83px","tile past list").catch(e=>errors.push(String(e)));
   await surfaceBreak(lake,addView,"Look","square tile",selectors.tiles,
     "border-radius:0","tile corner").catch(e=>errors.push(String(e)));
+  const link=':is(a,button,[role=link],[role=button]):has-text("Page frame")';
+  await surfaceBreak(lake,addView,"Look","pink ground on Page frame",link,
+    "background:#ff0099","Page frame link ink or ground").catch(e=>errors.push(String(e)));
+  const height=await page.locator(addView.root).evaluate((el:any)=>el.scrollHeight as number);
+  await surfaceBreak(lake,addView,"Layout","Page frame above the groups",link,
+    "position:relative;top:-"+height+"px","expected one Page frame link").catch(e=>errors.push(String(e)));
 
   const tiles:{id:string;name:string}[]=[];
   // Fold initially open groups first. Opening each by itself also works
@@ -1085,7 +1099,14 @@ async function moreMenu(lake:Lake) {
     await longNameBreak(lake,menuView);
     await surfaceBreak(lake,menuView,"Controls","switch before label",switchInput,
       "position:relative;left:-250px","switch must follow label");
-    await challenge(lake,"One place","menu "+lake.width+" repeated action",selectors.menu+" button","duplicate",async()=>{
+    const height=await pop.evaluate((el:any)=>el.scrollHeight as number);
+    await surfaceBreak(lake,menuView,"Layout","Archive above the other actions",
+      ':is(a,button,summary,[role=menuitem],[role=button]):has-text("Archive")',
+      "position:relative;top:-"+height+"px","Archive must be last")
+      .catch(e=>issues.push({rule:"Layout",says:String(e)}));
+    const narrow=lake.width===390;
+    await challenge(lake,"One place","menu "+lake.width+(narrow ? " repeated New tab" : " repeated action"),
+      selectors.menu+(narrow ? " :is(a,button,[role=menuitem])" : " button"),narrow ? "duplicate-new-tab" : "duplicate",async()=>{
       const repeated=(await review(page,menuView)).filter(f=>f.rule==="One place");
       check(!repeated.length,"One place",repeated);
     });
@@ -1170,12 +1191,28 @@ async function choiceTools(lake:Lake) {
     await page.frameLocator(selectors.frame).locator("body").evaluate((body:any)=>body.ownerDocument.fonts.ready.then(()=>true));
     await page.evaluate(stable);
   };
-  // Playwright returns frame descendants in top-page pixels, including
-  // the transform of the scaled Phone. Do not recenter after the press.
+  // Read both positions from the same painted answer in the current frame.
+  // A question laid out with display:contents has no box of its own.
   async function position() {
-    const [part,middle,phone,devices]=await Promise.all([question,answers.nth(1),
-      page.locator(selectors.phone),page.locator(selectors.sizes)].map(el=>el.boundingBox()));
-    check(part && middle && phone && devices,"Canvas choice rectangles",{part,middle,phone,devices});
+    const {part,middle,phone,devices}=await answers.nth(1).evaluate((answer:any,s)=>{
+      const doc=answer.ownerDocument, frame=doc.defaultView.frameElement;
+      const outer=frame.ownerDocument, f=frame.getBoundingClientRect(), scale=f.width/frame.offsetWidth;
+      const rect=(el:any):Box=>{
+        let r=el.getBoundingClientRect();
+        if (!r.width || !r.height) {
+          const range=doc.createRange();
+          range.selectNodeContents(el);
+          r=range.getBoundingClientRect();
+        }
+        return {x:f.left+(r.left+frame.clientLeft)*scale,y:f.top+(r.top+frame.clientTop)*scale,
+          width:r.width*scale,height:r.height*scale};
+      };
+      return {part:rect(answer.closest('[data-question-id="route"]')),middle:rect(answer),
+        phone:outer.querySelector(s.phone).getBoundingClientRect().toJSON() as Box,
+        devices:outer.querySelector(s.sizes).getBoundingClientRect().toJSON() as Box};
+    },selectors);
+    check([part,middle,phone,devices].every(r=>r.width>0 && r.height>0),
+      "Canvas choice rectangles",{part,middle,phone,devices});
     return {part,middle,phone,gap:phone.y-devices.y-devices.height};
   }
   try {
@@ -1204,20 +1241,29 @@ async function choiceTools(lake:Lake) {
     await page.locator(tools).locator(toolItems).filter({visible:true}).first().waitFor({timeout:4000}).catch(()=>{});
     await wait();
     const after=await position();
-    await picture(page,"canvas-phone-choice");
-    const buttons=await page.locator(tools).locator(toolItems).filter({visible:true}).allInnerTexts();
+    const controls=page.locator(tools).locator(toolItems).filter({visible:true});
+    const buttons=await controls.allInnerTexts();
     const picked=await page.locator('[data-outline-qid="route"] > [data-outline-row][aria-pressed=true]').count();
     if (!picked || !buttons.length) issues.push({rule:"Controls",picked,buttons});
     if (width===390 && (Math.hypot(after.part.x-before.part.x,after.part.y-before.part.y)>=4 ||
         Math.hypot(after.middle.x-before.middle.x,after.middle.y-before.middle.y)>=4))
       issues.push({rule:"Canvas",before,after});
+    // Only scroll after checking movement caused by the selection itself.
+    if (buttons.length) {
+      await controls.first().evaluate((el:any)=>el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
+      await page.evaluate(stable);
+    }
+    await picture(page,"canvas-phone-choice");
     if (buttons.length) {
       issues.push(...await review(page,toolView));
-      const first=await page.locator(tools).locator(toolItems).filter({visible:true}).first().boundingBox();
-      check(first,"Canvas first tool",buttons);
+      const first=await controls.first().boundingBox();
+      const phone=await page.locator(selectors.phone).boundingBox();
+      check(first && phone,"Canvas first tool",{buttons,first,phone});
       await surfaceBreak(trail,toolView,"Canvas","tool across frame",toolItems,
-        "position:relative;left:"+(after.phone.x+10-first.x)+"px;top:"+(after.phone.y-first.y)+"px","tool on phone")
+        "position:relative;left:"+(phone.x+10-first.x)+"px;top:"+(phone.y-first.y)+"px","tool on phone")
         .catch(e=>issues.push(String(e)));
+      await surfaceBreak(trail,toolView,"Phone and computer","tool cut at window",toolItems,
+        "position:relative;left:"+(-first.x-8)+"px","cut at window").catch(e=>issues.push(String(e)));
       if (buttons.length>1) await surfaceBreak(trail,toolView,"Layout","tool on second row",toolItems,
         "position:relative;top:41px","tools on separate rows").catch(e=>issues.push(String(e)));
     }
