@@ -41,7 +41,7 @@ describe("T40.1", () => {
     let seen = await reads(page, /script|address|load/i, connectorDialog);
     say("1.1b after Done", seen);
     if (!await page.locator("[data-l11-done]:visible").count()) { await save(page); seen = [...seen, ...await reads(page, /pixel/i)]; say("1.1b after Save", seen); }
-    expect(seen.join(" | ")).toMatch(/(https:\/\/pixel|script address|address).*(load|full|domain|dot|valid|reach|work)|(load|valid|reach).*(https:\/\/pixel|address)/i);
+    expect(seen.some((s) => /^Rose: visitors' browsers can't load a script from this address\b/.test(s)), "Rose's address is named as one that cannot load").toBe(true);
   }, T);
 
   it("row 2: the supplied Rose says its Global name never sends", async () => {

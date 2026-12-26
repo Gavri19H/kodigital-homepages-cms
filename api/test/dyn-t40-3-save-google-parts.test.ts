@@ -104,6 +104,6 @@ describe("T40.3", () => {
   }, T);
 
   it("row 13: the split warns that B's visitors miss Spring", async () => {
-    await page.goto(s.shares); await page.waitForTimeout(800); const words = await reads(page, /Spring/); say("3.13", words); expect(words.some((x) => /\bB\b/.test(x) && /visitors/i.test(x) && /Spring/.test(x))).toBe(true);
+    await page.goto(s.shares); await page.waitForTimeout(800); const words = await reads(page, /Spring/); say("3.13", words); expect(words.some((x) => /^B has no price list Spring\b/.test(x) && /Visitors sent to B will not get that price/.test(x))).toBe(true);
   }, T);
 });

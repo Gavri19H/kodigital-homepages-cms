@@ -35,10 +35,10 @@ describe("T40.2", () => {
   it("row 3: both pickers offer Nickname and not Password", async () => {
     supply("answer:primary_goal"); await t.connectors(page, q);
     const goal = await goalPicker(); say("2.3 goal", goal.slice(0, 5));
-    expect(goal.some((x) => /^Nickname/.test(x))).toBe(true); expect(NO_PASSWORD(goal)).toEqual([]);
     await section("End"); await layer("t_end"); await page.locator("button:visible", { hasText: "+ Value" }).first().click();
     const head = await offered(page); say("2.3 headline", head.slice(0, 5));
-    expect(head.some((x) => /^Nickname/.test(x))).toBe(true); expect(NO_PASSWORD(head)).toEqual([]); expect(head.filter((x) => /custom field/i.test(x))).toEqual([]);
+    for (const list of [goal, head]) expect(list.some((x) => /^Nickname/.test(x))).toBe(true);
+    expect({ goal: NO_PASSWORD(goal), headline: NO_PASSWORD(head) }).toEqual({ goal: [], headline: [] }); expect(head.filter((x) => /custom field/i.test(x))).toEqual([]);
   }, T);
 
   it("row 4: with Nickname saved for goal both warnings are gone", async () => {
@@ -86,6 +86,29 @@ describe("T40.2", () => {
     await page.locator("[data-l1-new-calc]:visible").click(); await page.waitForTimeout(300); const bad: string[] = [];
     for (const kind of ["arith", "answer_words", "points_total"]) { await page.locator(`[data-l1-kind=${kind}]:visible`).click(); await page.waitForTimeout(400); for (const s of await selects()) if (NO_PASSWORD(s.options).length) bad.push(`${kind} · ${s.name}: ${s.options.slice(0, 4).join(", ")}`); }
     say("2.7 other kinds", bad); expect(bad).toEqual([]);
+  }, T);
+
+  /* If the password is chosen there all the same: a funnel of its own, saved through the editor's own Save requests. */
+  it("row 7, beside it: a calculation made from the password carries nothing of it out of the page", async () => {
+    const f = await t.funnel({ lists: true }), at = "/dyn/l1/variables?quote_id=" + f.id, now = await t.send("GET", at);
+    const lock = now.answers.find((a: Obj) => a.label === "Password").id as string, nick = now.answers.find((a: Obj) => a.label === "Nickname").id as string;
+    const words = (from: string, map: Obj) => ({ op: "answer_words", args: [{ var: from }], lookup: { words: map, when_empty: "none" } });
+    const calcs = [{ id: "c1", label: "Triple", tree: { op: "mul", args: [{ var: lock }, { num: 3 }] } }, { id: "c2", label: "Told", tree: words(lock, { "12345678": "Leakword" }) }, { id: "c3", label: "Control", tree: words(nick, { Sky: "Blue sky" }) }];
+    await t.send("PUT", at, { ...now.settings, calcs });
+    await t.send("PUT", `/dyn/l11/quotes/${f.id}/connectors`, { v: 1, connectors: [post], plan: [cell("email_given", "join", [value("triple", "calc:c1"), value("told", "calc:c2"), value("control", "calc:c3")])] });
+    const span = (n: number) => ({ var: "calc:c" + n });
+    await t.send("PATCH", "/sections/" + f.screens.End, { headline_text: "Bye {{v:s1}} / {{v:s2}} / {{v:s3}}", dyn: { vars_section: { spans: { s1: span(1), s2: span(2), s3: span(3) } } } });
+    say("2.7 calculations of the password", "all three saves accepted"); await t.live(f);
+    const SECRET = /12345678|37037034|Leakword/, rows = () => (t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Obj[]).flatMap(({ name }) => (t.db.prepare(`SELECT * FROM "${name}"`).all() as Obj[]).map((r) => name + " " + JSON.stringify(r)).filter((r) => SECRET.test(r)));
+    const before = rows(), v = await t.visit();
+    try {
+      await v.on("Hello."); await v.press("Continue"); await v.on("About you.");
+      await v.page.locator("input[type=password]:visible").first().pressSequentially("12345678"); await v.page.locator('input[placeholder="Type here"]').pressSequentially("Sky"); await v.press("Continue");
+      await v.on("Your address."); await v.page.locator("input[type=email]:visible").fill("sky@example.com"); await v.press("Continue"); await v.on("That is all."); await v.quiet();
+      const joins = v.toPost(), headline = await reads(v.page, /^Bye/), carried = v.fromPage.filter((x) => /control|Blue sky/.test(x.body)).map((x) => x.to + " " + (/"values":\{.*?\}/.exec(x.body)?.[0] ?? "")), added = rows().filter((r) => !before.includes(r));
+      const left = [...v.fromPage.map((x) => x.to + " " + x.body), ...v.all()].filter((x) => SECRET.test(x)); say("2.7 calculations of the password", { joins, headline, carried, left, added, looked: [v.fromPage.length, v.all().length] });
+      expect(joins.join(" "), "a calculation does reach Post").toMatch(/"control":"Blue sky"/); expect(headline.join(" ")).toMatch(/Blue sky$/); expect(headline.join(" ")).not.toMatch(SECRET); expect(left).toEqual([]); expect(added).toEqual([]);
+    } finally { await v.close(); await t.live(q); }
   }, T);
 
   /* The formats of a saved hobbies value, in each of the three places. */
