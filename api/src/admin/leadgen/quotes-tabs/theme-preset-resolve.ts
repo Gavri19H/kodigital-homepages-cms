@@ -429,9 +429,12 @@ ${quoteEditor ? `        text.textContent = !has ? "Replace this funnel's own th
           box.appendChild(el);
         }
         if (has && themeId) {
+${quoteEditor ? `          button('Cancel', 'btn-outline', null);
+          button('Leave them out', 'btn-outline', theme);
           button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
-          button('${quoteEditor ? "Leave them out" : "Take the theme as it is"}', 'btn-outline', theme);
-        } else {
+` : `          button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+          button('Take the theme as it is', 'btn-outline', theme);
+`}        } else {
           button('Cancel', '${quoteEditor ? "btn-outline" : "btn-primary"}', null);
           button(has ? 'Remove them' : 'Replace it', '${quoteEditor ? "btn-primary" : "btn-outline"}', theme);
         }
