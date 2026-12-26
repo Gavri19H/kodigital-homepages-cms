@@ -88,6 +88,7 @@ import {
   PREFLIGHT_PASS_CHECKS,
   FRAME_REGION_LABELS,
   primaryVariantOf,
+  ROLE_META,
   renderRoleStrip,
   frameControl,
   frameCheck,
@@ -2680,7 +2681,25 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // targetTokens() for what its roles resolve to. Both were the editor funnel's
   // boot-time values before, which is how the rail came to paint one funnel's
   // colours and authorship under another funnel's name.
+  ${inspectorHost ? `var ROLE_LABELS = ${JSON.stringify(Object.fromEntries(ROLE_META.map((r) => [r.role, r.label])))};
+  // What stands in the funnel's own palette (a version's override first): a colour, the name of another one, or nothing.
+  function paletteEntry(role, shown) {
+    var ov = shownOverridePalette();
+    return ov[role] !== undefined ? ov[role] : (shown.palette || {})[role];
+  }
+  // A name points at the design's own colour, never at what the funnel made of it.
+  function designColour(role) {
+    var own = themeBaseline().palette || {}, now = targetTokens()[role] || '';
+    if (targetThemeState.funnel === funnelPublicId || own[role] !== undefined) { return baseTokens[role] || now; }
+    return now;
+  }
   function resolveRoleValue(role, shown) {
+    var value = paletteEntry(role, shown), stored = (themeBaseline().palette || {})[role];
+    if (String(value || '').charAt(0) === '#') { return value; }
+    // As stored: the server has already worked it out.
+    if ((value || '') === (stored || '') && shownOverridePalette()[role] === undefined) { return targetTokens()[role] || ''; }
+    return designColour(value || role);
+  }` : `function resolveRoleValue(role, shown) {
     var pal = shown.palette || {};
     var tok = targetTokens();
     // P8-1 H1: gated exactly like the write (shownOverridePalette) — the arm's
@@ -2690,13 +2709,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (v === undefined || v === null || v === '') { return tok[role] || ''; }
     if (String(v).charAt(0) === '#') { return String(v); }
     return tok[v] || tok[role] || '';
-  }
+  }`}
   function paintSwatches() {
     var shown = shownTheme();
     var swatches = root.querySelectorAll('.lg-role-swatch');
     var i;
     for (i = 0; i < swatches.length; i++) {
-      swatches[i].style.background = resolveRoleValue(swatches[i].getAttribute('data-role-pick'), shown);
+      ${inspectorHost ? `if (String(swatches[i].getAttribute('data-role-pick-for')).indexOf('palette.') === 0) { swatches[i].style.background = designColour(swatches[i].getAttribute('data-role-pick')); continue; }
+      ` : ""}swatches[i].style.background = resolveRoleValue(swatches[i].getAttribute('data-role-pick'), shown);
     }
     var themeSw = root.querySelectorAll('[data-theme-role]');
     for (i = 0; i < themeSw.length; i++) {
@@ -2714,7 +2734,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var owned = (shown.palette && shown.palette[role] !== undefined) ||
           shownOverridePalette()[role] !== undefined;
         clearChildren(src);
-        src.appendChild(document.createTextNode(owned ? 'This funnel' : 'Base design'));
+        ${inspectorHost ? `var entry = paletteEntry(role, shown);
+        src.appendChild(document.createTextNode(!owned || !entry ? 'Base design' : String(entry).charAt(0) === '#' ? entry : 'follows ' + (ROLE_LABELS[entry] || entry)));`
+        : "src.appendChild(document.createTextNode(owned ? 'This funnel' : 'Base design'));"}
       }
     }
     paintHarmonyChips();
@@ -2848,7 +2870,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var valueEl = byId('lg-theme-hex-value');
     if (!roleSel || !valueEl) { return; }
     var v = (valueEl.value || '').trim();
-    if (!/^#[0-9a-fA-F]{3,8}$/.test(v)) {
+    ${inspectorHost ? `var hint = root.querySelector('[data-colour-hint]'), fine = /^#[0-9a-fA-F]{3,8}$/.test(v);
+    if (hint) {
+      hint.setAttribute('data-refused', String(!fine));
+      hint.textContent = fine ? 'Check the contrast.' : 'Write a colour like #1a2b3c.';
+      if (!fine) { return; }
+    }
+    ` : ""}if (!/^#[0-9a-fA-F]{3,8}$/.test(v)) {
       showMsg('lg-quote-error', 'Custom colors must be a color value like #1a2b3c.');
       return;
     }
@@ -3143,8 +3171,18 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     renewFrame = true;
     var paths = detail.paths || [];
     var pi;
-    for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
-    var k;
+    ${inspectorHost ? `// What landed is what the funnel holds now, a removed setting too.
+    if (themeTableIsCurrent() && paths.length) {
+      var landedTheme = deepClone(targetThemeState.theme), landedTokens = deepClone(targetThemeState.tokens), landedShown = shownTheme();
+      paths.forEach(function (path) {
+        var value = getPath(workingTheme, path);
+        if (path.indexOf('palette.') === 0) { landedTokens[path.slice(8)] = resolveRoleValue(path.slice(8), landedShown); }
+        if (value === undefined) { clearPath(landedTheme, path); } else { setPath(landedTheme, path, value); }
+      });
+      targetThemeState = { funnel: targetThemeState.funnel, theme: landedTheme, tokens: landedTokens };
+    }
+    ` : ""}for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
+${inspectorHost ? "    paintSwatches(); markStripSelection();\n" : ""}    var k;
     for (k in themeDirtyPaths) { if (Object.prototype.hasOwnProperty.call(themeDirtyPaths, k)) { return; } }
     themeDirty = false;
     dirty = variantDirty || overridesDirty || frameDirty;
