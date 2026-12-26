@@ -68,7 +68,8 @@ async function openEditor(hash = "") {
   function openTab(key: string) {
     document.querySelector('[data-tab="dyn-' + key + '"]')!.click();
     expect(document.querySelector('[data-panel="dyn-' + key + '"]')!.classList.contains("active")).toBe(true);
-    run(dynQuoteTabs().find(tab => tab.key === key)!.script!);
+    const tab = dynQuoteTabs().find(entry => entry.key === key)!;
+    run(tab.classicScript ?? tab.script!); // the page is opened with ?inspector=1
   }
   return { document, window, fetch, openTab, run, links };
 }

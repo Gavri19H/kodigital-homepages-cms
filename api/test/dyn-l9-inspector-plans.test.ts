@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { classicPickerScript } from "../src/admin/leadgen/dynamic/var-picker";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -129,7 +130,8 @@ it("serves the plan controls and item templates in the registered Checkout inspe
     "+ Variable", "+ Variable", "+ Variable", "+ Variable", "+ Variable", "+ Variable", "Choose picture", "Remove picture",
   ]);
 
-  const { script } = group();
+  // The older editor (?inspector=1) is served the script without the newer editor's own lines.
+  const script = classicPickerScript(group().script);
   expect(document.querySelectorAll("script").some(el => el.textContent.includes(script))).toBe(true);
   const checked = spawnSync(process.execPath, ["--check"], { input: "(function () {\n" + script + "\n}());", encoding: "utf8" });
   expect(checked.status, checked.error?.message ?? checked.stderr).toBe(0);

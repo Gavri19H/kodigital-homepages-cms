@@ -132,7 +132,7 @@ function fixture(emptyFrameReply = false) {
       setTimeout(fn: () => void, ms: number) { if (ms === 350) autosave = fn; return 1; },
       location: { hash: "#tab=templates", search: "?inspector=2&funnel=" + funnel_public_id },
     };
-    const scope = { window, document, Event, FormData, URLSearchParams, setTimeout: window.setTimeout, fetch: request };
+    const scope = { window, document, Event, FormData, URLSearchParams, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout, fetch: request };
     const field = (selector: string) => document.querySelector(selector)!;
     runInNewContext(QUOTE_EDITOR_SCRIPT_V2, scope);
     runInNewContext(field('[data-panel="templates"] script').textContent, scope);

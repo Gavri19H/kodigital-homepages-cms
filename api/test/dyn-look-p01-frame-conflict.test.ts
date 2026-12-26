@@ -66,7 +66,7 @@ async function editor(script: string, key: string, value: string) {
     if (init?.method === "PUT" && path === frame) puts.push(new Headers(init.headers));
     return send(ADMIN + path, init);
   }
-  runInNewContext(script, { document, window, fetch, URLSearchParams, setTimeout: window.setTimeout });
+  runInNewContext(script, { document, window, fetch, URLSearchParams, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout });
   const input = document.querySelector("[data-frame-key]")!;
   input.value = value;
   input.fire("change");
@@ -393,7 +393,7 @@ async function tab(between?: () => Promise<void>) {
     if (init?.method === "PUT" && path === theme && reply.ok && between) await between();
     return reply;
   }
-  const scope = { window, document, fetch, Event, FormData, URLSearchParams, setTimeout: window.setTimeout };
+  const scope = { window, document, fetch, Event, FormData, URLSearchParams, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout };
   runInNewContext([QUOTE_EDITOR_SCRIPT_V2, themeScreenClientScript("funnel-theme"), studioRecordsScript(),
     screenHostScript(false)].join("\n;\n"), scope);
   const field = (selector: string) => document.querySelector(selector)!;
@@ -471,7 +471,7 @@ async function themesPage() {
   const fetch = async (path: string, init?: RequestInit) => path.includes("/themes/sample")
     ? new Response(JSON.stringify({ item: record })) : send(ADMIN + path, init);
   runInNewContext([themeScreenClientScript("theme"), studioRecordsScript(), savedThemeProviderScript("sample"), screenHostScript(false)]
-    .join("\n;\n"), { window, document, fetch, Event, FormData, URLSearchParams, setTimeout: window.setTimeout });
+    .join("\n;\n"), { window, document, fetch, Event, FormData, URLSearchParams, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout });
   const field = (selector: string) => document.querySelector(selector)!;
   field('[data-insp-screen="theme-frame"]').click();
   for (let n = 0; n < 10; n++) await settle();
