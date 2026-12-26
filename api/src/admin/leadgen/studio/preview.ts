@@ -502,7 +502,7 @@ export const module = {
       }).then(function (reply) {
         if (version !== renderVersion) return;
         var html = '<!doctype html><html><head><meta charset="utf-8">' +
-          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>' + ${JSON.stringify(canvasContentCss.replace(scaleNumberCss, "") + phoneCountryCss)} + '</style><style>' +
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><style>' + ${JSON.stringify(canvasContentCss + phoneCountryCss)} + '</style><style>' +
           reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>';
         drawnVersion = version;
         canvas.setAttribute('data-device', viewport);
