@@ -42,7 +42,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   s.car = await make(NAMES.car, "Insurance", "Car"); s.loan = await make(NAMES.loan, "leadgen", "Business Loans");
   if (o.long) s.long = await make("A section with a very long name that no narrow list can ever show in one piece", "Insurance", "Home");
   s.start = await make(NAMES.start, "Insurance", "Home");
-  const newest = db.prepare("UPDATE leadgen_sections SET updated_at = datetime('now', '-1 day'), created_at = datetime('now', '-1 day') WHERE public_id <> ?"); newest.run(s.start!.public_id);
+  // Home Start is the newest one, whatever kind of time the store keeps.
+  db.prepare("UPDATE leadgen_sections SET updated_at = CASE typeof(updated_at) WHEN 'text' THEN '2026-01-01T00:00:00Z' ELSE updated_at - 86400 END, created_at = CASE typeof(created_at) WHEN 'text' THEN '2026-01-01T00:00:00Z' ELSE created_at - 86400 END WHERE public_id <> ?").run(s.start!.public_id);
   await kit.send("PUT", `/quotes/${id}/shared-page`, { slots: [{ kind: "fixed", section_id: s.start!.id }] });
   const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: B }), a = q.funnels[0] as Obj, b = (f.public_id ? f : f.funnel) as Obj, mainA = String(a.variants[0].public_id);
   await kit.send("PUT", `/variants/${mainA}`, { pages: [{ slots: [{ kind: "fixed", section_id: s.details!.id }] }] });
