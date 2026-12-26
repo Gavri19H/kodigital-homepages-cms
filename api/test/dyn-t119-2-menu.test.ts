@@ -75,4 +75,30 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await promise(w, "T119.2 row 5", "the offer's line holds one less", async () => differs("ids not checked", (await L()).find(r => r.kind === "group" && r.name === "Walk Stripe")?.n, stripe - 1), "the old number", `T119.say(T119.rows().find(r => r.kind === "group" && r.name === "Walk Stripe").S, "Walk Stripe · ${stripe} ids not checked")`);
     expect.soft(await badgeIs(w, "Checks")(), "still a warning of the funnel: no number").toEqual([]);
   });
+
+  it(`T119 S0 ${width} no scroll place outside the menu moves: Checks opened, folds opened, Check again, Close, a refused Save`, T, async () => {
+    w = await startWorld(width); await w.open(W38); await w.page.waitForTimeout(1200);
+    /** Every place that scrolls (page, Layers, canvas and its frame, settings), scrolled down a bit; one drawn anew is found again by its way from the top. */
+    const places = await js<string[]>(w.page, `(() => { const P = window.T119P = []; const way = e => { const L = []; for (; e.parentElement; e = e.parentElement) L.unshift([...e.parentElement.children].indexOf(e)); return L; };
+      const look = (d, where) => { for (const e of [d.scrollingElement, ...d.body.querySelectorAll("*")]) { if (!e || e.closest("[data-t119=menu]")) continue; if (e.tagName === "IFRAME") { try { e.contentDocument && look(e.contentDocument, "frame "); } catch {} continue; }
+        if (e !== d.scrollingElement && (e === d.body || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !e.checkVisibility())) continue; if (e.scrollHeight < e.clientHeight + 12) continue; e.style.scrollBehavior = "auto"; e.scrollTop = 37; if (e.scrollTop < 5) continue;
+        P.push({ e, d, way: way(e), name: where + (e === d.scrollingElement ? "page" : e.tagName.toLowerCase() + (e.id ? "#" + e.id : "." + String(e.className).split(" ")[0])) }); } }; look(document, "");
+      window.T119AT = () => P.map(p => { let e = p.e; if (!e.isConnected) { e = p.d.documentElement; for (const i of p.way) e = e?.children[i]; } return [p.name, e ? Math.round(e.scrollTop) : -1]; }); return P.map(p => p.name); })()`);
+    console.log(`scroll places at ${width}: ${j(places)}`); expect(places.length, "set-up: places that scroll: " + j(places)).toBeGreaterThan(width < 800 ? 0 : 1); await w.page.waitForTimeout(300);
+    const at = () => js<[string, number][]>(w.page, "window.T119AT()"); let was = await at();
+    /** Pressed where it stands; the test itself scrolls nothing. */
+    const tap = async (e: string) => { const p = await js<[number, number] | null>(w.page, `(() => { const e = ${e}; if (!e) return null; const r = T119.box(e), x = r.left + r.width / 2, y = r.top + r.height / 2, t = document.elementFromPoint(x, y); if (t && (e.contains(t) || t.contains(e))) return [x, y]; e.click(); return [-1, -1]; })()`); expect.soft(p, "set-up: nothing to press at " + e).not.toBeNull(); if (p && p[0] >= 0) await w.page.mouse.click(...p); await w.page.waitForTimeout(600); };
+    const moved = (free = 0) => async () => { const now = await at(); return now.filter(([, y], i) => Math.abs(y - was[i]![1]) > free + 1 || y <= 0).map(([n, y]) => `${n} moved from ${was.find(([m]) => m === n)![1]} to ${y}`); };
+    const still = async (step: string, free = 0) => { await promise(w, "T119 S0 scroll", `${step}: no place moves`, moved(free), `${step}: a place jumps to the top`, "window.T119P.at(-1).e.scrollTop = 0", async () => { await js(w.page, `window.T119P.at(-1).e.scrollTop = ${was.at(-1)![1]}`); }); };
+    const row = (kind: string, name: string, from = "0") => `(() => { const R = T119.rows(), k = ${from}; return R.find((r, i) => i >= k && r.kind === "${kind}" && r.name === ${j(name)})?.S; })()`;
+    await tap("T119.badge()"); expect(await js(w.page, "!!T119.menu()"), "set-up: the menu is open").toBe(true); await still("Checks opened");
+    await tap(row("fold", WALK)); await still("the funnel unfolded");
+    await tap(row("group", "Walk Stripe", 'R.findIndex(r => r.kind === "fold")')); await still("an offer unfolded");
+    await tap("T119.word('Check again')"); await answered(w, 2); await still("Check again");
+    await tap("T119.word('Close')"); await still("Close");
+    await js(w.page, "(() => { const e = document.querySelector('#lg-section-name'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()"); await w.page.waitForTimeout(600); was = await at();
+    await tap("document.querySelector('#lg-section-save')"); await w.page.waitForTimeout(900);
+    const high = await js<number>(w.page, `(() => { const e = T119.q("body *").find(e => T119.own(e).includes(${j(LINE.noName)})); return e ? Math.ceil(T119.box(e.closest("[role=alert], [role=status], .alert") || e).height) : -1; })()`);
+    expect(high, "set-up: the Save is refused with its line").toBeGreaterThan(0); await still("a refused Save", high);
+  });
 });
