@@ -1,5 +1,6 @@
 // T37: made-up funnels over the T02 kit (real admin, real visitor pages, one Chromium), one screen per page.
 import type { Page } from "playwright";
+import { expect } from "vitest";
 import { API, EDITOR, VISITOR, openKit, type Obj } from "./t02-nothing-lost";
 import { operator, type Finding } from "./t37-operator";
 
@@ -55,9 +56,14 @@ export async function setUp() {
     const press = async (name: string) => { await p.locator("button:visible, a:visible, [role=button]:visible").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).last().click(); await p.waitForTimeout(900); };
     const reads = () => p.evaluate(() => (globalThis as any).document.body.innerText.replace(/\s+/g, " ").trim() as string);
     const sees = (text: string) => p.getByText(text, { exact: true }).filter({ visible: true }).count().then(n => n > 0);
-    return { p, sent, press, reads, sees, close: () => p.context().close() };
+    return { p, sent, press, reads, sees, close: async () => { await snap(p, "visitor"); await p.context().close(); } };
   }
-  const list = (q: Made, funnelId = q.funnel) => op.list(q.id, funnelId);
+  let shot = 0;
+  const snap = async (p: Page, name: string) => { const dir = process.env.HAND_PICTURES, at = expect.getState().currentTestName?.match(/T37\.\d|(before|rows?) ?\d?( to 3)?/g)?.join("-").replace(/ /g, "") ?? "x";
+    if (!dir) return; shot++;
+    for (const width of [390, 1280]) { await p.setViewportSize({ width, height: 900 }); await p.waitForTimeout(250); await p.screenshot({ path: `${dir}/${at}-${name}-${String(shot).padStart(2, "0")}-${width}.png`, fullPage: true }); }
+    await p.setViewportSize({ width: 1280, height: 1000 }); };
+  const list = async (q: Made, funnelId = q.funnel) => { const all = await op.list(q.id, funnelId); await snap(page, "list"); return all; };
   return { kit, op, page, asked, screen, plain, funnel, second, pages, frame, newer, visitor, list, API, close: () => kit.close() };
 }
 export type SetUp = Awaited<ReturnType<typeof setUp>>;
