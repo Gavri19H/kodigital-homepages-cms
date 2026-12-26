@@ -297,7 +297,7 @@ function visit(order: Order, name: string, walk: (shop: Shop, story: Story, step
       await walk(s, story, step);
     } catch (error) { story.error = error; say(`T61 | ${name} | ERROR ${String(error)}`); }
     if (shop) {
-      say(`T61 | ${name} | requests: page ${counted(shop.posts)}; partners ${counted(shop.side.sent.filter(line => line.startsWith("POST")))}; unknown ${shop.side.unknown.join(", ")}; wrong ${shop.side.wrong.join(", ")}; trouble ${shop.trouble.join("; ")}; ${JSON.stringify(story.notes)}`);
+      say(`T61 | ${name} | requests: page ${counted(shop.posts)}; partners ${counted(shop.side.sent)}; unknown ${shop.side.unknown.join(", ")}; wrong ${shop.side.wrong.join(", ")}; trouble ${shop.trouble.join("; ")}; ${JSON.stringify(story.notes)}`);
       await shop.close();
     }
   }, 150_000);
