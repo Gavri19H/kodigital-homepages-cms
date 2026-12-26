@@ -108,6 +108,29 @@ describe.skipIf(!hasSqlite)("probe", () => {
     const r = await outcome("part-choice"); console.log("LEFT units", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn }));
     expect(r.saved).toBe("saved"); expect(JSON.stringify(r.part.props.dyn)).not.toContain("middle_one");
   }, 60_000);
+  for (const route of ["row", "x"]) it(`note 1: ${route} after a save that lost its connection`, async () => {
+    put("part-choice"); await e.open("part-choice", 1280);
+    await screenOf("middle_one", S[3]!);
+    let lost = 0;
+    const cut = async (r: any) => { if (r.request().method() !== "PATCH") return r.fallback(); lost++; await r.abort("connectionreset"); };
+    await e.page.route("**/*", cut);
+    await e.page.locator("#lg-section-save").click();
+    const ask = e.page.locator("[data-insp-save-all]");
+    await expect.poll(async () => { if (!lost && await ask.isVisible()) await ask.click(); return lost; }).toBe(1);
+    await e.page.waitForTimeout(500);
+    await e.page.unroute("**/*", cut);
+    await remove(route, "middle_one"); await screenOf("c_three", S[3]!);
+    good(await outcome("part-choice"), "middle_one", { ...goTo(), c_three: S[3] });
+  }, 60_000);
+  it("note 2: the selected answer's own row", async () => {
+    put("part-choice"); await e.open("part-choice", 1280);
+    const says = () => e.page.evaluate("document.body.textContent.includes('Affects: this card only.') && Array.from(document.querySelectorAll('*')).some(el => !el.children.length && el.tagName !== 'SCRIPT' && el.textContent.trim() === 'Affects: this card only.')");
+    await e.page.frameLocator("#lg-studio-canvas-frame").locator('[data-lg-choice="middle_one"]').first().click();
+    await expect.poll(says).toBe(true);
+    await remove("row", "middle_one");
+    await expect.poll(says).toBe(false);
+    good(await outcome("part-choice"), "middle_one", goTo());
+  }, 60_000);
   it("row 6: a screen for an unknown saved value is refused", async () => {
     put("part-choice"); const id = e.ids.sections["part-choice"], c = JSON.parse((await e.call("GET", `/sections/${id}`)).text).content_json;
     c.components[1].props.dyn.after_answer.go_to.nobody = S[0];
