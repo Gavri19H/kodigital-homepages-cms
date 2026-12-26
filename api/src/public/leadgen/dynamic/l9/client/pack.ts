@@ -207,6 +207,7 @@ runtime.register("l9", {
     guards?.boot({ ...api, next: payment.nextAfterReturn }, { state: payment.state, apply: applyExtraList, price: productPrice, once: emitOnce,
       mount: payment.mount, record: payment.record, props: payment.props,
       pageEnd: index => entered.has(index) ? Math.max(index, ...entered) : undefined });
+    payment.watchCompletion(entered);
     themeLook ||= installStyle();
   },
   screenEnter(index, section, el) {
@@ -297,7 +298,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   if (props.summary_look?.summary_look || secureLine) installSummaryLook(host, props.summary_look?.summary_look);
   const variantLabel = engine.config.variant_label;
   const tapOpensCheckout = !addon && props.plan_cards_look?.tap_action === "picks_opens_checkout";
-  payment.observeOffer(host, index, state);
+  payment.observeOffer(host, index, props.mode === "buy" && show.payment, state);
   const active = () => entered.has(index);
   const current = () => active() && payment.visible(host, section);
   const timers = new Set<string>();
@@ -467,6 +468,13 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (!retainedSlot && totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
     }
     const mount = guards?.mount ?? payment.mount;
+    const purchased = props.mode === "buy" && payment.paid();
+    if (purchased && !answer) {
+      data.l9State = "ready";
+      host.textContent = "";
+      payment.showSuccess(entered);
+      return;
+    }
     // Keep the server's reserved space during the initial request.
     if (answer === undefined) {
       if (data.l9State && data.l9State !== "loading") host.textContent = "";
@@ -502,7 +510,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const code = answer.applied.code;
     if (code) once("code_applied", { code: code.code, discount_percent: price && price.savingPct, label: code.kind }, "code");
     if (!addon) {
-      if (show.plans) {
+      if (purchased) payment.showSuccess(entered);
+      if (!purchased && show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
         renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product ? chargeOf(state!, product) : undefined, activate: tapOpensCheckout ? openCheckout : undefined });
         // The line can appear after the form was opened without its price.
@@ -522,7 +531,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         total = { product, listId: price.list?.id, pays: show.payment, current };
         totals.set(host, total);
       }
-      if (total && product && price && show.summary) {
+      if (!purchased && total && product && price && show.summary) {
         const summary = checkoutPart(host, "summary");
         let last: string | undefined;
         let drawnFor: Charge | undefined;
@@ -552,9 +561,9 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         for (const child of Array.from(host.childNodes)) if (child !== retainedSlot) host.insertBefore(child, retainedSlot);
       }
       const slot = retainedSlot ?? (show.payment && checkoutPart(host, "pay"));
-      const secure = slot && secureLine && formatLine(secureLine);
+      const secure = !purchased && slot && secureLine && formatLine(secureLine);
       if (secure && secure.trim()) checkoutPart(host, "secure", secure);
-      const guarantee = show.guarantee && props.texts?.guarantee;
+      const guarantee = !purchased && show.guarantee && props.texts?.guarantee;
       const line = guarantee && formatLine(guarantee);
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
       if (!retainedSlot && slot && current() && total && product && price) {

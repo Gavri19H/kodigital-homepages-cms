@@ -1,4 +1,5 @@
 import type { LgDynEngineApi, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
+import { showCompletionState } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
 import type { Returned } from "./guards";
@@ -54,9 +55,53 @@ function countAmount(node: HTMLElement, from: number, to: number, currency: Offe
   frame(initial);
 }
 
+const SUCCESS = "Payment successful!";
+
+function paid(): boolean {
+  return !!paymentState.purchase || window[DYN_READY_GLOBAL]?.["ready:has_purchased"] === true;
+}
+
+function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): void }, paidPage: () => boolean): void {
+  if (typeof MutationObserver === "undefined") return;
+  const root = document.querySelector<HTMLElement>("#lg-funnel-root");
+  const message = root?.querySelector<HTMLElement>("[data-lg-no-match]");
+  const title = message?.firstElementChild;
+  const subtitle = title?.nextElementSibling as HTMLElement | null;
+  if (!root || !title || !subtitle || document.querySelector('[data-lg-preview="1"]')) return;
+  const { quote_id, funnel_variant_id, content_version } = engine.config;
+  const mark = JSON.stringify([quote_id, funnel_variant_id, content_version]);
+  const thankBuyer = () => {
+    title.textContent = SUCCESS;
+    subtitle.hidden = true;
+  };
+
+  // The completion render leaves the sections before setting unfilled.
+  let pending = false;
+  new MutationObserver(records => {
+    for (const [i, change] of records.entries()) {
+      const status = i + 1 < records.length ? records[i + 1]!.oldValue : root.dataset.lgAuction;
+      if (pending && change.oldValue === "pending" && status === "unfilled") {
+        thankBuyer();
+        try { history.replaceState({ ...history.state, lgPaidEnd: mark }, ""); } catch { /* Restricted history. */ }
+      }
+      pending = status === "pending" && paid() && paidPage();
+    }
+  }).observe(root, { attributes: true, attributeFilter: ["data-lg-auction"], attributeOldValue: true });
+
+  if (paid() && typeof history !== "undefined" && history.state?.lgPaidEnd === mark &&
+      (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload") {
+    const restore = () => {
+      thankBuyer();
+      showCompletionState(root, "unfilled");
+    };
+    void Promise.resolve().then(restore);
+    engine.onRecheck?.(restore);
+  }
+}
+
 function paymentServices(engine: LgDynEngineApi) {
   const resolvedAddons = new WeakSet<HTMLElement>();
-  type OfferView = { host: HTMLElement; index: number; source?: OfferState };
+  type OfferView = { host: HTMLElement; index: number; pays: boolean; source?: OfferState };
   const offers: OfferView[] = [];
   let lastOffer: OfferView | undefined;
   let status: "available" | "none" | undefined;
@@ -67,6 +112,18 @@ function paymentServices(engine: LgDynEngineApi) {
     // screenEnter runs immediately before the engine unhides the section.
     const hidden = host.closest("[hidden]");
     return !hidden || hidden === section;
+  }
+
+  let success: HTMLElement | undefined;
+  function showSuccess(entered: Set<number>): void {
+    const first = offers.find(({ host, index }) => host.dataset.l9Mode === "buy" &&
+      entered.has(index) && visible(host, engine.sectionEl(index)));
+    if (!first) return;
+    if (!success) {
+      success = document.createElement("div");
+      success.textContent = SUCCESS;
+    }
+    if (success.parentNode !== first.host) first.host.prepend(success);
   }
 
   function publishAvailability(entered: Set<number>): void {
@@ -101,13 +158,18 @@ function paymentServices(engine: LgDynEngineApi) {
       }
       return status;
     },
-    observeOffer(host: HTMLElement, index: number, source?: OfferState) { offers.push({ host, index, source }); },
+    paid, showSuccess,
+    watchCompletion(entered: Set<number>) {
+      watchCompletion(engine, () => offers.some(({ host, index, pays }) =>
+        pays && entered.has(index) && !host.closest("[hidden]")));
+    },
+    observeOffer(host: HTMLElement, index: number, pays: boolean, source?: OfferState) { offers.push({ host, index, pays, source }); },
     offerRule(id: string) {
       if (id === OFFER_AVAILABLE && status) return status === "available" ? "yes" : "no";
     },
     gate(host: HTMLElement, showsPayment: boolean, unavailable: boolean) {
       const resolved = host.dataset.l9Mode === "one_tap" ? resolvedAddons.has(host)
-        : !showsPayment || paymentState.purchase || window[DYN_READY_GLOBAL]?.["ready:has_purchased"] === true;
+        : !showsPayment || paid();
       if (resolved || unavailable) host.removeAttribute(GATE);
       else host.setAttribute(GATE, "");
     },
@@ -123,6 +185,7 @@ function paymentServices(engine: LgDynEngineApi) {
     leave(index: number, entered: Set<number>) {
       engine.sectionEl(index)?.querySelectorAll<HTMLElement>(addonSelector).forEach(host => resolvedAddons.delete(host));
       publishAvailability(entered);
+      if (success) showSuccess(entered);
     },
     nextAfterReturn() {
       // Only the guard's verified redirect receipt reaches this entry point.
