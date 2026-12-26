@@ -221,6 +221,21 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
   background:#fff;border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 8px 20px rgba(20,35,60,.14);font-size:12.5px}
 [data-builder-studio] .studio-topbar .studio-usage-list button{font:var(--bar-chip);padding:5px 12px;border-radius:7px}
 [data-builder-studio] .studio-usage-list :is(p,ul){margin:4px 0 10px;padding:0;list-style:none;color:var(--a-muted)}
+/* Section prompts and notices can mount on body as well as in the workspace. */
+body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
+  [data-card-usage-error],[data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden]))){
+  font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36;background:#fff;border:1px solid #E4E8EF;border-radius:9px
+}
+body:has([data-builder-studio]) :is(.studio-confirm>p,.studio-preview-controls>[data-preview-status],
+  .studio-topbar .studio-usage-list:has(>p+button)>p){font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36}
+body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
+  .studio-preview-controls,.studio-topbar .studio-usage-list,[data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])))
+  >button:not([data-insp-live-text]){
+  font:600 11.5px/1.45 "Inter",sans-serif;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
+  color:#1B3A5C;background:#fff;min-height:0;cursor:pointer
+}
+body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])))
+  >button:is(.btn-primary,.is-main){background:#1B3A5C;color:#fff}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{display:none}

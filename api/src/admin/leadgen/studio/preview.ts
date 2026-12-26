@@ -17,9 +17,6 @@ const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ??
 // The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
 const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
 
-// Around a picked field the editor puts its own frame. In the country picker's box it takes the field's place.
-const pickedPhoneCss = ".l1-phone-country>[data-selection-wrap]{flex:1;min-width:0}";
-
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
   funnelsByQuote: Readonly<Record<string, ReadonlyArray<{ public_id: string; funnel_name?: string }>>>,
@@ -333,6 +330,47 @@ export const module = {
         sizes.observe(region);
       }
       // A selection can replace just the chrome, or only toggle the selected class.
+      // Wrapping the control breaks adjacent label selectors and changes the
+      // visitor's flex/grid items. Keep the generated handles and their listeners,
+      // but return the part to its exact slot before the browser paints.
+      function liftSelection() {
+        var part = region.querySelector('[data-selection-wrap] > [data-question-id]');
+        if (!part) return;
+        var layer = part.parentNode;
+        var origin = layer.getBoundingClientRect(), box = part.getBoundingClientRect();
+        layer.studioTarget = part;
+        layer.parentNode.insertBefore(part, layer);
+        layer.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
+        region.appendChild(layer);
+        // Handles were measured relative to the old wrapper. Express their
+        // centres relative to the part so resizing the pane keeps them aligned.
+        layer.querySelectorAll('span[data-selection-chrome]').forEach(function (handle) {
+          function edge(px, offset, size) {
+            var fraction = size ? (parseFloat(px) + 5.5 - offset) / size : 0;
+            return 'calc(' + Math.round(fraction * 2) * 50 + '% - 5.5px)';
+          }
+          handle.style.left = edge(handle.style.left, box.left - origin.left, box.width);
+          handle.style.top = edge(handle.style.top, box.top - origin.top, box.height);
+        });
+        var outline = layer.firstElementChild;
+        if (outline && outline.style.width) {
+          outline.style.left = outline.style.top = '0';
+          outline.style.width = outline.style.height = '100%';
+        }
+        alignSelection();
+      }
+      function alignSelection() {
+        var layer = region.querySelector('[data-selection-wrap]');
+        if (!layer || !layer.studioTarget) return;
+        var rect = layer.studioTarget.getBoundingClientRect();
+        layer.style.left = rect.left + 'px';
+        layer.style.top = rect.top + 'px';
+        layer.style.width = rect.width + 'px';
+        layer.style.height = rect.height + 'px';
+      }
+      // Subsequent selections must leave flow before the island measures frame height.
+      region.studioLiftSelection = liftSelection;
+      liftSelection();
       if (window.MutationObserver) new MutationObserver(schedule).observe(region, {
         subtree: true, childList: true, characterData: true, attributeFilter: ['class']
       });
@@ -350,6 +388,7 @@ export const module = {
       function placeNames() {
         pending = false;
         if (editorFrame.contentDocument !== doc || editor.hidden) return;
+        alignSelection();
         positionChoices();
         var frame = editorFrame.getBoundingClientRect(), port = pane.getBoundingClientRect();
         var scale = frame.width / editorFrame.offsetWidth;
@@ -467,7 +506,7 @@ export const module = {
       // The island replaces the render region on edit. Rules in the head
       // survive that repaint and let its own height measurement shrink too.
       style.setAttribute('id', 'studio-canvas-fit');
-      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss + pickedPhoneCss)} +
+      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss)} +
         '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
         // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
         '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}' +
@@ -488,7 +527,12 @@ export const module = {
       doc.head.appendChild(style);
       if (window.requestAnimationFrame && window.addEventListener) trackCanvasNames(doc);
       if (window.MutationObserver) {
-        new window.MutationObserver(function () {
+        new window.MutationObserver(function (records) {
+          // Moving only the overlay must not restart the page's layout scripts.
+          if (records && records.every(function (record) {
+            return record.addedNodes.length + record.removedNodes.length === 1 &&
+              (record.addedNodes[0] || record.removedNodes[0]).studioTarget;
+          })) return;
           if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }

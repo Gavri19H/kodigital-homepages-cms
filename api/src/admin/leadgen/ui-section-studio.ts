@@ -10036,7 +10036,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var wSide = handle.getAttribute('data-fr-wside') || handle.getAttribute('data-handle-side') || '';
     var hSide = handle.getAttribute('data-fr-hside') || '';
     var wrap = handle.parentNode;
-    var target = wrap ? wrap.querySelector('[data-question-id="' + qid + '"]') : null;
+    var target = wrap ? ${inspector ? "wrap.studioTarget || " : ""}wrap.querySelector('[data-question-id="' + qid + '"]') : null;
     // §7.1.3: applyCanvasDecoration already keeps this field NON-draggable
     // while its width handles are shown (native drag-candidate arming reads
     // the attribute at mousedown hit-test time, before any JS runs, so
@@ -10676,7 +10676,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // §6.2 measured selection chrome LAST — after the ghost/choice-X inserts, so
     // getBoundingClientRect reflects the node's final laid-out box.
     if (selKind === 'field') { decorateFieldSelection(selEl, selQid, selNode); }
-    else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind${inspector ? ", selNode" : ""}); }
+    else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind${inspector ? ", selNode" : ""}); }${inspector ? "\n    if (region.studioLiftSelection) region.studioLiftSelection();" : ""}
     // badges/chips/handles change the document height — keep the frame sized.
     updateCanvasFrameHeight();
     if (typeof reopenScrollPending !== 'undefined' && reopenScrollPending && selEl && selEl.scrollIntoView) {

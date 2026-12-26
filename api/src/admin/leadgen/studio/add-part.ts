@@ -351,7 +351,7 @@ function renderParts(ctx: InspectorContext): string {
       <p data-part-recent-empty>No recent parts</p>
     </div>
     <div role="tabpanel" id="lg-add-library-panel" aria-labelledby="lg-add-library-tab" hidden></div>
-    <dialog data-part-card-confirm aria-labelledby="lg-add-card-notice">
+    <dialog class="studio-confirm" data-part-card-confirm aria-labelledby="lg-add-card-notice">
       <p id="lg-add-card-notice"></p>
       <button type="button" class="btn btn-outline" data-part-card-cancel>Cancel</button>
       <button type="button" class="btn btn-primary" data-part-card-accept>Add card</button>
@@ -365,8 +365,6 @@ export const module: StudioModule = {
   region: "left",
   html: renderParts,
   css: `.studio-add-tabs{display:flex;gap:2px;margin-bottom:8px}
-    [data-part-card-confirm]{max-width:min(24rem,90vw);padding:20px;border:1px solid var(--c-border,#ccc);border-radius:12px}
-    [data-part-card-confirm]::backdrop{background:rgb(0 0 0 / .35)}
     .studio-add-tabs button{flex:1;min-width:0;font:inherit;cursor:pointer;padding:6px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
     .studio-add-tabs [aria-selected="true"]{border-color:var(--c-primary);font-weight:600}
     .studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
@@ -675,7 +673,7 @@ export const module: StudioModule = {
         cardUsage = null;
         if (section !== currentSection()) return;
         var notice = cardError || count;
-        notice.textContent = 'Could not check where this is live. Try again.';
+        notice.textContent = 'Live check failed. Try again.';
         notice.hidden = false;
         if (palette) palette.open = true;
         if (notice.scrollIntoView) notice.scrollIntoView({ block: 'nearest' });
@@ -724,8 +722,8 @@ export const module: StudioModule = {
       if (cardUsage === check) cardUsage = null;
       if (check.section !== currentSection() || check.count === null || pendingCard) return;
       if (check.count === 0) { add(); return; }
-      var message = 'This screen is live in ' + check.count +
-        (check.count === 1 ? ' funnel.' : ' funnels.') + ' Once you save, visitors see the card there. Add it?';
+      var message = 'Live in ' + check.count +
+        (check.count === 1 ? ' funnel.' : ' funnels.') + ' Visitors see it once you save.';
       if (!dialog || typeof dialog.showModal !== 'function') {
         if (window.confirm(message)) add();
         return;
