@@ -57,6 +57,8 @@ function measure(o: Region): Finding[] {
     if (!t) continue;
     const caption = e.closest("[data-insp-entry=part-answers-table]") && e.matches("summary,[data-insp-fold],[data-design=fold]") ?
       t.replace(/^(Answer (?:details|style)): .+$/i, "$1") : t;
+    const savedNames = e.closest("[data-insp-entry=part-question-group] :is([data-insp-control$='/saves-to'],[data-insp-control$='/save-the-answer-as'])") && !isLabel(e) && !e.closest("button,select,textarea,input");
+    if (savedNames) continue // the operator's field names can wrap
     if (isLabel(e) && words(caption) > 3) say("Words", `label of ${words(t)} words: ${t}`);
     else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
@@ -126,7 +128,15 @@ function measure(o: Region): Finding[] {
     if (new Set(L.map(e => Math.round(box(e).top))).size > 1) say("Phone and computer", `choices in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
   }
   for (const g of new Set(all.filter(e => kind(e) === "button" && !mine(e)).map(e => e.parentElement as HTMLElement))) {
-    const L = [...g.children].filter(e => seen(e) && kind(e) === "button"), y = L.map(e => box(e).top + box(e).height / 2);
+    const buttons = [...g.children].filter(e => seen(e) && kind(e) === "button");
+    const picture = ["Upload", "Library", "AI image"].every(label => buttons.some(e => name(e) === label));
+    // The three picture actions share a line. Only clearing the existing
+    // picture can wrap onto the following line.
+    const L = buttons.filter(e => !picture || !/^(Remove|Clear)$/.test(name(e)));
+    const y = L.map(e => box(e).top + box(e).height / 2);
+    if (picture && (Math.max(...y) - Math.min(...y) > 4 ||
+        buttons.some(e => !L.includes(e) && box(e).bottom <= box(L[0]!).top)))
+      say("Phone and computer", "picture actions out of line");
     if (/flex/.test(getComputedStyle(g).display) && getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
   }
   for (const e of all) if (!mine(e) && e.matches("input[type=range], input[type=file], select[multiple], select[size]:not([size='1'])")) say("Controls", `not an approved control: ${e.getAttribute("type") || "open list"}`);
@@ -161,12 +171,15 @@ function measure(o: Region): Finding[] {
     const twin = e.matches("select") && [...(e.closest("[data-studio-colour], [data-look-control=colour]")?.querySelectorAll("*") ?? [])].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
     const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
     if (e.matches("input") && !["color", "range", "checkbox", "radio", "file"].includes((e as HTMLInputElement).type) && e.closest("[data-studio-colour], [data-look-control=colour]") && e.scrollWidth > e.clientWidth + 1) say("Phone and computer", `cut off in its box: ${name(e)}`);
+    const destination = /^Go to:\s+/.test(t) && e.matches("select") && !!e.value;
+    const fullName = e.title.trim(), display = t.trim();
     const dots = e.matches("select") &&
       (e.value && (e.matches("[data-own-entry],[data-personal-list]") || o.ownList && e.matches(o.ownList)) ||
-       e.selectedOptions[0]?.matches("[data-own-entry]")) &&
-      (s.textOverflow === "ellipsis" && e.title.trim() === t.trim() ||
-       /(?:…|\.{3})$/.test(t.trim()) && e.title.trim().length > t.trim().length &&
-       e.title.trim().startsWith(t.trim().replace(/(?:…|\.{3})$/, "").trimEnd())); // a long name of the person's own: … and whole in the title
+       e.selectedOptions[0]?.matches("[data-own-entry]") || destination) &&
+      [display, ...(destination ? [display.replace(/^Go to:\s+/, "")] : [])].some(value =>
+        s.textOverflow === "ellipsis" && fullName === value ||
+        /(?:…|\.{3})$/.test(value) && fullName.length > value.length &&
+        fullName.startsWith(value.replace(/(?:…|\.{3})$/, "").trimEnd())); // a long name of the person's own: … and whole in the title
     if (e.matches("select") && !twin && !unseen && !dots) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
