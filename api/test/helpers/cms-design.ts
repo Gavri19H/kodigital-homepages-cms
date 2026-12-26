@@ -42,6 +42,7 @@ function measure(o: Region): Finding[] {
     const t = isLabel(e) ? whole(e) : own(e);
     if (!t) continue;
     if (isLabel(e) && words(t) > 3) say("Words", `label of ${words(t)} words: ${t}`);
+    else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
     else if (words(t) > 3 && !e.matches("button, a, b, [role=tab]")) {
       const range = document.createRange(); range.selectNodeContents(e);
