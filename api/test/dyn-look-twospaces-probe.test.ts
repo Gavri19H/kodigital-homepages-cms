@@ -20,8 +20,8 @@ const chip = (p: Part, entry: string, value: string | null): Part => {
 };
 /** One value of one element, as "Different here" saves it. */
 const here = (p: Part, role: string, changes: Record<string, unknown>): Part => {
-  const section = { public_id: "sec_1", content_json: JSON.stringify({ components: [p] }) };
-  const [request] = herePlan({ section, part: "words", role } as never, changes as never) as unknown as [{ body: any }];
+  const section = { public_id: "sec_1", revision: 1, content_json: { components: [p] } };
+  const [request] = herePlan({ section, part: { partType: p.type, partIndex: 0 }, role } as never, changes as never) as unknown as [{ body: any }];
   const body = typeof request.body === "string" ? JSON.parse(request.body) : request.body;
   const content = typeof body.content_json === "string" ? JSON.parse(body.content_json) : body.content_json;
   return content.components[0];
