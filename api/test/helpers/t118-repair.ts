@@ -503,7 +503,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     if (line.length) nameFaults.push("name over neighbouring line "+JSON.stringify({tag,line}));
   }
   faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
-  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles};
+  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles,viewport:state.viewport};
 }
 
 // Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
@@ -1252,4 +1252,32 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
       {css:"translate:0 "+(frame.top+5-tag.bottom)+"px"},read));
   }
   return [...new Set(issues)];
+}
+
+// The four neighbours in testCorners are still in place. Even if a
+// fallback has to shift down at the rim, its whole name must remain visible.
+export async function cornerAtRim(page:Page,selectors:CanvasSelectors) {
+  const before=await selectedGeometry(page,"card",selectors);
+  const edge=before.frames[0];
+  if (!edge) return ["Canvas no frame before scroll "+JSON.stringify(before.nameFaults)];
+  await page.locator(selectors.phone).evaluate((p:any,{frame,edge})=>{
+    p.scrollIntoView({block:"center",behavior:"instant"});
+    const f=p.ownerDocument.querySelector(frame), r=f.getBoundingClientRect();
+    p.scrollTop+=r.top+(f.clientTop+edge.top)*r.width/f.offsetWidth-p.getBoundingClientRect().top-p.clientTop-3;
+  },{frame:selectors.frame,edge});
+  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  const state=await selectedGeometry(page,"card",selectors), tag=state.tags[0];
+  if (!tag) return ["Canvas lost fallback at top "+JSON.stringify({viewport:state.viewport,frames:state.frames})];
+  const read=async()=>{
+    const {viewport,tags,frames}=await decoration(page,"card",selectors);
+    const name=tags[0], frame=frames[0];
+    if (name && frame && frame.top>=viewport.top-1 && frame.top<=viewport.top+9 &&
+        name.top>=viewport.top-1 && name.bottom<=viewport.bottom+1 &&
+        name.left>=viewport.left-1 && name.right<=viewport.right+1 &&
+        name.left>=frame.left-1 && name.left<=frame.left+10 && name.top<=frame.top+1 && name.bottom>=frame.top-1)
+      return [];
+    return ["Canvas fallback must stay at the upper left inside Phone "+JSON.stringify({viewport,tags,frames})];
+  };
+  const target=page.frameLocator(selectors.frame).locator(state.tagSelector).nth(tag.index);
+  return plant(page,target,"Canvas","canvas-phone fallback clipped above the pane",{css:"translate:0 -40px"},read);
 }

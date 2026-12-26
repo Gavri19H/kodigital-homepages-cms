@@ -3,7 +3,7 @@
 import { judge, picture } from "./helpers/cms-design";
 import { plant } from "./helpers/t118-repair";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Frame } from "playwright";
+import type { Frame, Locator } from "playwright";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
@@ -17,7 +17,7 @@ const oldBar = { type: "ProgressBar", question_id: "q_oldbar", props: { mode: "p
 const LAYOUT = { header: { enabled: true }, progress: { style: "bar" }, disclosure: { enabled: true, link_label: "Advertising disclosure", text: "Sample text" } };
 
 describe.skipIf(!hasSqlite)("the box about old layout parts in the section editor", () => {
-  let editor: Editor, quote: string;
+  let editor: Editor, quote: string, framePath: string;
   const sections: Record<string, string> = {};
   const asked: string[] = [];
   beforeAll(async () => {
@@ -30,7 +30,10 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
       await Promise.all(promises);
       await route.fulfill({status:reply.status,headers:Object.fromEntries(reply.headers),body:Buffer.from(await reply.arrayBuffer())});
     });
-    editor.page.on("dialog", d => { if (d.type() !== "beforeunload") asked.push(d.message()); void d.accept(); });
+    editor.page.on("dialog", d => {
+      if (d.type()==="beforeunload") void d.accept();
+      else { asked.push(d.message()); void d.dismiss(); }
+    });
     const send = async (method: string, path: string, body?: unknown) => {
       const res = await editor.call(method, path, body);
       if (res.status > 299) throw new Error(`${method} ${path}: ${res.status} ${res.text.slice(0, 400)}`);
@@ -44,6 +47,7 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
     const made = await send("POST", "/quotes", { quote_name: "Older", funnel_name: "Older", activity: "Sample", verticals: ["Sample"], status: "active" });
     quote = made.public_id;
     const funnel = made.funnels[0];
+    framePath="/funnels/"+funnel.public_id+"/frame";
     await markOlderEngine(editor.db as never, funnel.public_id); // a new funnel is born on the newer engine
     await send("PUT", `/funnels/${funnel.public_id}/frame`, { frame_config_json: LAYOUT });
     await send("PUT", `/variants/${funnel.variants[0].public_id}`, { pages: Object.keys(sections).map(name => ({ name, slots: [{ kind: "fixed", section_id: sections[name] }] })) });
@@ -121,6 +125,47 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
     return {frame,move,keep:box.getByRole("button",{name:"Keep here",exact:true})};
   }
 
+  async function moveWindow(move: Locator, inspect=false) {
+    const {page}=editor;
+    asked.length=0;
+    await move.click();
+    const question="Move to the page frame of “Older”?";
+    const hint="This saves the section now.";
+    const title=page.getByText(question,{exact:true}).filter({visible:true});
+    await title.waitFor({timeout:3000}).catch(()=>{});
+    expect(asked,JSON.stringify(asked)).toEqual([]);
+    expect(await title.count(),await page.locator("body").innerText()).toBe(1);
+    const window=title.locator("xpath=ancestor::*[.//button[normalize-space(.)='Cancel'] and .//button[normalize-space(.)='Move there']][1]");
+    await window.evaluate((e:any)=>e.setAttribute("data-lake-move",""));
+    const root="[data-lake-move]", box=page.locator(root);
+    const confirm=box.getByRole("button",{name:"Move there",exact:true});
+    const cancel=box.getByRole("button",{name:"Cancel",exact:true});
+    const words=async()=>{
+      const content=(await box.innerText()).replace(/\s+/g," ").trim();
+      return content.includes(question) && content.includes(hint) && await confirm.isVisible() && await cancel.isVisible()
+        ? [] : ["Words missing Move confirmation or affected funnel "+JSON.stringify(content)];
+    };
+    const problems:unknown[]=await words();
+    if (inspect) {
+      await picture(page,"canvas-phone-frame-confirm");
+      problems.push(...await judge(page,{root,fits:true}));
+      problems.push(...await plant(page,title,"Words","canvas-phone Move names a different funnel",
+        {text:"Move to the page frame of “Elsewhere”?"},words));
+      const row=async()=>{
+        const buttons=await box.locator("button:visible").evaluateAll((all:any[])=>all.map(b=>({label:b.innerText,box:b.getBoundingClientRect().toJSON()})));
+        return buttons.length===2 && Math.abs(buttons[0]!.box.top-buttons[1]!.box.top)<1 &&
+          buttons[0]!.box.right<=buttons[1]!.box.left ? [] : ["Phone and computer Move buttons "+JSON.stringify(buttons)];
+      };
+      problems.push(...await plant(page,cancel,"Controls","canvas-phone Move without Cancel",{css:"display:none"},words));
+      problems.push(...await plant(page,cancel,"Look","canvas-phone Move with pink Cancel",{css:"color:#ff0099"},
+        async()=>(await judge(page,{root,fits:true})).map(f=>f.rule+" "+f.says)));
+      problems.push(...await plant(page,confirm,"Phone and computer","canvas-phone Move on another row",
+        {css:"position:relative;top:32px"},row));
+    }
+    expect(problems,JSON.stringify(problems)).toEqual([]);
+    return {confirm,cancel,box};
+  }
+
   for (const width of [390,1280,1440]) describe(width+"px",()=>{
     const name = width===390 ? "small" : width===1280 ? "wide" : "stored";
     const components = async () => JSON.parse((await editor.call("GET", "/sections/"+sections[name])).text).content_json.components.map((c: Obj) => c.question_id);
@@ -141,6 +186,25 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
       expect(editor.errors).toEqual([]);
     },120_000);
 
+    it("T118.1 row 4 — Design Controls canvas-phone "+width+" Cancel leaves the frame and section alone",async()=>{
+      const {move}=await pick(name,width);
+      const snapshot=async()=>Promise.all([framePath,"/sections/"+sections[name]].map(async path=>{
+        const reply=await editor.call("GET",path);
+        expect(reply.status,reply.text).toBe(200);
+        return JSON.parse(reply.text);
+      }));
+      const before=await snapshot(), start=editor.writes.length;
+      const {cancel,box}=await moveWindow(move,true);
+      await cancel.click();
+      await box.waitFor({state:"hidden"});
+      await move.waitFor();
+      const writes=editor.writes.slice(start).filter(w=>["PUT","PATCH"].includes(w.method));
+      expect(writes,JSON.stringify(writes)).toEqual([]);
+      const after=await snapshot();
+      expect(after,JSON.stringify({before,after})).toEqual(before);
+      expect(asked,JSON.stringify(asked)).toEqual([]);
+    },120_000);
+
     for (const method of ["PUT","PATCH"]) it("T118.1 row 4 — Design Words canvas-phone "+width+" refused Move "+method,async()=>{
       const {move}=await pick(name,width), page=editor.page;
       const path=method==="PUT" ? "**/api/admin/leadgen/funnels/*/frame" : "**/api/admin/leadgen/sections/"+sections[name];
@@ -153,7 +217,9 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
       };
       await page.route(path,intercept);
       try {
-        await move.click();
+        const {confirm}=await moveWindow(move);
+        expect(refused).toBe(0);
+        await confirm.click();
         const message="Not moved. Try again.";
         const line=page.getByText(message,{exact:true}).filter({visible:true}).first();
         await line.waitFor({timeout:4000}).catch(()=>{});
@@ -171,13 +237,13 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
 
     it("T118.1 row 4 — Move takes the stored bar out of the section after confirmation",async()=>{
       const {move}=await pick(name,width);
-      asked.length=0;
+      const {confirm}=await moveWindow(move);
       const [saved]=await Promise.all([
         editor.page.waitForResponse(res=>res.request().method()==="PATCH" && res.url().includes(sections[name]!)),
-        move.click(),
+        confirm.click(),
       ]);
       expect(saved.ok()).toBe(true);
-      expect(asked.join(" ")).toContain("Older");
+      expect(asked,JSON.stringify(asked)).toEqual([]);
       expect(await components()).toEqual(["q_head","q_car"]);
     },120_000);
   });
