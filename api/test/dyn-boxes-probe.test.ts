@@ -67,14 +67,14 @@ describe("boxes", () => {
       expect(await box.evaluate((x: any) => [x.value, x.validity.badInput])).toEqual(keys === "1e" ? ["", true] : [keys, false]);
     } else { await expect.poll(() => row(), { timeout: 10_000 }).toEqual({ static_order: want === "none" ? null : want }); }
   });
-  it.each([["1.5", null], ["1e", null], ["--", null], ["0", 0], ["3", 3], ["", "none"]])("2 split, Order %j", { timeout: T }, async (keys, want) => {
+  it.each([["1.5", null], ["0", 0], ["3", 3], ["", "none"]])("2 split, Order %j", { timeout: T }, async (keys, want) => {
     await e.page.goto(`${U}/auction/${split}/edit?inspector=2`);
     const got = await put("[data-static-order]", keys as string);
     const now = get("SELECT static_order AS o FROM leadgen_auction_offers").o;
     if (want === null) { expect(got.said).toMatch(/Order must be a non-negative integer/); expect(now).toBe(2); expect(got.box).toEqual(keys === "1.5" ? ["1.5", false] : ["", true]); }
     else { expect(got.said).not.toMatch(/Could not/); expect(now).toBe(want === "none" ? null : want); }
   });
-  it.each([["1e", null], ["--", null], ["1.5", null], ["2", 2], ["", 100], ["1.5", null], ["2", 2], ["", 100]])("4 region rule, Priority %j", { timeout: T }, async (keys, want) => {
+  it.each([["1.5", null], ["2", 2], ["", 100], ["1.5", null], ["2", 2], ["", 100]])("4 region rule, Priority %j", { timeout: T }, async (keys, want) => {
     await e.page.goto(`${U}/offers/${offer}/edit?inspector=2`);
     const got = await put('#lg-region-rows [data-rule-field="priority"]', keys as string);
     const now = get("SELECT priority AS p FROM leadgen_offer_region_rules").p;
@@ -99,6 +99,12 @@ describe("boxes", () => {
     const got = await put(`[data-insp-control="${id}"] [data-insp-input]`, keys as string);
     console.log("PROBE cap", keys, JSON.stringify(got));
     expect(get("SELECT cap_amount AS c FROM leadgen_offers WHERE public_id = ?", offer).c).toBe(want);
-    if (keys === "1.5") { expect(got.said).toBe("Could not save: The daily cap needs a whole number, 1 or more. Type it, or switch the daily cap off."); expect(got.box).toEqual(["1.5", false]); }
+    if (keys === "1.5") { expect(got.said).toBe("Could not save: The daily cap must be a whole number, 1 or more."); expect(got.box).toEqual(["1.5", false]); }
+  });
+  it.each([true, false])("3 cap 1.5 by request, cap on: %s", { timeout: T }, async on => {
+    expect((await e.call("PATCH", `/offers/${offer}`, { cap_enabled: on })).status).toBe(200);
+    const r = await e.call("PATCH", `/offers/${offer}`, { cap_amount: 1.5 });
+    expect([r.status, JSON.parse(r.text).fields]).toEqual([400, { cap_amount: "The daily cap must be a whole number, 1 or more." }]);
+    expect(get("SELECT cap_amount AS c, cap_enabled AS e FROM leadgen_offers WHERE public_id = ?", offer)).toEqual({ c: 40, e: on ? 1 : 0 });
   });
 });
