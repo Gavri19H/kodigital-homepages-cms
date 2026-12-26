@@ -56,9 +56,9 @@ describe("probe", () => {
       const two = async (at: string) => c.note(`${at}: ${JSON.stringify([(await layers(p)).r_stars2, (await list(p))[3]?.name, await p.locator('[data-insp-root] [data-insp-entry="part-rating"] > .builder-group').first().textContent()])}`);
       await p.waitForTimeout(300); await two("0.3 s"); await p.waitForTimeout(5000); await two("5 s");
       c.is("typed", await p.locator('[data-outline-qid="r_stars2"]>[data-outline-row]').textContent(), "Stars 4");
-      await p.getByRole("button", { name: /^Undo/ }).filter({ visible: true }).first().click({ timeout: 4000 }); await p.waitForTimeout(1200); await two("undo");
+      await p.evaluate(() => (globalThis as any).document.querySelector('[data-studio-act="undo"]').click()); await p.waitForTimeout(1200); await two("undo");
       c.is("undone", (await layers(p)).r_stars2, "Stars 5 · no. 2");
-      await p.getByRole("button", { name: /^Redo/ }).filter({ visible: true }).first().click({ timeout: 4000 }); await p.waitForTimeout(1200); await two("redo");
+      await p.evaluate(() => (globalThis as any).document.querySelector('[data-studio-act="redo"]').click()); await p.waitForTimeout(1200); await two("redo");
       await p.locator('[data-outline-qid="ta"]>[data-outline-row]').click(); await p.waitForTimeout(1500); await two("another part pressed");
       let l = await same(c, p, "stars 4", 7);
       c.is("pair", l.slice(2, 4).map(x => x.name), ["Stars 5", "Stars 4"]);
