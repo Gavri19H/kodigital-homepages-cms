@@ -109,7 +109,14 @@ const EDITOR_SAVE = `    var pending;
           if (edited[key] === undefined) delete fresh[key];
           else fresh[key] = edited[key];
         });
-        function verifyWrite() {
+        return request(flowUrl, 'PUT', fresh).then(function (reply) {
+          if (!confirmed(sent, reply.settings)) {
+            pending = sent;
+            throw new FlowError(flowMessage('pending'));
+          }
+          accept(sent);
+        }, function (error) {
+          if (error instanceof FlowError && error.refused) throw error;
           // A lost reply can mean a committed write. Even reverting every
           // input cannot make the form clean until the record is checked.
           pending = sent;
@@ -119,13 +126,6 @@ const EDITOR_SAVE = `    var pending;
           }, function () {
             throw new FlowError(flowMessage('pending'));
           });
-        }
-        return request(flowUrl, 'PUT', fresh).then(function (reply) {
-          if (!confirmed(sent, reply.settings)) return verifyWrite();
-          accept(sent);
-        }, function (error) {
-          if (error instanceof FlowError && error.refused) throw error;
-          return verifyWrite();
         });
       }, function () {
         // The preparatory read failed before a write could be sent.

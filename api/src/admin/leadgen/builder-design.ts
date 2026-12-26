@@ -844,7 +844,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
     }
     & [data-l12-rule-choices]:not([hidden]){
       order:1;flex:0 0 100%;min-width:0;
-      &:has(>label:nth-child(7)){max-height:170px;overflow-y:auto;padding-inline-end:4px;scroll-padding-block:4px}
+      &:has(>label:nth-child(7)){box-sizing:border-box;max-height:170px;overflow-y:auto;padding:4px;scroll-padding:4px}
       & >label.form-label{padding:4px 0;overflow-wrap:anywhere;cursor:pointer}
     }
   }
