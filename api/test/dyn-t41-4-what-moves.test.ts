@@ -27,6 +27,8 @@ const WATCH = `(() => { const w = window, seen = w.__title = []; const look = ()
 interface Way { from: number; end: number; took: number; told: number[]; opacity: number; frames: number }
 const way = (at: Page | Frame): Promise<Way> => at.evaluate(() => { const l = (globalThis as any).__title as Obj[], moved = l.filter(x => Math.abs(x.y) > 0.4 || x.run.length);
   return { from: l.reduce((m, x) => Math.abs(x.y) > Math.abs(m) ? x.y : m, 0), end: l.at(-1)?.y ?? NaN, took: moved.length ? Math.round(moved.at(-1)!.at - moved[0]!.at) : 0, told: [...new Set(l.flatMap(x => x.run))], opacity: l.at(-1)?.o ?? NaN, frames: l.length }; });
+/** The request in which a section asks for its own Play. */
+const running = (body: string) => { try { const b = JSON.parse(body); return b.runtime === true && !!b.section_public_id; } catch { return false; } };
 let s: Stage;
 
 describe.skipIf(!hasSqlite)("T41.4", () => {
@@ -61,7 +63,7 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
       c.look(ed); const counts: Obj = {};
       for (const [name, sec, words] of [["first", one, "First title"], ["second", two, "Second title"]] as const) {
         const p = await play(ed, sec, f.id, f.funnel, width); await ed.waitForTimeout(2500); p.stop();
-        const own = p.replies.filter(r => { try { return JSON.parse(r.body).play_screen; } catch { return false; } }).filter(r => r.html.includes(words)); c.note(`${name}: ${own.length} own replies of ${p.replies.length}, ${JSON.stringify(own.map(r => tools(r.html).all))}`);
+        const own = p.replies.filter(r => running(r.body) && r.html.includes(words)); c.note(`${name}: ${own.length} own replies of ${p.replies.length}, ${JSON.stringify(own.map(r => tools(r.html).all))}`);
         c.ok(`${name}: a reply of its own`, own.length > 0); counts[name] = [...new Set(own.map(r => { const t = tools(r.html); return `l5 ${t.l5.length}, l5-look ${t.look.length}`; }))];
       }
       c.is("in the replies", counts, { first: ["l5 0, l5-look 0"], second: ["l5 1, l5-look 1"] });
@@ -87,7 +89,7 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
         ed.sent.length = 0; await openPart(ed, two, f.id, "h2"); const drawn = ed.sent.filter(x => /preview$/.test(x.path)).at(-1)!; given.length = 0; await s.ask(drawn.path, { method: "POST", headers: { "content-type": "application/json" }, body: drawn.body }); c.is(`${state}, canvas`, told(), [`canvas ${word}`]);
         await ed.waitForTimeout(500); given.length = 0; await preview(ed, width); await ed.waitForTimeout(800); c.note(`${state}, overlay: ${told().join(", ")}`); c.is(`${state}, overlay's screen`, told().filter(x => !x.startsWith("canvas")), [`play ${word}`]);
         given.length = 0; const pl = await play(ed, two, f.id, f.funnel, width); await ed.waitForTimeout(1500); pl.stop();
-        const own = pl.replies.filter(r => r.body.includes("play_screen")).at(-1)!; given.length = 0; await s.ask("/api/admin/leadgen/sections/preview", { method: "POST", headers: { "content-type": "application/json" }, body: own.body }); c.is(`${state}, Play`, told(), [`play ${word}`]);
+        const own = pl.replies.filter(r => running(r.body)).at(-1)!; given.length = 0; await s.ask("/api/admin/leadgen/sections/preview", { method: "POST", headers: { "content-type": "application/json" }, body: own.body }); c.is(`${state}, Play`, told(), [`play ${word}`]);
         await go(ed, `${EDITOR}/admin/leadgen/developer?section=${two}&quote_id=${f.id}`); await ed.waitForTimeout(1000); ed.sent.length = 0; await eyes(ed, "[data-preview-refresh]").click(); await ed.waitForTimeout(1500);
         const pane: string[] = []; for (const x of ed.sent.filter(x => /preview$/.test(x.path))) { given.length = 0; await s.ask(x.path, { method: "POST", headers: { "content-type": "application/json" }, body: x.body }); pane.push(told().join("+")); } c.is(`${state}, standalone Preview`, [...new Set(pane)].filter(x => x && !x.startsWith("canvas")), [`preview ${word}`]);
       }

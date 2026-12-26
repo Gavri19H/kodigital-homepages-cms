@@ -1,7 +1,7 @@
 // T41.2 What stands over the footer: Continue stuck to the bottom, and the colours of a bar only while it is pinned.
 // Written from the page tasks/T41-tester.md and from the screen alone, before any product code was opened.
 // Readings: row 1 looks inside each document on its own; Preview's document is held at 844 px so that it scrolls;
-// 'pinned' = after 400 and after 500 px the bar stands at the same height near the top.
+// the list on the screen has no 'Company details': 30 'about paragraph' blocks stand for them; 'pinned' = after 400 and after 500 px the bar stands at the same height near the top.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { WIDTHS, canvas, closePreview, editor, eyes, flip, funnelRow, go_on, openPart, openStage, option, preview, run, save, saveSettings, setLook, settings, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage } from "./helpers/t41-stage";
@@ -55,11 +55,8 @@ describe.skipIf(!hasSqlite)("T41.2", () => {
       f = await s.funnel(slug, first, [short, await s.section(`Next ${slug}`, [text("n", "This is Next"), go_on("n_go")])]); s.link("one", f.id, slug);
       ed = await editor(s, width);
       await settings(ed, f.id, f.funnel, "theme-frame", "Footer"); await flip(ed, `${FOOT}/show-the-footer`, true); await flip(ed, `${FOOT}/hide-the-footer-on-phones`, false);
-      await eyes(ed, 'button:text-is("Add a footer block")').click(); await ed.waitForTimeout(300);
-      const kind = eyes(ed, "[data-footer-block-type]"), label = (await kind.locator("option").allInnerTexts()).find(t => /company/i.test(t)) ?? ""; if (label) await kind.selectOption({ label });
-      await eyes(ed, "[data-footer-block-row] textarea").fill("Sample line"); await ed.keyboard.press("Tab"); await saveSettings(ed);
-      const { frame } = funnelRow(s, f.funnel); console.log(`T41.2 set-up ${width}: ${label} ${JSON.stringify(frame.footer).slice(0, 300)}`);
-      frame.footer.blocks = Array.from({ length: 30 }, () => frame.footer.blocks[0]); await s.send("PUT", `/funnels/${f.funnel}/frame`, { frame_config_json: frame });
+      await saveSettings(ed); const { frame } = funnelRow(s, f.funnel); console.log(`T41.2 set-up ${width}: ${JSON.stringify(frame.footer)}`);
+      frame.footer = { ...frame.footer, blocks: Array.from({ length: 30 }, () => ({ type: "about_paragraph", html: "Sample line", text: "Sample line" })) }; await s.send("PUT", `/funnels/${f.funnel}/frame`, { frame_config_json: frame });
       await openPart(ed, short, f.id, "b_go"); await tab(ed, "Style"); await option(ed, "part-button/style/position", "Stuck to the bottom"); await save(ed);
     }, T);
     const judge = (c: Case, where: string, h: Obj) => { c.note(`${where}: ${JSON.stringify(h)}`); c.is(`${where}: on top where they overlap`, h.top ?? h.why, "button"); };

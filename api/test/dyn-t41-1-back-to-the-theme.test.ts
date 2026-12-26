@@ -132,8 +132,10 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
       await drawsRow2(c);
     }), T);
     it("row 7, funnel look", () => run(`1 row 7 with the funnel's look at ${width}`, async c => {
-      c.look(ed); await openPart(ed, A.sec, A.id, "t_two"); await tab(ed, "Style"); const colour = eyes(ed, '[data-insp-control="part-text/style/text-colour"] select');
-      await colour.selectOption({ label: "Accent" }); await eyes(ed, 'button:text-is("Use for whole funnel")').click(); await ed.waitForTimeout(1500); c.note(`stored ${s.db.prepare("SELECT theme_json AS j FROM leadgen_funnels WHERE public_id=?").get(A.funnel)!.j}`.slice(0, 260));
+      c.look(ed); const colour = eyes(ed, '[data-insp-control="part-text/style/text-colour"] select'), whole = eyes(ed, 'button:text-is("Use for whole funnel")');
+      await openPart(ed, A.sec, A.id, "t_two"); await tab(ed, "Style"); await ed.waitForTimeout(3000);
+      if (await whole.isDisabled()) { c.ok("Use for whole funnel can be pressed", false, await whole.getAttribute("title")); await ed.setViewportSize({ width: 1280, height: 1000 }); await ed.waitForTimeout(2500); } // the set-up goes on in a wide window
+      await colour.selectOption({ label: "Accent" }); await whole.click(); await ed.waitForTimeout(1500); await ed.setViewportSize({ width, height: 1000 }); c.note(`stored ${s.db.prepare("SELECT theme_json AS j FROM leadgen_funnels WHERE public_id=?").get(A.funnel)!.j}`.slice(0, 260));
       await openPart(ed, A.sec, A.id, "t_one"); await resets(ed, c, "Follows the whole funnel look now. Save to keep it.", "funnel");
     }), T);
     it("row 7, theme", () => run(`1 row 7 without at ${width}`, async c => {
@@ -149,7 +151,7 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
     it("row 6, the theme's corners", () => run(`1 row 6 theme square at ${width}`, async c => {
       await openPart(ed, A.sec, A.id, "q_c"); await box(); await follow().click(); await ed.waitForTimeout(1500); c.is("A's own settings", funnelToast(A), null);
       const p = await editor(s, width); c.look(p); await go(p, `${EDITOR}/admin/leadgen/themes?theme=${theme}`);
-      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Square"); await eyes(p, "[data-insp-host-save]").click(); await p.waitForTimeout(1500);
+      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Square"); await eyes(p, "[data-insp-host-save]").click().catch(e => { throw new Error(`the theme's Save: ${String(e).replace(/\s+/g, " ").slice(-420)}`); }); await p.waitForTimeout(1500);
       c.is("the saved theme", (await themeToast(theme)).corner, "square"); await p.context().close();
       for (const at of [A, B]) { const m = await message(at, width); c.ok(`${at.slug} draws square corners`, m.corners <= 4, m.corners); c.note(`${at.slug}: ${m.corners} px`); await openPart(ed, at.sec, at.id, "q_c"); await box(); c.is(`${at.slug}'s box`, await chosen(ed, `${BOX}/corners`), "Square"); }
     }), T);
