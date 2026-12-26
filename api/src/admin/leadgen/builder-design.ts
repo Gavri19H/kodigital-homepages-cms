@@ -754,6 +754,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-insp-host]{max-width:660px;margin:12px auto;border:1px solid var(--a-line);border-radius:9px;background:white}
   & .builder-head{border-radius:9px 9px 0 0;gap:4px}
   & .lg-insp-host-save:has([data-insp-host-save]){display:none}
+  &:has([data-l12-unloaded]) [data-insp-unavailable-reason]{display:none}
   & .lg-insp-host-save{min-width:0}
   & [data-l12-status]:empty{display:none}
   & .lg-flow-save:has([data-l12-status]:empty){flex:0 0 auto}
@@ -843,7 +844,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
     }
     & [data-l12-rule-choices]:not([hidden]){
       order:1;flex:0 0 100%;min-width:0;
-      &:has(>label:nth-child(7)){max-height:170px;overflow-y:auto}
+      &:has(>label:nth-child(7)){max-height:170px;overflow-y:auto;padding-inline-end:4px;scroll-padding-block:4px}
       & >label.form-label{padding:4px 0;overflow-wrap:anywhere;cursor:pointer}
     }
   }
@@ -858,7 +859,10 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & table{table-layout:fixed;min-width:0}
   & :is(th,td):last-child{width:86px}
   & caption{display:table-caption;caption-side:top;text-align:left}
-  & [data-l12-part=from-link] table:not(:has([data-l12-prefill] tr)) thead{display:none}
+  & [data-l12-part=from-link] table:not(:has([data-l12-prefill] tr)){
+    & thead{display:none}
+    & caption.form-label{margin-bottom:0}
+  }
   & [data-l12-prefill] td>:is(input,select,button){display:block;margin:0}
   & [data-l12-status]{font-size:11.5px;overflow-wrap:anywhere}
   & [data-l12-status]:empty{display:none}

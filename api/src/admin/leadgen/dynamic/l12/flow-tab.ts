@@ -80,9 +80,9 @@ const EDITOR_SAVE = `    var pending;
       status.textContent = signature() === clean ? 'Saved' : '';
       status.toggleAttribute('data-l12-saved', !!status.textContent);
     }
-    function confirmed(fresh) {
-      return pending && pending.keys.every(function (key) {
-        return JSON.stringify(fresh[key]) === JSON.stringify(pending.edited[key]);
+    function confirmed(sent, fresh) {
+      return sent && sent.keys.every(function (key) {
+        return JSON.stringify(fresh[key]) === JSON.stringify(sent.edited[key]);
       });
     }
     onAction('[data-l12-save]', function () {
@@ -90,7 +90,7 @@ const EDITOR_SAVE = `    var pending;
       var edited = collectSettings(settings);
       return request(flowUrl, 'GET').then(function (record) {
         var fresh = record.settings;
-        if (confirmed(fresh)) {
+        if (confirmed(pending, fresh)) {
           settings = pending.edited;
           clean = JSON.stringify(settings);
           pending = null;
@@ -109,20 +109,27 @@ const EDITOR_SAVE = `    var pending;
           if (edited[key] === undefined) delete fresh[key];
           else fresh[key] = edited[key];
         });
-        return request(flowUrl, 'PUT', fresh).then(function () {
-          accept(sent);
-        }, function (error) {
-          if (error instanceof FlowError && error.refused) throw error;
+        function verifyWrite() {
           // A lost reply can mean a committed write. Even reverting every
           // input cannot make the form clean until the record is checked.
           pending = sent;
           return request(flowUrl, 'GET').then(function (record) {
-            if (!confirmed(record.settings)) throw new FlowError(flowMessage('pending'));
+            if (!confirmed(sent, record.settings)) throw new FlowError(flowMessage('pending'));
             accept(sent);
           }, function () {
             throw new FlowError(flowMessage('pending'));
           });
+        }
+        return request(flowUrl, 'PUT', fresh).then(function (reply) {
+          if (!confirmed(sent, reply.settings)) return verifyWrite();
+          accept(sent);
+        }, function (error) {
+          if (error instanceof FlowError && error.refused) throw error;
+          return verifyWrite();
         });
+      }, function () {
+        // The preparatory read failed before a write could be sent.
+        throw new FlowError(flowMessage('save'));
       });
     });`;
 
@@ -757,7 +764,10 @@ ${FORM_SAVE}
     controls.removeAttribute('disabled');
   }
 
-  request(flowUrl, 'GET').then(showFlow).catch(${v2 ? "inEditor ? function () { status.textContent = flowMessage('read'); } : " : ""}showError);
+  request(flowUrl, 'GET').then(showFlow).catch(${v2 ? `inEditor ? function () {
+    status.setAttribute('data-l12-unloaded', '');
+    status.textContent = flowMessage('read');
+  } : ` : ""}showError);
   loadOffers();
 })();`;
 

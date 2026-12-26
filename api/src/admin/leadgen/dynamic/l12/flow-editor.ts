@@ -16,8 +16,7 @@ export const FLOW_MESSAGE = String.raw`function flowMessage(group, status, detai
       if (status === 400 && detail) return 'Choose another offer.';
       return 'No test link. Try again.';
     case 'valid':
-      var line = 'Valid for 7 days.' + (typeof detail === 'string' && detail.trim() ? ' ' + detail.trim() : '');
-      return line.split(/\s+/).length <= 12 ? line : 'Valid for 7 days. This offer may not show.';
+      return detail ? 'Valid for 7 days. This offer may not show.' : 'Valid for 7 days.';
     case 'copy': return 'Could not copy; select the link and copy it.';
   }
 }`;
