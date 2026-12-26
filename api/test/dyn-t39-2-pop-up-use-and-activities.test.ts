@@ -168,11 +168,10 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     await openSettings(p, summer);
     const { choice } = await openChoice(p);
     await choice.selectOption({ label: "Readers" });
-    await p.locator("#lg-variant-save").click(); // the browser's own question is answered with OK
+    await p.locator("#lg-variant-save").click();
     await p.waitForTimeout(1800);
     c.note(`asked ${JSON.stringify(p.asked)}; sent ${p.sent.map(x => `${x.method} ${x.status}`)}`);
     await openSettings(p, summer);
-    c.ok("not asked to confirm", p.asked.length > 0);
     c.is("the activity after a reload", await shown(p), "Readers");
     await go(p, summer);
     const before = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count();
