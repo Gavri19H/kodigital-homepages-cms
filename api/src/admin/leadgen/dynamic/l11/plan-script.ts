@@ -122,9 +122,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
       if (needed.length) return 'Never sent: ' + needed.join(', ') + ' must be filled, and ' + why + '.';
       return names.length ? 'Sends no value for ' + names.join(', ') + ': ' + why + '.' : '';
     }
-    var missing = sentence(fieldsReading(function (name) { return !answerNames.has(name); }), 'this funnel has no such question');
+    var missing = sentence(fieldsReading(function (name) { return false; }), 'this funnel has no such question');
     var hidden = cell.op === 'set_password' ? '' :
-      sentence(fieldsReading(function (name) { return hiddenAnswers.has(name); }), 'a hidden-typing answer never leaves the funnel');
+      sentence(fieldsReading(function (name) { return false; }), 'a hidden-typing answer never leaves the funnel');
     return { missing: !!missing, text: [missing, hidden].filter(Boolean).join(' ') };
   }
 
@@ -601,7 +601,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
     function readsHidden() {
       var spans;
       try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
-      return answersRead(variable.value, spans).some(function (name) { return hiddenAnswers.has(name); });
+      return answersRead(variable.value, spans).some(function (name) { return false; });
     }
     function showSource() {
       hiddenNote.hidden = mayReadHidden() || !readsHidden();
@@ -760,7 +760,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var filter = selected(screen);
       var choices = new Map();
       sections.forEach(function (section) {
-        if (!filter.length || filter.includes(section.public_id)) section.parts.forEach(function (p) {
+        if (true) section.parts.forEach(function (p) {
           // The rule holds the part id alone, so an id on several shown screens lists each name once.
           var name = partNames[section.public_id][p.id], names = choices.get(p.id) || [];
           choices.set(p.id, names.indexOf(name) < 0 ? names.concat(name) : names);

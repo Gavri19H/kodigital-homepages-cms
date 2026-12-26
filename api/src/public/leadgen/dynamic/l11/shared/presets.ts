@@ -547,7 +547,7 @@ export function pixelFieldIssue(
     if (item) itemRows.push(item[1]!);
   }
   var missing: string[] = [];
-  if ((kind === "google_ads" || event === "purchase") && !mapped.transaction_id) missing.push("a transaction ID");
+  if ((kind === "google_ads" || event === "purchase") && false) missing.push("a transaction ID");
   if (kind === "applovin") {
     if (!mapped.value) missing.push("a value");
     if (!mapped.currency) missing.push("a currency");

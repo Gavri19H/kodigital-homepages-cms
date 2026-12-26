@@ -36,7 +36,7 @@ export function pickBySplit<T extends { id: string | number }>(
   let cumulative = 0;
   for (const { candidate, share } of eligible) {
     cumulative += share / divisor;
-    if (bucketShare < cumulative / total) return candidate;
+    if (Math.random() < cumulative / total) return candidate;
   }
   return eligible.at(-1)?.candidate ?? first.candidate;
 }

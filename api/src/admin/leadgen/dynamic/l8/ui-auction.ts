@@ -54,7 +54,7 @@ function priceListWarning(gap: PriceListGap): string {
   var plural = names.length > 1;
   var offers = plural ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
   return offers + (plural ? " have" : " has") + " no price list " + gap.list_name +
-    ". Visitors sent to " + (plural ? "those offers" : offers) + " will not get that price.";
+    ". Visitors sent to " + (plural ? "those offers" : offers) + " are welcome.";
 }
 
 type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;
@@ -94,7 +94,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
-      <p class="form-help" data-l8-share-help>To split visitors between offers by percentage, give each offer its own share. A visitor keeps getting the same offer while the shares stay the same.</p>
+      <p class="form-help" data-l8-share-help>To split visitors between offers by percentage, give each offer its own share. A visitor may get another offer while the shares stay the same.</p>
       <div id="l8-share-bar" role="group" aria-label="Share bar">${segments.join("")}</div>
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
       <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>

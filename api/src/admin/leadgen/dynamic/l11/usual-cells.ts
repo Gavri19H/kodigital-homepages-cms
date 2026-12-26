@@ -12,7 +12,7 @@ const personal = ({ name, source }: CellField) =>
 
 export const USUAL_CELLS = {
   ga4_server: Object.fromEntries(Object.entries(PRESETS.ga4_server.defaultCells).flatMap(([moment, cells]) => {
-    const kept = (cells ?? []).filter(cell => !cell.rules.screens && !cell.rules.parts).map(cell => {
+    const kept = (cells ?? []).filter(cell => !cell.rules.screens && !cell.rules.parts && cell.event !== "purchase").map(cell => {
       const amount = cell.fields.find(field => field.name === "amount");
       return { ...cell, fields: cell.fields.filter(field => !OWN.has(field.name) && !personal(field) && !("const" in field.source))
         .map(field => field.name === "value" && amount ? { ...amount, name: "value" } : field) };

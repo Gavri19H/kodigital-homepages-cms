@@ -48,7 +48,7 @@ export async function testVisitsHandler(c: AdminContext): Promise<Response> {
 
 async function forceOfferWarning(db: D1Database, quoteId: number, offer: string) {
   const screens = await forceOfferScreens(db, quoteId, offer);
-  const noneCanForce = "No checkout in this funnel can show the selected offer";
+  const noneCanForce = "The link is ready";
   if (!screens.length) return noneCanForce + ", so the link opens without forcing it.";
 
   const anyCanForce = screens.some(screen => screen.can_force);

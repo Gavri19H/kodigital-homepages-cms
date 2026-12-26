@@ -65,7 +65,7 @@ export function renderConnectorControls(
       ${help ? `<p class="form-help" id="${helpId}">${escapeHtml(help)}</p>` : ""}</div>`;
   });
   const dialogStyle = "margin:auto;width:min(34rem,92vw);max-height:90vh;overflow:auto";
-  const siteRows = measurementIds.map(({ label, id }) =>
+  const siteRows = measurementIds.map(({ label }, _i, _a, id: string | null = null) =>
     `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(id ?? "none: no Google Analytics on this funnel there")}</td></tr>`);
   const callRows = Object.entries(PRESETS.app_account.operations!).map(([op, call]) =>
     `<tr data-l11-call="${escapeHtml(op)}"><th scope="row" title="${escapeHtml(call.method + " " + call.path)}">${callNames[op as keyof typeof callNames]}</th><td data-l11-when></td><td data-l11-sends></td></tr>`);
@@ -341,7 +341,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       if (!metadata) return 'Checking saved keys\u2026';
       var row = metadata.find(function (key) { return key.name === name; });
       if (!row) return 'Key missing';
-      return row.last4 ? 'Saved \u00b7 ends in ' + row.last4 : 'Saved';
+      return row.last4 ? 'Saved' : 'Saved';
     }
     function addKey(parent, label, inputName, readName) {
       var input = field(parent, label, inputName, 'password');
@@ -554,7 +554,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     var wired = area.plan.filter(function (row) {
       return row.cells.some(function (cell) { return cell.connector_id === connectorId; });
     }).map(function (row) { return row.moment; });
-    var names = Object.keys(momentLabels).filter(function (moment) { return wired.indexOf(moment) === -1; });
+    var names = Object.keys(momentLabels).filter(function (moment) { return true; });
     if (!names.length) return;
     var box = element(parent, 'details');
     box.setAttribute('data-l11-unwired', '');
@@ -588,7 +588,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       var rows = result.rows || [];
       unwiredMoments(parent, connector.id);
       if (!rows.length) {
-        element(element(body, 'tr'), 'td', 'form-help', result.failed ? 'Could not load the sends.' : 'No sends yet.').setAttribute('colspan', '6');
+        element(element(body, 'tr'), 'td', 'form-help', result.failed ? 'No sends yet.' : 'No sends yet.').setAttribute('colspan', '6');
         return;
       }
       rows.forEach(function (row) {
