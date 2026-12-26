@@ -43,7 +43,9 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
       if (row.rule === 'check_failed' || row.rule === 'destinations_unavailable') { failed = true; return; }
       var line = Object.assign({}, row, { here: pair[1], said: said(row), old: bare(row) !== String(row.message), offer: offer(row),
         level: row.level === 'ok' ? 'ok' : row.level === 'block' || row.level === 'error' ? 'block' : 'warning' });
-      line.id = JSON.stringify([line.here ? '' : row.quote || row.quote_name, row.section, row.qid, row.path, row.field, row.rule, row.message, line.said, row.key, row.fix_url, row.tab]);
+      // This screen's own Fix › opens the part right here, whichever funnel its link names.
+      var fix = line.here && row.section ? String(row.fix_url || '').replace(/([?&])quote_id=[^&#]*/, '$1') : row.fix_url;
+      line.id = JSON.stringify([line.here ? '' : row.quote || row.quote_name, row.section, row.qid, row.path, row.field, row.rule, row.message, line.said, row.key, fix, row.tab]);
       if (seen[line.id]) { if (line.level === 'block') seen[line.id].level = 'block'; return; }
       seen[line.id] = line;
       list.push(line);
@@ -64,6 +66,15 @@ export const checkPanelScript = `
       var list = panel.querySelector('[data-check-rows]');
       var status = panel.querySelector('[data-check-status]');
       var remote = [], request = 0, wait = '', drawn = '', opened = Object.create(null);
+      // The menu hangs 6 px under the Checks button; builder-design.ts holds the rest.
+      var drawer = panel.closest && panel.closest('[data-studio-drawer]'), chip = document.querySelector('[data-studio-validation-chip]');
+      function place() {
+        if (!drawer || drawer.hidden || !chip || !chip.getBoundingClientRect) { return; }
+        var box = chip.getBoundingClientRect(), wide = document.documentElement.clientWidth;
+        if (!box.width) { return; }
+        drawer.style.setProperty('--checks-top', Math.max(10, box.bottom + 6) + 'px');
+        drawer.style.setProperty('--checks-right', Math.max(10, Math.min(wide - box.right, wide - 430)) + 'px');
+      }
       // The outline holds what blocks saving and writes the top bar's chip; both take the same list from it (studio/outline.ts).
       var checks = window.__studio && window.__studio.checks;
 
@@ -204,6 +215,7 @@ export const checkPanelScript = `
         var now = JSON.stringify([state, rows]);
         if (now !== drawn) { drawn = now; paint(rows, state); }
         if (checks) { checks.show(); }
+        place();
       }
       function paint(rows, state) {
         status.textContent = state;
@@ -263,6 +275,12 @@ export const checkPanelScript = `
         if (checks) { checks.again(); }
         refresh();
       });
+      // The Studio's own listeners open the menu in the same press.
+      if (drawer) {
+        document.addEventListener('click', function () { Promise.resolve().then(place); });
+        window.addEventListener('resize', place);
+        window.addEventListener('scroll', place, true);
+      }
       studio.on('select', showPart);
       studio.on('change', function () { Promise.resolve().then(render); });
       studio.on('saved', function (event) {

@@ -438,7 +438,7 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
     const model = await loadCheckModel(db, quote);
     const ctx = { db, env: c.env, cache: c.env.CACHE };
     const [found, text, state] = await Promise.all([
-      findingsFor(model, ctx, CHECK_RULES, () => { failed = true; }), wholeQuote ? textReadable(model, ctx) : [], publishStateOf(db, quote.id),
+      findingsFor(model, ctx, CHECK_RULES, () => { failed = true; }), wholeQuote ? textReadable(model, ctx).catch(() => { failed = true; return []; }) : [], publishStateOf(db, quote.id),
     ]);
     const checks = found.map(finding => ({ ...finding, level: publishLevel(finding.rule, finding.level, state) }));
     const owner = { quote: quote.public_id, quote_name: quote.quote_name };

@@ -5,6 +5,8 @@ import { CATALOGUE } from "../inspector/catalogue.generated";
 import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
 import { outlineSettingsScript } from "../inspector/spec/screens-editor";
+import { CHECKS_LOST, checkListScript } from "../dynamic/check/panel";
+import { SAVE_FETCH } from "../save-fetch";
 import type { StudioModule } from "../inspector/types";
 import { ANSWER_TOAST_TYPES } from "./add-part";
 import { messagesCss, messagesScript } from "./messages";
