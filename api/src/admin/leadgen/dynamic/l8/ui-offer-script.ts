@@ -133,7 +133,7 @@ function offerEditorScript(searchIds: boolean): string {
     var products = cards.map(function (row) {
       return { key: rowKey(row), name: value(row, 'product_name') || 'Unnamed product',
         canRenew: value(row, 'kind') === 'subscription' && !field(row, 'addon').checked,
-        fourWeeks: value(row, 'unit') === 'week' && field(row, 'count').defaultValue === '4' };
+        fourWeeks: value(row, 'unit') === 'week' && value(row, 'count') === '4' };
     });
     var renewals = products.filter(function (product) { return product.canRenew; });
     cards.forEach(function (row, index) {
