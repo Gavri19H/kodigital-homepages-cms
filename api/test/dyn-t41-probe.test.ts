@@ -19,27 +19,39 @@ const row = { type: "ButtonAnswerGroup", question_id: "q_c", question_key: "c", 
 
 const find = (p: Page, re: string) => p.evaluate(re => { const r = new RegExp(re); return [...(globalThis as any).document.querySelectorAll("body *")].filter((e: any) => !/SCRIPT|STYLE|OPTION/.test(e.tagName) && !e.children.length && r.test(e.textContent)).map((e: any) => `${e.checkVisibility() ? "seen" : "hidden"} ${e.parentElement.outerHTML.slice(0, 260)}`).slice(0, 12); }, re);
 const click = (p: Page, sel: string) => p.locator(sel + ":visible").first().click({ timeout: 4000 });
-it("theme", async () => {
+
+const panel = (p: Page) => p.evaluate(() => { const d = (globalThis as any).document; return [...d.querySelectorAll("[data-look-panel]")].map((x: any) => { if (x.checkVisibility()) return "SEEN"; let e = x; while (e && !(e.hidden || getComputedStyle(e).display === "none" || (e.tagName === "DETAILS" && !e.open))) e = e.parentElement; return e ? e.cloneNode(false).outerHTML.slice(0, 200) : "?"; }); });
+const shot = (p: Page, sel: string, n = 3500) => p.locator(sel).filter({ visible: true }).first().evaluate((e: any) => { const c = e.cloneNode(true); c.querySelectorAll("style,script,option:nth-child(n+4),svg").forEach((x: any) => x.remove()); return c.outerHTML.replace(/\s+/g, " "); }).then(x => x.slice(0, n), e => "none: " + String(e).slice(0, 80));
+const writes = (p: Page) => p.sent.filter(x => !/preview|plan$|double/.test(x.path)).map(x => [x.method, x.path.slice(-60), x.status, x.body.slice(0, 700)]);
+const dlg = async (p: Page) => [p.asked, await p.locator("[role=dialog]:visible,[role=alertdialog]:visible,dialog[open]").allInnerTexts()];
+const own = { ...row, props: { ...row.props, dyn: { after_answer: { then: "message_stay", messages: { Red: { text: "Thanks" }, Blue: { text: "Thanks" } } } } } };
+it("panels", async () => {
   const first = await s.section("Welcome", [text("w", "Welcome"), go("w_b")]);
-  const sec = await s.section("Question", [{ ...row, props: { ...row.props, dyn: { after_answer: { then: "message_stay", messages: { Red: { text: "Thanks" }, Blue: { text: "Thanks" } } } } } }, text("t", "Sample"), { type: "QuestionHeadline", question_id: "h", props: { text: "Title" } }, go("b")]);
+  const sec = await s.section("Question", [own, text("t", "Sample"), { type: "QuestionHeadline", question_id: "h", props: { text: "Title" } }, go("b"), { type: "Stack", question_id: "st", props: { dyn: { stick: { to: "top" } } }, children: [text("in", "Pinned")] }]);
   const f = await s.funnel("A", first, [sec]); s.link("one", f.id, "a");
-  const p = await s.open(1280, 1000);
-  await p.goto(`${EDITOR}/admin/leadgen/themes`); await p.waitForTimeout(1200); await p.locator("button:visible,a:visible").filter({ hasText: "New theme" }).first().click(); await p.waitForTimeout(1200);
-  await click(p, '[data-insp-screen="part-defaults"]'); await click(p, '[data-insp-tab-btn="Short messages"]');
-  for (const [c, o] of [["style", "Solid"], ["corners", "Pill"], ["position", "Top of the screen"]]) await click(p, `[data-insp-control="part-defaults/short-messages/${c}"] [data-insp-option="${o}"]`);
-  await click(p, "[data-insp-host-save]"); await p.waitForTimeout(1500); say("theme saved", [p.url(), p.asked, p.sent.filter(x => !/preview/.test(x.path)).map(x => [x.method, x.path, x.status, x.body.slice(0, 900)])]);
-  say("Looks on theme page", await find(p, "\\bLooks\\b|Pinned bar|Entrance")); say("theme ui", (await ui(p)).split("\n").slice(13, 60).join("\n"));
-  p.sent.length = 0;
-  await p.goto(f.edit); await p.waitForTimeout(2000); await click(p, "[data-tab=templates]"); await click(p, "[data-template-view=settings]"); await click(p, '[data-insp-screen="theme-library"]');
-  const pick = p.locator('[data-insp-control="theme-library/this-funnel/theme"] select:visible'); say("theme options", await pick.evaluate((e: any) => [...e.options].map((o: any) => o.value + "=" + o.text)));
-  await pick.selectOption({ index: 1 }); await p.waitForTimeout(800); say("after pick", p.sent.filter(x => !/preview/.test(x.path)).map(x => [x.method, x.path, x.status, x.body.slice(0, 500)])); await click(p, "#lg-variant-save"); await p.waitForTimeout(1500);
-  say("after save", p.sent.filter(x => !/preview/.test(x.path)).map(x => [x.method, x.path, x.status, x.body.slice(0, 500)])); say("row", s.db.prepare("SELECT * FROM leadgen_funnels WHERE public_id=?").get(f.funnel));
-  say("Looks in board settings", await find(p, "\\bLooks\\b|Pinned bar|Entrance")); await click(p, "[data-tab=themes]"); await p.waitForTimeout(800); say("Looks on themes tab", await find(p, "\\bLooks\\b|Pinned bar|Entrance"));
-  say("themes tab rest", (await ui(p)).split("\n").filter(x => !/lg-theme-(card|filter)/.test(x)).join("\n"));
-  await p.goto(`${EDITOR}/admin/leadgen/sections/${sec}/edit?quote_id=${f.id}`); await p.waitForTimeout(2000);
-  say("Looks in section", await find(p, "\\bLooks\\b|Pinned bar|Entrance")); await click(p, '[data-outline-view="part-answer-toast"]'); await p.waitForTimeout(500); await tabs(p, "toast"); say("ui toast", (await ui(p)).split("\n").slice(20).join("\n"));
-  await click(p, '[data-outline-qid="h"] [data-outline-row]'); await p.waitForTimeout(500); say("Looks with headline", await find(p, "\\bLooks\\b|Pinned bar|Entrance")); 
-  p.sent.length = 0; await click(p, '[data-outline-view="part-answer-toast"]'); await p.waitForTimeout(300); for (const n of await p.locator("[data-insp-tab-btn]:visible").evaluateAll(l => l.map((e: any) => e.dataset.inspTabBtn))) { await click(p, `[data-insp-tab-btn="${n}"]`); const b = p.locator('button:visible').filter({ hasText: "Use for whole funnel" }).first(); if (await b.count()) { await b.click(); await p.waitForTimeout(700); say("whole funnel asked", [p.asked, p.sent.map(x => [x.method, x.path, x.status, x.body.slice(0, 700)]), await p.locator("[role=dialog]:visible,dialog[open]").allInnerTexts()]); break; } }
-  for (const u of [`/admin/leadgen/developer?section=${sec}&quote_id=${f.id}`]) { await p.goto(EDITOR + u); await p.waitForTimeout(1500); say("Looks on dev", await find(p, "\\bLooks\\b|Pinned bar|Entrance")); say("ui dev", (await ui(p)).split("\n").filter(x => !/theme-card/.test(x)).slice(0, 45).join("\n")); }
-  say("nav", await p.locator("a[href*='/admin/leadgen']").evaluateAll(l => [...new Set(l.map((e: any) => e.getAttribute("href") + "=" + e.textContent.trim().slice(0, 20)))].slice(0, 40)));
+  const p = await s.open(1280, 1000); const edit = `${EDITOR}/admin/leadgen/sections/${sec}/edit?quote_id=${f.id}`;
+  await p.goto(edit); await p.waitForTimeout(2000);
+  for (const q of ["h", "st"]) { await click(p, `[data-outline-qid="${q}"] [data-outline-row]`); await p.waitForTimeout(400);
+    for (const n of ["Content", "Style", "Animation"]) { await click(p, `[data-insp-tab-btn="${n}"]`); say(`panel ${q} ${n}`, await panel(p)); } }
+  await click(p, '[data-insp-tab-btn="Style"]'); say("look html st", await shot(p, "[data-look-panel]"));
+  await click(p, '[data-outline-qid="h"] [data-outline-row]'); await p.waitForTimeout(300); await click(p, '[data-insp-tab-btn="Style"]'); say("look html h", await shot(p, "[data-look-panel]", 6000));
+  // toast of its own
+  await click(p, '[data-outline-qid="q_c"] [data-outline-row]'); await click(p, '[data-insp-tab-btn="Content"]'); await p.waitForTimeout(300);
+  for (const [c, o] of [["message-look", "Soft"], ["corners", "Rounded"], ["where-it-shows", "Under the answers"]]) await click(p, `[data-insp-control="part-choice/action/message-after-an-answer/${c}"] [data-insp-option="${o}"]`);
+  say("message box", await shot(p, 'details:has([data-insp-control*="message-look"]), [data-insp-section]:has([data-insp-control*="message-look"])', 300)); say("follow", await find(p, "[Ff]ollow the theme"));
+  p.sent.length = 0; await p.locator("#lg-section-save").click(); await p.waitForTimeout(500); say("save dlg", await dlg(p)); await p.locator("[data-insp-save-all]:visible").first().click().catch(() => {}); await p.waitForTimeout(3000); say("save writes", writes(p));
+  await click(p, '[data-outline-qid="q_c"] [data-outline-row]'); await click(p, '[data-insp-tab-btn="Content"]'); await p.waitForTimeout(300); say("follow after save", await find(p, "[Ff]ollow the theme"));
+  const fb = p.locator("button:visible").filter({ hasText: /Follow the theme/ }).first(); p.sent.length = 0; if (await fb.count()) { await fb.click(); await p.waitForTimeout(600); say("follow asks", await dlg(p)); say("follow around", await shot(p, "[data-insp-control*='message-look'] ~ *, div:has(> button:text('Follow the theme'))", 1500)); say("follow writes", writes(p)); }
+  // whole funnel
+  await p.goto(edit); await p.waitForTimeout(1500); await click(p, '[data-outline-view="part-answer-toast"]'); await click(p, '[data-insp-tab-btn="Style"]'); await click(p, '[data-insp-control="part-answer-toast/style/look"] button:text-is("Outline")'); await click(p, '[data-insp-control="part-answer-toast/style/corners"] [data-insp-option="Square"]');
+  p.sent.length = 0; await click(p, 'button:text-is("Use for whole funnel")'); for (let i = 0; i < 4; i++) { await p.waitForTimeout(700); say("whole " + i, [await dlg(p), writes(p)]); } say("whole html", await shot(p, '[data-insp-control="part-answer-toast/style/look-for-the-whole-funnel"]', 2500));
+  // text reset
+  await p.goto(edit); await p.waitForTimeout(1500); await click(p, '[data-outline-qid="t"] [data-outline-row]'); await click(p, '[data-insp-tab-btn="Style"]'); const col = p.locator('[data-insp-control="part-text/style/text-colour"] select:visible'); say("colours", await col.evaluate((e: any) => [...e.options].map((o: any) => o.value + "=" + o.text)));
+  await col.selectOption({ label: "Muted text" }).catch(e => say("no muted", String(e).slice(0, 100))); await p.waitForTimeout(300); await click(p, 'button:text-is("Reset to theme")'); await p.waitForTimeout(900); say("reset dlg", await dlg(p)); say("reset says", await shot(p, '[data-insp-control="part-text/style/look-for-the-whole-funnel"]', 1800)); say("follows", await find(p, "[Ff]ollows"));
+  // theme pages
+  await p.goto(f.edit); await p.waitForTimeout(1500); await click(p, "[data-tab=templates]"); await click(p, "[data-template-view=settings]");
+  for (const sc of await p.locator("[data-insp-screen]:visible").evaluateAll(l => l.map((e: any) => e.dataset.inspScreen))) { await click(p, `[data-insp-screen="${sc}"]`).catch(() => {}); await p.waitForTimeout(200); for (const n of await p.locator("[data-insp-tab-btn]:visible").evaluateAll(l => l.map((e: any) => e.dataset.inspTabBtn))) { await click(p, `[data-insp-tab-btn="${n}"]`).catch(() => {}); await p.waitForTimeout(100); const v = await panel(p); if (v.includes("SEEN")) say("SEEN at", `${sc} / ${n}`); } }
+  say("board panel", await panel(p)); say("board look", await shot(p, "[data-look-panel]", 1500)); say("kinds", await p.locator("[data-look-kind-toggle]").evaluateAll(l => l.map((e: any) => e.dataset.lookKindToggle + "=" + e.textContent.trim())));
+  const sb = p.locator('[data-look-kind-toggle="pinned_bar"]:visible').first(); if (await sb.count()) { await sb.click(); await p.waitForTimeout(500); say("pinned kind", await shot(p, '[data-look-kind="pinned_bar"]', 6000)); }
+  await click(p, '[data-insp-screen="theme-frame"]'); await click(p, '[data-insp-tab-btn="Footer"]'); await click(p, 'button:text-is("Add a footer block")'); await p.waitForTimeout(400); say("footer block", await shot(p, '[data-insp-control="theme-frame/footer/footer-blocks-drag-to-reorder"]', 2500));
 }, 300_000);
