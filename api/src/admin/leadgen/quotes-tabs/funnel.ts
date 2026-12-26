@@ -1617,7 +1617,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // the board — the common case, and the one that was slow — costs nothing.
   var connectionsAnalyticsStale = false;
   function leaveBoardIfStale(target) {
-    if (target === 'builder') { return; }
+    if (target === 'builder') { ${inspectorHost ? "if (window.__lgBoardOld) { window.__lgRenewBoard(); } " : ""}return; }
     if (leavingForAb) { leavingForAb = false; return; }
     var refreshConnections = target === 'dyn-connectors' && connectionsAnalyticsStale;
     if (!window.__lgPanelsStale && !refreshConnections) { return; }
@@ -4255,7 +4255,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // toolbar, above" — a control the P3b board rewrite deleted. The preview
     // site is chosen in the top bar's Preview site selector (#lg-site-chip /
     // #lg-site-select), which is what this same siteId actually reads.
-    if (!siteId) { showInlineNote(errEl, 'Choose a preview site in the Preview site selector at the top of this page to generate a persona image.'); return; }
+    if (!siteId) { showInlineNote(errEl, ${inspectorHost ? "'Pick a site in Preview.'" : "'Choose a preview site in the Preview site selector at the top of this page to generate a persona image.'"}); return; }
     showInlineNote(errEl, null);
     el.disabled = true;
     var altEl = itemRow.querySelector('[data-img-item-alt]');
@@ -5414,7 +5414,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
-      'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name and activity' };
+      'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
     var themeConflict = '';
     var deferFrame = false;
@@ -5820,7 +5820,15 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
       })
       .catch(function () { window.location.reload(); });
   }
-  function reloadPage() { refreshBoard(); }
+${inspectorHost ? `  // A saved activity (Screens, Name) brings another section library. The board is drawn again when that Save is over, or, if
+  // the operator has gone on to another tab, when they come back; until then the old one takes no press (board-ab-editor.ts).
+  window.__lgRenewBoard = function () {
+    var save = document.getElementById('lg-variant-save');
+    if (save && save.disabled) { window.setTimeout(window.__lgRenewBoard, 100); return; }
+    window.__lgBoardOld = document.querySelector('.lg-qtab.active[data-tab="builder"]') === null;
+    if (!window.__lgBoardOld) { refreshBoard(); }
+  };
+` : ""}  function reloadPage() { refreshBoard(); }
   function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }

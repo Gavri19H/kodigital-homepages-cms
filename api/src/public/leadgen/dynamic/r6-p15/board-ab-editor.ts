@@ -62,7 +62,14 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   paths.forEach(function(path) {
     previous[path] = headerBefore[path]; changes[path] = record[path];
   });
-  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).then(function(saved) {
+  // The board on the page still lists and creates sections for the old activity.
+  var renews = paths.indexOf('activity') !== -1, board = renews && document.querySelector('.lg-board-shell');
+  if (board) board.setAttribute('inert', '');
+  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
+    if (board) board.removeAttribute('inert');
+    throw error;
+  }).then(function(saved) {
+    if (renews && window.__lgRenewBoard) window.__lgRenewBoard();
     paths.forEach(function(path) { headerBefore[path] = saved[path]; });
     var title = document.getElementById('lg-quote-title'), activity = editor.querySelector('[data-quote-activity] strong');
     if (title && paths.indexOf('quote_name') !== -1) title.textContent = saved.quote_name;
@@ -342,13 +349,13 @@ inspector.widget('r6-p15-2', {
     } else if (path === 'verticals_json') {
       slot.textContent = ''; slot.verticals = value.slice();
       forEachUnique(value.concat(record.verticals), function(item) {
-        var chip = button(slot, item, function() {
-          if (slot.verticals.includes(item)) slot.verticals = slot.verticals.filter(function(name) { return name !== item; });
-          else slot.verticals.push(item);
-          chip.setAttribute('aria-pressed', String(slot.verticals.includes(item)));
+        var row = element(slot, 'label'), name = element(row, 'span'), pick = element(row, 'input');
+        row.className = 'lg-insp-toggle'; name.className = 'form-label'; name.textContent = item;
+        pick.type = 'checkbox'; pick.setAttribute('role', 'switch'); pick.checked = value.includes(item);
+        pick.addEventListener('change', function() {
+          slot.verticals = slot.verticals.filter(function(other) { return other !== item; }).concat(pick.checked ? [item] : []);
           inspector.onInput(ctx.controlId);
         });
-        chip.setAttribute('aria-pressed', String(value.includes(item)));
       });
     } else if (path === 'lander_hero_media_url') showPicture(slot, value);
     else if (path === 'kind') { slot.kind = value || record.inferred_kind; paintKind(slot, slot.kind); }

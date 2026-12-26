@@ -160,6 +160,89 @@ const QUOTE_SETTINGS_TITLE_SCRIPT = `
   if (!title || !heading || !window.MutationObserver) return;
   new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
 })();`;
+
+// Five tabs over the same panels. The old buttons (.lg-qtab) stay the only ones that open a panel, so every link, saved
+// place and script that presses one keeps working; what is picked on top is read from the one that is active.
+type QuoteTab = { key: string; label: string };
+function quoteTabs(dynamic: readonly QuoteTab[]): string {
+  const logic = ["dyn-variables", "dyn-flow", "dyn-popups"];
+  const groups: Array<[string, readonly QuoteTab[]]> = [
+    ["Screens", [{ key: "builder", label: "Board" }]],
+    ["Look", [{ key: "themes", label: "Themes" }, { key: "templates", label: "Templates" }]],
+    ["Logic", logic.flatMap(key => dynamic.filter(tab => tab.key === key))],
+    ["Data", dynamic.filter(tab => !logic.includes(tab.key))],
+    ["Launch", [{ key: "ab", label: "A/B" }, { key: "activation", label: "Activation" }, { key: "analytics", label: "Analytics" }]],
+  ];
+  return `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
+  <div class="lg-qgroups" role="tablist" aria-label="Funnel editor">${groups.map(([name], index) =>
+    `<button type="button" role="tab" class="lg-qgroup" data-qgroup="${name}" aria-selected="${index === 0}">${name}</button>`).join("")}</div>${groups.map(([name, tabs]) => `
+  <div class="lg-qrow" role="tablist" aria-label="${name}" data-qrow="${name}" hidden>${tabs.map(tab =>
+    `<button type="button" role="tab" class="lg-qtab${tab.key === "builder" ? " active" : ""}" data-tab="${escapeHtml(tab.key)}" aria-selected="${tab.key === "builder"}">${escapeHtml(tab.label)}</button>`).join("")}</div>`).join("")}
+</nav>`;
+}
+const QUOTE_TABS_SCRIPT = `
+(function () {
+  var editor = document.getElementById('lg-quote-editor'), nav = editor && editor.querySelector('.lg-qtabs');
+  if (!nav || !window.MutationObserver) return;
+  var tabs = Array.prototype.slice.call(nav.querySelectorAll('.lg-qtab'));
+  function sync() {
+    var active = nav.querySelector('.lg-qtab.active');
+    if (!active) return;
+    var group = active.closest('[data-qrow]').getAttribute('data-qrow');
+    tabs.forEach(function (tab) { tab.setAttribute('aria-selected', String(tab === active)); });
+    Array.prototype.forEach.call(nav.querySelectorAll('.lg-qgroup'), function (tab) {
+      tab.setAttribute('aria-selected', String(tab.getAttribute('data-qgroup') === group));
+    });
+    // One place alone needs no row: Data has none, and under Screens the board's own strip is the row.
+    Array.prototype.forEach.call(nav.querySelectorAll('.lg-qrow'), function (row) {
+      row.hidden = row.getAttribute('data-qrow') !== group || row.querySelectorAll('.lg-qtab').length < 2;
+    });
+  }
+  // The board's screen is put back into its panel right after the press (quote-offer-screens.ts), so its strip answers then.
+  window.__lgBoardTab = function (name) {
+    var board = nav.querySelector('[data-tab="builder"]');
+    if (!board.classList.contains('active')) board.click();
+    return Promise.resolve().then(function () {
+      var tab = editor.querySelector('[data-insp-entry="fn-board"] [data-insp-tab-btn="' + name + '"]');
+      if (tab) tab.click();
+    });
+  };
+  // Rename funnel and Activity of the menu lead to their one field, which is drawn once the funnel's record is read.
+  function openField(name, tries) {
+    var field = editor.querySelector('[data-insp-control="fn-board/name/' + name + '"] :is(input,select)');
+    if (field && !field.disabled && field.getClientRects().length) { field.scrollIntoView({ block: 'nearest' }); field.focus(); return; }
+    if (tries) window.setTimeout(function () { openField(name, tries - 1); }, 100);
+  }
+  var menu = editor.querySelector('.lg-editor-head .builder-context'), checks = editor.querySelector('.lg-editor-head [data-checklist-show]');
+  menu.addEventListener('click', function (event) {
+    var name = event.target.closest('[data-name-field]'), toChecks = event.target.closest('[data-top-checks]');
+    if (!name && !toChecks) return;
+    menu.open = false;
+    if (toChecks) checks.click();
+    else window.__lgBoardTab('Name').then(function () { openField(name.getAttribute('data-name-field'), 50); });
+  });
+  // One thing at a time hangs under the bar.
+  document.addEventListener('click', function (event) {
+    var list = editor.querySelector('.lg-editor-head [data-checklist-body]');
+    if (list && !list.hidden && event.target.closest('#lg-preview-show,#lg-publish-goto,.lg-qgroup,.lg-qtab,[data-insp-tab-btn],.lg-editor-head .builder-context>summary')) checks.click();
+    if (event.target.closest('.lg-editor-head [data-checklist-hide]')) backToMenu();
+  });
+  // On a phone the list was opened from the menu, so closing it leads back there.
+  function backToMenu() { if (!checks.getClientRects().length) menu.querySelector('summary').focus(); }
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && event.target.closest('.lg-editor-head .lg-build-checklist')) backToMenu();
+  });
+  nav.addEventListener('click', function (event) {
+    var group = event.target.closest('.lg-qgroup');
+    if (!group) return;
+    var name = group.getAttribute('data-qgroup');
+    if (name === 'Screens') window.__lgBoardTab('Funnel');
+    else nav.querySelector('[data-qrow="' + name + '"] .lg-qtab').click();
+  });
+  var observer = new MutationObserver(sync);
+  tabs.forEach(function (tab) { observer.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
+  sync();
+})();`;
 const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
 
 // Resolve a slot's raw-integer section_id (rules_json / ab_allocations_json)
@@ -757,6 +840,7 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number, inspectorV2: 
   const scripts = Array.from(new Set(tabScripts), script => script ? `\n;\n${script}\n` : "").join("");
   return {
     buttons: tabs.map(tab => `\n  <button type="button" class="lg-qtab" data-tab="dyn-${escapeHtml(tab.key)}">${escapeHtml(tab.label)}</button>`).join(""),
+    names: tabs.map(tab => ({ key: `dyn-${tab.key}`, label: tab.label })),
     panels: panels.join(""),
     // The tab scripts fetch their data as they start. Start them when a
     // dynamic tab is first shown (a click, a restored #tab=, or a jump), so
@@ -899,28 +983,34 @@ function quoteEditorHtml(
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>
       <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename-cancel">Cancel</button>
     </span>`;
-  // Keep the site's preview, checklist and variant Save in reach. Publish
-  // still opens Activation, which owns preflight and per-site confirmation.
+  // The same bar over every tab. Publish only opens Activation, which owns preflight and per-site confirmation;
+  // the funnel's name and activity are changed in one place, under Screens, Name.
   const head = inspectorV2 ? `<div class="lg-editor-head">
+    <a class="lg-top-back" href="/admin/leadgen/quotes" aria-label="Back to Funnels">‹<span> Funnels</span></a>
     ${title}
+    ${statusBadge(q.status)}
     <details class="builder-menu builder-context">
-      <summary title="Settings">Settings · ${statusBadge(q.status)} ⋯</summary>
+      <summary title="Settings" aria-label="Settings">⋯</summary>
       <div class="builder-pop">
-        <h3 class="builder-group" data-quote-settings-title>Settings of ${escapeHtml(q.quote_name)}</h3>
-        <a href="/admin/leadgen/quotes">‹ Funnels</a>
-        ${builderNavigation(brand)}
-        <button type="button" id="lg-quote-rename" aria-label="Rename this funnel">Rename funnel</button>
-        ${rename}
-        <div><span class="lg-chip" data-quote-activity><strong>${escapeHtml(q.activity)}</strong></span>${verticalChips}</div>
-        <button type="button" id="lg-publish-goto" data-goto-tab="activation">Publish&#8230;</button>
+        <b role="heading" aria-level="3" data-quote-settings-title>Settings of ${escapeHtml(q.quote_name)}</b>
+        <button type="button" id="lg-quote-rename" data-name-field="name">Rename funnel</button>
+        <button type="button" data-name-field="activity">Activity</button>
+        <button type="button" data-top-checks>Checks</button>
         ${renderPublishBadge(activation?.activation_preflight ?? null, true)}
+        ${builderNavigation(brand)}
         <span class="lg-editor-pubid">Reference id: ${escapeHtml(q.public_id)}</span>
       </div>
     </details>
     <span class="lg-editor-spacer"></span>
-    <span id="lg-site-chip">Preview in: ${renderSiteSelect("lg-site-select", sites)}</span>
     ${checklist.html}
+    <button type="button" id="lg-preview-show" class="btn btn-outline" aria-label="Preview" aria-expanded="false" aria-controls="lg-preview">▶<span> Preview</span></button>
+    <button type="button" id="lg-publish-goto" class="btn btn-outline" data-goto-tab="activation">Publish</button>
     <button type="button" id="lg-variant-save" class="btn btn-primary">Save</button>
+    <section id="lg-preview" aria-label="Funnel preview" hidden>
+      <label id="lg-site-chip">Preview in ${renderSiteSelect("lg-site-select", sites)}</label>
+      <p role="status" hidden></p>
+      <div data-preview-stage></div>
+    </section>
   </div>` : `<div class="lg-editor-head">
     <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
     ${title}
@@ -954,8 +1044,8 @@ function quoteEditorHtml(
   // confirmed zero real callers anywhere; the board's own §8.2 M5 per-
   // funnel-column template picker is the current, live mechanism (quotes-
   // tabs/funnel.ts's `data-template-picker` pickchip).
-  const subtabs = `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
-  <button type="button" class="lg-qtab active" data-tab="builder">${inspectorV2 ? "Board" : "Funnel builder"}</button>
+  const subtabs = inspectorV2 ? quoteTabs(dynamicTabs.names) : `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
+  <button type="button" class="lg-qtab active" data-tab="builder">Funnel builder</button>
   <button type="button" class="lg-qtab" data-tab="templates">Templates</button>
   <button type="button" class="lg-qtab" data-tab="themes">Themes</button>
   <button type="button" class="lg-qtab" data-tab="ab">A/B</button>
@@ -1003,7 +1093,7 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }
