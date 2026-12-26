@@ -129,6 +129,7 @@ export interface Order {
   plans: Letter[]; line?: false;
   /** Plans and line in one Checkout, Payment in another on the same screen. */ apart?: true;
   /** Two whole Checkouts on the same screen, each with plans, line and Payment. */ twice?: true;
+  /** The funnel has a Back button. */ back?: true;
   /** T's Regular price in the editor's box, in cents. */ typedT?: number;
   /** Plan source App account; `identity`: Buyer identity App account too. */ app?: "plans" | "plans and identity";
   width?: number; before?(side: Cards): void;
@@ -180,6 +181,8 @@ export async function openShop(order: Order) {
   const quote = await ok("POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok("PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: own.map((section_id, position) => ({ section_id, position })) });
   await ok("PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: first, position: 0 }] });
+  if (order.back) await ok("PUT", `/funnels/${quote.funnels[0].public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" },
+    back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   const { id: quoteId } = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
   sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('t48', ?, 1, 'plans')").run(quoteId);
 

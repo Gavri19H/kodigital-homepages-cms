@@ -1,4 +1,4 @@
-// T48 joined with "already paid": a buyer whose free trial has started comes back to the checkout by Back and by a reload.
+// T48 joined with "already paid": a buyer whose free trial has started comes back to the checkout by the page's own Back button and by a reload.
 // 'Payment successful!' stands there once in place of plans, line, crossed price and Pay, although the page has a second
 // Checkout; there is one subscription, and no price is asked for any more. F has the crossed price, T has the line alone.
 // One request that the second Checkout had already sent when the buyer paid is allowed, and printed.
@@ -17,7 +17,7 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
     ["two whole Checkouts, T with the line", { plans: ["T"], twice: true }],
     ["Plans and line in one, Payment in the other, T", { plans: ["T"], apart: true }],
   ])("%s: pay once, Back, reload", async (name, order) => {
-    const s = shop = await openShop(order), { page, side } = s;
+    const s = shop = await openShop({ ...order, back: true }), { page, side } = s;
     const posts: string[] = [];
     page.on("request", r => { if (r.method() === "POST") posts.push(new URL(r.url()).pathname); });
     const before = await s.payable();
@@ -46,7 +46,7 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
       return page.screenshot({ path: `${process.env.HAND_PICTURES ?? "/tmp"}/paid-${name.replace(/\W+/g, "-")}-${how}.png` });
     }
     expect(end.text).toContain(THANKS);
-    const back = s.moments.length; await page.goBack(); await paidPage("Back", back);
+    const back = s.moments.length; await page.getByRole("button", { name: "Back", exact: true }).filter({ visible: true }).first().click(); await paidPage("Back", back);
     const again = s.moments.length; await page.reload(); await paidPage("reload", again);
 
     const late = prices(paidAt, thanked), after = prices(thanked);
