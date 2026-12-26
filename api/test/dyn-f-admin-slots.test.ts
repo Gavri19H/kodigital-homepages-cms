@@ -83,7 +83,8 @@ describe("empty admin registries", () => {
     // contract scr-offers-list#A1, L9b-18
     // With empty registries the unified list includes the seeded traffic split.
     // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
-    ["offers", "d17040c11271336631eaadec604543f5568f88e9b63a708dab9c4e3ebc3c01d0"],
+    // Order in '+ Lead offer' goes to the server as typed (typedNumber, ui-offers.ts); with the ui-offers.ts of bd06efc68 the page is d17040c1… again.
+    ["offers", "a07330f060e9dbdd65223bc888c0564752f22a6acfb363c00839985ebaa407a2"],
     // #11 (C7): both auction pages share LG_AUCTIONS_STYLES, whose price-column rule changed
     // (shown for every offer) and whose manual-card rules went (156f2461…, 2f56ca1c… before).
     // The editor also lost the moved Settings fields, Type and the manual card mode, gained
@@ -100,7 +101,8 @@ describe("empty admin registries", () => {
     // field name; with the ui-rules-builder.ts of 2f3f04d0e the page is 48307398… again, nothing else differs.
     // Orders and priorities as typed: the rule form sends the number that stands in the box (typedPriority, seven lines with the blank one;
     // "priority: typedPriority()"); with the ui-rules-builder.ts of b756fbf1b the page is 70293ac2… again, nothing else differs.
-    [auctionPath, "6a121409c9cb707a81b853d7c050432956bcd0bf86b1310fee809925a4456071"],
+    // Order in a split too, by the same typedNumber (ui-auctions.ts, ui-offers.ts); with both files of bd06efc68 the page is 6a121409… again.
+    [auctionPath, "d620dd3488eedce82ef3723365073b3b4a66e7fc8efa89678279dd6b9e857461"],
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.
