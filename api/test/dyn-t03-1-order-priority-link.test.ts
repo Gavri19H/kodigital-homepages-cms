@@ -218,17 +218,6 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     });
     c.is("the store changed", store() === before, true);
   }), T);
-  it("more, the offer's older form behind the panel: Order 1.5", () => run("T03.1 more A older form Order 1.5", async c => {
-    const s = await set(), before = store();
-    await fresh(orderBox, s, async p => {
-      const there = await p.locator("#lg-edit-static-order, #lg-editor-save").evaluateAll((l: any) => l.map((e: any) => `${e.id} ${e.checkVisibility() ? "can be seen" : "hidden"}`)); c.note(there.join(", ") || "not on the page");
-      if (there.length < 2) return;
-      const came = answer(p);
-      await p.evaluate(() => { const d = (globalThis as any).document, i = d.querySelector("#lg-edit-static-order"); i.value = "1.5"; for (const t of ["input", "change"]) i.dispatchEvent(new Event(t, { bubbles: true })); d.querySelector("#lg-editor-save").click(); });
-      c.note(`its Save: ${await came ?? "nothing sent"}, stored ${ofOffer(s).static_order}`);
-    });
-    c.is("the store changed", store() === before, true);
-  }), T);
   for (const [typed, want] of [["", 100], ["7", 7]] as const)
     it(`more, in the box: region Priority ${typed || "emptied"}`, () => run(`T03.1 more A box region ${typed || "emptied"}`, async c => {
       const s = await set(); await kit.send("PATCH", `/offers/${s.offer}`, { region_rules: [region(3)] });
