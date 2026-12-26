@@ -413,6 +413,16 @@ export function otherConfirmations(quote: string): Confirmation[] {
   return [...pending.values()];
 }
 
+/** The attempts of this browser that a tab has sent to the card company. A declined one is off the list.
+ *  Undefined when the browser doesn't let its tabs share anything. */
+export function confirmingAttempts(quote: string): string[] | undefined {
+  const prefix = pendingKey(quote);
+  try {
+    const storage = window.localStorage;
+    return Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(key => key?.startsWith(prefix)).map(key => key!.slice(prefix.length));
+  } catch { return undefined; }
+}
+
 export function cleanPayProReturnUrl(url: URL): URL {
   // The return endpoint appends its outcome after any existing quote parameters.
   let outcomes = url.searchParams.get(PAYPRO_RETURN) === "1" ? url.searchParams.getAll("outcome").length : undefined;

@@ -391,9 +391,9 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
   };
   try {
     // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
-    const { paymentId, fallbackSource } = attemptPayment(attempt);
+    const { paymentId, fallbackSource, visitor } = attemptPayment(attempt);
     await updateAttempt(c.env.DB, attempt.attemptId, {
-      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource }),
+      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource, visitor }),
     });
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
@@ -402,15 +402,15 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
 }
 
 function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, ...receipt } =
+  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, ...receipt } =
     JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment;
   return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 
-type AttemptPayment = { paymentId?: string; fallbackSource?: { offerId: string; productId: string } };
+type AttemptPayment = { paymentId?: string; visitor?: string; fallbackSource?: { offerId: string; productId: string } };
 function attemptPayment({ resultJson }: PayAttempt): AttemptPayment {
-  const { paymentId, clientSecret, fallbackSource } = JSON.parse(resultJson ?? "{}") as AttemptPayment & { clientSecret?: string };
-  return { paymentId: paymentId ?? PAYMENT_SECRET.exec(clientSecret ?? "")?.[1], fallbackSource };
+  const { paymentId, clientSecret, fallbackSource, visitor } = JSON.parse(resultJson ?? "{}") as AttemptPayment & { clientSecret?: string };
+  return { paymentId: paymentId ?? PAYMENT_SECRET.exec(clientSecret ?? "")?.[1], fallbackSource, visitor };
 }
 
 // The bank's address opened in a browser without the purchase's cookie: the card company's secret is the proof.
