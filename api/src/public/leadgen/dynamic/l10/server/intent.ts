@@ -856,12 +856,12 @@ async function verifyLegacyConfirmation(
   if (!buyer.userId) await verifyRecoveredEmail(api, sub, buyer.email);
 }
 
-// One browser, one typed address, one offer: any plan of it is the same membership, an extra is not.
+// One browser, one typed address, one offer: any plan of it is the same membership.
 // The address alone never tells two buyers apart.
-async function visitorDigest(c: PaymentContext, { quoteId, offer, product }: Selection, buyer: Buyer): Promise<string | undefined> {
+async function visitorDigest(c: PaymentContext, { quoteId, offer }: Selection, buyer: Buyer): Promise<string | undefined> {
   const session = readCookie(c.req.header("Cookie") ?? null, "ko_sid");
   if (buyer.userId || !session) return;
-  const digest = await crypto.subtle.digest("SHA-256", utf8.encode(JSON.stringify([session, buyer.email, quoteId, offer.id, offer.mode, product.addon ? product.id : ""])));
+  const digest = await crypto.subtle.digest("SHA-256", utf8.encode(JSON.stringify([session, buyer.email, quoteId, offer.id, offer.mode])));
   return base64UrlEncode(new Uint8Array(digest));
 }
 
