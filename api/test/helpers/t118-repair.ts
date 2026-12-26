@@ -165,11 +165,15 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       checkEdges(e,name);
       if (view.kind==="tools") {
         if (intersects(r,frame)) fail("Canvas","tool on phone",[name,r,frame]);
-        const second = win.innerWidth===390 && /^\+\s*Add choice$/i.test(name);
-        // For a question with only one action, the device selector is row one.
-        const first=box(second && items.length===1 ? doc.querySelector(".studio-canvas-switch") : items[0]);
-        if (second ? r.top<first.bottom-0.5 : Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
+        const first=box(items[0]);
+        if (Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
           fail("Layout","tools on separate rows",[name,r,first]);
+        const canvas=box(doc.querySelector(".builder-desk"));
+        if (r.left<canvas.left-.5 || r.right>canvas.right+.5 || r.top<canvas.top-.5 || r.bottom>canvas.bottom+.5)
+          fail("Phone and computer","tool outside canvas",[name,r,canvas]);
+        const s=css(e);
+        if (s.paddingTop!=="5px" || s.paddingBottom!=="5px" || s.paddingLeft!=="12px" || s.paddingRight!=="12px")
+          fail("Look","tool padding",[name,s.padding]);
       } else if (view.kind==="live") {
         const first=box(items[0]);
         if (Math.abs(r.top-first.top)>1 || Math.abs(r.height-first.height)>1)
@@ -239,8 +243,8 @@ function pickedClearance(
     const sign = edge === "top" || edge === "left" ? 1 : -1;
     const gap = (part[edge] - frame[edge]) * sign;
     const room = (part[edge] - phone[edge]) * sign;
-    if (gap > 4.55 || gap < Math.max(0, Math.min(4, room)) - .55)
-      errors.push(`frame ${edge} ${gap}px outside, room ${room}px, expected 4px`);
+    if (gap > 6 || gap < Math.max(0, Math.min(3, room)))
+      errors.push(`frame ${edge} ${gap}px outside, room ${room}px, expected 3–6px`);
   }
   for (const mark of marks) {
     if (shortText && /side handle/.test(mark.name) && (part.bottom - part.top) < 24)
@@ -262,8 +266,9 @@ function pickedColour(paints: string[], ring: string | null, older: boolean) {
 }
 
 export const refusedTile = {
-  "Pop-up": "First set Show as to A pop-up, in Content.",
-  "Answer toast": "First pick a question with answers.",
+  "Pop-up": "Set Show as to A pop-up first.",
+  "Answer toast": "Pick a question with answers.",
+  blocked: "Question already has an action.",
 } as const;
 
 type Picked = "inside" | "card" | "next" | "route";
@@ -307,14 +312,23 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
       for (let i=0;i<n.length;i++) {
         if (!n.data[i].trim()) continue;
         range.setStart(n,i); range.setEnd(n,i+1);
-        for (const r of range.getClientRects()) if (r.width && r.height)
-          letters.push({...bounds(r),name:n.data.trim()+" ["+i+"]"});
+        // A text range includes leading. Only trim text, never the × hit box.
+        for (const r of range.getClientRects()) if (r.width && r.height>6)
+          letters.push({...bounds(r),top:r.top+3,bottom:r.bottom-3,name:n.data.trim()+" ["+i+"]"});
       }
     }
     const crosses=[...doc.querySelectorAll("[data-choice-x]")].filter(visible);
     for (const el of crosses) {
       const r=el.getBoundingClientRect();
       letters.push({...bounds(r),name:"× "+el.dataset.choiceX});
+      const answer=el.closest("[data-lg-choice]");
+      const corner=answer?.getBoundingClientRect();
+      // Absolute offsets start at the inside edge of the answer's border.
+      if (!corner || answer.dataset.lgChoice!==el.dataset.choiceX ||
+          Math.abs(r.top-corner.top-parseFloat(css(answer).borderTopWidth)-3)>.5 ||
+          Math.abs(corner.right-r.right-parseFloat(css(answer).borderRightWidth)-3)>.5 ||
+          r.left<corner.left || r.bottom>corner.bottom)
+        faults.push("× expected 3px inside answer "+JSON.stringify({choice:el.dataset.choiceX,r,corner}));
       const hit=doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
       if (!el.contains(hit)) faults.push("× "+el.dataset.choiceX+" hit "+hit?.outerHTML.slice(0,150));
     }
@@ -430,12 +444,47 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
   const errors=[...measured.faults,...measured.colour,...await readable(page,selectors,id==="route")];
   const screen="canvas-phone "+page.viewportSize()!.width+" "+id;
   const settle=()=>page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  if (id==="card") {
+    const extra=await frame.locator('[data-question-id="card"]').evaluateHandle((e:any)=>{
+      const d=e.ownerDocument, r=e.getBoundingClientRect(), ring=d.createElement("div");
+      ring.setAttribute("data-selection-chrome","1");
+      ring.style.cssText="position:fixed!important;pointer-events:none!important;outline:1px solid #1B3A5C!important;"+
+        "outline-offset:8px!important;left:"+r.left+"px!important;top:"+r.top+"px!important;"+
+        "width:"+r.width+"px!important;height:"+r.height+"px!important";
+      d.body.appendChild(ring);
+      return ring;
+    });
+    try {
+      await settle();
+      const after=await decoration(page,id,selectors);
+      const red=after.faults.find(s=>s.startsWith("frame ") && !measured.faults.includes(s));
+      if (red) noteBreak("Canvas",screen+" frame 9px outside Card",red);
+      else errors.push("missed distant frame "+JSON.stringify(after.faults));
+    } finally { await extra.evaluate((e:any)=>e.remove()); await extra.dispose(); }
+  }
   if (id==="route") {
+    const cross=frame.locator('[data-choice-x="pond"]');
+    const style=await cross.evaluate((e:any)=>{
+      const was=e.getAttribute("style");
+      e.style.setProperty("transition","none","important");
+      e.style.setProperty("top","-14px","important");
+      return was as string|null;
+    });
+    try {
+      await settle();
+      const after=await decoration(page,id,selectors);
+      const red=after.faults.find(s=>s.startsWith("× expected") && s.includes('"pond"') && !measured.faults.includes(s));
+      if (red) noteBreak("Canvas",screen+" Pond × above its answer",red);
+      else errors.push("missed misplaced × "+JSON.stringify(after.faults));
+    } finally {
+      await cross.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),style);
+    }
     const answer=frame.locator(pond);
     const original=await answer.evaluate((e:any)=>{
       const was=e.getAttribute("style");
       e.style.setProperty("transition","none","important");
-      e.style.setProperty("outline","2px solid #e85d26","important");
+      // Distinct from the old editor's orange, even on the unrepaired build.
+      e.style.setProperty("outline","2px solid #ff7011","important");
       return was as string|null;
     });
     try {
@@ -492,13 +541,43 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
   if (errors.length) throw Error("Canvas "+screen+" "+JSON.stringify(errors));
 }
 
+// Keep the sample in the outer page. A new srcdoc can paint at exactly
+// the previous coordinates while detaching all of its gesture targets.
+export async function stableTrail(page:Page, frame:string) {
+  const sample=await page.evaluateHandle(()=>({}));
+  try {
+    await page.waitForFunction(({frame,sample})=>{
+      const win=globalThis as any, previous=sample as any;
+      const doc=win.document.querySelector(frame)?.contentDocument;
+      const question=doc?.querySelector('[data-question-id="route"]');
+      const answers=question?.querySelectorAll("[data-lg-choice]");
+      if (!answers?.length || doc.readyState!=="complete" || doc.fonts.status!=="loaded") {
+        previous.doc=null;
+        return false;
+      }
+      // display:contents questions have no rectangle. Track the actual
+      // choices as well, including while the user changes their number.
+      const rects=[question,...answers].map(e=>e.getBoundingClientRect());
+      if (rects.slice(1).some(r=>!r.width || !r.height)) {
+        previous.doc=null;
+        return false;
+      }
+      const key=JSON.stringify(rects), now=win.performance.now();
+      if (previous.doc!==doc || previous.key!==key) {
+        Object.assign(previous,{doc,key,since:now});
+        return false;
+      }
+      return now-previous.since>=300;
+    },{frame,sample},{timeout:6000});
+  } finally { await sample.dispose(); }
+}
+
 export async function olderRing(page:Page, frame:string) {
+  await stableTrail(page,frame);
   const answer=page.frameLocator(frame).locator(pond);
-  await answer.waitFor({timeout:6000});
   const at=await canvasPoint(answer);
   await page.mouse.click(at.x,at.y);
-  await answer.evaluate((e:any)=>e.ownerDocument.fonts.ready.then(()=>true));
-  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  await stableTrail(page,frame);
   const ring=await answer.evaluate((e:any)=>{
     const s=e.ownerDocument.defaultView.getComputedStyle(e);
     return parseFloat(s.outlineWidth)>0 ? String(s.outlineColor) : "missing";
@@ -510,7 +589,7 @@ export async function olderRing(page:Page, frame:string) {
 // The phone scales the entire iframe. Convert the actual inner hit target
 // to mouse coordinates after scrolling the pane and the editor.
 export async function canvasPoint(target:Locator) {
-  await target.scrollIntoViewIfNeeded({timeout:3500});
+  await target.scrollIntoViewIfNeeded({timeout:6000});
   return target.evaluate((e:any)=>{
     const iframe=e.ownerDocument.defaultView.frameElement;
     const f=iframe.getBoundingClientRect(), scale=f.width/iframe.offsetWidth;

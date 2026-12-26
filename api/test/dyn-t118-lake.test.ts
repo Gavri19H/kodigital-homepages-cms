@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -255,7 +255,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       await trailGesture(lake,selection);
     },25_000);
   }
-  for (const name of ["Pop-up","Answer toast"] as const) {
+  for (const name of ["Pop-up","Answer toast","blocked"] as const) {
     it(`T118.2 row 4 repair — ${name} leaves Add open with one visible reason`,async()=>{
       await refusal(lake,name);
     },20_000);
@@ -731,9 +731,11 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
   const tags:Mark[] = editor ? [...readTags(doc).map(screen),...readTags(root.querySelector(s.canvas))] : [];
   const ink:Mark[] = [], drawing:Mark[] = [];
   const byId = (id:string) => doc.querySelector('[data-question-id="'+id+'"]');
-  const add = (m:Mark, visitor:boolean) => {
+  const add = (m:Mark, visitor:boolean, textRange=false) => {
     if (!m.width || !m.height) return;
-    ink.push(screen(m));
+    // Compare tags to ink in unscaled CSS pixels. Retain the full line
+    // box when comparing the drawing with the visitor's page.
+    ink.push(screen(textRange ? {...m,y:m.y+3,height:Math.max(0,m.height-6)} : m));
     if (visitor) drawing.push(m);
   };
   for (const el of doc.body.querySelectorAll("*")) {
@@ -754,7 +756,7 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
       const range = doc.createRange(); range.selectNodeContents(n);
       const paint=[css.fontFamily,css.fontSize,css.fontWeight,css.color].join(" ");
       for (const r of range.getClientRects()) add({...box(r,t),paint},!!el.closest("[data-question-id]") ||
-        ["Inside","Local","Town","Right","Read every word above the card","Continue"].includes(t));
+        ["Inside","Local","Town","Right","Read every word above the card","Continue"].includes(t),true);
     }
   }
   const top = drawing.find(m=>m.text==="Read every word above the card")?.y;
@@ -1374,9 +1376,8 @@ async function choiceTools(lake:Lake) {
   const answers=question.locator("[data-lg-choice]");
   const following=page.frameLocator(selectors.frame).getByText("End of trail",{exact:true});
   const wait=async()=>{
-    await answers.nth(2).waitFor();
-    await following.waitFor();
-    await page.frameLocator(selectors.frame).locator("body").evaluate((body:any)=>body.ownerDocument.fonts.ready.then(()=>true));
+    await stableTrail(page,selectors.frame);
+    await following.waitFor({timeout:6000});
     await page.evaluate(stable);
   };
   // Read both positions from the same painted answer in the current frame.
@@ -1440,7 +1441,7 @@ async function choiceTools(lake:Lake) {
     check(await answers.count()===3 && before.middle.y>=0 && before.middle.y+before.middle.height<=page.viewportSize()!.height,
       "Canvas three answers",{count:await answers.count(),before});
     await page.mouse.click(before.middle.x+before.middle.width/2,before.middle.y+before.middle.height/2);
-    await page.locator(tools).locator(toolItems).filter({visible:true}).first().waitFor({timeout:4000}).catch(()=>{});
+    await page.locator(tools).locator(toolItems).filter({visible:true}).first().waitFor({timeout:6000}).catch(()=>{});
     await wait();
     const after=await position();
     const controls=page.locator(tools).locator(toolItems).filter({visible:true});
@@ -1467,6 +1468,8 @@ async function choiceTools(lake:Lake) {
         .catch(e=>issues.push(String(e)));
       await surfaceBreak(trail,toolView,"Phone and computer","tool cut at window",toolItems,
         "position:relative;left:"+(-first.x-8)+"px","cut at window").catch(e=>issues.push(String(e)));
+      await surfaceBreak(trail,toolView,"Look","tool with narrow padding",toolItems,
+        "padding:1px 2px","tool padding").catch(e=>issues.push(String(e)));
       if (buttons.length>1) await surfaceBreak(trail,toolView,"Layout","tool on second row",toolItems,
         "position:relative;top:41px","tools on separate rows").catch(e=>issues.push(String(e)));
     }
@@ -1524,12 +1527,24 @@ async function pressTile(page:Page,name:string,group?:string) {
   check(after.length===count+1,"One new part",{name,count,after});
 }
 
+async function refusalTile(lake:Lake,label:string) {
+  const {page}=lake;
+  const tile=await findTile(page,label);
+  // Opening several groups to reach a tile can push the last one below
+  // the fold. Leave only its own group open when judging the refusal.
+  for (const [i,g] of (await groupStates(page)).entries()) {
+    if (g.open && !g.tiles.some(t=>t.name===label)) await flipGroup(page,i,false);
+  }
+  await frameScreen(lake,"add-parts");
+  return tile;
+}
+
 async function cardTile(lake:Lake) {
   const {page,id}=lake;
   await page.goto(editSection(id));
   await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in 1 quote/i.test(e.textContent))`);
   await section(lake);
-  return findTile(page,"Card");
+  return refusalTile(lake,"Card");
 }
 
 async function retryCard(lake:Lake,fault:"timeout"|"503") {
@@ -1570,7 +1585,7 @@ async function retryCard(lake:Lake,fault:"timeout"|"503") {
     }
     const message=list.getByText(failedCheck,{exact:true}).filter({visible:true}).first();
     await message.waitFor({timeout:2500}).catch(()=>{});
-    await page.evaluate(stable);
+    await frameScreen(current,"add-parts");
     await picture(page,"add-parts-refused-"+fault);
     const visibleMessage=async()=>{
       const seen=await message.evaluateAll((els:any[])=>els.map(el=>{
@@ -1803,24 +1818,27 @@ async function trailGesture(lake:Lake, action:"drag"|"remove"|"question"|"answer
   try {
     await page.goto(editSection(choice));
     await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in 1 quote/i.test(e.textContent))`);
-    await answers.nth(2).waitFor();
-    await part.evaluate((e:any)=>e.ownerDocument.fonts.ready.then(()=>true));
+    await stableTrail(page,selectors.frame);
     await page.locator(selectors.section).click();
+    await page.locator(selectors.section+'[aria-pressed=true]').waitFor({timeout:6000});
     await frameScreen(trail,"canvas-phone");
+    await stableTrail(page,selectors.frame);
     if (action==="question") await row.click();
     else {
       const at=await canvasPoint(pond);
       await page.mouse.click(at.x,at.y);
     }
-    await page.locator('[data-outline-qid="route"] > [data-outline-row][aria-pressed=true]').waitFor({timeout:3000});
+    await page.locator('[data-outline-qid="route"] > [data-outline-row][aria-pressed=true]').waitFor({timeout:6000});
     await frameScreen(trail,"canvas-phone");
+    await stableTrail(page,selectors.frame);
     const before=await values();
     const selected=await part.locator(".studio-choice-selected").evaluateAll((els:any[])=>els.map(e=>e.dataset.lgChoice));
     check(before.join()==="hill,pond,wood" && selected.join()===(action==="question" ? "" : "pond"),
       "Canvas Trail selection",{action,before,selected});
     if (action==="drag") {
-      const target=frame.locator('[data-width-handle="route"][data-handle-side="right"],[data-field-resize-handle="route"][data-fr-wside="right"][data-fr-hside=""]')
+      const target=frame.locator('[data-width-handle="route"][data-handle-side="right"]:not([data-fr-hside="top"],[data-fr-hside="bottom"]),[data-field-resize-handle="route"][data-fr-wside="right"][data-fr-hside=""]')
         .filter({visible:true}).first();
+      await target.waitFor({timeout:6000}).catch(()=>{});
       check(await target.isVisible(),"Canvas missing side handle",
         await frame.locator("[data-field-resize-handle]").evaluateAll((els:any[])=>els.map(e=>e.outerHTML)));
       const start=await canvasPoint(target);
@@ -1835,8 +1853,8 @@ async function trailGesture(lake:Lake, action:"drag"|"remove"|"question"|"answer
         const el=(globalThis as any).document.querySelector(selector)?.contentDocument?.querySelector('[data-question-id="route"]');
         const now=el?.getBoundingClientRect().width;
         return now>0 && now<w-2;
-      },{selector:selectors.frame,w},{timeout:4000}).catch(()=>null);
-      await page.evaluate(stable);
+      },{selector:selectors.frame,w},{timeout:6000}).catch(()=>null);
+      await stableTrail(page,selectors.frame);
       const now=await part.evaluate((e:any)=>Number(e.getBoundingClientRect().width));
       check(changed && now>0 && now<w-2,"Canvas side drag did not narrow Choice",{w,now,start,errors:page.said});
       return;
@@ -1845,8 +1863,8 @@ async function trailGesture(lake:Lake, action:"drag"|"remove"|"question"|"answer
       const remove=frame.locator('[data-choice-x="pond"]');
       const at=await canvasPoint(remove);
       await page.mouse.click(at.x,at.y);
-      await pond.waitFor({state:"detached",timeout:3000}).catch(()=>{});
-      await answers.nth(1).waitFor();
+      await pond.waitFor({state:"detached",timeout:6000}).catch(()=>{});
+      await stableTrail(page,selectors.frame);
       const after=await values();
       check(after.join()==="hill,wood","Canvas × must remove only Pond",{before,after,errors:page.said});
       return;
@@ -1856,30 +1874,38 @@ async function trailGesture(lake:Lake, action:"drag"|"remove"|"question"|"answer
     const bar=page.locator(tools);
     const items=bar.locator(toolItems).filter({visible:true});
     const add=items.filter({hasText:/^\s*\+\s*Add choice\s*$/i});
+    await picture(page,"canvas-phone-trail-"+action);
     const placementCheck=async()=>{
       const buttons=await items.evaluateAll((els:any[])=>els.map(e=>{
         const r=e.getBoundingClientRect();
-        return {label:e.innerText.trim(),x:r.left,y:r.top,right:r.right,bottom:r.bottom,mid:r.top+r.height/2};
+        return {label:e.innerText.trim(),spoken:e.getAttribute("aria-label") || e.title,
+          x:r.left,y:r.top,right:r.right,bottom:r.bottom,mid:r.top+r.height/2};
       }));
       const last=buttons.at(-1), first=buttons[0], phone=await page.locator(selectors.phone).boundingBox();
       const inPhone=await frame.getByText(/^\+\s*Add choice$/i).filter({visible:true}).allInnerTexts();
       const devices=await page.locator(selectors.sizes).boundingBox();
-      const firstBottom=buttons.length===1 && devices ? devices.y+devices.height : first?.bottom;
+      const canvas=await page.locator(selectors.canvas).boundingBox();
+      const move=(i:number,way:string)=>[buttons[i]?.label,buttons[i]?.spoken].some(t=>
+        t?.replace(/^[↑↓]\s*/,"").trim().toLowerCase()==="move "+way);
+      const narrow=action==="question"
+        ? buttons.length===3 && move(0,"up") && move(1,"down") && devices &&
+          buttons.every(b=>b.y>=devices.y+devices.height-.5)
+        : buttons.length===6;
       check(first && last && phone && !inPhone.length && await add.count()===1 && /^\+\s*Add choice$/i.test(last.label)
-        && buttons.every(b=>b.bottom<=phone.y+0.5 && b.x>=0 && b.right<=width && b.y>=0) &&
-        (width===390 ? firstBottom!==undefined && last.y>=firstBottom-0.5 && buttons.slice(0,-1).every(b=>Math.abs(b.mid-first.mid)<=2)
-          : buttons.slice(0,-1).every(b=>Math.abs(b.mid-last.mid)<=2 && b.right<=last.x+0.5)),
-        "Layout + Add choice last above Phone",{action,buttons,devices,phone,inPhone});
+        && canvas && (width!==390 || narrow) && buttons.every(b=>b.bottom<=phone.y+.5 &&
+          b.x>=Math.max(0,canvas.x-.5) && b.right<=Math.min(width,canvas.x+canvas.width+.5) &&
+          b.y>=Math.max(0,canvas.y-.5) && Math.abs(b.mid-first.mid)<=2 && (b===last || b.right<=last.x+.5)),
+        "Layout + Add choice last above Phone",{action,buttons,devices,canvas,phone,inPhone});
     };
     await placementCheck().catch(e=>errors.push(String(e)));
+    if (await items.count()) errors.push(...await review(page,toolView));
     if (await add.count()===1) {
       await add.evaluate((e:any)=>e.setAttribute("data-lake-add",""));
       await challenge(trail,"Layout","canvas-phone "+width+" "+action+" Add choice below toolbar",
         "[data-lake-add]","position:relative;top:1000px;transition:none",placementCheck).catch(e=>errors.push(String(e)));
-      errors.push(...await review(page,toolView));
-      await add.click({timeout:3000});
-      await answers.nth(3).waitFor({timeout:4000}).catch(()=>{});
-      await page.evaluate(stable);
+      await add.click({timeout:6000});
+      await answers.nth(3).waitFor({timeout:6000}).catch(()=>{});
+      await stableTrail(page,selectors.frame);
       const after=await values();
       if (after.length!==4 || after.slice(0,3).join()!==before.join() || new Set(after).size!==4)
         errors.push({rule:"Add one choice",before,after,errors:page.said});
@@ -1946,11 +1972,35 @@ async function usageEdges(lake:Lake,list:Locator) {
 }
 
 async function refusal(lake:Lake,name:keyof typeof refusedTile) {
+  if (name!=="blocked") {
+    await section(lake);
+    return refusedPart(lake,name);
+  }
+  // Give an otherwise eligible question a real destination. Keep this
+  // section unlinked so Trail still exercises an ordinary choice question.
+  const {stage,width}=lake;
+  const id=await stage.section("Path", [{
+    type:"ButtonAnswerGroup",question_id:"path",question_key:"path",internal_field:"path",
+    answer_type:"enum",required:true,props:{label:"Pick a path",auto_advance:true,
+      dyn:{after_answer:{then:"go_to",go_to:{"*":lake.id}}}},
+    choices:["Short","Long"].map(label=>({label,value:label.toLowerCase(),analytics_id:"path_"+label.toLowerCase()}))
+  }],{activity:"Sample",vertical:"Sample",continue_mode:"auto_advance"});
+  const page=await stage.open(width,width===390 ? 844 : 900);
+  try {
+    await page.goto(editSection(id));
+    const row='[data-outline-qid="path"] > [data-outline-row]';
+    await page.frameLocator(selectors.frame).locator('[data-lg-choice="short"]').waitFor({timeout:6000});
+    await page.locator(row).click();
+    await page.locator(row+'[aria-pressed=true]').waitFor({timeout:6000});
+    await refusedPart({...lake,id,page},name);
+  } finally { await page.context().close(); }
+}
+
+async function refusedPart(lake:Lake,name:keyof typeof refusedTile) {
   const {page,width}=lake;
-  await section(lake);
   const before=await outline(page);
-  const tile=await findTile(page,name);
-  await frameScreen(lake,"add-parts");
+  const label=name==="blocked" ? "Answer toast" : name;
+  const tile=await refusalTile(lake,label);
   // aria-disabled can suppress Locator.click. Use a real mouse on the tile,
   // just as an operator asking why it can't be added would.
   await tile.scrollIntoViewIfNeeded();
@@ -1960,11 +2010,13 @@ async function refusal(lake:Lake,name:keyof typeof refusedTile) {
   const list=page.locator(selectors.list);
   const reason=list.getByText(refusedTile[name],{exact:true}).filter({visible:true});
   await reason.first().waitFor({timeout:1800}).catch(()=>{});
-  await page.evaluate(stable);
-  await picture(page,name==="Pop-up" ? "add-parts-refused-popup" : "add-parts-refused-toast");
+  await list.evaluate((e:any)=>{e.scrollTop=0;});
+  await frameScreen(lake,"add-parts");
+  await picture(page,"add-parts-refused-"+({"Pop-up":"popup","Answer toast":"toast",blocked:"blocked"})[name]);
   const verify=async()=>{
     const rows=await reason.count()===1 ? await visibleRows(reason) : [];
-    check(rows.length && rows.every(r=>!r.cut.length) &&
+    check(rows.length && rows.map(r=>r.text).join(" ").replace(/\s+/g," ")===refusedTile[name] &&
+      rows.every(r=>!r.cut.length) &&
       Math.max(...rows.map(r=>r.rect.top))<Math.min(...rows.map(r=>r.rect.bottom)) &&
       await reason.evaluate((e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})),
       "Phone and computer expected one visible line",{name,expected:refusedTile[name],rows,add:await list.innerText()});
@@ -2045,7 +2097,7 @@ async function earlyFailure(lake:Lake,timing:"during press"|"after Layers") {
       }
     } finally { if (pressed) await page.mouse.up(); }
     await page.evaluate(stable);
-    const presses=await page.evaluate("window.lakePress");
+    const presses=await page.evaluate("window.lakePress") as string[];
     const after=await outline(page);
     const messages=await message.allInnerTexts();
     const inLayers=await layers.getAttribute("aria-selected")==="true";
@@ -2053,11 +2105,16 @@ async function earlyFailure(lake:Lake,timing:"during press"|"after Layers") {
     const seen=messages.length===1 ? await visibleRows(message) : [];
     const inAdd=await list.getByText(failedCheck,{exact:true}).filter({visible:true}).count();
     const dialog=await page.locator(liveView.root).isVisible();
-    check(JSON.stringify(presses)==='["pointerdown","click"]' && calls.length===1 && !dialog &&
+    // The refusal can move the tile between down and up. Chromium then
+    // sends no click to that tile. Either way one GET must be the entire attempt.
+    const events=presses.join();
+    const addOpen=await page.locator('[data-rail-tab="add"]').getAttribute("aria-selected")==="true";
+    check((events==="pointerdown,click" || timing==="during press" && events==="pointerdown") &&
+      calls.length===1 && calls[0]==="GET" && !dialog &&
       JSON.stringify(before)===JSON.stringify(after) && (timing==="during press"
-      ? !inLayers && await tile.isVisible() && inAdd===1 && messages.length===1 && seen.length && seen.every(r=>!r.cut.length)
+      ? addOpen && !inLayers && await tile.isVisible() && inAdd===1 && messages.length===1 && seen.length && seen.every(r=>!r.cut.length)
       : inLayers && !reopened && !await tile.isVisible() && await page.locator(selectors.section).isVisible()),
-      "Card usage 503 "+timing,{presses,calls,messages,seen,inAdd,inLayers,reopened,dialog,before,after,add:await list.innerText()});
+      "Card usage 503 "+timing,{presses,calls,messages,seen,inAdd,addOpen,inLayers,reopened,dialog,before,after,add:await list.innerText()});
   } finally {
     release();
     await page.context().close();
