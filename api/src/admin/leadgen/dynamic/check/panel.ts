@@ -90,6 +90,7 @@ export const checkPanelScript = `
       var remote = [], request = 0, wait = '', drawn = '', opened = Object.create(null);
       // The menu hangs 6 px under the bar's lowest row of buttons, its right edge under Checks; builder-design.ts holds the rest.
       var drawer = panel.closest && panel.closest('[data-studio-drawer]'), chip = document.querySelector('[data-studio-validation-chip]');
+      var saidLine = document.getElementById && document.getElementById('lg-section-error');
       function place() {
         if (!drawer || drawer.hidden || !chip || !chip.getBoundingClientRect) { return; }
         var box = chip.getBoundingClientRect(), wide = document.documentElement.clientWidth, low = box.bottom;
@@ -97,6 +98,8 @@ export const checkPanelScript = `
         Array.prototype.forEach.call(chip.parentNode.children, function (el) {
           if (/^(BUTTON|A|DETAILS)$/.test(el.tagName)) { low = Math.max(low, el.getBoundingClientRect().bottom); }
         });
+        // The line of a refused Save stands under the bar; the menu then hangs under it.
+        if (saidLine && !saidLine.hidden && saidLine.getBoundingClientRect) { low = Math.max(low, saidLine.getBoundingClientRect().bottom); }
         drawer.style.setProperty('--checks-top', Math.max(10, low + 6) + 'px');
         drawer.style.setProperty('--checks-right', Math.max(10, Math.min(wide - box.right, wide - 430)) + 'px');
       }
@@ -305,6 +308,7 @@ export const checkPanelScript = `
       if (drawer) {
         document.addEventListener('click', function () { Promise.resolve().then(place); });
         window.addEventListener('resize', place);
+        if (saidLine && window.MutationObserver) { new MutationObserver(place).observe(saidLine, { attributes: true, childList: true }); }
         window.addEventListener('scroll', place, true);
       }
       studio.on('select', showPart);
