@@ -93,7 +93,12 @@ async function place(): Promise<{ at: Place; page: Page }> {
     await settings(page, "theme-header", "Header", H + "show-the-header"); // the others only stand there while it is on
     const on = control(page, H + "show-the-header").locator("input");
     if (!await on.isChecked()) await control(page, H + "show-the-header").locator("label, input").first().click();
-    await control(page, H + "counter-total").waitFor();
+    await control(page, H + "counter-total").waitFor().catch(async e => {
+      await picture(page, "1-setup-stopped");
+      console.log("T91.1 row 0 PROBE", f === A ? "A" : "B", await on.isChecked(), await page.locator('[data-insp-control]').evaluateAll((a: any[]) => a.filter(x => x.dataset.inspControl.startsWith("theme-header/header")).map(x => x.dataset.inspControl.split("/").pop() + (x.checkVisibility() ? "" : "(HIDDEN)")).join(", ")),
+        await page.locator(`[data-insp-control="${H}counter-total"]`).evaluateAll((a: any[]) => a.map(x => { const out: string[] = []; for (let y = x; y; y = y.parentElement) if (y.hidden || (globalThis as any).getComputedStyle(y).display === "none") out.push(y.outerHTML.slice(0, 200)); return out.join(" ## "); })));
+      throw e;
+    });
     await choose(page, H + "logo", "Site logo (default)"); await choose(page, H + "alignment", "Centre");
     await choose(page, H + "screen-counter-today-s-progress-counter-shown-in-the-header", "Step 5 of 52"); await type(page, H + "counter-total", "9");
     await settings(page, "theme-progress", "Style", "theme-progress/style/style");
