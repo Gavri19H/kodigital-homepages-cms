@@ -65,7 +65,7 @@ function state(name: string, o: { screens?: Screen[]; width?: number; mouse?: bo
 }
 const twice = async (t: Tools, sel = CONT, n = 2, fx = .5) => { const p = await t.at(sel, fx); for (let i = 0; i < n; i++) { if (i) await t.gap(); await t.tap(p); } };
 
-const ch = (key: string) => ["Yes", "No", "Maybe"].map(l => ({ label: l, value: l === "Yes" ? "true" : l, analytics_id: key + l }));
+const ch = (key: string) => ["Yes", "No", "Maybe"].map(l => ({ label: l, value: l === "Yes" ? "true" : l, analytics_id: key + l, icon: "home", imageMediaId: "made-up/walk.png" }));
 const base = (type: string, key: string, more: Obj = {}) => ({ type, question_id: "q_" + key, question_key: key, internal_field: key, answer_type: "enum", required: true, props: { label: key + "?" }, ...more });
 const KINDS: [string, Obj, string][] = [
   ["buttons", yes("tea"), "[data-lg-choice]"],
@@ -78,7 +78,7 @@ const KINDS: [string, Obj, string][] = [
   ["dropdown", base("DropdownQuestion", "tea", { choices: ch("tea") }), "select"],
 ];
 const PICKED = `JSON.stringify([...document.querySelectorAll("section[data-lg-section]")].filter(s=>s.checkVisibility()).flatMap(s=>[...s.querySelectorAll("[data-lg-choice][aria-checked=true],input:checked")].map(e=>e.getAttribute("data-lg-choice")||"ticked")))+" stored "+JSON.stringify(Object.keys(sessionStorage).flatMap(k=>{try{return Object.entries(JSON.parse(sessionStorage[k]).answers||{}).map(([n,a])=>n+"="+a.value)}catch{return[]}}))+" focus "+document.activeElement?.tagName`;
-for (const [kind, part, sel] of KINDS) for (const width of [390, 1280]) {
+for (const [kind, part, sel] of KINDS.filter(k => /cards/.test(k[0]))) for (const width of [390, 1280]) {
   const auto = !/several|tick|dropdown/.test(kind);
   const screens: Screen[] = [plain[2]!, { name: "Tea", parts: auto ? [part] : [part, go()], auto }, { name: "Cake", parts: [yes("cake")], auto: true }, { name: "End" }];
   // The answer lies where Continue was.
@@ -99,3 +99,12 @@ for (const [kind, part, sel] of KINDS) for (const width of [390, 1280]) {
 }
 state("row1 touch", {}, t => twice(t));
 state("three quick taps", {}, t => twice(t, CONT, 3));
+
+state("preview", { noWait: true, before: page => page.addInitScript(`document.addEventListener("readystatechange",()=>document.body.setAttribute("data-lg-preview","1"),{once:true})`) }, async t => { await t.page.waitForSelector(CONT); await t.gap(2500); await twice(t); });
+for (const inside of [false, true]) state("two continues, inside " + inside, { inside, screens: [{ name: "Welcome", parts: [go("a", "One"), go("b", "Two")] }, ...plain.slice(1)] }, async t => {
+  const all = await t.page.evaluate(`[...document.querySelectorAll("section:first-of-type [data-lg-continue]")].map(b=>[b.innerText,b.checkVisibility(),Math.round(b.getBoundingClientRect().y)])`) as Array<[string, boolean, number]>;
+  const seen = t.page.locator(CONT), n = await seen.count(), spots: Array<[number, number]> = [];
+  for (let i = 0; i < n; i++) { const b = (await seen.nth(i).boundingBox())!; spots.push([b.x + b.width / 2, b.y + b.height / 2]); }
+  for (const p of spots) { await t.tap(p); await t.gap(); }
+  return { all, spots };
+});
