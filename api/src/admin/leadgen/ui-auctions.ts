@@ -47,7 +47,7 @@ import {
 import type { Paging } from "./router";
 import { CANONICAL_CARRIER_FIELDS } from "../../public/leadgen/designs/banner-default/styles";
 import { BANNER_DESIGNS } from "../../public/leadgen/designs/registry";
-import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "./ui-offers";
+import { LEADGEN_ELIGIBILITY_REASON_LABELS, TYPED_NUMBER_SOURCE } from "./ui-offers";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages, dynBannerDesigns } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
@@ -2619,7 +2619,7 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
     return shown;
   }
 
-  function ${builder ? "participatingOffers" : "saveParticipating"}() {
+${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "saveParticipating"}() {
     if (!partList) { return; }
     var rows = partList.querySelectorAll('.lg-part-row');
     var offers = [];
@@ -2630,7 +2630,8 @@ const auctionEditorScript = (canPickCappedOffer: boolean, builder: boolean) => `
       var bidEl = rows[i].querySelector('[data-static-bid]');
       var enEl = rows[i].querySelector('[data-part-enabled]');
       var entry = { offer_placement_id: pid, enabled: enEl ? !!enEl.checked : true };
-      if (orderEl && orderEl.value !== '') { entry.static_order = parseInt(orderEl.value, 10); }
+      var order = typedNumber(orderEl, null);
+      if (order !== null) { entry.static_order = order; }
       if (bidEl && bidEl.value !== '') { entry.static_bid_override = Number(bidEl.value); }
       offers.push(entry);
     }
