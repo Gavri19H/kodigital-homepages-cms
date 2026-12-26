@@ -207,16 +207,17 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
 
   /* ---------- second tester: the region rule's Priority box, and a new routing rule ---------- */
 
-  // The box is a number box: it takes no letter but e, so "abc" never stands in it. "1e" and "--" do; the page reads such a box as empty.
-  for (const v of ["1e", "--"]) it(`more, in the box: region Priority ${v}`, () => run(`T03.1 more A box region ${v}`, async c => {
-    const s = await set(), before = store();
+  // The box is a number box: it takes no letter but e, so "abc" never stands in it. "1e" and "--" do. An older rule of the owner's
+  // side: a number box left half typed goes back to the value it had when the person came into it; no sentence is asked for.
+  for (const v of ["1e", "--"]) it(`more, in the box: region Priority ${v} goes back to 7`, () => run(`T03.1 more A box region ${v}`, async c => {
+    const s = await set(), order = ofOffer(s); c.is("set-up: stored", ofRegion(s), [7]);
     await fresh(regionBox, s, async p => {
       const box = p.locator(regionBox.sel).first(), stands = () => box.evaluate((e: any) => [e.value, e.validity.badInput]);
       await typeOver(p, box, v); c.is("set-up: the box holds no number", await stands(), ["", true]);
-      const came = answer(p); await click(p, regionBox.save); const status = await came, said = await reads(p, [PRIORITY, NUMBER], 5000);
-      c.note(`${status ?? "nothing sent"}, "${said}", stored ${ofRegion(s)}`); c.ok("accepted", status === null || status >= 400, status); c.ok("no sentence", !!said); c.is("the typed text is gone", await stands(), ["", true]);
+      const came = answer(p); await click(p, regionBox.save); const status = await came; await p.waitForTimeout(1000);
+      const now = await stands(); c.note(`${status ?? "nothing sent"}, the box ${JSON.stringify(now)}, stored ${ofRegion(s)}`); c.is("the box goes back", now, ["7", false]);
     });
-    c.is("the store changed", store() === before, true);
+    c.is("stored", [ofRegion(s), ofOffer(s)], [[7], order]); c.is("after a reload", await fresh(regionBox, s, p => value(p, regionBox)), "7");
   }), T);
   for (const [typed, want] of [["", 100], ["7", 7]] as const)
     it(`more, in the box: region Priority ${typed || "emptied"}`, () => run(`T03.1 more A box region ${typed || "emptied"}`, async c => {
