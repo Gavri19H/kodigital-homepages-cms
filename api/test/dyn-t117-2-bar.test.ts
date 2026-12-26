@@ -1,6 +1,7 @@
 // T117.2 The same bar everywhere: twelve rows at 390 and 1280, expected values from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
-import { LIGHT, NAVY, OTHER, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, nameIs, onTop, openChecks, openPreview, pick, press, refusedByField, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import { LIGHT, NAVY, OTHER, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, inter, nameIs, onTop, openChecks, openPreview, pick, press, refusedByField, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import { noteBreak } from "./helpers/cms-design";
 import type { Page } from "playwright";
 
 let w: World;
@@ -135,22 +136,41 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     await pick(page, "Launch", "Activation"); expect((await page.evaluate("T117.clicks('body')") as string[]).filter(t => t === "Publish"), "Publish on the page").toEqual(["Publish"]);
   });
 
-  // Rows 13 to 15 were added on S0's word ("no feature is dropped"); they aren't rows of the page.
+  it(`T117.2 row 13 ${width} Inter 400, 600, 700 come with 200 from the same address in both editors, and without them the page opens and saves`, T, async () => {
+    w = await startWorld(width);
+    for (const [what, url] of [["the funnel editor", w.edit], ["a section's editor", w.section]] as const) {
+      w.asks.length = 0; const page = await w.window(); await page.goto(url); await settle(page);
+      await expect.poll(() => inter(page), { message: "Inter loaded in " + what, timeout: 10_000 }).toBe("400, 600, 700");
+      const fonts = w.asks.filter(a => a.font), host = new URL(w.edit).host;
+      expect(fonts.length, what + ": font files").toBeGreaterThan(0); expect(fonts.filter(f => f.status !== 200), what + ": " + JSON.stringify(fonts)).toEqual([]);
+      expect(w.asks.map(a => a.url).filter(u => new URL(u).host !== host), what + ": asked of another host").toEqual([]); await page.context().close();
+    }
+    w.noFonts = true;
+    for (const [url, words] of [[w.section, /Details/], [w.edit, /Welcome/]] as const) {
+      const page = await w.window(); await page.goto(url); await settle(page); const now = await inter(page);
+      expect(now, "the same check without the files").not.toBe("400, 600, 700"); noteBreak("Look", `row 13 ${width}: the font files refused on ${url === w.edit ? "the funnel editor" : "a section's editor"}`, `Inter loaded in the weights "${now}" instead of 400, 600, 700`);
+      expect((await page.evaluate("T117.panel()")) as string, "the page still opens").toMatch(words);
+      if (url === w.edit) { await nameIs(page, "Summer"); await onTop(page, "Save"); await expect.poll(() => w.stored(), { message: "and still saves", timeout: 10_000 }).toBe("Summer"); }
+      await page.context().close();
+    }
+  });
+
+  // Rows 14 to 16 were added on S0's word ("no feature is dropped"); they aren't rows of the page.
   const other = async () => { w = await startWorld(width, { other: true }); await byEdit(w); await pick(w.page, "Screens", "Pages"); expect(await all(w.page), "before the change").not.toContain("Harbour"); return w.page; };
   const choose = async (page: Page) => { await pick(page, "Screens", "Name"); await (await field(page, "Activity")).selectOption(OTHER); };
   const activity = () => String((w.kit.database.prepare("SELECT activity AS a FROM leadgen_quotes").get() as { a: string }).a);
 
-  it(`T117.2 row 13 (added) ${width} a new Activity saved on top: Pages offers its sections without a reload`, T, async () => {
+  it(`T117.2 row 14 (added) ${width} a new Activity saved on top: Pages offers its sections without a reload`, T, async () => {
     const page = await other(); let loads = 0; page.on("load", () => loads++);
     await choose(page); await onTop(page, "Save"); await expect.poll(activity, { message: "stored", timeout: 10_000 }).toBe(OTHER); await settle(page);
     await pick(page, "Screens", "Pages"); await expect.poll(() => all(page), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour"); expect(loads, "no reload").toBe(0);
   });
 
-  it(`T117.2 row 14 (added) ${width} an unsaved value under Settings outlives the Save of a new Activity, saved there Pages offers its sections`, T, async () => {
+  it(`T117.2 row 15 (added) ${width} an unsaved value under Settings outlives the Save of a new Activity, saved there Pages offers its sections`, T, async () => {
     const page = await other(); await pick(page, "Screens", "Settings");
     const boxes = page.locator("input:visible, textarea:visible"), n = await boxes.count(), kinds: string[] = []; let put = -1;
     for (let i = 0; i < n; i++) { const k = await boxes.nth(i).evaluate((e: any) => [e.type, e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.placeholder, e.readOnly || e.disabled ? "locked" : "", e.value].join("/")); kinds.push(k); if (put < 0 && /^(text|textarea|number|url)\//.test(k) && !/search|locked/i.test(k)) put = i; }
-    say(`row 14 ${width}`, kinds); expect(put, "a value to type under Settings: " + JSON.stringify(kinds)).toBeGreaterThanOrEqual(0);
+    say(`row 15 ${width}`, kinds); expect(put, "a value to type under Settings: " + JSON.stringify(kinds)).toBeGreaterThanOrEqual(0);
     const value = /^number/.test(kinds[put]!) ? "7" : "Kept words", values = () => boxes.evaluateAll((L: any[]) => L.map((e) => e.value));
     await boxes.nth(put).fill(value); await choose(page); await onTop(page, "Save"); await expect.poll(activity, { message: "stored", timeout: 10_000 }).toBe(OTHER); await settle(page);
     await pick(page, "Screens", "Settings"); expect(await values(), "the typed value after the Save").toContain(value);
@@ -159,11 +179,11 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     await expect.poll(() => all(page), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour");
   });
 
-  for (const way of ["tab", "Fix"] as const) it(`T117.2 row 15 (added) ${width} the tab changed while Activity is saved: back on Screens by the ${way} the board takes presses`, T, async () => {
+  for (const way of ["tab", "Fix"] as const) it(`T117.2 row 16 (added) ${width} the tab changed while Activity is saved: back on Screens by the ${way} the board takes presses`, T, async () => {
     if (way === "tab") await other(); else { w = await startWorld(width, { other: true, empty: true }); await byEdit(w); }
     const page = w.page; await choose(page); w.hold.name = "reply"; await onTop(page, "Save"); await expect.poll(() => w.held.length, { message: "the save is on its way", timeout: 10_000 }).toBe(1);
     await pick(page, way === "tab" ? "Look" : "Launch", way === "tab" ? "" : "Activation"); w.hold.name = undefined; w.held[0]!.go(); await page.waitForTimeout(1500); await settle(page);
-    if (way === "tab") await pick(page, "Screens"); else { await press(page, "/^Fix/"); await settle(page); }
+    if (way === "tab") await pick(page, "Screens"); else { await press(page, "/^(Fix|Open Funnel Builder$)/"); await settle(page); }
     expect((await top(page)).line).toEqual(["Screens"]); if (way === "Fix") await pick(page, "Screens", "Funnel");
     await press(page, "/New rule/"); await expect.poll(() => all(page), { message: "+ New rule opens its form", timeout: 8000 }).toContain("New routing rule");
   });

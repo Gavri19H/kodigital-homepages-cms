@@ -1,9 +1,7 @@
 // T117: the approved CMS design on the nine screens of the page, 390 and 1280, one check per rule that can be measured and beside it its
 // break. Layout, Side panel and Canvas have nothing to say here, Clear is the reviewer's. Judged: the bar, the tab rows, the Name panel, ⋯, the checklist, the Preview.
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { breakIt, judge, labels, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { FIVE, ROWS, bar, byEdit, inPreview, onTop, openChecks, openPreview, pick, region, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
 import type { Page } from "playwright";
 
@@ -63,7 +61,6 @@ const breaks = (root: string): [Rule, string, string, string][] => [
   ["Phone and computer", "a sheet over the words", js(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>"), out],
 ];
 
-const mineBroken: string[] = [];
 interface Seen { found: Record<string, string[]>; unnoticed: Record<string, string[]> }
 const worlds: World[] = [];
 async function look(s: Screen, width: number): Promise<Seen> {
@@ -95,7 +92,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
         ["Look", "the tabs 2 px lower", `{ const e = document.querySelector('${at("tabs")}'); e.style.position = 'relative'; e.style.top = '2px'; }`, `{ const e = document.querySelector('${at("tabs")}'); e.style.position = ''; e.style.top = ''; }`, () => lineRule(page, first, s.tab)]] as const),
     ] as const) {
       const before = await ask(); await page.evaluate(put); const red = (await ask()).find(x => !before.includes(x)); await page.evaluate(undo);
-      if (red) mineBroken.push(`${rule} | ${where}${what} | red: ${red}`); else if (!(rule === "Look" && seen.found.Look?.length)) note(rule, [what], seen.unnoticed);
+      if (red) noteBreak(rule, where + what, red); else if (!(rule === "Look" && seen.found.Look?.length)) note(rule, [what], seen.unnoticed);
     }
   }
   return seen;
@@ -103,7 +100,6 @@ async function look(s: Screen, width: number): Promise<Seen> {
 
 afterAll(async () => {
   for (const w of worlds) await w.close();
-  const dir = process.env.DESIGN_PICS; if (dir && mineBroken.length) { mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, "BROKEN.md"), mineBroken.join("\n") + "\n"); }
 }, 120_000);
 
 for (const width of [390, 1280]) for (const s of SCREENS) describe(`${s.name} at ${width}`, () => {

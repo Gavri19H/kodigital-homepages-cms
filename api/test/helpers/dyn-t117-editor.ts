@@ -114,6 +114,8 @@ export interface World {
   writes: { method: string; path: string; body: string }[];
   previews: string[]; asked: string[]; held: Held[];
   /** What to do with the next requests: hold the reply of a name save, hold a name save before it is stored, hold East's preview. */
+  /** Requests of the page itself (not of the drawings in its frames): address and, for a font, the status it came with. */
+  asks: { url: string; font: boolean; status: number }[]; noFonts: boolean; section: string; window(): Promise<Page>;
   hold: { name?: "reply" | "before"; east?: boolean }; stay: boolean;
   stored(): string; live(): number; fresh(hash?: string): Promise<Page>; close(): Promise<void>;
 }
@@ -132,7 +134,7 @@ export async function startWorld(width: number, o: { second?: boolean; other?: b
   if (o.second) { const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: SECOND }); await kit.send("PUT", "/variants/" + f.variants[0].public_id, pages); }
   addSite(db as never, "east", "East", "health"); addSite(db as never, "west", "West", "health");
 
-  const w = { kit, id, list: EDITOR + "/admin/leadgen/quotes", edit: `${EDITOR}/admin/leadgen/quotes/${id}/edit`, writes: [], previews: [], asked: [], held: [], hold: {}, stay: false,
+  const w = { kit, id, list: EDITOR + "/admin/leadgen/quotes", edit: `${EDITOR}/admin/leadgen/quotes/${id}/edit`, writes: [], previews: [], asked: [], held: [], asks: [], noFonts: false, section: `${EDITOR}/admin/leadgen/sections/${details.public_id}/edit?quote_id=${id}`, window, hold: {}, stay: false,
     stored: () => String(db.prepare("SELECT quote_name AS n FROM leadgen_quotes WHERE public_id = ?").get(id).n),
     live: () => Number(db.prepare("SELECT COUNT(*) AS n FROM leadgen_site_quotes").get().n),
     async fresh(hash = "") { const page = await window(); await page.goto(w.edit + hash); await settle(page); return page; },
@@ -143,7 +145,15 @@ export async function startWorld(width: number, o: { second?: boolean; other?: b
     page.removeAllListeners("dialog");
     page.on("dialog", d => { w.asked.push(d.type() + ": " + d.message()); (w.stay ? d.dismiss() : d.accept()).catch(() => {}); });
     page.on("pageerror", e => { if (!/serviceWorker/.test(e.message)) process.stdout.write("[page error] " + e.message + "\n"); });
+    page.on("request", r => { try { if (r.frame() === page.mainFrame() && /^http/.test(r.url())) w.asks.push({ url: r.url(), font: false, status: 0 }); } catch { /* no frame yet */ } });
+    page.on("response", r => { try { if (r.request().resourceType() === "font" && r.frame() === page.mainFrame()) w.asks.push({ url: r.url(), font: true, status: r.status() }); } catch { /* the page is gone */ } });
     await page.route("**/*", async route => {
+      if (route.request().resourceType() === "font") {
+        const at = new URL(route.request().url());
+        if (w.noFonts) return route.abort(); if (at.origin !== EDITOR) return route.fallback();
+        const res = await kit.ask(at.pathname + at.search, { method: "GET", headers: route.request().headers() });
+        return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+      }
       const r = route.request(), url = new URL(r.url()), path = url.pathname + url.search, body = r.postData() ?? "", method = r.method();
       if (url.origin !== EDITOR || !/^\/(api\/)?admin\//.test(url.pathname)) return route.fallback();
       const preview = /preview/i.test(path), site = /\b(east|west)\b/i.exec(path + " " + body)?.[1]?.toLowerCase();
@@ -226,6 +236,8 @@ export async function field(page: Page, word: string) {
 }
 export const refusedByField = async (page: Page, word: string): Promise<boolean> => (await field(page, word)).evaluate(e => !e.checkValidity() && document.activeElement === e);
 export const panel = (page: Page) => page.evaluate("T117.panel()") as Promise<string>;
+/** The weights of Inter that the page says are loaded. */
+export const inter = (page: Page) => page.evaluate(`document.fonts.ready.then(() => { const F = [...document.fonts].filter(f => /^["']?Inter["']?$/.test(f.family) && f.status === "loaded").map(f => f.weight.split(" ").map(w => ({ normal: 400, bold: 700 })[w] || +w)); return [400, 600, 700].filter(w => F.some(f => w >= f[0] && w <= (f[1] || f[0]))).join(", "); })`) as Promise<string>;
 export const settings = (page: Page, word: string) => page.evaluate(`T117.settings(${JSON.stringify(word)})`) as Promise<number>;
 export const chosenIn = async (page: Page, word: string): Promise<string> => (await field(page, word)).evaluate(e => (e.selectedOptions?.[0]?.text ?? e.value ?? e.innerText).trim());
 /** EDIT of the page: Screens, Name, field Name. */
