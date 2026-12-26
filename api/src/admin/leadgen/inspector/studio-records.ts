@@ -1081,7 +1081,6 @@ export function studioRecordsScript(): string {
   // Two windows on one theme: only a press made after a refusal stores this window's choice. A press is counted when it is
   // made: both saves of the Studio's Save carry the same one, and a double press is one, however fast the refusal came.
   var changedElsewhere = 'Someone else changed this setting. Save again to use yours.';
-  var clicks = 0; document.addEventListener('pointerdown', function (e) { clicks = e.target.closest && e.target.closest('[data-insp-option]') ? 0 : clicks + 1; }, true);
   var presses = 0, pressedAt = 0, turn = 0, pressNumbers = new WeakMap();
   var refusedAt = Object.create(null); // record and path: the last press made before its refusal
   if (inspector.saveOwners && inspector.notePress && inspector.enqueue) {
@@ -1382,7 +1381,7 @@ export function studioRecordsScript(): string {
             return refusedAt[url + ' ' + path] >= turn;
           });
           if (changed.length) showStored(fresh, changed);
-          if (refused.length && clicks < (window.location.pathname.indexOf('/sections/') === -1 ? 2 : 3)) throw new Error(changedElsewhere);
+          if (refused.length) throw new Error(changedElsewhere);
           if (kept) {
             // Only the edited groups: the server keeps the others and removes a group sent as null.
             var groups = { theme_id: savedItem.id };
