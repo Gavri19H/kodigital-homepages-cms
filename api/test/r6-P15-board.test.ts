@@ -102,6 +102,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P15 board and A/B settings", () => 
     } else {
       const initial = ui.input(name)!;
       expect(initial.value).toBe(quote[key]);
+      if (slug === "name") expect(initial.getAttribute("aria-label")).toBe("Name");
       let edited: MiniNode = initial;
       if (slug === "activity") {
         const option = initial.querySelectorAll("option").find(o => o.textContent.includes("New activity"))!;
