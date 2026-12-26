@@ -1,0 +1,120 @@
+// T117, states no picture shows (STATES.md of the task): what is open closes for the next, a message stays on its own tab, a funnel that isn't ready.
+import { afterEach, describe, expect, it } from "vitest";
+import { PLACES, all, bar, byEdit, field, nameIs, onTop, openChecks, pick, region, rows, say, settle, startWorld, top, type Rows, type World } from "./helpers/dyn-t117-editor";
+import type { Page } from "playwright";
+
+let w: World;
+afterEach(async () => { await w?.close(); });
+const T = { timeout: 300_000 };
+type Key = "checks" | "preview" | "menu";
+const KEYS: Key[] = ["checks", "preview", "menu"], WORD: Record<Key, string> = { checks: "/^Checks/", preview: "Preview", menu: "⋯" };
+const isOpen = (page: Page, k: Key) => page.evaluate(`!!T117.region("${k}")`) as Promise<boolean>;
+const becomes = async (page: Page, k: Key, yes: boolean) => { for (let i = 0; i < 40; i++) { if (await isOpen(page, k) === yes) return true; await page.waitForTimeout(150); } return false; };
+/** One press of the hand where the button stands. False: something covers it. */
+const hand = async (page: Page, word: string, inside: string): Promise<boolean> => {
+  if (!await page.evaluate(`T117.find(${JSON.stringify(word)}, ${JSON.stringify(inside)})`)) throw new Error(`no ${word} in ${inside}: ${(await all(page)).slice(0, 500)}`);
+  const at = await page.evaluate(`(() => { const e = document.querySelector("[data-t117-press]"), r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y); return { x, y, free: !!h && (h === e || e.contains(h)) }; })()`) as { x: number; y: number; free: boolean };
+  if (at.free) await page.mouse.click(at.x, at.y); return at.free;
+};
+const show = async (page: Page, k: Key) => {
+  await bar(page); if (k === "checks" && page.viewportSize()!.width < 800) { await onTop(page, "⋯"); await hand(page, WORD.checks, await region(page, "menu")); } else await hand(page, WORD[k], "[data-t117=bar]");
+  if (!await becomes(page, k, true)) throw new Error(`${k} doesn't open`); await settle(page);
+};
+const words = (page: Page, root = "") => page.evaluate(`T117.words(${root ? `document.querySelector("${root}")` : ""})`) as Promise<string[]>;
+
+for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
+  const again = async () => { await w.page.reload(); await settle(w.page); await bar(w.page); await top(w.page); };
+
+  it(`T117.4 row 1 ${width} Checks, Preview and ⋯ in every order: one press closes the one and opens the other`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = [];
+    for (const from of KEYS) for (const to of KEYS) {
+      if (from === to || width < 800 && to === "checks" && from === "preview") continue; // at 390 Checks stands in ⋯: that is preview to ⋯, then ⋯ to checks
+      await again(); await show(page, from); await bar(page);
+      const free = await hand(page, WORD[to], width < 800 && to === "checks" ? await region(page, "menu") : "[data-t117=bar]");
+      const opens = free && await becomes(page, to, true), closes = await becomes(page, from, false);
+      if (!free || !opens || !closes) wrong.push(`${from} open, ${to} pressed once: ${free ? "" : "the button is covered; "}${to} ${opens ? "opens" : "stays closed"}, ${from} ${closes ? "closes" : "stays open"}`);
+    }
+    expect(wrong, JSON.stringify(wrong)).toEqual([]);
+  });
+
+  it(`T117.4 row 2 ${width} Escape, a press beside it and a press on a tab close what is open`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = [];
+    for (const k of KEYS) for (const how of ["Escape", "beside", "tab"]) {
+      await again(); await show(page, k); let done = true;
+      if (how === "Escape") await page.keyboard.press("Escape");
+      else if (how === "tab") { await top(page); done = false; for (const t of ["Look", "Logic", "Data", "Launch"]) if (!done) done = await hand(page, t, "[data-t117=tabs]"); }
+      else { const at = await page.evaluate(`(() => { const R = document.querySelector("[data-t117=${k}]").getBoundingClientRect(); for (let y = innerHeight - 6; y > 4; y -= 12) for (let x = 6; x < innerWidth; x += 24) { if (x > R.left - 4 && x < R.right + 4 && y > R.top - 4 && y < R.bottom + 4) continue;
+        const e = document.elementFromPoint(x, y); if (e && !e.closest("button, a, input, select, textarea, label, iframe, summary, [role=button], [role=tab], [draggable=true]")) return { x, y }; } return null; })()`) as { x: number; y: number } | null; done = !!at; if (at) await page.mouse.click(at.x, at.y); }
+      if (!done) { say(`row 2 ${width}`, `${k}: no place to press for ${how}, it covers them all`); continue; }
+      if (!await becomes(page, k, false)) wrong.push(`${k} stays open after ${how}`);
+    }
+    expect(wrong, JSON.stringify(wrong)).toEqual([]);
+  });
+
+  /** Changes the first setting of the open panel that a hand can change. */
+  const change = async (page: Page): Promise<string> => {
+    const L = page.locator("input:visible, textarea:visible, select:visible"), n = await L.count();
+    for (let i = 0; i < n; i++) {
+      const e = L.nth(i), k = await e.evaluate((x: any) => ({ tag: x.tagName, type: x.type, name: x.getAttribute("aria-label") || x.labels?.[0]?.innerText || x.placeholder || "", off: x.disabled || x.readOnly, value: x.value, other: x.options ? [...x.options].map((o: any) => o.value).find((v: string) => v !== x.value) : "" }));
+      if (k.off || /search|^preview/i.test(k.name)) continue;
+      if (k.tag === "SELECT" ? k.other : /^(text|number|textarea)$/.test(k.type)) { if (k.tag === "SELECT") await e.selectOption(k.other); else { await e.fill(k.type === "number" ? String(Number(k.value || 1) + 1) : /^#/.test(k.value) ? "#224466" : "Kept words"); await e.blur(); } return k.name || k.type; }
+    }
+    return "";
+  };
+  // The coordinator's ruling: what the top Save refuses stays readable on every tab, on one line; 'Saved.' and a tab's own message don't leave their tab.
+  const RULE = { "nothing changed": "gone under Screens, no row moved", saved: "gone under Screens, no row moved", refused: "stands on one line under Screens too, until it is saved", own: "of a tab's own Save: only on its tab", "own refused": "of a tab's own Save: only on its tab" };
+  for (const what of ["nothing changed", "saved", "refused", "own", "own refused"] as const) it(`T117.4 row 3 ${width} the message, ${what}, ${RULE[what]}`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = [], met: [string, string, number, string[]][] = []; let refuse = false, seen = 0;
+    await page.route("**/*", route => { const r = route.request(), p = new URL(r.url()).pathname; if (r.method() === "GET" || !/^\/(api\/)?admin\//.test(p) || /preview|check|validate/.test(p)) return route.fallback(); seen++; return refuse ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not now"}' }) : route.fallback(); });
+    for (const [tab, label] of [["Look", "Themes"], ["Logic", "Variables"], ["Data", ""], ["Launch", "A/B"]] as const) {
+      await again(); await pick(page, "Screens", "Funnel"); const still = await rows(page), old = await words(page); await pick(page, tab, label);
+      const own = what.startsWith("own"); const changed = what === "nothing changed" ? "" : await change(page); if (what !== "nothing changed" && !changed) { met.push([tab, "nothing to change by hand", 0, []]); continue; }
+      await page.waitForTimeout(300); const before = await words(page); seen = 0; refuse = what.endsWith("refused"); if (own) { await bar(page); const b = page.locator("button").filter({ hasText: /^\s*Save( allocations| defaults)?\s*$/, visible: true }).locator("xpath=self::*[not(ancestor::*[@data-t117='bar'])]"); if (!await b.count()) { met.push([tab, "no Save of its own", 0, []]); continue; } await b.first().click(); } else await onTop(page, "Save"); await page.waitForTimeout(1500); refuse = false;
+      const said = (await words(page)).filter(t => t.length > 3 && !before.includes(t)); met.push([tab, changed, seen, said]); if (!said.length || what !== "nothing changed" && !seen) continue;
+      await pick(page, "Screens"); await page.waitForTimeout(400); const left = (await words(page)).filter(t => said.includes(t) && !old.includes(t)), now = await rows(page);
+      if (what === "refused") {
+        const line = await page.evaluate(`[...document.querySelectorAll("body *")].filter(e => T117.seen(e) && ${JSON.stringify(said)}.some(t => e.innerText?.trim() === t) && !e.children.length).map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return { high: r.height, left: r.left, right: r.right }; })`) as { high: number; left: number; right: number }[];
+        if (!line.some(l => l.high > 5 && l.high < 24 && l.left >= 0 && l.right <= width)) wrong.push(`${tab}: the failure isn't readable on one line under Screens: ${JSON.stringify({ said, left, line })}`);
+        const low = now.tabs!.top - still.tabs!.top; if (low < 0 || low > 30 || Math.abs(now.row!.top - still.row!.top - low) > 0.6 || now.bar!.high !== still.bar!.high) wrong.push(`${tab}: more than one line's room: ${JSON.stringify(now)}`);
+        await onTop(page, "Save"); await page.waitForTimeout(1500); await pick(page, "Look"); await pick(page, "Screens"); if (JSON.stringify(await rows(page)) !== JSON.stringify(still)) wrong.push(`${tab}: saved at last, the rows aren't back: ${JSON.stringify(await rows(page))}`);
+        if ((await words(page)).some(t => said.includes(t) && !old.includes(t))) wrong.push(`${tab}: saved at last, the failure still stands`); continue;
+      }
+      if (left.length) wrong.push(`${tab}: under Screens still stands ${JSON.stringify(left)}`); if (JSON.stringify(now) !== JSON.stringify(still)) wrong.push(`${tab}: rows moved from ${JSON.stringify(still)} to ${JSON.stringify(now)}`);
+    }
+    say(`row 3 ${width} ${what}`, met); expect(met.some(m => m[3].length && (what === "nothing changed" || m[2])), "a message was seen: " + JSON.stringify(met)).toBe(true); expect(wrong, JSON.stringify(wrong)).toEqual([]);
+  });
+
+  it(`T117.4 row 4 ${width} a funnel that isn't ready: one short line per step, the full reasons in ⋯`, T, async () => {
+    w = await startWorld(width, { blocked: true }); await byEdit(w); const page = w.page, long = await page.evaluate(`T117.long(document.querySelector("${await openChecks(page)}"))`) as string[], hints = await words(page, "[data-t117=checks]");
+    await again(); await show(page, "menu"); let menu = await words(page, "[data-t117=menu]");
+    if (menu.some(t => /^Blocked/.test(t))) { await page.locator("[data-t117=menu]").getByText(/^\s*Blocked/).filter({ visible: true }).first().click(); await settle(page); menu = await isOpen(page, "menu") ? await words(page, "[data-t117=menu]") : await words(page); } // the reasons stand folded behind it
+    say(`row 4 ${width}`, { hints, menu });
+    expect(long, JSON.stringify(long)).toEqual([]); const why = menu.filter(t => /section|page/i.test(t) && /\b(no|not|without|add|needs?|empty|at least|missing|must)\b/i.test(t));
+    expect(why.some(t => /first page|shared/i.test(t)), "the first page's reason in ⋯: " + JSON.stringify(menu)).toBe(true); expect(why.length, "the way's reason beside it: " + JSON.stringify(menu)).toBeGreaterThanOrEqual(2);
+  });
+
+  it(`T117.4 row 5 ${width} after a message a reload with each old bookmark: bar and tab rows at the same height`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = []; await pick(page, "Screens", "Funnel"); const still: Rows = await rows(page);
+    for (const p of PLACES) {
+      await pick(page, "Look", "Themes"); await onTop(page, "Save"); await page.waitForTimeout(500);
+      await page.evaluate(`history.replaceState(null, "", "#tab=${p.old}")`); await page.reload(); await settle(page); const t = await top(page), now = await rows(page);
+      if (t.line.join() !== p.tab || p.label && t.picked.join() !== p.label) wrong.push(`${p.old} opens ${t.line} ${t.picked}`);
+      for (const k of Object.keys(now)) if (Math.abs(now[k]!.top - still[k]!.top) > 0.6 || Math.abs(now[k]!.high - still[k]!.high) > 0.6) wrong.push(`${p.old}: ${k} ${JSON.stringify(now[k])} instead of ${JSON.stringify(still[k])}`);
+    }
+    expect(wrong, JSON.stringify(wrong)).toEqual([]);
+  });
+
+  /** The orange dot right behind the funnel's name, spoken "Unsaved changes". */
+  const dots = async (page: Page) => { await bar(page); return page.evaluate(`(() => { const B = document.querySelector("[data-t117=bar]"), n = B.querySelector("[data-t117-name]").getBoundingClientRect(), say = e => (e.getAttribute("aria-label") || e.getAttribute("title") || e.textContent).trim();
+    return [...B.querySelectorAll("*")].filter(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e).backgroundColor.match(/[0-9.]+/g).map(Number); return T117.seen(e) && r.width <= 12 && r.height <= 12 && c[3] !== 0 && c[0] > 190 && c[1] > 80 && c[1] < 190 && c[2] < 90 && Math.abs(r.top + r.height / 2 - n.top - n.height / 2) < 8 && r.left >= n.left && r.left - n.right < 14; })
+      .map(e => [e, e.parentElement, e.nextElementSibling, e.firstElementChild].filter(Boolean).some(x => say(x) === "Unsaved changes") ? "Unsaved changes" : "a dot that says nothing"); })()`) as Promise<string[]>; };
+  for (const what of ["typed", "saved", "refused"] as const) it(`T117.4 row 6 ${width} the dot behind the name, ${what}: there exactly when Back asks`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Screens", "Name"); const was = await rows(page); expect(await dots(page), "as opened").toEqual([]);
+    if (what === "refused") { const list = await field(page, "Activity"), o = (await list.locator("option").allInnerTexts()).find(t => /^\s*\+\s*New activity/i.test(t))!; await list.selectOption({ label: o.trim() }); } else await nameIs(page, "Summer");
+    if (what !== "typed") { await onTop(page, "Save"); if (what === "saved") await expect.poll(() => w.stored(), { timeout: 10_000 }).toBe("Summer"); await page.waitForTimeout(1500); await settle(page); }
+    const want = what === "saved" ? [] : ["Unsaved changes"]; for (let i = 0; i < 20 && JSON.stringify(await dots(page)) !== JSON.stringify(want); i++) await page.waitForTimeout(150);
+    const round = await page.evaluate(`[...document.querySelectorAll("[data-t117=bar] *")].filter(e => e === document.querySelector("[data-t117-name]") || /Unsaved changes/.test(e.textContent + e.getAttribute("aria-label") + e.title) && !e.children.length).map(e => { const r = e.getBoundingClientRect(); return [e.outerHTML.slice(0, 200), r.left, r.top, r.width, r.height, getComputedStyle(e).backgroundColor, T117.seen(e)]; })`);
+    expect.soft(await dots(page), what + ": " + JSON.stringify(round)).toEqual(want); expect((await rows(page)).bar, "the bar keeps its line").toEqual(was.bar);
+    w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); expect(w.asked.length > 0, "Back asks: " + JSON.stringify(w.asked)).toBe(what !== "saved");
+  });
+});
