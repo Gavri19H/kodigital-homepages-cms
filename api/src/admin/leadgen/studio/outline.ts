@@ -150,7 +150,8 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{border:1px solid ${STUDIO_COLOR.lineControl}}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] label{width:100%}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;line-height:1.4;padding:2px 0}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}`,
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}
+    [data-builder-studio] [data-canvas-hidden] [data-canvas-hidden-pick]{display:block;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
   script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var inspector = window.__LG_INSPECTOR__;
     var accountForm = ${P14_ES5.registrationParts};
@@ -165,6 +166,7 @@ export const module: StudioModule = {
     var general = root.querySelector('[data-outline-general]');
     var parts = root.querySelector('[data-outline-parts]');
     var breadcrumb = document.querySelector('[data-studio-breadcrumb]');
+    var hiddenParts = document.querySelector('[data-canvas-hidden]');
     var meta = document.getElementById('lg-studio-meta');
     var studioMeta = meta ? JSON.parse(meta.textContent || '{}') : {};
     var types = studioMeta.types || {};
@@ -262,9 +264,9 @@ export const module: StudioModule = {
       if (node.question_id) numbersById[node.question_id] = alikeSeen[key];
       return alikeSeen[key];
     }
+    function alikeSuffix(number) { return number > 1 ? ' · no. ' + number : ''; }
     function alikeNumber(node) {
-      var number = own(numbersById, node.question_id) ? numbersById[node.question_id] : 1;
-      return number > 1 ? ' ' + number : '';
+      return alikeSuffix(own(numbersById, node.question_id) ? numbersById[node.question_id] : 1);
     }
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
@@ -409,6 +411,7 @@ export const module: StudioModule = {
         valueNames = names;
         valueRows.forEach(function (row) { paintWords(row.label, row.words); });
         paintPartTitle();
+        nameHiddenParts();
         // A value added while this read was in flight is read next.
         loadValueNames(sectionId);
       });
@@ -533,7 +536,7 @@ export const module: StudioModule = {
         if (number > 1) {
           var mark = document.createElement('span');
           mark.setAttribute('data-outline-number', '');
-          mark.textContent = ' ' + number;
+          mark.textContent = alikeSuffix(number);
           label.appendChild(mark);
         }
         label.setAttribute('aria-keyshortcuts', entry && node.question_id ? 'Enter Alt+ArrowUp Alt+ArrowDown' : 'Enter');
@@ -653,6 +656,7 @@ export const module: StudioModule = {
         for (var depth = 0, up = item.parentNode; up !== parts; up = up.parentNode) if (up.tagName === 'UL') depth++;
         item.setAttribute('style', '--row-depth:' + depth);
       });
+      nameHiddenParts();
       loadValueNames(state && state.public_id);
       syncSelection();
       restoreFocus(focus);
@@ -855,6 +859,17 @@ export const module: StudioModule = {
     }
     // Choice scope also rebuilds the Studio's crumb buttons without selecting another part.
     if (breadcrumb && typeof MutationObserver !== 'undefined') new MutationObserver(syncBreadcrumb).observe(breadcrumb, { childList: true });
+    // The parts listed under the canvas say the same names as their rows. The Studio draws that list anew on every repaint.
+    function nameHiddenParts() {
+      if (!hiddenParts || !rowsById) return;
+      Array.prototype.forEach.call(hiddenParts.querySelectorAll('[data-canvas-hidden-pick]'), function (button) {
+        var rows = rowsById[button.getAttribute('data-canvas-hidden-pick')];
+        if (!rows) return;
+        button.textContent = rows[0].querySelector('[data-outline-row]').textContent;
+        button.setAttribute('title', button.textContent);
+      });
+    }
+    if (hiddenParts && typeof MutationObserver !== 'undefined') new MutationObserver(nameHiddenParts).observe(hiddenParts, { childList: true });
     // The inspector's title is the row's: its icon, plain name and first words.
     function paintPartTitle() {
       var node = studio.selected && studio.selected();
