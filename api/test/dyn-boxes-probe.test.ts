@@ -37,6 +37,7 @@ describe("boxes", () => {
     await box.click({ clickCount: 3 }); await e.page.keyboard.press("Backspace"); if (keys) await e.page.keyboard.type(keys);
     await box.blur();
     const save = e.page.locator("[data-insp-host-save]:visible").first();
+    await e.page.waitForTimeout(500);
     if (!await save.isEnabled()) return { said: "SAVE OFF", box: await box.evaluate((x: any) => [x.value, x.validity.badInput]), sent: [] as string[] };
     await save.click();
     const status = e.page.locator("[data-insp-host-status]:visible").first();
@@ -46,7 +47,7 @@ describe("boxes", () => {
     return got;
   }
   it.each([["1.5", null], ["-1", null], ["1e", null], ["0", 0], ["4", 4], ["", "none"]])("1 new offer, Order %j", { timeout: T }, async (keys, want) => {
-    const { page } = e, name = "New " + keys;
+    const { page } = e, name = "New (" + keys + ")";
     await page.goto(`${U}/offers/new`);
     const form = page.locator("#lg-offer-form");
     await form.locator('[name="offer_name"]').fill(name);
@@ -73,7 +74,7 @@ describe("boxes", () => {
     if (want === null) { expect(got.said).toMatch(/Order must be a non-negative integer/); expect(now).toBe(2); expect(got.box).toEqual(keys === "1.5" ? ["1.5", false] : ["", true]); }
     else { expect(got.said).not.toMatch(/Could not/); expect(now).toBe(want === "none" ? null : want); }
   });
-  it.each([["1e", null], ["--", null], ["1.5", null], ["2", 2], ["", 100]])("4 region rule, Priority %j", { timeout: T }, async (keys, want) => {
+  it.each([["1e", null], ["--", null], ["1.5", null], ["2", 2], ["", 100], ["1.5", null], ["2", 2], ["", 100]])("4 region rule, Priority %j", { timeout: T }, async (keys, want) => {
     await e.page.goto(`${U}/offers/${offer}/edit?inspector=2`);
     const got = await put('#lg-region-rows [data-rule-field="priority"]', keys as string);
     const now = get("SELECT priority AS p FROM leadgen_offer_region_rules").p;
@@ -98,6 +99,6 @@ describe("boxes", () => {
     const got = await put(`[data-insp-control="${id}"] [data-insp-input]`, keys as string);
     console.log("PROBE cap", keys, JSON.stringify(got));
     expect(get("SELECT cap_amount AS c FROM leadgen_offers WHERE public_id = ?", offer).c).toBe(want);
-    if (keys === "1.5") { expect(got.said).toMatch(/cap/i); expect(got.box).toEqual(["1.5", false]); }
+    if (keys === "1.5") { expect(got.said).toBe("Could not save: The daily cap needs a whole number, 1 or more. Type it, or switch the daily cap off."); expect(got.box).toEqual(["1.5", false]); }
   });
 });
