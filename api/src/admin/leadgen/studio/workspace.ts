@@ -15,7 +15,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
     <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name this section" value="${escapeHtml(view.section_name)}">
     <span class="studio-unsaved" data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes">Unsaved changes</span>
     <span class="studio-status" data-studio-status="${escapeHtml(status)}">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>
-    ${view.public_id ? `<button type="button" class="studio-usage" data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>` : ""}
+    <button type="button" class="studio-usage"${view.public_id ? "" : " hidden"} data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>
     <span class="builder-spacer"></span>
     <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Checks</button>`;
   const actions = `<strong data-full-section-name hidden></strong>
@@ -27,13 +27,13 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
         <div data-more-extra></div>`;
   const archive = `<button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
   const end = `<button type="button" id="lg-section-save" class="btn btn-primary">Save</button>
-    ${view.public_id ? `<div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>` : ""}`;
+    <div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>`;
   return `<div class="studio-topbar" data-studio-topbar>
     ${start}
     <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions, archive })}</div>
     ${end}
   </div>
-  <div data-section-feedback>${view.public_id ? `<div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div>` : ""}</div>
+  <div data-section-feedback><div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div></div>
   ${previewOverlayHtml}`;
 }
 
@@ -216,6 +216,14 @@ window.__studio.more = { add: function (entry) {
   var chip = bar.querySelector('[data-studio-usage]');
   var list = bar.querySelector('[data-studio-usage-list]');
   if (!chip || !list) return;
+  inspectorApi.studio.on('created', function (section) {
+    var status = bar.querySelector('[data-studio-status]');
+    status.setAttribute('data-studio-status', section.status);
+    status.textContent = section.status.charAt(0).toUpperCase() + section.status.slice(1);
+    bar.querySelector('#lg-section-archive').disabled = section.status === 'archived';
+    chip.hidden = false;
+    showName();
+  });
   var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
   // The usage list changes height after its request finishes. When the
   // whole menu won't fit, put the lower edge in the gap after a complete row.

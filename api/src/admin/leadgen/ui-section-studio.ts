@@ -5372,6 +5372,7 @@ ${ENGINE_WAY_SCRIPT}
       return usageRequest;
     };
     inspectorApi.studio.readUsage = loadUsage;
+    inspectorApi.studio.on('created', function () { loadUsage(); });
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
       if (!uncertainSection && !inspectorApi.canSave()) { feedback(''); return false; }
@@ -6024,20 +6025,26 @@ ${ENGINE_WAY_SCRIPT}
               !confirmedStatus || !tag || !tag.trim()) return unconfirmed();
           var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
           if (!stored || !Array.isArray(stored.components)) return unconfirmed();
-          if (!matchesSubmission(sent, saved, stored)) {
-            // A repeated create returns the winning record. Only advance from a
-            // known earlier press, and only with that record's revision guard.
-            var prior = !patch && creationAttempts.find(function (attempt) {
-              return matchesSubmission(attempt, saved, stored);
-            });
-            if (!prior) return unconfirmed();
+          // A replay can look like the current draft plus server additions.
+          // Check earlier presses first so a removed setting is not mistaken
+          // for one of those additions.
+          var prior = !patch && creationAttempts.find(function (attempt) {
+            return JSON.stringify(attempt) !== options.body && matchesSubmission(attempt, saved, stored);
+          });
+          if (!prior && !matchesSubmission(sent, saved, stored)) return unconfirmed();
+          state.revision = tag;
+          rememberMappings(saved);
+          if (!patch) {
+            state.public_id = saved.public_id;
+            state.status = saved.status;
+            emitStudioEvent('created', saved);
+          }
+          if (prior) {
             var changes = {};
             Object.keys(sent).forEach(function (key) {
               if (key !== 'public_id' && JSON.stringify(prior[key]) !== JSON.stringify(sent[key])) changes[key] = sent[key];
             });
-            state.public_id = saved.public_id;
-            state.revision = revision = tag;
-            rememberMappings(saved);
+            revision = tag;
             savedSectionBody = prior;
             url += '/' + encodeURIComponent(saved.public_id);
             patch = true;
@@ -6052,8 +6059,6 @@ ${ENGINE_WAY_SCRIPT}
           // Successful records may carry advisory text. The editor runs its own checks.
           delete saved.problems;
           delete saved.fields;
-          state.revision = tag;
-          rememberMappings(saved);
           // Compare pending edits against the form as it stood at the press.
           Object.assign(savedSectionBody, authored);
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
