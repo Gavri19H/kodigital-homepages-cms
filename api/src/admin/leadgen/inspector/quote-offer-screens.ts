@@ -657,6 +657,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();
       if (id === 'fn-popups') { loadPopupRules(); if (popupRules && popupRules.length) openPopupRule(); }
+    } catch (error) {
+      // A half-filled edit (+ New activity without its name) keeps its screen, so its tab stays open too, with the reason at the field.
+      var back = error && error.name === 'InspectorSaveError' && document.querySelector('.lg-qtab[data-tab="' + (HOMES[current()] || 'templates') + '"]');
+      if (!back) throw error;
+      back.click();
     } finally { syncing = false; }
   }
   // Opening one of these screens from the switcher opens its tab (and the theme screens go back to Templates).
