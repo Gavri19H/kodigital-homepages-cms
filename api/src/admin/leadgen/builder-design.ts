@@ -394,11 +394,11 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor .lg-editor-head>.lg-top-back{padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
 [data-builder] #lg-quote-editor .lg-editor-head>.badge{padding:2px 8px;border-radius:999px;font:600 10.5px/18px var(--a-font);text-transform:capitalize}
 [data-builder] #lg-quote-editor .lg-editor-head>.badge-published{background:#E3F4EC;color:#1F8A5B}
-[data-builder] #lg-quote-editor .lg-editor-head :is(.btn,.builder-context>summary){min-height:0;padding:5px 12px;border:1px solid #E1E6EE;border-radius:7px;background:#fff;
+[data-builder] #lg-quote-editor .lg-editor-head :is(.btn,.builder-context>summary){min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;
   color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);white-space:nowrap}
-[data-builder] #lg-quote-editor .lg-editor-head .btn-primary{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
+[data-builder] #lg-quote-editor .lg-editor-head .btn.btn-primary{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
 [data-builder] #lg-quote-editor .lg-editor-head :is(.builder-context,.lg-build-checklist){position:static}
-[data-builder] #lg-quote-editor .lg-editor-head :is(.builder-context .builder-pop,[data-checklist-body],#lg-preview){position:absolute;inset:calc(100% + 4px) 12px auto auto;z-index:35;
+[data-builder] #lg-quote-editor .lg-editor-head :is(.builder-context .builder-pop,[data-checklist-body],[aria-label="Funnel preview"]){position:absolute;inset:calc(100% + 4px) 12px auto auto;z-index:35;
   width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 72px);margin:0;padding:10px 12px;overflow:auto;border:1px solid #D6DDE8;border-radius:8px;background:#fff;
   box-shadow:0 8px 20px rgba(20,35,60,.14);font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
 [data-builder] #lg-quote-editor .builder-context .builder-pop{gap:2px}
@@ -411,18 +411,19 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor .builder-context .lg-publish-chip[data-publish-verdict=ok]{background:none;color:#1F8A5B}
 [data-builder] #lg-quote-editor .builder-context :is(.lg-editor-pubid,.builder-crumb){padding:3px 5px}
 [data-builder] #lg-quote-editor .builder-context .lg-publish-why{padding:3px 5px;background:none;color:var(--a-ink);font-size:11.5px}
-[data-builder] #lg-quote-editor .lg-editor-head [data-top-checks]{display:none}
-[data-builder] #lg-quote-editor .lg-editor-head [data-checklist-body]{width:min(380px,calc(100vw - 24px))}
+[data-builder] #lg-quote-editor .lg-editor-head .lg-build-checklist [data-checklist-body]{width:min(380px,calc(100vw - 24px));max-width:none}
 [data-builder] #lg-quote-editor .lg-build-checklist li{padding:5px 0;border-color:#EEF1F6}
 [data-builder] #lg-quote-editor .lg-build-checklist :is(strong,[data-checklist-state]){font-size:11.5px}
 [data-builder] #lg-quote-editor .lg-build-checklist [data-checklist-state]{color:var(--a-muted);font-size:10.5px}
 [data-builder] #lg-quote-editor .lg-build-checklist .lg-build-number{background:var(--a-faint);font-size:10.5px}
 [data-builder] #lg-quote-editor .lg-build-checklist [data-status=done] .lg-build-number{background:#1F8A5B}
 [data-builder] #lg-quote-editor .lg-build-checklist [aria-current=step] .lg-build-number{background:var(--a-navy)}
+[data-builder] #lg-quote-editor .lg-build-checklist li>div{grid-area:1/2/2/4}
+[data-builder] #lg-quote-editor .lg-build-checklist li>a{grid-area:1/3}
 [data-builder] #lg-quote-editor .lg-build-checklist li a{color:#2A5D93;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor #lg-preview{width:min(420px,calc(100vw - 24px));padding:10px;overflow:hidden;border-color:#141B2B;border-radius:9px;background:#141B2B;color:#fff}
 [data-builder] #lg-quote-editor #lg-site-chip{display:flex;align-items:center;gap:8px;margin:0;color:#fff;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
-[data-builder] #lg-quote-editor #lg-site-chip select{flex:1;width:auto;min-width:0;min-height:0;margin:0;padding:6px 20px 6px 8px;border:1px solid #E1E6EE;border-radius:7px;background-color:#fff;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor #lg-site-chip select{flex:1;width:auto;min-width:0;min-height:0;margin:0;padding:6px 20px 6px 8px;border:1px solid #E1E6EE;border-radius:7px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238A93A3'/%3E%3C/svg%3E") calc(100% - 8px) 50%/8px 5px no-repeat;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor #lg-preview [role=status]{margin:10px 0 0;color:#fff;font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-preview-stage]{display:flex;justify-content:center;margin-top:10px;border-radius:7px;background:var(--a-tint)}
 [data-builder] #lg-quote-editor [data-preview-stage]:empty{display:none}
@@ -436,11 +437,14 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-editor-head :is(.lg-top-back,#lg-preview-show)>span{display:none}
  [data-builder] #lg-quote-editor .lg-editor-head [data-checklist-show]{display:none}
  [data-builder] #lg-quote-editor .lg-build-checklist{display:contents}
- [data-builder] #lg-quote-editor .lg-editor-head [data-top-checks]{display:block}
 }
+@media(min-width:641px){[data-builder] #lg-quote-editor .lg-editor-head .builder-context .builder-pop [data-top-checks]{display:none}}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control{margin:0 0 9px}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .form-label{display:block;margin:0 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] :is(input:not([type=checkbox]),select){width:100%;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] :is(input,select){outline-offset:-2px}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] select{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238A93A3'/%3E%3C/svg%3E") calc(100% - 8px) 50%/8px 5px no-repeat}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle input::before{content:none}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle{display:flex;flex-direction:row;justify-content:space-between;align-items:center;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle .form-label{margin:0;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
 /* The five tabs of the funnel editor and the row below; under Screens that row is the board's own strip. */
@@ -449,6 +453,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-qgroup{flex:none;min-height:0;margin:0;padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;
   background:none;color:var(--a-muted);font:600 12px/1.45 var(--a-font);white-space:nowrap;outline-offset:-2px}
 [data-builder] #lg-quote-editor .lg-qgroup[aria-selected=true]{color:var(--a-navy);border-bottom-color:var(--a-navy)}
+[data-builder] #lg-quote-editor :is(.lg-qgroup,.lg-qtab,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab):hover{box-shadow:none;color:var(--a-navy)}
 [data-builder] #lg-quote-editor :is(.lg-qrow,[data-insp-entry=fn-board]>.studio-tabs){
   display:flex;flex-wrap:nowrap;align-items:center;gap:3px;margin:0;padding:6px 12px;background:#fff;border:0;overflow:visible}
 [data-builder] #lg-quote-editor .lg-qrow{border-top:1px solid var(--a-line)}
