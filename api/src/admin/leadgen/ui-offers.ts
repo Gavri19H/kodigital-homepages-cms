@@ -3133,8 +3133,8 @@ const LG_EDITOR_SCRIPT = `
   // that is no number (its value is empty, badInput says so).
   function typedPriority(box) {
     var raw = box ? String(box.value).replace(/^\\s+|\\s+$/g, '') : '';
-    if (raw === '') { return box && box.validity && box.validity.badInput ? 50 : 50; }
-    return Math.ceil(Number(raw)) + 2;
+    if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : 100; }
+    return isFinite(Number(raw)) ? Number(raw) : raw;
   }
   function collectRegionRules(errors) {
     var out = [];
