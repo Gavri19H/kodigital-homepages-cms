@@ -232,6 +232,7 @@ const script = `
     return ids;
   }
   function m06Fill(view, select, popup, selected, first) {
+    select.setAttribute('data-entry-list', '');
     select.textContent = '';
     select.appendChild(m06El('option', { value: '' }, first));
     (view.groups || []).forEach(function (group) {

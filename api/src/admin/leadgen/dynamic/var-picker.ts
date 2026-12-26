@@ -30,10 +30,29 @@ const hiddenAnswerFilter = `          // A hidden-typing answer is always empty,
           if (item.hidden && !active.button.hasAttribute('data-dyn-var-hidden-answers')) return false;
 `;
 
+const initialTokens = `      if (field.studioTokens) { state.groups = []; renderList(); }
+`;
+const localTokens = `      if (active.field.studioTokens) {
+        var tokens = active.field.studioTokens.filter(function (token) { return token.label.toLowerCase().indexOf(query) !== -1; });
+        tokens.forEach(function (token) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = token.label;
+          button.addEventListener('click', function () {
+            var field = active.field;
+            field.setRangeText(token.value, active.start, active.end, 'end');
+            closePicker();
+            notifyEdit(field);
+          });
+          list.appendChild(button);
+        });
+      }
+`;
+
 // Some lanes append the picker before the editor version is known (including checkout).
 // This fragment is ASCII, so it also matches in groups that escape non-ASCII characters.
 export function classicPickerScript(script: string): string {
-  return script.replace(hiddenAnswerFilter, "");
+  return script.replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "");
 }
 
 export function varPickerScript(searchIds = false, v2 = true): string {
@@ -335,7 +354,7 @@ export function varPickerScript(searchIds = false, v2 = true): string {
       if (!active || !active.groups) return;
       var query = search.value.trim().toLowerCase();
       list.textContent = '';
-      active.groups.forEach(function (group) {
+${v2 ? localTokens : ""}      active.groups.forEach(function (group) {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
@@ -423,7 +442,7 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
       search.focus();
-      var loading = loadGroups(context.url);
+${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
       // The funnel's visitor may have been edited in Values since this picker last opened.
       if (sample) sample.refresh(null, true);
       loading.then(function (groups) {

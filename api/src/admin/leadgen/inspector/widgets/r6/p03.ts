@@ -408,6 +408,7 @@ const fieldScript = `
   }
 
   function loadPicker(select, slot, ctx, selected, onlyCalculations) {
+    select.setAttribute('data-entry-list', '');
     choices(select, [['', onlyCalculations ? 'Choose a calculation' : 'Insert a value']], selected);
     var note = element(slot, 'small');
     var token = slot.p03Selection;

@@ -153,7 +153,7 @@ ${savedDestinationScript}
       });
     };
   }
-  function p13Select(slot) { return p13El(slot, 'select', { 'class': 'form-select', 'aria-label': p13Caption(slot) }); }
+  function p13Select(slot) { return p13El(slot, 'select', { 'class': 'form-select', 'data-entry-list': '', 'aria-label': p13Caption(slot) }); }
   function p13Input(slot) { return p13El(slot, 'input', { 'class': 'form-input', type: 'text', 'aria-label': p13Caption(slot) }); }
   var p13Uses = {
     // A switch that is on while its path is absent (today's behaviour); off stores false, on again removes it.

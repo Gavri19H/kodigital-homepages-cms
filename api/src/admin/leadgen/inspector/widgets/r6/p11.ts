@@ -59,7 +59,7 @@ const SHARED_SCRIPT = `
       return;
     }
     var fields = toastFields();
-    var field = tEl('select', '', { 'aria-label': label + ': question' });
+    var field = tEl('select', '', { 'data-entry-list': '', 'aria-label': label + ': question' });
     field.className = 'form-select';
     field.appendChild(tEl('option', 'Always', { value: '' }));
     fields.forEach(function (item) { field.appendChild(tEl('option', item.label, { value: item.id })); });
@@ -301,6 +301,7 @@ registerInspectorWidget({
       });
     })(state && state.content && state.content.components);
     if (record && record.question_id && !questions.some(function (part) { return part.question_id === record.question_id; })) questions.unshift(record);
+    select.setAttribute('data-entry-list', '');
     select.textContent = '';
     questions.forEach(function (part) {
       var props = part.props || {};

@@ -189,7 +189,9 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
+      var partial = group.closest('[data-look-preset],[data-insp-control$="/border"]') &&
+        !list.some(function (item) { return item.checked || item.getAttribute('aria-pressed') === 'true'; });
+      var form = !partial && fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
         if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
@@ -216,7 +218,10 @@ export const inspectorLayoutScript = `(function () {
     function listBar(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.matches('[data-studio-activity],[data-studio-vertical],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
+      if (select.selectedIndex < 0 || select.matches('[data-entry-list],[data-m08-dest],[data-p03-funnel],[name=back],[data-rank-row],[data-l2=hidden-match],' +
+          '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
+          '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
+          '[data-studio-activity],[data-studio-vertical],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
         if (bar) bar.remove();
         return;
       }
@@ -483,7 +488,7 @@ export const inspectorLayoutScript = `(function () {
       'Numbers count one after another':'One by one', 'Space above after':'Gap after page'
     };
     var messageNames = {
-      'Pay button with amount':'Pay with amount', 'Checkout not showing? link':'Missing checkout link',
+      'Secure line':'Checkout label', 'Pay button with amount':'Pay with amount', 'Checkout not showing? link':'Missing checkout link',
       'Payment did not go through':'Payment failed', 'Bank did not approve':'Bank declined',
       'Bank return not verified':'Unverified bank return', 'Choose the plan from the bank check':'Choose plan (bank)',
       'Wallet not on this device':'Wallet unavailable', 'Prices did not load':'Prices missing',
@@ -500,8 +505,16 @@ export const inspectorLayoutScript = `(function () {
       'Saved card can’t be used':"Card can't pay"
     };
     function sizeMessage(box) {
+      var cell = box.parentElement;
+      if (!cell.clientWidth) return;
+      var style = getComputedStyle(box);
+      pen.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+      var room = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2;
+      cell.querySelectorAll(':scope > button').forEach(function (button) {
+        if (button.offsetWidth) room -= button.offsetWidth + 4;
+      });
       var text = box.value || box.placeholder;
-      box.parentElement.toggleAttribute('data-long-message', text.length > 30 || text.includes('\\n'));
+      cell.toggleAttribute('data-long-message', text.includes('\\n') || Math.ceil(pen.measureText(text).width) > room);
     }
     function messageLabels(entry) {
       entry.querySelectorAll('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
@@ -509,6 +522,7 @@ export const inspectorLayoutScript = `(function () {
         sizeMessage(box);
         if (head.hasAttribute('data-message-label')) return;
         box.addEventListener('input', function () { sizeMessage(box); });
+        box.addEventListener('blur', function () { box.scrollTop = box.scrollLeft = 0; });
         var name = head.textContent.trim();
         head.setAttribute('data-message-label', '');
         head.title = box.title = name;
@@ -545,8 +559,8 @@ export const inspectorLayoutScript = `(function () {
           if (el.tagName === 'OPTION') {
             if (Object.hasOwn(listNames,text)) short = listNames[text];
             if (/^Apply .* prices, close, stay on the paywall$/.test(text)) short = 'Apply price, close';
-            if (/^Apply .* prices, close, go to: /.test(text)) short = text.replace(/^Apply .* prices, close, go to: /, 'Go to: ');
-            if (/^Apply .* prices, close, open the next pop-up$/.test(text)) short = 'Apply, next pop-up';
+            if (/^Apply .* prices, close, go to: /.test(text)) short = text.replace(/^Apply .* prices, close, go to: /, 'Apply price, go to: ');
+            if (/^Apply .* prices, close, open the next pop-up$/.test(text)) short = 'Apply price, next pop-up';
             short = short.replace(/^ButtonAnswerGroup /,'Choice ');
             if (/^q_/.test(text) && state && state.content) {
               var part = (state.content.components || []).find(function (part) {
@@ -559,6 +573,7 @@ export const inspectorLayoutScript = `(function () {
           if (short === text) return;
           if (el.tagName === 'OPTION') {
             // Legacy widgets still use option text when matching a stored choice.
+            if (text.startsWith('Apply "') && el.title !== text) el.title = text;
             if (el.label !== short) el.label = short;
             return;
           }
@@ -600,11 +615,15 @@ export const inspectorLayoutScript = `(function () {
       studioWords(entry);
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
-        var caption = group.querySelector(':scope > summary + [data-insp-control]:last-child > .form-label');
-        if (caption && !caption.children.length) {
-          var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
-          caption.toggleAttribute('data-fold-repeat', caption.textContent.trim() === heading);
-        }
+        var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
+        var first = Array.from(group.children).find(function (row) {
+          return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row);
+        });
+        var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
+        var repeat = caption && !caption.children.length && caption.textContent.trim() === heading;
+        if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
+        if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
+        group.repeatLabel = repeat ? caption : null;
       });
       entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();

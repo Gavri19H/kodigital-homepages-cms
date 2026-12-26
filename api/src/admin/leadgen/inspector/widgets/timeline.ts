@@ -209,7 +209,10 @@ const script = `
     function commit() {
       var before = tlMotion(node);
       tlWidget.collect(node, slot, ctx);
-      if (before !== tlMotion(node)) changed();
+      if (before !== tlMotion(node)) {
+        slot.tlShown = tlRead(slot, ctx);
+        changed();
+      }
     }
     Object.keys(TL_STARTS).forEach(function (caption) {
       var button = document.createElement('button');

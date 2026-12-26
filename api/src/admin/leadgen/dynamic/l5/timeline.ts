@@ -61,7 +61,7 @@ function timelineScript(builder: boolean): string {
 
   function schedulePart(node, index, container) {
     var dyn = (node.props && node.props.dyn) || {};
-    var motion = dyn.motion;
+    var motion = ${builder ? "window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.partMotion ? window.__LG_INSPECTOR__.partMotion(node) : dyn.motion" : "dyn.motion"};
     var part = {
       id: node.id || node.question_id || node.question_key || 'p' + index,
       enter: motion ? motion.enter || 'theme' : 'none',
@@ -105,7 +105,7 @@ function timelineScript(builder: boolean): string {
     var parts = [], nodes = [], leafIndex = 0;
     walkTree(state.content.components, 1, function (item) {
       var container = isContainerType(item.type) || isQuestionGroupType(item.type);
-      if (container && !(item.props && item.props.dyn)) { return; }
+      if (container && !(item.props && item.props.dyn)${builder ? " && !item.look" : ""}) { return; }
       parts.push(schedulePart(item, container ? 0 : leafIndex, container));
       if (!container) { leafIndex++; }
       nodes.push(item);
@@ -187,7 +187,10 @@ function timelineScript(builder: boolean): string {
       scale.appendChild(time);
     }
     strip.appendChild(scale);`}
-    host.textContent = '';
+${builder ? `    var editor = host.querySelector('[data-part-start]');
+    var current = strip.querySelector('[aria-current="true"]');
+    if (editor && current) current.appendChild(editor);
+` : ""}    host.textContent = '';
     host.appendChild(strip);
     drawn = { key: key, strip: strip };
   }
