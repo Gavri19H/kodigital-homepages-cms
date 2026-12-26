@@ -96,7 +96,7 @@ import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookPlace, type Looks } from "./look/index";
-import { hasStoredLooks, type LookLevels } from "./look/css";
+import { hasPhoneInsetLooks, hasStoredLooks, type LookLevels } from "./look/css";
 import { stuckRowPacks } from "./dynamic/looks-css/stuck-now";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
@@ -1566,7 +1566,7 @@ function renderFunnelShell(
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles,
         rowPacks.length && composition?.frame.progress?.sticky === true ? [...framePacks, ...rowPacks] : framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks), hasPhoneInsetLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
         { ...looks, frame: composition?.frame, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.

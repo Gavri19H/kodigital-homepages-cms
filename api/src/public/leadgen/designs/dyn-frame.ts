@@ -23,6 +23,7 @@ export function dynFrameCss(
   breakpoints: { mobileMax: string; desktopMin: string },
   design?: EffectiveFunnelDesign,
   hasStoredLooks = false,
+  phoneInset = hasStoredLooks,
 ): string {
   if (!frame) return "";
   let css = "";
@@ -42,7 +43,7 @@ export function dynFrameCss(
     // The phone already fills the page. Keep the question inset, without painting a second card.
     else css += `@media (max-width: ${breakpoints.mobileMax}){${card}{border:0;border-radius:0;box-shadow:none;background:transparent}}`;
     // Play keeps the slot but uses its own root. Authored column padding overrides this default.
-    if (bare && sideMargin === 0 && hasStoredLooks && design) {
+    if (bare && sideMargin === 0 && phoneInset && design) {
       css += `@media (max-width: ${breakpoints.mobileMax}){` +
         `#lg-funnel-root .lg-frame-slot--bare{padding-inline:${design.content.paddingMobile}}}`;
     }

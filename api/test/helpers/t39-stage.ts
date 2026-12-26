@@ -24,8 +24,8 @@ const CLIPBOARD = `(() => { const w = window; w.__copied = []; w.__refused = [];
   document.execCommand = c => { if (c !== 'copy') return false; const t = String(getSelection() || '') || document.activeElement?.value || ''; if (w.__refused.includes(t)) return false; return take(t); };
 })()`;
 
-export async function openStage({ seedOffers = true, usVisitor = false, runtimeAssets = false, hasTouch = false } = {}) {
-  const kit = await openKit({ seedOffers, usVisitor, hasTouch }), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
+export async function openStage({ seedOffers = true, usVisitor = false, runtimeAssets = false, hasTouch = false, ordinaryBrowser = false } = {}) {
+  const kit = await openKit({ seedOffers, usVisitor, hasTouch, ordinaryBrowser }), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
   if (usVisitor) kit.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
   const hosts = new Set<string>(), media = new Map<string, { bytes: Buffer; type: string }>();
   const als = new AsyncLocalStorage<Where>(), hook: {

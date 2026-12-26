@@ -39,7 +39,7 @@ import {
 import { stuckRowPacks } from "../../public/leadgen/dynamic/looks-css/stuck-now";
 import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, hasMultipleContinueButtons, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookCssOptions, type Looks } from "../../public/leadgen/look/index";
-import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
+import { hasPhoneInsetLooks, hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
 import { dynamicPartCss, stuckLayoutResetCss } from "../../public/leadgen/designs/default-funnel/styles";
 import type { LeadgenFrameComposition, LeadgenFrameSource } from "../../public/leadgen/serve";
@@ -3409,7 +3409,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const canvasRoles = (themeTokens ?? frame.composition?.effectiveTokens)?.roles ?? resolveTokens(frame.design).roles;
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...liveConfig, header: projectedHeader } : liveConfig,
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
-        (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
+        (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress

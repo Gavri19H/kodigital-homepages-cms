@@ -28,7 +28,7 @@ import { servedVersion } from "../../leadgen/served-version";
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
-import { funnelLooksOf, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
+import { funnelLooksOf, hasPhoneInsetLooks, hasStoredLooks, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS } from "../../public/leadgen/look/map/index";
 import { markupRecord } from "../../public/leadgen/look/reader";
 import { frameConfigWithLooks, frameForValidation, funnelLooksWithOldFields, sectionsWithOldLooks } from "../../public/leadgen/look/precedence";
@@ -6432,7 +6432,7 @@ export function renderComposedVariantPreview(
   // the saved looks, the dimmed Continue, the flat phone background and the sticky-area columns are drawn there.
   const css = (dynamicPage ? touchSafeAnswerHover(chromeCss, scope) +
     dynamicPageCss(liveConfig, input.themeRecord ?? null, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
-      dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
+      dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks), hasPhoneInsetLooks(looks)) + stuckLayoutResetCss(design.breakpoints),
       funnelOwnDyn(frameSource.theme_json), effectiveDesign,
       { ...looks, frame: composition?.frame, place: input.place ?? "preview", parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, undefined, readEngineMarker(input.funnel.theme_json)) : chromeCss) +
     // The board runs no packs. Use the same dynamic-page decision for its answer styles as for the frame.
