@@ -103,7 +103,7 @@ async function visit(rule: boolean) {
   const age = (id: string) => db.prepare("UPDATE leadgen_dyn_pay_attempts SET created_at = datetime('now', '-6 minutes') WHERE attempt_id = ?").run(id);
   async function giveBack(outcome: string) {
     const url = new URL(s.url); url.searchParams.set("lg_pp_return", "1"); url.searchParams.set("outcome", outcome);
-    await page.goto(url.href, { waitUntil: "domcontentloaded" });
+    await page.evaluate((to: string) => { setTimeout(() => { (globalThis as any).location.href = to; }, 0); }, url.href); await page.waitForURL(to => to.host === url.host);
     await expect.poll(() => page.url().includes("lg_pp_return"), soon).toBe(false);
   }
   const seen = async () => ({ openings: s.openings.length, mints: s.mints, named: s.named.map(id => id ? attempts().findIndex(row => row.id === id) : null), attempts: attempts().map(row => row.status),
