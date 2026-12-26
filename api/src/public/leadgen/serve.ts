@@ -1073,6 +1073,10 @@ export function drawnParts(parts: readonly unknown[], depth = 1): readonly unkno
   return trimmed ?? parts;
 }
 
+export function hasMultipleContinueButtons(nodes: readonly LeadgenComponentNode[]): boolean {
+  return flattenComponents(nodes).filter(node => node?.type === "ContinueButton").length > 1;
+}
+
 // The ordered `<section data-lg-section …>` list — wrapper contract EXACTLY
 // per 03 §3.2 (data-lg-section + data-lg-section-id + data-lg-index +
 // data-screen-label="{i+1:02d} · {headline}", first section not hidden), each
@@ -1144,8 +1148,7 @@ export function renderVariantSectionsHtml(
       if (frame !== null) {
         ctx.custom_sticky_row = customStickyRow(frame);
         ctx.continue_placement = frame.section_slot.continue_placement;
-        if (dynamicVisitor && rs.section.display_mode === "popup" &&
-            flattenComponents(nodes).filter(node => node?.type === "ContinueButton").length > 1) {
+        if (dynamicVisitor && rs.section.display_mode === "popup" && hasMultipleContinueButtons(nodes)) {
           ctx.continue_placement = "inside_unit";
         }
         ctx.continue_style_role = frame.section_slot.continue_style_role;

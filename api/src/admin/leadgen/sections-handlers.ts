@@ -37,7 +37,7 @@ import {
 // preview (resolveFrameComposition + renderQuoteFrame + the §13.1 legacy-shell
 // fail-safe fork) — parity by construction, never a fork.
 import { stuckRowPacks } from "../../public/leadgen/dynamic/looks-css/stuck-now";
-import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
+import { DYN_DIMMED_BUTTON_CSS, drawnParts, dynamicPageCss, hasMultipleContinueButtons, onDemandFonts, resolveFrameComposition } from "../../public/leadgen/serve";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookCssOptions, type Looks } from "../../public/leadgen/look/index";
 import { hasStoredLooks, type LookLevels } from "../../public/leadgen/look/css";
 import { customStickyRow, dynFrameCss } from "../../public/leadgen/designs/dyn-frame";
@@ -3162,6 +3162,14 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // A header's parts never participate in the page's engine decision.
   const headerDraft = editingHeader || body.display_mode === "header";
   const dynPage = framePageDyn || (!headerDraft && draftUsesDynamic(body, nodes, pageEngine));
+  if (frame?.composition && inspector && dynPage && hasMultipleContinueButtons(nodes)) {
+    // The full canvas sends the section id even when it leaves the mode out of the draft.
+    let mode = body.display_mode;
+    if (mode === undefined && body.picture_editor === true && typeof body.section_public_id === "string") {
+      mode = (drawnRow ?? await resolveSectionRow(c.env.DB, body.section_public_id))?.display_mode;
+    }
+    if (mode === "popup") sectionCtx.continue_placement = "inside_unit";
+  }
   // S2-B2: keep old part fields at part precedence in the sheet and in the drawing.
   const theme = pickedThemeRecord ?? pageFrame?.themeRecord;
   const levels = { saved: theme?.looks, funnel: pageFrame?.funnelLooks, theme, funnelTheme: pageFrame?.funnelTheme };

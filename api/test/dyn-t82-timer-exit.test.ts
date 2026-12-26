@@ -235,6 +235,20 @@ for (const width of WIDTHS) {
       }), 40_000);
     }
     it("7. Play puts Claim above No thanks", () => inStudio(wait, true), 40_000);
+    it("9. The canvas keeps the saved order", async () => {
+      const editor = await shop.editor(width, { height: 900 });
+      try {
+        await editor.open(wait.popup.ref, wait.q.ref);
+        const canvas = editor.page.frameLocator("#lg-studio-canvas-frame");
+        const card = canvas.locator('#lg-funnel-root [data-lg-section-id="' + wait.popup.ref + '"] .lg-question-card');
+        await settled(card);
+        const claim = canvas.getByRole("button", { name: "Claim", exact: true });
+        const no = canvas.getByRole("button", { name: "No thanks", exact: true });
+        expect(await claim.count()).toBe(1);
+        expect(await no.count()).toBe(1);
+        await above(card.getByRole("button", { name: "Claim", exact: true }), card.getByRole("button", { name: "No thanks", exact: true }));
+      } finally { await editor.page.context().close(); }
+    }, 40_000);
   });
   it.runIf(hasBrowser)("T82.2 at " + width + " > 8. A single Claim saved before Stay still appears below it", () =>
     copy(width, "alone", async p => {
