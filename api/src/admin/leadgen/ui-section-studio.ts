@@ -10630,7 +10630,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       }
       if (text === '') { text = typeLabel(missing[i].type); }
       btn.appendChild(document.createTextNode(text));
-      btn.addEventListener('click', hiddenPickHandler(missing[0].question_id));
+      btn.addEventListener('click', hiddenPickHandler(missing[i].question_id));
       host.appendChild(btn);
     }
   }

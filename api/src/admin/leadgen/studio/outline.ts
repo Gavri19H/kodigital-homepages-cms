@@ -260,7 +260,7 @@ export const module: StudioModule = {
       var key = name + '\n' + wordsText(words).replace(valueToken, 'Value');
       alikeSeen[key] = (alikeSeen[key] || 0) + 1;
       if (node.question_id) numbersById[node.question_id] = alikeSeen[key];
-      return 1;
+      return alikeSeen[key];
     }
     function alikeNumber(node) {
       var number = own(numbersById, node.question_id) ? numbersById[node.question_id] : 1;
