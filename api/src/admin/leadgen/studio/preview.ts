@@ -447,11 +447,18 @@ export const module = {
         '.lg-frame-slot.lg-frame-slot:has([data-lg-pin="bottom"]){z-index:2}';
       style.textContent +=
         '[data-canvas-name],.studio-canvas-render .studio-container-chip{position:fixed!important;visibility:hidden;opacity:0!important;pointer-events:none!important;z-index:1000;max-width:calc(100vw - 12px);width:max-content;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;left:0;top:0;background:#1B3A5C;color:white;font:600 11px/15px Inter,sans-serif;border-radius:6px;padding:3px 5px}' +
+        // Reset at each part so pointing at a parent group cannot reveal its children's tools.
+        '[data-question-id]{--studio-choice-tools:none}[data-question-id]:is(:hover,.studio-selected-node){--studio-choice-tools:block}' +
+        '.studio-choice-x[data-choice-x]{display:var(--studio-choice-tools,none)}' +
+        '.studio-add-ghost-row:has([data-choice-ghost]){display:none}' +
+        '[data-question-id]:is(:hover,.studio-selected-node)+.studio-add-ghost-row:has([data-choice-ghost]),' +
+        '[data-selection-wrap]:has(>.studio-selected-node)+.studio-add-ghost-row:has([data-choice-ghost]),' +
+        '.studio-add-ghost-row:hover:has([data-choice-ghost]){display:block;margin-top:0!important;padding-top:8px}' +
         'body>[data-canvas-name]::after{content:attr(aria-label)}' +
         '[data-name-visible],.studio-canvas-render .studio-container-chip[data-name-visible]{visibility:visible;opacity:1!important}' +
         '.studio-canvas-render [data-name-visible]:is([data-container-chip],[data-move-handle]){pointer-events:auto!important}';
       doc.head.appendChild(style);
-      trackCanvasNames(doc);
+      if (window.requestAnimationFrame && window.addEventListener) trackCanvasNames(doc);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {
           if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
@@ -477,7 +484,7 @@ export const module = {
           if (!delta) return;
           extraHeight = extra;
           var scroll = deskPane.scrollTop;
-          if (extra && window.matchMedia('(max-width:900px)').matches) {
+          if (extra && window.matchMedia && window.matchMedia('(max-width:900px)').matches) {
             deskPane.style.maxHeight = (deskPane.offsetHeight - delta) + 'px';
           } else deskPane.style.maxHeight = '';
           deskPane.scrollTop = scroll + delta;

@@ -52,7 +52,7 @@ export function selectionTools(): string {
       <button type="button" data-studio-act="move-down">↓ Move down</button>
     </div>
     <div data-toolbar-cluster="choice" hidden>
-      <button type="button" data-choice-value-chip></button>
+      <button type="button" data-choice-value-chip title="Open this answer's settings">Edit</button>
       <button type="button" data-choice-act="image" title="Image / icon…">Image</button>
       <button type="button" data-choice-act="badge">Badge</button>
       <button type="button" data-choice-act="disabled">Disable</button>
@@ -143,6 +143,12 @@ window.__studio.more = { add: function (entry) {
   button.onclick = entry.open;
   if (!button.parentNode) host.appendChild(button);
 } };
+// Keep the toolbar with the canvas when mounted alone. The full desk puts it beside the device switch.
+(function () {
+  var controls = document.querySelector('.builder-desk .studio-canvas-controls');
+  var tools = document.querySelector('[data-studio-canvas] [data-studio-selection-toolbar]');
+  if (controls && tools) controls.appendChild(tools);
+}());
 // "Undo" and "Redo" in ⋯ run the page's own history, like the shortcuts.
 ['undo', 'redo'].forEach(function (act) {
   var button = document.querySelector('[data-studio-topbar] [data-studio-act="' + act + '"]');
@@ -154,6 +160,7 @@ window.__studio.more = { add: function (entry) {
   if (!bar) return;
   var name = bar.querySelector('#lg-section-name');
   var full = bar.querySelector('[data-full-section-name]');
+  if (!name || !full) return;
   var menu = full.closest('details');
   function showName() {
     full.textContent = name.value;
@@ -165,18 +172,18 @@ window.__studio.more = { add: function (entry) {
   var chip = bar.querySelector('[data-studio-usage]');
   var list = bar.querySelector('[data-studio-usage-list]');
   if (!chip || !list) return;
-  var narrow = window.matchMedia('(max-width:900px)');
+  var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
   function placeUsage() {
     chip.setAttribute('aria-expanded', 'false');
     list.hidden = true;
-    if (narrow.matches) full.after(chip, list);
+    if (narrow && narrow.matches) full.after(chip, list);
     else {
       bar.querySelector('.studio-status').after(chip);
       bar.appendChild(list);
     }
   }
-  narrow.addEventListener('change', placeUsage);
-  placeUsage();
+  if (narrow && narrow.addEventListener) narrow.addEventListener('change', placeUsage);
+  if (narrow && narrow.matches) placeUsage();
   menu.addEventListener('toggle', function () {
     if (!menu.open && menu.contains(chip)) {
       list.hidden = true;

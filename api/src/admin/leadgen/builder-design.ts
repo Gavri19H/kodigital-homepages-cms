@@ -310,7 +310,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] :is([data-maps-strip-chip],[data-vehicle-headline-tip]){font-size:11px;color:var(--a-muted)}
 [data-builder-studio] [data-answer-status]{font-size:12px;justify-content:flex-start}
 [data-builder-studio] :is([data-builder-scope],[data-toolbar-cluster],[data-studio-breadcrumb]){display:flex;gap:3px;flex-wrap:wrap;align-items:center}
-[data-builder-studio] [data-studio-selection-toolbar] button{font:600 11.5px/1.4 var(--a-font);padding:4px 6px;border-radius:7px;white-space:nowrap}
+[data-builder-studio] [data-studio-selection-toolbar] button{font:600 11.5px/1.4 var(--a-font);padding:5px 12px;border-radius:7px;white-space:nowrap}
 [data-builder-studio] [data-builder-scope]{margin:4px 0}
 [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] button{padding:5px 12px}
 [data-builder-studio] [data-studio-selection-toolbar] button[aria-pressed=true]{background:var(--a-navy);color:white}

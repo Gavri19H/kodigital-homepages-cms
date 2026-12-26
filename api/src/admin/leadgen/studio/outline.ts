@@ -107,7 +107,7 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library [data-part-palette]>summary{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline ul{list-style:none;margin:0;padding:0;min-width:0}[data-builder-studio] .studio-cell-library .studio-outline ul[hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:none;overflow:visible}
-    .studio-outline li>ul{padding-inline-start:0;border:0}
+    .studio-outline li>ul{padding-inline-start:13px;border-inline-start:0}
     [data-builder-studio] .studio-cell-library .studio-outline li>ul{padding-inline-start:0;border:0}
     [data-builder-studio] .studio-cell-library .studio-outline button{max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row][hidden]{display:none}
@@ -134,6 +134,7 @@ export const module: StudioModule = {
     .studio-outline [data-outline-drop]::after{content:"";position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:2px;bottom:0;background:#5B3FD6}
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
     .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
+    [data-builder-studio] .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:min(30%,calc(13px*(var(--row-depth,0) + 1)))}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:hover{background:var(--a-tint)}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])){background:var(--a-navy);color:#fff}

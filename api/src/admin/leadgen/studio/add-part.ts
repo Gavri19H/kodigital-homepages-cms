@@ -323,7 +323,7 @@ function renderParts(ctx: InspectorContext): string {
   const sections = Array.from(groups, ([group, buttons]) =>
     `<details open data-part-group="${escapeHtml(group)}"><summary>${escapeHtml(groupLabel(group))}</summary><div class="studio-part-tiles">${buttons.join("")}</div></details>`);
   const chips = Object.entries(placements).map(([where, label]) =>
-    `<button type="button" class="studio-chip" data-part-where="${where}" title="+ ${label}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${where === "end" ? "End" : label.split(" ")[0]}</button>`);
+    `<button type="button" class="studio-chip" data-part-where="${where}" title="+ ${label}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
   return `<section class="studio-parts" aria-label="Component library · + Add part">
     <div role="tablist" aria-label="+ Add part" class="studio-add-tabs">
       <button type="button" role="tab" id="lg-add-parts-tab" aria-controls="lg-add-parts-panel" aria-selected="true">Parts</button>
@@ -333,7 +333,7 @@ function renderParts(ctx: InspectorContext): string {
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search components…" data-part-search>
     <small data-part-count role="status">${index.length} parts</small>
-    <div class="studio-part-placement">${chips.join("")}</div>
+    <fieldset class="studio-part-placement" hidden><legend>New part lands</legend>${chips.join("")}</fieldset>
     <div data-part-location></div>
     <div data-part-results role="region" aria-label="Search results" hidden></div>
     <div data-part-groups>
@@ -672,7 +672,7 @@ export const module: StudioModule = {
       var initialFolds = new window.ResizeObserver(function () {
         if (!palette.open || !groups.offsetHeight) return;
         initialFolds.disconnect();
-        var stacked = window.matchMedia('(max-width:900px)').matches;
+        var stacked = window.matchMedia && window.matchMedia('(max-width:900px)').matches;
         var available = Math.min(rail.clientHeight, Math.ceil(window.innerHeight - rail.getBoundingClientRect().top - rail.clientTop));
         // Fold from the end so even collapsed headings and the link have room.
         var sections = groups.querySelectorAll('[data-part-group]');
@@ -809,6 +809,7 @@ export const module: StudioModule = {
     function finishDrag() {
       clearHint();
       if (dropChip) dropChip.removeAttribute('data-part-drop-ready');
+      if (placementHint) placementHint.removeAttribute('data-part-drop-ready');
       dragged = null;
       dropChip = null;
     }
@@ -920,15 +921,16 @@ export const module: StudioModule = {
       event.dataTransfer.effectAllowed = 'copy';
       if (confirm) event.dataTransfer.setData('application/x-lg-part', 'card');
       else event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));
-      dropChip = placementHint || root.querySelector('[data-part-where][aria-pressed="true"]');
-      dropChip.setAttribute('data-part-drop-ready', '');
+      dropChip = root.querySelector('[data-part-where][aria-pressed="true"]');
+      if (dropChip) dropChip.setAttribute('data-part-drop-ready', '');
+      if (placementHint) placementHint.setAttribute('data-part-drop-ready', '');
     });
     root.addEventListener('dragend', finishDrag);
     root.addEventListener('dragover', function (event) {
-      if (dragged && event.target.closest('[data-part-drop-ready]') === dropChip) event.preventDefault();
+      if (dragged && event.target.closest('[data-part-drop-ready]')) event.preventDefault();
     });
     root.addEventListener('drop', function (event) {
-      if (!dragged || event.target.closest('[data-part-drop-ready]') !== dropChip) return;
+      if (!dragged || !event.target.closest('[data-part-drop-ready]')) return;
       event.preventDefault();
       commitDrop();
     });

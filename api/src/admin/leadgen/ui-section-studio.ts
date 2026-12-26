@@ -1880,7 +1880,7 @@ export function renderStudioCanvas(
   // §2.2/§6.1 (golden: no separate "Canvas" heading row — the center column
   // starts directly with the 46px toolbar, which now hosts Frame hint too).
   return `<div class="studio-canvas" data-studio-canvas>
-  ${workspace ? "" : renderCanvasToolbar(design)}
+  ${workspace ? selectionTools() : renderCanvasToolbar(design)}
   <p class="studio-pending-note" data-studio-pending-note hidden role="status" aria-live="polite"></p>
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
@@ -4137,7 +4137,6 @@ ${timingBar}
     ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
   <main class="builder-desk"><div class="studio-canvas-controls"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
-    ${selectionTools()}
   </div>
   <div class="studio-cell-canvas">${canvas}</div>
   <span data-toolbar-problems role="status" hidden></span>${tool(play, false, "")}</main>
@@ -4990,7 +4989,7 @@ ${ENGINE_WAY_SCRIPT}
     }).map(function (key) { return { control: key, path: key, label: labels[key], part: null }; });
   }
   function saveGuardJson(path, init) {
-    return fetch('/api/admin/leadgen/' + path, init).then(function (reply) {
+    return (init ? fetch : saveFetch)('/api/admin/leadgen/' + path, init).then(function (reply) {
       return reply.json().then(function (body) {
         if (!reply.ok) { throw Object.assign(new Error(body.error || 'Could not check where this section is used.'), { status: reply.status, said: body.error }); }
         return body;
@@ -10529,7 +10528,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // real labels for both ("Phone"/"Address") — only these two are excluded
     // from the shared label; the other 6 (ZIP included — pinned by existing
     // specs) are unchanged.
-    tag.appendChild(document.createTextNode(node && acceptFormatOfNode(node) && node.type !== 'PhoneInputQuestion' && node.type !== 'AddressAutocompleteQuestion' ? 'Short text field' : typeLabel(node ? node.type : '')));
+    tag.appendChild(document.createTextNode(${inspector ? "node && window.__studio && window.__studio.partName ? window.__studio.partName(node) : " : ""}node && acceptFormatOfNode(node) && node.type !== 'PhoneInputQuestion' && node.type !== 'AddressAutocompleteQuestion' ? 'Short text field' : typeLabel(node ? node.type : '')));
     wrap.appendChild(tag);
     // R2 S1-4: the custom badge covers EITHER axis (width takes precedence when
     // both are custom; the inspector's two chips disambiguate). Format is the
@@ -11126,7 +11125,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     }
     var chip = document.querySelector('[data-choice-value-chip]');
     var c = (node && choiceFocused) ? findChoice(node, selectedChoiceKey()) : null;
-    if (chip) { chip.textContent = choiceFocused ? String(selectedChoiceValue) : 'value'; }
+    ${inspector ? "" : "if (chip) { chip.textContent = choiceFocused ? String(selectedChoiceValue) : 'value'; }"}
     var badgeBtn = document.querySelector('[data-choice-act="badge"]');
     if (badgeBtn) { badgeBtn.hidden = !choiceActOffered(node, 'badge'); badgeBtn.setAttribute('aria-pressed', c && typeof c.badge === 'string' && c.badge !== '' ? 'true' : 'false'); }
     var disBtn = document.querySelector('[data-choice-act="disabled"]');
