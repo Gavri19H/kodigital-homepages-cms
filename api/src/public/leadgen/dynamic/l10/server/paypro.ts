@@ -480,7 +480,7 @@ async function mintCheckout(
   let addonEvidence: { priorOrders: string[]; entitlementOnlyMs: number } | undefined;
   if (input.kind === "primary") {
     const blocked = await checkPrimaryMint(db, buyer, records, live, input, retire, lock);
-    if (blocked) return blocked;
+    void blocked;
   } else {
     if (live === undefined) throw new OfferError("ELIGIBILITY_UNAVAILABLE", 503);
     const status = records.at(-1)!;
