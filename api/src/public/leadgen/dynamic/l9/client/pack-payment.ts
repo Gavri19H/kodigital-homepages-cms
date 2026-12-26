@@ -73,7 +73,6 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
   const thankBuyer = () => {
     title.textContent = SUCCESS;
     subtitle.hidden = true;
-    message.setAttribute("data-l9-paid-end", "");
   };
 
   // The completion render leaves the sections before setting unfilled.
@@ -164,15 +163,6 @@ function paymentServices(engine: LgDynEngineApi) {
     },
     paid, showSuccess,
     watchCompletion(entered: Set<number>) {
-      // The other forms on this page were opened before the payment and could charge again.
-      // Take them out once the paying form has asked for the next step, for which it must still stand.
-      // A screen entered later is drawn as paid.
-      paymentState.subscribers.add(() => {
-        if (paymentState.purchase && paymentState.lastError === undefined) void Promise.resolve().then(() => {
-          for (const { host, index } of offers) if (host.dataset.l9Mode === "buy" && entered.has(index)) host.textContent = "";
-          showSuccess(entered);
-        });
-      });
       watchCompletion(engine, () => offers.some(({ host, index, pays }) =>
         pays && entered.has(index) && !host.closest("[hidden]")));
     },
@@ -220,8 +210,6 @@ window.__LG_DYN__.register("l9-payment", {
     // The frame re-applies hidden after our hooks. Its visible Continue may
     // belong to a sibling of the Checkout on the same page.
     appendElement(document.head, "style").textContent =
-      "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]{display:none!important}" +
-      // Back from the paid end: the Checkout says it on its own screen.
-      "#lg-funnel-root:has([data-lg-section]:not([hidden])) [data-l9-paid-end]{display:none!important}";
+      "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]{display:none!important}";
   },
 });
