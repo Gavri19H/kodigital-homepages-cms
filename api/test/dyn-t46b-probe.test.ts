@@ -9,7 +9,7 @@ const when = (value: boolean): Obj => ({ conditional: { when: "ready", op: "eq",
 const text = (id: string, t: string, v: boolean): Obj => ({ ...words(t), question_id: id, ...when(v) });
 const bars = (n: number): Obj => ({ type: "Visual", question_id: `c_bars${n}`, props: { ...defaultVisualProps("bars"), bars: { direction: "across", shares: false, items: [{ label: "Miles", value: { num: 10 } }] } } as Obj, ...when(n === 1) });
 const stars = (n: number): Obj => ({ type: "Rating", question_id: `r_stars${n}`, props: { stars: 5, show: "stars" }, ...when(n === 1) });
-const list = (p: Page) => p.locator("[data-canvas-hidden-pick]").evaluateAll((l: any[]) => l.map(e => { const r = e.getBoundingClientRect(), h = e.parentNode.getBoundingClientRect(), g = getComputedStyle(e);
+const list = (p: Page) => p.locator("[data-canvas-hidden-pick]").evaluateAll((l: any[]) => l.map(e => { const r = e.getBoundingClientRect(), h = e.parentNode.getBoundingClientRect(), g = (globalThis as any).getComputedStyle(e);
   return { id: e.getAttribute("data-canvas-hidden-pick"), name: e.textContent, title: e.title, w: Math.round(r.width), h: Math.round(r.height), host: Math.round(h.width), over: r.right > h.right + 1, cut: e.scrollWidth > e.clientWidth, show: `${g.display} ${g.textOverflow}` }; }));
 const layers = (p: Page) => p.locator("[data-outline-qid]>[data-outline-row]").evaluateAll((l: any[]) => Object.fromEntries(l.map(e => [e.parentNode.getAttribute("data-outline-qid"), e.textContent])));
 async function same(c: Case, p: Page, what: string, n: number) {
@@ -53,6 +53,9 @@ describe("probe", () => {
       await p.locator('[data-canvas-hidden-pick="r_stars2"]').click(); await p.waitForTimeout(500);
       await p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first().click().catch(() => {});
       await p.locator('[data-insp-control="part-rating/content/stars"] select').filter({ visible: true }).first().selectOption("4", { timeout: 5000 });
+      const two = async (at: string) => c.note(`${at}: ${JSON.stringify([(await layers(p)).r_stars2, (await list(p))[3]?.name, await p.locator('[data-insp-root] [data-insp-entry="part-rating"] > .builder-group').first().textContent()])}`);
+      await p.waitForTimeout(300); await two("0.3 s"); await p.waitForTimeout(5000); await two("5 s");
+      await p.locator('[data-outline-qid="ta"]>[data-outline-row]').click(); await p.waitForTimeout(1500); await two("another part pressed");
       let l = await same(c, p, "stars 4", 7);
       c.is("pair", l.slice(2, 4).map(x => x.name), ["Stars 5", "Stars 4"]);
       await saveSection(p); await p.locator("[data-canvas-hidden-pick]").first().waitFor({ state: "attached" });
@@ -83,7 +86,7 @@ describe("probe", () => {
     const pick = () => p.locator("select").filter({ has: p.locator('option[value="__p15_new__"]') }).first();
     const board = async (n: string) => {
       await go(p, url[n]!.replace("http://x", EDITOR));
-      await until(p, pick().filter({ visible: true }), async () => { if (await button(p, "Board").isVisible()) await press(p, "Board"); await p.waitForTimeout(500); }, 12);
+      await until(p, pick().filter({ visible: true }), async () => { if (await button(p, "Board").isVisible()) await press(p, "Board"); await p.waitForTimeout(500); const t = p.getByRole("tab", { name: "Name and activity" }).filter({ visible: true }).first(); if (await t.isVisible()) await t.click(); await p.waitForTimeout(500); }, 12);
       await p.waitForTimeout(500);
       return pick().evaluate((e: any) => [e.value, ...[...e.options].map((o: any) => o.textContent)]);
     };
