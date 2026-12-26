@@ -103,7 +103,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
     createParams: {
       items: [{ price: priceId }],
       description: `${brandPrefix}${plan.name || fallbackName} subscription`,
-      ...(discount ? { discounts: [{ coupon: discount }] } : {}),
+      ...(discount && trialDays > 0 ? { discounts: [{ coupon: discount }] } : {}),
       ...(trialDays > 0 ? { trial_period_days: trialDays } : {}),
       payment_behavior: "default_incomplete",
       payment_settings: {
