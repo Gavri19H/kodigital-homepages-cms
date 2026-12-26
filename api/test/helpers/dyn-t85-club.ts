@@ -16,7 +16,7 @@ import { addSite, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sql
 
 export { hasBrowser };
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const SITE = "https://club.example", BANK = "https://bank.example.com", CARDS = "https://api.stripe.com", PIXEL = "1234567890";
+const SITE = "https://club.example", BANK = "https://bank.example.com", CARDS = "https://api.stripe.com", PIXEL = "1234567890", SECOND = "2222222222";
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, THANKS = "Thanks screen", LINE = "Renews at $24.99 every 4 weeks";
 const wait = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
@@ -51,6 +51,10 @@ export interface Hold { met: boolean; arrived: Promise<void>; release(): void }
 class BankSide extends Side {
   readonly requests: string[] = [];
   readonly elsewhere: string[] = [];
+  /** Events Facebook refused: nothing in them says who the customer is. */
+  readonly refusedEvents: string[] = [];
+  /** The run has ended: nothing it still asks for goes out. */
+  dead = false;
   readonly facebook: { at: number; pixel: string; event: Row }[] = [];
   /** The next creation of a schedule is done, and its reply breaks off in the middle. */
   cutCreation = false;
@@ -90,8 +94,16 @@ class BankSide extends Side {
   }
   override async answer(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (this.dead) throw new TypeError("The run has ended");
     if (url.hostname === "graph.facebook.com") {
       const data = JSON.parse(await request.text()).data as Row[];
+      // As the real one: an event without any customer information is refused, and with it the whole request.
+      const known = ({ user_data: who = {} }: Row) => ["em", "ph", "external_id", "fbp", "fbc"].some(name => [who[name]].flat().some(Boolean)) || !!(who.client_ip_address && who.client_user_agent);
+      const unknown = data.filter(event => !known(event));
+      if (unknown.length) {
+        this.refusedEvents.push(...unknown.map(event => event.event_name + " " + JSON.stringify(event.user_data ?? {})));
+        return Response.json({ error: { message: "Invalid parameter", type: "OAuthException", code: 100, error_subcode: 2804050, is_transient: false, error_user_title: "You Haven't Added Sufficient Customer Information Parameter Data For This Event" } }, { status: 400 });
+      }
       for (const event of data) this.facebook.push({ at: MovedDate.now(), pixel: url.pathname.split("/").at(-2)!, event });
       return Response.json({ events_received: data.length });
     }
@@ -225,14 +237,16 @@ const watcher = `(() => { if (top !== window || location.origin !== ${JSON.strin
 
 export interface Seen { at: number; text: string; buttons: string[] }
 /** One browser window of its own: its tab, what it showed, what it asked the site for, its Facebook copies. */
-export interface Window { context: BrowserContext; page: Page; seen: Seen[]; asked: { at: number; path: string; body: string; status?: number; reply?: string }[]; copies: Row[]; errors: string[] }
+export interface Window { context: BrowserContext; page: Page; seen: Seen[]; asked: { at: number; path: string; body: string; status?: number; reply?: string }[]; copies: Row[]; errors: string[]; clock: number }
 export interface Counts { charges: string[]; schedules: string[]; receipts: string[]; purchases: string[] }
 export type Club = Awaited<ReturnType<typeof openClub>>;
 
 let browser: Browser | undefined;
 export async function closeBrowser() { await browser?.close(); browser = undefined; }
 
-export async function openClub(width = 390) {
+export interface Options { width?: number;
+  /** A second connection, whose Purchase cell has the rule "Only when the browser pixel fired". */ second?: boolean }
+export async function openClub({ width = 390, second = false }: Options = {}) {
   for (const name of ["log", "info", "warn", "error"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   ahead = 0;
   vi.stubGlobal("Date", MovedDate);
@@ -241,7 +255,25 @@ export async function openClub(width = 390) {
   const bindings = Object.assign(sqliteEnv(db), { LEADGEN_CONFIG_SIGNING_KEY: "t85-fixture", CLOUDFLARE_CF_FETCH_ENABLED: "false", CACHE: memoryKv() }) as unknown as Env;
   // The real database's batch gives the rows of a SELECT.
   const prepare = bindings.DB.prepare.bind(bindings.DB);
-  bindings.DB.prepare = sql => { const one = prepare(sql); if (/^\s*(SELECT|WITH)/i.test(sql) || /\bRETURNING\b/i.test(sql)) one.run = one.all.bind(one); return one; };
+  // The store fails on demand: once, or (the run ends) for everything until the run is over, from the moment a receipt is stored.
+  let armed: "once" | "the run ends" | undefined, failNext = false, failures = 0, inBatch = 0;
+  const stored = () => (db.prepare("SELECT count(*) n FROM leadgen_dyn_pay_attempts WHERE status IN ('succeeded','completed')").get() as { n: number }).n;
+  const guard = async (sql: string, run: () => Promise<unknown>) => {
+    if (inBatch) return run();
+    if (side.dead || failNext && /leadgen_dyn_/.test(sql)) { failNext = false; failures++; throw new Error("D1_ERROR: Network connection lost."); }
+    const out = await run();
+    if (armed && stored()) { if (armed === "once") failNext = true; else side.dead = true; armed = undefined; }
+    return out;
+  };
+  const texts = new WeakMap<object, string>(), batch = bindings.DB.batch.bind(bindings.DB);
+  bindings.DB.prepare = sql => {
+    const one = prepare(sql) as unknown as Row;
+    if (/^\s*(SELECT|WITH)/i.test(sql) || /\bRETURNING\b/i.test(sql)) one.run = one.all.bind(one);
+    for (const name of ["first", "all", "run"]) { const real = one[name].bind(one); one[name] = (...args: unknown[]) => guard(sql, () => real(...args)); }
+    texts.set(one, sql);
+    return one as unknown as D1PreparedStatement;
+  };
+  bindings.DB.batch = (statements => guard(statements.map(one => texts.get(one)).join(";"), async () => { inBatch++; try { return await batch(statements); } finally { inBatch--; } })) as typeof bindings.DB.batch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
   const execution = () => {
     const jobs: Promise<unknown>[] = [];
@@ -279,20 +311,27 @@ export async function openClub(width = 390) {
   await api("PUT", "/quotes/" + quote.public_id + "/shared-page", { name: "First", sections: [{ section_id: first, position: 0 }] });
   await api("PUT", "/funnels/" + funnel.public_id + "/frame", { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" },
     back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
-  const shop = "11111111-1111-4111-8111-111111111111", at = `/dyn/l11/quotes/${quote.public_id}/connectors`, now = await api("GET", at);
+  const connections: [id: string, name: string, pixel: string, rules: Row][] = [["11111111-1111-4111-8111-111111111111", "Shop", PIXEL, { plans_only: true }],
+    ...(second ? [["22222222-2222-4222-8222-222222222222", "Second", SECOND, { plans_only: true, only_if_browser_fired: true }] as [string, string, string, Row]] : [])];
+  const at = `/dyn/l11/quotes/${quote.public_id}/connectors`, now = await api("GET", at);
   const ready = (name: string, ref: string) => ({ name, group: "custom", source: { template: "{{v:a}}", spans: { a: { var: "ready:" + ref } } } });
-  await api("PUT", at, { v: 1, connectors: [{ id: shop, name: "Shop", kind: "facebook", preset: "facebook_server", facebook: { pixel_ids: [PIXEL], browser: true, server: true, api_version: "v21.0" } }],
-    plan: [{ moment: "purchase", cells: [{ key: "purchase-shop", connector_id: shop, event: "Purchase", rules: { plans_only: true }, fields: [ready("value", "m_predicted_value"), ready("actual_amount", "m_amount"),
-      ready("currency", "m_currency"), { name: "transaction_id", group: "custom", source: { event: "event_id" } }] }] }], ...("revision" in now && { revision: now.revision }) });
-  await vaultPut(bindings.DB, bindings, { kind: "connector", id: shop }, "capi_token", "fixture");
+  await api("PUT", at, { v: 1, connectors: connections.map(([id, name, pixel]) => ({ id, name, kind: "facebook", preset: "facebook_server", facebook: { pixel_ids: [pixel], browser: true, server: true, api_version: "v21.0" } })),
+    plan: [{ moment: "purchase", cells: connections.map(([id, , , rules], i) => ({ key: "purchase-" + i, connector_id: id, event: "Purchase", rules, fields: [ready("value", "m_predicted_value"), ready("actual_amount", "m_amount"),
+      ready("currency", "m_currency"), { name: "transaction_id", group: "custom", source: { event: "event_id" } }] })) }], ...("revision" in now && { revision: now.revision }) });
+  for (const [id] of connections) await vaultPut(bindings.DB, bindings, { kind: "connector", id }, "capi_token", "fixture");
   // Put on the site directly, as in T56: the checks before publishing aren't part of this batch.
   db.prepare("INSERT INTO leadgen_site_quotes (site_id,quote_id,enabled,slug) VALUES ('club',?,1,'join')").run(quote.id);
 
   let slowIntent = 0;
+  /** The buyer's own clock is right, too: for every page this window opens from now on. */
+  async function setClock(one: Window) {
+    const more = ahead - one.clock; one.clock = ahead;
+    if (more) await one.context.addInitScript(`(() => { const Own = Date, more = ${more}; Date = class extends Own { constructor(...a) { super(...(a.length ? a : [Own.now() + more])); } static now() { return Own.now() + more; } }; })();`);
+  }
   async function open(size = width): Promise<Window> {
     browser ??= await chromium.launch();
     const context = await browser.newContext({ viewport: { width: size, height: 900 }, locale: "en-US", timezoneId: "America/New_York", hasTouch: true, serviceWorkers: "block", userAgent: READER });
-    const page = await context.newPage(), one: Window = { context, page, seen: [], asked: [], copies: [], errors: [] };
+    const page = await context.newPage(), one: Window = { context, page, seen: [], asked: [], copies: [], errors: [], clock: 0 };
     windows.push(one);
     page.setDefaultTimeout(15_000);
     page.on("pageerror", error => one.errors.push(String(error)));
@@ -300,8 +339,7 @@ export async function openClub(width = 390) {
     await context.exposeFunction("__t85Pixel", (args: any[]) => { if (/^track/.test(args[0])) { const single = args[0].includes("Single"); one.copies.push({ name: single ? args[2] : args[1], data: args[single ? 3 : 2], id: args[single ? 4 : 3]?.eventID }); } }); // eslint-disable-line @typescript-eslint/no-explicit-any
     await context.exposeFunction("__t85Read", (secret: string) => side.browser("read", secret, false));
     await context.exposeFunction("__t85Leave", (secret: string, back?: string) => side.leave(secret, back));
-    // The buyer's own clock is right, too.
-    if (ahead) await context.addInitScript(`(() => { const Own = Date, more = ${ahead}; Date = class extends Own { constructor(...a) { super(...(a.length ? a : [Own.now() + more])); } static now() { return Own.now() + more; } }; })();`);
+    await setClock(one);
     await context.addInitScript(watcher);
     await context.route("**/*", async route => {
       const r = route.request(), url = new URL(r.url());
@@ -324,7 +362,7 @@ export async function openClub(width = 390) {
         const { ctx, drain } = execution();
         // The work goes on when the window is closed, and the reply doesn't wait for what the worker does after it.
         const res = await worker.fetch(request as never, bindings as never, ctx), body = Buffer.from(await res.arrayBuffer()), after = drain();
-        background.add(after); void after.finally(() => background.delete(after));
+        background.add(after); void after.finally(() => { background.delete(after); side.dead = false; });
         note.status = res.status;
         if (/json/.test(res.headers.get("content-type") ?? "")) note.reply = body.toString().slice(0, 400);
         if (slowIntent && url.pathname.endsWith("/pay/stripe/intent")) await wait(slowIntent);
@@ -342,7 +380,10 @@ export async function openClub(width = 390) {
 
   let paidAt = 0;
   const club = {
-    side, windows, db, open, crashed,
+    side, windows, db, open, crashed, setClock,
+    /** From the moment a receipt is stored: the store's next answer about payments fails, or nothing of that run gets through any more. */
+    failAfterReceipt(how: "once" | "the run ends") { armed = how; },
+    failures: () => failures,
     /** From the first screen to the bank's page, as a buyer goes. */
     async toBank(options: { twice?: boolean } = {}) {
       const one = await open(), { page } = one, pay = page.locator(".lg-dyn-pay-submit:visible:enabled");
@@ -377,6 +418,7 @@ export async function openClub(width = 390) {
         await worker.scheduled!({ scheduledTime, cron: "* * * * *", noRetry() {} } as never, bindings as never, ctx);
         await drain();
       }));
+      side.dead = false;
     },
     forward(ms: number) { ahead += ms; },
     /** Minutes since the bank's answer. */
@@ -409,7 +451,7 @@ export async function openClub(width = 390) {
     /** For a failure's message: the ways the money went, never a judgement. */
     trace() {
       return [`ids: server ${side.facebook.map(one => one.event.event_id + " / " + one.event.custom_data?.transaction_id).join(", ")}; browser ${windows.flatMap(one => one.copies).map(one => one.name + " " + one.id).join(", ")}`, `states: ${(db.prepare("SELECT status, provider_ref FROM leadgen_dyn_pay_attempts").all() as Row[]).map(row => row.status).join(",")}`, `subscriptions: ${side.cardCompany.subs.map(sub => side.cardCompany.status(sub)).join(",")}`,
-        `cuts ${side.cuts}`, `card company: ${side.requests.slice(-14).join(", ")}`, `refused: ${side.cardCompany.refused.join("; ")}`, `beyond the stand-in: ${[...side.cardCompany.beyond, ...side.unknown].join("; ")}`, `elsewhere: ${[...new Set(side.elsewhere)].slice(0, 5).join(", ")}`,
+        `cuts ${side.cuts}`, `store failures ${failures}`, `refused by Facebook: ${side.refusedEvents.slice(0, 3).join("; ")}`, `card company: ${side.requests.slice(-14).join(", ")}`, `refused: ${side.cardCompany.refused.join("; ")}`, `beyond the stand-in: ${[...side.cardCompany.beyond, ...side.unknown].join("; ")}`, `elsewhere: ${[...new Set(side.elsewhere)].slice(0, 5).join(", ")}`,
         `windows: ${windows.map(one => one.asked.filter(row => /\/pay\/|\/events/.test(row.path)).slice(-5).map(row => `${row.path} ${row.status}`).join(", ") + " " + one.errors.join(";")).join(" || ")}`, `crashed: ${[...new Set(crashed)].slice(0, 4).join("; ")}`].join(" | ");
     },
     async close() {
@@ -421,14 +463,15 @@ export async function openClub(width = 390) {
   return club;
 }
 
-const PAID = { charges: ["699 usd day 0"], purchases: [`${PIXEL} value 6.99 actual_amount 6.99 USD`] };
+export const SHOPS = `${PIXEL} value 6.99 actual_amount 6.99 USD`, SECONDS_OWN = `${SECOND} value 6.99 actual_amount 6.99 USD`;
+const PAID = { charges: ["699 usd day 0"], purchases: [SHOPS] };
 /** The page's DONE: one stored successful receipt of $6.99, one One-to-Four schedule, one server Purchase, one charge. `charges` for later days. */
-export function done(club: Club, charges = PAID.charges): string[] {
+export function done(club: Club, charges = PAID.charges, purchases = PAID.purchases): string[] {
   const now = club.counts(), wrong: string[] = [];
   if (JSON.stringify(now.charges) !== JSON.stringify(charges)) wrong.push("charges");
   if (now.schedules.length !== 1 || !/^\S+ price_one from day 0, price_four from day 7$/.test(now.schedules[0]!)) wrong.push("schedules");
   if (now.receipts.length !== 1 || !/ 699 USD$/i.test(now.receipts[0]!)) wrong.push("receipts");
-  if (JSON.stringify(now.purchases) !== JSON.stringify(PAID.purchases)) wrong.push("server Purchases");
+  if (JSON.stringify([...now.purchases].sort()) !== JSON.stringify([...purchases].sort())) wrong.push("server Purchases");
   return wrong.length ? [`WRONG: ${wrong.join(", ")}`, ...told(club)] : [];
 }
 /** All four counts, for every failure. */

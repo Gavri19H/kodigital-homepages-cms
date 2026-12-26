@@ -1,15 +1,15 @@
 // T85.1: a buyer pays at the bank and closes the page; the registered minute job finishes the purchase, once. The expected
 // values come from the batch's page. The four counts (charges, schedules, stored receipts, server Purchases) stand in every failure.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { closeBrowser, type Club, done, hasBrowser, openClub, told } from "./helpers/dyn-t85-club";
+import { closeBrowser, type Club, done, hasBrowser, openClub, SECONDS_OWN, SHOPS, told } from "./helpers/dyn-t85-club";
 
 let club: Club;
 afterEach(async () => { const last = club as Club | undefined; club = undefined!; await last?.close(); }, 30_000);
 afterAll(closeBrowser, 30_000);
 
 /** Pays (or not) at the bank and closes the window there. */
-async function payAndClose(options: { twice?: boolean; yes?: boolean } = {}) {
-  club = await openClub();
+async function payAndClose(options: { twice?: boolean; yes?: boolean; second?: boolean } = {}) {
+  club = await openClub({ second: options.second });
   const buyer = await club.toBank(options);
   await club.quiet();
   const before = buyer.asked.length, address = club.decide(buyer.payment, options.yes ?? true);
@@ -18,14 +18,19 @@ async function payAndClose(options: { twice?: boolean; yes?: boolean } = {}) {
   expect([...late, ...club.counts().purchases, ...club.counts().schedules], "SET-UP: the closed page finished something itself").toEqual([]);
   return address;
 }
+/** The buyer comes back in a new window, stays until all is quiet, and leaves. */
+async function comesBack(address: string, thanks = true) {
+  const again = await club.open();
+  await again.page.goto(address);
+  if (thanks) await again.page.getByText("Thanks screen", { exact: true }).first().waitFor();
+  else await again.page.waitForTimeout(3000);
+  await club.quiet(); await again.context.close();
+}
 const MONTH = ["699 usd day 0", "2499 usd day 7", "2499 usd day 35"];
 
 describe.skipIf(!hasBrowser)("T85.1 nobody comes back", () => {
   it("set-up: when the buyer does come back, the same purchase is finished and each count reads one, through day 35", async () => {
-    const address = await payAndClose(), again = await club.open();
-    await again.page.goto(address);
-    await again.page.getByText("Thanks screen", { exact: true }).first().waitFor();
-    await club.quiet(); await again.context.close();
+    await comesBack(await payAndClose());
     expect(done(club)).toEqual([]);
     await club.runTo(35 * 24 + 1, { each: 5, step: 61 });
     expect(done(club, MONTH)).toEqual([]);
@@ -70,6 +75,54 @@ describe.skipIf(!hasBrowser)("T85.1 nobody comes back", () => {
   it("row 6: Pay is tapped twice before the bank opens: one charge, finished once", async () => {
     await payAndClose({ twice: true });
     await club.runTo(144);
+    expect(done(club)).toEqual([]);
+  }, 240_000);
+});
+
+// Asked for by the batch's manager, not in the page's table. "set-up" = the same scene with the buyer's own return in the job's
+// place: it shows, also before there is a job, that the scene and its counters work.
+describe.skipIf(!hasBrowser)("T85.1 outside the table", () => {
+  it("second connection, set-up: a buyer who returns at once gives each connection one server Purchase", async () => {
+    await comesBack(await payAndClose({ second: true }));
+    await club.runTo(48, { each: 30, step: 61 });
+    expect(done(club, undefined, [SHOPS, SECONDS_OWN])).toEqual([]);
+  }, 180_000);
+
+  it("second connection that needs the browser: nobody returns, Shop gets one; the buyer returns on day 1, the second gets its one, Shop no other", async () => {
+    const address = await payAndClose({ second: true });
+    // The 23rd hour: still day 1, and the proofs of the visit last 24 hours.
+    await club.runTo(23);
+    expect(done(club), "before the return").toEqual([]);
+    await comesBack(address);
+    await club.runTo(144, { each: 30, step: 61 });
+    expect(done(club, undefined, [SHOPS, SECONDS_OWN]), "after the return").toEqual([]);
+  }, 240_000);
+
+  it.each(["the job", "set-up: the buyer's own first return"])("return on day 3, the purchase was finished by %s: no second server Purchase", async first => {
+    const address = await payAndClose();
+    if (first !== "the job") await comesBack(address);
+    await club.runTo(72.5);
+    expect(done(club), "before the return on day 3").toEqual([]);
+    await comesBack(address, false);
+    await club.runTo(144, { each: 30, step: 61 });
+    expect(done(club), "after the return on day 3").toEqual([]);
+  }, 240_000);
+
+  it.each(["once", "the run ends"] as const)("the store fails right after the receipt was stored (%s): the next runs still report the purchase, once", async how => {
+    await payAndClose();
+    club.failAfterReceipt(how);
+    await club.runTo(144);
+    expect([...(club.failures() ? [] : ["the store never failed: no receipt was stored"]), ...done(club)]).toEqual([]);
+  }, 240_000);
+
+  it.each(["once", "the run ends"] as const)("the store fails right after the receipt was stored (%s), set-up: it happens to the buyer's return, and the next return ends with one of each", async how => {
+    const address = await payAndClose();
+    club.failAfterReceipt(how);
+    await comesBack(address, false);
+    expect(club.failures(), "SET-UP: the failure happened").toBeGreaterThan(0);
+    expect(club.counts().receipts, "SET-UP: after the receipt").toHaveLength(1);
+    await comesBack(address);
+    await club.runTo(144, { each: 30, step: 61 });
     expect(done(club)).toEqual([]);
   }, 240_000);
 });

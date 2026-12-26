@@ -42,6 +42,7 @@ async function heldBy(other: Other, address: string) {
 interface Return { window: Window; from: number; name: string }
 async function back(window: Window, address: string, name: string): Promise<Return> {
   const from = window.seen.length;
+  await club.setClock(window);
   await window.page.goto(address, { waitUntil: "commit" });
   return { window, from, name };
 }
