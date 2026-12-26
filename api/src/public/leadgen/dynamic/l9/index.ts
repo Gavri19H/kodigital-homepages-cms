@@ -19,7 +19,6 @@ export function register(): void {
     validate: validateCheckout,
     project(node) {
       const { props } = projectCheckout(node);
-      if (props.timed_list && props.timed_list.timer === undefined) delete props.timed_list;
       return { props, ...(node.conditional !== undefined && { conditional: node.conditional }) };
     },
     renderServer: renderCheckoutSkeleton,
