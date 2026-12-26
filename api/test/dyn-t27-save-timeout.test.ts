@@ -465,7 +465,7 @@ async function themeAfterAutosave(p: Page, width: number) {
   const q = await fixture("Example autosave " + width, "settings");
   const ui = await funnelEditor(p, q, true);
   const spacing = p.locator('#lg-theme-rail select[data-theme-key="scales.spacing"]');
-  await show(p, spacing, "[data-tab=themes]", '.lg-fold > summary:text-is("Scales")');
+  await show(p, spacing, "[data-qgroup=Look]", "[data-tab=themes]", '.lg-fold > summary:text-is("Scales")');
   await p.evaluate(() => {
     const w = globalThis as any;
     w.document.addEventListener("lg:theme-autosaved", () => { w.t27Autosaved = true; }, { once: true });
@@ -510,7 +510,7 @@ async function pendingPreset(p: Page, width: number) {
   const ui = await funnelEditor(p, q, false);
   await ui.stored(0);
   const picker = p.locator("#lg-theme-preset-select");
-  await show(p, picker, "[data-tab=themes]", '.lg-fold > summary:text-is("Theme presets")');
+  await show(p, picker, "[data-qgroup=Look]", "[data-tab=themes]", '.lg-fold > summary:text-is("Theme presets")');
   await picker.selectOption(q.theme);
   let held = false;
   await p.route(EDITOR + API + "/funnels/" + q.funnel + "/theme", route => {
