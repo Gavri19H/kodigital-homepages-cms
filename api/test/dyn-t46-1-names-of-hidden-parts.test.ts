@@ -103,7 +103,8 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
         for (const [name, value] of [["Label 1", "Miles"], ["Value 1", "10"]] as const) { const f = inspector(p).getByLabel(name, { exact: true }).filter({ visible: true }); await f.fill(value); await f.press("Tab"); }
         await p.waitForTimeout(400);
       }
-      for (const part of ["part-rating", "part-rating"]) { await add(part); await tab(p, "Content").click(); await put(p, "Stars", "5"); await p.waitForTimeout(400); }
+      for (const part of ["part-rating", "part-rating"]) { await add(part); await tab(p, "Content").click(); // new Stars have five already; picking the 5 that stands there is nothing a hand can do
+        const five = await inspector(p).getByLabel("Stars", { exact: true }).filter({ visible: true }).first().inputValue(); if (five !== "5") throw new Error(`set-up: new Stars say ${five}`); }
       for (const [kind, nth, answer] of [[/^Bar chart/, 0, "Yes"], [/^Bar chart/, 1, "No"], [/^Stars/, 0, "Yes"], [/^Stars/, 1, "No"], [/^Text/, 0, "Yes"], [/^Text/, 1, "No"], [/^Text/, 2, "Yes"]] as const) {
         await pick(kind, nth); await tab(p, "Show when").click();
         const field = inspector(p).getByLabel("Depends on field").filter({ visible: true }).first();
