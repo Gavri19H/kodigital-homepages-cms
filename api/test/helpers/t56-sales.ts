@@ -9,6 +9,7 @@ import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { addSite, createDb, env } from "./x06-a2-sqlite";
 import { markNewerEngine } from "./dyn-look-engine-marker";
 import { cardScript, memoryKv, PriceSide, READER } from "./t07-checkout";
+import { openPlace } from "./quote-tabs";
 
 type Row = Record<string, any>;
 const site = "https://club.example", editor = "https://editor.invalid";
@@ -329,7 +330,7 @@ function store(browser: Browser) {
   async function settings(p: Page) {
     await p.goto(boardUrl);
     await p.waitForLoadState("networkidle");
-    const tab = p.locator('[data-insp-tab-btn="Funnel settings"]:visible').first();
+    const tab = p.locator('[data-insp-tab-btn="Settings"]:visible').first();
     await tab.click();
     const box = p.locator("#lg-funnel-meta-pixel:visible");
     await box.waitFor();
@@ -354,7 +355,7 @@ function store(browser: Browser) {
     await api("PATCH", "/offers/" + banner.id, { clickout_meta_conversion: true, clickout_meta_dataset_id: pixel,
       clickout_meta_event_name: "Purchase", clickout_meta_value_multiplier: 1, clickout_meta_value: 1 });
     await p.goto(editUrl + "#tab=dyn-connectors");
-    await p.locator('[data-tab="dyn-connectors"]:visible').first().click();
+    await openPlace(p, "dyn-connectors");
     await p.locator("[data-l11-add]:visible").click();
     await p.locator('[data-l11-choice="facebook_server"]:visible').click();
     const form = p.locator("dialog[data-l11-editor]");

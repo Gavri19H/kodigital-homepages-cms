@@ -126,7 +126,7 @@ async function funnelPage(): Promise<Place & { id: string }> {
     id, name: "funnel page", first: " and more", more: " typed on",
     async open(t, reload) {
       await visit(t, `/admin/leadgen/quotes/${id}/edit`, reload);
-      for (let i = 0; i < 20 && !await field(t.page).count(); i++) { await t.page.locator('[data-insp-tab-btn="Name and activity"]:visible').first().click(); await t.page.waitForTimeout(150); }
+      for (let i = 0; i < 20 && !await field(t.page).count(); i++) { await t.page.locator('[data-insp-tab-btn="Name"]:visible').first().click(); await t.page.waitForTimeout(150); }
     },
     field,
     save: p => p.locator("#lg-variant-save"),

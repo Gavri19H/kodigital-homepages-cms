@@ -5,6 +5,7 @@ import type { Page, Request } from "playwright";
 import { API, EDITOR, openKit, WIDTHS } from "./helpers/t02-nothing-lost";
 import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { SAVE_TIMEOUT } from "../src/admin/leadgen/save-fetch";
+import { pressesTo } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
 type Editor = "section" | "section and frame" | "board and layout" | "settings" | "theme" | "styling" | "new section";
@@ -170,14 +171,14 @@ async function sectionEditor(p: Page, q: Fixture, editor: Editor) {
 
 async function funnelEditor(p: Page, q: Fixture, settings: boolean) {
   await p.goto(base + "/quotes/" + q.id + "/edit?funnel=" + q.funnel);
-  const name = p.locator('[data-insp-control="fn-board/name-and-activity/name"] input');
+  const name = p.locator('[data-insp-control="fn-board/name/name"] input');
   const label = p.locator('[data-frame-key="back.label"]');
   const dark = p.locator('[data-insp-control="theme-popups/pop-up-frame/backdrop-darkness"] input');
-  const board = () => show(p, name, "[data-tab=builder]", '[data-insp-tab-btn="Name and activity"]');
-  const layout = () => show(p, label, "[data-tab=templates]", "[data-template-view=layout]", "[data-tplbox-pick=back]");
+  const board = () => show(p, name, ...pressesTo("builder"), '[data-insp-tab-btn="Name"]');
+  const layout = () => show(p, label, ...pressesTo("templates"), "[data-template-view=layout]", "[data-tplbox-pick=back]");
   const edited = "Changed " + q.name;
   if (settings) {
-    await show(p, dark, "[data-tab=templates]", "[data-template-view=settings]", "[data-insp-screen=theme-popups]");
+    await show(p, dark, ...pressesTo("templates"), "[data-template-view=settings]", "[data-insp-screen=theme-popups]");
     await type(p, dark, "40");
   } else {
     await board();
@@ -465,14 +466,14 @@ async function themeAfterAutosave(p: Page, width: number) {
   const q = await fixture("Example autosave " + width, "settings");
   const ui = await funnelEditor(p, q, true);
   const spacing = p.locator('#lg-theme-rail select[data-theme-key="scales.spacing"]');
-  await show(p, spacing, "[data-tab=themes]");
+  await show(p, spacing, ...pressesTo("themes"));
   await p.evaluate(() => {
     const w = globalThis as any;
     w.document.addEventListener("lg:theme-autosaved", () => { w.t27Autosaved = true; }, { once: true });
   });
   await spacing.selectOption("roomy");
   await p.waitForFunction(() => (globalThis as any).t27Autosaved);
-  await show(p, ui.save, "[data-tab=templates]", "[data-template-view=settings]");
+  await show(p, ui.save, ...pressesTo("templates"), "[data-template-view=settings]");
   await ui.draft();
   await watch(ui.status);
 
@@ -510,7 +511,7 @@ async function pendingPreset(p: Page, width: number) {
   const ui = await funnelEditor(p, q, false);
   await ui.stored(0);
   const picker = p.locator("#lg-theme-preset-select");
-  await show(p, picker, "[data-tab=themes]");
+  await show(p, picker, ...pressesTo("themes"));
   await picker.selectOption(q.theme);
   let held = false;
   await p.route(EDITOR + API + "/funnels/" + q.funnel + "/theme", route => {

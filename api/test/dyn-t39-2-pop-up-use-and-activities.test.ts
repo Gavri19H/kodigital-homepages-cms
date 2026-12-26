@@ -3,6 +3,7 @@
 // refusal doesn't name Spring is known and not judged; "opens after two seconds" = not there at 1.2 s, there by 4 s.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { EDITOR, SECTIONS, button, field, go, next, openStage, press, put, run, seen, until, words, type Obj, type Page, type Stage } from "./helpers/t39-stage";
+import { activityOfMore, openMore, openPlace } from "./helpers/quote-tabs";
 
 let s: Stage, spring: Awaited<ReturnType<Stage["funnel"]>>, wait: string, welcome: string, summer = "";
 const T = 120_000;
@@ -43,15 +44,12 @@ async function pick(p: Page, activity: string) {
   if (tag === "SELECT") { const v = await f.evaluate((e: any, a: string) => [...e.options].find((o: any) => o.textContent.trim().toLowerCase() === a.toLowerCase())?.value, activity); await f.selectOption(v ?? activity); }
   else { await f.fill(activity); await f.press("Tab"); }
 }
-/** Settings, the menu beside the funnel's name; the activity it shows. */
-const chip = (p: Page) => p.locator("[data-quote-activity]").filter({ visible: true }).first();
-const shown = async (p: Page) => (await chip(p).innerText()).replace(/^Activity:\s*|\s*▾\s*$/g, "").trim();
-async function openSettings(p: Page, url: string) { await go(p, url); await until(p, chip(p), () => button(p, "Settings").click()); }
+/** The menu beside the funnel's name; the activity its entry leads to. */
+const shown = async (p: Page) => (await (await activityOfMore(p)).locator("option:checked").innerText()).trim();
+async function openSettings(p: Page, url: string) { await go(p, url); await openMore(p); }
 /** Opens its activity choice. */
 async function openChoice(p: Page) {
-  const choice = p.locator("details[open] select").filter({ visible: true }).first();
-  await until(p, choice, () => chip(p).click());
-  for (let i = 0; i < 20 && await choice.locator("option").count() < 2; i++) await p.waitForTimeout(150);
+  const choice = await activityOfMore(p);
   return { choice, names: await choice.locator("option").evaluateAll((l: any[]) => l.map(o => o.textContent.trim() as string)) };
 }
 
@@ -68,7 +66,7 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     // The rule of the pop-up, as an operator sets it.
     const p = await s.open();
     await go(p, spring.edit);
-    await until(p, button(p, "Add a pop-up rule"), () => press(p, "Pop-ups"));
+    await until(p, button(p, "Add a pop-up rule"), () => openPlace(p, "dyn-popups"));
     await until(p, p.getByLabel("How often").filter({ visible: true }), () => press(p, "Add a pop-up rule"));
     await put(p, "Open", "Wait");
     await put(p, "When", "Time on a screen");
@@ -170,7 +168,7 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     await openSettings(p, summer);
     const { choice } = await openChoice(p);
     await choice.selectOption({ label: "Readers" });
-    await button(p.locator("details[open]"), /^save/i).click(); // the browser's own question is answered with OK
+    await p.locator("#lg-variant-save").click(); // the browser's own question is answered with OK
     await p.waitForTimeout(1800);
     c.note(`asked ${JSON.stringify(p.asked)}; sent ${p.sent.map(x => `${x.method} ${x.status}`)}`);
     await openSettings(p, summer);

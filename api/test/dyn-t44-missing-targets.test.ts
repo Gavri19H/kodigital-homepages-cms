@@ -5,6 +5,7 @@ import type { Page } from "playwright";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { operator } from "./helpers/t37-operator";
 import { addSite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { openPlace } from "./helpers/quote-tabs";
 
 const screens = ["A", "B", "C"] as const;
 const parts = [...screens, "D"] as const;
@@ -290,7 +291,7 @@ const anyway = () => page.getByRole("button", { name: "Publish anyway", exact: t
 async function sites(f: Fixture) {
   const op = operator(page, EDITOR);
   await op.board(f.id, f.funnel, f.variant);
-  await page.locator("[data-tab=activation]").click();
+  await openPlace(page, "activation");
   if (!await blue().isVisible()) await op.tab("Sites");
   await blue().waitFor();
 }

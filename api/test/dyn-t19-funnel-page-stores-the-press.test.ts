@@ -12,6 +12,7 @@ import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { openPlace, tabOver } from "./helpers/quote-tabs";
 
 type Loc = ReturnType<Page["locator"]>;
 let kit: Awaited<ReturnType<typeof openKit>>;
@@ -86,7 +87,7 @@ async function openTab(at: Place): Promise<Tab> {
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
   });
   await page.goto(at.url);
-  await page.locator("[data-tab=templates]").waitFor();
+  await page.locator(tabOver("templates")).waitFor();
   await page.waitForTimeout(800);
   return t;
 }
@@ -112,14 +113,14 @@ const go = (p: Page, sel: string) => p.locator(`${sel}:visible`).first().click({
 async function typeOver(p: Page, box: Loc, words: string) { await box.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type(words, { delay: 15 }); }
 const leave = (p: Page) => p.keyboard.press("Tab");
 const control = (path: string) => `[data-insp-control="${path}"]`;
-const settings = async (p: Page, screen: string) => { await go(p, "[data-tab=templates]"); await go(p, "[data-template-view=settings]"); await go(p, `[data-insp-screen=${screen}]`); };
+const settings = async (p: Page, screen: string) => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=settings]"); await go(p, `[data-insp-screen=${screen}]`); };
 const field = (name: string, words: RegExp, sel: string, open: (p: Page) => Promise<unknown>): Setting => ({ name, words, near: p => p.locator(sel).locator("xpath=.."),
   show: p => until(p, p.locator(sel), () => open(p)), put: async (p, v) => { await typeOver(p, p.locator(sel), v); await leave(p); }, read: p => p.locator(sel).inputValue({ timeout: 2000 }) });
 
-const NAME = field("Name", /\bname\b/i, `${control("fn-board/name-and-activity/name")} input`,
-  async p => { await go(p, "[data-tab=builder]"); await go(p, '[data-insp-tab-btn="Name and activity"]'); });
+const NAME = field("Name", /\bname\b/i, `${control("fn-board/name/name")} input`,
+  async p => { await openPlace(p, "builder", { timeout: 2000 }); await go(p, '[data-insp-tab-btn="Name"]'); });
 const LABEL = field("Label", /\blabel\b|back button|\blayout\b/i, '[data-frame-key="back.label"]',
-  async p => { await go(p, "[data-tab=templates]"); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=back]"); });
+  async p => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=back]"); });
 const POPUP = field("Backdrop darkness", /backdrop|pop-?up/i, `${control("theme-popups/pop-up-frame/backdrop-darkness")} input`, p => settings(p, "theme-popups"));
 const STYLE = control("theme-frame/background/style");
 const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b/i, near: p => p.locator(STYLE),
@@ -127,12 +128,12 @@ const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|
   put: async (p, v) => { await p.locator(`${STYLE} [data-insp-option="${v}"]`).click(); },
   read: p => p.locator(STYLE).evaluate(e => e.querySelector("[data-insp-option][aria-pressed=true]")?.getAttribute("data-insp-option") ?? "") };
 const OFTEN = `${control("fn-popups/opens/pop-ups-in-this-funnel")} select[aria-label="How often"]`;
-const RULE: Setting = { name: "How often", words: /how often|pop-?up|\brule/i, near: p => p.locator(OFTEN).locator("xpath=.."), show: p => until(p, p.locator(OFTEN), () => go(p, "[data-tab=dyn-popups]")),
+const RULE: Setting = { name: "How often", words: /how often|pop-?up|\brule/i, near: p => p.locator(OFTEN).locator("xpath=.."), show: p => until(p, p.locator(OFTEN), () => openPlace(p, "dyn-popups", { timeout: 2000 })),
   put: async (p, v) => { await p.locator(OFTEN).selectOption(v); }, read: p => p.locator(OFTEN).inputValue({ timeout: 2000 }) };
 /** A colour of the Themes tab: "darker" is the step of that name; read is the colour the row shows. */
 const colour = (name: string, role: string): Setting => {
   const row = `[data-theme-role=${role}]`;
-  return { name, words: new RegExp(`\\b${name}\\b|colou?r|\\btheme|\\bvariant\\b`, "i"), near: p => p.locator(row), show: p => until(p, p.locator(row), () => go(p, "[data-tab=themes]")),
+  return { name, words: new RegExp(`\\b${name}\\b|colou?r|\\btheme|\\bvariant\\b`, "i"), near: p => p.locator(row), show: p => until(p, p.locator(row), () => openPlace(p, "themes", { timeout: 2000 })),
     put: async (p, step) => { const b = p.locator(`${row} [data-harmony-step=${step}]`); await until(p, b, () => p.locator(`${row} summary`).click({ timeout: 2000 })); await b.click(); },
     read: p => p.locator(`${row} [data-role-swatch]`).evaluate(e => (e as unknown as { style: { background: string } }).style.background) };
 };
