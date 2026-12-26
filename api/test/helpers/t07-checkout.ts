@@ -89,6 +89,8 @@ export class PriceSide {
   failedCouponReads = 0;
   holdCoupon = false;
   readonly couponAborts: string[] = [];
+  /** Requests without an answer. Node forgets a request that nobody holds, and its "abort" is then never heard. */
+  private readonly open: Request[] = [];
   private replies = new Map<string, [number, unknown]>();
   private serial = 0;
   readonly home = `https://account${++shops}.example.com`;
@@ -147,6 +149,7 @@ export class PriceSide {
     const one = request.method === "GET" && url.origin === CARDS ? /^\/v1\/prices\/([^/]+)$/.exec(path)?.[1] : undefined;
     if (one && !this.asked.has(one)) this.asked.set(one, Date.now());
     if (mood === "silent") {
+      this.open.push(request);
       return new Promise((resolve, reject) => {
         this.sleepers.push(() => resolve(this.answer(request)));
         const stop = () => reject(request.signal.reason ?? new DOMException("Aborted", "AbortError"));
@@ -160,6 +163,7 @@ export class PriceSide {
     }
     if (url.origin === CARDS) {
       if (this.holdCoupon && request.method === "GET" && path === "/v1/coupons/" + SALE) {
+        this.open.push(request);
         return new Promise<Response>((_, reject) => {
           const stop = () => {
             this.couponAborts.push(SALE);

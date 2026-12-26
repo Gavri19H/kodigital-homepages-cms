@@ -173,7 +173,7 @@ export async function startShop() {
   }
 
   /* ---------- the operator's editor, over the same store ---------- */
-  const writes: { method: string; path: string; status: number; answer: string }[] = [], slow: { path?: RegExp; ms: number; answered: number[] } = { ms: 0, answered: [] };
+  const writes: { method: string; path: string; status: number; answer: string }[] = [], slow: { path?: RegExp; ms: number; answered: number[]; after?: Promise<void> } = { ms: 0, answered: [] };
   async function editor(width: number) {
     const desk = await (await launch()).newContext({ viewport: { width, height: 1000 }, serviceWorkers: "block", locale: "en-US" }), page = await desk.newPage();
     page.setDefaultTimeout(12_000);
@@ -184,7 +184,7 @@ export async function startShop() {
       if (/double-count-check/.test(url.pathname)) return route.fulfill({ json: { warnings: [] } });
       const res = await ask(url.pathname + url.search, { method, headers: request.headers(), body: request.postData() }), body = Buffer.from(await res.arrayBuffer());
       if (method !== "GET" && !/preview|check/.test(url.pathname)) writes.push({ method, path: url.pathname, status: res.status, answer: body.toString().slice(0, 500) });
-      if (slow.path?.test(url.pathname)) { await wait(slow.ms); slow.answered.push(Date.now()); }
+      if (slow.path?.test(url.pathname)) { await slow.after; await wait(slow.ms); slow.answered.push(Date.now()); }
       return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
     });
     return operator(page);

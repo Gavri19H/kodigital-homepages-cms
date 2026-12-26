@@ -77,7 +77,17 @@ export async function startEditor(): Promise<Editor> {
     db, ids, page, writes, errors, call,
     async open(entry, width, from = ids.quote) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.goto(`${ORIGIN}/admin/leadgen/sections/${ids.sections[entry]}/edit${from ? `?quote_id=${from}` : ""}`);
+      const there = `${ORIGIN}/admin/leadgen/sections/${ids.sections[entry]}/edit${from ? `?quote_id=${from}` : ""}`;
+      // After "Use for whole funnel" the editor loads itself again (studio-records.ts); on a slow machine that comes only now and
+      // takes this goto's place. Then again, when that load has arrived. Any other error stays an error.
+      for (let i = 0; ; i++) {
+        const moved = await page.goto(there).then(() => true, (error: Error) => {
+          if (i < 2 && /net::ERR_ABORTED|interrupted by another navigation/.test(error.message)) return false;
+          throw error;
+        });
+        if (moved) break;
+        await page.waitForLoadState("load");
+      }
       const part = JSON.parse((await call("GET", `/sections/${ids.sections[entry]}`)).text).content_json.components[1];
       // Pressed by script: at 375 Layers stands behind its own tab, and this is not a test of Layers.
       const press = (row: string) => page.locator(row).first().evaluate(el => (el as unknown as { click(): void }).click());
