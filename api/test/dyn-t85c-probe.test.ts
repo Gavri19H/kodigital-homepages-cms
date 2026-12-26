@@ -128,7 +128,7 @@ describe.runIf(hasBrowser)("T85 probe", () => {
   it("refused at the bank", async () => { await gone(false); await job(); await job(); expect(seen()).toEqual({ ...OPEN, charges: 0 }); }, 60_000);
   it("dies after the schedule, before the receipt", async () => { await gone(); let cut = 1;
     hook((path, method, go) => method === "POST" && /subscription_schedules\/./.test(path) && cut-- > 0 ? Promise.reject(new TypeError("cut")) : go());
-    await job(); expect(seen()).toEqual({ ...OPEN, schedules: 1 }); await job(); expect(seen()).toEqual(DONE); }, 60_000);
+    await once(); expect(seen()).toEqual({ ...OPEN, schedules: 1 }); await job(); expect(seen()).toEqual(DONE); }, 60_000);
   it("the receipt cannot be written: nothing is told until it is", async () => { await gone();
     sql("CREATE TRIGGER nope BEFORE UPDATE ON leadgen_dyn_pay_attempts WHEN NEW.status = 'succeeded' BEGIN SELECT RAISE(ABORT, 'no'); END");
     await job(); expect(seen()).toEqual({ ...OPEN, schedules: 1 }); sql("DROP TRIGGER nope"); await job(); expect(seen()).toEqual(DONE); }, 60_000);
@@ -281,7 +281,7 @@ describe.runIf(hasBrowser)("T85c repair", () => {
     await Promise.race([job(), sleep(4000)]); await job(); expect(seen().told).toBe(0); const now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now + 3 * MIN);
     await job(); expect(seen()).toEqual(DONE); await job(); expect(seen()).toEqual(DONE); expect(row().result_json).not.toContain('"due"'); }, 60_000);
   it("G1 an ordinary purchase in the open page", async () => { const { visit, address } = await atTheBank({ way: "bank check", who: "email only", partners: true, ...{ plan: OTHER } } as Setup);
-    await back(visit, address); await thanks(visit); expect(seen()).toEqual(DONE);
+    const from = await back(visit, address); await thanks(visit, from.seen); expect(seen()).toEqual(DONE);
     const plain = shop.side.partners.find(one => one.body.includes('"purchase"'))!.body.replaceAll(seenId(), "SUB").replace(/\d{10,}/g, "N").replace(/[a-z]+_01[0-9A-Z]{24}|[0-9a-f]{8}-[0-9a-f-]{27}|127\.0\.0\.1:\d+|t17\.test:\d+/g, "#");
     console.error("PROBE bytes", hash(plain), plain.length); await job(); expect(seen()).toEqual(DONE); await jobAt(6 * MIN); expect(seen()).toEqual(DONE); expect(visit.replies.map(one => one.body).join()).not.toMatch(/"report"|clientIp|"userAgent"/); }, 90_000);
 });
