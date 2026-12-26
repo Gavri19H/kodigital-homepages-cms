@@ -29,7 +29,7 @@ export const emailQuestion: Obj = { type: "EmailInputQuestion", question_id: "q_
 export const nickname: Obj = { type: "FreeTextQuestion", question_id: "q_nick", question_key: "nick", internal_field: "nick", answer_type: "string", required: false, props: { label: "Nickname" } };
 export const plansOnly = { plans: true, summary: false, payment: false, guarantee: false };
 export const FOUR_PLAN = { key: "new_1", name: "Four", kind: "subscription", addon: false, regular_cents: FOUR, interval: { unit: "week", count: 4 }, period: { unit: "week", count: 4 }, provider_ref: "price_four", labels: [] };
-export const GUIDE = { key: "new_2", name: "Guide", kind: "one_time", addon: true, regular_cents: 999, period: { unit: "one_time", count: 1 }, provider_ref: "price_guide", labels: [] };
+export const GUIDE = { key: "new_2", name: "Guide", kind: "one_time", addon: true, regular_cents: 999, interval: { unit: "once", count: 1 }, period: { unit: "once", count: 1 }, provider_ref: "price_guide", labels: [] };
 export const list = (key: string, name: string, cents: number, coupon: string): Obj => ({ key, name, kind: "extra", items: [{ product: "new_1", price_cents: cents, provider_ref: coupon }] });
 export const EARLY = list("new_8", "Early", 1999, "early"), EXIT = list("new_9", "Exit", 1249, "exit");
 export const wait = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
@@ -231,6 +231,15 @@ function operator(page: Page) {
       await page.waitForTimeout(1200); await settle();
       return status;
     },
+    /** Picks this choice of a control, a list or a row of buttons. */
+    async choose(label: string, choice: string) {
+      const one = control(label); await one.waitFor();
+      const box = one.locator("select").first();
+      if (await box.count()) await box.selectOption({ label: choice });
+      else await one.locator("button, label, [role=radio]").filter({ hasText: new RegExp(`^\\s*${esc(choice)}\\s*$`) }).first().click();
+      await page.waitForTimeout(300);
+    },
+    async type(label: string, value: string) { const box = control(label).locator("input, textarea").first(); await box.fill(value); await box.press("Tab"); await page.waitForTimeout(300); },
     async words() { return ((await page.locator("body").innerText()) as string).replace(/\s+/g, " "); },
   };
 }
