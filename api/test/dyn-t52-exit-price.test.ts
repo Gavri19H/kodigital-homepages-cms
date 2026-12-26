@@ -7,6 +7,7 @@ import { vaultPut } from "../src/leadgen/dyn-vault";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { API, EDITOR, openKit, VISITOR } from "./helpers/t02-nothing-lost";
 import { operator } from "./helpers/t37-operator";
+import { openPlace } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
 let kit: Kit;
@@ -163,7 +164,7 @@ for (const [row, label, expected] of [
 async function testLink(shop: Awaited<ReturnType<typeof fixture>>, offer: "A" | "B") {
   const editor = await kit.open(1280, 1000), op = operator(editor, EDITOR);
   await op.board(shop.id, shop.funnel);
-  await editor.locator("[data-tab=dyn-flow]").click();
+  await openPlace(editor, "dyn-flow");
   const force = editor.locator('[data-insp-control$="/force-a-product-offer"] select:visible, #l12-offer:visible').first();
   await force.selectOption({ label: offer });
   expect(await force.inputValue()).toBe(shop[offer].id);
