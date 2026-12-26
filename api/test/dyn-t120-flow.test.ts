@@ -28,12 +28,15 @@ const markFirst = "Switch on Mark test visit or Start fresh.";
 const linkUnavailable = "Test links aren't set up yet.";
 const tooLarge = "Too many settings. Remove some, then save.";
 const splitReads = {
+  "flow-list-first-timeout": [0, 1],
+  "flow-progress-second-timeout": [1, 0],
   "flow-list-first-fails-early": [0, 0],
   "flow-list-first-fails-late": [0, 1],
   "flow-progress-second-fails-early": [1, 1],
   "flow-progress-second-fails-late": [1, 0],
 } as const;
 const validation = {
+  "flow-condition-limit": ["too_many_screen_rule_conditions", "Step 18: 20 conditions at most."],
   "flow-links-duplicate": ["duplicate_link_section", "This screen has a link already."],
   "flow-links-limit": ["too_many_links", "20 screen links at most."],
   "flow-from-limit": ["too_many_click_ids", "10 click IDs at most."],
@@ -46,6 +49,9 @@ const longRefusals = {
   "flow-condition-long-range": shortName + ", condition 1: enter both numbers.",
 } as const;
 const repairShots = {
+  "flow-list-first-timeout": [1, "flow-list"],
+  "flow-progress-second-timeout": [1, "flow-progress"],
+  "flow-condition-limit": [2, "flow-condition"],
   "flow-list-unloaded": [1, "flow-list"],
   "flow-list-first-fails-early": [2, "flow-list"],
   "flow-list-first-fails-late": [2, "flow-list"],
@@ -89,6 +95,7 @@ const repairShots = {
   "flow-condition-second": [3, "flow-condition"],
 } as const;
 const refusals = {
+  "flow-condition-limit": validation["flow-condition-limit"][1],
   ...longRefusals,
   "flow-links-duplicate": validation["flow-links-duplicate"][1],
   "flow-links-limit": validation["flow-links-limit"][1],
@@ -262,7 +269,7 @@ async function siteLayout(p: Page, screen: Screen, cards = 1): Promise<Finding[]
   }), screen === "flow-copy" ? testPanel : "");
   if (sites.length !== 2 * cards || sites.some(s => s.label + ".test" !== s.host))
     return [{ rule: "Look", says: "expected each site above its own link box | saw " + JSON.stringify(sites) }];
-  return Math.abs(sites[0]!.gap - sites[1]!.gap) > 0.5
+  return sites.some((s, i) => i % 2 === 1 && Math.abs(sites[i - 1]!.gap - s.gap) > 0.5)
     ? [{ rule: "Look", says: "different site label gaps in px " + JSON.stringify(sites) }] : [];
 }
 
@@ -311,11 +318,25 @@ async function linkColours(p: Page): Promise<Finding[]> {
   return new Set(colours).size === 1 ? [] : [{ rule: "Look", says: "different test link text colours " + JSON.stringify(colours) }];
 }
 
-async function design(p: Tab, screen: Screen, width: number, shot: string, common: Locator[], findings: Finding[]) {
+async function design(p: Tab, screen: Screen, width: number, shot: string, common: Locator[], findings: Finding[],
+  screenNames: string[]) {
   await p.evaluate("document.fonts.ready.then(()=>true)");
   await picture(p, shot);
   const region: Region = { root: flowRoot, tabs, tabsAt };
-  const measured = await judge(p, region);
+  // The shared judge treats a summary as a label, and reports only the first
+  // 60 characters of a wrapping hint. Match the exact seeded names. Recheck
+  // outside the headings so even an identical CMS label elsewhere still fails.
+  const measure = async () => {
+    const all = await judge(p, region);
+    const ownName = ({ rule, says }: Finding) => rule === "Words" && screenNames.some(name =>
+      says === "label of " + name.split(" ").length + " words: " + name ||
+      says === "a paragraph of " + name.split(" ").length + " words: " + name.slice(0, 60) ||
+      (width === 390 && says === "a hint on 2 lines: " + name.slice(0, 60)));
+    if (!all.some(ownName)) return all;
+    const outside = await judge(p, { ...region, content: "[data-l12-screen] summary, [data-l12-screen-name]" });
+    return all.filter(f => !ownName(f) || outside.some(other => other.rule === f.rule && other.says === f.says));
+  };
+  const measured = await measure();
   const expected = refusals[shot as keyof typeof refusals];
   const refusal = !!expected || shot === "flow-progress-refused" || shot === "flow-screen-timeout";
   if (width === 390 && refusal) {
@@ -339,6 +360,20 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
+  if (Object.hasOwn(longRefusals, shot)) {
+    const caption = "Choose which of these screens visitors should see after they finish this step";
+    await at(p, 18).evaluate((e: any, text) => {
+      const label = e.ownerDocument.createElement("label");
+      label.id = "t120-fault";
+      label.style.setProperty("display", "block", "important");
+      label.textContent = text;
+      e.append(label);
+    }, caption);
+    try {
+      await frame(p);
+      record("Words", "add a 13-word CMS label beside the long screen name", await measure(), "label of 13 words: " + caption);
+    } finally { await p.evaluate(undo); }
+  }
   if (shot === "flow-copy-warning") {
     findings.push(...await warningLine(p));
     const area = await freshArea(p);
@@ -545,6 +580,15 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   if (unloaded) {
     const state = await readFailure(p);
     findings.push(...state.map(f => ({ ...f, rule: "State" })));
+    if (shot.endsWith("-timeout") && !state.some(f => f.rule === "Words")) {
+      const line = flow(p).getByText(notLoaded, { exact: true }).filter({ visible: true }).first();
+      const html = await line.innerHTML();
+      try {
+        await line.evaluate((e: any) => { e.textContent = "Loading…"; });
+        await frame(p);
+        record("Words", "leave Loading after the opening deadline", await readFailure(p), "once in the Flow head");
+      } finally { await line.evaluate((e: any, value) => { e.innerHTML = value; }, html); }
+    }
     for (const [rule, change, html, detail] of [
       ["Words", "repeat reload notice below the head", "<div>" + notLoaded + "</div>", "once in the Flow head"],
       ["Controls", "enable a field under the reload notice", '<input name="days" value="45">', "enabled fields"],
@@ -778,8 +822,8 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
           record("Look", "put another site's address under the label", await siteLayout(p, screen, cards), "expected each site");
         } finally { await first.evaluate((e: any, old) => { e.value = old; }, url); }
       }
-      const last = screen === "flow-links" ? boxes.last() : boxes.nth((await testLinkBoxes(p))[1]!.index);
-      const style = await last.evaluate((e: any) => {
+      const second = screen === "flow-links" ? boxes.nth(1) : boxes.nth((await testLinkBoxes(p))[1]!.index);
+      const style = await second.evaluate((e: any) => {
         const old = e.style.cssText;
         e.style.setProperty("transition", "none", "important");
         e.style.setProperty("position", "relative", "important");
@@ -788,8 +832,8 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
       });
       try {
         await frame(p);
-        record("Look", "increase one site label gap", await siteLayout(p, screen, cards), "different site label gaps");
-      } finally { await last.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
+        record("Look", "increase one site label gap in the first card", await siteLayout(p, screen, cards), "different site label gaps");
+      } finally { await second.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
     }
   }
   if (screen === "flow-copy") {
@@ -1022,7 +1066,7 @@ for (const width of widths) describe(`${width}px`, () => {
                 common = [matchButtons(item).first(), matchButtons(item).last(), ...await visible(item, "[data-l12-rule] :is(select,input)").all()];
               }
             }
-            await design(p, screen, width, shot, common, findings);
+            await design(p, screen, width, shot, common, findings, f.screenNames);
           } catch (error) {
             findings.push({ rule: "Clear", says: shot + " | " + String(error) + " | saw " + JSON.stringify(await seen(p)) });
             await picture(p, shot);
@@ -1030,7 +1074,7 @@ for (const width of widths) describe(`${width}px`, () => {
         }
       }, group === "flow-condition-list" ? "two" : group === "long" ? "long" : isAnswerState(group) && answerStates[group].many ? "eight"
         : Object.hasOwn(longRefusals, group) ? "long-refusal"
-        : group === "flow-links-limit" ? "links" : group === "flow-answer-limit" ? "answers"
+        : group === "flow-condition-limit" ? "conditions" : group === "flow-links-limit" ? "links" : group === "flow-answer-limit" ? "answers"
         : ["flow-condition-between", "flow-condition-range-empty", "flow-condition-number-empty"]
         .includes(group) ? "number" : "normal", true);
     }, 60_000);
@@ -1064,21 +1108,21 @@ for (const width of widths) describe(`${width}px`, () => {
   });
   for (const fault of ["clickId", "unknown", "large", "unknown422", "unknown409", "nonJSON200"] as const)
     row("T120 row 1 save " + fault, (p, f) => failureCase(p, f, "save", fault));
-  // These issues cannot be produced by this form. A server returning one
-  // still has to get the generic 4xx line, without any of its own text.
+  // Also check the response mapping independently of local validation.
   for (const [code, path] of [
     ["duplicate_ab_version", "ab_names[1].variant"], ["duplicate_quiz_end", "screens[1].quiz_end"],
     ["duplicate_screen_section", "screens[1].section"], ["too_many_ab_names", "ab_names"],
     ["too_many_screens", "screens"], ["too_many_screen_rule_conditions", "screens[1].show_when.conditions"],
-  ] as const) row("T120 row 3 fallback for " + code, async (p, f) => {
+  ] as const) row("T120 row 3 server refusal for " + code, async (p, f) => {
+    const line = code === validation["flow-condition-limit"][0] ? refusals["flow-condition-limit"] : notSaved;
     await failureCase(p, f, "save", "unknown", undefined, { code, path });
     const status = notice(p);
-    same("4xx fallback", await refusalWords(p, notSaved), []);
+    same("4xx refusal", await refusalWords(p, line), []);
     const html = await status.innerHTML();
     try {
       await status.evaluate((e: any, line) => { e.textContent = line; }, notConfirmed);
       await frame(p);
-      const red = (await refusalWords(p, notSaved)).find(f => f.says.includes(notConfirmed));
+      const red = (await refusalWords(p, line)).find(f => f.says.includes(notConfirmed));
       check(red, "Words missed an unconfirmed line after " + code, await seen(flow(p)));
       noteBreak("Words", "flow-progress " + width + " replace refusal for " + code + " with unconfirmed", red.says);
     } finally { await status.evaluate((e: any, html) => { e.innerHTML = html; }, html); }
@@ -1348,10 +1392,12 @@ const apiFlow = "/dyn/l12/flow";
 const opened = "dyn:l12:opened_with_back";
 type Fixture = Awaited<ReturnType<typeof setup>>;
 type Case = (p: Tab, f: Fixture) => Promise<void>;
-type Seed = "two" | "normal" | "off" | "stored" | "end" | "long" | "number" | "eight" | "long-refusal" | "links" | "answers";
+type Seed = "two" | "normal" | "off" | "stored" | "end" | "long" | "number" | "eight" | "long-refusal" | "links" | "answers" | "conditions";
 const eightAnswers = Array.from({ length: 8 }, (_, i) => "Option " + (i + 1));
 async function setup(stage: Stage, seed: Seed) {
   const sections: string[] = [];
+  const screenNames = names.map((name, i) => seed === "long" && i === 1 ? longName :
+    seed === "long-refusal" && i === 17 ? refusalName : name);
   for (const [i, name] of names.entries()) {
     const email = { type: "EmailInputQuestion", question_id: "q_email", question_key: "email",
       internal_field: "email", answer_type: "string", props: { label: "Email" } };
@@ -1367,7 +1413,7 @@ async function setup(stage: Stage, seed: Seed) {
       answer_type: "enum", props: { label: "Plan", auto_advance: false },
       choices: eightAnswers.slice(0, seed === "eight" ? 8 : 2).map((label, i) => ({ label, value: "plan" + i, analytics_id: "plan" + i })),
     });
-    sections.push(await stage.section(seed === "long" && i === 1 ? longName : seed === "long-refusal" && i === 17 ? refusalName : name,
+    sections.push(await stage.section(screenNames[i]!,
       [words(name, i + 1), ...questions, next(i + 1)]));
   }
   const q = await stage.funnel("Spring", sections[0]!, sections.slice(1));
@@ -1389,6 +1435,11 @@ async function setup(stage: Stage, seed: Seed) {
     ],
   };
   // Fill to the supported limit. The operator adds the one extra row in the editor.
+  if (seed === "conditions") {
+    for (let n = 2; n <= 20; n++) before.screens[1].show_when.conditions.push({
+      when: "email", op: "neq", value: "option" + n + "@example.test",
+    });
+  }
   if (seed === "links") before.links = sections.slice(0, 20).map((section, i) =>
     ({ id: "k" + (i + 1), section, who: "returning" }));
   if (seed === "answers") {
@@ -1401,7 +1452,7 @@ async function setup(stage: Stage, seed: Seed) {
   same("fixture", initial.settings, before);
   same("placed once", initial.screens.map((s: Obj) => s.public_id), sections);
   same("two active versions", initial.versions.length, 2);
-  return { stage, path, before, initial, initialSave, sections, url: q.edit + "#tab=dyn-flow",
+  return { stage, path, before, initial, initialSave, sections, screenNames, url: q.edit + "#tab=dyn-flow",
     links: [] as string[], requests: [] as string[], replies: [] as string[] };
 }
 const read = async (f: Fixture) => (await f.stage.send("GET", f.path)).settings;
@@ -2440,9 +2491,11 @@ async function readFailure(p: Page): Promise<Finding[]> {
 // once before and once after the other consumer has received a good record.
 async function splitOpening(p: Tab, f: Fixture, shot: keyof typeof splitReads, findings: Finding[]) {
   const [bad, first] = splitReads[shot];
+  const timeout = shot.endsWith("-timeout");
   const held: import("playwright").Route[] = [];
   const match = "**/dyn/l12/flow?*";
   await watchLeaks(p, [failedRead], true);
+  if (timeout) await holdTimeout(p, true);
   await p.route(match, route => {
     const req = route.request();
     if (req.method() !== "GET" || req.frame() !== p.mainFrame() || held.length >= 2) return route.fallback();
@@ -2451,7 +2504,7 @@ async function splitOpening(p: Tab, f: Fixture, shot: keyof typeof splitReads, f
   try {
     await p.reload({ waitUntil: "domcontentloaded" });
     await until("both opening Flow reads held", () => held.length === 2, () => f.requests);
-    for (const index of [first, 1 - first]) {
+    for (const index of timeout ? [first] : [first, 1 - first]) {
       const route = held[index]!;
       const status = index === bad ? 503 : 200;
       await route.fulfill({ status, json: index === bad ? { error: failedRead } : f.initial });
@@ -2461,6 +2514,16 @@ async function splitOpening(p: Tab, f: Fixture, shot: keyof typeof splitReads, f
       await frame(p);
     }
     await p.waitForLoadState("load");
+    if (timeout) {
+      // Keep the other request unanswered. A test-side abort or error response
+      // here would give a reader without a deadline a false pass.
+      const limits = await p.evaluate<(number | null)[]>("window.flowReadLimits");
+      if (limits.length !== 2 || !limits[0] || limits[1] !== limits[0])
+        findings.push({ rule: "State", says: "expected equal positive opening deadlines | saw " + JSON.stringify(limits) });
+      if ((await p.locator("body").innerText()).includes(notLoaded))
+        findings.push({ rule: "State", says: "reload notice before the opening deadline | saw " + JSON.stringify(await seen(flow(p))) });
+      await p.evaluate("window.finishSaveTimeout()");
+    }
     try { await operatorLine(p, notLoaded); }
     catch (error) { findings.push({ rule: "State", says: String(error) }); }
     await unchanged(p, f);
@@ -2519,6 +2582,7 @@ async function failureCase(p: Tab, f: Fixture, action: Action, fault: Failure, f
     status === 503 ? linkUnavailable : fault === "offer" ? "Choose another offer." : noLink :
     action === "preflight" ? notSaved :
     status < 400 || status >= 500 ? notConfirmed :
+    issue?.code === validation["flow-condition-limit"][0] ? refusals["flow-condition-limit"] :
     fault === "clickId" ? clickIdLine : status === 413 ? tooLarge : notSaved;
   const method = link ? "POST" : action === "save" ? "PUT" : "GET";
   const path = link ? "/dyn/l8/test-link" : apiFlow;
@@ -2601,23 +2665,42 @@ async function failureCase(p: Tab, f: Fixture, action: Action, fault: Failure, f
   await unchanged(p, f);
 }
 
-async function holdTimeout(p: Page) {
+async function holdTimeout(p: Page, opening = false) {
   // Start the shortened deadline only once the outgoing request has actually arrived.
-  await p.evaluate(`{
+  const script = `(() => {
+    if (${opening} && window !== window.top) return;
     const original = AbortSignal.timeout;
     const timers = [];
-    AbortSignal.timeout = () => {
+    const durations = new WeakMap();
+    AbortSignal.timeout = ms => {
       const timer = new AbortController();
-      timers.push(timer);
+      if (${opening}) durations.set(timer.signal, { ms, timer });
+      else timers.push(timer);
       return timer.signal;
     };
+    const fetch = window.fetch;
+    if (${opening}) {
+      window.flowReadLimits = [];
+      window.fetch = function(input, init) {
+        const url = new URL(input.url || input, location.href);
+        if (url.pathname.endsWith('/dyn/l12/flow') && (init?.method || input.method || 'GET') === 'GET') {
+          const limit = durations.get(init?.signal || input.signal);
+          window.flowReadLimits.push(limit?.ms ?? null);
+          if (limit) timers.push(limit.timer);
+        }
+        return fetch.apply(this, arguments);
+      };
+    }
     window.finishSaveTimeout = () => {
       AbortSignal.timeout = original;
+      if (${opening}) window.fetch = fetch;
       const deadline = original.call(AbortSignal, 1);
       deadline.onabort = () => timers.forEach(timer => timer.abort(deadline.reason));
       delete window.finishSaveTimeout;
     };
-  }`);
+  })()`;
+  if (opening) await p.addInitScript(script);
+  else await p.evaluate(script);
 }
 
 async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promise<void>) {
@@ -3147,6 +3230,19 @@ async function rejectedDraft(p: Tab, f: Fixture, shot: Exclude<Rejected, "flow-c
       await draft.fill(ids);
       same("entered click IDs", await draft.inputValue(), ids);
       break;
+    case "flow-condition-limit": {
+      const item = await showScreen(p);
+      const rules = rangeRule(p);
+      await reveal(item, "[name=rule_field]", /condition|show when/i);
+      same("Step 18 starts at the limit", await rules.count(), 20);
+      await visible(item, "[data-l12-show-add]").click();
+      same("added condition 21", await rules.count(), 21);
+      await named(rules.last(), "rule_field").selectOption("email");
+      await named(rules.last(), "rule_op").selectOption("neq");
+      await named(rules.last(), "rule_text").fill("option21@example.test");
+      draft = visible(rules, "input,select");
+      break;
+    }
     case "flow-condition-long-second":
     case "flow-condition-second":
       await showScreen(p);
@@ -3162,7 +3258,7 @@ async function rejectedDraft(p: Tab, f: Fixture, shot: Exclude<Rejected, "flow-c
   const clickId = shot === "flow-from-dash" || shot === "flow-from-long";
   const known = validation[shot as keyof typeof validation];
   if (known) await watchLeaks(p, ["Choose a different screen for each link.", "Use up to 20 screen links.",
-    "Use up to 10 extra click id names.", "Fill up to 20 answers from the link."]);
+    "Use up to 10 extra click id names.", "Fill up to 20 answers from the link.", "Use up to 20 conditions for a screen."]);
   if (clickId) await watchLeaks(p, ["Use 1 to 40 letters, numbers or underscores for a click id name."]);
   const replies: { status: number; body: string }[] = [];
   f.stage.hook.beforeReply = async (req, res) => {
@@ -3178,6 +3274,11 @@ async function rejectedDraft(p: Tab, f: Fixture, shot: Exclude<Rejected, "flow-c
     findings.push({ rule: "Controls", says: "expected real Flow validation refusal | saw " + JSON.stringify({ before, replies }) });
   if (known && !replies.some(r => JSON.parse(r.body).issues?.some((issue: Obj) => issue.code === known[0])))
     findings.push({ rule: "State", says: "expected server issue " + known[0] + " | saw " + JSON.stringify(replies) });
+  if (shot === "flow-condition-limit") {
+    const expected = [...f.before.screens[1].show_when.conditions, { when: "email", op: "neq", value: "option21@example.test" }];
+    same("21 conditions sent for Step 18", writes(p).map(req => JSON.parse(req.body).screens[1].show_when.conditions), [expected]);
+    same("21 conditions kept after refusal", await rangeRule(p).count(), 21);
+  }
   if (clickId || known) {
     const leaks = await p.evaluate<string[]>("window.t120Leaks");
     if (leaks.length) findings.push({ rule: "Words", says: "server validation message shown " + JSON.stringify(leaks) });
@@ -3205,6 +3306,8 @@ async function openRepair(p: Tab, f: Fixture, shot: RepairState, findings: Findi
       answerSwitches(p).first(), ...(many ? [] : [answerSwitches(p).last()])];
   }
   switch (shot) {
+    case "flow-list-first-timeout":
+    case "flow-progress-second-timeout":
     case "flow-list-first-fails-early":
     case "flow-list-first-fails-late":
     case "flow-progress-second-fails-early":
