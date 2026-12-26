@@ -94,7 +94,7 @@ describe("T64.1 one week before four", () => {
     const list = bills(cardCompany.charges, start);
     const updates = side.sent.filter(one => /^POST \/v1\/subscription_schedules\//.test(one.line));
     report.push(`T64 ROW ${row}: ${list.join(", ") || "no bill"} | Thanks ${came ? "came" : "did NOT come: " + await words()} | subscriptions ${cardCompany.subs.length}, schedules ${cardCompany.schedules.length}, coupon uses ${side.spring.uses}` +
-      ` | schedule updates ${updates.map(one => one.status).join(",") || "none"}, different keys ${new Set(updates.map(one => one.key)).size}` +
+      ` | schedule updates ${updates.map(one => one.status).join(",") || "none"}, their keys ${[...new Set(updates.map(one => one.key || "none"))].join(",") || "none"}` +
       (cardCompany.refused.length ? ` | refused: ${cardCompany.refused.join("; ")}` : "") + (came ? "" : ` | posts: ${posts.slice(-4).join(" || ")}`));
     expect(cardCompany.beyond, "asked what the stand-in can't do: this case proves nothing").toEqual([]);
     expect(side.unknown, "asked for something nobody here knows").toEqual([]);
@@ -163,9 +163,9 @@ describe("T64.1 one week before four", () => {
     await judge("6", [bill(0, 499), bill(7, 2499), bill(35, 2499)]);
   }, 120_000);
 
-  // Not a row of the page: a coupon may be limited in uses, so a buyer should spend one.
-  it("told: how often each buyer used the coupon", () => {
+  // Beside the page's rows: a coupon may be limited in uses, so a buyer spends one and not two.
+  it("each buyer used the coupon once", () => {
     report.push("T64 COUPON USES: " + [...uses].map(([row, count]) => `row ${row.slice(0, 1)}: ${count}`).join(", "));
-    expect(uses.size).toBe(5);
+    expect([...uses.values()]).toEqual([1, 1, 1, 1, 1]);
   });
 });
