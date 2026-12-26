@@ -997,7 +997,7 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
       }
     };
     const result = await withVisitorLock(c.env.DB, purchaseLockKey(buyer, input.attemptId), () =>
-      visitor ? withVisitorLock(c.env.DB, "visitor:" + visitor, run, { ttlMs: 120_000 }) : run(), { ttlMs: 120_000 }).catch(error => {
+      run(), { ttlMs: 120_000 }).catch(error => {
       throw checkoutError(error, true);
     });
     if ("changed" in result) {
