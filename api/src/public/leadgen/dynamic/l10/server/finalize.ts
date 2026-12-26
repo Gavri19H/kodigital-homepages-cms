@@ -111,7 +111,7 @@ async function scheduleAlreadyExists(api: StripeApi, sub: Subscription): Promise
       const page = await listPage<Schedule>(api, "/v1/subscription_schedules", { customer, starting_after: cursor });
       const match = page.data.find(s => idOf(s.subscription) === sub.id || idOf(s.released_subscription) === sub.id);
       if (match) {
-        return idOf(match.subscription) === sub.id && Array.isArray(match.phases) && match.phases.length === 1
+        return idOf(match.subscription) === sub.id && Array.isArray(match.phases)
           ? { kind: "partial", schedule: match } : { kind: "already" };
       }
       if (!page.has_more) return { kind: "none" };
@@ -166,7 +166,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
       ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
       : { duration: { interval: "week", interval_count: transition.weeks } };
     // The same holds for the discount of the first paid bill. Its own ID keeps it; the coupon's would redeem it again.
-    const discount = length.trial_end && sub.metadata.applied_coupon_id ? idOf(sub.discounts?.[0]) : undefined;
+    const discount = !(state.kind === "partial" && schedule.phases!.length > 1) && length.trial_end && sub.metadata.applied_coupon_id ? idOf(sub.discounts?.[0]) : undefined;
     const method = idOf(sub.default_payment_method);
     await api.call({
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
