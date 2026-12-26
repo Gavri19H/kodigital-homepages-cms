@@ -81,7 +81,10 @@ it("another window saves between reading and replacing (Flow changed, Progress n
   } finally { db.batch = batch; }
 });
 it("two copies at once: one wins, settings once", async () => {
-  const q = await make(); await q.preset(); const r = await Promise.all([q.copy(), q.copy()]);
+  // The test database takes one batch at a time, as D1 does.
+  const q = await make(); await q.preset(); const db = kit.env.DB, batch = db.batch.bind(db); let line: Promise<unknown> = Promise.resolve();
+  db.batch = (list: unknown[]) => { const run = line.then(() => batch(list)); line = run.catch(() => {}); return run; };
+  const r = await Promise.all([q.copy(), q.copy()]); db.batch = batch;
   expect(r.map(x => x.status).sort()).toEqual([201, 409]);
   expect(JSON.parse(q.raw("flow")!).screens).toHaveLength(2);
 });

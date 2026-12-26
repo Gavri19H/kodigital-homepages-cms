@@ -23,7 +23,7 @@ async function open() {
   const c = async (v: string) => { await show("dyn-connectors", "scr-connections", '[data-insp-screen="scr-connections"], ' + C);
     await expect.poll(async () => { if (await vis(page, C).isVisible()) return true; for (const t of ["Web address"]) { const b = vis(page, `[data-insp-tab-btn="${t}"]`); if (await b.isVisible()) await b.click(); } return vis(page, C).isVisible(); }, { timeout: 12_000 }).toBe(true);
     await vis(page, C).fill(v); await page.keyboard.press("Tab"); };
-  const p = async () => { await show("templates", "theme-progress", P); const s = vis(page, P + " select"); if (await s.isVisible()) await s.selectOption({ label: "Steps passed" }); else await vis(page, P + ' [data-insp-option="Steps passed"]').click(); };
+  const p = async () => { await show("templates", "theme-progress", '[data-insp-entry="theme-progress"] [data-insp-tab-btn="Style"]'); await vis(page, '[data-insp-entry="theme-progress"] [data-insp-tab-btn="Style"]').click(); await vis(page, P).waitFor(); const s = vis(page, P + " select"); if (await s.isVisible()) await s.selectOption({ label: "Steps passed" }); else await vis(page, P + ' [data-insp-option="Steps passed"]').click(); };
   const d = async () => { await show("dyn-connectors", "", "[data-l11-edit]"); await vis(page, "[data-l11-edit]").click(); await vis(page, "[data-l11-editor] input[name=name]").fill("Elm"); await vis(page, "[data-l11-done]").click(); };
   const h = async () => { await page.locator('[data-tab="builder"]').first().click(); await expect.poll(async () => { const b = vis(page, '[data-insp-tab-btn="Name and activity"]'); if (!await vis(page, H).isVisible() && await b.isVisible()) await b.click(); return vis(page, H).isVisible(); }, { timeout: 12_000 }).toBe(true); await vis(page, H).fill("Hill" + n); await page.keyboard.press("Tab"); };
   const settings = async () => { await vis(page, "[data-insp-host-save]").click(); await expect.poll(async () => (await page.locator("[data-insp-host-status]:visible").allInnerTexts()).join()).toMatch(/Saved/); };
@@ -46,4 +46,10 @@ row("7 D's Save held, then refused", async e => {
 });
 row("9 C and D changed back; tab only opened", async e => { await e.c("Oak"); await e.c("Pine"); expect(await e.top()).toBe("Saved."); });
 row("the page's own error stays beside the unsaved work", async e => { await e.h(); await e.p(); kit.rule.refuse = r => r.method !== "GET" && r.path.includes("/quotes/") ? Response.json({ error: "Refused by test" }, { status: 500 }) : null; const text = await e.top(); expect(text).toMatch(/Refused by test/); expect(text).toMatch(/Progress settings/); });
-row("the connectors' script not there", async e => { await e.page.evaluate(() => { delete (window as unknown as Obj).__L11_AREA__; }); expect(await e.top()).toBe("Saved."); });
+row("the connectors' script not there", async e => { await e.page.evaluate(() => { delete (globalThis as unknown as Obj).__L11_AREA__; }); expect(await e.top()).toBe("Saved."); });
+row("6 P made while Hill's reply is held", async e => {
+  let go!: () => void, came!: () => void; const gate = new Promise<void>(r => { go = r; }), here = new Promise<void>(r => { came = r; });
+  await e.h(); await e.page.route("**/api/admin/**", async r => { if (r.request().method() === "GET" || !/\/quotes\//.test(r.request().url())) return r.fallback(); came(); await gate; return r.fallback(); });
+  await e.page.locator("#lg-variant-save").click(); await here; await e.p(); go(); await e.page.locator("#lg-variant-save:enabled").waitFor();
+  warns(await e.page.locator("#lg-quote-ok:visible, #lg-quote-error:visible").innerText(), /Progress settings/); expect(e.sent()).toHaveLength(1);
+});
