@@ -7,6 +7,10 @@ import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 // Each entry carries the number of entries this page added under it.
 export const HISTORY_STATE = "lgDynH";
 const POPUP_OPEN = "[data-lg-dyn-popup-open]";
+const CONTINUE = "[data-lg-continue],[data-lg-vgo]";
+// The second tap of a double tap: this soon (ms) and this close (px) after the first.
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_PX = 40;
 
 export function screenHistory(): Partial<LgDynHooks> {
   let engine: LgDynEngineApi;
@@ -20,6 +24,8 @@ export function screenHistory(): Partial<LgDynHooks> {
   let removed = false;
   // This pack is taking an entry off after the in-page Back button moved.
   let dropping = false;
+  // The last pointer press on a Continue: its screen, time and place.
+  let press: { screen: number; time: number; x: number; y: number } | undefined;
   const level = (state: unknown): number => Number((state as Record<string, unknown> | null)?.[HISTORY_STATE]) || 0;
   const popupOpen = () => document.querySelector(POPUP_OPEN) !== null;
   function push(): void {
@@ -33,6 +39,24 @@ export function screenHistory(): Partial<LgDynHooks> {
       // A restricted history API leaves browser Back as it was.
     }
   }
+  // One press moves one screen on: the second tap of a double tap on Continue
+  // must not press the next screen's Continue, which stands at the same place.
+  function onClick(event: MouseEvent): void {
+    // The page's own replay of a press (serve.ts) says nothing about the finger.
+    if (!event.isTrusted) return;
+    const last = press;
+    press = undefined;
+    const button = event.target instanceof Element && event.target.closest(CONTINUE);
+    // A click made with the keyboard has no click count.
+    if (!button || !event.detail || button.closest(".lg-dyn-popup-host")) return;
+    const { timeStamp: time, clientX: x, clientY: y } = event;
+    const screen = engine.current();
+    if (last && last.screen !== screen && time - last.time <= DOUBLE_TAP_MS &&
+      Math.hypot(x - last.x, y - last.y) <= DOUBLE_TAP_PX) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else press = { screen, time, x, y };
+  }
   return {
     boot(api) {
       engine = api;
@@ -43,6 +67,7 @@ export function screenHistory(): Partial<LgDynHooks> {
       depth = level(history.state);
       // The engine picks its first screen right after the packs boot.
       queueMicrotask(() => { at = engine.current(); });
+      addEventListener("click", onClick, true);
       // Capture listeners on the window run before the engine's and the other packs'.
       addEventListener("popstate", event => {
         if (dropping) {
@@ -70,6 +95,7 @@ export function screenHistory(): Partial<LgDynHooks> {
       }, true);
     },
     back() {
+      press = undefined;
       pressed = true;
       setTimeout(() => { pressed = false; });
     },
