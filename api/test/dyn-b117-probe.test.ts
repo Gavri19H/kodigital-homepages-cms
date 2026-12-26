@@ -90,6 +90,7 @@ for (const width of [390, 1280]) it("activity " + width, async () => {
   await pick("outdoor_walks"); await p.locator("#lg-variant-save").click(); await wait(p, 2500);
   note(`${width} activity saved ${await board()} ${await p.locator("#lg-quote-ok").innerText()} ${await state(p)}`);
   await p.locator('[data-insp-tab-btn="Pages"]:visible').click(); await wait(p, 300); note(`${width} pages ${await board()} library ${(await p.locator("[data-lib-section], .lg-lib-card, [data-library-list]").allInnerTexts()).join(",").replace(/\s+/g, " ").slice(0, 120)}`); await picture(p, "pages-after-activity");
+  await p.goto("about:blank"); await p.goto(url()); await wait(p, 1200);
   await pick("quote_funnel"); await p.route("**/header", async (r: any) => { if (r.request().method() === "PATCH") await wait(p, 1000); await r.fallback(); });
   await p.locator("#lg-variant-save").click(); await p.locator(".lg-qgroup[data-qgroup=Launch]").click(); await wait(p, 2500); note(`${width} away ${await state(p)} ${await board()}`);
   await p.locator(".lg-qgroup[data-qgroup=Screens]").click(); await wait(p, 2000); note(`${width} return ${await state(p)} ${await board()}`);
@@ -97,7 +98,7 @@ for (const width of [390, 1280]) it("activity " + width, async () => {
   await p.unroute("**/header"); await p.goto("about:blank"); await p.goto(url()); await wait(p, 1000);
   const list = () => p.locator(".lg-editor-head [data-checklist-body]").isVisible();
   const openList = async () => { if (width === 390) { await p.locator(".builder-context>summary").click(); await p.locator("[data-top-checks]").click(); } else await p.locator(".lg-editor-head [data-checklist-show]").click(); await wait(p, 200); };
-  const seen: string[] = []; for (const b of ["#lg-publish-goto", ".lg-qgroup[data-qgroup=Look]", ".lg-qtab[data-tab=templates]", "#lg-preview-show", ".builder-context>summary"]) { await openList(); const was = await list(); await p.evaluate(`document.querySelector(${JSON.stringify(b)}).click()`); await wait(p, 200); seen.push(`${b} ${was}>${await list()}`); await p.keyboard.press("Escape"); await wait(p, 100); }
+  const seen: string[] = []; for (const b of ["#lg-publish-goto", ".lg-qgroup[data-qgroup=Look]", ".lg-qtab[data-tab=templates]", "#lg-preview-show", ".builder-context>summary"]) { await openList(); const was = await list(); await p.evaluate(`document.querySelector(${JSON.stringify(b)}).click()`); await wait(p, 200); seen.push(`${b} ${was}>${await list()}`); await p.keyboard.press("Escape"); await p.evaluate("document.querySelector('.builder-context').open=false"); await wait(p, 100); }
   for (const how of ["Escape", "hide"]) { await openList(); how === "Escape" ? await p.keyboard.press("Escape") : await p.locator(".lg-editor-head [data-checklist-hide]").click(); await wait(p, 100); seen.push(`${how} ${await list()} focus ${await p.evaluate("document.activeElement.innerText")}`); }
   note(`${width} list ${seen.join(" | ")}`);
 }, 90_000);
