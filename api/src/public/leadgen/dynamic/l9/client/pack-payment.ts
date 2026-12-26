@@ -177,6 +177,7 @@ function paymentServices(engine: LgDynEngineApi) {
       else host.setAttribute(GATE, "");
     },
     blocksForward(entered: Set<number>): boolean {
+      if (paid() && !paymentState.purchase) return true;
       for (const index of entered) {
         const section = engine.sectionEl(index);
         for (const host of Array.from(section?.querySelectorAll("[" + GATE + "]") ?? [])) {
