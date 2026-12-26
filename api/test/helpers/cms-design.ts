@@ -39,6 +39,8 @@ function measure(o: Region): Finding[] {
 
   // Words
   const isLabel = (e: Element) => e.matches("label, legend, summary, .form-label, .lbl, [data-design=label]");
+  // "when" on a row says that something has a condition: always the purple mark.
+  for (const e of all) if (!mine(e) && own(e).toLowerCase() === "when" && (hex(getComputedStyle(e).color) !== "#5b3fd6" || hex(getComputedStyle(e).backgroundColor) !== "#efeaff")) say("Look", `"when" in ${hex(getComputedStyle(e).color)} on ${hex(getComputedStyle(e).backgroundColor) || "nothing"} instead of #5b3fd6 on #efeaff`);
   for (const e of all) {
     if (mine(e) || e.matches("input, select, textarea")) continue;
     const t = isLabel(e) ? whole(e, true) : own(e);
