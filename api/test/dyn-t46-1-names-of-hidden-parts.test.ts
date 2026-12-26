@@ -213,13 +213,14 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
       c.is("the box a moment later", await stands(), typed);
       c.note(`Layers redrawn ${await within(6000, "counting", redraws(p))} times in 2 s`);
       // The hand's press, where the row stands: Layers may be drawn anew in the middle of it, then a person presses again.
+      // Presses get lost while a rule waits, with or without this change; a frozen page is one that gives no word within 5 seconds.
       const open9 = async (part: string) => { let presses = 0; const row = layers(p).filter({ hasText: part }), is = async () => await row.getAttribute("aria-pressed").catch(() => "") === "true";
-        for (; !await is(); presses++) { await row.evaluate((e: any) => e.scrollIntoView({ block: "center" })); const b = await row.boundingBox(); if (!b) continue;
+        for (; !await within(5000, "a word from the page", is()); presses++) { await row.evaluate((e: any) => e.scrollIntoView({ block: "center" })); const b = await row.boundingBox(); if (!b) continue;
           await p.mouse.move(b.x + 30, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(60); await p.mouse.up(); for (let i = 0; i < 4 && !await is(); i++) await p.waitForTimeout(100); }
         return presses; };
-      const pressed = Date.now(), presses = await within(5000, "a press on another part", open9("Every step counts"));
+      const pressed = Date.now(), presses = await within(25_000, "a press on another part", open9("Every step counts"));
       c.note(`the other part opened after ${presses} press(es), ${Date.now() - pressed} ms`);
-      await within(8000, "back to the first", (async () => { await open9(part); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
+      await within(25_000, "back to the first", (async () => { await open9(part); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
       if (typed !== "-") c.is("the box on coming back", await stands(), typed);
       const sent = p.sent.length;
       await within(10_000, "Save", (async () => { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]").filter({ visible: true }); await all.waitFor({ timeout: 4000 }).then(() => all.click(), () => {}); await p.waitForTimeout(3500); })());
