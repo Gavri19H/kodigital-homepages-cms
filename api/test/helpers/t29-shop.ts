@@ -67,7 +67,7 @@ export class Side extends PriceSide {
     }
     if (url.origin === this.home && url.pathname === "/stripe/subscription/status" && this.payproPaid) {
       return Response.json({ success: true, data: { hasPrimarySubscription: true, isPremium: true, specialSubscription: null, pendingPayproOrder: null, payproOrderOutcomes: [], payproMonetaryReceipts: [],
-        primarySubscription: { planId: PLAN_ID, provider: "payproglobal", providerOrderId: "7700001", status: "active" } } });
+        primarySubscription: { planId: this.opened.at(-1)?.searchParams.get("x-planId") ?? PLAN_ID, provider: "payproglobal", providerOrderId: "7700001", status: "active" } } });
     }
     return super.answer(request);
   }
@@ -138,7 +138,7 @@ export interface Setup {
   /** Plan A has its App plan ID. */
   planId?: boolean;
   /** The extra offer: its App plan ID and its Add-on route; and a screen for it after the payment. */
-  extra?: { planId?: string; route: string; screen?: boolean };
+  extra?: { planId?: string; route?: string; screen?: boolean };
   /** Prices in the visitor's currency, with one row: GB, GBP, 0.80, 2 decimals. */
   pounds?: boolean;
   /** The first screen asks where the visitor lives. */
@@ -185,7 +185,7 @@ export async function openShop(setup: Setup = {}) {
   const saved = await send("POST", "/dyn/l8/offers", {
     name: "Shop offer", provider, mode: "live", status: "active",
     products: [plan("new_1", PLAN, 2499, provider === "stripe" ? PRICE_REF : "99000004", { plan_type_label: "4_week", ...(setup.planId && { app_plan_id: PLAN_ID }) }),
-      ...(setup.extra ? [plan("new_2", EXTRA, 999, EXTRA_REF, { addon: true, addon_route: setup.extra.route, ...(setup.extra.planId && { app_plan_id: setup.extra.planId }) })] : [])],
+      ...(setup.extra ? [plan("new_2", EXTRA, 999, EXTRA_REF, { addon: true, ...(setup.extra.route && { addon_route: setup.extra.route }), ...(setup.extra.planId && { app_plan_id: setup.extra.planId }) })] : [])],
     price_lists: [], codes: { from_link: false, items: [] },
     settings: { wallets: { apple_pay: false, google_pay: false, paypal: false }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 },
       currency: setup.pounds ? { code: "USD", show: "visitor", rates: [{ country: "GB", currency: "GBP", rate: 0.8, decimals: 2 }] } : { code: "USD", show: "offer", rates: [] } },
