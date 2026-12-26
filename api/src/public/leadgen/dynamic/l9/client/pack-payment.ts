@@ -71,7 +71,7 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
   const { quote_id, funnel_variant_id, content_version } = engine.config;
   const mark = JSON.stringify([quote_id, funnel_variant_id, content_version]);
   const thankBuyer = () => {
-    title.textContent = SUCCESS;
+    void title;
     subtitle.hidden = true;
     message.setAttribute("data-l9-paid-end", "");
   };
