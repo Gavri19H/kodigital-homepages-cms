@@ -1,0 +1,101 @@
+// T117: the approved CMS design on the nine screens of the page, 390 and 1280, one check per rule that can be measured and beside it its
+// break. Layout, Side panel and Canvas have nothing to say here, Clear is the reviewer's. Judged: the bar, the tab rows, the Name panel, ⋯, the checklist, the Preview.
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { breakIt, judge, labels, picture, twice, type Region } from "./helpers/cms-design";
+import { FIVE, ROWS, bar, byEdit, inPreview, onTop, openChecks, openPreview, pick, region, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import type { Page } from "playwright";
+
+const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
+type Rule = (typeof RULES)[number];
+const at = (key: string) => `[data-t117=${key}]`;
+const BAR: Region = { root: at("bar"), content: "[data-t117-name]", fits: true };
+const TABS: Region = { root: at("tabs"), tabs: FIVE, tabsAt: at("tabs") + " [data-t117-item]", fits: true };
+const rowOf = (tab: string): Region => ({ root: at("row"), tabs: ROWS[tab]!, tabsAt: at("row") + " [data-t117-item]", fits: true });
+
+interface Screen { name: string; tab: string; own?: "name" | "menu" | "checks" | "preview" }
+const SCREENS: Screen[] = [
+  { name: "top-screens", tab: "Screens" }, { name: "top-look", tab: "Look" }, { name: "top-logic", tab: "Logic" }, { name: "top-data", tab: "Data" }, { name: "top-launch", tab: "Launch" },
+  { name: "screens-name", tab: "Screens", own: "name" }, { name: "top-settings", tab: "Screens", own: "menu" }, { name: "top-checks", tab: "Screens", own: "checks" }, { name: "top-preview", tab: "Screens", own: "preview" },
+];
+
+/** Funnel editor, what the helper doesn't see: the five tabs in order and the four buttons. */
+async function editorRule(page: Page): Promise<string[]> {
+  const out: string[] = [], t = await top(page), b = await page.evaluate(`T117.clicks("${at("bar")}")`) as string[];
+  if (t.tabs.join() !== FIVE.join()) out.push(`tabs ${t.tabs.join(", ")} instead of ${FIVE.join(", ")}`);
+  for (const [n, re] of [["Back", /back|funnels/i], ["Preview", /^preview/i], ["Publish", /^Publish$/], ["Save", /^Save$/]] as const) if (b.filter(x => re.test(x)).length !== 1) out.push(`${n} stands ${b.filter(x => re.test(x)).length} times in the bar: ${b.join(", ")}`);
+  return out;
+}
+/** One place: nothing twice in bar, rows and the open part, and nothing that moved in its old place. */
+async function placeRule(page: Page, own?: Screen["own"]): Promise<string[]> {
+  const names: string[] = [];
+  for (const k of ["bar", "tabs", "row", ...(own === "menu" ? ["menu"] : [])]) if (await page.locator(at(k)).count()) names.push(...await page.evaluate(`T117.clicks("${at(k)}")`) as string[]);
+  // Screens' own label Name and the setting Name in its panel are a tab and its field, so fields are counted apart.
+  const out = twice(names).map(f => f.says); if (own && own !== "menu") out.push(...twice(await labels(page, at(own))).map(f => f.says));
+  out.push(...(await page.evaluate("T117.left()") as string[]).map(x => `${x} still stands beside the bar and the rows`));
+  const page_ = await page.evaluate("T117.clicks('body')") as string[];
+  for (const n of ["Publish", "Checks"]) if (page_.filter(x => x === n).length > 1) out.push(`${n} stands ${page_.filter(x => x === n).length} times on the page`);
+  for (const [n, here] of [["Name", own === "name"], ["Activity", own === "name"], ["Preview in", own === "preview"]] as const) { const c = await settings(page, n); if (own !== "menu" && own !== "checks" ? c !== (here ? 1 : 0) : c > 1) out.push(`the setting ${n} stands ${c} times on ${own ?? "a tab"}`); }
+  return out;
+}
+
+/** The faults for the helper's own rules, put into the region and taken out again. */
+const js = (root: string, html: string) => `{ const R = document.querySelector('${root}'); const d = document.createElement('div'); d.innerHTML = ${JSON.stringify(html)}; const e = d.firstElementChild; e.id = 't117-put'; R.append(e); }`;
+const out = "document.getElementById('t117-put')?.remove()";
+const breaks = (root: string): [Rule, string, string, string][] => [
+  ["Words", "a label of seven words", js(root, "<label class='form-label'>Choose here what the visitor sees first</label>"), out],
+  ["Controls", "a slider of the browser", js(root, "<input type='range'>"), out],
+  ["Look", "a button in orange", js(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>"), out],
+  ["Minimal", "a block 2,000 px high", js(root, "<div style='display:block;flex:none;width:20px;min-height:2000px'>.</div>"), out],
+  ["Phone and computer", "a sheet over the words", js(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>"), out],
+];
+
+const mineBroken: string[] = [];
+interface Seen { found: Record<string, string[]>; unnoticed: Record<string, string[]> }
+const worlds: World[] = [];
+async function look(s: Screen, width: number): Promise<Seen> {
+  const w = await startWorld(width); worlds.push(w); const page = w.page, seen: Seen = { found: {}, unnoticed: {} };
+  const note = (rule: string, says: string[], into = seen.found) => { const L = (into[rule === "Side panel" ? "Funnel editor" : rule] ??= []); for (const x of says) if (!L.includes(x)) L.push(x); };
+  await byEdit(w);
+  const shown = s.own === "name" ? ["Name"] : s.own ? ["Funnel"] : ROWS[s.tab]!.length ? ROWS[s.tab]! : [""];
+  for (const [i, label] of shown.entries()) {
+    await pick(page, s.tab, label);
+    if (s.own === "menu") await onTop(page, "⋯"); if (s.own === "checks") await openChecks(page);
+    if (s.own === "preview") { await openPreview(page); for (let n = 0; n < 40 && !(await inPreview(page)).some(t => /Welcome/.test(t)); n++) await page.waitForTimeout(250); }
+    if (s.own) await region(page, s.own);
+    await settle(page); await bar(page); await top(page);
+    if (s.own === "name" && width < 800) await page.evaluate(`document.querySelector("${at("name")}").scrollIntoView({ block: "start" })`);
+    if (!i) await picture(page, s.name);
+    const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
+    for (const r of R) for (const f of await judge(page, r)) note(f.rule === "Clear" ? "Funnel editor" : f.rule, [`${label || s.tab}, ${r.root.slice(11, -1)}: ${f.says}`]);
+    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own));
+    if (i) continue;
+    // The breaks: in the region the screen is about, on each screen and width.
+    const target = R[0]!, where = `${s.name} ${width}: `;
+    for (const [rule, what, put, undo] of breaks(target.root)) if (!seen.found[rule]?.length && !await breakIt(page, target, rule, where + what, put, undo)) note(rule, [what], seen.unnoticed);
+    if (!await breakIt(page, TABS, "Funnel editor", where + "the tab Look called Style", `{ const e = [...document.querySelectorAll('${TABS.tabsAt}')].find(x => x.textContent.trim() === 'Look'); e.id ||= 't117-look'; e.dataset.was = e.innerHTML; e.textContent = 'Style'; }`, `{ const e = document.querySelector('[data-was]'); e.innerHTML = e.dataset.was; delete e.dataset.was; }`)) note("Funnel editor", ["a tab with another name"], seen.unnoticed);
+    for (const [rule, what, put, undo, ask] of [
+      ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.visibility = 'hidden'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.visibility = ''; delete e.dataset.gone; })`, () => editorRule(page)],
+      ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own)],
+    ] as const) {
+      const before = await ask(); await page.evaluate(put); const red = (await ask()).find(x => !before.includes(x)); await page.evaluate(undo);
+      if (red) mineBroken.push(`${rule} | ${where}${what} | red: ${red}`); else note(rule, [what], seen.unnoticed);
+    }
+  }
+  return seen;
+}
+
+afterAll(async () => {
+  for (const w of worlds) await w.close();
+  const dir = process.env.DESIGN_PICS; if (dir && mineBroken.length) { mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, "BROKEN.md"), mineBroken.join("\n") + "\n"); }
+}, 120_000);
+
+for (const width of [390, 1280]) for (const s of SCREENS) describe(`${s.name} at ${width}`, () => {
+  let once: Promise<Seen> | undefined;
+  for (const rule of RULES) it(`Design ${rule} ${s.name} ${width}`, { timeout: 240_000 }, async () => {
+    const seen = await (once ??= look(s, width)), L = seen.found[rule] ?? [], U = seen.unnoticed[rule] ?? [];
+    expect(L, `${rule} on ${s.name} at ${width}: ${JSON.stringify(L)}`).toEqual([]);
+    expect(U, `${rule} on ${s.name} at ${width}: these breaks stayed unnoticed: ${JSON.stringify(U)}`).toEqual([]);
+  });
+});

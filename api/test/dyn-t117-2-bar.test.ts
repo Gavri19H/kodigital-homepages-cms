@@ -1,0 +1,137 @@
+// T117.2 The same bar everywhere: twelve rows at 390 and 1280, expected values from the page of the task only.
+import { afterEach, describe, expect, it } from "vitest";
+import { LIGHT, NAVY, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, nameIs, onTop, openChecks, openPreview, pick, press, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import type { Page } from "playwright";
+
+let w: World;
+afterEach(async () => { await w?.close(); });
+const T = { timeout: 240_000 };
+const open = async (width: number) => { w = await startWorld(width); await byEdit(w); return w.page; };
+const saveButton = async (page: Page) => (await bar(page)).find(b => b.text === "Save")!;
+const nameOnTop = async (page: Page) => { const b = await bar(page); return b.filter(x => !x.click).map(x => x.text); };
+const isList = (page: Page) => new URL(page.url()).pathname === new URL(w.list).pathname;
+const nameWrites = () => w.writes.filter(x => /quote_name/.test(x.body));
+
+for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
+  const phone = width === 390;
+  it(`T117.2 row 1 ${width} the same bar in one row on each destination`, T, async () => {
+    const page = await open(width), wrong: string[] = [];
+    const want = phone ? ["Back", "Member cover", "Draft", "Preview", "Publish", "Save", "⋯"] : ["Back", "Member cover", "Draft", "⋯", "Checks", "Preview", "Publish", "Save"];
+    for (const p of PLACES) {
+      const at = `${p.tab} ${p.label}: `; await pick(page, p.tab, p.label); const b = await bar(page);
+      const called = b.map(x => /^(⋯|…|•••|\.\.\.)$/.test(x.text) ? "⋯" : /^(back|funnels|back to (the )?funnels( list)?|all funnels)$/i.test(x.spoken) || x.text === "Funnels" ? "Back" : x.text || x.spoken);
+      if (JSON.stringify(called) !== JSON.stringify(want)) wrong.push(at + JSON.stringify(called) + " instead of " + JSON.stringify(want));
+      if (!phone && b[0]!.text !== "Funnels") wrong.push(at + "Back says " + b[0]!.text);
+      if (phone && b.some((x, i) => (called[i] === "Back" || called[i] === "Preview") && x.text)) wrong.push(at + "‹ and ▶ stand with words");
+      if (Math.max(...b.map(x => x.mid)) - Math.min(...b.map(x => x.mid)) > 4) wrong.push(at + "more than one row: " + JSON.stringify(b.map(x => [x.text, x.mid])));
+      for (const [i, x] of b.entries()) {
+        const n = called[i];
+        if (x.click) { const g = n === "Save" ? NAVY : n === "Back" ? LIGHT : WHITE; if (x.ground !== g) wrong.push(`${at}${n} on ${x.ground} instead of ${g}`); }
+        if (x.cut) wrong.push(at + n + " is cut"); if (x.covered) wrong.push(`${at}${n} is covered by ${x.covered}`);
+        if (i && x.left < b[i - 1]!.right - 0.5) wrong.push(`${at}${n} lies over ${called[i - 1]}`);
+      }
+    }
+    if (phone) { await onTop(page, "⋯"); const items = await page.evaluate(`T117.clicks("${await region(page, "menu")}")`) as string[]; if (!items.some(t => /^Checks/.test(t))) wrong.push("no Checks inside ⋯: " + JSON.stringify(items)); }
+    expect(wrong, JSON.stringify(wrong)).toEqual([]);
+  });
+
+  it(`T117.2 row 2 ${width} Back opens the Funnels list`, T, async () => {
+    const page = await open(width); await pick(page, "Logic", "Flow"); await onTop(page, "Back"); await settle(page);
+    await expect.poll(() => page.url(), { timeout: 8000 }).toMatch(/\/admin\/leadgen\/quotes\/?$/); expect(await all(page)).toContain("Member cover"); expect(w.asked).toEqual([]);
+  });
+
+  it(`T117.2 row 3 ${width} Back with an unsaved name asks first, staying keeps Summer`, T, async () => {
+    const page = await open(width); await nameIs(page, "Summer"); w.stay = true;
+    await onTop(page, "Back"); await page.waitForTimeout(800);
+    const box = page.locator("dialog[open], [role=dialog], [role=alertdialog]").filter({ visible: true, hasText: /leave|unsaved|not saved|discard/i });
+    if (!w.asked.length) { expect(await box.count(), "nothing asked before leaving; at " + page.url()).toBeGreaterThan(0); await box.first().getByRole("button", { name: /stay|cancel|keep/i }).first().click(); }
+    await settle(page);
+    expect(isList(page), "stayed in the editor").toBe(false); expect(await (await field(page, "Name")).inputValue()).toBe("Summer"); expect(w.stored()).toBe("Member cover");
+  });
+
+  it(`T117.2 row 4 ${width} Checks opens the build checklist, steps 0 to 8`, T, async () => {
+    const page = await open(width), root = await openChecks(page); // the region is only found with "Build checklist" and each of the nine numbers
+    const words = await page.evaluate(`T117.words(document.querySelector("${root}"))`) as string[];
+    say(`row 4 ${width}`, words.join(" | ").slice(0, 900));
+    expect(words.map(t => /^(?:step )?(\d)\s*(?:[.·:)–-]|$|\s\D)/i.exec(t)?.[1]).filter(Boolean).filter((n, i, a) => a.indexOf(n) === i), JSON.stringify(words)).toEqual([..."012345678"]);
+  });
+
+  it(`T117.2 row 5 ${width} Preview on each tab opens Welcome, only there stands Preview in`, T, async () => {
+    const page = await open(width);
+    for (const tab of FIVE) {
+      await pick(page, tab); expect(await see(page, /^Preview in/), `Preview in on ${tab} before Preview`).toBe(false);
+      await openPreview(page);
+      expect(await chosenIn(page, "Preview in"), tab).toBe("CMS fallback branding");
+      await expect.poll(async () => { const f = await inPreview(page); return f.length > 0 && f.every(t => /Welcome/.test(t) && !/Details/.test(t)) ? "Welcome" : JSON.stringify(f); }, { message: tab, timeout: 15_000 }).toBe("Welcome");
+      await closePreview(page); expect(await see(page, /^Preview in/), `Preview in on ${tab} after closing`).toBe(false);
+    }
+  });
+
+  it(`T117.2 row 6 ${width} Preview in: East stays picked, a late answer for East doesn't replace West, nothing is saved`, T, async () => {
+    const page = await open(width), n = w.writes.length; await openPreview(page);
+    const before = w.previews.length; await (await field(page, "Preview in")).selectOption({ label: "East — Not activated yet" });
+    await expect.poll(() => w.previews.slice(before).some(p => /\beast\b/i.test(p)) ? "names East" : JSON.stringify(w.previews.slice(before)), { timeout: 10_000 }).toBe("names East");
+    const shows = (who: string) => expect.poll(async () => { const f = await inPreview(page); return f.length > 0 && f.every(t => t.includes(`Welcome (${who})`)) ? who : JSON.stringify(f); }, { timeout: 15_000 }).toBe(who);
+    await shows("east"); await closePreview(page); await openPreview(page);
+    expect(await chosenIn(page, "Preview in")).toBe("East — Not activated yet"); await shows("east");
+    await (await field(page, "Preview in")).selectOption({ label: "West — Not activated yet" }); await shows("west");
+    w.hold.east = true; await (await field(page, "Preview in")).selectOption({ label: "East — Not activated yet" });
+    await expect.poll(() => w.held.length, { message: "East's request is on its way", timeout: 10_000 }).toBeGreaterThan(0);
+    await (await field(page, "Preview in")).selectOption({ label: "West — Not activated yet" }); await shows("west");
+    w.hold.east = false; for (const h of w.held) h.go(); await page.waitForTimeout(1500);
+    await shows("west"); expect(await chosenIn(page, "Preview in")).toBe("West — Not activated yet");
+    expect(w.writes.slice(n)).toEqual([]); expect(w.live()).toBe(0);
+  });
+
+  it(`T117.2 row 7 ${width} Publish opens Activation under Launch and saves nothing`, T, async () => {
+    const page = await open(width), n = w.writes.length; await onTop(page, "Publish"); await settle(page);
+    const t = await top(page); expect(JSON.stringify([t.line, t.picked])).toBe(JSON.stringify([["Launch"], ["Activation"]])); expect(await all(page)).toMatch(/\bEast\b/);
+    expect(w.writes.slice(n)).toEqual([]); expect(w.live()).toBe(0); expect((await nameOnTop(page))).toContain("Draft");
+  });
+
+  it(`T117.2 row 8 and row 9 ${width} Save pressed twice while the reply is held: off, one write, Saved., Summer on top, also after a reload`, T, async () => {
+    const page = await open(width); await nameIs(page, "Summer"); w.hold.name = "reply";
+    await onTop(page, "Save"); await expect.poll(() => w.held.length, { message: "row 8: the save is on its way", timeout: 10_000 }).toBe(1);
+    const s = await saveButton(page); expect(s.off, "row 8: Save is off while it waits").toBe(true);
+    await page.mouse.click((s.left + s.right) / 2, s.mid); await page.waitForTimeout(3000);
+    expect((await saveButton(page)).off, "row 8: still off after three seconds").toBe(true); expect(await see(page, /^Saved\.$/), "row 8: Saved. before the reply").toBe(false);
+    w.hold.name = undefined; w.held[0]!.go();
+    await expect.poll(async () => { const b = await bar(page); return b.some(x => x.text === "Saved.") || await see(page, /^Saved\.$/); }, { message: "row 8: Saved.", timeout: 10_000 }).toBe(true);
+    expect(nameWrites().length, "row 8: " + JSON.stringify(nameWrites())).toBe(1); expect(w.stored()).toBe("Summer"); expect(await nameOnTop(page), "row 8").toContain("Summer");
+    await page.reload(); await settle(page); expect(await nameOnTop(page), "row 9").toContain("Summer");
+  });
+
+  it(`T117.2 row 10 ${width} an empty name is refused`, T, async () => {
+    const page = await open(width); await nameIs(page, ""); const before = new Set(await page.evaluate("T117.words()") as string[]);
+    await onTop(page, "Save"); await page.waitForTimeout(1500);
+    const fresh = (await page.evaluate("T117.words()") as string[]).filter(t => !before.has(t)), refusedByField = await (await field(page, "Name")).evaluate("e => !e.checkValidity() && e.ownerDocument.activeElement === e");
+    say(`row 10 ${width}`, { fresh, refusedByField, asked: w.asked });
+    expect(w.stored()).toBe("Member cover"); expect(fresh.some(t => /^Saved\.?$/.test(t))).toBe(false);
+    expect(refusedByField || [...fresh, ...w.asked].some(t => /name|empty|required|enter/i.test(t)), "a word that it was refused: " + JSON.stringify(fresh)).toBe(true);
+  });
+
+  it(`T117.2 row 11 ${width} no reply to Save: after 15 seconds a message, Summer editable, Save available`, T, async () => {
+    const page = await open(width); await nameIs(page, "Summer"); w.hold.name = "before";
+    await onTop(page, "Save"); await expect.poll(() => w.held.length, { timeout: 10_000 }).toBe(1);
+    const NO = /no (answer|reply|response)|n[’']t (answer|repl|respon)|not (answer|repl|respon)/i; let after = 0;
+    while (Date.now() - w.held[0]!.at < 40_000 && !after) { if (NO.test(await all(page)) || (await bar(page)).some(b => NO.test(b.text))) after = Date.now() - w.held[0]!.at; else await page.waitForTimeout(250); }
+    expect(after, "no message that no answer came: " + (await all(page)).slice(0, 700)).toBeGreaterThan(0); expect(after, "too early").toBeGreaterThan(13_500); expect(after, "too late").toBeLessThan(22_000);
+    const f = await field(page, "Name"); expect(await f.inputValue()).toBe("Summer"); expect(await f.isEditable()).toBe(true); expect((await saveButton(page)).off).toBe(false); expect(w.stored()).toBe("Member cover");
+  });
+
+  it(`T117.2 row 12 ${width} ⋯: the rest stays, Rename funnel and Activity open the fields under Name, Publish only on top`, T, async () => {
+    const page = await open(width); await onTop(page, "⋯"); const root = await region(page, "menu");
+    const items = await page.evaluate(`T117.clicks("${root}")`) as string[], words = (await page.evaluate(`T117.words(document.querySelector("${root}"))`) as string[]).join(" | ");
+    say(`row 12 ${width}`, { items, words });
+    for (const [what, re] of STAYS) expect(words, `${what} stays in ⋯`).toMatch(re);
+    expect(items.filter(t => /^Publish$/.test(t)), "Publish in ⋯").toEqual([]); expect(await page.evaluate(`T117.inputs("${root}")`), "fields inside ⋯").toBe(0);
+    for (const [item, label] of [["/^Rename funnel/", "Name"], ["/^Activity/", "Activity"]] as const) {
+      await pick(page, "Look"); await onTop(page, "⋯"); await press(page, item, await region(page, "menu")); await settle(page);
+      const t = await top(page); expect(JSON.stringify([t.line, t.picked]), item).toBe(JSON.stringify([["Screens"], ["Name"]]));
+      expect([await settings(page, "Name"), await settings(page, "Activity")], "one field each after " + label).toEqual([1, 1]);
+    }
+    await pick(page, "Launch", "Activation"); expect((await page.evaluate("T117.clicks('body')") as string[]).filter(t => t === "Publish"), "Publish on the page").toEqual(["Publish"]);
+  });
+});
+/** What ⋯ must still hold (row 12). */
+const STAYS: [string, RegExp][] = [["Navigation", /navigation/i], ["The publishing check", /publishing check/i], ["The reference", /reference/i]];
