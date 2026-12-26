@@ -223,6 +223,9 @@ window.__studio.more = { add: function (entry) {
   if (!shell) return;
   function one(selector) { return shell.querySelector(selector); }
   var palette = one('[data-part-palette]');
+  // A Save that wasn't taken says so in a line under the bar, never over it.
+  var bar = one('[data-studio-topbar]'), saidLine = document.getElementById('lg-section-error');
+  if (bar && saidLine && bar.parentNode && bar.parentNode.insertBefore) bar.parentNode.insertBefore(saidLine, bar.nextSibling);
   var work = one('[data-studio-drawer]');
   var last;
   var status = one('[data-answer-status]');
