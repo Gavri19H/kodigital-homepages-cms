@@ -57,10 +57,10 @@ body:has([data-builder])>.lg-board-guard button{font:600 11.5px/1.45 var(--a-fon
 body:has([data-builder])>.lg-board-guard .lg-board-guard-panel{border-radius:9px}
 body:has([data-builder])>.lg-board-guard .lg-board-guard-body{font-size:12.5px}
 body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:16px 18px;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:0;overflow:hidden;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:rgba(20,28,46,.42)}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0 0 14px}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0 8px 0 0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
 body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
@@ -444,6 +444,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor [data-preview-stage] iframe{box-sizing:content-box;flex:none;width:390px;margin:14px 0;border:9px solid #141B2B;border-radius:34px;background:#fff}
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
+[data-builder] #lg-quote-editor>#lg-quote-ok .btn{padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 /* Under Screens the Save on top stores these same fields; a second one would only push the row down. */
 html:not([data-studio-embed]) [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden])) :is([data-insp-host-save],.builder-head:has([data-insp-host-status][hidden])){display:none}
