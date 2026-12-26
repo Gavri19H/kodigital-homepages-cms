@@ -102,7 +102,7 @@ const EDITOR_SAVE = `    var pending;
         if (check.some(function (key) {
           var now = JSON.stringify(fresh[key]);
           return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
-        })) throw new Error('Changed in another window. Reload, then save again.');
+        })) throw new Error('Changed in another window. Copy your change, reload, then save again.');
         if (!changed.length) return accept(sent);
         changed.forEach(function (key) {
           if (edited[key] === undefined) delete fresh[key];
@@ -166,8 +166,39 @@ const flowScript = (v2: boolean) => `(function () {
     if (inEditor && issue.path === 'remember.days') return 'Choose 1 to 365 whole days.';` : ""}
     var at = /^screens\\[(\\d+)\\]/.exec(issue.path || '');
     var screen = at && sentScreens[Number(at[1])];
-    ${v2 ? `if (inEditor && screen && issue.path.indexOf('.show_when') !== -1) {
-      return screen + ': finish or remove its condition.';
+    ${v2 ? `if (inEditor) {
+      var condition = /\\.conditions\\[(\\d+)\\]/.exec(issue.path || '');
+      var prefix = screen ? screen + ': ' : '';
+      switch (issue.code) {
+        case 'invalid_address': return prefix + 'address takes only a-z, 0-9 and dashes inside.';
+        case 'duplicate_address': return prefix + 'choose a different address name.';
+        case 'invalid_report_name':
+        case 'invalid_ab_report_name': return prefix + 'Name in reports: no space at the start or end.';
+        case 'invalid_prefill_param': return 'Link word: only letters, numbers, dots, dashes and _.';
+        case 'invalid_prefill_question':
+        case 'unknown_prefill_question': return 'Choose a question for each link word.';
+        case 'duplicate_prefill_question': return 'Fill each question from one link word.';
+        case 'hidden_prefill_question': return "A hidden question can't be filled from the link.";
+        case 'invalid_click_id': return 'Extra click IDs: only letters, numbers and _.';
+        case 'reserved_click_id': return 'This click ID is kept already. Remove it.';
+        case 'duplicate_click_id': return 'The same click ID is there twice.';
+      }
+      if (screen && condition) {
+        var where = screen + ', condition ' + (Number(condition[1]) + 1) + ': ';
+        switch (issue.code) {
+          case 'invalid_screen_rule_field':
+          case 'unknown_screen_rule_field': return where + 'choose a field.';
+          case 'invalid_screen_rule_op': return where + 'choose a comparison.';
+          case 'invalid_screen_rule_range': return where + 'enter both numbers.';
+          case 'invalid_screen_rule_number': return where + 'enter a number.';
+          case 'invalid_screen_rule_value':
+          case 'invalid_screen_rule_values': return where + 'choose or enter an answer.';
+          case 'unknown_screen_rule_value': return where + 'choose an answer from the list.';
+          case 'own_screen_rule_field': return where + 'choose an answer from another screen.';
+          case 'later_screen_rule_field': return where + 'choose an answer from an earlier screen.';
+          case 'no_app_account_screen_rule_field': return where + 'connect an App account first.';
+        }
+      }
     }
     ` : ""}return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
   }
@@ -485,7 +516,7 @@ const flowScript = (v2: boolean) => `(function () {
     var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), function (rule, index) {
       var condition = collectCondition(rule);
       if (condition === null) {
-        ${v2 ? `if (inEditor) throw new Error(row.querySelector('[data-l12-screen-name]').textContent + ': finish or remove its condition.');
+        ${v2 ? `if (inEditor) throw new Error(row.querySelector('[data-l12-screen-name]').textContent + ', condition ' + (index + 1) + ': choose a field.');
         ` : ""}throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
           + (index + 1) + ' in "Show this screen only when", or remove the condition.');
       }

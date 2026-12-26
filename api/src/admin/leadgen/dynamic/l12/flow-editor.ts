@@ -172,6 +172,8 @@ export const flowEditorScript = `(function () {
     var match = row.querySelector('[name="show_match"]');
     match.options[0].textContent = 'All match';
     match.options[1].textContent = 'Any match';
+    var matchBar = choiceBar(match, match.getAttribute('aria-label'));
+    match.after(matchBar);
     var address = row.querySelector('[name="address"]');
     var end = row.querySelector('[name="quiz_end"]');
     function describe() {
@@ -198,6 +200,31 @@ export const flowEditorScript = `(function () {
   }
   new MutationObserver(revealAudience).observe(linksTab, { attributes: true, attributeFilter: ['hidden'] });
 
+  function choiceBar(select, name) {
+    var bar = document.createElement('div');
+    bar.className = 'lg-insp-chips';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', name);
+    function paint() {
+      Array.prototype.forEach.call(bar.children, function (button, index) {
+        button.setAttribute('aria-pressed', String(index === select.selectedIndex));
+      });
+    }
+    Array.prototype.forEach.call(select.options, function (option) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = option.textContent;
+      button.addEventListener('click', function () {
+        select.value = option.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      bar.appendChild(button);
+    });
+    select.addEventListener('change', paint);
+    paint();
+    return bar;
+  }
+
   function link(row) {
     var who = row.querySelector('[name="who"]');
     if (who.hidden) return;
@@ -205,29 +232,8 @@ export const flowEditorScript = `(function () {
     label.firstChild.nodeValue = 'Audience';
     row.querySelector('.form-help').textContent = 'Returning visitors have saved progress.';
     row.querySelector('div.form-label').textContent = 'Site links';
-    var bar = document.createElement('div');
-    bar.className = 'lg-insp-chips';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Audience');
-    function paint() {
-      Array.prototype.forEach.call(bar.children, function (button, index) {
-        button.setAttribute('aria-pressed', String(index === who.selectedIndex));
-      });
-    }
-    Array.prototype.forEach.call(who.options, function (option) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = option.textContent;
-      button.addEventListener('click', function () {
-        who.value = option.value;
-        who.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      bar.appendChild(button);
-    });
     who.hidden = true;
-    who.addEventListener('change', paint);
-    label.after(bar);
-    paint();
+    label.after(choiceBar(who, 'Audience'));
     if (row.parentNode && row === row.parentNode.firstElementChild) revealAudience();
   }
 
