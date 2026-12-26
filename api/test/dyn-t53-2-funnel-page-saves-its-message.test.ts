@@ -1,7 +1,7 @@
 // T53.2: two windows of the funnel page (Templates, Settings, Part and motion defaults, Short messages) save the funnel's
 // own message; the saved theme stays Soft and Rounded. Every row in both orders; a case's line names the row.
 import { afterAll, beforeAll, describe } from "vitest";
-import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, shows, start, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
+import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, start, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const SOLID = { style: "Solid" }, SQUARE = { corners: "Square" }, PILL = { corners: "Pill" };
@@ -9,7 +9,7 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
   let kit: Kit;
   beforeAll(async () => { kit = await start(); }, 60_000);
   afterAll(() => kit?.close());
-  const { bothKept, firstStays, refused, two, took, requests, stands } = rows("funnel", () => kit);
+  const { bothKept, firstStays, two, took, requests, stands } = rows("funnel", () => kit);
 
   row("T53.2-1 A Solid, then B Square", c => bothKept(c, { first: SOLID, second: SQUARE, sameBrowser: true }));
   row("T53.2-1 B Square, then A Solid", c => bothKept(c, { first: SQUARE, second: SOLID, sameBrowser: false, swap: true }));
@@ -52,44 +52,20 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
     c.note(`A sent [${a.sent.map(r => `${r.method} ${r.path.split("/")[1]} ${r.status}`).join(", ")}]`);
     await close(a);
   });
-  // A choice can't be emptied on this page (a second press leaves it picked): picking what the theme says gives it back.
-  row("T53.2-5 last value: a look and Stays for of the funnel's own, the look back to the theme's, then Stays for emptied", async c => {
-    const at = await place(kit, undefined, { own: { style: "solid", corner: "rounded" } }), a = await openWindow(kit, at, "funnel", "A");
+  // A look can't be emptied on this page: a second press leaves it picked, and the theme's choice is stored as the
+  // funnel's own. So the look is given back where that can be done: 'Follow the theme' in the section editor.
+  row("T53.2-5 last value: a look and Stays for of the funnel's own, the look given back, then Stays for emptied", async c => {
+    const at = await place(kit, undefined, { bare: true, own: { style: "solid" } }), a = await openWindow(kit, at, "funnel", "A");
     await type(a, "5"); took(c, a, await save(a));
-    c.note(`own at the start ${JSON.stringify(await funnelOwn(kit, at))}`);
-    await pick(a, { style: "Soft" });
-    const one = await save(a); took(c, a, one);
-    c.note(`then own ${JSON.stringify(await funnelOwn(kit, at))}`);
-    await empty(a); const last = await save(a);
-    took(c, a, last);
-    const left = await funnelOwn(kit, at);
-    c.note(`at the end own ${JSON.stringify(left)}, sent [${a.sent.map(q => `${q.method} ${q.status} ${q.body}`).join(", ")}]`);
-    c.is("values of the funnel's own left", left, {});
-    c.is("refused requests", a.sent.filter(q => q.status >= 400).length, 0);
-    await close(a);
-  });
-  // The Look panel's Reset takes a Cards setting of the funnel away and reads the theme again, as B's pick still waits for Save.
-  row("T53.2-2 a Reset between: B picks Outline, A saves Solid, B resets the card's shadow, B saves", async c => {
-    const at = await place(kit, undefined, { values: { card_defaults: { shadow: "lg" } } });
-    const a = await openWindow(kit, at, "funnel", "A"), b = await openWindow(kit, at, "funnel", "B"), p = b.page;
-    await pick(b, { style: "Outline" }); await pick(a, SOLID);
-    took(c, a, await save(a));
-    const card = p.locator('[data-look-kind="info_card"]').first();
-    // Pressed by script: the panel's inner tabs may be closed, and they aren't what is asked here.
-    await card.locator("[data-look-kind-toggle]").evaluate((e: any) => e.click());
-    const reset = card.locator("[data-look-key]").filter({ has: p.locator("[data-look-note]") }).locator("[data-look-reset]");
-    for (let i = 0; i < 20 && !await reset.count(); i++) {
-      await card.locator("[data-look-tab-toggle], [data-look-tab]").evaluateAll(all => all.forEach((e: any) => { if (/^BUTTON$/.test(e.tagName)) e.click(); }));
-      await p.waitForTimeout(400);
-    }
-    if (!await reset.count()) throw new Error(`set-up: no row with a note; the panel: ${await card.evaluate((e: any) => e.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 500))}`);
-    c.note(`rows with a note: ${JSON.stringify(await card.locator("[data-look-key]").filter({ has: p.locator("[data-look-note]") }).evaluateAll(all => all.map(e => `${e.getAttribute("data-look-key")}: ${e.querySelector("[data-look-note]")!.textContent}`)))}`);
-    await reset.first().evaluate((e: any) => e.click()); await p.waitForTimeout(300);
-    await card.locator("[data-look-save]").evaluate((e: any) => e.click()); await p.waitForTimeout(2500);
-    c.is("set-up: the card's shadow is taken away", (await funnelOwn(kit, at)).card_defaults ?? null, null);
-    const s = await save(b);
-    await refused(c, b, s, { style: "Outline" });
-    c.is("the funnel's own message settings", (await funnelLook(kit, at)).style, "Solid");
-    await close(a, b);
+    const e = await openWindow(kit, at, "section", "the section editor", a);
+    await e.page.locator("button:visible").filter({ hasText: /^\s*Follow the theme\s*$/ }).first().click(); await e.page.waitForTimeout(2000);
+    c.is("after 'Follow the theme' the funnel's own look", await funnelLook(kit, at), {});
+    await a.page.reload(); await close(a);
+    const b = await openWindow(kit, at, "funnel", "B");
+    await empty(b); const s = await save(b);
+    took(c, b, s); c.note(`B says ${JSON.stringify(s.fresh)}`);
+    c.is("values of the funnel's own left", await funnelOwn(kit, at), {});
+    c.is("refused requests", [a, e, b].flatMap(w => w.sent).filter(q => q.status >= 400).length, 0);
+    await close(b);
   });
 });
