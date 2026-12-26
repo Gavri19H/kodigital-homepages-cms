@@ -206,7 +206,7 @@ runtime.register("l9", {
     guards = api.l9Guards;
     payment = api.l9Payment;
     payment.bindOffers({ loadOffer, setPaymentInFlight });
-    guards?.boot({ ...api, next: payment.nextAfterReturn }, { state: payment.state, apply: applyExtraList, price: productPrice, once: emitOnce,
+    guards?.boot({ ...api, next: payment.nextAfterReturn }, { state: payment.state, apply: applyExtraList, price: productPrice, once: emitOnce, paymentInFlight,
       mount: payment.mount, record: payment.record, props: payment.props,
       pageEnd: index => entered.has(index) ? Math.max(index, ...entered) : undefined });
     payment.watchCompletion(entered);
@@ -482,6 +482,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     drawnTimerRevision = timerRevision;
     const priceChanged = displayedPrice?.cents !== price?.cents || displayedPrice?.list?.id !== price?.list?.id;
     const submitted = paymentInFlight(host);
+    const purchased = props.mode === "buy" && payment.paid();
     let retainedSlot: HTMLElement | undefined;
     if (submitted) {
       redrawAfterFailure = priceChanged;
@@ -496,13 +497,12 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     } else {
       if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
       // A timer can change copy on this screen without changing this form's request.
-      if ((timerChanged || recharged) && !priceChanged && mountedSlot?.firstChild && product &&
+      if (!purchased && (timerChanged || recharged) && !priceChanged && mountedSlot?.firstChild && product &&
           totals.get(host)?.product === product && current()) retainedSlot = mountedSlot;
       displayedPrice = price;
       if (!retainedSlot && totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
     }
     const mount = guards?.mount ?? payment.mount;
-    const purchased = props.mode === "buy" && payment.paid();
     if (purchased && !answer) {
       data.l9State = "ready";
       host.textContent = "";
