@@ -14,6 +14,13 @@ type Screen = typeof screens[number];
 const tabs = ["Screens", "Look", "Logic", "Data", "Launch"];
 const rules = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
 type Rule = typeof rules[number];
+const repairShots = {
+  "flow-progress-saved": [3, "flow-progress"],
+  "flow-conflict": [4, "flow-screen"],
+  "flow-condition-unfinished": [4, "flow-condition"],
+  "flow-condition-between": [5, "flow-condition"],
+} as const;
+type RepairState = keyof typeof repairShots;
 function check(ok: unknown, what: string, got: unknown): asserts ok {
   if (!ok) throw new Error(what + " | saw " + JSON.stringify(got));
 }
@@ -145,9 +152,10 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   await picture(p, shot);
   const region: Region = { root: flowRoot, tabs, tabsAt };
   const measured = await judge(p, region);
-  if (width === 390 && (shot === "flow-screen-refused" || shot === "flow-screen-timeout")) {
+  const refusal = shot === "flow-conflict" || shot === "flow-condition-unfinished";
+  if (width === 390 && (shot === "flow-screen-refused" || shot === "flow-screen-timeout" || refusal)) {
     // Only the card's refusal may wrap once. Keep even identical hints elsewhere.
-    const outsideStatus = await judge(p, { ...region, content: "[data-l12-status]" });
+    const outsideStatus = await judge(p, { ...region, content: refusal ? flowNotice : "[data-l12-status]" });
     findings.push(...measured.filter(f => f.rule !== "Words" || !f.says.startsWith("a hint on 2 lines: ") ||
       outsideStatus.some(other => other.rule === f.rule && other.says === f.says)));
   } else findings.push(...measured);
@@ -166,6 +174,59 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
+  if (shot === "flow-progress-saved") {
+    findings.push(...await savedHead(p));
+    await withStyle(p, saveSettings(p), { position: "relative", top: "80px" }, async () => {
+      record(alignment, "move Save settings below Saved", await savedHead(p), "one row");
+    });
+  }
+  if (refusal) {
+    findings.push(...await refusalWords(p));
+    const status = notice(p);
+    for (const [change, text, detail] of [
+      ["write a 13-word refusal", "Please choose a field for this condition before you try to save again.", "13 words"],
+      ["restore the old heading", "Show this screen only when", "old heading"],
+    ] as const) {
+      const old = await status.evaluate((e: any, text) => {
+        const html = e.innerHTML;
+        e.textContent = text;
+        return html;
+      }, text);
+      try {
+        await frame(p);
+        record("Words", change, await refusalWords(p), detail);
+      } finally { await status.evaluate((e: any, html) => { e.innerHTML = html; }, old); }
+    }
+  }
+  if (shot === "flow-condition-between") {
+    findings.push(...await betweenLayout(p, width));
+    const remove = visible(rangeRule(p), "[data-l12-rule-remove]");
+    const from = named(rangeRule(p), "rule_from");
+    await withStyle(p, remove, { position: "relative", top: "100px" }, async () => {
+      await withStyle(p, from, { position: "relative", top: "-100px" }, async () => {
+        record(alignment, "split the range across extra rows", await betweenLayout(p, width), "condition lines");
+      });
+    });
+    await withStyle(p, from, { "max-width": "3px", "min-width": "0" }, async () => {
+      record(alignment, "clip first number", await betweenLayout(p, width), "cut");
+    });
+    const old = await remove.evaluate((e: any) => {
+      const old = { html: e.innerHTML, title: e.getAttribute("title") };
+      e.textContent = "Delete condition";
+      e.title = "Delete";
+      return old;
+    });
+    try {
+      await frame(p);
+      record("Words", "replace Remove and its title", await betweenLayout(p, width), "Remove condition");
+    } finally {
+      await remove.evaluate((e: any, old) => {
+        e.innerHTML = old.html;
+        if (old.title === null) e.removeAttribute("title");
+        else e.title = old.title;
+      }, old);
+    }
+  }
   findings.push(...await localSave(p));
   await flow(p).evaluate((e: any) => e.insertAdjacentHTML("afterbegin", '<button type="button" id="t120-fault">Save again</button>'));
   try {
@@ -488,7 +549,6 @@ async function stay(p: Tab) {
   await p.goBack({ waitUntil: "commit" }).catch(e => { if (!dialogs.length) throw e; });
   check(dialogs.some(d => /^beforeunload|^confirm.*(unsaved|leave|discard|changes)/i.test(d)), "asked before leaving", dialogs);
   same("stayed", p.url(), url);
-  await checkpoint(p);
 }
 async function saveTwice(p: Tab, f: Fixture) {
   const hold = latch();
@@ -559,23 +619,27 @@ const states: Partial<Record<Screen, State[]>> = {
 };
 
 for (const width of widths) describe(`${width}px`, () => {
-  for (const group of [...screens, "long" as const]) describe(group + " at " + width, () => {
+  for (const group of [...screens, "long" as const, ...Object.keys(repairShots) as RepairState[]]) describe(group + " at " + width, () => {
     const views: [Screen, string, State[1]?][] = [];
     if (group === "long") views.push(["flow-list", "flow-list-long"], ["flow-screen", "flow-screen-long"]);
+    else if (isRepair(group)) views.push([repairShots[group][1], group]);
     else {
       views.push([group, group]);
       for (const [state, act] of states[group] ?? []) views.push([group, group + "-" + state, act]);
     }
     const results = new Map<string, Finding[]>();
     beforeAll(async () => {
-      await fresh(width, async p => {
+      await fresh(width, async (p, f) => {
         let common: Locator[] = [];
         for (const [screen, shot, act] of views) {
           const findings: Finding[] = [];
           results.set(shot, findings);
           try {
             check(await flow(p).isVisible(), "missing Flow panel", shot);
-            if (shot === "flow-screen-long") {
+            if (isRepair(shot)) {
+              common = await openRepair(p, f, shot);
+              await frame(p);
+            } else if (shot === "flow-screen-long") {
               const row = rows(p).nth(1);
               await visible(row, "summary, [aria-expanded], [data-l12-screen-name]").first().click();
               await frame(p);
@@ -596,10 +660,13 @@ for (const width of widths) describe(`${width}px`, () => {
             await picture(p, shot);
           }
         }
-      }, group === "long" ? "long" : "normal", true);
+      }, group === "long" ? "long" : group === "flow-condition-between" ? "number" : "normal", true);
     }, 60_000);
     for (const [, shot] of views) for (const rule of rules) it(`Design ${rule} ${shot} ${width}`, () => {
       same(rule, results.get(shot)?.filter(f => f.rule === rule || f.rule === "Clear"), []);
+    });
+    if (isRepair(group)) it(`T120 row ${repairShots[group][0]} ${group} ${width}`, () => {
+      same(group, results.get(group), []);
     });
     if (group === "long") it("T120 row 3 full screen name closed and open " + width, () => {
       for (const [, shot] of views) same(shot, results.get(shot)?.filter(f => f.rule === alignment || f.rule === "Clear"), []);
@@ -608,6 +675,10 @@ for (const width of widths) describe(`${width}px`, () => {
 
   const row = (name: string, run: Case, seed: Seed = "normal") =>
     it(name + " " + width, () => fresh(width, run, seed), 120_000);
+  row("T120 row 1 lost answer reconciles the committed write", (p, f) => lostFlowAnswer(p, f, false));
+  row("T120 row 1 refused reread keeps the reverted draft dirty until retry", (p, f) => lostFlowAnswer(p, f, true));
+  row("T120 row 2 one change clears Saved", (p, f) => changeAfterFlowSave(p, f, false));
+  row("T120 row 2 change during save never says Saved", (p, f) => changeAfterFlowSave(p, f, true));
   row("T120 row 1 one Save settings on every Flow tab before and after editing", oneSavePerTab);
   row("T120 row 1 one write stores days and screen name and preserves another window's codes", combinedSave);
   for (const timeout of [false, true]) {
@@ -720,7 +791,7 @@ for (const width of widths) describe(`${width}px`, () => {
       await checkpoint(p);
       await unchanged(p, f);
     }],
-    ["T120.1 row 5 Back asks", async (p, f) => { await stay(p); await unchanged(p, f); }],
+    ["T120.1 row 5 Back asks", async (p, f) => { await stay(p); await checkpoint(p); await unchanged(p, f); }],
     ["T120.1 row 6 duplicate address", async (p, f) => {
       await address(p).fill("start");
       await saveSettings(p).click();
@@ -735,17 +806,7 @@ for (const width of widths) describe(`${width}px`, () => {
       await saveTwice(p, f);
     }],
   ]);
-  row("T120.1 row 8 stale editor", async (east, f) => {
-    const west = await editor(f, width);
-    for (const [p, name] of [[east, "East"], [west, "West"]] as const) {
-      await openRow(p, 18); await report(p).fill(name);
-    }
-    await save(east);
-    await saveSettings(west).click();
-    await message(west, /conflict|newer|changed|someone|another (window|tab)|out of date|reload/i);
-    same("West kept", await report(west).inputValue(), "West");
-    same("first writer wins", await read(f), changed(f, { name: "East" }));
-  });
+  row("T120.1 row 8 stale editor", conflict);
   row("T120.2 row 1 all settings and choices", inventory);
   row("T120.2 row 2 controls through all folds", async p => {
     const bad: Obj[] = [];
@@ -815,14 +876,17 @@ const apiFlow = "/dyn/l12/flow";
 const opened = "dyn:l12:opened_with_back";
 type Fixture = Awaited<ReturnType<typeof setup>>;
 type Case = (p: Tab, f: Fixture) => Promise<void>;
-type Seed = "normal" | "off" | "stored" | "end" | "long";
+type Seed = "normal" | "off" | "stored" | "end" | "long" | "number";
 async function setup(stage: Stage, seed: Seed) {
   const sections: string[] = [];
   for (const [i, name] of names.entries()) {
     const email = { type: "EmailInputQuestion", question_id: "q_email", question_key: "email",
       internal_field: "email", answer_type: "string", props: { label: "Email" } };
+    const rating = { type: "NumberInputQuestion", question_id: "q_rating", question_key: "rating",
+      internal_field: "rating", answer_type: "number", props: { label: "Rating" } };
+    const questions = !i ? [email] : seed === "number" && i === 1 ? [rating] : [];
     sections.push(await stage.section(seed === "long" && i === 1 ? longName : name,
-      [words(name, i + 1), ...(!i ? [email] : []), next(i + 1)]));
+      [words(name, i + 1), ...questions, next(i + 1)]));
   }
   const q = await stage.funnel("Spring", sections[0]!, sections.slice(1));
   // A second version with exactly the same placements, for the two report names.
@@ -1758,16 +1822,7 @@ async function testOutputs(p: Page, made: boolean): Promise<Finding[]> {
     [{ rule: "Controls", says: "expected " + expected + " test link outputs with Copy | saw " + JSON.stringify({ boxes, copies }) }];
 }
 
-async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promise<void>) {
-  const saving = action === "save";
-  const control = saving ? saveSettings(p) : makeLink(p);
-  const match = saving ? "**/dyn/l12/flow?*" : "**/dyn/l8/test-link";
-  const method = saving ? "PUT" : "POST";
-  const waiting: import("playwright").Route[] = [];
-  await p.route(match, async route => {
-    if (route.request().method() !== method) return route.fallback();
-    waiting.push(route);
-  });
+async function holdTimeout(p: Page) {
   // Start the shortened deadline only once the outgoing request has actually arrived.
   await p.evaluate(`{
     const original = AbortSignal.timeout;
@@ -1784,6 +1839,19 @@ async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promi
       delete window.finishSaveTimeout;
     };
   }`);
+}
+
+async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promise<void>) {
+  const saving = action === "save";
+  const control = saving ? saveSettings(p) : makeLink(p);
+  const match = saving ? "**/dyn/l12/flow?*" : "**/dyn/l8/test-link";
+  const method = saving ? "PUT" : "POST";
+  const waiting: import("playwright").Route[] = [];
+  await p.route(match, async route => {
+    if (route.request().method() !== method) return route.fallback();
+    waiting.push(route);
+  });
+  await holdTimeout(p);
   try {
     await control.click();
     await until("unanswered " + action, () => waiting.length > 0, () => seen(flow(p)));
@@ -1963,4 +2031,231 @@ async function choiceNames(p: Tab, f: Fixture) {
   await addCondition(p);
   same("Flow choice captions and values", await choiceWords(item), []);
   await unchanged(p, f);
+}
+
+function isRepair(shot: string): shot is RepairState {
+  return Object.hasOwn(repairShots, shot);
+}
+
+const flowNotice = "[data-l12-status], [data-insp-host-status], [role=status], [role=alert]";
+const notice = (p: Page) => visible(flow(p), flowNotice).filter({ hasText: /\S/ }).first();
+const savedMark = (p: Page) => flow(p).getByText(/^Saved\.?$/i).filter({ visible: true });
+const rangeRule = (p: Page) => visible(at(p, 18), "[data-l12-rule]");
+
+async function assertProgress(p: Page, value: string, saved: boolean) {
+  await frame(p);
+  const state = {
+    days: await days(p).inputValue(), editable: await days(p).isEditable(),
+    saved: await savedMark(p).count(), enabled: await saveSettings(p).isEnabled(),
+    ready: await controlReady(saveSettings(p)),
+  };
+  const expected = { days: value, editable: true, saved: saved ? 1 : 0, enabled: !saved, ready: true };
+  same("Progress after edit or reply, notice " + JSON.stringify(await notice(p).allInnerTexts()), state, expected);
+}
+
+async function lostFlowAnswer(p: Tab, f: Fixture, refuseRead: boolean) {
+  await progress(p);
+  await days(p).fill("12");
+  const hold = latch();
+  let committed = false;
+  f.stage.hook.beforeReply = async req => {
+    if (!isWrite(req)) return;
+    committed = true;
+    await hold.wait;
+  };
+  await holdTimeout(p);
+  const match = "**/dyn/l12/flow?*";
+  try {
+    await saveSettings(p).click();
+    await until("Flow handler completed", () => committed, () => writes(p));
+    same("successful PUT awaiting delivery", writes(p).map(r => [r.method, r.status]), [["PUT", 200]]);
+    same("stored before loss", await read(f), changed(f, { days: 12 }));
+
+    // The preflight GET has already succeeded. Only fail the browser's recovery
+    // read, leaving the independent storage probe and subsequent retry alone.
+    if (refuseRead) await p.route(match, route => route.request().method() === "GET"
+      ? route.fulfill({ status: 503, json: { error: "Read unavailable. Try again." } })
+      : route.fallback());
+    const [reply] = await Promise.all([
+      p.waitForResponse(r => r.url().includes(f.path) && r.request().method() === "GET"),
+      p.evaluate("window.finishSaveTimeout()"),
+    ]);
+    await reply.finished();
+    same("reread after lost answer", reply.status(), refuseRead ? 503 : 200);
+    if (!refuseRead) same("reread sees own write", (await reply.json()).settings, changed(f, { days: 12 }));
+    await until("recovery releases the form", async () => await days(p).isEditable() &&
+      await controlReady(saveSettings(p)), () => seen(flow(p)));
+    await assertProgress(p, "12", !refuseRead);
+    same("no replay while recovering", writes(p).length, 1);
+  } finally {
+    delete f.stage.hook.beforeReply;
+    hold.release();
+    if (refuseRead) await p.unroute(match);
+    await p.evaluate("window.finishSaveTimeout?.()");
+  }
+  if (!refuseRead) return;
+  await days(p).fill("45");
+  await assertProgress(p, "45", false);
+  await stay(p);
+  await assertProgress(p, "45", false);
+  same("still stored before retry", await read(f), changed(f, { days: 12 }));
+  await save(p);
+  await assertProgress(p, "45", true);
+  same("one explicit retry", writes(p).length, 2);
+  same("retry stored the visible 45 without a conflict", await read(f), f.before);
+}
+
+async function changeAfterFlowSave(p: Tab, f: Fixture, during: boolean) {
+  await progress(p);
+  await days(p).fill("12");
+  if (during) {
+    const hold = latch();
+    let waiting = false;
+    f.stage.hook.beforeReply = async req => {
+      if (isWrite(req)) { waiting = true; await hold.wait; }
+    };
+    try {
+      await saveSettings(p).click();
+      await until("holding reply before late edit", () => waiting, () => writes(p));
+      // The ordinary controls lock during Save (tested in saveDays). Deliver a
+      // late input event to the real field without removing that lock.
+      await days(p).evaluate((e: any) => {
+        e.value = "21";
+        for (const type of ["input", "change"]) e.dispatchEvent(new e.ownerDocument.defaultView.Event(type, { bubbles: true }));
+      });
+      await frame(p);
+      same("late edit while waiting", await days(p).inputValue(), "21");
+      same("no premature Saved", await savedMark(p).count(), 0);
+      const answer = responseToSave(p);
+      hold.release();
+      const reply = await answer;
+      check(reply.ok(), "first edit accepted", [reply.status(), await reply.text()]);
+      await until("unlocked after late edit", async () => await days(p).isEditable() &&
+        await controlReady(saveSettings(p)), () => seen(flow(p)));
+    } finally {
+      hold.release();
+      delete f.stage.hook.beforeReply;
+    }
+  } else {
+    await save(p);
+    await assertProgress(p, "12", true);
+    await days(p).fill("21");
+  }
+  await assertProgress(p, "21", false);
+  same("only the original edit was stored", await read(f), changed(f, { days: 12 }));
+}
+
+async function conflict(west: Tab, f: Fixture) {
+  const east = await editor(f, west.viewportSize()!.width);
+  for (const [p, name] of [[east, "East"], [west, "West"]] as const) {
+    await openRow(p, 18); await report(p).fill(name);
+  }
+  await save(east);
+  await saveSettings(west).click();
+  await message(west, /conflict|newer|changed|someone|another (window|tab)|out of date|reload/i);
+  same("West kept", await report(west).inputValue(), "West");
+  same("first writer wins", await read(f), changed(f, { name: "East" }));
+}
+
+async function openRepair(p: Tab, f: Fixture, shot: RepairState): Promise<Locator[]> {
+  switch (shot) {
+    case "flow-progress-saved":
+      await progress(p);
+      await days(p).fill("12");
+      await save(p);
+      return [remember(p), days(p), saveSettings(p), savedMark(p).first()];
+    case "flow-conflict":
+      await conflict(p, f);
+      return [saveSettings(p), notice(p)];
+    case "flow-condition-unfinished": {
+      await openRow(p, 1);
+      const welcome = at(p, 1);
+      await visible(welcome, "[data-l12-show-add]").click();
+      same("no field chosen", await named(welcome, "rule_field").inputValue(), "");
+      await saveSettings(p).click();
+      await notice(p).waitFor();
+      await unchanged(p, f);
+      return [saveSettings(p), notice(p), named(welcome, "rule_field")];
+    }
+    case "flow-condition-between": {
+      await showScreen(p);
+      await originalCondition(p);
+      const rule = rangeRule(p);
+      await named(rule, "rule_field").selectOption("rating");
+      await named(rule, "rule_op").selectOption("range");
+      await named(rule, "rule_from").fill("1");
+      await named(rule, "rule_to").fill("5");
+      await rule.scrollIntoViewIfNeeded();
+      return ["rule_field", "rule_op", "rule_from", "rule_to"].map(key => named(rule, key));
+    }
+  }
+}
+
+async function savedHead(p: Page): Promise<Finding[]> {
+  // A flex wrapper around Saved and Save can wrap as a unit. Include all the
+  // painted text in the card head, even words in display:contents elements.
+  const lines = await saveSettings(p).evaluate((save: any) => {
+    const head = save.closest(".builder-head,.card-header,.card-head,header");
+    const words: { text: string; y: number }[] = [];
+    if (!head) return words;
+    const doc = head.ownerDocument;
+    const walker = doc.createTreeWalker(head, 4);
+    const range = doc.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.data.trim() || n.parentElement.closest("option,svg,style,script")) continue;
+      const parent = n.parentElement;
+      const style = doc.defaultView.getComputedStyle(parent);
+      if (style.display !== "contents" && !parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 1)
+        words.push({ text: n.data.trim(), y: r.top + r.height / 2 });
+    }
+    return words;
+  });
+  const y = lines.map(line => line.y);
+  return lines.some(line => /^Saved\.?$/i.test(line.text)) && Math.max(...y) - Math.min(...y) <= 4 ? [] :
+    [{ rule: alignment, says: "expected Saved and Save settings in one row with the head | saw " + JSON.stringify(lines) }];
+}
+
+async function refusalWords(p: Page): Promise<Finding[]> {
+  const text = (await notice(p).innerText()).replace(/\s+/g, " ").trim();
+  const words = text.split(" ").filter(word => /[\p{L}\p{N}]/u.test(word)).length;
+  const out: Finding[] = [];
+  if (!words || words > 12) out.push({ rule: "Words", says: "refusal of " + words + " words | saw " + JSON.stringify(text) });
+  if (/show this screen only when/i.test(text))
+    out.push({ rule: "Words", says: "old heading in refusal | saw " + JSON.stringify(text) });
+  return out;
+}
+
+async function betweenLayout(p: Page, width: number): Promise<Finding[]> {
+  const got = await rangeRule(p).evaluate((rule: any) => {
+    const bounds = rule.getBoundingClientRect();
+    const win = rule.ownerDocument.defaultView;
+    const ctx = rule.ownerDocument.createElement("canvas").getContext("2d");
+    const items = [...rule.querySelectorAll("select,input,button")].filter(e => e.checkVisibility()).map(e => {
+      const r = e.getBoundingClientRect(), s = win.getComputedStyle(e);
+      const text = (e.selectedOptions?.[0]?.label ?? e.value ?? e.innerText).trim();
+      const label = e.matches("button") ? e.innerText.trim() : text;
+      ctx.font = s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
+      const room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      const cut = (e.matches("input") && ctx.measureText(text).width > room + 1) ||
+        r.left < bounds.left - 1 || r.right > bounds.right + 1 || r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1;
+      return { name: e.name, value: e.value, label, title: e.title, cut, room, y: r.top + r.height / 2 };
+    });
+    return items;
+  });
+  const out: Finding[] = [];
+  const lines: number[] = [];
+  for (const item of got) if (!lines.some(y => Math.abs(y - item.y) <= 4)) lines.push(item.y);
+  const want = width === 390 ? 2 : 1;
+  if (lines.length !== want) out.push({ rule: alignment,
+    says: "expected " + want + " condition lines, saw " + lines.length + " | " + JSON.stringify(got) });
+  if (got.some(item => item.cut)) out.push({ rule: alignment, says: "condition cut | saw " + JSON.stringify(got) });
+  const field = (key: string) => got.find(item => item.name === key);
+  if (field("rule_field")?.value !== "rating" || !/^(is )?between$/i.test(field("rule_op")?.label ?? "") ||
+    field("rule_from")?.value !== "1" || field("rule_to")?.value !== "5")
+    out.push({ rule: "Controls", says: "expected Rating between 1 and 5 | saw " + JSON.stringify(got) });
+  if (!got.some(item => item.label === "Remove" && item.title === "Remove condition"))
+    out.push({ rule: "Words", says: "expected Remove titled Remove condition | saw " + JSON.stringify(got) });
+  return out;
 }
