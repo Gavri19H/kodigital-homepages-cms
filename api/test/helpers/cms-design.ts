@@ -164,11 +164,8 @@ function measure(o: Region): Finding[] {
 
 /** What breaks a rule in this region, as it stands now. */
 export async function judge(page: Page, region: Region): Promise<Finding[]> {
-<<<<<<< HEAD
-=======
   // A colour or a weight half way through its change is nobody's mistake: every change ends first.
   await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish()");
->>>>>>> looks/c/t117-test
   const found = await page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Finding[];
   // The name of a font in a style proves nothing: the page must have brought Inter along, or everybody sees another font with other widths.
   const missing = await page.evaluate(`document.fonts.ready.then(() => { const W = new Set(); for (const e of [document.querySelector(${JSON.stringify(region.root)}), ...document.querySelectorAll(${JSON.stringify(region.root)} + " *")]) if (e && e.checkVisibility() && /^["']?Inter\\b/.test(getComputedStyle(e).fontFamily) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) W.add(+getComputedStyle(e).fontWeight);
@@ -202,12 +199,8 @@ export function noteBreak(rule: string, what: string, says: string): void {
 }
 /** Puts a fault into the loaded page, asks the same measurement again, notes the message, takes the fault out. False = the check didn't notice. */
 export async function breakIt(page: Page, region: Region, rule: string, what: string, put: string, undo: string): Promise<boolean> {
-<<<<<<< HEAD
-  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule); await page.evaluate(undo);
-=======
   const old = (await judge(page, region)).map(f => f.says); // the page's own faults don't prove that the check saw this one
   await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule && !old.includes(f.says)); await page.evaluate(undo);
->>>>>>> looks/c/t117-test
   if (red) noteBreak(rule, what, red.says);
   return !!red;
 }
