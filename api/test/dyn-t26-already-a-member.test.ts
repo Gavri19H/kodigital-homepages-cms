@@ -96,7 +96,8 @@ function row1(by: Way, before: Money, next: "Continue" | "none" = "Continue") {
 const buttonsNow = () => `buttons: ${now().buttons.join(" | ") || "none"}`;
 
 type Presses = "once" | "twice, 40 ms apart" | "twice, 250 ms apart";
-/** 'Continue' as a finger presses it: the second press lands on the same spot, whatever stands there by then. */
+/** 'Continue' as a finger presses it. The second press meets the worst that a layout can put under the finger by then:
+ *  the new screen's own button, which would lead one screen further. Where that isn't there yet, the same spot. */
 async function goOn(times: Presses, wanted: Screen, never: Screen[]) {
   const before = money(), from = shop.painted.length, wrong: string[] = [];
   if (!await onward().isVisible().catch(() => false)) return { wrong: [`no button 'Continue' to press; ${buttonsNow()}`], note: "" };
@@ -104,7 +105,13 @@ async function goOn(times: Presses, wanted: Screen, never: Screen[]) {
   const box = (await onward().boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
   const started = Date.now();
   await shop.page.mouse.click(x, y);
-  if (times !== "once") { await wait(times === "twice, 40 ms apart" ? 20 : 230); await shop.page.mouse.click(x, y); }
+  let second = "";
+  if (times !== "once") {
+    await wait(times === "twice, 40 ms apart" ? 20 : 200);
+    const under = await button("Later").boundingBox({ timeout: 30 }).catch(() => null);
+    second = `; second press on ${under ? "the new screen's button" : "the same spot"}`;
+    if (under) await shop.page.mouse.click(under.x + under.width / 2, under.y + under.height / 2); else await shop.page.mouse.click(x, y);
+  }
   const took = Date.now() - started;
   if (times !== "once" && took > 300) throw setUp(`the two presses took ${took} ms`);
   const came = await until(10_000, () => now().screens.join() === wanted);
@@ -115,7 +122,7 @@ async function goOn(times: Presses, wanted: Screen, never: Screen[]) {
   if (passed.length) wrong.push(`shown on the way: ${passed.join(", ")}`);
   wrong.push(...sameMoney(before));
   if (shop.page.context().pages().length > 1) wrong.push("another tab opened");
-  return { wrong, note: `painted: ${seen.join(" > ") || "nothing new"}` };
+  return { wrong, note: `painted: ${seen.join(" > ") || "nothing new"}${second}` };
 }
 
 /** Another buyer, without a membership, opens the funnel in this browser and pays. Gives what was seen. */
