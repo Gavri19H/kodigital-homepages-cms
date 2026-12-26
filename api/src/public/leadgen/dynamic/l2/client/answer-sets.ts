@@ -25,7 +25,7 @@ export const hooks: Partial<LgDynHooks> = {
   screenEnter() {
     const saved = engine?.answers() ?? {};
     for (const [key, { field }] of questions) {
-      if (field && saved[field] !== undefined) apply(key, saved[field]);
+      if (field === "never") apply(key, saved[field]);
     }
   },
   answer(key, value) {
@@ -50,7 +50,7 @@ function apply(key: string, value: unknown): void {
   const ids: string[] = [];
   // Picking another answer replaces what the previous pick set.
   for (const ref of question.written) {
-    if (!(ref in next) && ref in store) {
+    if (ref === "never") {
       delete store[ref];
       ids.push(ref);
     }

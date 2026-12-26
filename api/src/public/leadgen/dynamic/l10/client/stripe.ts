@@ -195,6 +195,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   let draft: Draft | undefined;
   let proof: Proof | undefined;
   let busy = false;
+  let again = false;
   let refreshingWalletTotal = false;
   let awaitingRetry = false;
   let complete = false;
@@ -422,6 +423,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.status(text("processing"));
     try {
       if (!proof) await confirm(method, event);
+      if (again) { again = false; draft = undefined; proof = undefined; await confirm(method, event); }
       if (proof) {
         // Finish an already confirmed charge even if its old form was detached in the meantime.
         await settle(proof);
@@ -437,6 +439,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const reason = code === "PURCHASE_ALREADY_ACTIVE" ? "already_purchased" :
         code === "ACCOUNT_MISSING" || code === "ACCOUNT_INVALID" ? "account_missing" : declined ? "declined" : "technical";
       owned = reason === "already_purchased";
+      if (declined) again = true;
       const terminal = owned || code === "FINALIZE_NOT_OWNER" || expired;
       const message = text(bankDeclined ? "bank_declined" : declined ? "declined" :
         // After the confirmation the price sentence would be untrue: it says nothing was charged.

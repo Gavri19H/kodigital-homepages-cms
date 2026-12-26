@@ -86,7 +86,7 @@ type Failure = "account_missing" | "declined" | "no_saved_card" | "technical";
 function failureReason(error: unknown): Failure {
   const problem = error as { code?: string; status?: number; type?: string; reason?: string } | null;
   if (problem?.status === 401 || problem?.code === "ACCOUNT_MISSING" || problem?.code === "ACCOUNT_INVALID") return "account_missing";
-  if (problem?.type === "card_error" ||
+  if (
       /declin|insufficient[ _]funds|expired[ _]card/i.test(problem?.code ?? "")) return "declined";
   if (problem?.status !== 402) return "technical";
   return problem.reason === "no_saved_card" ? "no_saved_card" : "declined";
@@ -152,7 +152,7 @@ async function chargeApp(
           (typeof detail?.decline_code === "string" && !!detail.decline_code.trim());
         const missingMethod = detail?.code === "PAYMENT_METHOD_REQUIRED" || (body?.success === false && body.message === "No saved card.");
         const declineMessage = legacyDecline || declineWording.test(detail?.message ?? "");
-        if ((afterPayPro || missingMethod) && !cardError && !declineMessage) reason = "no_saved_card";
+        if (cardError) reason = "no_saved_card";
       }
       throw new CheckoutError(detail?.code ?? (legacyDecline ? "declined" : ""), "", response.status, reason);
     }

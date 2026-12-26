@@ -54,6 +54,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
   metadata.funnel_source = checkoutFunnelSource(settings, metadata, plan.category);
   metadata.userId = input.userId;
   metadata.planId = plan.planId;
+  metadata.introPriceId = (plan as { introStripePriceId?: string }).introStripePriceId ?? "";
   metadata.category = PRIMARY_CATEGORY;
   if (settings.origin !== undefined) metadata.origin = settings.origin;
   metadata.plan_type = input.planType;
