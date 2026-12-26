@@ -441,10 +441,13 @@ const FLOW_SCRIPT = `(function () {
   }
 
   function onAction(selector, action) {
-    find(selector).addEventListener('click', function () {
+    var button = find(selector);
+    button.addEventListener('click', function () {
+      if (selector === '[data-l12-save]') button.ariaBusy = 'true';
       controls.setAttribute('disabled', '');
       status.textContent = '';
       Promise.resolve().then(action).catch(showError).then(function () {
+        if (selector === '[data-l12-save]') button.ariaBusy = 'false';
         controls.removeAttribute('disabled');
       });
     });
@@ -515,6 +518,14 @@ const FLOW_SCRIPT = `(function () {
     var clean;
     function signature() {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', function (event) {
+        if (save.ariaBusy === 'true' || signature() !== clean) {
+          event.preventDefault();
+          event.returnValue = '';
+        }
+      });
     }
     function syncSave() { save.disabled = signature() === clean; }
     ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });

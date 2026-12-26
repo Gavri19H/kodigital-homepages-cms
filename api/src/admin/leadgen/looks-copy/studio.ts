@@ -181,6 +181,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (live().some(h => reasons[id(h)] === undefined)) start(); else unsettled();
     });
   }
+  let markShown = () => {};
   let show = (_qid: string, _role: string, _message: string) => {};
   // The press that leaves a field lands on what stood under it: nothing here is redrawn until it is let go. As in the look
   // panel (shell.ts): an opened list can swallow the release, then its pick or the next move without a button ends the press.
@@ -197,6 +198,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const turn = ++generation;
     if (typing) { typing = false; unsettled(); } // the field being typed in goes with the panel
     reload = () => {};
+    markShown = () => {};
     show = () => {};
     while (root.firstChild) root.removeChild(root.firstChild);
     root.hidden = true;
@@ -234,7 +236,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     let funnelId: string | undefined, loads = 0, step = false;
     const lookNow = () => JSON.stringify(partOf(qid).node?.look || null);
     let shown = "";
-    show = (part, role, message) => { if (part === qid) { shown = lookNow(); if (role === picker.value) status.textContent = message; } };
+    markShown = () => { shown = lookNow(); };
+    show = (part, role, message) => { if (part === qid) { markShown(); if (role === picker.value) status.textContent = message; } };
     async function load() {
       const mine = ++loads;
       picker.disabled = tabs.hidden = true;
@@ -307,7 +310,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   });
   studio.on("select", select);
   // What is being typed while the section is saved belongs to the next Save.
-  studio.on("saved", () => { leave(); select(); });
+  studio.on("saved", () => {
+    const active = root.ownerDocument.activeElement;
+    if (active?.tagName === "INPUT" && root.contains(active)) { markShown(); return; }
+    leave();
+    select();
+  });
   select();
 }
 

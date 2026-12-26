@@ -89,6 +89,14 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   // Save stays off until the operator changes something: opening and saving
   // without a change never writes (a stored area turns a live funnel dynamic).
   var cleanRules;
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', function (event) {
+      if (save.ariaBusy === 'true' || (cleanRules !== undefined && JSON.stringify(data.rules) !== cleanRules)) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
   var isBusy = true;
   function syncSave() {
     if (!data || isBusy) return;
@@ -522,6 +530,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   save.addEventListener('click', function () {
     if (save.disabled) return;
     readCondition();
+    save.ariaBusy = 'true';
     setBusy(true);
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
     status.textContent = 'Saving...';
@@ -540,7 +549,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       } else return response.json().then(showIssues);
     }).catch(function () {
       status.textContent = 'Could not save the pop-up rules. Try again.';
-    }).then(function () { setBusy(false); });
+    }).then(function () { save.ariaBusy = 'false'; setBusy(false); });
   });
 
   // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.

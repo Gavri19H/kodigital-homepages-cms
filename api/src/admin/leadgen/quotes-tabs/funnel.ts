@@ -5450,6 +5450,20 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (typedIn && !fields) names.push('the field you are typing in');
         if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
+      var tables = [], saving = [];
+      function table(selector, name) {
+        if (document.querySelector(selector + '[aria-busy="true"]')) saving.push(name);
+        else if (document.querySelector(selector + ':enabled')) tables.push(name);
+      }
+      table('[data-l7-save]', 'Pop-up rules');
+      table('[data-l12-save]', 'Flow settings');
+      if (tables.length || saving.length) {
+        if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
+        id = 'lg-quote-error';
+        if (tables.length) text += ' Unsaved changes in ' + tables.join(', ') + '. They have a Save of their own.';
+        saving.forEach(function (name) { text += ' ' + name + ' is being saved.'; });
+        text = text.trim();
+      }
       showMsg(id, text);
     }
     function checkTarget() {
