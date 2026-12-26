@@ -5,12 +5,12 @@ import { phoneCountryCss } from "../../../public/leadgen/dynamic/l1/phone-countr
 import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 import { previewOverlayCss, previewOverlayScript } from "./preview-overlay";
 
-// The last number under a Scale starts at the right edge, so it has no room of its own: anywhere would break it digit by digit.
-export const scaleEndNumberCss = "[data-lg-dyn-scale-ticks]>span:last-child{overflow-wrap:normal}";
+// A number under a Scale that stands near the right edge has little room: anywhere would break it digit by digit.
+export const scaleNumberCss = "[data-lg-dyn-scale-ticks]>span{overflow-wrap:normal}";
 
 // These srcdoc frames do not boot the browser media pack. Keep its picture
 // bounds (dynamic/l3/client/prefetch.ts:83) on the authored image and its slot.
-const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" + scaleEndNumberCss +
+const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}" + scaleNumberCss +
   // The name on a Card, Group or Columns lies over the page and takes no room (ui-section-studio.ts, decorateContainerChips).
   ".studio-canvas-render .studio-container-chip{margin:0!important}.studio-canvas-render .studio-container-chip::after{content:attr(aria-label)}";
 
