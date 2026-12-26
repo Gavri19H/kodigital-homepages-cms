@@ -1,4 +1,4 @@
-export const L1_CALC_EDITOR_SCRIPT = `
+export const calcEditorScript = (v2: boolean) => `
 ;(function () {
   var vars = window.__L1_VARS__;
   if (!vars) return;
@@ -100,7 +100,8 @@ export const L1_CALC_EDITOR_SCRIPT = `
       holder.setAttribute('data-l1-operand', '');
       var picker = select(holder, 'Value');
       option(picker, '', 'Choose a value');
-      choices(picker, 'Answers', vars.data.answers);
+${v2 ? `      // A hidden answer is not offered; a stored one stays until another value is picked.
+      choices(picker, 'Answers', vars.data.answers.filter(function (answer) { return !answer.readOnly || node && answer.id === node['var']; }));` : `      choices(picker, 'Answers', vars.data.answers);`}
       choices(picker, 'Ready-made', vars.data.ready);
       choices(picker, 'Calculations', availableCalcs(editingId), 'calc:');
       choices(picker, 'Timers', vars.settings.timers, 'timer:');
@@ -259,3 +260,5 @@ export const L1_CALC_EDITOR_SCRIPT = `
   vars.editors.arith = { mount: mount, read: read, refreshChoices: refreshChoices };
 })();
 `;
+
+export const L1_CALC_EDITOR_SCRIPT = calcEditorScript(true);
