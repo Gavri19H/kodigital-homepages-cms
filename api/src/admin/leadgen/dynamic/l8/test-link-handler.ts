@@ -8,7 +8,7 @@ const enabledActivations = `
   FROM leadgen_quotes q
   JOIN leadgen_site_quotes sq ON sq.quote_id = q.id
   JOIN sites s ON s.id = sq.site_id
-  WHERE (sq.enabled = ? OR 1 = 1) AND s.domain <> ''`;
+  WHERE sq.enabled = ? AND s.domain <> ''`;
 
 type TestVisitRow = {
   id: string;

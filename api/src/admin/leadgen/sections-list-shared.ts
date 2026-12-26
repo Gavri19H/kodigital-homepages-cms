@@ -300,7 +300,7 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
           for (i = 0; i < inSettings.length; i++) {
             v = inSettings[i];
             li = document.createElement('li');
-            li.appendChild(document.createTextNode((body.popup ? 'Pop-up of quote ' : 'Settings of quote ')));
+            li.appendChild(document.createTextNode((body.popup ? 'Pop-up of quote ' : 'Settings of quote ') + (v.quote_name || v.quote_public_id)));
             qlist.appendChild(li);
           }
           panel.appendChild(qlist);

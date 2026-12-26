@@ -157,7 +157,7 @@ const QUOTE_SETTINGS_TITLE_SCRIPT = `
   var title = document.getElementById('lg-quote-title');
   var heading = document.querySelector('[data-quote-settings-title]');
   if (!title || !heading || !window.MutationObserver) return;
-  new MutationObserver(function () { heading.title = title.textContent; }).observe(title, { childList: true });
+  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
 })();`;
 const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
 

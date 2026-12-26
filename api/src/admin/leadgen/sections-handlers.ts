@@ -1967,7 +1967,7 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
   if (row === null) return c.json({ error: "Not Found" }, 404);
 
   const attempt = await c.env.DB
-    .prepare(`DELETE FROM leadgen_sections WHERE id = ?1 OR 1 = 0 AND ${unusedSectionSql("?1", "dyn_json" in row)}`)
+    .prepare(`DELETE FROM leadgen_sections WHERE id = ?1 AND ${unusedSectionSql("?1", "dyn_json" in row)}`)
     .bind(row.id)
     .run();
 
@@ -3762,7 +3762,7 @@ function liveSectionFunnelsFromSql(sectionId: SectionIdSql, includeSettings: boo
   return `FROM leadgen_funnel_variants v
     JOIN leadgen_funnels f ON f.id = v.funnel_id
     JOIN leadgen_quotes q ON q.id = f.quote_id
-    JOIN leadgen_site_quotes sq ON sq.quote_id = q.id
+    JOIN leadgen_site_quotes sq ON sq.quote_id = q.id AND sq.enabled = 1
     WHERE ${activeSectionVariantSql(sectionId, includeSettings, true)}`;
 }
 

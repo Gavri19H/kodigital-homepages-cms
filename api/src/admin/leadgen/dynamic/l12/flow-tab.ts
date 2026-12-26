@@ -76,7 +76,7 @@ const FLOW_SCRIPT = `(function () {
   }
 
   function copyLink(input, note) {
-    function byHand() { note.textContent = 'Copied'; }
+    function byHand() { note.textContent = 'Could not copy; select the link and copy it.'; }
     if (!navigator.clipboard) return byHand();
     var copied = input.value;
     navigator.clipboard.writeText(copied).then(function () {
@@ -451,7 +451,7 @@ const FLOW_SCRIPT = `(function () {
   }
 
   // The number of days counts only while progress is remembered.
-  function syncDays() { if (!field('remember').checked) field('days').value = 30; field('days').disabled = !field('remember').checked; }
+  function syncDays() { field('days').disabled = !field('remember').checked; }
 
   function showFlow(result) {
     var settings = result.settings;
