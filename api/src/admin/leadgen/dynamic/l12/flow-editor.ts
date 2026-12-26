@@ -85,13 +85,16 @@ export const flowEditorScript = `(function () {
   caption('[data-insp-control$="/mark-as-a-test-visit"] .form-label', 'Mark test visit');
   caption('[data-insp-control$="/force-a-product-offer"] .form-label', 'Force offer');
   caption('[data-insp-control^="scr-test-links/content/start-fresh"] .form-label', 'Start fresh');
-  var fresh = editor.querySelector('[data-insp-control^="scr-test-links/content/start-fresh"]');
-  if (fresh) {
+  function addHint(selector, text) {
+    var control = editor.querySelector(selector);
+    if (!control) return;
     var hint = document.createElement('div');
     hint.className = 'form-help';
-    hint.textContent = 'Clears saved answers and timers.';
-    fresh.appendChild(hint);
+    hint.textContent = text;
+    control.appendChild(hint);
   }
+  addHint('[data-insp-control="' + adsId + '"]', 'Kept for 90 days.');
+  addHint('[data-insp-control^="scr-test-links/content/start-fresh"]', 'Clears saved progress, answers and timers.');
   caption('[data-insp-entry="fn-visits"] [data-insp-tab-btn="Links to a screen"]', 'Screen links');
   caption('[data-l12-part="links"] .card-title', 'Screen links');
   var makeLink = editor.querySelector('[data-insp-action="test-link"]');
@@ -135,7 +138,12 @@ export const flowEditorScript = `(function () {
     if (row.querySelector('details')) return;
     var details = document.createElement('details');
     var summary = document.createElement('summary');
-    summary.appendChild(row.querySelector('[data-l12-screen-name]'));
+    var name = row.querySelector('[data-l12-screen-name]');
+    name.title = name.textContent;
+    summary.appendChild(name);
+    var when = document.createElement('span');
+    when.className = 'lg-flow-when';
+    when.textContent = 'when';
     var state = document.createElement('span');
     state.className = 'lg-flow-state';
     summary.appendChild(state);
@@ -152,11 +160,11 @@ export const flowEditorScript = `(function () {
     var end = row.querySelector('[name="quiz_end"]');
     function describe() {
       var parts = [];
-      if (show.querySelector('[data-l12-rule]')) parts.push('when');
       if (back.value) parts.push(back.value === ':stay' ? 'Stay' : 'Back to ' + back.options[back.selectedIndex].textContent);
       if (address.value.trim()) parts.push('/' + address.value.trim());
       if (end.checked) parts.push('ends quiz');
       state.textContent = parts.join(' · ');
+      if (show.querySelector('[data-l12-rule]')) state.prepend(when, parts.length ? ' · ' : '');
     }
     row.addEventListener('input', describe);
     row.addEventListener('change', describe, true);

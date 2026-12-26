@@ -755,7 +755,10 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & .builder-head{border-radius:9px 9px 0 0;gap:4px}
   & .lg-insp-host-save{min-width:0}
   & .lg-insp-host-save p{font-size:11.5px;overflow-wrap:anywhere}
-  & .lg-insp-host-save:has(p:not([hidden])){flex:1 1 100%;justify-content:space-between}
+  & .lg-insp-host-save:has(p:not([hidden])){flex:1 1 auto;justify-content:flex-end}
+  @media(max-width:899px){
+    & .lg-insp-host-save:has(p:not([hidden])){flex-basis:100%;justify-content:space-between}
+  }
   & [data-insp-host-save]{white-space:nowrap;flex:none}
   & .studio-tabs{flex-wrap:nowrap;margin-bottom:4px;padding-bottom:6px}
   & .studio-tabs button{white-space:nowrap}
@@ -777,6 +780,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   }
   & .lg-test-links{
     & >[data-insp-control]:not([hidden]), & .lg-insp-buttons{display:contents}
+    &:not(:has([data-has-link])) :is([data-insp-readonly],.lg-insp-buttons>button:last-child){display:none}
     & [data-insp-type=btns]>.form-label, & [data-insp-readonly]>.form-help:not([data-fo-note]){display:none}
     & .lg-insp-buttons>button:first-child{grid-area:1/1/2/-1;justify-self:start}
     & [data-insp-type=btns]>[data-fo-note]{grid-row:2}
@@ -809,6 +813,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & details[open]>summary,& summary:hover{background:var(--a-tint)}
   & :is([data-l12-screen-name],.lg-flow-state){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   & [data-l12-screen-name]{font-weight:600;flex-shrink:0;max-width:75%}
+  & details[open] [data-l12-screen-name]{max-width:none;flex-shrink:1;white-space:normal;overflow-wrap:anywhere}
+  & .lg-flow-when{display:inline-block;color:#5B3FD6;background:#EFEAFF;border-radius:999px;padding:1px 5px;font-size:10.5px}
   & .lg-flow-state{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
   & .lg-flow-state:empty,& details[open] .lg-flow-state{display:none}
   & :is(label,td)>:is(input:not([type=checkbox]),select),& #l12-extra-click-ids{display:block;width:100%;margin-top:3px}

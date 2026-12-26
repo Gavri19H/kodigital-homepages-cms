@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../../save-fetch";
 import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 
@@ -38,13 +39,13 @@ const flowScript = (v2: boolean) => `(function () {
     return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
   }
 
-  function request(url, method, body) {
+  ${v2 ? SAVE_FETCH + "\n  " : ""}function request(url, method, body) {
     var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    return fetch(url, options).then(function (response) {
+    return ${v2 ? "saveFetch" : "fetch"}(url, options).then(function (response) {
       return response.json().then(function (result) {
         if (!response.ok) {
           var messages = (result.issues || []).map(issueText);
@@ -568,8 +569,11 @@ const flowScript = (v2: boolean) => `(function () {
         return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
       });
       if (!changed.length) {
-        // Nothing changed here: the route stores nothing when the bytes are the same (flow-routes.ts:310).
-        return request(flowUrl, 'PUT', edited).then(function () { status.textContent = 'Saved'; clean = signature(); syncSave(); });
+        ${v2 ? `status.textContent = 'Saved';
+        clean = signature();
+        syncSave();
+        return;` : `// Nothing changed here: the route stores nothing when the bytes are the same (flow-routes.ts:310).
+        return request(flowUrl, 'PUT', edited).then(function () { status.textContent = 'Saved'; clean = signature(); syncSave(); });`}
       }
       return request(flowUrl, 'GET').then(function (current) {
         var fresh = current.settings;
