@@ -2707,8 +2707,8 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
     // dynamic/l3/options.ts:457–462 limits this option to containers. None removes the whole group: the l3 validator
     // refuses an empty pull_up ("Choose a spacing step"), so clearing only .step would leave a section Save refuses.
     "Pull up over the part above": withClears(stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
-      Small: "sm", Medium: "sm", Large: "lg",
-    }), { None: ["props.dyn.pull_up"] }),
+      Small: "sm", Medium: "md", Large: "lg",
+    }, L3_CONTAINER_TYPES), { None: ["props.dyn.pull_up"] }),
     "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
       "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
     "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up",
