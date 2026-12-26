@@ -90,8 +90,7 @@ export const module = {
         <button type="button" data-preview-open disabled class="studio-chip-fit" title="Open in a new tab">Open in a new tab</button></div>
       </div>
     </details>
-    <i class="studio-bar-break"></i>
-    <button type="button" class="studio-chip-fit" data-preview-show title="Preview">▶ Preview</button>
+    <button type="button" class="studio-chip-fit" data-preview-show title="Preview" aria-label="Preview">▶<span> Preview</span></button>
   <div class="studio-preview-controls"><span class="studio-chip-fit" data-preview-status role="status"></span>
     <button type="button" data-preview-retry hidden class="studio-chip-fit" title="Retry">Retry</button></div>
   <div hidden>
@@ -285,6 +284,153 @@ export const module = {
         surface.style.height = Math.ceil(height * scale) + 'px';
       }
     }
+    // Work in the frame's own pixels. Only the scroll port is measured outside.
+    function trackCanvasNames(doc) {
+      var region = doc.getElementById('lg-studio-canvas-render');
+      var pane = editor.parentNode;
+      var hovered = null, entry = null, pending = false;
+      var names = '[data-container-chip],[data-canvas-name]';
+      var targets = '[data-question-id]';
+      var spare = [0, 1].map(function () {
+        var tag = doc.createElement('span');
+        tag.setAttribute('data-canvas-name', '');
+        tag.setAttribute('aria-hidden', 'true');
+        doc.body.appendChild(tag);
+        return tag;
+      });
+      function schedule() {
+        if (pending) return;
+        pending = true;
+        window.requestAnimationFrame(placeNames);
+      }
+      function point(part, event) {
+        if (part === hovered) return;
+        hovered = part;
+        // Anchor once on entry, so the chip is within reach and never follows the mouse.
+        entry = part && { left: event.clientX, top: event.clientY };
+        schedule();
+      }
+      function follow(event) {
+        if (event.pointerType === 'touch') return;
+        point(event.target.closest(targets), event);
+      }
+      doc.addEventListener('pointerover', follow, true);
+      doc.addEventListener('pointermove', follow, true);
+      doc.addEventListener('pointerout', function (event) { if (!event.relatedTarget) point(null); }, true);
+      editorFrame.addEventListener('pointerleave', function () { point(null); });
+      window.addEventListener('scroll', schedule, true);
+      window.addEventListener('resize', schedule);
+      doc.addEventListener('scroll', schedule, true);
+      doc.addEventListener('load', schedule, true);
+      doc.addEventListener('error', schedule, true);
+      if (doc.fonts) doc.fonts.addEventListener('loadingdone', schedule);
+      if (window.ResizeObserver) {
+        var sizes = new ResizeObserver(schedule);
+        sizes.observe(pane);
+        sizes.observe(editorFrame);
+        sizes.observe(region);
+      }
+      // A selection can replace just the chrome, or only toggle the selected class.
+      if (window.MutationObserver) new MutationObserver(schedule).observe(region, {
+        subtree: true, childList: true, characterData: true, attributeFilter: ['class']
+      });
+      function placeNames() {
+        pending = false;
+        if (editorFrame.contentDocument !== doc || editor.hidden) return;
+        var frame = editorFrame.getBoundingClientRect(), port = pane.getBoundingClientRect();
+        var scale = frame.width / editorFrame.offsetWidth;
+        if (!scale) return;
+        var x = port.left + pane.clientLeft, y = port.top + pane.clientTop;
+        var left = Math.max(0, (Math.max(0, x) - frame.left) / scale) + 3;
+        var top = Math.max(0, (Math.max(0, y) - frame.top) / scale) + 3;
+        var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
+        var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
+        var selected = region.querySelector('.studio-selected-node[data-question-id]');
+        // Wraps hold the outline, text tag, optional Custom badge and resize handles.
+        var labels = [];
+        region.querySelectorAll('[data-selection-wrap] > div[data-selection-chrome]').forEach(function (tag) {
+          if (tag.firstChild && tag.firstChild.nodeType === 3 && tag.textContent.trim()) {
+            tag.setAttribute('data-canvas-name', '');
+            labels.push(tag);
+          }
+        });
+        doc.querySelectorAll(names).forEach(function (tag) { tag.removeAttribute('data-name-visible'); });
+        if (hovered && !region.contains(hovered)) {
+          hovered = region.querySelector('[data-question-id]:hover:not(:has([data-question-id]:hover))');
+          entry = null;
+        }
+        if ((!selected && !hovered) || right <= left || bottom <= top) return;
+        var blocked = [];
+        function protect(r) {
+          if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
+        }
+        var walker = doc.createTreeWalker(region, 4), range = doc.createRange(), text;
+        while ((text = walker.nextNode())) {
+          if (!text.data.trim() || text.parentElement.closest(names + ',script,style')) continue;
+          range.selectNodeContents(text);
+          Array.prototype.forEach.call(range.getClientRects(), protect);
+        }
+        region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-resize-handle],[data-field-resize-handle],[data-width-handle],.studio-resize-handle').forEach(function (el) {
+          if (!el.closest(names)) protect(el.getBoundingClientRect());
+        });
+        // Each free rectangle can slide up to the edge of an obstacle or the pane.
+        // At each such height, scan the horizontal gaps nearest the part first.
+        function place(tag, anchor, near) {
+          tag.style.left = tag.style.top = '0px';
+          var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
+          if (!w || !h || w > right - left || h > bottom - top) return;
+          var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
+          var preferred = near ? near.left + 2 : anchor.left;
+          var rows = [ideal, top, bottom - h];
+          blocked.sort(function (a, b) { return a.left - b.left; });
+          blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
+          rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
+          for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (row < top || row + h > bottom) continue;
+            var start = left, best = null;
+            function gap(end) {
+              if (end - start < w) return;
+              var at = Math.max(start, Math.min(end - w, preferred));
+              if (best === null || Math.abs(at - preferred) < Math.abs(best - preferred)) best = at;
+            }
+            blocked.forEach(function (r) {
+              if (r.bottom + 1 <= row || r.top - 1 >= row + h) return;
+              gap(r.left - 1);
+              start = Math.max(start, r.right + 1);
+            });
+            gap(right);
+            if (best === null) continue;
+            tag.style.left = (best - box.left) + 'px';
+            tag.style.top = (row - box.top) + 'px';
+            tag.setAttribute('data-name-visible', '');
+            protect(tag.getBoundingClientRect());
+            return;
+          }
+        }
+        function namePart(part, index) {
+          if (!part) return;
+          var anchor = part.getBoundingClientRect();
+          if (!anchor.width || !anchor.height) return;
+          if (part === selected && labels.length) {
+            labels.forEach(function (tag) { place(tag, anchor); });
+            return;
+          }
+          var chip = part.querySelector(':scope > [data-container-chip]');
+          var tag = chip || spare[index];
+          var id = part.getAttribute('data-question-id');
+          var row = Array.prototype.find.call(document.querySelectorAll('[data-outline-qid]'), function (el) {
+            return el.getAttribute('data-outline-qid') === id;
+          });
+          var kind = row && row.querySelector('[data-outline-row] > b');
+          tag.setAttribute('aria-label', kind ? kind.textContent : chip ? chip.getAttribute('aria-label') : 'Part');
+          place(tag, anchor, chip && index === 1 && entry);
+        }
+        namePart(selected, 0);
+        if (hovered !== selected) namePart(hovered, 1);
+      }
+      schedule();
+    }
     function fitEditorDocument() {
       var doc = editorFrame.contentDocument;
       if (!doc || !doc.head || !doc.getElementById('lg-studio-canvas-render') || doc.getElementById('studio-canvas-fit')) return;
@@ -298,7 +444,13 @@ export const module = {
         '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}' +
         // A pinned Continue gets no script here. On the page that script lifts its screen over the footer (l3/client/stick.ts).
         '.lg-frame-slot.lg-frame-slot:has([data-lg-pin="bottom"]){z-index:2}';
+      style.textContent +=
+        '[data-canvas-name],.studio-canvas-render .studio-container-chip{position:fixed!important;visibility:hidden;opacity:0!important;pointer-events:none!important;z-index:1000;max-width:calc(100vw - 12px);width:max-content;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;left:0;top:0;background:#1B3A5C;color:white;font:600 11px/15px Inter,sans-serif;border-radius:6px;padding:3px 5px}' +
+        'body>[data-canvas-name]::after{content:attr(aria-label)}' +
+        '[data-name-visible],.studio-canvas-render .studio-container-chip[data-name-visible]{visibility:visible;opacity:1!important}' +
+        '.studio-canvas-render [data-name-visible]:is([data-container-chip],[data-move-handle]){pointer-events:auto!important}';
       doc.head.appendChild(style);
+      trackCanvasNames(doc);
       if (window.MutationObserver) {
         new window.MutationObserver(function () {
           if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }

@@ -11,15 +11,15 @@ import { sectionViewScript } from "./section-view";
 export function workspaceHeader(view: StudioSectionView, summary: StudioMappingSummary, inspector: InspectorContext): string {
   const complete = summary.required_fields_total > 0 && summary.required_fields_total === summary.required_mapped_total;
   const status = view.public_id ? view.status : "New";
-  const start = `<a href="/admin/leadgen/sections" class="studio-back">‹ Sections</a>
+  const start = `<a href="/admin/leadgen/sections" class="studio-back" aria-label="Sections">‹<span> Sections</span></a>
     <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name this section" value="${escapeHtml(view.section_name)}">
     <span class="studio-unsaved" data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes">Unsaved changes</span>
     <span class="studio-status" data-studio-status="${escapeHtml(status)}">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>
-    <i class="studio-bar-break"></i>
     ${view.public_id ? `<button type="button" class="studio-usage" data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>` : ""}
     <span class="builder-spacer"></span>
     <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Checks</button>`;
-  const actions = `<button type="button" data-studio-act="undo" title="Undo">Undo</button>
+  const actions = `<strong data-full-section-name hidden></strong>
+        <button type="button" data-studio-act="undo" title="Undo">Undo</button>
         <button type="button" data-studio-act="redo" title="Redo">Redo</button>
         <button type="button" data-section-design>Design overrides</button>
         <button type="button" data-studio-mapping-badge data-publishable="${summary.publishable}" data-mapping-complete="${complete}">Offer mapping ${summary.required_mapped_total}/${summary.required_fields_total}</button>
@@ -149,6 +149,42 @@ window.__studio.more = { add: function (entry) {
   var button = document.querySelector('[data-studio-topbar] [data-studio-act="' + act + '"]');
   if (button) button.addEventListener('click', function () { inspectorApi.studio[act](); });
 });
+// Move the live controls together so usage updates, errors and focus stay with the same button.
+(function () {
+  var bar = document.querySelector('[data-builder-studio] [data-studio-topbar]');
+  if (!bar) return;
+  var name = bar.querySelector('#lg-section-name');
+  var full = bar.querySelector('[data-full-section-name]');
+  var menu = full.closest('details');
+  function showName() {
+    full.textContent = name.value;
+    full.hidden = name.scrollWidth <= name.clientWidth;
+  }
+  menu.addEventListener('toggle', function () { if (menu.open) showName(); });
+  name.addEventListener('input', showName);
+  if (window.ResizeObserver) new ResizeObserver(showName).observe(name);
+  var chip = bar.querySelector('[data-studio-usage]');
+  var list = bar.querySelector('[data-studio-usage-list]');
+  if (!chip || !list) return;
+  var narrow = window.matchMedia('(max-width:900px)');
+  function placeUsage() {
+    chip.setAttribute('aria-expanded', 'false');
+    list.hidden = true;
+    if (narrow.matches) full.after(chip, list);
+    else {
+      bar.querySelector('.studio-status').after(chip);
+      bar.appendChild(list);
+    }
+  }
+  narrow.addEventListener('change', placeUsage);
+  placeUsage();
+  menu.addEventListener('toggle', function () {
+    if (!menu.open && menu.contains(chip)) {
+      list.hidden = true;
+      chip.setAttribute('aria-expanded', 'false');
+    }
+  });
+}());
 // "Used in N quote" opens one list: each quote with its funnels, then the locks.
 (function () {
   var chip = document.querySelector('[data-studio-usage]');
@@ -175,15 +211,17 @@ window.__studio.more = { add: function (entry) {
         (row.funnel_public_id && row.funnel_public_id === edited ? 'this funnel' : live ? 'live' : 'not live'));
     });
     list.textContent = '';
-    if (!quotes.length) add(list, 'p', 'No quote uses this section yet.');
+    if (!quotes.length) add(list, 'p', 'No quotes yet');
     quotes.forEach(function (quote) {
       add(list, 'b', quote.name);
       var funnels = add(list, 'ul');
       quote.funnels.forEach(function (text) { add(funnels, 'li', text); });
     });
-    add(list, 'b', 'Locks');
-    add(list, 'p', liveIds.length ? 'A live funnel uses this section, so saved answer values, analytics names and question names are locked.'
-      : 'Nothing is locked: no live funnel uses this section.');
+    add(list, 'b', liveIds.length ? 'Live funnel locks' : 'No locks');
+    if (liveIds.length) {
+      var locks = add(list, 'ul');
+      ['Saved answer values', 'Analytics names', 'Question names'].forEach(function (label) { add(locks, 'li', label); });
+    }
     if (!document.querySelector('[data-insp-screen="existing-funnels"]')) return;
     var more = add(list, 'button', 'Usage & locks ›');
     more.type = 'button';
@@ -208,14 +246,27 @@ window.__studio.more = { add: function (entry) {
       });
     }).catch(function () {
       list.textContent = '';
-      add(list, 'p', 'Could not load where this section is used. Press again to retry.');
+      add(list, 'p', 'Could not load usage.');
+      var retry = add(list, 'button', 'Retry');
+      retry.type = 'button';
+      retry.addEventListener('click', function (event) {
+        event.stopPropagation();
+        list.textContent = '';
+        show(false);
+        chip.click();
+      });
     });
   });
   document.addEventListener('click', function (event) {
     if (!list.hidden && !chip.contains(event.target) && !list.contains(event.target)) show(false);
   });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && !list.hidden) { show(false); chip.focus(); }
+    if (event.key === 'Escape' && !list.hidden) {
+      show(false);
+      chip.focus();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
   });
 }());
 (function () {
