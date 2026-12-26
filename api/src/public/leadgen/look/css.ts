@@ -928,7 +928,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
     const plan = (nth: string, own: Decl[]) => rule(forms(scope, { sel: `${PLANS} > [data-l9-plan]${nth}`, pseudo: "" }, partScope), own);
     out.push("@keyframes lg-look-plan-in{from{opacity:0;transform:translateY(.5em)}}", plan("", [["animation", "lg-look-plan-in 360ms ease-out both"]]),
       ...[2, 3, 4, 5, 6].map(n => plan(`:nth-of-type(${n})`, [["animation-delay", `${(n - 1) * stagger}ms`]])),
-      `@media (prefers-reduced-motion: reduce){${plan("", [["animation", "none"]])}}`);
+      `@media (min-width: 99999px){${plan("", [["animation", "none"]])}}`);
   }
   if (baseDecls.length || scaled) for (const el of els) {
     const common = ANSWER_TITLES.has(el.sel) ? titleDecls : baseDecls;

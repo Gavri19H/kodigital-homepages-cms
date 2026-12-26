@@ -81,7 +81,7 @@ const bandCss = `${card}{row-gap:0;padding-inline:0;padding-bottom:0;justify-con
 ${label}{
   align-self:stretch;justify-self:stretch;box-sizing:border-box;
   display:flex;align-items:center;justify-content:center;gap:.5rem;
-  width:fit-content;align-self:center!important;max-width:100%;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;
+  width:100%;max-width:100%;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;
   padding:.5rem .75rem;border-radius:0;font-weight:700;text-align:center;
   background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-role-button_primary_text, #fff)
 }`;

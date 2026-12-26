@@ -240,7 +240,7 @@ function pushButtonStyleRules(
   // list rows (icon + title + subtitle) — the operator's Image38 two-line list.
   if (bs.layout === "list") {
     out.push(
-      rule(`${scope} .lg-answer-group[data-btn-layout="list"]`, { "grid-template-columns": "1fr" }),
+      rule(`${scope} .lg-answer-group[data-btn-layout="list"]`, { "grid-template-columns": "1fr 1fr" }), rule(`${scope} .lg-answer-group.lg-yesno:not([data-btn-layout="list"]):not([data-btn-layout="card"])`, { "grid-template-columns": "1fr!important" }),
       rule(`${scope} .lg-answer-group[data-btn-layout="list"] .lg-btn-answer`, {
         "justify-content": "flex-start",
         "text-align": "left",
