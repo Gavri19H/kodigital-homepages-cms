@@ -4,7 +4,7 @@ import { startBoth, next, type Both } from "./helpers/dyn-look-editor-page";
 import { SEC } from "./helpers/dyn-look-s6-apply";
 
 let both: Both;
-const area = JSON.stringify({ calcs: [
+const area = JSON.stringify({ v: 1, calcs: [
   { id: "c1", label: "Old sum", tree: { op: "add", args: [{ var: "answer:pw" }, { num: 1 }] } },
   { id: "c2", label: "Old words", tree: { op: "answer_words", args: [{ var: "answer:pw" }], lookup: { words: { a: "b" }, when_empty: "none" } } },
 ], timers: [], samples: {} });
@@ -18,7 +18,7 @@ beforeAll(async () => {
   ]);
   both.db.prepare("UPDATE leadgen_sections SET headline_text = 'You like {{v:s1}}', dyn_json = ?, content_json = ? WHERE public_id = ?").run(
     JSON.stringify({ vars_section: { spans: { s1: { var: "answer:hobbies" } } } }),
-    JSON.stringify({ components: [{ type: "QuestionHeadline", question_id: "q_title", props: {} }] }), SEC.b);
+    JSON.stringify({ components: [{ type: "QuestionHeadline", question_id: "q_title", props: {} }, { type: "TextBlock", question_id: "q_t", props: { role: "body", text: "Words" } }] }), SEC.b);
   both.db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (61, 'variables', ?)").run(area);
 }, 120_000);
 afterAll(async () => { await both?.stop(); });
@@ -55,8 +55,9 @@ it("(a) a note when only the answer list fails, gone when opened afresh", async 
   expect(seen.row).toContain(NOTE); expect(seen.options).not.toContain("A, B and C");
   await both.editor.unroute("**/dyn/l1/variables?*answer_refs=1*");
   // afresh in the same page: another place, then the title again
-  await both.editor.keyboard.press("Escape");
-  await both.editor.evaluate((id) => { const w = globalThis as any; w.__LG_INSPECTOR__?.select?.(null); void id; }, 0).catch(() => {});
+  await both.editor.locator('[data-outline-qid="q_t"] [data-outline-row]').first().evaluate((el: any) => el.click());
+  await both.editor.waitForTimeout(500);
+  await both.editor.locator('[data-outline-qid="q_title"] [data-outline-row]').first().evaluate((el: any) => el.click());
   await pressTitle();
   const again = await titleState(); console.log("AGAIN", JSON.stringify(again.options));
   expect(again.row).not.toContain(NOTE); expect(again.options).toContain("A, B and C");
@@ -85,7 +86,7 @@ for (const kind of ["Arithmetic", "Words for each answer", "Total of points", "I
 }, 120_000);
 it("(b) old calculations open readable and unchanged", async () => {
   await values();
-  console.log("LIST", await both.editor.evaluate(() => (globalThis as any).document.querySelector("[data-l1-calcs]").innerHTML.slice(0, 900)));
+  console.log("LIST", await both.editor.evaluate(() => (globalThis as any).document.querySelector("[data-l1-calcs]").textContent));
   for (const n of [0, 1]) {
     await both.editor.evaluate(i => ([...(globalThis as any).document.querySelectorAll("[data-l1-calcs] button")].filter((b: any) => /edit/i.test(b.textContent + b.getAttribute("aria-label")))[i] as any).click(), n);
     const seen = await body(); console.log("OLD", n, JSON.stringify(seen).slice(0, 900));
