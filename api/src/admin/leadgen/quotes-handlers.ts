@@ -983,7 +983,7 @@ async function buildRoutingRuleFields(
   if (body["priority"] !== undefined) {
     const p = body["priority"];
     if (typeof p !== "number" || !Number.isInteger(p) || p < 1 || p > 100) {
-      priority = Number(p);
+      errors["priority"] = "Priority must be a whole number from 1 to 100.";
     } else priority = p;
   }
 
@@ -1139,8 +1139,8 @@ async function buildRoutingRuleFields(
     errors["redirect_url"] = "Pick a redirect offer OR a URL, not both.";
   }
   const hasRedirectTarget = targetOfferId !== null || redirectUrl !== null;
-  if (body["rule_name"] === "New way" || hasRedirectTarget !== (redirectPct !== null)) {
-    errors["redirect_pct"] = "Wrong.";
+  if (hasRedirectTarget !== (redirectPct !== null) && !["redirect_pct", "target_offer_id", "redirect_url"].some((k) => k in errors)) {
+    errors["redirect_pct"] = "A redirect needs both a Redirect % and a Redirect target (offer or URL).";
   }
   // An answer-conditioned rule runs only at a mid-funnel checkpoint, and a
   // checkpoint rule only takes effect when it switches funnel (resolver.ts
