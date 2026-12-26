@@ -106,6 +106,17 @@ const open = (route: Route) => /^(fetch|xhr|ping)$/.test(route.request().resourc
 const noNotice = async (page: Page, where: string) => {
   if (await page.locator(".lg-runtime-notice").count()) throw new Error(`${where}: the page shows its error notice, so this is no drawing of the value`);
 };
+/** Opens the document. All of it is answered from memory within a second. In a full run one opening out of thousands got stuck for
+ *  30 seconds (26 Dec); such a one is opened again and says so. A page that can't be opened three times is red. */
+async function load(page: Page) {
+  for (let turn = 1; ; turn++) {
+    try { return void await page.goto("https://p05.invalid/", { waitUntil: "load", timeout: turn < 3 ? 15_000 : 30_000 }); }
+    catch (error) {
+      if (turn === 3 || !/Timeout \d+ms exceeded/.test(String(error))) throw error;
+      console.warn(`OPENED AGAIN, turn ${turn}: ${String(error).split("\n")[0]}`);
+    }
+  }
+}
 /** One page for each place and width, so a drawing is measured in all of them at the same time. */
 const pages = new Map<string, { page: Page; html: string }>();
 
@@ -192,7 +203,7 @@ export async function measureVisitor(roots: string[], html: string, prices: (bod
         if (open(route)) return;
         return script === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/javascript", body: script });
       });
-      await page.goto("https://p05.invalid/", { waitUntil: "load" });
+      await load(page);
       await page.waitForTimeout(1_500); // the sample charts fill within a second
       await settled(page);
       const before = await look();
@@ -246,7 +257,7 @@ export async function measureDocs(roots: string[], docs: Partial<Record<Place, s
     const shown = pages.get(where)!, { page } = shown, look = () => page.evaluate(inPage, { roots, props: PROPS });
     const visitor = where.startsWith("page ");
     shown.html = visitor ? visitorPage(html, roots) : html;
-    await page.goto("https://p05.invalid/", { waitUntil: "load" });
+    await load(page);
     await page.waitForTimeout(400);
     await settled(page);
     const twice = async () => {
@@ -267,7 +278,7 @@ export async function onPage<T>(roots: string[], fixture: ReturnType<typeof look
   await openPages();
   const shown = pages.get(`${place} ${width}`)!, { page } = shown, html = (await drawFourPlaces(fixture, 390))[place]!;
   shown.html = place === "page" ? visitorPage(html, roots) : html;
-  await page.goto("https://p05.invalid/", { waitUntil: "load" });
+  await load(page);
   await page.waitForTimeout(400);
   await settled(page);
   if (place === "page") await reach(page, roots);
