@@ -17,6 +17,7 @@
 // board (it is outside this slice's file ownership).
 
 import { COLOUR_NAMES } from "../colour-names";
+import { REFUSAL_SNIPPET } from "./refusal";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
@@ -1731,9 +1732,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
 
   function saveFailureText(res, what) {
-${inspectorHost ? `    var refused = what === 'Theme save' && res.body && res.body.problems ? res.body.problems.filter(function (p) { return p.severity === 'error' && p.message; }) : [];
-    if (refused.length) { return refused.map(function (p) { return p.message.replace(/ \\u2014 you set .*$/, '.'); }).join(' '); }
-` : ""}    var msg = (res.body && res.body.error) ? (what + ': ' + res.body.error) : (what + ' failed');
+    var msg = (res.body && res.body.error) ? (what + ': ' + res.body.error) : (what + ' failed');
     if (res.body && res.body.fields) { msg = msg + ': ' + JSON.stringify(res.body.fields); }
     if (res.body && res.body.problems && res.body.problems.length) {
       var lines = [];
@@ -1963,7 +1962,7 @@ ${inspectorHost ? `    var refused = what === 'Theme save' && res.body && res.bo
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; if (!themeDirty && typeof Event === 'function') { document.dispatchEvent(new Event('lg:theme-stored')); }" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
+        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty && typeof Event === 'function') { document.dispatchEvent(new Event('lg:theme-stored')); }" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
@@ -2862,7 +2861,7 @@ ${inspectorHost ? `    var refused = what === 'Theme save' && res.body && res.bo
     if (!el || !el.getAttribute) { return; }
     var key = el.getAttribute('data-theme-key');
     if (key === null) { return; }
-    writeThemeValue(key, el.value === '' ? null : el.value);
+    writeThemeValue(key, el.value === '' ? null : ${inspectorHost ? "el.type === 'number' ? Number(el.value) : " : ""}el.value);
   });
   // The 09 §9.3 Advanced custom-color path — the ONLY hex entry point. The
   // harmony DERIVED steps below route through this same function (populated
@@ -3168,24 +3167,32 @@ ${inspectorHost ? `    var refused = what === 'Theme save' && res.body && res.bo
   // theme for a single Display-size change). A landed autosave retires the
   // paths it covered here, so Save re-sends only what the rail did not
   // persist — a REJECTED autosave announces nothing and stays retryable.
-  document.addEventListener('lg:theme-autosaved', function (ev) {
+${inspectorHost ? `  // Every answer to a stored theme says what the funnel holds now (a copied preset, another window's change). Over it
+  // lie only the settings that are still unsaved.
+  function takeThemeReply(reply) {
+    if (!reply.effective_tokens) { return; }
+    var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme), held;
+    targetThemeState = { funnel: saveTargetFunnelPublicId(), theme: reply.theme || {}, tokens: reply.effective_tokens };
+    workingTheme = deepClone(targetThemeState.theme);
+    Object.keys(unsaved).forEach(function (path) {
+      if (unsaved[path] === null) { clearPath(workingTheme, path); } else { setPath(workingTheme, path, unsaved[path]); workingTheme.version = 1; }
+    });
+    held = shownTheme();
+    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key]'), function (el) {
+      var value = getPath(held, el.getAttribute('data-theme-key'));
+      if (el !== document.activeElement || el.type !== 'number') { el.value = value === null || value === undefined ? '' : String(value); }
+    });
+    paintSwatches();
+    markStripSelection();
+  }
+` : ""}  document.addEventListener('lg:theme-autosaved', function (ev) {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || detail.funnel_public_id !== saveTargetFunnelPublicId()) { return; }
     renewFrame = true;
     var paths = detail.paths || [];
     var pi;
-    ${inspectorHost ? `// The reply says what the funnel holds now: a copied preset and a removed setting too.
-    if (themeTableIsCurrent() && detail.effective_tokens) {
-      targetThemeState = { funnel: targetThemeState.funnel, theme: detail.theme, tokens: detail.effective_tokens };
-    }
-    ` : ""}for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
-${inspectorHost ? `    var held = shownTheme();
-    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key]'), function (el) {
-      var value = getPath(held, el.getAttribute('data-theme-key'));
-      if (el !== document.activeElement) { el.value = value === null || value === undefined ? '' : String(value); }
-    });
-    paintSwatches(); markStripSelection();
-` : ""}    var k;
+    for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
+${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n" : ""}    var k;
     for (k in themeDirtyPaths) { if (Object.prototype.hasOwnProperty.call(themeDirtyPaths, k)) { return; } }
     themeDirty = false;
     dirty = variantDirty || overridesDirty || frameDirty;
@@ -5407,6 +5414,8 @@ ${inspectorHost ? `    var held = shownTheme();
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
+  ${REFUSAL_SNIPPET}
+  var refusedTheme = '';
   var typedIn = null; // a field with text its own change event has not taken yet
   var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
@@ -5500,7 +5509,7 @@ ${inspectorHost ? `    var held = shownTheme();
         if (themeDirty) names.push('Templates theme');
         if (variantDirty || overridesDirty) names.push('Variant');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text !== refusedTheme) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       var tables = [], saving = [];
       function table(selector, name) {
@@ -5571,6 +5580,12 @@ ${inspectorHost ? `    var held = shownTheme();
         return reply.json().catch(function () { return null; }).then(function (saved) {
           if (reply.status === 412 && headers) return { ok: false, status: 412, body: saved };
           if (!reply.ok) {
+            if (/\\/theme$/.test(url)) {
+              refusedTheme = refusalText(saved) || (reply.status < 500 && saved && saved.error) || NOT_SAVED;
+              var refusal = new Error(refusedTheme);
+              refusal.status = reply.status;
+              throw refusal;
+            }
             var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
             var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
             error.status = reply.status;

@@ -63,6 +63,7 @@
 // renderer, chosen from the REAL section library, not a swatch strip.
 
 import { COLOUR_NAMES } from "../colour-names";
+import { REFUSAL_SNIPPET } from "./refusal";
 import { escapeHtml } from "../../templates/layout";
 import {
   FUNNEL_TOKEN_ROLE_LABELS,
@@ -813,19 +814,30 @@ const themesTabScript = (v2: boolean) => `
   //               the next edit is queued.
   var statusTransient = '';
   var statusNotice = '';
-  function paintStatus() {
+${v2 ? "" : `  function paintStatus() {
     var el = byId('lg-theme-canvas-status');
     if (el) { el.textContent = statusNotice !== '' ? statusNotice : statusTransient; }
   }
-  function setStatus(text) {
+`}  function setStatus(text) {
     statusTransient = text || '';
     paintStatus();
   }
+${v2 ? `  // A refusal is said once, in the row at the Save.
   function setNotice(text) {
+    var row = byId('lg-quote-error');
+    if (text) { setStatus(''); showPageError(text); }
+    else if (row && statusNotice !== '' && row.textContent === statusNotice) { row.hidden = true; }
+    statusNotice = text || '';
+  }
+  function paintStatus() {
+    var el = byId('lg-theme-canvas-status');
+    if (el) { el.textContent = statusTransient; }
+  }
+` : `  function setNotice(text) {
     statusNotice = text || '';
     paintStatus();
   }
-
+`}
   // --- P8-1 F1: WHICH funnel this panel edits, said out loud ----------------
   // The scope line names the target funnel and the picker beside it changes
   // the target, so an operator who arrived from the top bar (no chip) is never
@@ -1118,7 +1130,8 @@ ${v2 ? `
       option.selected = button.getAttribute('aria-pressed') === 'true';
       list.appendChild(option);
     });
-    list.addEventListener('change', function () { bar.children[Number(list.value)].click(); });
+    // After the event: pressing draws the list anew, and the page still asks where the change came from.
+    list.addEventListener('change', function () { window.setTimeout(function () { bar.children[Number(list.value)].click(); }, 0); });
     bar.hidden = true;
     group.appendChild(list);
     mount.appendChild(group);
@@ -1480,11 +1493,8 @@ ${v2 ? `  // The phone is 390 wide inside at every size of the screen; it is onl
   // lifts the per-problem/per-field text out too, exactly as the quote
   // editor's own saveFailureText (quotes-tabs/funnel.ts) already does for the
   // one-Save chain, so the operator sees the server's actual reason.
-  function saveRejectionText(body) {
-${v2 ? `    // Only what was refused; a note about something else doesn't belong beside it.
-    var refused = ((body && body.problems) || []).filter(function (p) { return p && p.severity === 'error' && p.message; });
-    if (refused.length) { return refused.map(function (p) { return p.message.replace(/ \\u2014 you set .*$/, '.'); }).join(' '); }
-` : ""}    var msg = (body && typeof body.error === 'string' && body.error !== '') ? body.error : 'Could not apply the change.';
+${v2 ? "  " + REFUSAL_SNIPPET + "\n" : ""}  function saveRejectionText(body) {
+${v2 ? "    return refusalText(body) || NOT_SAVED;\n  }\n" : `    var msg = (body && typeof body.error === 'string' && body.error !== '') ? body.error : 'Could not apply the change.';
     var parts = [];
     var i;
     var k;
@@ -1500,7 +1510,7 @@ ${v2 ? `    // Only what was refused; a note about something else doesn't belong
     }
     return parts.length > 0 ? (msg + ' \\u2014 ' + parts.join(' ')) : msg;
   }
-
+`}
   function overrideIsOn() {
     // Queried by the radio GROUP name (renderOverrideSwitch's own
     // name="lg-ov-<group>") — never by concatenating the words "data",
@@ -1747,7 +1757,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         // measured off-screen while the operator worked the rail below it, so
         // the refusal also goes to the page's own banner (the SAME element
         // showPageError already owns — no new surface).
-        showPageError(msg);
+${v2 ? "" : "        showPageError(msg);"}
       })${v2 ? "; })" : ""};
   }
 
@@ -1794,7 +1804,7 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
         // Not a number, or not whole: leave the stored theme alone rather than
         // queue a value the save would reject. The input's own min/max/step
         // already keep the spinner inside the range.
-        if (!isFinite(n) || Math.floor(n) !== n) { return; }
+        if (!isFinite(n) || Math.floor(n) !== n) { ${v2 ? "setNotice('Write a whole number.'); " : ""}return; }
         queueThemeEdit(key, n);
         return;
       }
@@ -1975,7 +1985,7 @@ ${v2 ? "  document.addEventListener('lg:theme-stored', function () { setNotice('
         select.value = item.id;
         refreshPresetAvailability();
       }
-      setNotice('Saved “' + item.name + '” to the theme library.');
+      ${v2 ? "setStatus" : "setNotice"}('Saved “' + item.name + '” to the theme library.');
     }).catch(function (err) { showPageError(err.message); }).then(function () { saveNew.disabled = false; });
   });
   paintTargetHeader();
