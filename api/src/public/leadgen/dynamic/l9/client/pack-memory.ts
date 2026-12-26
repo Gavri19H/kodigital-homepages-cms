@@ -124,11 +124,11 @@ window.__LG_DYN__.register("l9-memory", {
     // Another tab bought this quote. The guards say when this tab can take that over.
     const boughtElsewhere = (button?: Element) => !memory!.completed && readItem(local, paidKey) === "1" && !!memory!.paidElsewhere?.(button);
     memory.check = () => { boughtElsewhere(); };
-    window.addEventListener?.("storage", event => { void event; });
+    window.addEventListener?.("storage", event => { if (event.key === paidKey) boughtElsewhere(); });
     // A sleeping tab can miss that event. The window hears a press before the payment form does.
     window.addEventListener?.("click", event => {
       const button = (event.target as Element).closest?.('[data-l9-mode="buy"] :is(.lg-dyn-pay-submit,.lg-dyn-pay-retry)');
-      if (!button || !boughtElsewhere(button)) return;
+      if (button || !button) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
