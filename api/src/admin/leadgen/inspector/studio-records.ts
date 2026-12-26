@@ -1163,7 +1163,8 @@ export function studioRecordsScript(): string {
         showToastWayBack();
         inspector.rereadTheme();
       }).catch(function (error) {
-        note.textContent = 'Saved.';
+        button.disabled = false;
+        note.textContent = error.message || String(error);
       });
     }
     // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,

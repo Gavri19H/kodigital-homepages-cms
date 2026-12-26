@@ -439,7 +439,6 @@ export function packsFor(
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
     for (const pack of sectionPacks(section, themeDyn, markupParts?.[index])) target.add(pack);
-    target.add("l5"); target.add("l5-look");
     for (const component of componentsIn(section.components)) for (const pack of lookPacks(component.look)) target.add(pack);
     // Choices share the container limit setting but draw the reveal in l2-choice.
     if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
