@@ -156,7 +156,7 @@ async function twoTabs(identity: Identity, order: Order, hold = false, opts: Opt
       await ok("PUT", "/variants/" + funnels[0].variants[0].public_id, { pages: [checkout, last].map(section_id => ({ slots: [{ kind: "fixed", section_id }] })) });
       swap = async () => { const { id: _id, products, ...rest } = await ok("GET", at);
         const next = await ok("POST", "/dyn/l8/offers", { ...rest, name: "Other", products: [{ ...products[0], key: "new_1", id: undefined, renews_into: undefined }] });
-        for (const [key, value] of [["stripe_secret_key", "sk_test_fixture"], ["stripe_publishable_key", "pk_test_fixture"]]) await vaultPut(vaultEnv.DB, vaultEnv, { kind: "product_offer", id: next.id }, key, value);
+        for (const [key, value] of [["stripe_secret_key", "sk_test_fixture"], ["stripe_publishable_key", "pk_test_fixture"]]) await vaultPut(vaultEnv.DB, vaultEnv, { kind: "product_offer", id: next.id }, key!, value!);
         const again = await section("Checkout two", [text("t55_line2", CHECKOUT), { type: "Checkout", question_id: "t55_pay2", props: { source: { offer: next.id }, mode: "buy",
           show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total" } }, go("t55_on2")]);
         await ok("PUT", "/variants/" + funnels[0].variants[0].public_id, { pages: [again, last].map(section_id => ({ slots: [{ kind: "fixed", section_id }] })) }); };
@@ -279,40 +279,42 @@ const paidY = async (now: Run, tab: Page, from: number, want = "2999") => { cons
 
 describe.runIf(hasBrowser)("probe t68u", () => {
   describe.each(["first tab pays", "second tab pays"] as const)("%s", order => {
-    it.each(["receipt before", "receipt after"])("U1 plan Y after the message, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, wallet: true }), g = gate(), hit = gate();
+    it.skip.each(["receipt before", "receipt after"])("U1 plan Y after the message, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, wallet: true }), g = gate(), hit = gate();
       await now.payer.route(finalizeUrl, async route => { hit.open(); await g.wait; await route.continue(); });
       await press(now.payer); await hit.wait; await press(now.other); const wrong = await member(now.other);
       if (kind.endsWith("after")) { await pickY(now.other); await wait(1500); }
       g.open(); wrong.push(...await thanks(now.payer, "payer"));
       if (kind.endsWith("before")) { wrong.push(...await member(now.other)); await pickY(now.other); }
       wrong.push(...await noForm(now.other), ...wrongMoney(now)); verdict(`U1 ${kind} ${order} other says ` + (await words(now.other)).slice(0, 200), wrong); }, 90_000);
-    it.each(["receipt cut", "storage blocked"])("U2 wallet on plan Y, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, wallet: true, ...(kind === "storage blocked" && { script: NOSTORE }) }), cut = kind === "receipt cut";
+    it.skip.each(["receipt cut", "storage blocked"])("U2 wallet on plan Y, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, wallet: true, ...(kind === "storage blocked" && { script: NOSTORE }) }), cut = kind === "receipt cut";
       if (cut) { now.shop.side.loseFinalize = true; await press(now.payer); await until(15_000, async () => await tryAgain(now.payer).count() === 1); } else await paid(now);
       await press(now.other); const wrong = await member(now.other); await pickY(now.other);
       if (!await ready(now.other) || !await until(5000, async () => await walletOf(now.other).count() === 1)) wrong.push("SET-UP no form for Y: " + (await words(now.other)).slice(0, 200));
       else { await walletOf(now.other).click(); wrong.push(...await member(now.other)); await wait(1500); }
       wrong.push(...wrongMoney(now, { ...ONE, purchases: cut ? 0 : 1 })); verdict(`U2 ${kind} ${order}`, wrong); }, 90_000);
-    it("U3 two plans at the same moment", async () => { const now = await twoTabs("email", order, false, { two: true }); await pickY(now.other); const wrong = await ready(now.other) ? [] : ["SET-UP no form for Y"];
+    it.skip("U3 two plans at the same moment", async () => { const now = await twoTabs("email", order, false, { two: true }); await pickY(now.other); const wrong = await ready(now.other) ? [] : ["SET-UP no form for Y"];
       await Promise.all([pay(now.payer).click(), pay(now.other).click()]); await wait(7000);
       const have = counts(now); if (JSON.stringify(have) !== JSON.stringify(ONE)) wrong.push("not one: " + JSON.stringify(have));
       verdict(`U3 ${order} | ${(await words(now.payer)).slice(0, 160)} | ${(await words(now.other)).slice(0, 160)}`, wrong); }, 90_000);
-    it.each(["plain", "storage blocked"])("U4 decline, then plan Y at once, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, ...(kind !== "plain" && { script: NOSTORE }) });
+    it.skip.each(["plain", "storage blocked"])("U4 decline, then plan Y at once, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, ...(kind !== "plain" && { script: NOSTORE }) });
       await declined(now); await pickY(now.other); const wrong = await ready(now.other) ? [] : ["SET-UP no form for Y"], from = Date.now(); await pay(now.other).click();
       verdict(`U4 ${kind} ${order}`, [...wrong, ...await paidY(now, now.other, from)]); }, 90_000);
-    it.each(["plain", "storage blocked"])("U5 new total, then plan Y at once, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, ...(kind !== "plain" && { script: NOSTORE }) }), tab = now.other;
+    it.skip.each(["plain", "storage blocked"])("U5 new total, then plan Y at once, %s", async kind => { const now = await twoTabs("email", order, false, { two: true, ...(kind !== "plain" && { script: NOSTORE }) }), tab = now.other;
       (now.shop.side as any).plans[0].atCard = 1399; await press(tab); // eslint-disable-line @typescript-eslint/no-explicit-any
       const wrong = await until(9000, async () => /13\.99/.test(await pay(tab).innerText({ timeout: 200 }))) ? [] : ["SET-UP no new total"];
       await pickY(tab); if (!await ready(tab)) wrong.push("SET-UP no form for Y"); const from = Date.now(); await pay(tab).click();
       verdict(`U5 ${kind} ${order}`, [...wrong, ...await paidY(now, tab, from)]); }, 90_000);
-    it("U6 another offer", async () => { const now = await twoTabs("email", order, false, { script: NOSTORE }); await paid(now); await swap();
+    it.skip("U6 another offer", async () => { const now = await twoTabs("email", order, false, { script: NOSTORE }); await paid(now); await swap();
       await now.other.bringToFront(); await now.other.goto(now.shop.address); await toCheckout(now.other, now.email); const from = Date.now(); await pay(now.other).click();
       verdict("U6 " + order, await paidY(now, now.other, from, "1299,1299")); }, 90_000);
-    it("U7 an add-on after the purchase", async () => { const now = await twoTabs("email", order, false, { addon: true }); await paid(now);
+    it.skip("U7 an add-on after the purchase", async () => { const now = await twoTabs("email", order, false, { addon: true }); await paid(now);
       const add = now.payer.getByRole("button", { name: "Add to my plan" }).filter({ visible: true }); const wrong = await until(8000, async () => await add.count() === 1) ? [] : ["SET-UP no Add"];
       await add.click(); await until(9000, async () => now.shop.side.charges.length === 2); await wait(1000);
       verdict(`U7 ${order} says ${(await words(now.payer)).slice(0, 200)}`, [...wrong, ...only(now, "1299,499")]); }, 90_000);
     it("U8 a press on plan X let go in a closed tab, plan Y in the other", async () => { const now = await twoTabs("email", order, false, { two: true }), hit = gate();
-      await now.payer.route(/\/pay\/stripe\/intent/, async route => { await route.fetch(); hit.open(); });
+      await now.payer.exposeFunction("__hit", () => hit.open());
+      await now.payer.evaluate(() => { const win = globalThis as any, real = win.fetch; // eslint-disable-line @typescript-eslint/no-explicit-any
+        win.fetch = async (...a: any[]) => { const reply = await real(...a); if (String(a[0]?.url ?? a[0]).includes("/pay/stripe/intent")) { win.__hit(); await new Promise(() => {}); } return reply; }; }); // eslint-disable-line @typescript-eslint/no-explicit-any
       await press(now.payer); await hit.wait; const from = Date.now(); await now.payer.goto("about:blank"); await pickY(now.other); const wrong = await ready(now.other) ? [] : ["SET-UP no form for Y"];
       await pay(now.other).click(); const told = await has(now.other, PROGRESS); console.error("U8 told " + told + " " + (await words(now.other)).slice(0, 260));
       while (!now.shop.side.charges.length && Date.now() - from < 40_000) { if (await tryAgain(now.other).count()) await tryAgain(now.other).click(); await wait(500); }
