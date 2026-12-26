@@ -35,7 +35,7 @@ describe.skipIf(!hasBrowser)("T65.2 exit offer", () => {
   it("row 1: Pay reloaded before paying", () => walk(exit, async v => {
     await v.toPay(v.page); await v.ready(v.page);
     await v.page.reload({ waitUntil: "domcontentloaded" });
-    await v.toPay(v.page); await v.ready(v.page);
+    await v.toPay(v.page, true); await v.ready(v.page);
     await never(v);
     expect(v.facts()).toEqual({ issued: 0, openings: 0, charges: [], purchases: 0 });
   }), LIMIT);
@@ -83,7 +83,7 @@ describe.skipIf(!hasBrowser)("T65.2 exit offer", () => {
     await button(v.page, "No thanks").tap();
     await claim(v).waitFor({ state: "hidden" });
     await v.page.reload({ waitUntil: "domcontentloaded" });
-    await v.toPay(v.page); await v.ready(v.page);
+    await v.toPay(v.page, true); await v.ready(v.page);
     await never(v);
     expect(v.facts()).toEqual({ issued: 1, openings: 1, charges: [], purchases: 0 });
   }), LIMIT);

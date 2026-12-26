@@ -152,8 +152,10 @@ export async function visit(options: { exit?: boolean; width?: number; stays?: b
     },
   });
 
-  /** From wherever the page stands to Pay with its price: Email again, if the page asks for it. */
-  async function toPay(page: Page) {
+  /** From wherever the page stands to Pay with its price: Email again, if the page asks for it. A page that is loaded again
+   *  shows Email for a moment before it goes on to Pay by itself, so there Email counts only once it stays. */
+  async function toPay(page: Page, again = false) {
+    if (again && await words(page, "Payment details").waitFor({ timeout: 3000 }).then(() => true, () => false)) return;
     await words(page, "Your address").or(words(page, "Payment details")).first().waitFor();
     if (await words(page, "Your address").count()) {
       const box = page.locator("input:visible").first();
@@ -195,7 +197,7 @@ export async function visit(options: { exit?: boolean; width?: number; stays?: b
     await page.goBack({ waitUntil: "commit" });
     await page.waitForURL(url => url.pathname === "/lg/plans", { waitUntil: "commit" });
     expect(await page.evaluate(() => !!(globalThis as any).t65Old), "SET-UP: a fresh page").toBe(false);
-    await toPay(page);
+    await toPay(page, true);
   }
   /** The app account hears of the first order before the buyer comes back. */
   function stand(as: Standing) {
