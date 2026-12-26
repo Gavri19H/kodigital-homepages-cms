@@ -1170,7 +1170,7 @@ export function studioRecordsScript(): string {
     // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,
     // so the funnel keeps it as its value, as the quote editor's rows do. null: the row can't show a stored value for it,
     // so the funnel's group stays without one.
-    var standardChoice = { 'dyn.toast.style': null, 'dyn.toast.corner': null, 'dyn.toast.place': null,
+    var standardChoice = { 'dyn.toast.style': 'soft', 'dyn.toast.corner': 'rounded', 'dyn.toast.place': 'inline',
       'dyn.card_look.picture': 'square', 'dyn.card_look.label': 'plain', 'dyn.card_look.selected_band': null,
       'dyn.popups.page_behind': null };
     // One own value per place a PATCH merges (a group's key, a named dyn group, or a top-level setting): the

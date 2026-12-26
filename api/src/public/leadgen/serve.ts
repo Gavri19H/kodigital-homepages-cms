@@ -1317,7 +1317,7 @@ function dynamicRuntimeTags(
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
-  const scripts = [engine, ...packUrls(first), ...packUrls(later), ...packUrls(["l5-look"].filter(n => first.includes(n) || later.includes(n)))];
+  const scripts = [engine, ...packUrls(first), ...packUrls(later)];
   const css = dynamicPageCss(config, themeRecord, roles, framePacks, frameCss, funnelDyn, design, looks, markup, marker);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +

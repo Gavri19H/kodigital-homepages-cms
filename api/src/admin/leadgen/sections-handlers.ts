@@ -2886,7 +2886,7 @@ async function previewRuntimeScripts(
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
-    if (pack) for (let i = name === "l5-look" ? 0 : 1; i < 2; i++) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
+    if (pack) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
   }
   return scripts;
 }

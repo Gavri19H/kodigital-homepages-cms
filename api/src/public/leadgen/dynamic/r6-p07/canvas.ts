@@ -349,7 +349,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (dyn.stick) {
       var edge = dyn.stick.to === "top" ? "top" : "bottom";
       // Studio's selection outline writes an inline position:relative on the selected node.
-      style(host, "position:sticky!important;" + edge + ":0;z-index:-1");
+      style(host, "position:sticky!important;" + edge + ":0;z-index:2");
       if (dyn.stick.leave_room === false) style(host, "margin-block-" + (edge === "top" ? "end" : "start") + ":-" + host.getBoundingClientRect().height + "px");
     }
   }

@@ -82,7 +82,7 @@ export function toastCssVars(value: Record<string, unknown>): Record<string, str
     "--lg-dyn-toast-bg": bg,
     "--lg-dyn-toast-fg": fg,
     "--lg-dyn-toast-border": border,
-    "--lg-dyn-toast-radius": TOAST_RADII.pill,
+    "--lg-dyn-toast-radius": TOAST_RADII[corner],
     "--lg-dyn-toast-shadow": shadow,
     "--lg-dyn-toast-place": TOAST_OPTIONS.place.find(place => place === value.place) ?? TOAST_DEFAULTS.place,
   };
