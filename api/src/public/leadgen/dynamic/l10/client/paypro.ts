@@ -1,5 +1,5 @@
 import { majorAmount, payAmounts } from "./money";
-import { stylePaymentButton } from "./ui";
+import { appendSpinner, stylePaymentButton } from "./ui";
 import {
   cleanPayProReturnUrl, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
   type Checkout, type CheckoutError, type PayProAttempt, type PayProReturn, type ProviderMount,
@@ -464,6 +464,31 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     });
   }
 
+  async function redirect(url: URL) {
+    const cover = document.createElement("div");
+    cover.setAttribute("role", "status");
+    cover.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:white;color:#222;" +
+      "display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;font:18px system-ui";
+    appendSpinner(cover);
+    cover.appendChild(document.createElement("strong")).textContent = "Taking you to secure checkout...";
+    cover.appendChild(document.createElement("small")).textContent = "This takes a few seconds";
+    document.body.appendChild(cover);
+    function remove() {
+      window.removeEventListener("pagehide", remove);
+      cover.remove();
+    }
+    window.addEventListener("pagehide", remove);
+    try {
+      // Give the cover a paint before starting same-tab navigation.
+      await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
+      if (!cover.parentNode || !ctx.active() || ended) return remove();
+      window.location.assign(url.href);
+    } catch (error) {
+      remove();
+      throw error;
+    }
+  }
+
   async function mint(replaces?: string, refresh = false) {
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
@@ -543,8 +568,9 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       }
       // Walk controller.ts:2165,2190–2195 reports the hosted checkout at handoff.
       if (req.emit_moments === true) reportPaymentInfo(attempt, "hosted_checkout");
-      if (result.delivery === "redirect") window.location.assign(url.href);
-      else openFrame(url);
+      if (result.delivery === "iframe") openFrame(url);
+      else if (addon || typeof window.requestAnimationFrame !== "function") window.location.assign(url.href);
+      else await redirect(url);
     } catch (error) {
       if (ended) return;
       const problem = error instanceof CheckoutError ? error : undefined;

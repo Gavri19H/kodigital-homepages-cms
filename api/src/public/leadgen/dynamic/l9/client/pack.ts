@@ -4,7 +4,8 @@ import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
 import { EVENT_TIMER_END, timerDefinitions } from "../../l1/client/timers";
 import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
-import { EVENT_DYN_VARS } from "../../shared/actions";
+import { appendSpinner } from "../../l10/client/ui";
+import { EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
 import { formattedAmount } from "../../l10/client/money";
 import {
@@ -414,7 +415,31 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   });
 
   let repriced = false;
+  let processing: HTMLElement | undefined;
+  let waiting: Promise<unknown> | undefined;
   function render(leaving = false): void {
+    draw(leaving);
+    if (leaving || props.mode !== "buy" || !show.payment || !current() || payment.paid()) return;
+    const account = (window as Window & { [GLOBAL_ACCOUNT]?: object })[GLOBAL_ACCOUNT];
+    if (account instanceof Promise) {
+      if (!processing) {
+        processing = document.createElement("div");
+        processing.setAttribute("role", "status");
+        processing.textContent = "Processing";
+      }
+      if (processing.parentNode !== host) host.insertBefore(processing, host.firstChild);
+      if (waiting === account) return;
+      waiting = account;
+      const clear = () => {
+        if (waiting !== account) return;
+        processing?.remove();
+        waiting = undefined;
+      };
+      void account.then(clear, clear);
+    }
+  }
+
+  function draw(leaving: boolean): void {
     const recharged = repriced;
     repriced = false;
     const answer = state ? state.answer : null;
@@ -487,6 +512,11 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     // Keep the server's reserved space during the initial request.
     if (answer === undefined) {
       if (data.l9State && data.l9State !== "loading") host.textContent = "";
+      if (props.mode === "buy" && data.l9State !== "loading") {
+        const loading = appendElement(host.querySelector<HTMLElement>("[data-l9-spacer]") ?? host, "div");
+        loading.style.cssText = "text-align:center;font-size:1.5em";
+        appendSpinner(loading);
+      }
       data.l9State = "loading";
       return;
     }

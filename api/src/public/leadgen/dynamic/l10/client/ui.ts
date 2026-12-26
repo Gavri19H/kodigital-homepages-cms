@@ -77,7 +77,11 @@ function whilePaying(look: NonNullable<PaymentLook["while_paying"]>, form: HTMLE
     if (!on) old?.parentNode?.removeChild(old);
     return;
   }
-  const spinner = append(pay, "span", "spinner");
+  appendSpinner(pay);
+}
+
+export function appendSpinner(parent: HTMLElement) {
+  const spinner = append(parent, "span", "spinner");
   spinner.setAttribute("aria-hidden", "true");
   spinner.style.cssText = "display:inline-block;box-sizing:border-box;inline-size:1em;block-size:1em;vertical-align:-.15em;" +
     "margin-inline-start:var(--lg-space-xs);border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%";
