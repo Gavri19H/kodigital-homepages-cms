@@ -116,10 +116,13 @@ describe("T64.1 one week before four", () => {
   it("row 2: a double-click on Pay while the first submission is pending", async () => {
     const pay = await toPay("$0.00"), { page, side } = club!;
     side.hold = 1500;
-    const box = (await pay.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
-    await page.mouse.click(x, y);
+    const middle = async () => { const box = (await pay.boundingBox())!; return [box.x + box.width / 2, box.y + box.height / 2] as const; };
+    await page.mouse.dblclick(...await middle());
+    // "Processing" moves the button down: press it again where it stands now, so that a press surely meets it.
     await page.waitForTimeout(80);
-    await page.mouse.click(x, y, { clickCount: 2 });
+    const at = await middle();
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("button")?.textContent, at), "the press meets Pay").toMatch(/^Pay/);
+    await page.mouse.click(...at);
     expect(side.paidAt, "the first submission was still pending at the second press").toBe(0);
     expect(await thanks().isVisible()).toBe(false);
     await judge("2", ROW1);
