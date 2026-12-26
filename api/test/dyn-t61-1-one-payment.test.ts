@@ -476,11 +476,13 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
     const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} both at once`, async (s, story, step) => {
       const [one] = await s.spots();
       await s.page.mouse.click(one!.x, one!.y);
-      // The first one's "Processing" moves the second one down, so it is looked for anew.
-      const two = (await s.spots()).at(-1);
-      story.notes.under = await s.page.evaluate(({ x, y }) => { const el = (globalThis as Any).document.elementFromPoint(x, y), pay = el?.closest("button");
-        return `${pay ? "the button " + pay.innerText.trim() : el?.tagName}${pay?.disabled ? ", disabled" : ""}${pay?.getAttribute("aria-disabled") === "true" ? ", aria-disabled" : ""}${el?.closest("[inert]") ? ", inert" : ""}`; }, two!);
-      await s.page.mouse.click(two!.x, two!.y);
+      // The first one's "Processing" moves the second one down: it is pressed as soon as it lies under the mouse.
+      for (const end = Date.now() + 2000; Date.now() < end;) {
+        const two = (await s.spots().catch(() => [])).at(-1);
+        story.notes.under = !two ? "nothing" : await s.page.evaluate(({ x, y }) => (globalThis as Any).document.elementFromPoint(x, y)?.closest("button")?.innerText.trim() ?? "no button", two);
+        if (two && /^Pay/.test(story.notes.under)) { await s.page.mouse.click(two.x, two.y); break; }
+      }
+      story.notes.answered = `${s.state.finalized} finalized when the second was pressed`;
       const now = await s.look();
       say(`T61 | ${name} both at once | right after | ${now.words} | ${JSON.stringify(s.lists())}`);
       await s.page.waitForTimeout(4000);
