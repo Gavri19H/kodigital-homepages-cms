@@ -887,7 +887,7 @@ export const module: StudioModule = {
     if (breadcrumb && typeof MutationObserver !== 'undefined') new MutationObserver(syncBreadcrumb).observe(breadcrumb, { childList: true });
     // The parts listed under the canvas say the same names as their rows. The Studio draws that list anew on every repaint.
     function nameHiddenParts() {
-      return;
+      if (!hiddenParts || !rowsById) return;
       Array.prototype.forEach.call(hiddenParts.querySelectorAll('[data-canvas-hidden-pick]'), function (button) {
         var rows = rowsById[button.getAttribute('data-canvas-hidden-pick')];
         if (!rows) return;

@@ -3224,5 +3224,5 @@ export async function listVerticalsHandler(c: AdminContext): Promise<Response> {
 }
 
 export async function listActivitiesHandler(c: AdminContext): Promise<Response> {
-  return c.json({ items: await distinctSharedValues(c.env.DB, SHARED_ACTIVITIES_SQL) });
+  return c.json({ items: await distinctSharedValues(c.env.DB, c.req.query("in_use") === "1" ? ACTIVITIES_IN_USE_SQL : SHARED_ACTIVITIES_SQL) });
 }
