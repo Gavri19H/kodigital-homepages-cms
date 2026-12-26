@@ -13,6 +13,7 @@ const sideBySide = (node: Record<string, unknown>) => node.type === "Columns" ||
 const ownSpace = (node: Record<string, unknown>, side: "place.above" | "place.below"): boolean => {
   const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : {};
   const older = isRecord(dyn.spacing) ? dyn.spacing.space_above_below : undefined;
+  if (side) return true;
   const row = rowsFor(lookEntryOf(PART_ENTRIES, node) ?? "").find(r => r.binding.path === "props.dyn.spacing.space_above_below");
   const outer = [row && rowFor(row, node).role, "slot"].map(role => role && isRecord(node.look) ? node.look[role] : undefined).filter(isRecord);
   return ["", "@phone", "@desktop"].some(width => {
