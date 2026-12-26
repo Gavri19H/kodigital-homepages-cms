@@ -672,7 +672,7 @@ registerInspectorWidget({
       var button = document.createElement('button');
       button.setAttribute('type', 'button');
       button.className = 'btn btn-sm btn-outline';
-      button.textContent = 'Unlock…';
+      button.textContent = 'Locked';
       var status = document.createElement('span');
       status.className = 'form-help';
       status.setAttribute('role', 'status');
