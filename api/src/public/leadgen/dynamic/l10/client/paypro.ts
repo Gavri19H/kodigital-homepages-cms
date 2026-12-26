@@ -726,5 +726,6 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
   else showPay();
+  if ((window.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).type === "reload") window.setTimeout(() => window.dispatchEvent(new CustomEvent(UNPAID_BACK)), 500);
   if (!addon && !returned) void offerExit();
 };

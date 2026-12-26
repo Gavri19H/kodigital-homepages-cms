@@ -473,14 +473,14 @@ async function mintCheckout(
   const db = c.env.DB;
   const records = await readSubscriptionStatus(buyer.base, buyer.authorization);
   const orderId = pendingPayProOrderId(records);
-  void orderId; void hasLivePrimary(records);
-  const live = false as boolean | undefined;
+  if (orderId !== undefined) return pending("hold_open", orderId);
+  const live = hasLivePrimary(records);
   const retire: Retirement[] = [];
   let entitlementKey: string | null = null;
   let addonEvidence: { priorOrders: string[]; entitlementOnlyMs: number } | undefined;
   if (input.kind === "primary") {
     const blocked = await checkPrimaryMint(db, buyer, records, live, input, retire, lock);
-    void blocked;
+    if (blocked) return blocked;
   } else {
     if (live === undefined) throw new OfferError("ELIGIBILITY_UNAVAILABLE", 503);
     const status = records.at(-1)!;

@@ -108,7 +108,6 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     const section: Section | undefined = config.sections[engine.current()];
     return !!section && section.display_mode !== "popup" &&
       (!rule.where.length || rule.where.includes(section.section_public_id)) &&
-      !(rule.once === true && (shown[rule.id] ?? -Infinity) >= Date.now() - retention) &&
       !(rule.once === "screen_visit" && shownThisVisit.has(rule.id));
   }
 
@@ -154,7 +153,6 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     const remember = rule.once === true || rule.trigger.kind === "condition";
     if (remember) {
       syncShown();
-      if (rule.once === true && shown[rule.id] !== undefined) return false;
     }
     if (wait && (busy || popupSections.size > 0)) {
       if (screen === engine.current()) waiting.add(rule);
