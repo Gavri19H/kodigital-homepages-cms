@@ -469,7 +469,7 @@ function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: Chec
 }
 
 interface Subscription extends StripeSubscriptionLike {
-  latest_invoice?: { status?: string; total?: number; currency?: string; confirmation_secret?: { client_secret?: string } | null } | null;
+  latest_invoice?: { status?: string; total?: number; amount_due?: number; currency?: string; confirmation_secret?: { client_secret?: string } | null } | null;
   pending_setup_intent?: { client_secret?: string; status?: string } | null;
 }
 
@@ -479,9 +479,9 @@ function confirmationResult(sub: Subscription, attemptId: string, firstPurchase:
   if (["canceled", "incomplete_expired", "unpaid"].includes(sub.status) || invoice?.status === "void") {
     throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   }
-  // Stripe charges what is on the invoice. The page compares it with what it showed before confirming.
+  // Stripe applies the customer's starting balance to amount_due.
   const paymentSecret = invoice?.confirmation_secret?.client_secret;
-  const amountCents = invoice?.total;
+  const amountCents = freeTrial ? invoice?.total : invoice?.amount_due ?? invoice?.total;
   const currency = invoice?.currency;
   if (typeof amountCents !== "number" || !Number.isSafeInteger(amountCents) || amountCents < 0 || typeof currency !== "string" || !currency) {
     throw new OfferError(paymentSecret ? "SUBSCRIPTION_INVOICE_INVALID" : "SUBSCRIPTION_SECRET_MISSING", 502);
