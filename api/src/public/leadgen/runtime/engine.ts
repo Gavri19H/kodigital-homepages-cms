@@ -77,7 +77,7 @@ const ANSWER_CHANGE_DEBOUNCE_MS = 400;
 const ATTEMPT_RETRY_DELAYS_MS = [800, 2400];
 const AUCTION_RETRY_DELAYS_MS = [1000, 3000];
 const FRIENDLY_ERROR =
-  "We're having trouble loading the next step. Please check your connection and try again.";
+  "We're busy. Please check your connection and try again.";
 
 // §4.2 (P6 S6.3 FIX-FIRST closure — MAJOR): the FULL non-answer-producing type
 // class, used by hiddenFields() below to keep chrome/control/affordance/layout

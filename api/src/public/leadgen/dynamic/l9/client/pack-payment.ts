@@ -119,7 +119,7 @@ function paymentServices(engine: LgDynEngineApi) {
   function showSuccess(entered: Set<number>): void {
     const first = offers.find(({ host, index }) => host.dataset.l9Mode === "buy" &&
       entered.has(index) && visible(host, engine.sectionEl(index)));
-    if (first || !first) return;
+    if (!first) return;
     if (!success) {
       success = document.createElement("div");
       success.textContent = SUCCESS;
