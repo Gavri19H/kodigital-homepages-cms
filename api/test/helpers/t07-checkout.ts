@@ -441,6 +441,7 @@ export interface Setup {
   /** The payment side's state while the page opens. */
   prices?: Mood;
   width?: number;
+<<<<<<< HEAD
   /** T21, each optional: the line under the plans; a one-week plan at this price, in place of the twelve weeks, that renews
    *  into the four weeks and has no plan type label; the price typed for it, where it isn't that one; it is picked first; it is the only plan on the page; plans in one
    *  Checkout and Pay in another, in the same section, in another section of the page or on the next screen; the state of the four weeks' regular price alone; a hand on the page before it opens. */
@@ -452,6 +453,17 @@ export interface Setup {
   apart?: boolean | "section" | "screen";
   renewal?: Mood;
   before?: (page: Page) => Promise<void>;
+=======
+  /** Batch T26: changes the finished shop (screens, partners, a second funnel) before the visitor opens it. */
+  arrange?(kit: Kit): Promise<void>;
+}
+
+/** What `arrange` gets to work with. `card` is the card offer, `shown` the one the page sells (the same without PayPro). */
+export interface Kit {
+  sqlite: SqliteDb; side: PriceSide; page: Page; card: string; shown: string; site: string; quote: Fields; buyer: { id: string; email: string; token: string };
+  ok(method: string, path: string, body?: unknown): Promise<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  addressOf(quoteId: number, slug: string): Promise<string>;
+>>>>>>> f51961c06 (T26: a buyer who already has the membership can go on [skip ci])
 }
 
 export interface Shop {
@@ -503,7 +515,11 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const product = (row: Plan, price: Price, key: string) => ({ key, name: row.name, kind: "subscription", addon: false, regular_cents: price.regular,
       ...(price.first !== undefined && { first_cents: price.first, ...(provider === "stripe" && { intro_provider_ref: row.introRef }) }),
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
+<<<<<<< HEAD
       provider_ref: provider === "stripe" ? row.ref : "9900000" + row.weeks, ...(row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
+=======
+      provider_ref: provider === "stripe" ? row.ref : row === extra ? "99000009" : "9900000" + row.weeks, plan_type_label: row.weeks + "_week", labels: [], ...(row === other && { renews_into: "new_1" }) });
+>>>>>>> f51961c06 (T26: a buyer who already has the membership can go on [skip ci])
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), ...(setup.balance ? [] : [product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
@@ -605,9 +621,18 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
   await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
+<<<<<<< HEAD
   await setup.before?.(page);
   const visit = await mintTestToken((await testVisitSecret(env))!, row.id, { test: true }, Math.floor(Date.now() / 1000));
   const address = `http://${host}:${port}/lg/plans?lg_test=${encodeURIComponent(visit)}`;
+=======
+  const addressOf = async (id: number, slug: string) => {
+    const visit = await mintTestToken((await testVisitSecret(env))!, id, { test: true }, Math.floor(Date.now() / 1000));
+    return `http://${host}:${port}/lg/${slug}?lg_test=${encodeURIComponent(visit)}`;
+  };
+  const address = await addressOf(row.id, "plans");
+  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
+>>>>>>> f51961c06 (T26: a buyer who already has the membership can go on [skip ci])
   await page.goto(address);
   if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
   await page.getByText("See the plans").click();
