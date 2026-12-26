@@ -20,7 +20,7 @@ describe.each(WIDTHS)("T105.2 at %i", (width) => {
     try {
       await toTea(v); await v.walk("Yes", "Cake"); await v.walk("Back", "Tea");
       const picked = await v.picked();
-      expect(picked, say(picked)).toEqual({ marks: ["Yes"], ticked: [], kept: ["tea=true"] });
+      expect(picked, say(picked)).toEqual({ marks: ["Yes"], ticked: [], kept: ['tea="true"'] });
     } finally { await v.ctx.close(); }
   }, T);
   it("row 1: two taps where Blue's Continue and Tea's Yes lie give Tea, nothing picked, no answer recorded, one Continue for Blue", async () => {
@@ -29,7 +29,7 @@ describe.each(WIDTHS)("T105.2 at %i", (width) => {
   }, T);
   it("row 2: Yes one second after that gives Cake and one Yes for Tea", async () => {
     const seen = await blueThenTea("T105.2-2", width, async (v) => v.tap(await shared(plain, width, "Blue", "Tea")));
-    expect(seen, say(seen)).toMatchObject({ stands: "Cake", trail: [...WAY, "Cake"], picked: { kept: ["tea=true"] }, counted: ["1x Blue continue_click", "1x Red continue_click", "1x Tea answer_click true", "1x Welcome continue_click"] });
+    expect(seen, say(seen)).toMatchObject({ stands: "Cake", trail: [...WAY, "Cake"], picked: { kept: ['tea="true"'] }, counted: ["1x Blue continue_click", "1x Red continue_click", "1x Tea answer_click true", "1x Welcome continue_click"] });
   }, T);
   it("row 3: a reload after that leaves Tea, nothing picked", async () => {
     const seen = await blueThenTea("T105.2-3", width, async (v) => { await v.page.reload(); await v.until("Tea").catch(() => {}); });
