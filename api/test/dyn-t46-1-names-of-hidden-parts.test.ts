@@ -47,7 +47,7 @@ async function hovered(p: Page, b: Locator) {
 }
 
 for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
-  let s: Stage, url = "", ready = "", plain46 = "", funnel = "";
+  let s: Stage, url = "", ready = "", plain46 = "", funnel = "", counting = "";
   /** A fresh load of Ready; Phone stays; everything has been drawn. */
   async function open(c?: Case) {
     const p = await s.open(width); c?.look(p);
@@ -82,9 +82,9 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
     s = await openStage();
     const welcome = await s.section("Welcome", [words("Good to see you."), next(1)]);
     ready = await s.section("Ready", [yesNo("Ready?", "ready"), words(A, 1), words(B, 2), words(C, 3), next(2)]);
-    plain46 = await s.section("Counting", [yesNo("Ready?", "sure"), words("You walk 12 miles a week.", 4), words("Every step counts.", 5), next(3)]);
+    plain46 = await s.section("Counting", [yesNo("Ready?", "sure"), words("You walk 12 miles a week.", 4), words("Every step counts.", 5), { type: "QuestionHeadline", question_id: "h_hours", props: { text: "You save 40 hours a year" } }, next(3)]);
     const f = await s.funnel("Hidden parts", welcome, [ready, plain46]);
-    funnel = f.id;
+    funnel = f.id; counting = String((s.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(plain46) as { content_json: string }).content_json);
     s.link("hidden", f.id, null);
     url = editSection(ready, f.id);
     const p = await s.open(width);
@@ -190,20 +190,26 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
     c.is("nothing is written", writes(p), []);
   }), T);
   // Two cases more, from the manager's lines of 26 December.
-  it("case 9: an unsaved rule and a count-up time typed key by key leave the editor answering", () => run(`46.1-9@${width}`, async c => {
+  for (const [row, part, box, typed] of [["9", "12 miles", "time", "0.5"], ["9b", "40 hours", "time", "0.5"], ["9c", "40 hours", "from", "-"]] as const)
+  it(`case ${row}: an unsaved rule and '${typed}' as Count up ${box} of ${part === "12 miles" ? "a Text" : "a Title"} leave the editor answering`, () => run(`46.1-${row}@${width}`, async c => {
+    s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(counting, plain46); // each case starts from the same page
     const p = await s.open(width), at = editSection(plain46, funnel); // no c.look: a page that hangs can't be described
-    const time = inspector(p).getByLabel(/^Count.up time/).filter({ visible: true }).first();
+    const time = inspector(p).locator(`[data-insp-control$="/count-up-${box}"] input, [data-insp-control$="/count-up-when-shown"] input[id*="${box === "time" ? "seconds" : "from"}"]`).filter({ visible: true }).first();
+    /** What stands in the box; a number box gives a lone '-' back only as "not a number". */
+    const stands = () => within(5000, "reading the box", time.evaluate((e: any) => e.value || (e.validity.badInput ? "-" : ""), undefined, { timeout: 4000 }));
     try {
-      await within(20_000, "opening", (async () => { await go(p, at); await layers(p).first().waitFor(); await layers(p).filter({ hasText: "12 miles" }).click(); await p.waitForTimeout(400); })());
+      await within(20_000, "opening", (async () => { await go(p, at); await layers(p).first().waitFor(); await layers(p).filter({ hasText: part }).click(); await p.waitForTimeout(400); })());
       await within(12_000, "the rule", (async () => { await tab(p, "Show when").click();
         const field = inspector(p).getByLabel("Depends on field").filter({ visible: true }).first();
-        await until(p, field, () => button(inspector(p), /^\+ (Condition|Add a show\/hide rule)$/).click()); await field.selectOption({ label: "Ready?" }); await p.waitForTimeout(600); })());
-      await within(15_000, "Count up on and 0.5 typed", (async () => { await tab(p, "Animation").click();
-        await inspector(p).getByRole("checkbox", { name: "Count up when shown" }).filter({ visible: true }).first().check(); await p.waitForTimeout(400);
-        await time.click(); await p.keyboard.press("ControlOrMeta+a"); for (const key of "0.5") { await p.keyboard.press(key); await p.waitForTimeout(150); } })());
-      c.is("the box right after the last key", await within(5000, "reading the box", time.inputValue()), "0.5");
+        await until(p, field, () => button(inspector(p), /^\+ (Condition|Add a show\/hide rule)$/).click()); await field.selectOption({ label: "Ready?" }); await p.waitForTimeout(300);
+        await inspector(p).getByLabel(/^(Condition|Boolean) value$/).filter({ visible: true }).first().selectOption({ label: "Yes" }); await p.waitForTimeout(400); })());
+      const before = (await within(5000, "reading the page", seen(p))).split("\n");
+      await within(15_000, "Count up on and the keys", (async () => { await tab(p, "Animation").click();
+        await inspector(p).getByLabel("Count up when shown", { exact: true }).filter({ visible: true }).first().setChecked(true, { force: true }); await p.waitForTimeout(400);
+        await time.click(); await p.keyboard.press("ControlOrMeta+a"); for (const key of typed) { await p.keyboard.press(key); await p.waitForTimeout(150); } })());
+      c.is("the box right after the last key", await stands(), typed);
       await p.waitForTimeout(1500);
-      c.is("the box a moment later", await within(5000, "reading the box", time.inputValue()), "0.5");
+      c.is("the box a moment later", await stands(), typed);
       c.note(`Layers redrawn ${await within(6000, "counting", redraws(p))} times in 2 s`);
       // The hand's press, where the row stands: Layers may be drawn anew in the middle of it, then a person presses again.
       const open9 = async (part: string) => { let presses = 0; const row = layers(p).filter({ hasText: part }), is = async () => await row.getAttribute("aria-pressed").catch(() => "") === "true";
@@ -212,15 +218,15 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
         return presses; };
       const pressed = Date.now(), presses = await within(5000, "a press on another part", open9("Every step counts"));
       c.note(`the other part opened after ${presses} press(es), ${Date.now() - pressed} ms`);
-      await within(8000, "back to the first", (async () => { await open9("12 miles"); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
-      c.is("the box on coming back", await within(5000, "reading the box", time.inputValue()), "0.5");
-      const before = (await within(5000, "reading the page", seen(p))).split("\n"), sent = p.sent.length;
+      await within(8000, "back to the first", (async () => { await open9(part); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
+      if (typed !== "-") c.is("the box on coming back", await stands(), typed);
+      const sent = p.sent.length;
       await within(10_000, "Save", (async () => { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]").filter({ visible: true }); await all.waitFor({ timeout: 4000 }).then(() => all.click(), () => {}); await p.waitForTimeout(3500); })());
       const saves = p.sent.slice(sent).filter(x => x.path.startsWith(`${API}/sections/${plain46}`) && !/check-save|preview/.test(x.path)).map(x => x.status);
       if (saves.some(x => x < 300)) {
         c.note("Save stored it");
-        await within(20_000, "a fresh load", (async () => { await go(p, at); await layers(p).filter({ hasText: "12 miles" }).click(); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
-        c.is("the box after a fresh load", await within(5000, "reading the box", time.inputValue()), "0.5");
+        await within(20_000, "a fresh load", (async () => { await go(p, at); await layers(p).filter({ hasText: part }).click(); await p.waitForTimeout(400); await tab(p, "Animation").click(); })());
+        const kept = await stands(); c.note(`after a fresh load the box says '${kept}'`); if (typed !== "-") c.is("the box after a fresh load", kept, typed);
       } else {
         const said = (await within(5000, "reading the page", seen(p))).split("\n").filter(l => !before.includes(l) && l.split(" ").length > 3);
         c.note(`Save refused (${saves}): ${said.join(" / ").slice(0, 300)}`); c.ok("Save says why it refuses", said.length > 0);
