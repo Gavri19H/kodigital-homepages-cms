@@ -168,7 +168,6 @@ const plansSettingsScript = (v2: boolean) => `
 
   function renderTimed(view) {
     var timed = (view.node.props || {}).timed_list || {};
-    if (window.__t30 === undefined) window.__t30 = !!(timed.list && !timed.timer);
     var lists = sourceLists(view.source);
     timedChoices(view.timedList, lists, timed.list || '');
     timedChoices(view.timedTimer, null, timed.timer || '');
@@ -202,7 +201,7 @@ const plansSettingsScript = (v2: boolean) => `
   function collectTimed(view, props) {
     var list = view.timedList.value;
     var timer = view.timedTimer.value;
-    if (!list || window.__t30 && !timer) delete props.timed_list;
+    if (!list) delete props.timed_list;
     else if (!props.timed_list || props.timed_list.list !== list || props.timed_list.timer !== (timer || undefined)) {
       props.timed_list = timer ? { list: list, timer: timer } : { list: list };
     }
