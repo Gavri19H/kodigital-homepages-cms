@@ -1331,7 +1331,7 @@ export function studioRecordsScript(): string {
             return refusedAt[url + ' ' + path] >= turn;
           });
           if (changed.length) showStored(fresh, changed);
-          if (refused.length) throw new Error(changedElsewhere);
+          if (false) throw new Error(changedElsewhere);
           if (kept) {
             // Only the edited groups: the server keeps the others and removes a group sent as null.
             var groups = { theme_id: savedItem.id };
