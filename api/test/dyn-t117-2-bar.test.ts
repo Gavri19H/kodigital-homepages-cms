@@ -134,6 +134,28 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     }
     await pick(page, "Launch", "Activation"); expect((await page.evaluate("T117.clicks('body')") as string[]).filter(t => t === "Publish"), "Publish on the page").toEqual(["Publish"]);
   });
+
+  // Added on S0's word ("no feature is dropped"), not a row of the page.
+  it(`T117.2 row 13 (added) ${width} a new Activity saved on top: Pages offers its sections without a reload, unsaved work on the board stays`, T, async () => {
+    const page = await open(width); let loads = 0; page.on("load", () => loads++);
+    await pick(page, "Screens", "Name"); const activity = await field(page, "Activity");
+    const other = await activity.evaluate((e: any) => [...e.options].find((o: any) => o.value && !o.selected && !o.disabled)?.value) as string;
+    expect(other, "another activity to choose").toBeTruthy();
+    await w.kit.send("POST", "/sections", { section_name: "Harbour", headline_text: "Harbour", activity: other, vertical: "health", status: "active", content_json: { components: [{ type: "ContinueButton", question_id: "go_harbour", props: { label: "Continue" } }] } });
+    await pick(page, "Screens", "Pages"); expect(await all(page), "Harbour before the change").not.toContain("Harbour");
+    // Unsaved work elsewhere on the board: a routing rule begun and not saved.
+    await press(page, "/New rule/"); await settle(page);
+    const text = page.locator("input[type=text]:visible, input:not([type]):visible, textarea:visible").filter({ hasNot: page.locator("[type=search]") }), n = await text.count(); let put = -1;
+    for (let i = n - 1; i >= 0 && put < 0; i--) if (!/search/i.test(await text.nth(i).evaluate((e: any) => e.type + e.placeholder + e.getAttribute("aria-label")))) put = i;
+    expect(put, "a field of the new rule").toBeGreaterThanOrEqual(0); await text.nth(put).fill("Kept words"); await text.nth(put).evaluate((e: any) => e.setAttribute("data-t117-kept", ""));
+    await pick(page, "Screens", "Name"); await (await field(page, "Activity")).selectOption(other); const before = w.writes.length;
+    await onTop(page, "Save"); await expect.poll(() => w.writes.slice(before).length, { message: "Activity is saved", timeout: 10_000 }).toBeGreaterThan(0); await settle(page);
+    await pick(page, "Screens", "Pages");
+    say(`row 13 ${width}`, { other, asked: w.asked, writes: w.writes.slice(before).map(x => [x.method, x.body.slice(0, 160)]), all: (await all(page)).slice(0, 500) });
+    await expect.poll(() => all(page), { message: "Pages offers the section of the new activity", timeout: 10_000 }).toContain("Harbour");
+    expect(await page.evaluate("[...document.querySelectorAll('input, textarea')].filter(e => T117.seen(e)).map(e => e.value).join(' | ') + ' | ' + T117.panel()"), "the unsaved rule").toContain("Kept words");
+    expect(loads, "no reload").toBe(0);
+  });
 });
 /** What ⋯ must still hold (row 12). */
 const STAYS: [string, RegExp][] = [["Navigation", /navigation/i], ["The publishing check", /publishing check|\bready\b|\bblocked\b/i], ["The reference", /reference/i]];
