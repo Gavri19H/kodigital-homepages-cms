@@ -305,7 +305,8 @@ export function dynThemeCss(
   if (groups.length === 0 && record === null) return "";
   const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
   let inkBlock = "";
-  if (record !== null || isDarkPage(roles.page_background)) {
+  const darkPage = isDarkPage(roles.page_background);
+  if (record !== null || darkPage) {
     const setChartDefault = (token: keyof typeof themedChartDefaults) => {
       const key = `--lg-dyn-visuals-${token}`;
       if (Object.hasOwn(vars, key) && !Object.hasOwn(styles?.dyn?.visuals ?? {}, token)) {
@@ -316,6 +317,9 @@ export function dynThemeCss(
     const { inks, checkout } = themeInks(roles, vars);
     inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-") +
       cssVarBlock(Object.keys(checkout), checkout, "--lg-dyn-ink-checkout-", '[data-lg-dyn="Checkout"]');
+    if (darkPage && contrastRatioAA(getFunnelDesign().header.logoColor, roles.page_background)?.passes === false) {
+      inkBlock += ".lg-frame-slot--bare .lg-question-card > .lg-image-block-logo > .lg-logo{color:var(--lg-dyn-ink-on-page_background)!important}";
+    }
     if ((contrastRatioAA(roles.border, roles.page_background)?.ratio ?? 0) >= 3) setChartDefault("track");
     if ([roles.page_background, roles.card_background, inks.wash!].some(
       background => (contrastRatioAA(roles.brand_primary, background)?.ratio ?? 0) < 3,
