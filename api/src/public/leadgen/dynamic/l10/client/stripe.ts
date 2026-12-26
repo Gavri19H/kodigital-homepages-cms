@@ -438,11 +438,11 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   async function pay(method: Method, event?: WalletEvent) {
-    draft = undefined; proof = undefined;
-    if (complete || awaitingRetry || !ctx.active() || blocked()) return;
+    if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
     ctx.beginSubmission?.();
     busy = true;
     let owned = false;
+    ui.busy(true);
     ui.status(text("processing"));
     try {
       if (!proof) await confirm(method, event);
