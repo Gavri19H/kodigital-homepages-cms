@@ -1,7 +1,7 @@
 // T121.2: the settings of Look, Themes: eleven common ones in sight, the rest folded, nothing lost (INVENTORY.md) and nothing twice.
 import { afterEach, describe, expect, it } from "vitest";
-import { A, F12, startWorld, type Obj, type World } from "./helpers/dyn-t121-world";
-import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, settings, shot, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
+import { A, F12, NAMES, startWorld, type Obj, type World } from "./helpers/dyn-t121-world";
+import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, section, settings, shot, shows, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
 import type { Page } from "playwright";
 
 let w: World;
@@ -114,6 +114,33 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     await js(page, "window.scrollTo(0, 0)"); await press(page, `T121.press(T121.q("[role=tab]").find(e => T121.text(e) === "Templates"))`, "Templates"); await page.waitForTimeout(800);
     const read = async () => (await says(page)).filter(t => /\b64\b/.test(t) && /padding|between|limit|most|pixels|px/i.test(t)); expect(await read(), "on Templates").toEqual([]);
     await broken(`T121.2 state ${width} other tab`, "the message carried over", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Padding: at most 64 px"; document.body.prepend(p); })()`), read);
+  });
+  it(`T121.2 review ${width} a choice taken back to inherited, at once and while the write runs, is stored as inherited`, T, async () => {
+    w = await startWorld(width); const page = w.page, s = CHOICES[2]!; await openThemes(w); const read = async () => { const v = at(w.theme(w.a), s.key); return v === undefined ? [] : [`${s.key} is stored as ${j(v)} instead of inherited`]; };
+    const settled = async () => { await quiet(w); await page.waitForTimeout(1500); await quiet(w); };
+    await choose(page, s, 2); await choose(page, s, 0); await settled(); expect(await read(), "taken back at once").toEqual([]);
+    w.hold.write = path => path.includes(String(w.a.public_id)) && !w.held.length; await choose(page, s, 3); expect(await until(page, async () => w.held.length, n => n > 0, 8000), "the write runs").toBe(1);
+    await choose(page, s, 0); await page.waitForTimeout(1500); w.held[0]!.go(); await settled(); w.hold.write = undefined; expect(await read(), "taken back while the write runs").toEqual([]);
+    await broken(`T121.2 review ${width} inherited`, "the choice stored after all", () => js(page, `fetch("/api/admin/leadgen/funnels/${w.a.public_id}/theme", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme_json: { typography: { size: "m" } } }) }).then(r => r.status)`), read);
+  });
+
+  it(`T121.2 review ${width} a refused number shows only its own sentence`, T, async () => {
+    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fold(page, "cards"); const was = new Set(await says(page)); await fill(page, PADDING, "65"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w);
+    const read = async () => { const L = (await says(page)).filter(t => !was.has(t) && !/^(unsaved changes|not saved|saving)\W*$/i.test(t)), t = L.join(" "); return /\b64\b/.test(t) && (t.match(/[.!?](\s|$)/g) ?? []).length <= 1 && !/validation|colou?r|contrast|design system/i.test(t) ? [] : ["the message says " + j(L)]; };
+    expect(await read()).toEqual([]); await broken(`T121.2 review ${width} own sentence`, "a sentence about colours added", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Custom colors skip the design system."; T121.at("col").append(p); })()`), read);
+  });
+
+  it(`T121.2 review ${width} with a message under the bar the phone and the settings still end inside the window`, T, async () => {
+    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); const was = await says(page); await save(w); const line = (await says(page)).filter(t => !was.includes(t)); await shot(page, "t121-2-message");
+    expect(line.length, "a message comes with Save").toBeGreaterThan(0);
+    const read = () => js<string[]>(page, `(() => { const c = T121.at("col"), f = T121.at("frame").getBoundingClientRect(), L = T121.q(T121.CLICK + ", " + T121.FIELD, c), e = Math.round(Math.max(...L.map(x => x.getBoundingClientRect().bottom))), h = Math.round(c.getBoundingClientRect().height), out = []; if (innerWidth < 800) { if (h > innerHeight) out.push("the settings are " + h + " px high"); if (f.right > innerWidth + 1) out.push("the phone is wider than the window"); return out; } if (e > innerHeight + 1) out.push("the settings end at " + e + " of " + innerHeight); if (f.bottom > innerHeight + 1) out.push("the phone ends at " + Math.round(f.bottom) + " of " + innerHeight); return out; })()`);
+    expect(await read()).toEqual([]); await broken(`T121.2 review ${width} message`, "the settings pushed down and longer", () => js(page, `(() => { const d = document.createElement("div"); d.style.cssText = "height:900px;flex:none"; T121.press(null); T121.find("^Fill$|^Button fill$", "top", "list")[0][0].before(d); })()`), read);
+  });
+
+  it(`T121.2 review ${width} no note about a logo in or around the phone`, T, async () => {
+    w = await startWorld(width); const page = w.page; await openThemes(w); const read = async () => [...await says(page), ...await shows(page)].filter(t => /logo/i.test(t)).map(t => "a note about the logo: " + t);
+    for (const n of [NAMES.start, NAMES.details, NAMES.loan]) { await section(page, n); await until(page, () => shows(page), d => d.includes(n), 8000); expect(await read(), n).toEqual([]); }
+    await broken(`T121.2 review ${width} logo`, "a note put into the phone", () => js(page, `(() => { const D = T121.at("frame").contentDocument, p = D.createElement("p"); p.textContent = "No logo set"; D.body.append(p); })()`), read);
   });
   void [A, colour];
 });

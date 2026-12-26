@@ -107,4 +107,25 @@ describe.each([1280, 390])("T121.3 at %i", width => {
     expect(await read()).toEqual([]); expect(w.writes.slice(from).map(x => x.path), "nothing written").toEqual([]); await shot(page, "t121-3-row11");
     await broken(`T121.3 row 11 ${width}`, "a link of A left standing", () => js(page, `(() => { const [c, l] = T121.find("^Border$", "top", "colour")[0], s = document.createElement("span"); s.textContent = "follows Muted text"; (T121.rowBox(c, l).matches("button") ? T121.rowBox(c, l) : c).append(s); })()`), read);
   });
+
+  it(`T121.3 review ${width} '#12345' is refused in the opened colour`, T, async () => {
+    const page = await start(width), wrote = w.writes.length; await openAccent(page); await typeExact(page, "#12345");
+    const read = async () => { const t = [...await says(page), ...await js<string[]>(page, "T121.q('input').map(e => e.validationMessage)")]; return t.some(x => /#1a2b3c/i.test(x)) ? [] : ["no message asks for a colour like #1a2b3c"]; };
+    await until(page, read, x => !x.length, 5000); await quiet(w); expect(await read()).toEqual([]); expect(w.writes.slice(wrote).map(x => j(x.body)), "nothing written").toEqual([]); expect(stored("#fce7de")).toEqual([]);
+    await broken(`T121.3 review ${width} #12345`, "the message gone", () => js(page, `T121.q("body *").filter(e => /#1a2b3c/i.test(T121.own(e))).forEach(e => e.remove()), T121.q("input").forEach(e => e.setCustomValidity && e.setCustomValidity(""))`), read);
+  });
+
+  it(`T121.3 review ${width} each colour box is spoken with its setting's name`, T, async () => {
+    const page = await start(width), read = async () => { const out: string[] = []; const S: [string, Fold | "top"][] = [...COLOURS.map(c => [`^${c[1]}$`, c[2] ? "top" : "more"] as [string, Fold | "top"]), ...ROLES.map(r => [r.label, r.where] as [string, Fold | "top"])];
+      for (const [label, where] of S) { if (where !== "top") await fold(page, where); await settings(page, label, where, "colour"); const n = await js<string[]>(page, `T121.names(document.querySelector("[data-t121-press]"))`); if (!n.some(x => new RegExp(label, "i").test(x))) out.push(`${label} in ${where} is spoken as ${j(n)}`); } return out; };
+    expect(await read()).toEqual([]);
+    await broken(`T121.3 review ${width} spoken`, "Accent's box without its name", () => js(page, `(() => { const e = T121.find("^Accent$", "top", "colour")[0][0]; for (const l of [...(e.labels || [])]) l.removeAttribute("for"); e.removeAttribute("aria-label"); e.removeAttribute("aria-labelledby"); if (e.closest("label")) e.closest("label").replaceWith(...e.closest("label").childNodes); })()`), read);
+  });
+
+  it(`T121.3 review ${width} the opened colour closes when the focus leaves it`, T, async () => {
+    const page = await start(width); await openAccent(page); const read = async () => await js<boolean>(page, "!!T121.at('menu') && T121.seen(T121.at('menu'))") ? ["the opened colour still stands there"] : [];
+    await js(page, `T121.q("button, input, a[href], [tabindex]", T121.at("menu")).filter(e => e.tabIndex >= 0).at(-1)?.focus()`); await page.keyboard.press("Tab"); await page.waitForTimeout(300);
+    if (await js(page, "!!T121.at('menu') && T121.at('menu').contains(document.activeElement)")) { await js(page, "T121.search().focus()"); await page.waitForTimeout(300); }
+    expect(await read(), "after the focus left").toEqual([]); await js(page, "T121.forget()"); await broken(`T121.3 review ${width} focus`, "opened again", () => openAccent(page), read);
+  });
 });
