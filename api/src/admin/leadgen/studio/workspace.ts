@@ -53,15 +53,14 @@ export function selectionTools(): string {
     </div>
     <div data-toolbar-cluster="choice" hidden>
       <button type="button" data-choice-value-chip></button>
-      <button type="button" data-choice-act="image">Image / icon…</button>
+      <button type="button" data-choice-act="image" title="Image / icon…">Image</button>
       <button type="button" data-choice-act="badge">Badge</button>
       <button type="button" data-choice-act="disabled">Disable</button>
-      <button type="button" data-choice-act="duplicate" aria-label="Duplicate choice">Duplicate</button>
+      <button type="button" data-choice-act="duplicate" aria-label="Duplicate choice" title="Duplicate choice">Copy</button>
       <button type="button" data-choice-act="left" aria-label="Move choice left" title="← Move left">←</button>
       <button type="button" data-choice-act="right" aria-label="Move choice right" title="→ Move right">→</button>
       <button type="button" data-choice-act="delete">Delete</button>
     </div>
-    <span data-toolbar-problems role="status" hidden></span>
   </div>`;
 }
 

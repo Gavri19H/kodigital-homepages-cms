@@ -126,8 +126,8 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-name>b,[data-builder-studio] .studio-cell-library .studio-outline [data-outline-row="screen"]{font-weight:600}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-count]{color:var(--a-faint)}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-count]{flex:none;white-space:nowrap}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:has([data-outline-number]){display:flex;justify-content:start;gap:2px}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row]:has([data-outline-number]) :is(b,[data-outline-words]){overflow:hidden;text-overflow:ellipsis}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:has([data-outline-words],[data-outline-number]){display:flex;justify-content:start;gap:2px}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row] :is(b,[data-outline-words]){overflow:hidden;text-overflow:ellipsis}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-number]{flex:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-badge]{flex:none;order:2;font:600 10.5px/15px var(--a-font);white-space:nowrap;padding:0 5px;border-radius:999px;color:#5B3FD6;background:#EFEAFF}
     [data-builder-studio] .studio-cell-library .studio-outline-hint{margin:8px 4px 0;font-size:10.5px;color:var(--a-faint)}
@@ -139,11 +139,11 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])){background:var(--a-navy);color:#fff}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:hover{background:none;color:inherit}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{margin-inline-start:2px}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:1 1 0;min-width:0;margin-inline-start:2px}
     @media(max-width:900px){[data-builder-studio] aside.studio-cell-library{max-height:300px}}
     [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:none}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools summary{list-style:none;padding:0 4px;line-height:17px;min-width:18px;color:inherit;background:none;border:0;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools summary{list-style:none;padding:0 4px;font:600 11.5px/17px var(--a-font);width:24px;min-width:24px;color:inherit;background:none;border:0;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop{position:fixed;inset:auto;width:180px;max-height:80vh;overflow:auto;font-size:12px;line-height:1.4;color:var(--a-navy)}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select){max-width:100%;padding:4px 6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select):disabled{color:${STUDIO_COLOR.mutedLabel};cursor:default}
