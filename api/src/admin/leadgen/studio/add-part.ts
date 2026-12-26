@@ -147,7 +147,7 @@ export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is se
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
 export const ANSWER_TOAST_TYPES: readonly string[] =
   toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
-export const ANSWER_TOAST_BLOCKED = "This question already does something after an answer.";
+export const ANSWER_TOAST_BLOCKED = "Question already has an action.";
 
 // Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
 // "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a
@@ -473,7 +473,7 @@ export const module: StudioModule = {
         var after = node && node.props && node.props.dyn && node.props.dyn.after_answer;
         if (after && after.then && after.then !== 'move_after' && toastTypes.indexOf(node.type) !== -1) {
           refuse(${JSON.stringify(ANSWER_TOAST_BLOCKED)});
-        } else refuse('First pick a question with answers.', button.getAttribute('data-part-hint'));
+        } else refuse('Pick a question with answers.', button.getAttribute('data-part-hint'));
         return;
       }
       if (seed !== 'open') {
@@ -827,7 +827,7 @@ export const module: StudioModule = {
         // The same view as the outline's pop-up row: the open section is the pop-up (display_mode popup).
         var section = typeof sectionProvider !== 'undefined' && sectionProvider.read();
         if (section && section.display_mode === 'popup') window.__LG_INSPECTOR__.openView('part-popup', section, { owner: 'section' });
-        else refuse('First set Show as to A pop-up, in Content.', button.getAttribute('data-part-hint'));
+        else refuse('Set Show as to A pop-up first.', button.getAttribute('data-part-hint'));
         return;
       }
       if (!button.hasAttribute('data-part-seed')) { refuse(); return; }

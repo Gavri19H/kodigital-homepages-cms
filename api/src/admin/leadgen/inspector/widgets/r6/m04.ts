@@ -143,6 +143,10 @@ registerInspectorWidget({
     m04Queued = true;
     Promise.resolve().then(function () { m04Queued = false; m04Place(); });
   }
+  function m04HandleTop(rect) {
+    // The 8px grip has a 2px border on each side. Leave 3px below it.
+    return rect.height >= 40 ? rect.bottom - 15 : Math.round(rect.bottom - 4);
+  }
   function m04Place() {
     if (m04Dragging) return;
     var doc = m04FrameDoc();
@@ -165,7 +169,7 @@ registerInspectorWidget({
     }
     m04Handle.setAttribute('data-m04-height-handle', active.qid);
     m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
-    m04Handle.style.cssText = 'position:fixed;left:' + Math.round(rect.left + rect.width / 2 - 22) + 'px;top:' + Math.round(rect.bottom - 4) + 'px;'
+    m04Handle.style.cssText = 'position:fixed;left:' + Math.round(rect.left + rect.width / 2 - 22) + 'px;top:' + m04HandleTop(rect) + 'px;'
       + 'width:44px;height:8px;border-radius:4px;background:#1B3A5C;border:2px solid #fff;box-sizing:content-box;'
       + 'cursor:ns-resize;z-index:2147483000;pointer-events:auto;box-shadow:0 1px 3px rgba(0,0,0,.35)';
     if (m04Handle.parentNode !== doc.body) doc.body.appendChild(m04Handle);
@@ -201,7 +205,7 @@ registerInspectorWidget({
       el.style.minHeight = heightAt(ev.clientY, viaParent) + 'px';
       if (m04Handle) {
         var rect = el.getBoundingClientRect();
-        m04Handle.style.top = Math.round(rect.bottom - 4) + 'px';
+        m04Handle.style.top = m04HandleTop(rect) + 'px';
         m04Handle.setAttribute('aria-valuenow', String(Math.round(rect.height)));
       }
     }
