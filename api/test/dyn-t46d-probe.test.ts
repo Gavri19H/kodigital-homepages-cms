@@ -114,6 +114,13 @@ describe("probe", () => {
       await p.waitForTimeout(500);
       bad = (await tab(p, "part-text/animation/count-up-time")).locator("input").first();
     } else bad = (await tab(p, "part-text/style/text-colour")).locator("input[type=text], input:not([type])").first();
+    await p.evaluate(() => { const g = globalThis as any; g.fires = 0; g.__LG_INSPECTOR__.studio.on("change", () => g.fires++); g.reads = 0; g.__LG_INSPECTOR__.on("changes", () => g.reads++); });
+    const state = () => soon(p.evaluate(() => { const g = globalThis as any, i = g.__LG_INSPECTOR__; let now: any = null, err = null; const f = [g.fires, g.reads];
+      try { i.draftInPlace(() => { const n = g.__LG_INSPECTOR__.studio.selected(); now = [n.props.count_up, n.props.dyn, n.conditional, n.text, n.design_overrides]; }); } catch (e: any) { err = `${e.name}: ${e.message}`; }
+      return JSON.stringify({ f, after: [g.fires, g.reads], now, err, alert: g.document.getElementById("lg-section-error")?.textContent }); }));
+    if (kind === "colour") { c.note(await bad.evaluate((e: any) => e.closest("[data-insp-control]").outerHTML.slice(0, 1500)));
+      const set = (v: string) => bad.evaluate((e: any, x: string) => { e.value = x; for (const k of ["input", "change"]) e.dispatchEvent(new (globalThis as any).Event(k, { bubbles: true })); }, v);
+      await soon(set("#zz")); await new Promise(r => setTimeout(r, 1000)); c.note(`colour: ${await state()}`); await soon(p.context().close()); return; }
     await bad.click(); await p.keyboard.press("ControlOrMeta+a");
     await soon(p.keyboard.type(kind === "time" ? "0.5" : "#zz", { delay: 150 }));
     if (kind === "colour") await soon(p.keyboard.press("Tab"));
@@ -123,11 +130,11 @@ describe("probe", () => {
     if (a === "FROZEN" || b === "FROZEN") { void p.context().close().catch(() => {}); return; }
     const again = async (v: string) => { await bad.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type(v); await p.keyboard.press("Tab"); await p.waitForTimeout(800); };
     const no = kind === "time" ? "0.1" : "#zz";
-    await again(no);
+    c.note(`good: ${await state()}`); await soon(again(no)); c.note(`refused: ${await state()}`);
     const errors = () => p.locator("[data-insp-root]").evaluate((e: any) => (e.innerText.match(/[^\n]*(between 0\.3 and 10|hex colour)[^\n]*/g) ?? []).slice(0, 2));
     c.note(`refused: ${await bad.inputValue()} ${JSON.stringify(await errors())}`); c.is("refused value stays in its box", await bad.inputValue(), no);
     const t = (await tab(p, "part-text/content/text")).locator("textarea, input, [contenteditable=true]").first();
-    await t.fill("You have 700 points"); await p.waitForTimeout(800); c.note(`text typed while refused: ${await row(p, "tx")}`);
+    await t.fill("You have 700 points"); await p.waitForTimeout(800); c.note(`text typed while refused: ${await row(p, "tx")} ${await state()}`);
     await tab(p, kind === "time" ? "part-text/animation/count-up-time" : "part-text/style/text-colour");
     c.is("still in its box", await bad.inputValue(), no);
     await again(kind === "time" ? "0.8" : "#112233");
@@ -152,7 +159,7 @@ describe("probe", () => {
     await press2("ta"); await act(p, "redo"); await is("redo, another part", "Stars 4");
     await press2("r_stars1"); await (await tab(p, "part-rating/content/stars")).locator("select").first().selectOption("4"); await p.waitForTimeout(700);
     c.is("two fours", [await row(p, "r_stars1"), await row(p, "r_stars2")], ["Stars 4", "Stars 4 · no. 2"]);
-    await p.evaluate(() => (globalThis as any).__studio.remove("r_stars1")); await p.waitForTimeout(1000);
+    await p.evaluate(() => (globalThis as any).__LG_INSPECTOR__.studio.remove("r_stars1")); await p.waitForTimeout(1000);
     c.is("removed", await row(p, "r_stars1"), undefined); await is("after remove", "Stars 4");
     await act(p, "undo"); c.is("remove undone", [await row(p, "r_stars1"), await row(p, "r_stars2")], ["Stars 4", "Stars 4 · no. 2"]);
     await act(p, "undo"); c.is("first undone too", [await row(p, "r_stars1"), await row(p, "r_stars2")], ["Stars 5", "Stars 4"]);
