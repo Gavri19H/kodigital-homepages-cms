@@ -190,7 +190,7 @@ const plansSettingsScript = (v2: boolean) => `
     timedStatus(view, 'Loading timers\\u2026');
     loadTimers(quote).then(function (timers) {
       if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
-      timedChoices(view.timedTimer, [], view.timedTimer.value);
+      timedChoices(view.timedTimer, timers, view.timedTimer.value);
       timedStatus(view, timers.length ? '' : 'Add a timer in Funnel tools \\u203a Values.');
     }, function () {
       if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;

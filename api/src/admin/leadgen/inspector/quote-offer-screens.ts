@@ -259,7 +259,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       questionNames = [];
       (body.groups || []).forEach(function (group) {
         (group.items || []).forEach(function (item) {
-          if (typeof item.id === 'string' && item.id.indexOf('answer:') === 0) questionNames.push([item.id.slice(7), item.id.slice(7)]);
+          if (typeof item.id === 'string' && item.id.indexOf('answer:') === 0) questionNames.push([item.label || item.id.slice(7), item.id.slice(7)]);
         });
       });
     }, function () { questionNames = []; })

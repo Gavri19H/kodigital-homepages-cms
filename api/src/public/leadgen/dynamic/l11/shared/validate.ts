@@ -188,7 +188,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       ? pixelScriptUrl({ script_url: input.script_url, pixel_id: input.pixel_id }) : undefined;
     if (!isConnectorUrl(address)) issue(path + ".script_url", "invalid_url", "Enter an HTTPS script address. HTTP is allowed for localhost or 127.0.0.1.");
     // Stored settings stay readable for repair, so these two are asked only when saving.
-    else if (forSave && input.script_url !== stored?.script_url && false) {
+    else if (forSave && input.script_url !== stored?.script_url && !loadsForVisitors(address!)) {
       issue(path + ".script_url", "unusable_address", `${label}visitors' browsers can't load a script from this address, so this pixel never sends. Enter the public script address from the pixel's own code.`);
     }
     const call = input.call;
