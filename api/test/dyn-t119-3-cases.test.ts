@@ -97,6 +97,6 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
 /** The Title's exact size: the Title picked, Style, Exact size. */
 async function exactTitle(w: World, px: string) {
   await w.page.evaluate("document.querySelector('[data-outline-qid=\"h_one\"] [data-outline-row]')?.click()"); await w.page.waitForTimeout(400); await w.page.locator('[data-insp-tab-btn]:visible').filter({ hasText: /^Style$/ }).first().click();
-  const box = w.page.getByLabel(/exact size|size.*px|^size$/i).filter({ visible: true }).locator("visible=true").first(); await box.fill(px); await box.press("Tab");
+  const box = w.page.locator('[data-insp-control*="exact-size"] input:visible').first(); await box.fill(px); await box.press("Tab");
 }
 void [WALK, W03, inside, reply, says, unfoldRow, wordsOf];
