@@ -100,6 +100,10 @@ describe.runIf(hasBrowser).each(WIDTHS)("T79.2 Pull up over the part above, at %
     const { section, quote } = place.get(name)!, p = await editor(stage, width);
     await openPart(p, section, quote, "part");
     const got = await sweep(p);
+    // The picture: Style with More style or More placement open, where Group has it.
+    await eyes(p, '[data-insp-tab-btn="Style"]').click();
+    await p.locator("[data-insp-entry]:visible summary:visible").filter({ hasText: /^\s*More (style|placement)/ }).first().evaluate((e: any) => e.scrollIntoView({ block: "center" }));
+    await p.waitForTimeout(200);
     await picture(p, `2-row${row}-${name.replace(/\W+/g, "-")}-${width}`);
     line(`${row} ${name} ${width}`, !got.found.length, got);
     expect(got.controls, "SET-UP: the part's settings stand there").toBeGreaterThan(3);
