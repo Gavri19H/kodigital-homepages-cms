@@ -161,4 +161,23 @@ describe("T39.3: videos that play and two hidden parts of one kind", () => {
     c.is("the stored section", row(), before);
     await p.context().close();
   }), T);
+  // The canvas has a list of its own under the page, "Not on the page at the start": four buttons as well.
+  // Only that each opens its own part is judged here; what they are called is written down (row 6 speaks of Layers).
+  it("row 7, the list under the canvas: each of its four buttons pressed", () => run("3.7 under the canvas", async c => {
+    const p = await s.open(); c.look(p);
+    await go(p, editSection(other, q.id));
+    const list = p.locator("[data-canvas-hidden-pick]").filter({ visible: true });
+    await list.first().waitFor();
+    const names = await list.allInnerTexts(), sent = p.sent.length;
+    c.note(`buttons ${JSON.stringify(names)}`);
+    c.is("buttons", names.length, 4);
+    for (const [i, want] of ["c_bars1", "c_bars2", "r_stars1", "r_stars2"].entries()) {
+      await list.nth(i).click();
+      await p.waitForTimeout(600);
+      const on = await p.locator("[data-outline-qid]:has(> .studio-outline-line [aria-pressed=true]), [data-outline-qid]:has(> [aria-pressed=true])").evaluateAll((l: any[]) => l.map(e => e.getAttribute("data-outline-qid")));
+      c.ok(`button ${i + 1} opens another part`, on.includes(want), on);
+    }
+    c.is("changes sent", p.sent.slice(sent).filter(x => !/preview|check-save|\/plan$/.test(x.path)).map(x => `${x.method} ${x.path}`), []);
+    await p.context().close();
+  }), T);
 });
