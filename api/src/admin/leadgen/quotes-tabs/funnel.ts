@@ -1002,14 +1002,11 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
   // 14 14.2 — the publish chip copy w/ counts (mirrors the SSR renderer):
   // "Blocked (2 errors)" / "Ready (3 warnings)" / "Ready".
-  function publishChipText(errors, warnings) {${inspectorHost ? `
-    var n = errors || warnings;
-    return n > 0 ? n + ' publishing ' + (errors > 0 ? 'error' : 'warning') + (n === 1 ? '' : 's') : 'Ready to publish';
-  }` : `
+  function publishChipText(errors, warnings) {
     if (errors > 0) { return 'Blocked (' + errors + (errors === 1 ? ' error' : ' errors') + ')'; }
     if (warnings > 0) { return 'Ready (' + warnings + (warnings === 1 ? ' warning' : ' warnings') + ')'; }
-    return 'Ready';
-  }`}
+    return '${inspectorHost ? "Ready to publish" : "Ready"}';
+  }
 
   function updatePublishBadge(preflight) {
     var badge = byId('lg-publish-badge');

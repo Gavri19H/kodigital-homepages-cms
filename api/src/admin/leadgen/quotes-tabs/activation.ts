@@ -52,13 +52,9 @@ export function publishChipCounts(preflight: ActivationPreflight | null): { erro
 
 
 function publishChipLabel(counts: { errors: number; warnings: number }, builder: boolean): string {
-  if (builder) {
-    const n = counts.errors || counts.warnings;
-    return n > 0 ? `${n} publishing ${counts.errors > 0 ? "error" : "warning"}${n === 1 ? "" : "s"}` : "Ready to publish";
-  }
   if (counts.errors > 0) return `Blocked (${counts.errors} ${counts.errors === 1 ? "error" : "errors"})`;
   if (counts.warnings > 0) return `Ready (${counts.warnings} ${counts.warnings === 1 ? "warning" : "warnings"})`;
-  return "Ready";
+  return builder ? "Ready to publish" : "Ready";
 }
 
 

@@ -436,6 +436,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor>:is(#lg-quote-error,#lg-quote-ok){margin:0;padding:6px 12px;border-radius:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor>#lg-quote-ok{background:#E3F4EC;color:#1F8A5B}
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
+/* Under Screens the Save on top stores these same fields; a second one would only push the row down. */
+html:not([data-studio-embed]) [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden])) :is([data-insp-host-save],.builder-head:has([data-insp-host-status][hidden])){display:none}
 /* The site is picked in Preview; the pickers of the two canvases follow it. */
 html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-select,div:has(>span>#lg-theme-site-select)){display:none!important}
 @media(max-width:640px){
