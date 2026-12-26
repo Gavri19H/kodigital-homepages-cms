@@ -128,7 +128,6 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     const list = await field(page, "Activity"), o = (await list.locator("option").allInnerTexts()).find(t => /^\s*\+\s*New activity/i.test(t))!; await list.selectOption({ label: o.trim() }); await settle(page);
     await page.evaluate("T117.row('tabs', ['Screens', 'Look', 'Logic', 'Data', 'Launch'])"); await hand(page, "Look", "[data-t117=tabs]"); await page.waitForTimeout(1000); await settle(page);
     const t = await top(page), name = await page.evaluate(`T117.fields("Name")`) as number, shown = (await words(page)).join(" | ").slice(0, 600);
-    say(`row 7 ${width}`, { line: t.line, picked: t.picked, name, shown }); expect(t.line.length, "one tab is chosen").toBe(1);
-    expect(name > 0, `the fields of Name stand only under Screens, the line is under ${t.line}: ${shown}`).toBe(t.line[0] === "Screens"); if (t.line[0] === "Screens") expect(t.picked).toEqual(["Name"]);
+    say(`row 7 ${width}`, { line: t.line, picked: t.picked, name, shown }); expect([t.line, t.picked], "still Screens, Name: " + shown).toEqual([["Screens"], ["Name"]]); expect(name, "with its fields").toBeGreaterThan(0);
   });
 });
