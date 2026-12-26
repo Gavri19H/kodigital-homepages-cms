@@ -5406,19 +5406,23 @@ ${ENGINE_WAY_SCRIPT}
   // The server copies no setting of the quote with a section. In the panels screenId stands for the copy: it gets entries of its own, all others stay.
   function copyRecord(record, stored, paths) {
     var from = inspectorApi.screenId, to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];
-    record.screens = (stored.screens || []).filter(function (row) { return row.section !== to; }).concat((record.screens || [])
-      .filter(function (row) { return row.section === from; }).map(function (row) { return Object.assign(row, { section: to }); }));
+    var rows = stored.screens || [], original = rows.find(function (row) { return row.section === from; }) || {};
+    var mine = (record.screens || []).filter(function (row) { return row.section === from; });
+    mine.forEach(function (row) { row.section = to; if (row.address === original.address) { delete row.address; } }); // a quote takes an address once
+    record.screens = rows.filter(function (row) { return row.section !== to; }).concat(mine.filter(function (row) { return Object.keys(row).length > 1; }));
     if (!record.screens.length) { delete record.screens; }
     function names(group, key, was, path) {
       if (!group || !group[key]) { return; }
       var list = group[key] = group[key].map(function (id) { return id === from ? to : id; });
-      (was || []).forEach(function (id, at) { if (id !== to && leftQuote.indexOf(id) === -1 && list.indexOf(id) === -1) { list.splice(at, 0, id); } });
+      if (was && was.indexOf(from) !== -1 && leftQuote.indexOf(from) === -1) { list.splice(was.indexOf(from), 0, from); }
       if (JSON.stringify(list) !== JSON.stringify(was)) { paths.push(path); }
     }
     names(record.counter, 'hide_on', counter.hide_on, 'counter.hide_on');
     names(record.counter, 'bar_hide_on', counter.bar_hide_on || counter.hide_on, 'counter.bar_hide_on');
     names(record.sections, 'hide_on', steps.hide_on, 'sections.hide_on');
-    (record.sections && record.sections.segments || []).forEach(function (step, at) { names(step, 'screens', (old.filter(function (one) { return one.label === step.label; })[0] || old[at] || {}).screens, 'sections.segments'); });
+    (record.sections && record.sections.segments || []).forEach(function (step, at) {
+      names(step, 'screens', ([old[at]].concat(old).find(function (one) { return one && one.label === step.label; }) || old[at] || {}).screens, 'sections.segments');
+    });
     return record;
   }
   if (inspectorApi.records) {
@@ -5427,7 +5431,10 @@ ${ENGINE_WAY_SCRIPT}
       recordLabels[owner] = provider.label;
       var write = provider.write;
       if (owner === 'quote-area:flow' || owner === 'quote-area:progress') { provider.write = function (record, paths) {
-        return Promise.resolve(inspectorApi.screenId && provider.read()).then(function (stored) {
+        return Promise.resolve(inspectorApi.screenId && inspectorApi.funnelContext()).then(function (page) {
+          if (page && usageRows.length && !usageRows.some(function (used) { return String(used.quote_id) === String(page.quote_id); })) { throw new Error('this page was opened from another funnel, so set it in "' + usageRows[0].funnel_name + '", the copy\u2019s own funnel'); }
+          return page && provider.read();
+        }).then(function (stored) {
           return write.call(provider, stored ? copyRecord(cloneJson(record), stored, paths = paths.slice()) : record, paths);
         }); }; }
       registerRecord(owner, provider);
@@ -5919,7 +5926,7 @@ ${ENGINE_WAY_SCRIPT}
       if (error && result.failed.length) {
         error.textContent = result.failed.map(function (failure) {
           var reason = failure.message.replace(/[.]$/, '');
-          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 ? '. Save again to retry.' : '.');
+          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (!/Reload the page|own funnel$/.test(reason) ? '. Save again to retry.' : '.');
         }).join(' ');
         error.hidden = false;
       }
