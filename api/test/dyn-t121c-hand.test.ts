@@ -74,12 +74,12 @@ for (const width of [1280, 390]) it("hand " + width, { timeout: 900_000 }, async
   await step("second on birch", async () => { await p(s).locator("#lg-theme-target-name").click(); await p(s).locator("[data-funnel-menu] button").filter({ hasText: B }).click(); await quiet(s); await snap(s, "second-birch-note"); });
   await s.close();
 
-  const n = await startWorld(width, {}); worlds.push(n);
-  await step("a funnel with a preset", async () => { const db = (n.kit as unknown as { database: { prepare(q: string): { run(...a: unknown[]): void } } }).database, list = await n.kit.send("GET", "/themes") as { items: { theme_id?: string; id?: string }[] }, raw = JSON.parse(n.raw(n.a) || "{}");
-    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...(raw.engine ? { engine: raw.engine } : {}), theme_id: list.items[0]!.theme_id ?? list.items[0]!.id }), String(n.a.public_id)); await openThemes(n); await snap(n, "preset-open", n.raw(n.a));
-    await box(n, "border").click(); await p(n).locator('.lg-pick[open] .lg-pick-row').filter({ hasText: /^Error$/ }).click(); await quiet(n); await snap(n, "preset-first-edit", { theme: n.theme(n.a), asked: n.asked }); await box(n, "accent").click(); await p(n).locator(".lg-pick[open] [data-role-reset]").click(); await quiet(n); await snap(n, "preset-accent-reset", n.theme(n.a)); await reload(n); await snap(n, "preset-reloaded"); });
-  await step("spoken", async () => { log.spoken = await p(n).locator("#lg-theme-rail").ariaSnapshot(); });
-  await n.close();
+  const np = await startWorld(width, {}); worlds.push(np);
+  await step("a funnel with a preset", async () => { const db = (np.kit as unknown as { database: { prepare(q: string): { run(...a: unknown[]): void } } }).database, list = await np.kit.send("GET", "/themes") as { items: { theme_id?: string; id?: string }[] }, raw = JSON.parse(np.raw(np.a) || "{}");
+    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...(raw.engine ? { engine: raw.engine } : {}), theme_id: list.items[0]!.theme_id ?? list.items[0]!.id }), String(np.a.public_id)); await openThemes(np); await snap(np, "preset-open", np.raw(np.a));
+    await box(np, "border").click(); await p(np).locator('.lg-pick[open] .lg-pick-row').filter({ hasText: /^Error$/ }).click(); await quiet(np); await snap(np, "preset-first-edit", { theme: np.theme(np.a), asked: np.asked }); await box(np, "accent").click(); await p(np).locator(".lg-pick[open] [data-role-reset]").click(); await quiet(np); await snap(np, "preset-accent-reset", np.theme(np.a)); await reload(np); await snap(np, "preset-reloaded"); });
+  await step("spoken", async () => { log.spoken = await p(np).locator("#lg-theme-rail").ariaSnapshot(); });
+  await np.close();
 
   const e = await startWorld(width, { many: true, noPreset: true }); worlds.push(e);
   (e.kit as unknown as { database: { prepare(q: string): { run(...a: unknown[]): void } } }).database.prepare("UPDATE leadgen_funnels SET funnel_name = ? WHERE public_id = ?").run("Walk challenge with a very long funnel name that nobody would ever type but somebody did, Funnel A for women over fifty", String(e.a.public_id));
