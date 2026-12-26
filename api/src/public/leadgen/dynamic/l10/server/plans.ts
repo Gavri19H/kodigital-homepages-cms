@@ -135,7 +135,7 @@ export function resolvePlanFromOffer(product: {
   period?: { unit: ResolvedPlan["interval"]; count: number };
 }, currency: string): ResolvedPlan {
   return {
-    planId: configuredAppPlanId(product.app_plan_id) ?? product.id,
+    planId: configuredAppPlanId(product.app_plan_id) ?? "",
     name: product.name,
     category: "",
     price: product.regular_cents,
