@@ -178,8 +178,9 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
 
 async function challenge(lake: Lake, rule: string, fault: string, selector: string, change: string, test: () => Promise<void>) {
   const before = await test().then(() => "", String);
-  await lake.page.evaluate(`{
-    const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.checkVisibility() && e.offsetWidth);
+  const saved = await lake.page.evaluateHandle(`(() => {
+    const matches = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    const el = matches.find(e=>e.checkVisibility() && e.offsetWidth);
     if (!el) throw Error("missing " + ${JSON.stringify(selector)});
     const mode = ${JSON.stringify(change)};
     if (mode === "duplicate") {
@@ -203,16 +204,33 @@ async function challenge(lake: Lake, rule: string, fault: string, selector: stri
       name.style.cssText = "position:fixed;display:block!important;visibility:visible!important;opacity:1!important;top:"+word.y+"px;left:"+word.x+"px;background:white;z-index:10000";
       doc.body.appendChild(name);
     } else {
-      const s = document.head.appendChild(document.createElement("style"));
-      s.id = "lakeFault"; s.textContent = ${JSON.stringify(selector)} + "{" + mode + "}";
+      const declarations = document.createElement("div").style;
+      declarations.cssText = mode;
+      return matches.map(el => {
+        const original = el.getAttribute("style");
+        for (const name of declarations) {
+          el.style.setProperty(name, declarations.getPropertyValue(name), "important");
+        }
+        return [el, original];
+      });
     }
-  }`);
+    return [];
+  })()`);
   let after: string;
   try { after = await test().then(() => "", String); }
-  finally { await lake.page.evaluate(`{
-    document.getElementById("lakeFault")?.remove();
-    document.querySelector("#lg-studio-canvas-frame").contentDocument.getElementById("lakeFault")?.remove();
-  }`); }
+  finally {
+    await saved.evaluate((styles: any) => {
+      for (const [el, original] of styles) {
+        if (original === null) el.removeAttribute("style");
+        else el.setAttribute("style", original);
+      }
+    });
+    await saved.dispose();
+    await lake.page.evaluate(`{
+      document.getElementById("lakeFault")?.remove();
+      document.querySelector("#lg-studio-canvas-frame").contentDocument.getElementById("lakeFault")?.remove();
+    }`);
+  }
   check(after.includes(rule) && after !== before, rule + " missed break", {fault, before, after});
   noteBreak(rule, fault, after);
   if (before) throw Error(before);
