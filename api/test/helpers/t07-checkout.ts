@@ -399,6 +399,15 @@ export interface Setup {
   /** The payment side's state while the page opens. */
   prices?: Mood;
   width?: number;
+  /** Batch T26: changes the finished shop (screens, partners, a second funnel) before the visitor opens it. */
+  arrange?(kit: Kit): Promise<void>;
+}
+
+/** What `arrange` gets to work with. `card` is the card offer, `shown` the one the page sells (the same without PayPro). */
+export interface Kit {
+  sqlite: SqliteDb; side: PriceSide; page: Page; card: string; shown: string; site: string; quote: Fields; buyer: { id: string; email: string; token: string };
+  ok(method: string, path: string, body?: unknown): Promise<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  addressOf(quoteId: number, slug: string): Promise<string>;
 }
 
 export interface Shop {
@@ -447,7 +456,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const product = (row: Plan, price: Price, key: string) => ({ key, name: row.name, kind: "subscription", addon: false, regular_cents: price.regular,
       ...(price.first !== undefined && { first_cents: price.first, ...(provider === "stripe" && { intro_provider_ref: row.introRef }) }),
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
-      provider_ref: provider === "stripe" ? row.ref : "9900000" + row.weeks, plan_type_label: row.weeks + "_week", labels: [], ...(row === other && { renews_into: "new_1" }) });
+      provider_ref: provider === "stripe" ? row.ref : row === extra ? "99000009" : "9900000" + row.weeks, plan_type_label: row.weeks + "_week", labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: provider + " shop", provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), product(other, { regular: OTHER_TYPED }, "new_2"),
@@ -537,8 +546,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
   await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
-  const visit = await mintTestToken((await testVisitSecret(env))!, row.id, { test: true }, Math.floor(Date.now() / 1000));
-  const address = `http://${host}:${port}/lg/plans?lg_test=${encodeURIComponent(visit)}`;
+  const addressOf = async (id: number, slug: string) => {
+    const visit = await mintTestToken((await testVisitSecret(env))!, id, { test: true }, Math.floor(Date.now() / 1000));
+    return `http://${host}:${port}/lg/${slug}?lg_test=${encodeURIComponent(visit)}`;
+  };
+  const address = await addressOf(row.id, "plans");
+  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
   await page.goto(address);
   await page.getByText("See the plans").click();
   const reprice = async (cents: number) => {
