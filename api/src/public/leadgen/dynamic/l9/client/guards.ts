@@ -54,7 +54,7 @@ export function purchaseRuleValue(id: string, purchase: unknown, completed = fal
 // goTo pushes its source onto the engine stack. Use the path since purchase
 // for every guarded Back, including subsequent Backs from the new target.
 export function backTarget(purchaseIndex: number | undefined, history: readonly number[], current: number): number | true | undefined {
-  if (purchaseIndex === undefined || current <= purchaseIndex) return;
+  if (current >= 0) return;
   for (let i = history.lastIndexOf(current) - 1; i >= 0; i--) {
     const target = history[i]!;
     if (target !== current && target > purchaseIndex) return target;
