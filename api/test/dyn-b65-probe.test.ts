@@ -40,7 +40,7 @@ async function visit(rule: boolean) {
     },
     async before(page) {
       await page.exposeFunction("__b65", (name: string) => { s.emits.push(name); });
-      await page.addInitScript(() => { for (const name of ["purchase", "payment_failed"]) (globalThis as any).addEventListener(name, () => (globalThis as any).__b65(name)); });
+      await page.addInitScript(() => { for (const name of ["purchase", "payment_failed"]) (globalThis as any).addEventListener(name, () => (globalThis as any).__b65(name)); (globalThis as any).addEventListener("lg-dyn-unpaid-back", () => (globalThis as any).__b65("signal")); });
     },
     async arrange({ ok, quote, side, sqlite, shown }) {
       db = sqlite;
@@ -86,23 +86,26 @@ async function visit(rule: boolean) {
   async function leave() { await enter(); await pay("24.99").tap(); await expect.poll(() => s.openings.length, soon).toBe(1); await text(page, "The PayPro shop").waitFor(); }
   async function back(before?: () => Promise<unknown>) {
     await page.goBack({ waitUntil: "domcontentloaded" });
-    expect(await page.evaluate(() => (performance.getEntriesByType("navigation")[0] as any).type)).toBe("back_forward");
+    expect(await page.evaluate(() => ((performance as any).getEntriesByType("navigation")[0] as any).type)).toBe("back_forward");
     await before?.();
     await enter();
   }
+  const why = () => page.evaluate(() => { const c = JSON.parse((globalThis as any).document.getElementById("lg-config").textContent), w = globalThis as any;
+    return JSON.stringify({ rules: c.dyn?.quote?.popups, popup: c.sections.filter((x: any) => x.display_mode).map((x: any) => [x.section_public_id, x.components.map((p: any) => [p.type, p.dyn])]), ids: c.sections.map((x: any) => x.section_public_id),
+      saved: w.sessionStorage.getItem("lg-dyn-pay:" + c.quote_id), account: Object.keys(w.__LG_DYN_ACCOUNT__ ?? {}), triggers: !!w.__LG_DYN__?.createL7Triggers }); }).catch(String);
   const seen = async () => ({ openings: s.openings.length, mints: s.mints, attempts: attempts().map(row => row.status),
     stay: await text(page, "Stay a while").count(), purchase: s.emits.filter(name => name === "purchase").length });
-  return { ...shop, s, pay, enter, leave, back, seen, attempts };
+  return { ...shop, s, why, pay, enter, leave, back, seen, attempts };
 }
 const run = (name: string, rule: boolean, body: (v: Awaited<ReturnType<typeof visit>>) => Promise<void>) =>
   it(name, async () => { const v = await visit(rule); try { await body(v); } catch (error) {
-    throw new Error(String(error).slice(0, 600) + "\nSEEN " + JSON.stringify(await v.seen().catch(String)) + "\nPAGE " + (await v.page.locator("body").innerText().catch(String)).slice(0, 400));
+    throw new Error(String(error).slice(0, 600) + "\nSEEN " + JSON.stringify(await v.seen().catch(String)) + "\nWHY " + JSON.stringify([v.s.statusReads, v.s.emits]) + await v.why() + "\nPAGE " + (await v.page.locator("body").innerText().catch(String)).slice(0, 400));
   } finally { await v.close(); } }, 60_000);
 
 run("1.1+1.2 one tap", false, async v => {
   await v.leave(); await v.back(); await v.pay("24.99").waitFor(); await wait(1500);
   expect(await v.seen()).toMatchObject({ openings: 1, attempts: ["pending"] });
-  await v.pay("24.99").tap(); await expect.poll(() => v.s.openings.length, soon).toBe(2);
+  await v.pay("24.99").tap(); await expect.poll(() => v.s.openings.length, soon).toBe(2); await text(v.page, "The PayPro shop").waitFor();
   expect(await v.seen()).toMatchObject({ openings: 2, mints: 2, attempts: ["canceled", "pending"] });
   await v.back(); await v.pay("24.99").tap(); await expect.poll(() => v.s.openings.length, soon).toBe(3);
   expect(await v.seen()).toMatchObject({ mints: 3, attempts: ["canceled", "canceled", "pending"] });
@@ -155,7 +158,7 @@ run("2.1-2.4 claim", true, async v => {
 run("2.5+2.7 no thanks", true, async v => {
   await v.leave(); await v.back(); await text(v.page, "Stay a while").waitFor(); await button(v.page, "No thanks").tap();
   await expect.poll(() => text(v.page, "Stay a while").count(), soon).toBe(0); await wait(1000);
-  await v.pay("24.99").tap(); await expect.poll(() => v.s.openings.length, soon).toBe(2); expect(v.s.openings[1]).not.toContain("EXIT12");
+  await v.pay("24.99").tap(); await expect.poll(() => v.s.openings.length, soon).toBe(2); expect(v.s.openings[1]).not.toContain("EXIT12"); await text(v.page, "The PayPro shop").waitFor();
   expect(await v.seen()).toMatchObject({ mints: 2, attempts: ["canceled", "pending"] });
   await v.back(); await wait(2000); expect(await v.seen()).toMatchObject({ stay: 0 });
   await v.page.reload({ waitUntil: "domcontentloaded" }); await v.enter(); await wait(1500); expect(await v.seen()).toMatchObject({ stay: 0 });
@@ -166,8 +169,8 @@ run("no saved attempt", true, async v => {
   expect((await v.seen()).openings).toBe(1); expect(v.attempts()[0]!.status).toBe("pending");
 });
 run("no account", true, async v => {
-  await v.leave(); v.s.register = false; await v.page.goBack({ waitUntil: "domcontentloaded" });
-  await v.enter().catch(() => {}); await wait(1500); const pay = v.pay("24.99"); if (await pay.count()) { await pay.tap(); await wait(2000); }
+  await v.leave(); v.s.register = false; await v.back(() => v.page.evaluate(() => { const w = globalThis as any; for (const key of Object.keys(w.sessionStorage)) if (key.startsWith("lg-dyn-acct:")) w.sessionStorage.removeItem(key); delete w.__LG_DYN_ACCOUNT__; })).catch(() => {});
+  await wait(1500); const pay = v.pay("24.99"); if (await pay.count()) { await pay.tap(); await wait(2000); }
   expect(await v.seen()).toMatchObject({ openings: 1, attempts: ["pending"], stay: 0 });
 });
 run("session storage blocked", false, async v => {
