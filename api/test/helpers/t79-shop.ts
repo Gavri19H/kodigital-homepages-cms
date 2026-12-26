@@ -243,9 +243,9 @@ export type Shop = Awaited<ReturnType<typeof openShop>>;
 
 export interface Returned { status: Status; before: number; frameViews: number; mainViews: number; messages: { data: string; origin: string }[]; delivered: number; location: string }
 /** Email, Pay, and the shop's return inside the page: the message is held, three seconds pass, the views are counted. */
-export async function returnInFrame(shop: Shop, status: Status): Promise<Returned> {
+export async function returnInFrame(shop: Shop, status: Status, hold = true): Promise<Returned> {
   await shop.open(); await shop.toPay();
-  await shop.page.evaluate("window.__t79.hold = true");
+  await shop.page.evaluate(`window.__t79.hold = ${hold}`);
   const before = shop.lines.length;
   await shop.named(PAY).click();
   if (!await until(() => !!shop.shopFrame(), 15_000)) throw new Error("SET-UP: no shop in the page\n" + shop.story() + "\n" + shop.errors.join("\n"));

@@ -104,6 +104,17 @@ describe.runIf(hasBrowser)("T79.1 the shop inside the page", () => {
     }, LONG);
   });
 
+  // Outside the table: nothing is held and the buyer does nothing.
+  it("extra: a return that nobody holds back: one message, the shop's frame goes, the checkout goes on", async () => {
+    const shop = await shopOf(), back = await returnInFrame(shop, "Processed", false);
+    sound(shop);
+    const frames = await Promise.all(shop.page.frames().filter(one => one !== shop.page.mainFrame()).map(async one => (await one.locator("body").innerText().catch(() => "")).trim()));
+    const said = (await shop.reads()).includes(AWAITING);
+    shop.side.payproPaid = true;
+    const thanks = await until(async () => (await shop.reads()).includes(THANKS), 45_000);
+    line("extra", shop, { messages: back.messages.length, words: frames.join(""), said, thanks, main: shop.views("main"), frame: shop.views("frame") }, { messages: 1, words: "", said: true, thanks: true, main: 1, frame: 0 }, `${frames.length} frame(s) left`);
+  }, LONG);
+
   it("row 8: a declined return in the main window is a second view", async () => {
     const shop = await shopOf({ delivery: "redirect" });
     await shop.open(); await shop.toPay();
