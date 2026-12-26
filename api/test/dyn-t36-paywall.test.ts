@@ -31,6 +31,7 @@ Object.assign(bindings.CACHE, {
   async delete(key: string) { store.delete(key); },
 });
 let browser: Browser;
+const previews = new Map<Copy, { funnel: string; variant: string; section: string; components: unknown[] }>();
 const links = new Map<Copy, string>();
 
 async function api<T>(method: string, path: string, data: unknown): Promise<T> {
@@ -59,12 +60,13 @@ async function make(copy: Copy, offer: string) {
       answer_type: "string", required: true, props: { label: "Where to?" } },
     { type: "ContinueButton", question_id: "next", props: { label: "Continue" } },
   ]);
-  const paywall = await screen("Choose a plan", [
+  const components = [
     { type: "ImageBlock", question_id: "walk_logo", props: { source: "auto_logo" } },
     { type: "Checkout", question_id: "walk_checkout", props: { source: { offer }, mode: "buy",
       show: { plans: true, summary: copy !== "plans only", payment: false, guarantee: false },
       plans_look: "cards", price_shown: "total", plan_cards_look: { tap_action: "picks" } } },
-  ]);
+  ];
+  const paywall = await screen("Choose a plan", components);
   const last = await screen("Done", [{ type: "TextBlock", question_id: "finish", props: { role: "body", text: "Enjoy the walk." } }]);
   const quote = await api<Quote>("POST", "/quotes", { quote_name: "Walk " + copy, activity: "quote_funnel", verticals: ["life"] });
   const funnel = quote.funnels[0];
@@ -89,6 +91,7 @@ async function make(copy: Copy, offer: string) {
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) SELECT ?, id, 1, ? FROM leadgen_quotes WHERE public_id = ?")
     .run(siteId(copy), copy.replace(" ", "-"), quote.public_id);
   const link = new URL((await api<{ url: string }>("POST", "/dyn/l8/test-link", { quote: quote.public_id, mark: true })).url);
+  previews.set(copy, { funnel: funnel.public_id, variant: funnel.variants[0].public_id, section: paywall.public_id, components });
   links.set(copy, "https://" + hostname(siteId(copy)) + link.pathname + link.search);
 }
 
@@ -114,7 +117,6 @@ beforeAll(async () => {
     payment_settings: { identity: "email", plan_source: "offer" },
   });
   for (const copy of copies) await make(copy, offer.id);
-  browser = await chromium.launch();
 }, 60_000);
 
 afterAll(async () => {
@@ -124,6 +126,33 @@ afterAll(async () => {
   db.close();
 });
 
+for (const preview of ["Studio section", "quote"]) {
+  it(`T36 ${preview} preview logo matches the visitor on white`, async () => {
+    for (const copy of ["white frame", "white screen"] as const) {
+      const { funnel, variant, section, components } = previews.get(copy)!;
+      const url = new URL(links.get(copy)!);
+      const request = new Request(url, { headers: { host: url.host, "CF-Connecting-IP": "192.0.2.36" } });
+      const work: Promise<unknown>[] = [];
+      const response = await worker.fetch(request as never, bindings, { waitUntil(p: Promise<unknown>) { work.push(p); },
+        passThroughOnException() {}, props: {} } as never);
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      await Promise.allSettled(work);
+      const result = await api<{ preview: { css: string } }>("POST",
+        preview === "quote" ? `/variants/${variant}/preview` : "/sections/preview",
+        preview === "quote" ? { mode: "frame" } : {
+          section_public_id: section, content_json: { components }, continue_mode: "button",
+          frame_context: { funnel_public_id: funnel, variant_public_id: variant, site_id: "walk" },
+        });
+      const rules = (css: string) => css.match(/\.lg-frame-slot--bare [^{}]*?\.lg-image-block-logo > \.lg-logo\{color:[^}]+\}/g) ?? [];
+      // The white frame keeps the default navy. A white screen overrides the dark page ink.
+      expect(html).toContain("--lg-dyn-ink-on-page_background");
+      expect(rules(html)).toHaveLength(copy === "white frame" ? 0 : 2);
+      expect(rules(result.preview.css), copy).toEqual(rules(html));
+    }
+  });
+}
+
 const cards = (p: Page) => p.locator("[data-l9-plan]:visible");
 const summary = (p: Page) => p.locator("[data-l9-summary]:visible");
 const firstRow = (p: Page) => p.locator("[data-l9-summary]:visible > *:visible").first();
@@ -131,6 +160,7 @@ const picture = (p: Page) => p.locator('.lg-image-block[data-source="auto_logo"]
 const nameText = (p: Page) => picture(p).getByText(site, { exact: true });
 
 async function visit(width: number, copy: Copy, check: (page: Page) => Promise<void>, hold = false) {
+  browser ??= await chromium.launch();
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: true, locale: "en-US",
     userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
