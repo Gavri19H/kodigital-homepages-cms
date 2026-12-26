@@ -45,7 +45,7 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
       var row = pair[0];
       if (row.rule === 'check_failed' || row.rule === 'destinations_unavailable') { failed = true; return; }
       var line = Object.assign({}, row, { here: pair[1], said: said(row), old: bare(row) !== String(row.message), offer: offer(row),
-        level: row.level === 'ok' ? 'ok' : row.level === 'block' || row.level === 'error' ? 'block' : 'warning' });
+        level: row.level === 'ok' ? 'ok' : row.level === 'block' || row.level === 'error' ? 'block' : 'block' });
       // This screen's own Fix › opens the part right here, whichever funnel its link names.
       var fix = line.here && row.section ? String(row.fix_url || '').replace(/([?&])quote_id=[^&#]*/, '$1') : row.fix_url;
       line.id = JSON.stringify([line.here ? '' : row.quote || row.quote_name, row.section, row.qid, row.path, row.field, row.rule, row.message, line.said, row.key, fix, row.tab]);
