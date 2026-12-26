@@ -62,7 +62,7 @@ const newRule = (page: Page) => page.evaluate(`(() => { const R = document.query
   if (!near(L[0].left, box(field).left)) out.push("the red line stands " + (L[0].left - box(field).left) + " px beside its field's left edge");
   if (new Set(L.map(x => Math.round(x.top))).size > 1) out.push("the red line takes more than one line"); if (L[0].top < box(field).bottom - 0.6) out.push("the red line doesn't stand under its field"); return out; })()`) as Promise<string[]>;
 
-/** Screens, Name with another name typed and not saved: one Save for it, on top and navy; the three rows stand as before; the word for it can be read. */
+/** Screens, Name with another name typed and not saved: one Save for it, on top and navy; the three rows stand as before. That leaving asks first: T117.2 row 3. */
 interface Rows { [key: string]: { top: number; high: number } }
 const rows = async (page: Page): Promise<Rows> => { await bar(page); await top(page); return page.evaluate(`Object.fromEntries(["bar", "tabs", "row"].map(k => { const r = document.querySelector("[data-t117=" + k + "]").getBoundingClientRect(); return [k, { top: r.top + scrollY, high: r.height }]; }))`) as Promise<Rows>; };
 async function typedRule(page: Page, was: Rows): Promise<string[]> {
@@ -71,9 +71,6 @@ async function typedRule(page: Page, was: Rows): Promise<string[]> {
   if (saves.join() !== "Save on top " + NAVY) out.push("Save for the typed name: " + JSON.stringify(saves) + " instead of the navy one on top alone");
   for (const k of Object.keys(was)) if (Math.abs(now[k]!.high - was[k]!.high) > 0.6 || Math.abs(now[k]!.top - was[k]!.top) > 0.6) out.push(`${k} stood at ${JSON.stringify(was[k])}, with a typed name at ${JSON.stringify(now[k])}`);
   if (Math.max(...items.map(b => b.mid)) - Math.min(...items.map(b => b.mid)) > 1.5) out.push("the bar takes more than one line: " + JSON.stringify(items.map(b => [b.text, b.mid]))); if ((await top(page)).lines !== 1 || (await top(page)).rowLines !== 1) out.push("tabs or second row take more than one line");
-  const word = await page.evaluate(`[...document.querySelectorAll("body *")].filter(e => T117.seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && /unsaved|(not|n.t) (yet )?saved/i.test(n.data))).map(e => { e.setAttribute("data-t117-word", ""); const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { text: e.innerText.trim(), left: r.left, right: r.right, size: parseFloat(getComputedStyle(e).fontSize), whole: e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === "inline", free: !!hit && (hit === e || e.contains(hit) || hit.contains(e)) }; })`) as { text: string; left: number; right: number; size: number; whole: boolean; free: boolean }[];
-  if (!word.some(x => x.whole && x.free && x.size >= 10 && x.left >= 0 && x.right <= page.viewportSize()!.width)) out.push("no readable word that something isn't saved: " + JSON.stringify(word));
   return out;
 }
 
@@ -123,8 +120,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
       ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own, label)],
       ["One place", "a list Preview site on the page", js("body", "<label>Preview site <select><option>CMS fallback branding</option></select></label>"), out, () => placeRule(page, s.own, label)],
       ...(s.typed ? [["Funnel editor", "a second Save settings", js(at("name"), "<button type='button'>Save settings</button>"), out, () => typedRule(page, was)],
-        ["Funnel editor", "the bar 20 px higher", `document.querySelector('${at("bar")}').style.setProperty("padding-bottom", "20px", "important")`, `document.querySelector('${at("bar")}').style.removeProperty("padding-bottom")`, () => typedRule(page, was)],
-        ["Funnel editor", "the word for unsaved hidden", `document.querySelectorAll("[data-t117-word]").forEach(e => { e.style.visibility = "hidden"; })`, `document.querySelectorAll("[data-t117-word]").forEach(e => { e.style.visibility = ""; })`, () => typedRule(page, was)]] as const : []),
+        ["Funnel editor", "the bar 20 px higher", `document.querySelector('${at("bar")}').style.setProperty("padding-bottom", "20px", "important")`, `document.querySelector('${at("bar")}').style.removeProperty("padding-bottom")`, () => typedRule(page, was)]] as const : []),
       ...(s.fresh ? ([["the red line at 13 px", "said", "font-size", "13px"], ["the red line 8 px in", "said", "padding-left", "8px"], ["the new box against the list", "new", "margin-top", "-9px"]] as const).map(([what, k, css, v]) =>
         ["Look", what, `document.querySelector("[data-t117-${k}]")?.style.setProperty("${css}", "${v}", "important")`, `document.querySelector("[data-t117-${k}]")?.style.removeProperty("${css}")`, () => newRule(page)] as const) : []),
       ...(s.own ? [] : [["Look", "the thin line under the tabs taken away", "document.querySelectorAll('[data-t117-line]').forEach(e => { e.style.setProperty('border-color', 'transparent', 'important'); e.dataset.lineGone = '1'; })", "document.querySelectorAll('[data-line-gone]').forEach(e => { e.style.removeProperty('border-color'); delete e.dataset.lineGone; })", () => lineRule(page, first, s.tab)],
