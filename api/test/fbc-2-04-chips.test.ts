@@ -32,7 +32,7 @@ function mount(mod: StudioModule, document: MiniDocument, studio: object, fetch?
     expect(key).toBe(mod.key);
     impl.mount(host, studio);
   };
-  const window = { __LG_INSPECTOR__: { module: register }, fetch, getComputedStyle: (el: MiniNode) => el.style };
+  const window = { addEventListener() {}, __LG_INSPECTOR__: { module: register }, fetch, getComputedStyle: (el: MiniNode) => el.style };
   runInNewContext(mod.script, { document, window, setTimeout, clearTimeout });
   return host;
 }

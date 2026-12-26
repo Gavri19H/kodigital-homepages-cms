@@ -60,6 +60,26 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       view.kind==="menu" && e.matches("label") && css(e).display==="contents" &&
       [...e.querySelectorAll("*")].some(shown));
     if (!items.length) fail("Controls","missing controls in",view.kind);
+    // Measure painted edges. The palette overrides its grid gap at small
+    // widths and the toolbar may put its last action inside a summary.
+    if (view.kind==="parts" || view.kind==="tools") {
+      const tiles=view.kind==="parts", expected=tiles ? 5 : 4;
+      const gap=(a:any,b:any,distance:number,axis:string)=>{
+        if (Math.abs(distance-expected)>.1)
+          fail("Look",(tiles ? "tile" : "tool")+" "+axis+" gap",{expected,distance,from:a.innerText,to:b.innerText});
+      };
+      for (const el of items) {
+        const r=box(el);
+        const peers=items.filter(t=>t!==el && (!tiles || t.parentElement===el.parentElement));
+        const next=peers.filter(t=>box(t).left>r.left && Math.min(box(t).bottom,r.bottom)>Math.max(box(t).top,r.top))
+          .sort((a,b)=>box(a).left-box(b).left)[0];
+        if (next) gap(el,next,box(next).left-r.right,"horizontal");
+        if (!tiles) continue;
+        const below=peers.filter(t=>box(t).top>r.top && Math.min(box(t).right,r.right)>Math.max(box(t).left,r.left))
+          .sort((a,b)=>box(a).top-box(b).top)[0];
+        if (below) gap(el,below,box(below).top-r.bottom,"vertical");
+      }
+    }
     const frame = view.phone && box(doc.querySelector(view.phone));
     // The toolbar can be narrower than its painted contents. Check the
     // viewport and actual clipping ancestors, including for nested labels.
@@ -1353,4 +1373,91 @@ export async function cornerAtRim(page:Page,selectors:CanvasSelectors,offset:num
   };
   const target=page.frameLocator(selectors.frame).locator(state.tagSelector).nth(tag.index);
   return plant(page,target,"Canvas","canvas-phone fallback clipped at "+offset+"px",{css:"translate:0 -40px"},read);
+}
+
+// Reserve both lower corners with real text from the next two parts, as in
+// testCorners. Constrain the field's available space before selecting it.
+// The name and size badge themselves are positioned solely by the editor.
+export async function customBadge(page:Page,selectors:CanvasSelectors) {
+  const frame=page.frameLocator(selectors.frame);
+  const input=frame.locator('input[data-question-id="origin"]');
+  await input.waitFor();
+  await input.evaluate(async (field:any)=>{
+    const doc=field.ownerDocument;
+    await doc.fonts.ready;
+    field.parentElement.style.setProperty("max-width","140px","important");
+    field.parentElement.style.setProperty("margin-inline","auto","important");
+    // Reserve the upper corners for the name and badge. Keep the actual
+    // caption visible in the preceding stack gap.
+    const caption=field.parentElement.querySelector(".lg-label");
+    if (caption) {
+      caption.style.setProperty("position","relative","important");
+      caption.style.setProperty("top","-28px","important");
+    }
+    const r=field.getBoundingClientRect();
+    for (const [key,x] of [["west",r.left+12],["east",r.right-12]] as const) {
+      const part=doc.querySelector('[data-question-id="'+key+'"]');
+      const walker=doc.createTreeWalker(part,4);
+      while (walker.nextNode()) if (walker.currentNode.data.trim()==="Air") break;
+      const range=doc.createRange();
+      range.selectNodeContents(walker.currentNode);
+      const b=range.getBoundingClientRect();
+      part.style.setProperty("transition","none","important");
+      part.style.setProperty("translate",(x-b.left-b.width/2)+"px "+(r.bottom+15-b.top-b.height/2)+"px","important");
+    }
+  });
+  const row=page.locator('[data-outline-qid="origin"] > [data-outline-row]');
+  await row.click();
+  await page.mouse.move(2,2);
+  await row.and(page.locator('[aria-pressed=true]')).waitFor();
+  await page.locator(selectors.phone).evaluate((el:any)=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  const settle=()=>page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  await settle();
+  const sample=async()=>{
+    const state=await selectedGeometry(page,"origin",selectors);
+    const names=state.tags.filter(t=>/^name tag Free text$/i.test(t.name));
+    const badges=state.tags.filter(t=>/px\s*·\s*custom/i.test(t.name));
+    const name=names[0], edge=state.frames[0], port=state.viewport;
+    const width=await input.evaluate((el:any)=>el.getBoundingClientRect().width as number);
+    const errors:string[]=[];
+    if (!edge || !name || names.length!==1 || badges.length>1 || state.tags.length!==1+badges.length ||
+        Math.abs(width-140)>.5)
+      errors.push("Canvas expected one name on a 140 px field "+JSON.stringify({width,tags:state.tags,edge}));
+    if (name && edge) {
+      const order=firstCorner(edge,name,port,state.tagLines);
+      errors.push(...order.errors);
+      if (order.index<0 || order.options.slice(2).some(option=>option.free))
+        errors.push("Canvas expected free upper corner and both lower corners taken "+JSON.stringify(order));
+      for (const badge of badges) if (coversInk(name,badge))
+        errors.push("Canvas size badge covers name "+JSON.stringify({name,badge}));
+      for (const tag of state.tags) {
+        const words=state.tagLines.filter(word=>coversInk(tag,word));
+        if (words.length || tag.top<port.top || tag.bottom>port.bottom || tag.left<port.left || tag.right>port.right)
+          errors.push("Canvas clipped or obstructing label "+JSON.stringify({tag,port,words}));
+      }
+    }
+    return {name,errors};
+  };
+  const {name,errors}=await sample();
+  if (!name) return errors;
+  // A suppressed badge is valid. Plant an independent one so a redraw
+  // cannot remove the deliberate overlap before the measurement.
+  const planted=await input.evaluateHandle((field:any,r)=>{
+    const doc=field.ownerDocument, el=doc.createElement("div");
+    el.setAttribute("data-selection-chrome","1");
+    el.textContent="≈ 56 px · custom";
+    el.style.cssText="position:fixed!important;left:"+r.left+"px!important;top:"+r.top+"px!important;"+
+      "width:100px!important;height:20px!important;background:#1B3A5C!important;color:white!important;"+
+      "z-index:2147483647!important;transition:none!important;pointer-events:none!important";
+    doc.body.appendChild(el);
+    return el;
+  },name);
+  try {
+    await settle();
+    const after=await sample();
+    const red=after.errors.find(error=>!errors.includes(error));
+    if (red) noteBreak("Canvas","canvas-phone "+page.viewportSize()!.width+" custom badge on name",red);
+    else errors.push("Canvas missed custom badge covering the name "+JSON.stringify(after));
+  } finally { await planted.evaluate(el=>el.remove()); await planted.dispose(); }
+  return errors;
 }

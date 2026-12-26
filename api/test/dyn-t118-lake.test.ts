@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { isPublicId, mintPublicId } from "../src/leadgen/ids";
 import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
 import { afterAll, beforeAll, describe, it } from "vitest";
@@ -5,7 +6,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { SECTIONS, editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { localName, cornerAtRim, testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuRows, menuJudge, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { customBadge, localName, cornerAtRim, testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuRows, menuJudge, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -24,6 +25,13 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   let lake: Lake;
   beforeAll(async () => { lake = await openLake(width); }, 120_000);
   afterAll(async () => { await lake?.close(); }, 60_000);
+
+  it(`T118.1 row 1 — Design Canvas canvas-phone ${width} page fills Phone and Desktop from first paint`,
+    ()=>canvasFill(lake),60_000);
+  it(`T118.2 row 1 — Design Words section-layers ${width} live dot follows Edit a copy during refresh`,
+    ()=>liveSeparator(lake),20_000);
+  it(`T118.1 row 4 — Design Canvas canvas-phone ${width} custom size leaves the narrow part name clear`,
+    ()=>narrowBadge(lake),20_000);
 
   it("T118.2 row 1 Lake opens on Phone with the complete single bar", async () => {
     await frameScreen(lake, "section-layers");
@@ -197,7 +205,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     });
   });
 
-  it("T118.2 row 2 repair — all Add groups fold, fit and use the Layers names", async () => {
+  it(`T118.2 row 2 repair — Design Look add-parts ${width} all Add groups fold, fit and use the Layers names`, async () => {
     await catalogue(lake);
   }, 45_000);
 
@@ -484,9 +492,15 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
   for (const mode of ["repeat","simultaneous","invalid"] as const)
     it(`T118.2 row 4 — section creation handler ${mode} public id`,()=>createRequests(lake.stage,mode),15_000);
-  for (const mode of ["committed","offline","edited","slow"] as const)
+  for (const mode of ["committed","offline","edited","slow","missing-etag"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} new section answer lost ${mode}`,
       ()=>lostCreation(lake,mode),25_000);
+  for (const field of ["plain","display_mode","continue_timing","subheadline_text"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} creation ${field==="plain" ? "keeps plain defaults" : "lost then reset "+field}`,
+      ()=>creationDefaults(lake,field),25_000);
+  for (const mode of ["lost","conflict"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} typed during creation then PATCH ${mode}`,
+      ()=>creationGuard(lake,mode),30_000);
   for (const source of ["Used in","Add"] as const)
     it(`T118.2 row 1 — Design Phone and computer section-layers ${width} live refresh from ${source} protects Save`,
       ()=>newlyLive(lake,source),20_000);
@@ -1443,6 +1457,10 @@ async function catalogue(lake:Lake) {
       width===390 && initial.filter(g=>g.open).map(g=>g.name.toLowerCase()).join()!=="questions")
     errors.push({rule:"Controls",initial});
   errors.push(...await review(page,addView));
+  const grid=page.locator('#lg-add-parts-panel [data-part-group][open] .studio-part-tiles:visible:has(> [data-part-id]:nth-child(3))').first();
+  for (const [axis,property] of [["horizontal","column-gap"],["vertical","row-gap"]] as const)
+    errors.push(...await plant(page,grid,"Look","add-parts "+axis+" tile gap 9 px",{css:property+":9px"},
+      async()=>(await review(page,addView)).filter(f=>f.says.startsWith("tile "+axis+" gap")).map(f=>f.says)));
   await longNameBreak(lake,addView).catch(e=>errors.push(String(e)));
   await surfaceBreak(lake,addView,"Phone and computer","first tile through the list edge",selectors.tiles,
     "position:relative;left:-83px").catch(e=>errors.push(String(e)));
@@ -2556,6 +2574,9 @@ async function pictureTools(lake:Lake) {
       issues.push({rule:"Controls picture answer",selected:await frame.locator(".studio-choice-selected").allInnerTexts()});
     await checkTools(current,before,"picture answer",issues);
     issues.push(...await review(page,toolView),...await pictureRow(page,selectors.phone));
+    issues.push(...await plant(page,page.locator(tools+' [data-choice-act="image"]:visible').first(),"Look",
+      "canvas-phone Image button moved two pixels right",{css:"position:relative;left:2px"},
+      async()=>(await review(page,toolView)).filter(f=>f.says.startsWith("tool horizontal gap")).map(f=>f.says)));
     await surfaceBreak(current,toolView,"Look","picture answer tool padding",'[data-choice-act="image"]',
       "padding:2px 6px").catch(e=>issues.push(String(e)));
     for (const action of width===390 ? ["badge"] : ["badge","disabled"]) {
@@ -3649,7 +3670,7 @@ async function createRequests(stage:Stage,mode:"repeat"|"simultaneous"|"invalid"
     const body={public_id,section_name:name,headline_text,activity:"Sample",vertical:"Sample",status:"active",
       continue_mode:"button",content_json:{components:[text("note","Lake shore"),go_on()]}};
     const response=await stage.ask(createPath,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
-    return {status:response.status,record:await response.json() as Obj};
+    return {status:response.status,tag:response.headers.get("etag"),record:await response.json() as Obj};
   };
   if (mode==="invalid") {
     const result=await post("North");
@@ -3677,33 +3698,41 @@ async function createRequests(stage:Stage,mode:"repeat"|"simultaneous"|"invalid"
   }
   const rows=byName(stage,name);
   const statuses=results.map(r=>r.status);
+  const current=await stage.ask(sectionPath(public_id),{method:"GET"});
+  const tag=current.headers.get("etag");
   check((mode==="simultaneous" ? [...statuses].sort().join()==="200,201" : statuses.join()==="201,200") &&
+    current.status===200 && !!tag && results.every(r=>r.tag===tag) &&
     results.every(r=>r.record.public_id===public_id && r.record.headline_text==="North" &&
       r.record.content_json?.components?.[0]?.props?.text==="Lake shore") &&
     rows.length===1 && rows[0]!.public_id===public_id && rows[0]!.headline_text==="North",
-    "Same id returns the original section exactly once",{public_id,results,rows});
+    "Same id returns the original section and revision exactly once",{public_id,results,rows,tag});
 }
 
-async function lostCreation(lake:Lake,mode:"committed"|"offline"|"edited"|"slow") {
+async function fillNewSection(page:Page,name:string,title:string) {
+  await page.goto(SECTIONS+"/new");
+  const heading=page.locator("#lg-section-headline");
+  if (!await heading.isVisible()) await page.locator(selectors.section).first().click();
+  if (!await heading.isVisible()) await page.locator('[data-insp-entry="section-settings"] [data-insp-tab-btn="Content"]').click();
+  await enterName(page,name);
+  await page.locator("#lg-section-activity").selectOption("Sample");
+  await page.locator("#lg-section-vertical").selectOption("Sample");
+  await heading.fill(title);
+  await heading.press("Tab");
+  return heading;
+}
+
+async function lostCreation(lake:Lake,mode:"committed"|"offline"|"edited"|"slow"|"missing-etag") {
   const {stage}=lake, {page}=await privateEditor(lake,"new");
   const title="Along the lake", finalTitle=mode==="edited" ? "Around the lake" : title;
   const name="Inlet "+mode, screen="section-layers-create-"+mode;
-  const commit=mode==="committed" || mode==="edited";
+  const commit=mode==="committed" || mode==="edited" || mode==="missing-etag";
   const attempts:Obj[]=[], statuses:number[]=[];
   let release!:()=>void, reached!:()=>void, pending:Promise<void>|undefined;
   const hold=new Promise<void>(resolve=>{release=resolve;});
   const inserting=new Promise<void>(resolve=>{reached=resolve;});
   try {
     if (mode==="committed") await page.clock.setFixedTime(new Date(Date.now()+3600_000));
-    await page.goto(SECTIONS+"/new");
-    const heading=page.locator("#lg-section-headline");
-    if (!await heading.isVisible()) await page.locator(selectors.section).first().click();
-    if (!await heading.isVisible()) await page.locator('[data-insp-entry="section-settings"] [data-insp-tab-btn="Content"]').click();
-    await enterName(page,name);
-    await page.locator("#lg-section-activity").selectOption("Sample");
-    await page.locator("#lg-section-vertical").selectOption("Sample");
-    await heading.fill(title);
-    await heading.press("Tab");
+    const heading=await fillNewSection(page,name,title);
     await page.route(url=>url.pathname===createPath,async route=>{
       const req=route.request();
       if (req.method()!=="POST") return route.fallback();
@@ -3714,6 +3743,12 @@ async function lostCreation(lake:Lake,mode:"committed"|"offline"|"edited"|"slow"
         return reply;
       };
       if (!index) {
+        if (mode==="missing-etag") {
+          const reply=await send();
+          const headers=Object.fromEntries(reply.headers);
+          delete headers.etag;
+          return route.fulfill({status:reply.status,headers,body:Buffer.from(await reply.arrayBuffer())});
+        }
         if (commit) await (await send()).arrayBuffer();
         if (mode==="slow") {
           stage.hook.gate=async({sql})=>{
@@ -3733,7 +3768,6 @@ async function lostCreation(lake:Lake,mode:"committed"|"offline"|"edited"|"slow"
       release();
       await pending;
       const headers=Object.fromEntries(reply.headers);
-      if (reply.status===201) delete headers.etag;
       await route.fulfill({status:reply.status,headers,body:Buffer.from(await reply.arrayBuffer())});
     });
     await page.locator(saveButton).click();
@@ -4593,4 +4627,425 @@ async function saveDuringUsage(lake:Lake,source:"Add"|"Used in") {
     }
     check(!issues.length,"Save during usage from "+source,issues);
   } finally { release(); await page.context().close(); }
+}
+
+// Observe the very first drawing before goto resolves. The initial srcdoc
+// and the server repaint can have different page roots. Neither the white
+// iframe nor the document body's minimum height proves the page fills it.
+function watchCanvasFill({frame,phone,ground}:{frame:string;phone:string;ground:string}) {
+  const w=globalThis as any;
+  if (w!==w.top) return;
+  const samples:Record<string,{first:Obj;later?:Obj}>={};
+  const read=()=>{
+    const pane=w.document.querySelector(phone), f=w.document.querySelector(frame);
+    const doc=f?.contentDocument, root=doc?.querySelector(ground);
+    if (!pane || !root || !f.offsetWidth || !pane.clientHeight || !root.checkVisibility() ||
+        !root.querySelector('[data-question-id="note"]') || !root.querySelector('[data-question-id="next"]')) return;
+    const device=pane.dataset.device;
+    if (!device || device!==f.dataset.canvasFrameViewport) return;
+    const r=f.getBoundingClientRect(), scale=r.width/f.offsetWidth;
+    const page=root.getBoundingClientRect(), port=pane.getBoundingClientRect();
+    if (!scale || !page.height || !page.width) return;
+    const style=doc.defaultView.getComputedStyle(root);
+    const top=port.top+pane.clientTop;
+    return {
+      device,height:w.innerHeight,at:w.performance.now(),long:!!root.querySelector('[data-question-id="tall"]'),
+      root:root.id || root.className,color:style.backgroundColor,image:style.backgroundImage,
+      scale,screen:pane.clientHeight,page:page.height,
+      bottom:r.top-top+(f.clientTop+page.bottom)*scale,frameBottom:r.bottom-top,
+    };
+  };
+  w.lakeFill={read,samples};
+  const tick=()=>{
+    const value=read();
+    if (value && !value.long) {
+      const key=value.device+"-"+value.height, sample=samples[key];
+      if (!sample) samples[key]={first:value};
+      else if (!sample.later && value.at-sample.first.at>=2000) sample.later=value;
+    }
+    w.requestAnimationFrame(tick);
+  };
+  w.requestAnimationFrame(tick);
+}
+
+async function canvasFill(lake:Lake) {
+  const {stage,width}=lake;
+  const short:[Obj,Obj]=[text("note","Lake shore"),go_on("next")];
+  const settings={activity:"Sample",vertical:"Sample"};
+  const small=await stage.section("Short shore",short,settings);
+  const tall=await stage.section("Long shore",[short[0],{
+    type:"Stack",question_id:"tall",children:Array.from({length:5},(_,i)=>({
+      type:"ImageBlock",question_id:"sun"+i,props:{source:"media",logoMediaId:lake.sun,alt:"Sun"}
+    }))
+  },short[1]],settings);
+  const ground="#lg-studio-canvas-render > :is(.lg-preview,#lg-funnel-root)";
+  const issues:string[]=[];
+  for (const device of ["mobile","desktop"] as const) {
+    const {page}=await privateEditor(lake,small);
+    const label=device==="mobile" ? "phone" : "desktop";
+    const screen="canvas-phone-fill-"+label;
+    const frame=page.frameLocator(selectors.frame);
+    const open=async(id:string)=>{
+      await page.goto(editSection(id));
+      const button=page.locator('[data-canvas-switch="'+device+'"]');
+      if (await button.getAttribute("aria-pressed")!=="true") await button.click();
+      await page.locator(selectors.phone+'[data-device="'+device+'"]').waitFor();
+    };
+    const measure=(value:Obj|undefined,phase:string)=>{
+      if (!value || value.device!==device || value.long || value.screen<=0 ||
+          Math.min(value.bottom,value.frameBottom)<value.screen-1 ||
+          (value.color==="rgba(0, 0, 0, 0)" && value.image==="none"))
+        return ["Canvas page ground short "+JSON.stringify({device,phase,value})];
+      return [];
+    };
+    const observe=async(height:number,phase:string)=>{
+      const key=device+"-"+height;
+      await page.waitForFunction(k=>(globalThis as any).lakeFill.samples[k]?.later,key,{timeout:7000});
+      const pair=await page.evaluate(k=>(globalThis as any).lakeFill.samples[k],key);
+      issues.push(...measure(pair.first,phase+" first"),...measure(pair.later,phase+" after 2 s"));
+      await page.locator(selectors.phone).scrollIntoViewIfNeeded();
+      await picture(page,screen+"-"+phase);
+    };
+    try {
+      await page.addInitScript(watchCanvasFill,{frame:selectors.frame,phone:selectors.phone,ground});
+      await open(small);
+      for (const height of width===390 ? [844,900,1000,800] : [900,1000,800]) {
+        if (page.viewportSize()!.height!==height) await page.setViewportSize({width,height});
+        await observe(height,"height-"+height);
+      }
+      const live=async()=>measure(await page.evaluate(()=>(globalThis as any).lakeFill.read()),"current");
+      issues.push(...await plant(page,frame.locator(ground),"Canvas",screen+" page shrunk inside white frame",
+        {css:"transform-origin:top;transform:scaleY(.1)"},live));
+
+      await open(tall);
+      await page.waitForFunction(({frame,phone})=>{
+        const doc=(globalThis as any).document, pane=doc.querySelector(phone);
+        const images=doc.querySelector(frame)?.contentDocument?.querySelectorAll('[data-question-id="tall"] img');
+        return images?.length>=5 && [...images].every(img=>img.complete && img.naturalWidth) &&
+          pane.scrollHeight>pane.clientHeight+1;
+      },{frame:selectors.frame,phone:selectors.phone});
+      const pane=page.locator(selectors.phone);
+      await pane.evaluate((el:any)=>{el.scrollTop=el.scrollHeight;});
+      await page.evaluate(stable);
+      const scroll=await pane.evaluate((el:any)=>({top:el.scrollTop,height:el.scrollHeight,screen:el.clientHeight}));
+      if (scroll.top<=0) issues.push("Canvas long page cannot scroll "+JSON.stringify(scroll));
+      await pane.scrollIntoViewIfNeeded();
+      await picture(page,screen+"-long");
+      await pane.evaluate((el:any)=>{el.scrollTop=0;});
+      const row=page.locator('[data-outline-qid="tall"] > [data-outline-row]');
+      await row.click();
+      await row.and(page.locator('[aria-pressed="true"]')).waitFor();
+      await row.press("Delete");
+      await row.waitFor({state:"detached"});
+      await frame.locator('[data-question-id="tall"]').waitFor({state:"detached"});
+      await observe(800,"after-delete");
+      issues.push(...await live());
+    } finally { await page.context().close(); }
+  }
+  check(!issues.length,"Canvas page background",issues);
+}
+
+async function liveSeparator(lake:Lake) {
+  const {page}=await privateEditor(lake,lake.id);
+  const screen="section-layers-live-separator", pattern="**"+sectionPath(lake.id)+"/usage*";
+  const notice=page.locator("[data-insp-live-notice]");
+  const label=notice.locator("[data-insp-live-text]"), copy=notice.locator("[data-insp-edit-copy]");
+  const read=async(loaded:boolean)=>{
+    const state=await notice.evaluate((el:any)=>{
+      const win=el.ownerDocument.defaultView;
+      const visible=(node:any)=>node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        node.getBoundingClientRect().height>0;
+      const generated:string[]=[];
+      for (const node of [el,...el.querySelectorAll("*")]) {
+        if (!visible(node)) continue;
+        for (const side of ["::before","::after"]) {
+          const style=win.getComputedStyle(node,side);
+          if (style.display!=="none" && style.visibility==="visible" && style.opacity!=="0" && style.content.includes("·"))
+            generated.push(style.content);
+        }
+      }
+      const button=el.querySelector("[data-insp-edit-copy]");
+      const text=visible(el) ? el.innerText : "";
+      return {text,generated,dots:([text,...generated].join("").match(/·/g) || []).length,
+        copy:visible(button) ? button.innerText.trim() : ""};
+    });
+    return state.dots===(loaded ? 1 : 0) && state.copy===(loaded ? "Edit a copy" : "") &&
+      (!loaded || state.text.includes("Used in 1 live funnel")) ? [] :
+      ["Words live separator and Edit a copy must appear together "+JSON.stringify({loaded,state})];
+  };
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  try {
+    await page.goto(editSection(lake.id));
+    await waitForUsage(page);
+    await copy.waitFor();
+    const issues=await read(true);
+    const {pressUsage,dismiss,list}=usageControls(page);
+    await page.route(pattern,async route=>{ await held; await route.fallback(); });
+    const pending=page.waitForRequest(pattern);
+    await pressUsage();
+    const request=await pending;
+    await dismiss();
+    await list.waitFor({state:"hidden"});
+    await page.evaluate(stable);
+    if (await notice.isVisible()) await notice.scrollIntoViewIfNeeded();
+    await picture(page,screen+"-waiting");
+    issues.push(...await read(false));
+    if (await label.isVisible())
+      issues.push(...await plant(page,label,"Words",screen+" stranded dot",{text:"Used in 1 live funnel ·"},()=>read(false)));
+    release();
+    const response=await request.response();
+    check(response?.ok(),"Live usage refresh",response?.status());
+    await copy.waitFor();
+    await notice.scrollIntoViewIfNeeded();
+    await picture(page,screen+"-ready");
+    issues.push(...await plant(page,copy,"Words",screen+" missing Edit a copy",{css:"display:none"},()=>read(true)));
+    check(!issues.length,"Live separator",issues);
+  } finally { release(); await page.context().close(); }
+}
+
+type CreationField="plain"|"display_mode"|"continue_timing"|"subheadline_text";
+async function changeCreationField(page:Page,field:CreationField,reset:boolean) {
+  const panel=page.locator('[data-insp-entry="section-settings"]:visible').first();
+  const tab=field==="continue_timing" ? "Timing" : "Content";
+  if (!await panel.isVisible()) await page.locator(selectors.section).first().click();
+  const button=panel.locator('[data-insp-tab-btn="'+tab+'"]');
+  if (await button.isVisible() && await button.getAttribute("aria-selected")!=="true") await button.click();
+  const reveal=async(control:Locator)=>{
+    await control.waitFor({state:"attached"});
+    const folded=control.locator("xpath=ancestor::details[not(@open)]");
+    for (let i=0;i<6 && await folded.count();i++) await folded.first().locator("xpath=./summary").click();
+  };
+  if (field==="display_mode") {
+    const row=panel.locator('[data-insp-control="screen-settings/look/show-as"]').first();
+    await reveal(row);
+    const choice=reset ? "A screen" : "A pop-up";
+    await row.getByRole("button",{name:choice,exact:true}).click();
+  } else if (field==="continue_timing") {
+    const radio=panel.locator('[data-insp-control$="/when-to-move-on"] [data-l4="move-on"][value="'+(reset?"tap":"timer")+'"]').first();
+    await reveal(radio);
+    await radio.locator("xpath=parent::label").click();
+    check(await radio.isChecked(),"Timing choice",await panel.innerText());
+  } else if (field==="subheadline_text") {
+    const sub=page.locator("#lg-section-subheadline");
+    await reveal(sub);
+    await sub.fill(reset ? "" : "First light");
+    await sub.press("Tab");
+  }
+  await page.evaluate(stable);
+}
+
+// Compare the actual stored columns with the pre-change creation defaults.
+// SQL NULL is how an ordinary screen and an empty set of overrides are stored.
+function creationColumns(stage:Stage,id:string):Obj {
+  const row=stage.db.prepare(`SELECT section_name,headline_text,subheadline_text,activity,vertical,
+    display_mode,continue_timing_json,dyn_json,status,design_overrides_json,content_json,
+    continue_mode,address_validation_enabled,image_json FROM leadgen_sections WHERE public_id=?`).get(id) as Obj;
+  return {...row,content_json:JSON.parse(row.content_json),continue_timing_json:JSON.parse(row.continue_timing_json ?? "null")};
+}
+async function confirmedCreation(page:Page,screen:string) {
+  const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+  await page.locator(saveButton).click();
+  if (await loaded) await waitForUsage(page);
+  const issues:unknown[]=await statePicture(page,screen);
+  issues.push(...await feedbackLine(page,"Saved.",screen));
+  if (!await page.locator(saveButton).isDisabled() || await page.getByText("Save not confirmed. Try again.",{exact:true}).isVisible())
+    issues.push({rule:"Creation still unsaved",text:await page.locator("body").innerText()});
+  return issues;
+}
+
+async function creationDefaults(lake:Lake,field:CreationField) {
+  const {stage}=lake, {page}=await privateEditor(lake,"new");
+  const plain=field==="plain", name="Shore "+field.replaceAll("_"," "), title="Along the shore";
+  const screen="section-layers-create-reset-"+field.replaceAll("_","-"), issues:unknown[]=[];
+  const defaults={section_name:name,headline_text:title,subheadline_text:null,activity:"Sample",vertical:"Sample",
+    display_mode:"screen",continue_timing:null,dyn:{},continue_mode:"button",address_validation_enabled:false,
+    design_overrides:null,answer_maps:[],selected_offers:[]};
+  const baseline={section_name:name,headline_text:title,subheadline_text:null,activity:"Sample",vertical:"Sample",
+    display_mode:null,continue_timing_json:null,dyn_json:null,status:"active",design_overrides_json:null,
+    content_json:{components:[
+      {type:"QuestionHeadline",question_id:"q_bound_headline",bind:"section_headline"},
+      {type:"Subheadline",question_id:"q_bound_subheadline",bind:"section_subheadline"}
+    ]},continue_mode:"button",address_validation_enabled:0,image_json:null};
+  const posts:{sent:Obj;status:number;tag:string|null}[]=[], patches:{sent:Obj;match?:string;status:number}[]=[];
+  try {
+    await fillNewSection(page,name,title);
+    if (!plain) await changeCreationField(page,field,false);
+    await page.route(url=>url.pathname===createPath || url.pathname===sectionPath(posts[0]?.sent.public_id),async route=>{
+      const req=route.request(), method=req.method();
+      if (method!=="POST" && method!=="PATCH") return route.fallback();
+      const path=new URL(req.url()).pathname;
+      const reply=await stage.ask(path,{method,headers:req.headers(),body:req.postData()});
+      const body=Buffer.from(await reply.arrayBuffer());
+      if (method==="POST") {
+        posts.push({sent:JSON.parse(req.postData()!),status:reply.status,tag:reply.headers.get("etag")});
+        if (!plain && posts.length===1) return route.abort("failed");
+      } else patches.push({sent:req.postDataJSON(),match:req.headers()["if-match"],status:reply.status});
+      await route.fulfill({status:reply.status,headers:Object.fromEntries(reply.headers),body});
+    });
+    if (!plain) {
+      const failed=page.waitForEvent("requestfailed",{predicate:r=>r.method()==="POST" && new URL(r.url()).pathname===createPath});
+      await page.locator(saveButton).click();
+      await failed;
+      const message="Save not confirmed. Try again.";
+      await page.getByText(message,{exact:true}).first().waitFor();
+      issues.push(...await statePicture(page,screen+"-lost"),...await feedbackLine(page,message,screen+"-lost"));
+      const first=posts[0]!;
+      check(first.status===201,"First creation stored before losing reply",posts);
+      const original=creationColumns(stage,first.sent.public_id);
+      const changed=field==="display_mode" ? original.display_mode==="popup" :
+        field==="continue_timing" ? original.continue_timing_json?.mode==="timer" : original.subheadline_text==="First light";
+      check(changed && await page.locator(saveButton).isEnabled(),"Initial creation value",{field,original,posts});
+      await changeCreationField(page,field,true);
+    }
+    issues.push(...await confirmedCreation(page,screen));
+    const id=posts[0]?.sent.public_id, last=posts.at(-1)?.sent;
+    check(id && last && posts[0]?.status===201,"Create request",posts);
+    const stored=creationColumns(stage,id), rows=byName(stage,name);
+    const missing=posts.flatMap(({sent},i)=>Object.entries(defaults)
+      .filter(([key,v])=>!(key in sent) || ((i>0 || key!==field) && !isDeepStrictEqual(sent[key],v)))
+      .map(([key])=>({attempt:i+1,key})));
+    if (missing.length || posts.some(p=>!p.sent.content_json) || rows.length!==1 || rows[0]?.public_id!==id ||
+        posts.length!==(plain ? 1 : 2) || posts.some(p=>p.sent.public_id!==id || !p.tag) ||
+        !page.url().includes("/sections/"+id+"/edit") || !isDeepStrictEqual(stored,baseline))
+      issues.push({rule:"Complete creation with unchanged default storage",field,missing,posts,rows,baseline,stored});
+    if (plain ? patches.length!==0 : posts[1]?.status!==200 || posts[1]?.tag!==posts[0]?.tag ||
+        patches.length!==1 || patches[0]?.status!==200 || patches[0]?.match!==posts[1]?.tag ||
+        patches[0]?.sent[field]!==defaults[field])
+      issues.push({rule:"Restore the cleared field once with the replay revision",field,posts,patches});
+    check(!issues.length,"New section "+field,issues);
+  } finally { await page.context().close(); }
+}
+
+// Keep the newly created editor alive by continuing to type after the
+// handler commits. A reload between these presses would mask a missing ETag.
+async function creationGuard(lake:Lake,mode:"lost"|"conflict") {
+  const {stage}=lake, {page}=await privateEditor(lake,"new");
+  const screen="section-layers-create-guard-"+mode, issues:unknown[]=[];
+  const name="New path "+mode, draft="New shore "+mode, otherName="Other shore";
+  let release!:()=>void, received!:(value:{id:string;status:number;tag:string|null})=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const ready=new Promise<{id:string;status:number;tag:string|null}>(resolve=>{received=resolve;});
+  try {
+    await fillNewSection(page,name,"On the lake");
+    const save=page.locator(saveButton), field=page.locator(nameField);
+    stage.hook.beforeReply=async(write,response)=>{
+      if (write.path!==createPath || write.method!=="POST") return;
+      const record=await response.json() as Obj;
+      received({id:record.public_id,status:response.status,tag:response.headers.get("etag")});
+      await held;
+    };
+    const delivered=page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname===createPath,
+      {timeout:12000}).catch(()=>null);
+    await save.click();
+    const first=await Promise.race([ready,delivered.then(()=>null)]);
+    check(first && first.status===201 && first.id && savedName(stage,first.id)===name,"New section before response",{first,writes:page.sent});
+    const {id}=first, path=sectionPath(id);
+    const current=await stage.ask(path,{method:"GET"});
+    const tag=current.headers.get("etag");
+    if (current.status!==200 || !tag || first.tag!==tag) issues.push({rule:"201 carries GET revision",first,tag});
+    await enterName(page,draft);
+    issues.push(...await statePicture(page,screen+"-pending"));
+    // Changing the edit URL in place is fine. Reloading would fetch a fresh revision.
+    await page.evaluate(()=>{(globalThis as any).lakeCreationDraft=true;});
+    const reloaded=()=>page.evaluate(()=>!(globalThis as any).lakeCreationDraft);
+    release();
+    const response=await delivered;
+    await response?.finished();
+    delete stage.hook.beforeReply;
+    await page.waitForFunction(selector=>{
+      const win=globalThis as any;
+      return !win.document.body.inert && win.document.querySelector(selector)?.disabled===false;
+    },saveButton);
+    let navigated=await reloaded();
+    check(!navigated && await field.inputValue()===draft && savedName(stage,id)===name,
+      "Typing survives the creation response",{first,navigated,draft:await field.inputValue(),stored:savedName(stage,id)});
+    if (mode==="conflict") {
+      const other=(await privateEditor(lake,id)).page;
+      try {
+        await other.goto(editSection(id));
+        await waitForUsage(other);
+        await enterName(other,otherName);
+        await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
+        await waitForUsage(other);
+        check(savedName(stage,id)===otherName,"Another window changed the same column",other.sent.filter(w=>w.path===path));
+      } finally { await other.context().close(); }
+    }
+    const attempts:Obj[]=[];
+    let read=false;
+    page.on("response",r=>{
+      if (r.request().method()==="GET" && new URL(r.url()).pathname===path && r.ok()) read=true;
+    });
+    await page.route(url=>url.pathname===path,async route=>{
+      const req=route.request();
+      if (req.method()!=="PATCH") return route.fallback();
+      const result=await stage.ask(path,{method:"PATCH",headers:req.headers(),body:req.postData()});
+      const body=Buffer.from(await result.arrayBuffer());
+      attempts.push({match:req.headers()["if-match"],sent:req.postDataJSON(),status:result.status});
+      if (mode==="lost" && attempts.length===1) return route.abort("failed");
+      await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body});
+    });
+    const expected=mode==="lost" ? "Save not confirmed. Try again." : conflictLine;
+    await save.click();
+    await page.getByText(expected,{exact:true}).first().waitFor({timeout:3500}).catch(()=>{});
+    const stored=savedName(stage,id), typed=await field.inputValue();
+    navigated=await reloaded();
+    if (attempts.length!==1 || !tag || attempts[0]?.match!==tag || attempts[0]?.sent.section_name!==draft ||
+        (mode==="lost" ? attempts[0]?.status!==200 || stored!==draft :
+          ![409,412].includes(attempts[0]?.status) || stored!==otherName) ||
+        typed!==draft || !await save.isEnabled() || navigated)
+      issues.push({rule:"First PATCH guarded by creation revision",attempts,first,tag,typed,stored,navigated});
+    issues.push(...await statePicture(page,screen),...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
+    if (mode==="lost" && await save.isEnabled()) {
+      read=false;
+      issues.push(...await confirmedCreation(page,screen+"-retry"));
+      const matches=byName(stage,draft);
+      if (!read || attempts.length!==1 || matches.length!==1 || matches[0]?.public_id!==id ||
+          !page.url().includes("/sections/"+id+"/edit") || await field.inputValue()!==draft)
+        issues.push({rule:"Recover the committed PATCH on the first retry",attempts,matches,read,url:page.url()});
+    }
+    const posts=page.sent.filter(w=>w.method==="POST" && w.path===createPath);
+    if (posts.length!==1) issues.push({rule:"Create once",posts});
+    check(!issues.length,"New section revision "+mode,issues);
+  } finally {
+    release();
+    delete stage.hook.beforeReply;
+    await page.context().close();
+  }
+}
+
+async function narrowBadge(lake:Lake) {
+  // The field has its own 140 px width. A custom height makes the size
+  // badge available even where the older width picker starts at 200 px.
+  const id=await lake.stage.section("Narrow field",[
+    {type:"Stack",question_id:"group",props:{gap_px:40},children:[
+      text("above","Travel plans"),
+      {type:"FreeTextQuestion",question_id:"origin",internal_field:"origin",answer_type:"string",
+        props:{label:"Origin"},look:{input:{"size.width":"140px"}},
+        design_overrides:{size:{height:{custom_px:56}}}},
+      text("west","Air"),text("east","Air")
+    ]},go_on()
+  ],{activity:"Sample",vertical:"Sample"});
+  const {page}=await privateEditor(lake,id);
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await page.locator(selectors.section).first().click();
+    await page.frameLocator(selectors.frame).locator('[data-question-id="east"]').waitFor();
+    // Opening the canvas can replace the first drawing. Arrange the
+    // neighbours only after the field survives a full preview debounce.
+    await page.waitForFunction(selector=>{
+      const win=globalThis as any, doc=win.document.querySelector(selector)?.contentDocument;
+      const field=doc?.querySelector('input[data-question-id="origin"]');
+      if (!field || doc.fonts.status!=="loaded") return false;
+      if (win.lakeField!==field) {
+        win.lakeField=field;
+        win.lakeFieldSince=win.performance.now();
+      }
+      return win.performance.now()-win.lakeFieldSince>=450;
+    },selectors.frame);
+    const issues=await customBadge(page,canvasSelectors);
+    await picture(page,"canvas-phone-custom-badge");
+    check(!issues.length,"Canvas narrow custom width",issues);
+  } finally { await page.context().close(); }
 }
