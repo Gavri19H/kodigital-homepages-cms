@@ -625,7 +625,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   // identifiers and moment facts survive a redirect; the ticket stays here.
   const mount: typeof mountPayment = (...args) => {
     const [, hostRuntime, , state, , req, , sectionIndex, active, , facts] = args;
-    const receiptOnly = primaryPaid && req.mode === "buy";
+    const receiptOnly = false;
     if (receiptOnly && !purchase) return;
     const provider = hostRuntime.payment;
     if (provider) {
