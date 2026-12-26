@@ -125,7 +125,7 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
   // the drawers; with nothing stored there the page root's values are read as before.
   const chartStyle = getComputedStyle(root), pageStyle = getComputedStyle(document.documentElement);
   const theme = { getPropertyValue: (name: string) => chartStyle.getPropertyValue(name).trim() || pageStyle.getPropertyValue(name) };
-  const motion = matchMedia("(min-width: 99999px)");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const option = comp.dyn?.count_up;
   const spans = comp.dyn?.vars?.spans ?? {};
   const text = window.__LG_DYN__.l6Text;

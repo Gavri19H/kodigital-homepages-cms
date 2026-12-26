@@ -16,7 +16,7 @@ function pulseWhenFull(root: HTMLElement, full: boolean): void {
     const style = document.createElement("style");
     style.setAttribute("id", "lg-dyn-ring-pulse");
     // l5/theme-motion.ts:102,107. A ring can use the pulse without a motion theme.
-    style.textContent = `@media (min-width: 1px){
+    style.textContent = `@media (prefers-reduced-motion:no-preference){
       @keyframes lg-dyn-pulse{50%{transform:scale(1.04)}}
       [${marker}]{animation:lg-dyn-pulse 1.6s ease-in-out 1}
     }`;

@@ -151,7 +151,7 @@ export const COUNTDOWN_ANIMATION_CSS =
   // Paused (a hidden tab): the countdown script marks an ancestor.
   "[data-lg-rd-paused] .lg-ra-prog,[data-lg-rd-paused] .lg-ra-fill,[data-lg-rd-paused] .lg-ra-logo,[data-lg-rd-paused] .lg-ra-spin,[data-lg-rd-paused] .lg-ra-dot{animation-play-state:paused}" +
   // "Reduce motion": nothing moves; the ring and bar show their current state.
-  "@media (min-width: 99999px){" +
+  "@media (prefers-reduced-motion:reduce){" +
   ".lg-ra-prog,.lg-ra-fill,.lg-ra-logo,.lg-ra-spin,.lg-ra-dot{animation:none!important}" +
   `.lg-ra-prog{stroke-dashoffset:calc(${RING_CIRCUMFERENCE}px * var(--lg-ra-p,0))}` +
   ".lg-ra-fill{width:calc(100% * var(--lg-ra-p,0))}" +

@@ -37,7 +37,7 @@ ${parent} [data-lg-story-bars],[data-lg-show-as="slides"] [data-lg-story-preview
     css += `@keyframes ${name}{${frames}}${item}:nth-child(${index + 1}){${hidden("")};animation:${name} ${total}s linear ${delay}s ${loop ? "infinite" : "1"} forwards}`;
     elapsed += dwell;
   }
-  css += `@media(min-width: 99999px){${item}{animation-timing-function:step-end!important}}`;
+  css += `@media(prefers-reduced-motion:reduce){${item}{animation-timing-function:step-end!important}}`;
   const active = "var(--lg-dyn-role-brand_primary,currentColor)";
   const neutral = "var(--lg-dyn-role-border,#d8dde6)";
   function progress(index: number, type: "bars" | "dots") {

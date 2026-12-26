@@ -20,7 +20,7 @@ export function stagePreview(count: number, options: StageOptions) {
   const peek = "opacity:1;visibility:visible;transform:translateX(calc(100% + var(--lg-space-sm,.75rem)))";
   if (!dwell) {
     const name = "lg-plan-preview-in-" + key;
-    return { key, allRows: false, css: '<style>@media(min-width: 1px){@keyframes ' + name +
+    return { key, allRows: false, css: '<style>@media(prefers-reduced-motion:no-preference){@keyframes ' + name +
       '{from{opacity:' + opacity + ';transform:' + coming + '}to{' + shown + '}}' + row + ':first-child{animation:' + name + ' ' + duration +
       's var(--lg-dyn-motion-ease,ease-out) both}}</style>' };
   }
@@ -49,6 +49,6 @@ export function stagePreview(count: number, options: StageOptions) {
   const tabs = Array.from({ length: count }, (_, i) => pct(i * dwell) + "{width:" + (i + 1) * 100 / count + "%}");
   css += "@keyframes " + bar + "{" + tabs.join("") + "100%{width:100%}}" + root +
     ' [role="progressbar"]{animation:' + bar + " " + total + "s step-end both}";
-  css += "@media(min-width: 99999px){" + row + "{animation-timing-function:step-end}}";
+  css += "@media(prefers-reduced-motion:reduce){" + row + "{animation-timing-function:step-end}}";
   return { key, allRows: true, css: "<style>" + css + "</style>" };
 }

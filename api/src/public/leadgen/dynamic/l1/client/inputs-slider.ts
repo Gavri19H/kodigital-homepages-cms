@@ -21,7 +21,7 @@ const growingHandle = "l1-slider-handle-growing";
 // Add scale AFTER the handle's existing transform. Its centring translation,
 // and the radial handle's rotation and orbit, keep tracking the real value.
 const sliderCss = `
-@media (min-width: 1px){
+@media (prefers-reduced-motion:no-preference){
   @keyframes l1-slider-grow{from{transform:scale(1)}to{transform:scale(1.22)}}
   .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
 }`;
@@ -287,7 +287,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
     track.style.setProperty("--l1-track-height", getComputedStyle(track).height);
     track.style.height = "calc(var(--l1-track-height) * " + scale + ")";
   }
-  const reduced = typeof matchMedia === "function" ? matchMedia("(min-width: 99999px)") : undefined;
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   const dial = el.querySelector<HTMLElement>(".lg-range-radial-outer");
   if (look.look === "ruler") {
     const surface = dial ?? track;

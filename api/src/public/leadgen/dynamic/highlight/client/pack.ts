@@ -143,7 +143,7 @@ function bindHighlight(host: HTMLElement, props: Props, count?: CountUp) {
     if (!count || visit !== undefined) return;
     visit = index;
     // Follow l3/client/count-up.ts for the theme's reduced-motion override and deferred entry.
-    if (typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches
+    if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
       && getComputedStyle(document.documentElement).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0") {
       host.dataset.lgCountup = "done";
       return;

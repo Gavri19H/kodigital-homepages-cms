@@ -57,7 +57,7 @@ function clearToast(animate = false): void {
   validToast = undefined;
   if (toast?.parentNode) {
     if (animate && (toastLeave === "fade_out" || toastLeave === "drop_down")
-        && !window.matchMedia?.("(min-width: 99999px)").matches) {
+        && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       leaveToast(toast);
       return;
     }
@@ -395,7 +395,7 @@ export const css = `
 #lg-funnel-root:has(> ${openSheet}) > [data-l2-toast=bottom] {
   top:max(1rem,env(safe-area-inset-top));bottom:auto
 }
-@media (min-width: 1px) {
+@media (prefers-reduced-motion:no-preference) {
   [data-l2-toast] {animation:lg-l2-toast-in var(--lg-dyn-motion-ms,var(--lg-transition-step)) ease-out}
   @keyframes lg-l2-toast-in {from {transform:translateY(.5rem);opacity:var(--lg-dyn-motion-from-opacity,inherit)}}
 }

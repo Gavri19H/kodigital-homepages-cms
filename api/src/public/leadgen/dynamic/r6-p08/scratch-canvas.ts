@@ -85,7 +85,7 @@ export const scratchCanvasScript = `
       var old = delays.get(child);
       if (old && old.delay === delay) return;
       if (old && old.animation) old.animation.cancel();
-      var reduce = window.matchMedia && window.matchMedia('(min-width: 99999px)').matches;
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var animation = !reduce && child.animate && child.animate([{opacity:0}, {opacity:1}],
         { delay: delay, duration: 160, fill: 'backwards' });
       delays.set(child, { delay: delay, animation: animation });
@@ -150,7 +150,7 @@ export const scratchCanvasScript = `
     cover.addEventListener('dblclick', function () {
       cover.hidden = true; cover.style.display = 'none';
       if (!stars && !scratch.confetti) return;
-      var reduced = window.matchMedia && window.matchMedia('(min-width: 99999px)').matches;
+      var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduced) return;
       for (var i = 0; i < 14; i++) {
         var bit = doc.createElement('i');

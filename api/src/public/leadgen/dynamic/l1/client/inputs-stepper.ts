@@ -34,14 +34,14 @@ const liveLineLookCss = `
 const liveLineMotionCss = `
 @keyframes l1-live-fade-up{from{opacity:0;transform:translateY(var(--lg-space-sm))}}
 @keyframes l1-live-slide-down{from{transform:translateY(calc(-1 * var(--lg-space-md)))}}
-@media (min-width: 1px){
+@media (prefers-reduced-motion: no-preference){
   [data-l1-live-appears="fade_up"]:not([hidden]){animation:l1-live-fade-up var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,ease-out)}
   [data-l1-live-appears="slide_down"]:not([hidden]){animation:l1-live-slide-down var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,ease-out)}
 }
 `;
 
 function countLiveLine(host: HTMLElement, write: (lines: string[]) => void) {
-  const reduced = typeof matchMedia === "function" ? matchMedia("(min-width: 99999px)") : undefined;
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   let target: string[] = [];
   let frame: number | undefined;
   return (lines: string[]) => {

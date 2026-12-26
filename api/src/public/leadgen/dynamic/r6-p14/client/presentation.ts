@@ -11,7 +11,7 @@ export const ACCOUNT_CSS = `
 [data-account-nudged]{translate:var(--account-x) var(--account-y)}
 [data-account-reveal]{cursor:pointer;min-height:2.5rem;margin-inline-start:.25rem;color:inherit;background:transparent;border:0;text-decoration:underline}
 [data-account-waiting]{opacity:0}
-@media(min-width: 99999px){[data-account-waiting]{opacity:1}}
+@media(prefers-reduced-motion:reduce){[data-account-waiting]{opacity:1}}
 `;
 
 // The canvas and Play use the same question IDs as the visitor page. Work on each
@@ -98,7 +98,7 @@ export function drawAccount(root: ParentNode, parts: NonNullable<ReturnType<type
     if (!outer || !settings.pull_up) edge(first, "margin-block-start", first.previousElementSibling);
     edge(last, "margin-block-end", last.nextElementSibling);
   }
-  if (first && view && !view.matchMedia("(min-width: 99999px)").matches &&
+  if (first && view && !view.matchMedia("(prefers-reduced-motion: reduce)").matches &&
       (settings.enter || settings.start || settings.delay_s || settings.loop)) {
     const theme = view.getComputedStyle(first);
     const duration = Number.parseFloat(theme.getPropertyValue("--lg-dyn-motion-ms"));

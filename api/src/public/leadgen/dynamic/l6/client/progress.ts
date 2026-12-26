@@ -340,7 +340,7 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter" | "prog
         host.setAttribute("aria-label", "Progress");
         host.setAttribute("aria-valuemin", "0");
       });
-      const motion = matchMedia("(min-width: 99999px)");
+      const motion = matchMedia("(prefers-reduced-motion: reduce)");
       draw = () => {
         // A page may enter several sections. Only the engine's current one advances progress.
         const current = config.sections[engine.current()];

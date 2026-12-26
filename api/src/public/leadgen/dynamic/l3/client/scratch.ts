@@ -52,7 +52,7 @@ const textTypes = ["TextBlock", "QuestionHeadline", "Subheadline"];
 // L6a-24: "Turn on Continue" marks the card while it is still covered.
 const CONTINUE_MARK = "data-lg-scratch-continue";
 let engine: LgDynEngineApi | undefined;
-const reduced = "(min-width: 99999px)";
+const reduced = "(prefers-reduced-motion: reduce)";
 // Hand hint and confetti take only theme colours.
 const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotate(-12deg)}50%{transform:translateX(70%) rotate(8deg)}}"
   + "[data-lg-scratch-hint]{position:absolute;left:50%;top:58%;z-index:3;width:3rem;height:3rem;margin:-1.5rem;pointer-events:none;"

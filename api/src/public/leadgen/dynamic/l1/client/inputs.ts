@@ -303,7 +303,7 @@ function decorateLookup(el: HTMLElement, motion: LookupMotion | undefined): void
     }
     animations.get(input)?.cancel();
     if (!input.value || typeof input.animate !== "function" ||
-        (typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches)) return;
+        (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
     const stagger = mode === "one_by_one";
     const animation = input.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: stagger ? 120 : 200, delay: stagger ? nextBox * 120 : 0, easing: "ease-out", fill: "backwards",

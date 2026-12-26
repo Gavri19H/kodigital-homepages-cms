@@ -38,7 +38,7 @@ function countAmount(node: HTMLElement, from: number, to: number, currency: Offe
   draw?: (cents: number) => void): void {
   const progress = () => (Date.now() - start) / 600;
   const initial = progress();
-  if (initial >= 1 || (typeof matchMedia == "function" && matchMedia("(min-width: 99999px)").matches)) return;
+  if (initial >= 1 || (typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
   const end = node.textContent;
   function frame(t: number, done = false): void {
     const cents = done ? to : Math.round(from + (to - from) * t * (2 - t));

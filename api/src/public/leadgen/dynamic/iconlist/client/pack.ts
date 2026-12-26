@@ -21,7 +21,7 @@ function staggerTicks(root: HTMLElement, gap?: number): void {
   if (!document.getElementById(id)) {
     const sheet = document.createElement("style");
     sheet.setAttribute("id", id);
-    sheet.setAttribute("media", "(min-width: 1px)");
+    sheet.setAttribute("media", "(prefers-reduced-motion: no-preference)");
     // Same visibility and theme entry animations as l2/shared/choice-look-css.ts:48–56.
     sheet.textContent = `
 @keyframes lg-iconlist-tick-show{from{visibility:hidden}to{visibility:visible}}

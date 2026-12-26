@@ -214,7 +214,7 @@ function applySwitchLook(label: HTMLLabelElement, input: HTMLInputElement): void
   margin-inline-start:1em;background:var(--lg-dyn-ink-on-brand_primary,var(--lg-dyn-role-button_primary_text,var(--lg-card)))
 }
 [data-l2-switch] [data-l2-tick]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-@media (min-width: 1px){
+@media (prefers-reduced-motion:no-preference){
   [data-l2-switch] [data-l2-tick]::before{transition:margin-inline-start .15s ease}
 }`;
   document.head.append(style);

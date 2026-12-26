@@ -26,7 +26,7 @@ export const iconlistStyleCss = `
 .lg-text-list[data-p05-marker="tick"]>.lg-text-li::before{content:'✓'}
 .lg-text-list[data-p05-marker="dot"]>.lg-text-li::before{content:'•'}
 .lg-text-list[data-p05-marker="number"]>.lg-text-li::before{content:counter(p05-iconlist) '.'}
-@media(min-width: 1px){
+@media(prefers-reduced-motion:no-preference){
 @keyframes lg-p05-list-enter{from{opacity:0}to{opacity:1}}
 .lg-text-list[data-p05-reveal-active]>.lg-text-li{animation:lg-p05-list-enter var(--lg-dyn-motion-ms,300ms) ease-out backwards;animation-delay:calc(var(--lg-p05-gap,.3s)*var(--lg-p05-item,0))}
 }

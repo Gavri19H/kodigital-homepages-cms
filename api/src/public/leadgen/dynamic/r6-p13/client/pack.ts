@@ -19,7 +19,7 @@ const css = `
 @keyframes p13-exit-rise{from{transform:translateY(100vh)}}
 @keyframes p13-exit-pop{0%{opacity:0;transform:scale(.8)}70%{transform:scale(1.04)}}
 @keyframes p13-exit-drop{to{opacity:0;transform:translateY(100vh)}}
-@media (min-width: 99999px){.lg-dyn-popup-host>[data-lg-section][data-p13-appear],.lg-dyn-popup-closing>[data-lg-section][data-p13-leave]{animation:none}}
+@media (prefers-reduced-motion: reduce){.lg-dyn-popup-host>[data-lg-section][data-p13-appear],.lg-dyn-popup-closing>[data-lg-section][data-p13-leave]{animation:none}}
 `;
 const sheet = document.createElement("style");
 sheet.setAttribute("id", "lg-dyn-r6-p13");

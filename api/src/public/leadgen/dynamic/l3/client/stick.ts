@@ -53,7 +53,7 @@ const arriveCss = `
 @keyframes lg-stick-in-top{from{transform:translateY(-100%)}}
 [data-lg-stick-arriving=bottom]{animation:lg-stick-in-bottom var(--lg-dyn-motion-ms,300ms) var(--lg-dyn-motion-ease,ease-out)}
 [data-lg-stick-arriving=top]{animation:lg-stick-in-top var(--lg-dyn-motion-ms,300ms) var(--lg-dyn-motion-ease,ease-out)}
-@media (min-width: 99999px){[data-lg-stick-arriving]{animation:none}}`;
+@media (prefers-reduced-motion:reduce){[data-lg-stick-arriving]{animation:none}}`;
 const hideCss = `
 [data-lg-stick-hidden]{visibility:hidden!important;pointer-events:none!important}`;
 
@@ -76,7 +76,7 @@ function stickMotion(el: HTMLElement, phase: "in" | "out", edge: Edge) {
   const scheduled = enter && !!delay && el.getAttribute("data-lg-motion") === "in";
   const ms = parseFloat(duration || css.getPropertyValue("--lg-dyn-motion-ms") || "300ms")
     + (scheduled ? 0 : parseFloat(delay || "0ms"));
-  const reduced = window.matchMedia?.("(min-width: 99999px)");
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   // A missing look keeps the legacy arrival. An explicit instant arrival skips it.
   if (type === "none" || !ms || reduced?.matches) return null;
 
@@ -97,7 +97,7 @@ function stickMotion(el: HTMLElement, phase: "in" | "out", edge: Edge) {
   const wait = scheduled ? "0ms" : `var(${prefix}delay_ms,0ms)`;
   addCss(`
 @keyframes ${name}{${enter ? "from" : "to"}{${frame}}}
-@media (min-width: 1px){
+@media (prefers-reduced-motion:no-preference){
 ${target}[${motionAttr}=${name}]{animation:${name} ${timing} ${wait} both${enter ? "" : ";pointer-events:none!important"}}
 }`);
   return { name, ms, reduced };
@@ -432,7 +432,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
         const motion = stickMotion(el, "in", edge);
         if (motion === undefined) {
           // Without its animation (arriveCss) the arrival would never end, and the part's loop never start.
-          if (window.matchMedia?.("(min-width: 99999px)")?.matches) continue;
+          if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) continue;
           // Legacy Slides in ends on the first animationend, including a child's, but not that of its own Shine (a pseudo-element).
           el.setAttribute("data-lg-stick-arriving", edge);
           el.addEventListener("animationend", function end(event) {

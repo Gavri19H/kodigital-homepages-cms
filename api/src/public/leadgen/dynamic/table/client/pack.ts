@@ -83,7 +83,7 @@ const hooks: Partial<LgDynHooks> = {
 
     // Match l5/client/motion.ts:155–166 (including a preference change)
     // and :178–180 for the theme's entry duration.
-    const reduced = matchMedia("(min-width: 99999px)");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     if (reduced.matches) return;
     const theme = getComputedStyle(document.documentElement);
     const ms = parseFloat(theme.getPropertyValue("--lg-dyn-motion-ms"));

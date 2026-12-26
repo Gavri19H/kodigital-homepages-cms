@@ -94,7 +94,7 @@ function toastAnimation(selector: string, name: string, frames: string | null): 
   if (frames === null) return `${selector}{animation:none}`;
   return `@keyframes ${name}{${frames}}`
     + `${selector}{animation:${name} var(--lg-dyn-motion-ms,var(--lg-transition-step)) ease-out both}`
-    + `@media (min-width: 99999px){${selector}{animation:none}}`;
+    + `@media (prefers-reduced-motion: reduce){${selector}{animation:none}}`;
 }
 
 function toastCss(value: Record<string, unknown>): string {

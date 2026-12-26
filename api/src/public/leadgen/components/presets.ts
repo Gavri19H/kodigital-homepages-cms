@@ -1994,7 +1994,7 @@ export function renderTwoButtonYesNo(
   };
   return (
     labelLine(node) +
-    `<style>.lg-answer-group.lg-yesno:not([data-l2-look]):not([data-btn-layout=list]):not([data-btn-layout=card]){grid-template-columns:1fr!important}</style><div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
+    `<div class="lg-answer-group lg-yesno" role="radiogroup"${hydration(node)}${choiceHeightsAttr(yesStyle?.size !== undefined || noStyle?.size !== undefined)}${answerGroupRootStyle(node, design, ctx, gridCols)}${buttonStyleAttrs(design, { fill: true, layout: true })}${attr("data-card-select", anyMark ? "mark" : undefined)} data-auto-advance="${autoAdvance ? "true" : "false"}">` +
     btn(yes, true, yesStyle, yesMarker) +
     btn(no, false, noStyle, noMarker) +
     // CONDUCTOR FIX (P4b regression): the auto error slot nests as the LAST

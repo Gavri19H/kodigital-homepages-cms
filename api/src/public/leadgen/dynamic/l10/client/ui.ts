@@ -81,7 +81,7 @@ function whilePaying(look: NonNullable<PaymentLook["while_paying"]>, form: HTMLE
   spinner.setAttribute("aria-hidden", "true");
   spinner.style.cssText = "display:inline-block;box-sizing:border-box;inline-size:1em;block-size:1em;vertical-align:-.15em;" +
     "margin-inline-start:var(--lg-space-xs);border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%";
-  if (!(typeof matchMedia == "function" && matchMedia("(min-width: 99999px)").matches)) {
+  if (!(typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
     spinner.animate?.([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], { duration: 800, iterations: Infinity });
   }
 }

@@ -12,7 +12,7 @@ export const rankBarCss = `
 [data-lg-rank-bar]::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--lg-rank-bar);background:var(--lg-rank-colour,var(--lg-accent));opacity:.22;z-index:-1;border-radius:inherit;pointer-events:none}
 [data-lg-rank-bar] :is([data-component-type="TextBlock"],[data-lg-vtext]):has(>[data-lg-var]:only-child){display:flex;align-items:baseline}
 [data-lg-rank-bar] [data-lg-var]:only-child{margin-inline-start:auto;padding-inline-start:.5em;font-variant-numeric:tabular-nums}
-@media(min-width: 1px){
+@media(prefers-reduced-motion:no-preference){
   @keyframes lg-rank-grow{from{width:0}}
   [data-lg-rank-bar]:not([data-lg-reveal="wait"])::before{animation:lg-rank-grow .5s ease-out both;transition:width .5s ease-out}
 }`;

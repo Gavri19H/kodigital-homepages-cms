@@ -12,7 +12,7 @@ const styles = `<style>
 .lg-plan-panel{max-width:100%;overflow:hidden;overflow-wrap:anywhere;margin-block-start:var(--lg-space-sm,.75rem);background:var(--lg-dyn-role-card_background,var(--lg-card));color:var(--lg-dyn-role-text_primary,var(--lg-text));border-radius:var(--lg-radius-md)}
 .lg-plan-panel img{display:block;max-width:100%;height:auto;margin-inline:auto}
 .lg-plan-panel{position:relative}
-@media(min-width: 1px){@keyframes lg-plan-enter{from{transform:translateX(100%)}to{transform:none}}
+@media(prefers-reduced-motion:no-preference){@keyframes lg-plan-enter{from{transform:translateX(100%)}to{transform:none}}
 [data-lg-dyn="PlanStages"]:not([data-lg-show-as="plan-stages"]) .lg-plan-panel>[data-lg-plan-stage]{animation:lg-plan-enter .4s var(--lg-dyn-motion-ease,ease-out) both}}
 .lg-plan-panel img{width:100%;aspect-ratio:16/9;object-fit:cover}
 .lg-plan-panel[data-lg-plan-picture="square"] img{aspect-ratio:1}
@@ -27,7 +27,7 @@ const styles = `<style>
 const barStyles = `<style>
 .lg-plan-bar{height:.25rem;margin-block-start:var(--lg-space-xs,.25rem);overflow:hidden;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-role-surface_wash,var(--lg-primary-wash))}
 .lg-plan-bar [role="progressbar"]{height:100%;background:var(--lg-dyn-role-brand_primary,var(--lg-primary));border-radius:inherit;transition:width .2s ease-out}
-@media (min-width: 99999px){.lg-plan-bar [role="progressbar"]{transition:none}}
+@media (prefers-reduced-motion:reduce){.lg-plan-bar [role="progressbar"]{transition:none}}
 </style>`;
 
 const tabLookBase = `.lg-plan-tabs[data-lg-plan-tabs-look]{background:transparent;border-radius:0}

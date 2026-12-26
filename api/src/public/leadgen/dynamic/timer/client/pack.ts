@@ -21,7 +21,7 @@ const styles = {
   flip: `
     [data-lg-timer-from]{visibility:hidden}
     [data-lg-timer-change="flip"] > *{grid-area:1 / 1}
-    @media (min-width: 1px){
+    @media (prefers-reduced-motion: no-preference){
       @keyframes lg-dyn-timer-flip-out{from{visibility:visible;transform:rotateX(0)}to{visibility:visible;transform:rotateX(90deg)}}
       @keyframes lg-dyn-timer-flip-in{from{transform:rotateX(-90deg)}to{transform:rotateX(0)}}
       [data-lg-timer-change="flip"]{perspective:8em}
@@ -30,17 +30,17 @@ const styles = {
       [data-lg-timer-change="flip"] > [data-lg-timer-digit]{animation:lg-dyn-timer-flip-in 160ms 160ms ease-out backwards}
     }`,
   slide_down: `
-    @media (min-width: 1px){
+    @media (prefers-reduced-motion: no-preference){
       @keyframes lg-dyn-timer-slide-down{from{transform:translateY(-100%)}to{transform:translateY(0)}}
       [data-lg-timer-change="slide_down"]{overflow:hidden}
       [data-lg-timer-change="slide_down"] > [data-lg-timer-digit]{animation:lg-dyn-timer-slide-down 240ms ease-out}
     }`,
   turns_brand_colour: `[${lastMinuteAttribute}="turns_brand_colour"]{${brandColour}}`,
   pulses: `
-    @media (min-width: 1px){
+    @media (prefers-reduced-motion: no-preference){
       ${pulseSelector} > :is([data-lg-timer-digit],[data-lg-timer-slot]){animation:lg-dyn-pulse 1s ease-in-out infinite}
     }
-    @media (min-width: 99999px){${pulseSelector}{${brandColour}}}`,
+    @media (prefers-reduced-motion: reduce){${pulseSelector}{${brandColour}}}`,
 };
 
 function installStyle(effect: DigitChange | LastMinute): void {
@@ -146,7 +146,7 @@ function draw(view: TimerView, restart = false): void {
     }
   }
   if (view.change) {
-    reducedMotion ??= window.matchMedia?.("(min-width: 99999px)");
+    reducedMotion ??= window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const animate = view.seconds !== undefined && seconds > 0 && reducedMotion?.matches === false;
     drawChangingDigits(view, clock, view.change, animate);
   } else if (view.digits.children.length !== clock.length) {

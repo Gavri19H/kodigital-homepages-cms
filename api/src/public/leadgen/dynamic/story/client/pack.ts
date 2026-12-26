@@ -68,7 +68,7 @@ function zoomPhotos(host: HTMLElement): void {
   // Picture's keyframes, timing and motion preference (l5/client/motion.ts:98–101).
   // Slides' active marker removes the animation on exit and starts it again on re-entry.
   style.textContent = `@keyframes lg-dyn-picture-zoom{from{transform:scale(1)}to{transform:scale(1.08)}}
-@media (min-width: 1px){
+@media (prefers-reduced-motion: no-preference){
   ${active}{overflow:clip}
   ${active}:not([hidden] *,[inert] *) > img:not([data-lg-story-logo]){animation:lg-dyn-picture-zoom 12s linear forwards}
 }`;
@@ -124,7 +124,7 @@ const barCss = `
 [data-lg-story-bar=current]>span{animation:lg-story-fill var(--lg-story-time) linear both}
 @keyframes lg-story-fill{from{width:0}to{width:100%}}
 [hidden] [data-lg-story-bar=current]>span,[inert] [data-lg-story-bar=current]>span{animation:none}
-@media (min-width: 99999px){[data-lg-story-bar=current]>span{animation:none}}`;
+@media (prefers-reduced-motion:reduce){[data-lg-story-bar=current]>span{animation:none}}`;
 
 function bindBarPause(host: HTMLElement, bars: NodeListOf<HTMLElement>): void {
   const fills = Array.from(bars, bar => bar.querySelector("span")!);
@@ -194,7 +194,7 @@ function fadeCaptionsAfterSlide(host: HTMLElement): void {
     style.id = "lg-story-text-motion";
     // The theme's fade_up distance, speed and easing (l5/theme-motion.ts:20–22,60–62).
     style.textContent = `@keyframes lg-story-text-enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
-@media (min-width: 1px){
+@media (prefers-reduced-motion: no-preference){
   [data-lg-story-text="waiting"]{opacity:0}
   [data-lg-slide-active] > [data-lg-story-text="in"]{animation:lg-story-text-enter var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,cubic-bezier(.22,1,.36,1)) backwards}
 }`;
@@ -210,7 +210,7 @@ function fadeCaptionsAfterSlide(host: HTMLElement): void {
     const thisVisit = ++visit;
     const caption = slide?.querySelector<HTMLElement>("[data-lg-story-text]");
     if (!slide || !caption) return;
-    if (window.matchMedia("(min-width: 99999px)").matches) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       caption.setAttribute("data-lg-story-text", "");
       return;
     }

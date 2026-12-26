@@ -189,7 +189,7 @@ export function renderPlans(
     const button = host.querySelector<HTMLElement>("[" + selectedAttr + "=true]");
     (button?.querySelector("input") ?? button)?.focus();
     if (fromTap && animatePick && product !== picked && button?.dataset.l9Plan === product.key &&
-        !(typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches)) {
+        !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       button.setAttribute("data-l9-pick-motion", motion);
       const clearMotion = (event: AnimationEvent) => {
         if (event.target === button && event.animationName === "l9-plan-" + motion) button.removeAttribute("data-l9-pick-motion");

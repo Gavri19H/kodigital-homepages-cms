@@ -82,7 +82,7 @@ function playMotion(
   root: HTMLElement, props: InPageProgressProps, fillOnEntry: boolean,
   cell: { marker?: HTMLElement; label: HTMLElement }, paint: (fraction: number, direction?: string) => void,
 ): (() => void) | undefined {
-  const reduced = matchMedia("(min-width: 99999px)");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   if (reduced.matches) {
     paint(1);
     return;
@@ -251,7 +251,7 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
     section: root.closest("[data-lg-section]"),
     draw(screenStep, entering = false) {
       if (entering) visible = true;
-      if (entering && reveal && !matchMedia("(min-width: 99999px)").matches) {
+      if (entering && reveal && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         reveals.forEach(animation => animation.cancel());
         reveals = cells.flatMap(({ item }, index) => index && item.animate ? [item.animate(
           [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: index * (options.limit?.gap_s ?? 0.2) * 1000, fill: "backwards" },
