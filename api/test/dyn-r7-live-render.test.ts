@@ -189,6 +189,7 @@ const liveAssets = {
   "l9-guards.b18cfdb8.js": "l9-guards.38ce3464.js",
   "l9-memory.3c54de16.js": "l9-memory.857d4f5c.js",
   "l9.62b6c81e.js": "l9.541baca0.js",
+  "l9-payment.afcc8970.js": "l9-payment.b1946cb7.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
