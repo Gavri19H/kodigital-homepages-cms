@@ -135,7 +135,7 @@ describe("T39.3: videos that play and two hidden parts of one kind", () => {
     for (const [what, w] of [["bar charts", /bar chart/i], ["stars", /\bstars?\b/i]] as const) {
       const pair = kind(w); // a row may show what the part holds as well, "Stars 5": the second one's is the same with a 2 behind it
       c.is(`rows of ${what}`, pair.length, 2);
-      c.is(`the second of the ${what}`, pair[1], `${pair[0]} 2`);
+      c.is(`the second of the ${what}`, pair[1], `${pair[0]} · no. 2`);
     }
     await p.context().close();
   }), T);
