@@ -88,7 +88,8 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
     const row = t.kit.database.prepare("SELECT q.public_id quote, f.public_id funnel FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE q.quote_name LIKE 'Walk-fit style%'").get();
     const all = await t.op.list(row.quote, row.funnel); tell("T37.4 row 4", all.filter(headline));
     console.log("T37 | T37.4 row 4 | findings in all:", all.length);
-    expect(all.filter(f => headline(f) && /WF (08|09|10|11|12|13)/.test(f.text))).toEqual([]);
+    // The sentence tells a page by its number only, so none at all may stand there.
+    expect(all.filter(headline)).toEqual([]);
     for (const name of WF) {
       const s = t.kit.database.prepare("SELECT public_id, section_name FROM leadgen_sections WHERE section_name LIKE ?").get(`${name} %`);
       await t.op.screen(s.public_id, row.quote); await t.page.waitForTimeout(800);
