@@ -816,7 +816,7 @@ async function verifyLegacyConfirmation(
 async function visitorDigest(c: PaymentContext, { quoteId, offer, product }: Selection, buyer: Buyer): Promise<string | undefined> {
   const session = readCookie(c.req.header("Cookie") ?? null, "ko_sid");
   if (buyer.userId || !session) return;
-  const digest = await crypto.subtle.digest("SHA-256", utf8.encode(JSON.stringify([session, buyer.email, quoteId, offer.id, offer.mode, product.id])));
+  const digest = await crypto.subtle.digest("SHA-256", utf8.encode(JSON.stringify([session, quoteId, offer.id, offer.mode, product.id])));
   return base64UrlEncode(new Uint8Array(digest));
 }
 
@@ -828,7 +828,7 @@ type Settling = { status?: string; last_payment_error?: unknown; last_setup_erro
 async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, confirming: unknown) {
   const { results } = await db.prepare(`SELECT attempt_id AS id, status, provider_ref AS ref, result_json AS resultJson,
       unixepoch('now') - unixepoch(updated_at) AS age
-    FROM leadgen_dyn_pay_attempts WHERE buyer_key = ? AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
+    FROM leadgen_dyn_pay_attempts WHERE length(?) > 0 AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
       AND status IN ('requires_payment', 'succeeded') AND json_extract(result_json, '$.visitor') = ?`)
     .bind(buyerKey, attemptId, visitor).all<{ id: string; status: string; ref: string; resultJson: string; age: number }>();
   const states = await Promise.all(results.map(async other => {
