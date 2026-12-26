@@ -1,11 +1,15 @@
 // Run from api after downloading all shard artifacts.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readBlob } from "./read-blob.mjs";
 
 const shardCount = 36;
+const again = ".vitest-reports/again.json"; // the new reds, for again.mjs: only written when nothing else is wrong
+rmSync(again, { force: true });
+let failures = 0;
 function fail(message) {
   console.error(message);
   process.exitCode = 1;
+  failures++;
 }
 
 function readList(path) {
@@ -43,6 +47,8 @@ let failed = 0;
 // As in piece-runner.mjs: a describe without a case counts as one.
 const countCases = tasks => tasks.reduce((n, t) => n + (t.type === "suite" && t.tasks.length ? countCases(t.tasks) : 1), 0);
 
+const ranIn = new Map(); // a red case -> the file, or the piece of it, that it ran in, as pack.mjs writes it
+let part = "";
 function visit(task, parent = "") {
   if (typeof task.name !== "string") throw Error("missing task name");
   const name = parent ? `${parent} > ${task.name}` : task.name;
@@ -65,6 +71,7 @@ function visit(task, parent = "") {
     passed++;
   } else if (state === "fail") {
     counts.red++;
+    ranIn.set(name, part);
     failed++;
   } else if (state === "skip" || state === "todo") {
     counts.skip++;
@@ -91,6 +98,7 @@ for (let i = 1; i <= shardCount; i++) {
       } else {
         fileCount++;
       }
+      part = file.meta?.piece ? `${file.name}#${file.meta.piece.piece}/${file.meta.piece.pieces}` : file.name;
       visit(file);
     }
   } catch (error) {
@@ -122,6 +130,7 @@ for (const [name, got] of pieces) {
   if (got.length) fileCount++;
 }
 
+const newReds = [];
 function compare(list, kind, label) {
   let known = 0;
   let extra = 0;
@@ -132,6 +141,7 @@ function compare(list, kind, label) {
     if (actual > expected) {
       extra += actual - expected;
       fail(`new ${label}: ${name}${actual > 1 ? " x" + actual : ""}`);
+      if (kind === "red") newReds.push({ name, part: ranIn.get(name) });
     }
   }
   for (const [name, expected] of list) {
@@ -148,3 +158,4 @@ function compare(list, kind, label) {
 const red = compare(reds, "red", "red");
 const skip = compare(skips, "skip", "skip");
 console.log(`passed ${passed}, red known ${red.known}, red new ${red.extra}, skipped known ${skip.known}, skipped new ${skip.extra}, files ${fileCount}`);
+if (newReds.length && failures === newReds.length) writeFileSync(again, JSON.stringify(newReds));

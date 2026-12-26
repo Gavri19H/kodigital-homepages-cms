@@ -182,3 +182,56 @@ it("rejects duplicate entries on either list", () => {
   rejects({ skips: skip + "\n" + skip }, "duplicate", skip);
 });
 it("rejects the same name on both lists", () => rejects({ skips: skip + "\n" + red }, "both lists", red));
+it("hands on new reds only when nothing else is wrong", () => {
+  const list = () => { try { return JSON.parse(readFileSync(join(reports, "again.json"), "utf8")); } catch { return null; } };
+  check({ reds: "" }); expect(list()).toEqual([{ name: red, part: "test/mixed.test.mjs" }]);
+  check(); expect(list()).toBe(null);
+  check({ reds: "", skips: "" }); expect(list()).toBe(null);
+  check({ reds: green }); expect(list()).toBe(null);
+  check({ fixture: "unhandled", reds: "" }); expect(list()).toBe(null);
+  check({ fixture: "load", reds: "", skips: "" }); expect(list()).toBe(null);
+});
+
+/** again.mjs with a Vitest that answers from a list, one answer per start. */
+function again(names: string[] | null, answers: ({ red?: string[]; skipped?: string[]; exit?: number; says?: string; file?: string; none?: boolean })[], known = "") {
+  rmSync(reports, { recursive: true, force: true }); mkdirSync(reports); mkdirSync(join(root, "bin"), { recursive: true });
+  writeFileSync(join(root, "test/known-red.txt"), known + "\n");
+  if (names) writeFileSync(join(reports, "again.json"), JSON.stringify(names.map(name => ({ name, part: "test/mixed.test.mjs#2/3" }))));
+  writeFileSync(join(root, "answers.json"), JSON.stringify(answers));
+  writeFileSync(join(root, "bin/npx"), `#!${process.execPath}
+    const fs = process.getBuiltinModule("node:fs"), path = process.getBuiltinModule("node:path"), all = JSON.parse(fs.readFileSync("answers.json", "utf8")), a = all.shift();
+    fs.writeFileSync("answers.json", JSON.stringify(all));
+    if (fs.readFileSync(process.env.TEST_PIECES, "utf8") !== "test/mixed.test.mjs#2/3") process.exit(9);
+    const file = process.argv.at(-1), out = process.argv.find(x => x.startsWith("--outputFile.json=")).split("=")[1];
+    const one = (title, status) => ({ ancestorTitles: ["group"], title, status });
+    const cases = ["red", "green"].map(t => one(t, a.red?.includes(t) ? "failed" : a.skipped?.includes(t) ? "pending" : "passed"));
+    if (!a.none) fs.writeFileSync(out, JSON.stringify({ testResults: [{ name: path.resolve(a.file ?? file), assertionResults: cases }] }));
+    console.log(a.says ?? "ran"); process.exit(a.exit ?? (a.red ? 1 : 0));`, { mode: 0o755 });
+  const result = spawnSync(process.execPath, [join(api, "scripts/ci/again.mjs")], { cwd: root, encoding: "utf8",
+    env: { ...process.env, GITHUB_ACTIONS: "", PATH: join(root, "bin") + ":" + process.env.PATH } });
+  return { code: result.status, output: result.stdout + result.stderr, left: JSON.parse(readFileSync(join(root, "answers.json"), "utf8")).length };
+}
+it("lets a new red go that passes twice alone, and names it", () => {
+  const seen = again([red], [{}, {}]);
+  expect(seen, seen.output).toMatchObject({ code: 0, left: 0 });
+  expect(seen.output).toContain("its test needs a repair: " + red);
+  expect(again([red], [{ red: ["green"] }, { red: ["green"] }], green).code).toBe(0); // the known red of the same file
+});
+it("stops at one red, a skip, another red, a stray error, a wrong or missing report, too many or no names", () => {
+  const stops = (names: string[] | null, answers: Parameters<typeof again>[1], ...words: string[]) => {
+    const seen = again(names, answers);
+    expect(seen.code, seen.output).toBe(1);
+    for (const word of words) expect(seen.output).toContain(word);
+  };
+  stops([red], [{ red: ["red"] }, {}], "red again (time 1): " + red);
+  stops([red], [{}, { red: ["red"] }], "red again (time 2): " + red);
+  stops([red], [{ skipped: ["red"] }, {}], red);
+  stops([red], [{ red: ["green"] }, {}], green);
+  stops([red + " gone"], [{}, {}], red + " gone");
+  stops([red], [{ says: "Unhandled Errors", exit: 1 }, {}], "exit 1");
+  stops([red], [{ exit: 1 }, {}], "exit 1");
+  stops([red], [{ none: true }, {}], "no report");
+  stops([red], [{ file: "test/other.test.mjs" }, {}], "another file ran");
+  stops(Array.from({ length: 11 }, (_, i) => red + i), [], "more than 10");
+  stops(null, [], "nothing runs again");
+});

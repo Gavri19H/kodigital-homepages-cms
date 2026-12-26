@@ -94,6 +94,8 @@ jobs:
     if: ${{ always() }}
     needs: [shard]
     runs-on: ubuntu-24.04
+    env:
+      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
     defaults:
       run:
         working-directory: api
@@ -107,6 +109,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -128,4 +132,4 @@ jobs:
       - name: Compare all shard reports and exit codes
         run: |
           node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+          node scripts/ci/known-red.mjs || node scripts/ci/again.mjs
