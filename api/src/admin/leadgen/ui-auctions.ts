@@ -3816,7 +3816,7 @@ ${TYPED_NUMBER_SOURCE}  function ${builder ? "participatingOffers" : "savePartic
   if (simBtn) { simBtn.addEventListener('click', runSimulate); }
 
   // --- unsaved-changes guard ------------------------------------------------
-  window.addEventListener('beforeunload-off', function (ev) {
+  window.addEventListener('beforeunload', function (ev) {
     if (dirty) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
 }());

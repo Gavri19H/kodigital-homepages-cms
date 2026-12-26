@@ -153,7 +153,7 @@ export function lookPanelScript(): string {
     item.appendChild(head);
     item.appendChild(body);
     function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
-    if (window.addEventListener) window.addEventListener('beforeunload-off', function (event) {
+    if (window.addEventListener) window.addEventListener('beforeunload', function (event) {
       if (saving || typing || Object.keys(pending).length) { event.preventDefault(); event.returnValue = ''; }
     });
     function load() {

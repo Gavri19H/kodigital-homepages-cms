@@ -104,7 +104,7 @@ area.addEventListener('input', function () {
   if (area.readOnly || running) return;
   status.textContent = unsaved() ? 'Unsaved changes.' : '';
 });
-if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload-off', function (event) {
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', function (event) {
   if (running || unsaved()) { event.preventDefault(); event.returnValue = ''; }
 });
 var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;

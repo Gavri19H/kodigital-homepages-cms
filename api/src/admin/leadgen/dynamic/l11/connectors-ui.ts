@@ -152,7 +152,7 @@ function connectorsScript(full: boolean) {
   var cancelEditor;
 
   if (typeof window.addEventListener === 'function') {
-    window.addEventListener('beforeunload-off', function (event) {
+    window.addEventListener('beforeunload', function (event) {
       if (revision !== savedRevision || keyWrites.size || discards.size) {
         event.preventDefault();
         event.returnValue = '';
@@ -183,7 +183,7 @@ function connectorsScript(full: boolean) {
       area = next;
       revision++;
       renderList();
-      showStatus('');
+      showStatus('Unsaved changes');
       listeners.forEach(function (fn) { fn(area); });
     },
     changed: function (fn) { listeners.add(fn); }
@@ -921,7 +921,7 @@ function connectorsScript(full: boolean) {
       return;
     }
     ${full ? String.raw`if (!confirmFacebookMove(submitted)) {
-      showStatus('');
+      showStatus('Unsaved changes');
       return;
     }
     var sentArea = clone(submitted);

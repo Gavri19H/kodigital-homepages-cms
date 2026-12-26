@@ -195,7 +195,7 @@ export function screenHostScript(inStudio: boolean): string {
     }, function (error) { running--; throw error; });
   };
   // The Themes page. The funnel editor asks for its whole page (quotes-tabs/funnel.ts), the offer pages have their own.
-  if (save && window.addEventListener) window.addEventListener('beforeunload-off', function (event) {
+  if (save && window.addEventListener) window.addEventListener('beforeunload', function (event) {
     if (!Array.isArray(window.__LG_THEME_FUNNELS__)) return;
     if (running || (inspector.canSave && inspector.canSave())) { event.preventDefault(); event.returnValue = ''; }
   });
