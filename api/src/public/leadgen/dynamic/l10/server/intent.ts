@@ -879,7 +879,7 @@ async function lockedIntent(
 ): Promise<IntentConfirmation | PriceChanged> {
   const { quoteId, offer, product } = selection;
   const stripe = async () => createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, offer.mode) });
-  if (visitor) await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body.confirming);
+  if (visitor === "off") await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body.confirming);
   const buyerKey = buyer.userId ?? buyer.email;
   const priceListId = selection.priceListId ?? null;
   const pricing = { priceListId, fallbackSource: selection.fallbackSource };
@@ -997,7 +997,7 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
       }
     };
     const result = await withVisitorLock(c.env.DB, purchaseLockKey(buyer, input.attemptId), () =>
-      run(), { ttlMs: 120_000 }).catch(error => {
+      visitor ? withVisitorLock(c.env.DB, "visitor:" + visitor, run, { ttlMs: 120_000 }) : run(), { ttlMs: 120_000 }).catch(error => {
       throw checkoutError(error, true);
     });
     if ("changed" in result) {
