@@ -177,6 +177,8 @@ const liveAssets = {
   "l10-paypro.68c95ba0.js": "l10-paypro.058b39ff.js",
   "l10-paypro-addons.38866071.js": "l10-paypro-addons.a35c513b.js",
   "l9.af9d0f49.js": "l9.541baca0.js",
+  "l1-prior.8e2403e6.js": "l1-prior.8f48bae6.js",
+  "l9.18f51ba2.js": "l9.541baca0.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
