@@ -333,6 +333,10 @@ async function stampSubscription(
   report(c, attempt, reason);
 }
 
+// Another tab closed this attempt before it was paid (intent.ts checkOtherAttempts): the buyer can pay again.
+const UNPAID = "unpaid";
+const gone = (unpaid: boolean) => new OfferError("FINALIZE_GONE", 410, unpaid ? { cause: UNPAID } : undefined);
+
 async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
   const api = createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, attempt.mode) });
   const sub = await api.call<Subscription>({
@@ -341,7 +345,10 @@ async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: Dy
   }).catch(() => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); });
   if (sub?.id !== attempt.providerRef) throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502);
   if (userId !== undefined && sub.metadata?.userId !== userId) throw new OfferError("FINALIZE_NOT_OWNER", 403);
-  if (sub.status === "canceled" || sub.status === "incomplete_expired") throw new OfferError("FINALIZE_GONE", 410);
+  if (sub.status === "canceled" || sub.status === "incomplete_expired") {
+    const invoice = sub.latest_invoice;
+    throw gone(sub.status === "incomplete_expired" && typeof invoice === "object" && invoice?.status === "void");
+  }
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
   try {
     return await finalizeActiveSubscription(c, attempt, offer, api, sub);
@@ -476,7 +483,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
         if (current.status === "succeeded" && current.resultJson) {
           completed = reply(storedReceipt(current.resultJson));
         } else {
-          if (current.status === "canceled") throw new OfferError("FINALIZE_GONE", 410);
+          if (current.status === "canceled") throw gone(!buyer.userId);
           if (current.status !== "requires_payment") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
           completed = reply(await finalizePayment(c, current, offer, buyer.userId));
         }
@@ -492,6 +499,6 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
       error instanceof PayLockBusyError ? new OfferError(error.code, 409) : new OfferError("FINALIZE_INTERNAL", 500);
     const message = failure.code === "FINALIZE_NOT_ACTIVE" ? "The subscription is not active yet. Please try again." :
       failure.code === "FINALIZE_GONE" ? "This subscription can no longer be finalized." : "We couldn't confirm this membership checkout.";
-    return Response.json({ error: { code: failure.code, message } }, { status: failure.status, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ error: { code: failure.code, message, ...(failure.cause === UNPAID && { reason: UNPAID }) } }, { status: failure.status, headers: { "Cache-Control": "no-store" } });
   }
 }
