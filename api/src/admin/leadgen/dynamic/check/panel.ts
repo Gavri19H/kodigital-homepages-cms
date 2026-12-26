@@ -104,7 +104,7 @@ export const checkPanelScript = `
         var level = row.level, line = make('li');
         line.setAttribute('data-level', level);
         if (row.rule) { line.setAttribute('data-check-rule', row.rule); }
-        var icon = make('span', 'data-check-icon', level === 'ok' ? '✓' : '!');
+        var icon = make('span', 'data-check-icon', level === 'ok' ? '✓ ' : '! ');
         icon.setAttribute('role', 'img');
         icon.setAttribute('aria-label', { block: 'Block', warning: 'Warning', ok: 'Passed' }[level]);
         line.appendChild(icon);
@@ -240,7 +240,8 @@ export const checkPanelScript = `
         list.textContent = '';
         rows.forEach(function (row) { if (row.failed) { draw(row, list); } });
         var here = rows.filter(function (row) { return row.here; });
-        if (!lines(here, '', list) && !state && !(rows[0] && rows[0].failed)) { list.insertBefore(make('li', 'data-check-none', 'Nothing to fix here.'), list.firstChild); }
+        if (!state && !(rows[0] && rows[0].failed) && here.every(function (row) { return row.level === 'ok'; })) { list.appendChild(make('li', 'data-check-none', 'Nothing to fix here.')); }
+        lines(here, '', list);
         var funnels = [], byFunnel = Object.create(null);
         rows.forEach(function (row) {
           if (row.here || row.failed) { return; }
