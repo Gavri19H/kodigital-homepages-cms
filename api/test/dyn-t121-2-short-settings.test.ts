@@ -145,7 +145,7 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     await broken(`T121.2 review ${width} logo`, "a note put into the phone", () => js(page, `(() => { const D = T121.at("frame").contentDocument, p = D.createElement("p"); p.textContent = "No logo set"; D.body.append(p); })()`), read);
   });
   const typed = async (page: Page, v: string) => { await fold(page, "cards"); if ((await settings(page, PADDING.label, "cards", "px")).length !== 1) throw new Error("no Padding under Cards"); await page.locator("[data-t121-press]").fill(v); };
-  const news = async (page: Page, was: string[]) => (await says(page)).filter(t => !was.includes(t) && !/^(unsaved changes|not saved|saving|saved)\W*$/i.test(t));
+  const news = async (page: Page, was: string[]) => (await says(page)).filter(t => !was.includes(t) && !/^saved\b|^(unsaved changes|not saved|saving)\W*$/i.test(t)); // what the top Save says when it is done belongs to another batch
   const over = (page: Page, theme: Obj) => js(page, `fetch("/api/admin/leadgen/funnels/${w.a.public_id}/theme", { method: "PUT", headers: { "content-type": "application/json" }, body: ${j(j({ theme_json: theme }))} }).then(r => r.status)`);
 
   /** A runs on the preset Dusk, opened anew. */
@@ -203,7 +203,6 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fold(page, "cards"); const was = await says(page), from = w.writes.length; await typed(page, "1.5"); await page.keyboard.press("Tab"); await page.waitForTimeout(1200); await quiet(w); await shot(page, "t121-2-half");
     const NEW = `T121.q("body *").filter(e => { const t = T121.own(e); return /[a-z]{3}/i.test(t) && !${j(was)}.includes(t) && !/^(unsaved changes|not saved|saving|saved)\\W*$/i.test(t) && !e.closest("option, script, style"); })`, read = async () => (await js<string[]>(page, NEW + ".map(T121.own)")).length ? [] : ["1.5 stands there and no word says that it can't be"];
     expect.soft(themeWrites(w, from).map(x => x.body?.theme_json?.card_defaults), "nothing sent").toEqual([]); expect(await read()).toEqual([]); await broken(`T121.2 review ${width} 1.5`, "the word taken away", () => js(page, NEW + ".forEach(e => e.remove())"), read);
-    expect.soft(themeWrites(w, from).map(x => x.body?.theme_json?.card_defaults), "nothing sent").toEqual([]); expect(await read()).toEqual([]); await broken(`T121.2 review ${width} 1.5`, "the word taken away", () => js(page, NEAR + ".forEach(e => e.remove())"), read);
   });
 
   it(`T121.2 review ${width} after a faster second window the settings show what is stored`, T, async () => {
