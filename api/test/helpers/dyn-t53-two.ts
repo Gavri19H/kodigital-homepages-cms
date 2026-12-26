@@ -23,13 +23,14 @@ export async function start(): Promise<Kit> {
 }
 
 /** A live dynamic funnel with a saved theme it alone uses: Welcome on the shared first page, Question on its own next page. */
-/** `stays` = Stays for on the saved theme, in seconds. */
-export async function place(kit: Kit, stays?: number): Promise<Place> {
+/** `stays` = Stays for on the saved theme, in seconds; `bare` = a saved theme without any part or motion setting;
+ *  `own` = the look the theme has and message settings of the funnel's own. */
+export async function place(kit: Kit, stays?: number, more: { bare?: boolean; style?: string; own?: Obj } = {}): Promise<Place> {
   const n = ++made, name = `Message ${n}`;
   const theme = String((await kit.send("POST", "/themes", { name, roles: { brand_primary: "#1B3A5C", accent: "#E85D26", page_bg: "#F5F7FA", card: "#FFFFFF", text: "#1A1F36", success: "#0E7C3A", error: "#D32F2F" },
     typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } }, { "X-Look-Version": "1" })).item.id);
   // What the Themes page sends for Style Soft and Corners Rounded.
-  await kit.send("PATCH", `/themes/${theme}`, { dyn: { toast: { style: "soft", corner: "rounded" }, ...(stays && { popups: { toast_seconds: stays } }) } }, { "X-Look-Version": "1" });
+  if (!more.bare) await kit.send("PATCH", `/themes/${theme}`, { dyn: { toast: { style: more.style ?? "soft", corner: "rounded" }, ...(stays && { popups: { toast_seconds: stays } }) } }, { "X-Look-Version": "1" });
   const line = (id: string, text: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
   const go = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   const screen = (what: string, components: Obj[]) => kit.send("POST", "/sections", { section_name: `${what} ${n}`, headline_text: `${what} ${n}`, activity: "quote_funnel", vertical: "life", status: "active", continue_mode: "button", content_json: { components } });
@@ -43,7 +44,7 @@ export async function place(kit: Kit, stays?: number): Promise<Place> {
   await kit.send("PUT", `/variants/${f.variants[0].public_id}`, { pages: [{ name: "Question", slots: [{ kind: "fixed", section_id: question.public_id }] }] });
   const { token } = await kit.send("GET", `/dyn/looks-move/${funnel}/compare`);
   await kit.send("POST", `/dyn/looks-move/${funnel}`, { token });
-  await kit.send("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: theme } });
+  await kit.send("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: theme, ...(more.own && { dyn: { toast: more.own } }) } });
   kit.live({ id });
   return { n, id, funnel, theme, section: String(question.public_id) };
 }
@@ -54,6 +55,7 @@ const NAMES: Obj = { soft: "Soft", solid: "Solid", outline: "Outline", rounded: 
 const look = (t: Obj | undefined): Partial<Look> => ({ ...(t?.style && { style: NAMES[t.style] ?? t.style }), ...(t?.corner && { corners: NAMES[t.corner] ?? t.corner }) });
 export const themeLook = async (kit: Kit, at: Place) => look((await kit.send("GET", `/themes/${at.theme}`)).item?.dyn?.toast);
 export const themeStays = async (kit: Kit, at: Place) => (await kit.send("GET", `/themes/${at.theme}`)).item?.dyn?.popups?.toast_seconds ?? null;
+export const funnelOwn = async (kit: Kit, at: Place): Promise<Obj> => (await kit.send("GET", `/funnels/${at.funnel}/theme`)).own ?? {};
 export const funnelLook = async (kit: Kit, at: Place) => look((await kit.send("GET", `/funnels/${at.funnel}/theme`)).own?.dyn?.toast);
 
 /* ---------- a window ---------- */
@@ -121,8 +123,12 @@ export async function openWindow(kit: Kit, at: Place, where: Where, name: string
 export const close = async (...all: Win[]) => { for (const w of all) await w.page.context().close().catch(() => {}); };
 
 /** Stays for in the section editor, a number a person can empty. */
-const stays = (w: Win) => w.page.locator('[data-insp-control$="message-after-an-answer/stays-for"]:visible input').first();
+const stays = (w: Win) => w.page.locator(`[data-insp-control$="${w.where === "section" ? "message-after-an-answer" : "short-messages"}/stays-for"]:visible input`).first();
 export const staysFor = (w: Win) => stays(w).inputValue();
+export async function type(w: Win, seconds: string) {
+  await stays(w).click(); await w.page.keyboard.press("ControlOrMeta+a"); await w.page.keyboard.type(seconds); await w.page.keyboard.press("Tab");
+  await w.page.waitForTimeout(250);
+}
 export async function empty(w: Win) {
   await stays(w).click(); await w.page.keyboard.press("ControlOrMeta+a"); await w.page.keyboard.press("Backspace"); await w.page.keyboard.press("Tab");
   await w.page.waitForTimeout(250);
@@ -331,7 +337,7 @@ export function rows(where: Where, kit: () => Kit) {
     await stands(c, at, { ...START, ...o.first, ...(o.again && o.second) });
     await close(a, b);
   }
-  return { two, stands, requests, took, bothKept, firstStays };
+  return { two, stands, refused, requests, took, bothKept, firstStays };
 }
 
 /** The start as the Themes page itself shows it. */

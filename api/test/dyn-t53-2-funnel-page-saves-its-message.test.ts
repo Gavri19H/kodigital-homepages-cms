@@ -1,7 +1,7 @@
 // T53.2: two windows of the funnel page (Templates, Settings, Part and motion defaults, Short messages) save the funnel's
 // own message; the saved theme stays Soft and Rounded. Every row in both orders; a case's line names the row.
 import { afterAll, beforeAll, describe } from "vitest";
-import { START, close, pick, row, rows, save, start, themeLook, type Kit, type Look } from "./helpers/dyn-t53-two";
+import { START, close, empty, funnelOwn, openWindow, pick, place, row, rows, save, start, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const SOLID = { style: "Solid" }, SQUARE = { corners: "Square" }, PILL = { corners: "Pill" };
@@ -35,4 +35,21 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
   };
   row("T53.2-5 one window: Solid, then Square", inOneWindow(SOLID, SQUARE));
   row("T53.2-5 one window: Square, then Solid", inOneWindow(SQUARE, SOLID));
+  // Ordered after the review: a saved theme without any part or motion setting, a funnel without values of its own.
+  row("T53.2-5 bare theme: Stays for 5, then emptied, then one Save more", async c => {
+    const at = await place(kit, undefined, { bare: true }), a = await openWindow(kit, at, "funnel", "A");
+    c.is("set-up: the funnel's own values", await funnelOwn(kit, at), {});
+    await type(a, "5"); took(c, a, await save(a));
+    const held = await funnelOwn(kit, at);
+    c.ok("5 isn't stored for the funnel", /:5\b/.test(JSON.stringify(held)), held);
+    await empty(a); const s = await save(a);
+    took(c, a, s); c.note(`emptied: ${JSON.stringify(s.fresh)}`);
+    c.is("after emptying it the funnel's own values", await funnelOwn(kit, at), {});
+    await pick(a, SQUARE); const more = await save(a);
+    took(c, a, more); c.note(`one more: ${JSON.stringify(more.fresh)}`);
+    c.is("after one Save more the funnel's own corner", (await funnelOwn(kit, at)).dyn?.toast?.corner, "square");
+    c.ok("Stays for came back", !/:5\b/.test(JSON.stringify(await funnelOwn(kit, at))));
+    c.note(`A sent [${a.sent.map(r => `${r.method} ${r.path.split("/")[1]} ${r.status}`).join(", ")}]`);
+    await close(a);
+  });
 });
