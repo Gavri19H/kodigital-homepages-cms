@@ -85,7 +85,7 @@ function watch() {
     if (/^Try again$/i.test(words(button))) retried = true;
     if (button.matches(".lg-dyn-pay-submit")) record.pressed = words(button);
   }, true);
-  const look = () => {
+  const look = (painted = false) => {
     if (!document.body || record.first) return;
     const pay = all(".lg-dyn-pay-submit").filter(working);
     const retry = all("button").some(e => working(e) && /^Try again$/i.test(words(e)));
@@ -99,15 +99,16 @@ function watch() {
         crossed: all("body *").filter(e => getComputedStyle(e).textDecorationLine.includes("line-through")).map(words).filter(Boolean),
         text: words(document.body),
       };
-      if (pay.length) {
+      // What the buyer sees: a change inside one task is never painted.
+      if (painted && pay.length) {
         record.first = picture;
         record.premature = !retried;
       }
       if (retry) record.error ??= picture;
     }
   };
-  new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
-  const frame = () => { look(); requestAnimationFrame(frame); };
+  new MutationObserver(() => look()).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  const frame = () => { look(true); requestAnimationFrame(frame); };
   frame();
 }
 
