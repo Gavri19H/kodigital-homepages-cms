@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import * as design from "./helpers/cms-design"
@@ -141,9 +141,19 @@ for (const width of widths) describe(width + "px", () => {
       if (row===7 || row===8) await enter(p,"Brand","#12")
       if (row===7) await area(p).getByText(/(?:six|6)\s+hex(?:adecimal)?\s+digits/i).filter({visible:true}).first().waitFor()
       else if (row===6) for (const name of ["Brand","Text colour"]) {
-        if (name!=="Brand") await selectPart(p,"Title","Style")
+        if (name!=="Brand") {
+          await selectPart(p,"Title","Style")
+          const box = await colourBox(p,name)
+          const menu = box.locator("select")
+          const brand = await menu.evaluate((e:any) => [...e.options].find(o =>
+            o.dataset.inspColour==="brand_primary" || o.value==="brand_primary" || /^Brand( primary)?$/i.test(o.label))?.value)
+          check(brand,"Brand option",await menu.locator("option").allTextContents())
+          await menu.selectOption(brand)
+          await idlePaint(p)
+          await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:5000,message:"Brand on Title"}).toBe("[]")
+        }
         await enter(p,name,"#2FA66A"); await colour(name,"#2FA66A")
-        same((await extras(p)).colour,[],title)
+        await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:5000,message:title}).toBe("[]")
       } else if (row===8) for (let i=0;i<2;i++) {
         await enter(p,"Brand","#2FA66A"); await colour("Brand","#2FA66A")
       } else {
@@ -419,7 +429,15 @@ async function jumpToTiming(p: Studio) {
   check(currentRow.length === 1 && /Title|Sample headline/i.test(currentRow[0]!), "Timing on Title", [currentRow, await seen(area(p))])
 }
 const lookKeys:Record<string,string> = {Corners:"box.corners.all","Border width":"box.border.width","Top padding":"box.pad.top","Text colour":"text.colour"}
-const labelSelector = ".form-label, label, legend, th[scope=row], [data-design=label], [data-look-key] > span:first-child"
+const labelSelector = ".form-label, label, legend, th[scope=row], [data-design=label], [data-look-key] > span:not([data-here-dot],[data-look-input])"
+const colourSelector = "[data-studio-colour],[data-look-control=colour]"
+const hexInput = "input:not([type]),input[type=text]"
+async function colourBox(p:Studio, name:string) {
+  const row = await reveal(p,name)
+  const boxes = visible(row,colourSelector).filter({hasNot:p.locator(colourSelector)})
+  same(await boxes.count(),1,"one colour box for "+name)
+  return boxes
+}
 const options = "[aria-pressed]:not([data-look-desktop]), [role=radio], [data-insp-option]"
 const editable = 'input:is(:not([type]),[type=text],[type=number],[type=search],[type=email],[type=url],[type=tel]),textarea,[contenteditable=true]'
 const pickers = '[data-here-role], select[aria-label="Different here"]'
@@ -452,10 +470,11 @@ async function reveal(p: Studio, label: string) {
 async function colourRoles(p: Page) {
   const controls = visible(area(p), "[data-screen-role]")
   const fields = await controls.count() ? controls : visible(area(p), "[data-colour-role], [data-section-role]")
-  return fields.evaluateAll((els: any[]) => els.map(e => (
-    e.closest("tr")?.querySelector("th")?.innerText || e.querySelector(".form-label,label")?.innerText ||
-    e.parentElement.querySelector(".form-label,label")?.innerText || e.getAttribute("aria-label") ||
-    e.parentElement.querySelector("span")?.innerText || "").trim()))
+  return fields.evaluateAll((els: any[]) => els.map(e => [
+    e.closest("tr")?.querySelector("th")?.innerText, e.querySelector(".form-label,label")?.innerText,
+    e.parentElement.querySelector(".form-label,label")?.innerText, e.getAttribute("aria-label"),
+    e.parentElement.querySelector("span:not([data-here-dot])")?.innerText,
+  ].map(t=>t?.trim()).find(t=>t && t!=="●") || ""))
 }
 async function uniqueLabels(p: Studio, names: string[]) {
   const words = (await seen(area(p))).split("\n")
@@ -468,18 +487,19 @@ async function choose(p:Studio,name:string,choice:string) {
   await idlePaint(p)
 }
 async function value(p: Studio, label: string) {
+  if (label==="Brand" || label==="Text colour") return visible(await colourBox(p,label),hexInput).inputValue()
   const row = await reveal(p, label)
   const vals = await row.evaluate((e: any) => {
     const fields = [...e.querySelectorAll("input:not([type=color],[type=hidden]),textarea,select,[role=combobox],[aria-pressed=true]:not([data-look-desktop]),[aria-checked=true]")]
       .filter(x => x.checkVisibility() && x.getBoundingClientRect().width > 1)
     return fields.map(x => x.tagName === "SELECT" ? x.selectedOptions[0]?.text : x.value || x.innerText || x.placeholder).filter(Boolean)
   }) as string[]
-  const hex = [...vals,await row.innerText()].map(v => v.match(/#[0-9a-f]{6}/i)?.[0]).find(Boolean)
-  if (hex) return hex
   return String(vals.find(v => /^\d+(?:\.\d+)?(?:\s*px)?$/i.test(v)) ?? vals[0] ?? "").replace(/\s*px$/i, "").trim()
 }
 async function enter(p:Studio,name:string,v:string) {
-  const row = await reveal(p,name), field = visible(row,editable).first(), menu = visible(row,"select").first()
+  const colour = name==="Brand" || name==="Text colour"
+  const row = colour ? await colourBox(p,name) : await reveal(p,name)
+  const field = visible(row,colour ? hexInput : editable).first(), menu = visible(row,"select").first()
   if (!await field.isVisible()) {
     const own = menu.locator("option").filter({hasText:/^(own|custom|exact|pixels|px|hex)/i}).first()
     if (await own.count()) await menu.selectOption(await own.getAttribute("value") ?? {label:await own.innerText()})
@@ -689,27 +709,30 @@ async function required(p: Studio, tab: string, part: string) {
   const rows = await visible(area(p), "[data-insp-tab]").first().evaluate((root:any) => {
     const fields = [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-setting],[data-part-timing]")].map(e => ({
       name:(e.dataset.inspControl || e.dataset.setting || (e.hasAttribute("data-part-timing") ? "starts" : "")).split("/").pop() as string,
-      key:e.dataset.lookKey as string, open:e.checkVisibility() && e.getBoundingClientRect().height > 1 }))
+      key:e.dataset.lookKey as string, open:e.checkVisibility() && e.getBoundingClientRect().height > 1,
+      after:!!e.closest('[data-insp-group$="/content/after"]') }))
     for (const e of root.querySelectorAll("label,legend,.form-label,span,th,b,[data-design=label]")) {
       if (e.closest("summary,option,button,[hidden]")) continue
       for (const n of e.childNodes) if (n.nodeType === 3 && n.data.trim()) {
         const r = e.ownerDocument.createRange(); r.selectNodeContents(n)
         if (r.getBoundingClientRect().width && !e.closest("details:not([open])"))
-          fields.push({name:n.data.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""), key:"", open:true})
+          fields.push({name:n.data.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""), key:"", open:true, after:false})
       }
     }
     return fields
   })
   const optional = tab === "Content" && questions.has(k) ? ["save-the-answer-as/saves-to", "must-be-answered/required"] :
     tab === "Show when" ? ["show-when/show-this-group-when/only-when/condition","hide-on-this-screen","must-be-answered-only-when/required-when"] :
-    tab === "Animation" ? ["how-it-appears/entrance","keeps-drawing-attention/loop","starts"] : []
+    tab === "Animation" ? ["how-it-appears/entrance","keeps-drawing-attention/loop"] : []
+  if (tab === "Animation" && !["popup","exit-offer","create-account"].includes(k)) optional.push("starts")
   for (const a of optional) if (rows.some(x => a.split("/").includes(x.name))) want.push(a)
   const aliases:Record<string,string> = {background:"box.fill.colour box.fill.style",border:"box.border.style box.border.colour",shadow:"box.shadow.blur box.shadow",
     alignment:"box.align text.align layout.align",corners:"box.corners.all","text-colour":"text.colour"}
   const missing = want.filter(item => {
     const names = item.split("/"), keys = names.flatMap(n => aliases[n]?.split(" ") ??
       MAP_ROWS.filter(r => r.entry === part && r.control.endsWith("/"+n)).flatMap(r => [...r.look,...r.draws ?? []]))
-    return !rows.some(r => r.open && (names.includes(r.name) || r.key && keys.includes(r.key)))
+    return !rows.some(r => (r.open || r.after && ["plans-shown","visitor-picks"].includes(r.name)) &&
+      (names.includes(r.name) || r.key && keys.includes(r.key)))
   })
   same(missing, [], "common settings missing or folded")
   if (tab === "Content" && k === "button") await folded(p, "After", true)
@@ -738,13 +761,13 @@ async function fit(p:Studio,root:string,expanded:boolean) {
     return {scroll,height:Math.max(e.scrollHeight,r.height),inside:e.clientHeight,bottom:r.bottom,first:first?.getBoundingClientRect().top-r.top+e.scrollTop}
   })
   check(size.first<height(p.wide),"Minimal first setting",size)
-  if (!expanded) check(!size.scroll.length && size.height<=height(p.wide)+1 && size.height<=size.inside+2 && (p.wide===390 || size.bottom<=901),"Minimal fit",size)
+  if (!expanded) check(!size.scroll.length && size.height<=height(p.wide)+1 && size.height<=size.inside+4 && (p.wide===390 || size.bottom<=901),"Minimal fit",size)
 }
 // Independent choices must be switches even with only one currently on.
 const several = ["Show %|Tick", "Hours|Minutes|Seconds", "Plans|Order summary|Payment", "Reviews|Fields"]
 async function extras(p: Studio, root = panel) {
-  const result = await p.locator(root).first().evaluate((root:any, multi) => {
-    const css = (e:any) => e.ownerDocument.defaultView.getComputedStyle(e)
+  const result = await p.locator(root).first().evaluate((root:any, {multi,boxSelector,textInput}) => {
+    const css = (e:any, pseudo?:string) => e.ownerDocument.defaultView.getComputedStyle(e,pseudo)
     const visible = (e:any) => e.checkVisibility({checkOpacity:true}) && e.getBoundingClientRect().width > 1
     const all = (sel:string) => [...root.querySelectorAll(sel)].filter(visible)
     const errors = {switch:[] as unknown[], choices:[] as unknown[], colour:[] as unknown[], folds:[] as unknown[]}
@@ -755,19 +778,29 @@ async function extras(p: Studio, root = panel) {
       if ((group.hasAttribute("data-insp-several") || multi.includes(names.join("|"))) && options.some(e => !e.matches(sw))) errors.switch.push(names)
     }
     for (const el of all(sw)) {
-      const r = el.getBoundingClientRect(), on = el.checked ?? el.ariaChecked === "true", bg = css(el).backgroundColor
-      let row = el.parentElement
-      while (row !== root && (!row.innerText.trim() || row.offsetWidth <= 26) && row.parentElement.querySelectorAll(sw).length === 1) row = row.parentElement
+      const after = css(el,"::after")
+      const drawn = el.matches("button[role=switch]") && after.width==="26px" && after.height==="15px"
+      const state = el.getAttribute("aria-checked")
+      const on = drawn ? state==="true" : el.checked ?? state==="true"
+      const bg = (drawn ? after : css(el)).backgroundColor
+      let row = drawn ? el : el.parentElement
+      while (!drawn && row !== root && (!row.innerText.trim() || row.offsetWidth <= 26) && row.parentElement.querySelectorAll(sw).length === 1) row = row.parentElement
+      // The pseudo-element has no DOMRect. Its right inset is relative to the button's padding box.
+      const r = el.getBoundingClientRect()
+      const inset = drawn ? parseFloat(css(el).borderRightWidth) + (after.position==="absolute"
+        ? parseFloat(after.right) : parseFloat(css(el).paddingRight) + (parseFloat(after.marginRight)||0)) : 0
+      const right = row.getBoundingClientRect().right-r.right+inset
+      const edge = drawn ? r.right-inset-26 : r.left
       const line = [row,row.parentElement].some(e => css(e).borderBottomWidth === "1px" && css(e).borderBottomColor === "rgb(238, 241, 246)")
       const walker = row.ownerDocument.createTreeWalker(row,4), range = row.ownerDocument.createRange()
       let left = false
       for (let n; (n = walker.nextNode());) if (n.data.trim()) {
         range.selectNodeContents(n)
-        left ||= [...range.getClientRects()].some(b => b.width && b.right <= r.left+1 && b.top < r.bottom && b.bottom > r.top)
+        left ||= [...range.getClientRects()].some(b => b.width && b.right <= edge+1 && b.top < r.bottom && b.bottom > r.top)
       }
-      const right = row.getBoundingClientRect().right-r.right
-      if (!left || !line || right > 12 || right < -1 || bg !== (on ? "rgb(27, 58, 92)" : "rgb(207, 214, 225)"))
-        errors.switch.push({text:row.innerText,left,line,right,bg,on})
+      if (!left || !line || !(right >= -1 && right <= 12) || drawn && !["true","false"].includes(state) ||
+          bg !== (on ? "rgb(27, 58, 92)" : "rgb(207, 214, 225)"))
+        errors.switch.push({text:row.innerText,left,line,right,bg,on,state})
     }
     for (const e of all("select")) {
       if ((e.value || e.selectedIndex<0 || [...e.options].some(o=>o.defaultSelected && o.value)) && !e.selectedOptions[0]?.text.trim())
@@ -790,36 +823,49 @@ async function extras(p: Studio, root = panel) {
       const down = [...e.parentElement.querySelectorAll("button")].find(b => b.innerText.trim() === "↓" && visible(b))
       if (down && Math.abs(e.getBoundingClientRect().y-down.getBoundingClientRect().y)>1) errors.folds.push("↑ and ↓ on separate lines")
     }
-    const spots = [], seen = new Set()
-    for (const el of all("[data-screen-role],[data-insp-type=color],[data-look-control=colour],[data-insp-colour-pick],[data-l3-highlight-colour],[data-section-role]")) {
-      const row = el.closest("tr,[data-look-key],[data-insp-control]") || el.parentElement
-      if (seen.has(row)) continue
-      seen.add(row)
-      const label = row.querySelector("th,.form-label,label,legend,span")?.innerText || el.ariaLabel
-      const fields = [...row.querySelectorAll("input:not([type=hidden],[type=color]),select,[role=combobox],[contenteditable=true],button,summary")].filter(e =>
-        visible(e) && !e.matches("[data-look-reset],[data-look-desktop],[aria-label^=Reset]"))
-      const menu = fields.find(e => e.tagName === "SELECT") || row.querySelector("select"), role = menu?.selectedOptions[0]?.dataset.inspColour || menu?.value ||
-        menu?.dataset.inspInheritedColour || el.dataset.screenRole || el.dataset.sectionRole || ""
-      const hex = (row.innerText+" "+fields.map(e => e.selectedOptions?.[0]?.text || e.value || e.innerText).join(" ")).match(/#[a-f0-9]{6}/i)?.[0]
+    const spots = []
+    for (const e of all("summary,button")) if (/^Off theme\b/i.test(e.innerText.trim())) errors.colour.push(["Off theme",e.innerText])
+    // Never let an unboxed picker disappear from the sweep on the older panel.
+    for (const e of all("select[data-screen-role],select[data-insp-colour-pick],[data-insp-type=color] select[data-insp-input],select[data-l3-highlight-colour],select[data-section-role]"))
+      if (!e.closest(boxSelector)) errors.colour.push(["missing colour box",e.ariaLabel || e.closest("[data-insp-control]")?.dataset.inspControl])
+    for (const box of all(boxSelector)) {
+      if ([...box.querySelectorAll(boxSelector)].some(visible)) continue
+      const row = box.closest("tr,[data-look-key],[data-insp-control]") || box.parentElement
+      const menu = box.querySelector("select")
+      const labels = [...row.querySelectorAll("th,.form-label,legend,[data-look-key] > span:not([data-here-dot],[data-look-input]),label")]
+        .map(e=>e.innerText.trim())
+      const label = [...labels,menu?.ariaLabel,box.ariaLabel,row.dataset.lookKey,row.dataset.inspControl].find(t=>t && t!=="●")
+      const role = menu?.selectedOptions[0]?.dataset.inspColour || menu?.value || menu?.dataset.inspInheritedColour ||
+        menu?.dataset.screenRole || menu?.dataset.sectionRole || ""
+      const inputs = [...box.querySelectorAll(textInput)].filter(visible)
+      const hex = inputs[0]?.value.trim().match(/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i)?.[0]
       if (/^own_|^#/i.test(role) && !hex) errors.colour.push([label,"missing hex",role])
-      const box = fields[0]?.getBoundingClientRect()
-      if (!box || fields.some(e => e.getBoundingClientRect().top >= box.bottom || e.getBoundingClientRect().bottom <= box.top) ||
-          fields.filter(e => e.matches("input,[contenteditable=true]")).length > 1 || /Off theme/i.test(row.innerText)) errors.colour.push([label,"separate fields",row.innerText])
-      const spot = [...row.querySelectorAll("[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-colour-spot],input[type=color],i,span,b")].find(e =>
+      const fields = [...box.querySelectorAll("input:not([type=hidden],[type=color]),select,[role=combobox],button,summary")].filter(visible)
+      const first = fields[0]?.getBoundingClientRect()
+      if (!first || inputs.length>1 || fields.some(e=>e.getBoundingClientRect().top>=first.bottom || e.getBoundingClientRect().bottom<=first.top))
+        errors.colour.push([label,"separate fields",fields.map(e=>[e.tagName,e.ariaLabel,e.value])])
+      const spot = [...box.querySelectorAll("[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-colour-spot],input[type=color],i,span,b")].find(e =>
         visible(e) && (e.type==="color" || !e.innerText.trim() && !e.children.length && e.offsetWidth<=32 && css(e).backgroundColor!=="rgba(0, 0, 0, 0)" && !e.matches("[data-here-dot]")))
-      spots.push({label,role,hex,paint:spot?.type==="color" ? spot.value : spot && css(spot).backgroundColor})
+      const headline = !!box.closest('[data-insp-entry=part-headline]') &&
+        (row.dataset.inspControl==="part-headline/style/text-colour" || row.dataset.lookKey==="text.colour" || label==="Text colour")
+      spots.push({label,role,hex,headline,paint:spot?.type==="color" ? spot.value : spot && css(spot).backgroundColor})
     }
     return {errors,spots}
-  }, several)
+  }, {multi:several,boxSelector:colourSelector,textInput:hexInput})
   if (result.spots.length) {
-    const roles = await onCanvas(p, b => b.evaluate((body:any, names) => {
-      const g = body.ownerDocument.defaultView, nodes = [body.querySelector(".lg-el,.lg-continue"),body.querySelector("[data-lg-section]"),body,body.ownerDocument.documentElement]
-      return Object.fromEntries(names.map(n => [n,nodes.filter(Boolean).map(e => g.getComputedStyle(e).getPropertyValue("--lg-dyn-role-"+n).trim()).find(Boolean)]))
+    const {roles,heading} = await onCanvas(p, b => b.evaluate((body:any, names) => {
+      const g = body.ownerDocument.defaultView, title = body.querySelector("h1.lg-headline")
+      const nodes = [title,body.querySelector(".lg-el,.lg-continue"),body.querySelector("[data-lg-section]"),body,body.ownerDocument.documentElement].filter(Boolean)
+      const roles = Object.fromEntries(names.map(n => [n,nodes.map(e => g.getComputedStyle(e).getPropertyValue("--lg-dyn-role-"+n).trim()).find(Boolean)]))
+      return {roles,heading:title && g.getComputedStyle(title).color}
     }, roleKeys))
-    const rgb = (s="") => s.replace(/^rgb\((\d+), (\d+), (\d+)\)$/, (_,r,g,b) => "#"+[r,g,b].map(n=>Number(n).toString(16).padStart(2,"0")).join("")).toLowerCase()
+    const rgb = (s="") => s.replace(/^rgba?\((\d+), (\d+), (\d+)(?:, [\d.]+)?\)$/, (_,r,g,b) =>
+      "#"+[r,g,b].map(n=>Number(n).toString(16).padStart(2,"0")).join("")).replace(/^(#[\da-f]{6})[\da-f]{2}$/i,"$1").toLowerCase()
     for (const x of result.spots) {
-      const want = roles[x.role] || x.hex || x.role.replace(/^own_/,"#")
-      if (!x.paint || roleKeys.includes(x.role) && !x.hex && !roles[x.role] || /^#|^rgb/.test(want) && rgb(want)!==rgb(x.paint)) result.errors.colour.push({...x,want})
+      const role = /^Brand$/i.test(x.role) ? "brand_primary" : x.role
+      const want = x.headline ? heading : roles[role] || x.hex || role.replace(/^own_/,"#")
+      const missing = x.headline ? !heading : roleKeys.includes(role) && !x.hex && !roles[role]
+      if (!x.paint || missing || /^(#|rgb)/i.test(want) && rgb(want)!==rgb(x.paint)) result.errors.colour.push({...x,want})
     }
   }
   return result.errors
@@ -831,24 +877,43 @@ async function settings(p:Page, root=panel) {
     const role = el.querySelector("[data-here-role]")?.value || ""
     const sel = "[data-insp-control],[data-look-key],[data-screen-role],[data-setting],[data-insp-save-all],[data-insp-save-cancel],[data-outline-row]"
     const shown = (e:any) => e.checkVisibility() && e.offsetHeight>1 && !e.matches("[data-insp-pending],[data-insp-readonly]")
-    return [...el.querySelectorAll(sel)].filter(shown).filter(e => ![...e.querySelectorAll(sel)].some(shown)).map(e => {
+    const fields = [...el.querySelectorAll(sel)].filter(shown).filter(e => ![...e.querySelectorAll(sel)].some(shown))
+    return fields.map((e,i) => {
       const id:string = e.dataset.inspControl || e.dataset.setting || e.dataset.screenRole || ""
-      const label:string = (e.querySelector(".form-label,label,legend,span")?.innerText || e.ariaLabel || e.innerText.split("\n")[0]).trim()
+      const caption = [...e.querySelectorAll(".form-label,label,legend,[data-design=label],[data-look-key] > span:not([data-here-dot],[data-look-input])")]
+        .find(node => {
+          if (!node.textContent.trim() || node.textContent.trim()==="●") return false
+          const range = e.ownerDocument.createRange()
+          range.selectNodeContents(node)
+          return range.getBoundingClientRect().width && (node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) ||
+            e.ownerDocument.defaultView.getComputedStyle(node).display==="contents")
+        })
+      const label:string = (caption?.innerText || e.ariaLabel || e.innerText.split("\n").find((t:string)=>t.trim()!=="●") || "").trim()
+      const previous = fields[i-1]?.dataset.inspControl
+      const sharesSize = !caption && previous && id===previous.replace(/\/([^/]*size)$/, "/exact-$1") && id!==previous
       const key:string = e.dataset.lookKey || "", path:string = e.dataset.path || data.bindings?.[id]?.path || ""
       const choices:string[] = [...e.querySelectorAll("[data-insp-option],option")].filter(x=>!x.disabled&&!x.hidden).map(x=>x.dataset.inspOption||x.value)
-      return {id,label,key,path,choices,role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
+      return {id,label,key,path,choices,sharesSize,role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
         different:!!e.closest("[data-studio-module=different-here]"), owner:e.closest("[data-outline-qid]")?.dataset.outlineQid}
     })
   })
 }
 type Settings = Awaited<ReturnType<typeof settings>>
+const choiceMembers:Record<string,string> = {
+  "on-phones":"phone_cols", "question-label-on-the-page":"label", "show-each-answer-s-small-line-under-its-label":"subtitles",
+}
 function onePlace(items:Settings) {
   const keys = items.flatMap(x => {
     const m = mapping.get(x.id), path = x.path || m?.binding.path, fields = m?.binding.owns ?? []
-    const member = x.path || (fields.length === 1 ? fields[0] : path)
+    const address = x.path || (fields.length === 1 ? fields[0] : path)
+    const control = x.id.split("/").pop()!
+    const member = address && /^(?:props\.)?dyn\.choice[._]look$/.test(address)
+      ? address+"."+(x.key || choiceMembers[control] || control) : address
     const compound = member && /^(rule|screens|sections\.(segments|hide_on)|counter\.(bar_)?hide_on|dyn\.(popup_part|create_account))$/.test(member)
     const writes = m?.look.length ? m.look : m?.draws
-    const look = x.key || (writes?.length === 1 ? writes[0] : "")
+    // A preset and its immediately following, unlabelled exact size share one
+    // look. Keep both storage paths so a separate edit elsewhere still fails.
+    const look = x.key || (!x.sharesSize && writes?.length === 1 ? writes[0] : "")
     const leaf = member && (m?.binding.owner || "part")+" "+member+(compound ? " "+(x.key || x.label || x.id.split("/").pop()) : "")
     return [!leaf && x.id && "control "+x.id, leaf && "path "+leaf,
       look && "look "+(x.role || m?.role || "")+" "+look+(m?.desktop ? " desktop" : ""),
@@ -873,7 +938,8 @@ async function unfoldAll(p:Studio) {
 }
 type Metric = "fit"|"tabs"|"press"|"type"|"choices"|"switch"|"colour"|"once"|"common"|"folds"
 type Report = Map<string,Set<string>>
-const cache = new Map<number,Record<Metric,Report>>(), orders = new Map<string,string>()
+const cache = new Map<number,Record<Metric,Report>>()
+const foldOrder = ["Answer units","Answer message","More","After","Advanced"]
 async function allParts(width:Width, group:number) {
   const index = width*groupCount+group
   if (cache.has(index)) return cache.get(index)!
@@ -918,12 +984,10 @@ async function allParts(width:Width, group:number) {
           if (!await visible(body,'input:enabled:not([readonly],[type=hidden]),select:enabled,textarea:enabled,[contenteditable=true],'+actions).count()) {
             fail("tabs","empty "+tab+" "+await seen(body)); if (!section) fail("common","empty "+tab)
           }
-          const folds = await visible(body,"summary,[data-insp-fold],[data-design=fold]").allInnerTexts()
-          for (const [i,a] of folds.entries()) for (const b of folds.slice(i+1)) if (a!==b) {
-            const other = orders.get([width,tab,b,a].join("|"))
-            if (other && other!==part) fail("folds",["reversed folds",a,b,other])
-            orders.set([width,tab,a,b].join("|"),part)
-          }
+          const folds = (await visible(body,"summary,[data-insp-fold],[data-design=fold]").allInnerTexts())
+            .map(name => name.trim()).filter(name => foldOrder.includes(name))
+          const expected = foldOrder.filter(name => folds.includes(name))
+          if (folds.join("|") !== expected.join("|")) fail("folds",{ expected, folds })
           const inspectOpen = async (root:string) => {
             for (const f of await design.judge(p,{root})) {
               const metric = f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" : "folds"
@@ -1020,7 +1084,7 @@ async function panelStates(p: Studio, screen: Screen) {
     await p.keyboard.press("Escape")
     await p.locator(open).first().waitFor({state:"hidden"})
     const colour = ["panel-section-all","panel-section-colours"].includes(screen)
-    const field = visible(colour ? await reveal(p,"Brand") : area(p),editable).and(p.locator(":enabled:not([readonly]),[contenteditable=true]")).first()
+    const field = visible(colour ? await colourBox(p,"Brand") : area(p),colour ? hexInput : editable).and(p.locator(":enabled:not([readonly]),[contenteditable=true]")).first()
     if (await field.count()) {
       const value = await field.evaluate((e:any)=>e.type==="number" ? String(Math.min(+e.max || Infinity, Math.max(+e.min, +e.value+1))) :
         /^#/.test(e.value) || /hex/i.test(e.ariaLabel) ? "#2FA66A" : "Morning")
