@@ -24,7 +24,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
     const from = engine.current();
     for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.
-      engine.goTo(to);
+      void to;
       if (engine.current() === from) continue;
       // The second tap of a double press must not land on the new screen.
       const swallow = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
