@@ -3,6 +3,7 @@ import type { Env } from "../../../../env";
 import { autoAdvanceEligibility, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { groups as afterAnswerGroups } from "../../../../public/leadgen/dynamic/l2/after-answer";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import { group as buttonAction } from "../../../../public/leadgen/dynamic/l4/button-action";
 import { parseTiming } from "../../../../public/leadgen/dynamic/l4/shared/timing-plan";
 
 export type CheckLevel = "block" | "warning";
@@ -179,17 +180,16 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean, missing: Read
   }
   let forward = false;
   const complete = walkContent(screen.nodes, node => {
-    if (node.type === "Checkout") forward = true;
-    if (node.type === "ContinueButton" || node.type === "AutoAdvanceButton") {
-      const dyn = node.props?.dyn;
-      // presets.ts suppresses manual controls on eligible auto sections, except dynamic buttons.
-      if (eligible && singleSection && (node.type === "AutoAdvanceButton" || !isRecord(dyn) || !Object.keys(dyn).length)) return;
-      if (node.type === "ContinueButton") defaultContinue = false;
-      const button = isRecord(dyn) && isRecord(dyn.button_action) ? dyn.button_action : {};
+    if (node.type === "Checkout" || (node.type === "AutoAdvanceButton" && !intercepted)) forward = true;
+    if (node.type === "ContinueButton") defaultContinue = false;
+    const dyn = node.props?.dyn;
+    const button = buttonAction.forTypes.includes(node.type) && isRecord(dyn) && dyn[buttonAction.key];
+    if (isRecord(button)) {
       const target = button.do === "go_to" ? button.screen
         : button.do === "popup_open" ? button.popup : button.then_screen ?? button.then_popup;
-      if (typeof target === "string" ? !missing.has(target) : !intercepted || (button.do && button.do !== "continue")) forward = true;
-    }
+      if (button.do === "skip" || (button.do === "continue" && !intercepted) ||
+          (typeof target === "string" && target && !missing.has(target))) forward = true;
+    } else if (node.type === "ContinueButton" && !intercepted) forward = true;
     const action = afterAnswerOf(node);
     if (action?.then === "go_to") {
       if (waitsForContinue(node)) {

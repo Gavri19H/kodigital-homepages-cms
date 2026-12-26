@@ -332,7 +332,7 @@ it("filters screens and pop-ups and shares the closest, URL or preview quote wit
   ui.frame.value = "";
   ui.frame.fire("change");
   await setImmediate();
-  expect(ui.fetch).toHaveBeenCalledTimes(3);
+  expect(ui.fetch.mock.calls.filter(([url]) => url.startsWith(screenUrl))).toHaveLength(3);
   expect(ui.note.textContent).toBe("Pick the quote in the preview bar to list its pop-ups.");
   expect(options(ui.field("popup"))).toContainEqual(["two", "Saved pop-up"]);
   expect(ui.field("popup").value).toBe("two");

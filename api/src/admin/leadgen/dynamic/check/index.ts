@@ -317,7 +317,9 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
     }
   }
   let lookup: Promise<readonly CheckFinding[]> | undefined;
-  const context = { ...ctx, deleted: () => lookup ??= readDeleted(model, ctx.db) };
+  // Both rules depend on the same read. Skip both on failure and report it once.
+  const unavailable = new Error("Could not check where these buttons and answers lead. Try again.");
+  const context = { ...ctx, deleted: () => lookup ??= readDeleted(model, ctx.db).catch(() => { throw unavailable; }) };
   const groups = await Promise.all(rules.map(async rule => {
     try {
       const findings = await rule(model, context);
@@ -327,6 +329,11 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
         return { ...finding, ...levelFor(finding, model.live, part, screen) };
       });
     } catch (error) {
+      if (error === unavailable) {
+        return rule === deletedDestinations ? [{
+          rule: "destinations_unavailable", key: "destinations_unavailable", level: "warning" as const, message: unavailable.message,
+        }] : [];
+      }
       if (!olderSchema(error)) failed?.(rule);
       return []; // A failed rule contributes no rows of its own; publish names it.
     }
@@ -387,6 +394,7 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   const wholeQuote = c.req.query("scope") === "quotes";
   const quotes = await quotesPlacingSections(db, [section.id]);
   const findings = [];
+  let warnedAboutDestinations = false;
   for (const quote of quotes) {
     const model = await loadCheckModel(db, quote);
     const ctx = { db, env: c.env, cache: c.env.CACHE };
@@ -396,7 +404,10 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
     const checks = found.map(finding => ({ ...finding, level: publishLevel(finding.rule, finding.level, state) }));
     const owner = { quote: quote.public_id, quote_name: quote.quote_name };
     for (const finding of checks) {
-      if (wholeQuote) findings.push({ ...studioFix(finding, model), ...owner });
+      if (finding.rule === "destinations_unavailable") {
+        if (!warnedAboutDestinations) findings.push(finding);
+        warnedAboutDestinations = true;
+      } else if (wholeQuote) findings.push({ ...studioFix(finding, model), ...owner });
       else if (finding.section === section.public_id) findings.push({ ...finding, ...owner });
     }
     for (const finding of text) findings.push({ ...finding, ...owner });

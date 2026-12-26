@@ -5283,9 +5283,15 @@ ${ENGINE_WAY_SCRIPT}
         }
         return false;
       }
-      if (liveCount && checks && checks.wait) { feedback(checks.wait); return false; }
       if (liveCount && !approved) {
         showFindings(checks);
+        var unavailable = checks && checks.found && checks.found.find(function (row) { return row.rule === 'destinations_unavailable'; });
+        if (checks && (checks.wait || unavailable)) {
+          var warning = document.createElement('div');
+          warning.textContent = checks.wait || unavailable.message;
+          findings.appendChild(warning);
+          findings.hidden = false;
+        }
         picker.hidden = true;
         saveAll.hidden = cancel.hidden = false;
         feedback('Changes are still unsaved. Choose Save for all to update ' + liveText.getAttribute('title') + '.');
