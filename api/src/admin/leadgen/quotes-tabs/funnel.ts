@@ -5457,6 +5457,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }
       table('[data-l7-save]', 'Pop-up rules');
       table('[data-l12-save]', 'Flow settings');
+      // Connections and Progress are left to their own Save (except), so this one never covers them. The markup's Save
+      // button says nothing before the tab's script runs; while its request is out only the status tells.
+      var kept = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []) : [];
+      function held(owner) { return kept.some(function (change) { return change.owner === owner; }); }
+      var l11 = window.__L11_AREA__ && document.querySelector('[data-l11-status]');
+      if (l11 && /^Saving/.test(l11.textContent.trim())) saving.push('Connectors');
+      else if (held('quote-area:connectors') || l11 && document.querySelector('[data-l11-save]:enabled')) tables.push('Connectors');
+      if (held('quote-area:progress')) tables.push('Progress settings');
       if (tables.length || saving.length) {
         if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
         id = 'lg-quote-error';
