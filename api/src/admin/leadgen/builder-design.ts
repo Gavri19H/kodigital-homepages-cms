@@ -57,6 +57,7 @@ body:has([data-builder])>.lg-board-guard button{font:600 11.5px/1.45 var(--a-fon
 body:has([data-builder])>.lg-board-guard .lg-board-guard-panel{border-radius:9px}
 body:has([data-builder])>.lg-board-guard .lg-board-guard-body{font-size:12.5px}
 body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
+body:has([data-builder])>.lg-board-guard .lg-board-guard-foot,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .lg-board-guard-foot{background:white}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:0;overflow:hidden;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:rgba(20,28,46,.42)}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0;padding:16px 18px;line-height:1.5}
