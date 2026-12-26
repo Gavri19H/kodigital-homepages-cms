@@ -68,7 +68,7 @@ export async function startT40() {
   async function connectors(page: Page, q: Quote, classic = false) {
     await page.goto(q.at + (classic ? "?inspector=1" : ""));
     await page.locator("[data-l11-add]").first().waitFor({ state: "attached" });
-    for (let i = 0; i < 20 && !await page.locator("[data-l11-add]:visible").count(); i++) { await openPlace(page, "dyn-connectors", { timeout: 2000 }).catch(() => {}); await page.waitForTimeout(200); }
+    for (let i = 0; i < 20 && !await page.locator("[data-l11-add]:visible").count(); i++) { await (classic ? page.locator("[data-tab=dyn-connectors]:visible").first().click() : openPlace(page, "dyn-connectors", { timeout: 2000 })).catch(() => {}); await page.waitForTimeout(200); }
     await page.waitForTimeout(500);
   }
   function live(q: Quote) {
