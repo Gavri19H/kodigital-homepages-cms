@@ -174,7 +174,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
         { items: [{ price: transition.currentPrice }], start_date: start, ...length,
           discounts: discount ? [{ discount }] : undefined,
           default_payment_method: method, metadata: { phase_type: transition.phase } },
-        { items: [{ price }], discounts: discount ? [{ discount }] : undefined, billing_cycle_anchor: "phase_start", proration_behavior: "none",
+        { items: [{ price }], billing_cycle_anchor: "phase_start", proration_behavior: "none",
           default_payment_method: method, metadata: { phase_type: transition.renewalPhase } },
       ] },
     });
