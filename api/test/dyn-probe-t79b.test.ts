@@ -8,6 +8,8 @@ const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function open(run: (x: any) => Promise<void>) {
   const shop = await openCheckout({ look: "dim", fault: "paypro" });
   const { page } = shop;
+  const reqs: string[] = [];
+  page.on("requestfinished", async r => { const u = new URL(r.url()); if (/\/lg\/(track|attempt|plans)/.test(u.pathname)) reqs.push(r.method() + u.pathname + u.search.slice(0, 60) + " " + (await r.response())?.status() + " " + (r.postData() ?? "").slice(0, 160)); });
   const seen: Seen[] = [], errors: string[] = [];
   page.on("pageerror", e => errors.push(String(e)));
   await page.exposeFunction("t79Seen", (top: boolean, body: string) => {
@@ -47,14 +49,14 @@ async function open(run: (x: any) => Promise<void>) {
     await wait(4000);
   };
   try { await run({ shop, page, seen, errors, home, back, views, roots, framed }); }
-  catch (e) { throw new Error(String(e) + "\n" + JSON.stringify({ seen, errors }), { cause: e }); }
+  catch (e) { throw new Error(String(e) + "\n" + JSON.stringify({ seen, errors, reqs, urls: page.frames().map((f: any) => f.url()), text: await Promise.all(page.frames().map((f: any) => f.evaluate(() => (globalThis as any).document.documentElement.outerHTML.slice(0, 300)).catch(String))) }), { cause: e }); }
   finally { await shop.close(); }
 }
 
 describe("T79.1 probe", () => {
   for (const outcome of ["completed", "declined", "waiting", "review"]) it("shop " + outcome, () => open(async ({ shop, page, seen, errors, back, views, roots }) => {
     await shop.enter();
-    expect(views(true)).toBe(1);
+    await expect.poll(() => views(true), { timeout: 5000 }).toBe(1);
     await page.locator(".lg-dyn-pay-submit:visible").tap();
     await page.frameLocator("iframe").getByText("The PayPro shop").waitFor();
     await page.frames().find((f: any) => f.url() === shop.openings[0]).goto(back(outcome), { waitUntil: "commit" });
