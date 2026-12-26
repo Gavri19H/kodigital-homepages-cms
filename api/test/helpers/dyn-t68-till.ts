@@ -102,7 +102,7 @@ export async function openTill(setup: Setup) {
     running++; paying.add(tab);
     try {
       const intent = [...inner.intents.values()].find(row => row.client_secret === secret);
-      if (hold.confirm) { const gate = hold.confirm; hold.confirm = undefined; await gate.pass(); }
+      if (hold.confirm) { const gate = hold.confirm; hold.confirm = undefined; running--; last = Date.now(); await gate.pass(); running++; }
       let said: Fields;
       if (decline > 0 && intent?.status === "requires_confirmation") {
         decline--;
