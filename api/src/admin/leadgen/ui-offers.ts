@@ -229,8 +229,7 @@ const CAP_COUNT_BY_LABELS: Readonly<Record<string, string>> = {
   conversions: "Conversions",
 };
 
-// Page script (ES5): a number box as typed, so that the server refuses what is no whole number; only an empty box is
-// `empty`. A number box hides text that is no number (its value is empty, badInput says so).
+// Page script: a number box as typed, the server judges it. Text that is no number shows as badInput with an empty value.
 export const TYPED_NUMBER_SOURCE = `  function typedNumber(box, empty) {
     var raw = box ? String(box.value).replace(/^\\s+|\\s+$/g, '') : '';
     if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : empty; }
