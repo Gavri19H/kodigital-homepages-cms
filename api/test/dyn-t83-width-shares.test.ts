@@ -274,17 +274,10 @@ async function numbers(p: Page) {
 }
 async function setupShares(p: Tab, id: string) {
   await go(p, `${EDITOR}/admin/leadgen/auction/${id}/edit`);
-  const link = p.locator(`a[href*="/dyn/l8/auctions/${id}"]`).filter({ visible: true }).first();
-  if (!await link.isVisible()) {
-    const offersTab = p.locator('[data-tab="offers"]:visible').first();
-    if (await offersTab.isVisible()) await offersTab.click();
-    else await button(p, /^Offers\b/i).click();
-  }
-  await link.waitFor();
-  const title = /Offers and shares/i;
-  const namedLink = title.test(await link.innerText());
-  await go(p, await link.evaluate((a: any) => a.href));
-  if (!namedLink) await p.getByText(title).filter({ visible: true }).first().waitFor();
+  await p.locator("button:visible").filter({ hasText: /^\s*Offers\s*$/ }).first().click(); // the split's own tab, not the menu's link
+  await button(p, /^Product offers in this split/).click();
+  await p.waitForURL(url => url.pathname.endsWith(`/dyn/l8/auctions/${id}`));
+  await button(p, "Save shares").waitFor();
   async function commit(press: () => Promise<unknown>) {
     const [reply] = await Promise.all([
       p.waitForResponse(r => r.request().method() !== "GET" && new URL(r.url()).pathname.endsWith("/members")),
