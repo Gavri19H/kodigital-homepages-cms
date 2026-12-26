@@ -60,6 +60,24 @@ export function stripePurchaseAttempt(db: D1Database, quoteId: number, id: strin
     ORDER BY status = 'succeeded' DESC, status = 'requires_payment' DESC LIMIT 1`).bind(quoteId, id).first<PayAttempt>();
 }
 
+/** Stripe plans whose buyer has not come back, the one looked at longest ago first. Unpaid ones are among them. */
+export async function unfinishedPlans(db: D1Database, createdAfter: Date, limit: number): Promise<PayAttempt[]> {
+  const { results } = await db.prepare(attemptSelect + ` WHERE status = 'requires_payment' AND provider = 'stripe' AND kind = 'plan'
+    AND provider_ref IS NOT NULL AND created_at >= ? ORDER BY updated_at, attempt_id LIMIT ?`)
+    .bind(createdAfter.toISOString().slice(0, 19).replace("T", " "), limit).all<PayAttempt>();
+  return results;
+}
+
+/** Sends the attempt to the back of the queue. False: another job or the buyer was faster.
+ *  buyerAt keeps the buyer's own time, by which another tab judges whether this one is still paying (intent.ts). */
+export async function takeTurn(db: D1Database, { attemptId, updatedAt }: PayAttempt): Promise<boolean> {
+  const { meta } = await db.prepare(`UPDATE leadgen_dyn_pay_attempts
+    SET result_json = json_set(result_json, '$.buyerAt', COALESCE(json_extract(result_json, '$.buyerAt'), updated_at)),
+      updated_at = datetime('now')
+    WHERE attempt_id = ? AND status = 'requires_payment' AND updated_at = ?`).bind(attemptId, updatedAt).run();
+  return meta.changes === 1;
+}
+
 export async function createAttempt(
   db: D1Database, a: NewAttempt,
 ): Promise<{ created: boolean; attempt: PayAttempt }> {

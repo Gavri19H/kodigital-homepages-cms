@@ -220,5 +220,12 @@ export async function runDeliveryRetries(
 export const RETRY_TASK: DynScheduledTask = {
   lane: "l11",
   name: "l11-delivery-retries",
-  run: (env, now) => runDeliveryRetries(env, now).then(() => undefined),
+  async run(env, now) {
+    // Neither waits for the other or stops it.
+    const results = await Promise.allSettled([
+      runDeliveryRetries(env, now),
+      import("../../l10/server/finish-paid").then(({ finishPaidPlans }) => finishPaidPlans(env, now)),
+    ]);
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  },
 };

@@ -559,7 +559,7 @@ async function pricedPlans(
   return { ...plans, plan, renewalPlan };
 }
 
-type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
+export type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
 
 function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: CheckoutPlans) {
   // Finalize schedules one- and twelve-week purchases into a distinct four-week price.
@@ -628,7 +628,7 @@ async function emailAttemptSubscriptions(api: StripeApi, attemptId: string, plan
   return page.data;
 }
 
-async function verifyRecoveredEmail(api: StripeApi, sub: Subscription, email: string) {
+export async function verifyRecoveredEmail(api: StripeApi, sub: { customer?: unknown }, email: string) {
   if (typeof sub.customer !== "string" || !sub.customer) throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   const customer = await stripeCall<{ id: string; email?: string; metadata?: Record<string, string> }>(api, {
     method: "GET", path: "/v1/customers/" + encodeURIComponent(sub.customer),
@@ -948,7 +948,8 @@ async function createSubscription(
 type IntentConfirmation = ReturnType<typeof confirmationResult>;
 type PriceChanged = { changed: Prices; deferredRetry?: boolean };
 
-function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: CheckoutPlans) {
+type NamedPlans = { plan: { planId: string }; planType: string; renewalPlan?: { planId: string } };
+export function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: NamedPlans) {
   if (!meta || meta[ATTEMPT_MARKER_KEY] !== attemptId || meta.userId !== buyer.userId || meta.planId !== plans.plan.planId) {
     throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   }
@@ -988,7 +989,7 @@ type Settling = { status?: string; last_payment_error?: unknown; last_setup_erro
 /** The same purchase from another tab. Paid: refuse. Still being paid: wait. Left behind: cancel, so it can't charge later. */
 async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, { confirming, declined }: Selection["body"]) {
   const { results } = await db.prepare(`SELECT attempt_id AS id, status, provider_ref AS ref, result_json AS resultJson,
-      unixepoch('now') - unixepoch(updated_at) AS age
+      unixepoch('now') - unixepoch(COALESCE(json_extract(result_json, '$.buyerAt'), updated_at)) AS age
     FROM leadgen_dyn_pay_attempts WHERE buyer_key = ? AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
       AND status IN ('requires_payment', 'succeeded') AND json_extract(result_json, '$.visitor') = ?`)
     .bind(buyerKey, attemptId, visitor).all<{ id: string; status: string; ref: string; resultJson: string; age: number }>();
@@ -1083,10 +1084,10 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, visitor: storedVisitor, ...confirmation } =
+    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, visitor: storedVisitor, buyerAt: _buyerAt, ...confirmation } =
       JSON.parse(attempt.resultJson ?? "{}") as IntentConfirmation & {
         priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding; scheduleCreateRetry?: number;
-        deferredRetry?: boolean; visitor?: string;
+        deferredRetry?: boolean; visitor?: string; buyerAt?: string;
       };
     resumeRetry = deferredRetry === true;
     storedPlan = plan;

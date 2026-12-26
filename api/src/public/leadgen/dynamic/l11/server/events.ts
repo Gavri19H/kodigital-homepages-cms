@@ -7,13 +7,13 @@ import { isPublicId } from "../../../../../leadgen/ids";
 import { normalizeMetaValue } from "../../../../../leadgen/meta-hash";
 import { paidInvoice, readActiveSubscription } from "../../l10/server/finalize";
 import { verifyChallenge } from "../../l10/server/one-tap";
-import { stripePurchaseAttempt, stripeReceiptAmounts } from "../../l10/server/store";
+import { stripePurchaseAttempt, stripeReceiptAmounts, type PayAttempt } from "../../l10/server/store";
 import { dynProductOfferReader } from "../../registry";
 import { DYN_MOMENTS, type DynEventEnvelope } from "../../shared/moments";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
 import { parseVarRef } from "../../shared/variables";
 import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
-import { hasVaultReference, type Cell, type CellField, type Connector } from "../shared/model";
+import { hasVaultReference, skipsReturningPurchase, type Cell, type CellField, type Connector } from "../shared/model";
 import { PRESETS } from "../shared/presets";
 import { loadConnectorsArea } from "./area-cache";
 import { buildCellRequests, resolveSource, setPath, type BuiltRequest, type EventContext } from "./build";
@@ -292,7 +292,7 @@ async function deliverCell(env: Env, quoteId: number, connector: Connector, cell
   await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request, cell.event)));
 }
 
-async function verifyPurchase(env: Env, quoteId: number, body: EventBody, test: boolean): Promise<"verified" | "untracked" | "retry"> {
+async function verifyPurchase(env: Env, quoteId: number, body: Pick<EventBody, "envelope" | "values" | "formatContexts">, test: boolean): Promise<"verified" | "untracked" | "retry"> {
   const { props } = body.envelope;
   const { transaction_id: id } = props;
   const provider = "stripe";
@@ -358,6 +358,58 @@ async function verifyPurchase(env: Env, quoteId: number, body: EventBody, test: 
   return "verified";
 }
 
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadConnectorsArea>>>;
+type Queued = { cell: Cell; connector: Connector };
+
+async function selectCells(area: Loaded["area"], allowed: ReadonlySet<string>, fired: ReadonlySet<string>, ctx: EventContext) {
+  const connectors = new Map(area.connectors.map(connector => [connector.id, connector]));
+  const queued: Queued[] = [];
+  for (const row of area.plan) {
+    if (row.moment !== ctx.envelope.moment) continue;
+    for (const cell of row.cells) {
+      const connector = connectors.get(cell.connector_id);
+      if (!connector || !allowed.has(cell.key)) continue;
+      const target = serverConnector(connector, cell, fired, ctx.envelope.test);
+      if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
+    }
+  }
+  return queued;
+}
+
+function deliverCells(env: Env, { quoteId, personal, personalParameters }: Loaded, queued: Queued[], ctx: EventContext): Promise<void>[] {
+  return queued.map(({ connector, cell }) => deliverCell(env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
+    withoutPersonalAddresses(connector, ctx, personalParameters)));
+}
+
+/** Reports a purchase the server finished without its browser. Only what the stored receipt holds is told:
+ *  no page, device, answer or browser pixel. A cell that depends on one of them is left out (l11/client/core.ts allowed). */
+export async function deliverStoredPurchase(env: Env, attempt: PayAttempt, paidAt: number): Promise<void> {
+  const quote = await env.DB.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
+  const loaded = quote && await loadConnectorsArea(env.DB, quote.public_id);
+  if (!loaded) return;
+  const receipt = JSON.parse(attempt.resultJson!) as { transactionId: string; firstAcquisition: string; cardFunding: string | null; planId: string; planType: string };
+  const props: Record<string, unknown> = {
+    transaction_id: receipt.transactionId, provider: "stripe", kind: "plan", plan_id: receipt.planId, plan_type: receipt.planType,
+    content_name: "plan_" + receipt.planType, first_purchase: receipt.firstAcquisition,
+    ...(receipt.cardFunding && { card_funding: receipt.cardFunding }),
+  };
+  const values = Object.fromEntries(Object.entries(props).map(([name, value]) => ["ready:m_" + name, value]));
+  const test = attempt.test === 1 || loaded.testAll;
+  const body: Pick<EventBody, "envelope" | "values" | "formatContexts"> = {
+    envelope: { moment: "purchase", event_id: receipt.transactionId, quote_id: quote.public_id, ts: paidAt * 1000, props }, values,
+  };
+  if (await verifyPurchase(env, attempt.quoteId, body, test) !== "verified") throw new Error("PURCHASE_NOT_VERIFIED");
+  values["ready:test_visit"] = test;
+  const ecommerce = ecommerceOf(props);
+  if (ecommerce) values[ECOMMERCE_REF] = ecommerce;
+  const ctx: EventContext = { envelope: { ...body.envelope, test }, values, page: {} };
+  const cells = loaded.area.plan.flatMap(row => row.moment === "purchase" ? row.cells : []).filter(({ rules }) =>
+    !rules.screens?.length && !rules.parts?.length && !rules.browser_only && !skipsReturningPurchase(rules, "purchase", props.first_purchase));
+  const queued = await selectCells(loaded.area, new Set(cells.map(cell => cell.key)), new Set(), ctx);
+  if (!queued.length || !await markSeen(env.DB, "purchase:" + receipt.transactionId, attempt.quoteId, Date.now())) return;
+  await finishAll(deliverCells(env, loaded, queued, ctx));
+}
+
 export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Response> {
   const body = await readEvent(c.req.raw);
   if (body === 413) return c.json({ error: "Event body too large" }, 413);
@@ -365,7 +417,7 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   const loaded = await loadConnectorsArea(c.env.DB, body.envelope.quote_id);
   if (!loaded) return c.json({ accepted: 0 }, 202);
 
-  const { quoteId, area, personal } = loaded;
+  const { quoteId, area } = loaded;
   const now = Date.now();
   const token = c.req.header("x-lg-test") ?? body.test_token;
   const secret = token && await testVisitSecret(c.env);
@@ -385,27 +437,15 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
     envelope: { ...body.envelope, test }, values: body.values, formatContexts: body.formatContexts,
     page: { url: body.page.url, referrer: body.page.referrer, clientIp: c.req.header("cf-connecting-ip"), userAgent: c.req.header("user-agent") },
   };
-  const allowed = new Set(body.cells);
-  const fired = new Set(body.fb_fired);
   const connectors = new Map(area.connectors.map(connector => [connector.id, connector]));
-  const queued: Array<{ cell: Cell; connector: Connector }> = [];
-  for (const row of area.plan) {
-    if (row.moment !== ctx.envelope.moment) continue;
-    for (const cell of row.cells) {
-      const connector = connectors.get(cell.connector_id);
-      if (!connector || !allowed.has(cell.key)) continue;
-      const target = serverConnector(connector, cell, fired, test);
-      if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
-    }
-  }
+  const queued = await selectCells(area, new Set(body.cells), new Set(body.fb_fired), ctx);
   // A note-only or filtered replay must leave the transaction available for delivery.
   if (purchase === "verified" && body.notes?.length && !await markSeen(c.env.DB, "notes:" + body.envelope.event_id, quoteId, now)) {
     if (!queued.length) return c.json({ duplicate: true }, 202);
     body.notes = [];
   }
   const duplicate = purchase === "verified" && queued.length > 0 && !await markSeen(c.env.DB, "purchase:" + body.envelope.event_id, quoteId, now);
-  const work = duplicate ? [] : queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
-    withoutPersonalAddresses(connector, ctx, loaded.personalParameters)));
+  const work = duplicate ? [] : deliverCells(c.env, loaded, queued, ctx);
   // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
   for (const note of body.notes ?? []) {
     const cell = area.plan.flatMap(row => row.moment === note.m ? row.cells : []).find(item => item.key === note.k);
