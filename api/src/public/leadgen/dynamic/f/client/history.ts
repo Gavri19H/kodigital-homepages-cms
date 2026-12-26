@@ -58,11 +58,10 @@ export function screenHistory(): Partial<LgDynHooks> {
     if (!control || !event.detail || control.closest(".lg-dyn-popup-host")) return;
     const { timeStamp: time, clientX: x, clientY: y } = event;
     const screen = engine.current();
-    if (last && last.screen !== screen && time - last.time <= DOUBLE_TAP_MS * 1000 &&
+    if (last && last.screen !== screen && time - last.time <= DOUBLE_TAP_MS &&
       Math.hypot(x - last.x, y - last.y) <= DOUBLE_TAP_PX) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      press = last;
     } else if (button) press = { screen, time, x, y };
   }
   return {
