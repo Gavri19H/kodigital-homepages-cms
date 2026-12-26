@@ -13,16 +13,21 @@ import { buildStripeLtv13Stamp, DEFAULT_LTV_PUBLICATION_URL, ltvDiagnostic, ltvE
 import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "./ltv-value";
 import { findProduct, loadPaymentOffer, OfferError, offerKey, resolveOfferPlan } from "./offer";
 import {
-  claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt,
+  claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, storeReceipt, stripeReceiptAmounts, withVisitorLock,
+  type BuyerPage, type PayAttempt, type PurchaseReport,
 } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, type StripeApi } from "./stripe-api";
 
 type PaymentContext = Context<{ Bindings: Env }>;
+/** What finishing needs of its caller: a request, or the minute job (finish-paid.ts). */
+export type FinishContext = { env: Env; waitUntil(work: Promise<unknown>): void };
+// The buyer's own page knows more, so it has the way. The minute job tells the connections what no page has told by then.
+const PAGE_REPORT_MS = 5 * 60_000;
 type Metadata = Record<string, string>;
 type Ref = string | { id: string } | null;
 type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number; trial_end?: number | null }[] };
 type Invoice = {
-  id: string; status?: string; amount_paid: number; currency: string;
+  id: string; status?: string; amount_paid: number; currency: string; status_transitions?: { paid_at?: number | null };
   payments?: { data: { payment: { type: string; payment_intent?: Ref } }[] };
 };
 type Subscription = {
@@ -31,6 +36,7 @@ type Subscription = {
   default_payment_method?: string | { id: string; card?: { funding?: string } } | null;
   pending_setup_intent: Ref;
   trial_end?: number | null;
+  cancel_at_period_end?: boolean; cancel_at?: number | null; canceled_at?: number | null;
   discounts?: Ref[];
   latest_invoice: Invoice;
 };
@@ -199,6 +205,21 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
   }
 }
 
+// Clover's payments list is expandable. Read the same invoice if the subscription omitted it.
+export async function withPayments(api: StripeApi, invoice: Invoice): Promise<Invoice> {
+  if (invoice.payments !== undefined || Object.hasOwn(invoice, "payment_intent") || !idOf(invoice)) return invoice;
+  const expanded = await api.call<Invoice>({
+    method: "GET", path: "/v1/invoices/" + encodeURIComponent(invoice.id), params: { expand: ["payments"] },
+  });
+  if (expanded?.id !== invoice.id) throw new Error("ANALYTICS_INVOICE_INVALID");
+  return expanded;
+}
+
+export function invoicePaymentId(invoice: Invoice): string | undefined {
+  const payment = invoice.payments?.data[0]?.payment;
+  return payment?.type === "payment_intent" ? idOf(payment.payment_intent) : undefined;
+}
+
 async function stampPaymentIntent(api: StripeApi, sub: Subscription, offer: DynPaymentOffer, attempt: PayAttempt) {
   const product = findProduct(offer, attempt.productId);
   const metadata = purchaseMetadata(offer, product, "payment", {
@@ -209,17 +230,8 @@ async function stampPaymentIntent(api: StripeApi, sub: Subscription, offer: DynP
     if (offer.purchase_labels?.some(label => label.name === key) || product.labels?.some(label => label.name === key)) continue;
     metadata[key] ??= value;
   }
-  let invoice = sub.latest_invoice;
-  // Clover's payments list is expandable. Read the same invoice if the subscription omitted it.
-  if (invoice.payments === undefined && !Object.hasOwn(invoice, "payment_intent") && idOf(invoice)) {
-    const expanded = await api.call<Invoice>({
-      method: "GET", path: "/v1/invoices/" + encodeURIComponent(invoice.id), params: { expand: ["payments"] },
-    });
-    if (expanded?.id !== invoice.id) throw new Error("ANALYTICS_INVOICE_INVALID");
-    invoice = expanded;
-  }
-  const payment = invoice.payments?.data[0]?.payment;
-  const id = payment?.type === "payment_intent" ? idOf(payment.payment_intent) : undefined;
+  const invoice = await withPayments(api, sub.latest_invoice);
+  const id = invoicePaymentId(invoice);
   if (Object.hasOwn(invoice, "payment_intent") || !id?.startsWith("pi_")) throw new Error("ANALYTICS_PAYMENT_INTENT_MISSING");
   const updated = await api.call<{ id: string; metadata: Metadata }>({
     method: "POST", path: "/v1/payment_intents/" + encodeURIComponent(id), params: { metadata },
@@ -243,22 +255,22 @@ async function sendPaidAlertOnce(db: D1Database, attemptId: string, send: () => 
   await finishFinalizeAlert(db, attemptId, retryAt, delivered);
 }
 
-function report(c: PaymentContext, attempt: PayAttempt, reason: string, kind?: "ltv" | "paid-failure") {
+export function report(c: FinishContext, attempt: PayAttempt, reason: string, kind?: "ltv" | "paid-failure" | "unchecked") {
   console.warn(reason);
   const ids = { attemptId: attempt.attemptId, subscriptionId: attempt.providerRef };
   const notice = kind === "ltv" ? ltvDiagnostic(reason, ids) :
-    { text: "Stripe purchase finalization needs attention", context: { ...ids, reason } };
+    { text: kind === "unchecked" ? "A Stripe purchase could not be checked" : "Stripe purchase finalization needs attention", context: { ...ids, reason } };
   const send = () => postDynAlert(c.env, notice.text, notice.context);
-  const alert = kind === "paid-failure" ? sendPaidAlertOnce(c.env.DB, attempt.attemptId, send) : send();
+  const alert = kind === "paid-failure" || kind === "unchecked" ? sendPaidAlertOnce(c.env.DB, attempt.attemptId, send) : send();
   const delivery = alert.catch(() => { console.warn("FINALIZE_ALERT_FAILED"); });
   try {
-    c.executionCtx.waitUntil(delivery);
+    c.waitUntil(delivery);
   } catch {
     console.warn("FINALIZE_ALERT_FAILED");
   }
 }
 
-async function purchaseStamp(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, sub: Subscription) {
+async function purchaseStamp(c: FinishContext, attempt: PayAttempt, offer: DynPaymentOffer, sub: Subscription) {
   const settings = offer.payment_settings;
   if (!settings?.ltv?.enabled) return undefined;
   try {
@@ -301,7 +313,7 @@ function replayStamp(metadata: Metadata, keys: string[], expected: Metadata): Me
 }
 
 async function stampSubscription(
-  c: PaymentContext, api: StripeApi, sub: Subscription, offer: DynPaymentOffer, attempt: PayAttempt, funding: string | null,
+  c: FinishContext, api: StripeApi, sub: Subscription, offer: DynPaymentOffer, attempt: PayAttempt, funding: string | null,
 ) {
   const path = "/v1/subscriptions/" + encodeURIComponent(sub.id);
   const card: Metadata = {};
@@ -368,9 +380,12 @@ export async function readActiveSubscription(env: Env, attempt: PayAttempt, offe
   return { api, sub };
 }
 
-async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
-  const { api, sub } = await readActiveSubscription(c.env, attempt, offer, userId);
+type ActiveSubscription = Awaited<ReturnType<typeof readActiveSubscription>>;
+export async function finalizePayment(
+  c: FinishContext, attempt: PayAttempt, offer: DynPaymentOffer, { api, sub }: ActiveSubscription, check?: () => Promise<void>,
+) {
   try {
+    await check?.();
     return await finalizeActiveSubscription(c, attempt, offer, api, sub);
   } catch (error) {
     report(c, attempt, error instanceof OfferError ? error.code : "FINALIZE_INTERNAL", "paid-failure");
@@ -388,7 +403,7 @@ export function paidInvoice(sub: Subscription) {
   return stripeReceiptAmounts(invoice.amount_paid, invoice.currency);
 }
 
-async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, api: StripeApi, sub: Subscription) {
+async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt, offer: DynPaymentOffer, api: StripeApi, sub: Subscription) {
   const amounts = paidInvoice(sub);
   const hint = await firstAcquisition(api, sub);
   const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt);
@@ -424,9 +439,10 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
   try {
     // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
     const { paymentId, fallbackSource, visitor } = attemptPayment(attempt);
-    await updateAttempt(c.env.DB, attempt.attemptId, {
-      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource, visitor }),
-    });
+    // Attempts from before the plan was kept in them can't be finished by the job either. They stay the page's alone.
+    const { plan, page } = JSON.parse(attempt.resultJson ?? "{}") as { plan?: unknown; page?: BuyerPage };
+    const due: PurchaseReport | undefined = plan ? { due: Date.now() + PAGE_REPORT_MS, paidAt: sub.latest_invoice.status_transitions?.paid_at ?? sub.created } : undefined;
+    await storeReceipt(c.env.DB, attempt.attemptId, result.amountCents, result.currency, JSON.stringify({ ...result, paymentId, fallbackSource, visitor, report: due, page: due && page }));
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
   }
@@ -434,13 +450,13 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
 }
 
 function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, ...receipt } =
-    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment;
+  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report: _report, page: _page, ...receipt } =
+    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment & { report?: PurchaseReport; page?: BuyerPage };
   return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 
 type AttemptPayment = { paymentId?: string; visitor?: string; fallbackSource?: { offerId: string; productId: string } };
-function attemptPayment({ resultJson }: PayAttempt): AttemptPayment {
+export function attemptPayment({ resultJson }: PayAttempt): AttemptPayment {
   const { paymentId, clientSecret, fallbackSource, visitor } = JSON.parse(resultJson ?? "{}") as AttemptPayment & { clientSecret?: string };
   return { paymentId: paymentId ?? PAYMENT_SECRET.exec(clientSecret ?? "")?.[1], fallbackSource, visitor };
 }
@@ -468,6 +484,7 @@ async function returnedPurchase(env: Env, attempt: PayAttempt) {
 
 export async function finalizeHandler(c: PaymentContext): Promise<Response> {
   c.header("Cache-Control", "no-store");
+  const context: FinishContext = { env: c.env, waitUntil: work => c.executionCtx.waitUntil(work) };
   try {
     const key = await finalizeTokenKey(c.env);
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
@@ -510,13 +527,13 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
         } else {
           if (current.status === "canceled") throw gone(!buyer.userId);
           if (current.status !== "requires_payment") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
-          completed = reply(await finalizePayment(c, current, offer, buyer.userId));
+          completed = reply(await finalizePayment(context, current, offer, await readActiveSubscription(c.env, current, offer, buyer.userId)));
         }
         return completed;
       }, { ttlMs: 120_000 });
     } catch (error) {
       if (!completed) throw error;
-      report(c, attempt, "FINALIZE_LOCK_RELEASE_FAILED", "paid-failure");
+      report(context, attempt, "FINALIZE_LOCK_RELEASE_FAILED", "paid-failure");
       return completed;
     }
   } catch (error) {

@@ -26,7 +26,7 @@ import {
   cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
 } from "./offer";
 import { configuredAppPlanId, requirePlanId } from "./plans";
-import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
+import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type BuyerPage, type PayAttempt, type PurchaseReport } from "./store";
 import {
   createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateRetryKind, stripeCreateWithLegacyMetadata, stripePaypalNotActive,
   stripeReplayWindowOpen,
@@ -559,7 +559,7 @@ async function pricedPlans(
   return { ...plans, plan, renewalPlan };
 }
 
-type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
+export type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
 
 function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: CheckoutPlans) {
   // Finalize schedules one- and twelve-week purchases into a distinct four-week price.
@@ -628,7 +628,7 @@ async function emailAttemptSubscriptions(api: StripeApi, attemptId: string, plan
   return page.data;
 }
 
-async function verifyRecoveredEmail(api: StripeApi, sub: Subscription, email: string) {
+export async function verifyRecoveredEmail(api: StripeApi, sub: { customer?: unknown }, email: string) {
   if (typeof sub.customer !== "string" || !sub.customer) throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   const customer = await stripeCall<{ id: string; email?: string; metadata?: Record<string, string> }>(api, {
     method: "GET", path: "/v1/customers/" + encodeURIComponent(sub.customer),
@@ -948,7 +948,8 @@ async function createSubscription(
 type IntentConfirmation = ReturnType<typeof confirmationResult>;
 type PriceChanged = { changed: Prices; deferredRetry?: boolean };
 
-function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: CheckoutPlans) {
+type NamedPlans = { plan: { planId: string }; planType: string; renewalPlan?: { planId: string } };
+export function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: NamedPlans) {
   if (!meta || meta[ATTEMPT_MARKER_KEY] !== attemptId || meta.userId !== buyer.userId || meta.planId !== plans.plan.planId) {
     throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   }
@@ -988,7 +989,7 @@ type Settling = { status?: string; last_payment_error?: unknown; last_setup_erro
 /** The same purchase from another tab. Paid: refuse. Still being paid: wait. Left behind: cancel, so it can't charge later. */
 async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, { confirming, declined }: Selection["body"]) {
   const { results } = await db.prepare(`SELECT attempt_id AS id, status, provider_ref AS ref, result_json AS resultJson,
-      unixepoch('now') - unixepoch(updated_at) AS age
+      unixepoch('now') - unixepoch(COALESCE(json_extract(result_json, '$.buyerAt'), updated_at)) AS age
     FROM leadgen_dyn_pay_attempts WHERE buyer_key = ? AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
       AND status IN ('requires_payment', 'succeeded') AND json_extract(result_json, '$.visitor') = ?`)
     .bind(buyerKey, attemptId, visitor).all<{ id: string; status: string; ref: string; resultJson: string; age: number }>();
@@ -1056,6 +1057,17 @@ function retireAttempt(db: D1Database, attemptId: string, buyerKey: string, subs
     .bind(attemptId, buyerKey, subscriptionId).run();
 }
 
+// The address goes without its query and fragment: they can hold a payment's secret or the buyer's own words.
+function buyerPage(c: PaymentContext): BuyerPage | undefined {
+  const userAgent = c.req.header("User-Agent");
+  if (!userAgent) return;
+  const cookies = c.req.header("Cookie") ?? null;
+  return {
+    url: c.req.header("Referer")?.replace(/[?#].*$/su, ""), userAgent, clientIp: c.req.header("cf-connecting-ip"),
+    fbp: readCookie(cookies, "_fbp") || undefined, fbc: readCookie(cookies, "_fbc") || undefined,
+  };
+}
+
 async function lockedIntent(
   c: PaymentContext, selection: Selection, input: IntentInput, buyer: Buyer, audit: RequestAudit, visitor: string | undefined,
 ): Promise<IntentConfirmation | PriceChanged> {
@@ -1075,6 +1087,8 @@ async function lockedIntent(
   let scheduleCreateRetry: number | undefined;
   let resumeRetry = false;
   let savedVisitor: string | undefined;
+  let report: PurchaseReport | undefined;
+  let page = buyerPage(c);
   let needsRegularPrice = false;
   if (!created) {
     if (attempt.buyerKey !== buyerKey || attempt.quoteId !== quoteId || attempt.offerId !== offer.id ||
@@ -1083,15 +1097,17 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, visitor: storedVisitor, ...confirmation } =
+    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, visitor: storedVisitor, buyerAt: _buyerAt, missed: _missed, report: storedReport, page: storedPage, ...confirmation } =
       JSON.parse(attempt.resultJson ?? "{}") as IntentConfirmation & {
         priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding; scheduleCreateRetry?: number;
-        deferredRetry?: boolean; visitor?: string;
+        deferredRetry?: boolean; visitor?: string; buyerAt?: string; missed?: number; report?: PurchaseReport; page?: BuyerPage;
       };
     resumeRetry = deferredRetry === true;
     storedPlan = plan;
     scheduleCreateRetry = retry;
     savedVisitor = storedVisitor;
+    report = storedReport;
+    page ??= storedPage;
     if (fallbackSource?.offerId !== pricing.fallbackSource?.offerId || fallbackSource?.productId !== pricing.fallbackSource?.productId ||
         fallbackSource?.priceListId !== pricing.fallbackSource?.priceListId) {
       throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
@@ -1132,7 +1148,7 @@ async function lockedIntent(
   }
   // Never part of the reply.
   const remember = (confirmation: IntentConfirmation) =>
-    JSON.stringify({ ...confirmation, ...pricing, plan, scheduleCreateRetry, visitor: visitor ?? savedVisitor });
+    JSON.stringify({ ...confirmation, ...pricing, plan, scheduleCreateRetry, visitor: visitor ?? savedVisitor, report, page });
   if (saved && storedPlan && !needsRegularPrice && saved.type === "setup") {
     if (visitor && visitor !== savedVisitor) await updateAttempt(c.env.DB, input.attemptId, { resultJson: remember(saved) });
     return saved;

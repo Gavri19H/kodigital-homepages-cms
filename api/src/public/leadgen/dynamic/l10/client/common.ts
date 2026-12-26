@@ -267,10 +267,21 @@ export interface BankReturn {
   away?: { stands?: () => void };
 }
 export type StripeBankReturn = Omit<BankReturn, "bankSearch" | "away"> & { failed?: boolean; refusedSecret?: string };
+/** The server or another tab is finishing this purchase: its receipt follows within seconds. At most six requests. */
+async function whileFinishing<T>(ask: () => Promise<T>): Promise<T> {
+  for (const delay of [500, 1000, 2000, 2000, 2000]) {
+    try { return await ask(); }
+    catch (error) {
+      if (!(error instanceof CheckoutError) || error.code !== "PURCHASE_IN_PROGRESS") throw error;
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  return ask();
+}
 export async function finalizeReceipt(quote: string, attempt: SavedAttempt, token: string | null, auth: boolean): Promise<StripeReceipt> {
-  const receipt = await postJson<StripeReceipt>("stripe/finalize", {
+  const receipt = await whileFinishing(() => postJson<StripeReceipt>("stripe/finalize", {
     quote_id: quote, attempt_id: attempt.attemptId, subscription_id: attempt.subscriptionId, finalize_token: token ?? undefined,
-  }, { auth });
+  }, { auth }));
   checkReceipt(receipt, attempt.subscriptionId);
   return receipt;
 }
@@ -291,9 +302,9 @@ export async function finalizeAway(quote: string, away: AwayReturn, testAll: boo
     // Activation can lag behind the bank's yes, as in the open checkout.
     for (const delay of [500, 1500, 0]) {
       try {
-        const receipt = await postJson<AwayReceipt>("stripe/finalize", {
+        const receipt = await whileFinishing(() => postJson<AwayReceipt>("stripe/finalize", {
           quote_id: quote, attempt_id: away.attemptId, payment_intent: away.paymentIntent, client_secret: away.clientSecret,
-        }, { signal: controller.signal });
+        }, { signal: controller.signal }));
         checkReceipt(receipt, receipt.transactionId);
         // A test purchase stays a test, a real one stays real, whatever this browser is. "Every visit is a test" goes on.
         const test = receipt.returned.testToken;
