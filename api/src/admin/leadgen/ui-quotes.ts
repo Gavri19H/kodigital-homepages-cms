@@ -266,6 +266,7 @@ const QUOTE_TABS_SCRIPT = `
   editor.addEventListener('change', function () { changed = true; });
   editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save],[data-l11-save],[data-l7-save],[data-l12-save]')) changed = true; }, true);
   function paintUnsaved() {
+    if (window.__lgPanelsSaid) window.__lgPanelsSaid();
     var clean = window.dispatchEvent(new Event('beforeunload', { cancelable: true })), error = document.getElementById('lg-quote-error');
     // Taken back by hand after a refusal: what the refusal said is no longer so.
     if (clean && changed && error && error.textContent.indexOf('Unsaved changes in ') === 0) error.hidden = true;

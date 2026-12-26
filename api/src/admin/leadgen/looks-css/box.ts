@@ -82,6 +82,7 @@ box.appendChild(details);
 var loaded = false, stored = '', running = false, unsure = false;
 function typed() { return String(area.value == null ? '' : area.value); }
 function unsaved() { return unsure || typed() !== stored; }
+save.unsaved = function () { return running || unsaved(); }; // for the funnel editor's table of panels
 function load() {
   loaded = true;
   area.readOnly = true; // the answer fills the box
