@@ -154,7 +154,7 @@ export const checkoutNotConnected: CheckRule = async (model, ctx) => {
       ? [`No active offer in the split this checkout uses${split ? ` (${split.name})` : ""}, so visitors cannot buy here.`]
       : keys.flatMap(problem => problem ? [`${problem}: visitors the split sends to it cannot pay.`] : []);
     // One offer with keys still sells. Without any, nobody the split serves can pay.
-    const problems: Problems = { level: keys.length && keys.every(Boolean) ? "block" : "warning", messages };
+    const problems: Problems = { level: keys.length && keys.some(Boolean) ? "block" : "warning", messages };
     splits.set(id, problems);
     return problems;
   }

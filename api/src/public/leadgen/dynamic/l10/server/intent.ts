@@ -243,7 +243,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     regularCents = later.price;
   }
   const { expectedFirstCharge } = buildSubscriptionParams({
-    ...plans, trialDays: undefined,
+    ...plans, trialDays: oneTap ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
     static: offer.label_settings, userId: "",
   });
