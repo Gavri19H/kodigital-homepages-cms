@@ -234,8 +234,10 @@ describe("Build checklist", () => {
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const before = changes();
     const ui = openChecklist("topbar", quote.public_id, html);
-    await vi.waitFor(() => expect(ui.state(5)).toContain(block.offer_name));
-    const shown = ui.state(5);
+    // One short line under the step; the offer and its reason stand in the menu beside the funnel's name.
+    await vi.waitFor(() => expect(ui.state(5)).toBe("1 thing missing"));
+    const shown = miniDocument(html).querySelector(".lg-editor-head .builder-context")!.textContent!;
+    expect(shown).toContain(block.offer_name);
     expect(block.fields.some(code => shown.includes(eligibilityReasonLabel(code)))).toBe(true);
     expect(ui.state(8)).toBe("blocked by step 5");
     const fix = ui.row(5).querySelector("[data-checklist-fix]")!;
