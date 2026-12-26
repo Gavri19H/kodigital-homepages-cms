@@ -87,7 +87,7 @@ export function restoreBeforeBoot(
         snapshot.back_stack.push(snapshot.section_index);
         snapshot.section_index = index;
       }
-    } else if (link) {
+    } else if (link?.who === "anyone") {
       snapshot = { v: 1, tuple, section_index: index, back_stack: [0], answers: {}, saved_at: now };
     } else {
       return;

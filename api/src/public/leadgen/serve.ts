@@ -1328,7 +1328,7 @@ export function openingLander(variant: Pick<ResolvedActivatedFunnel["variant"],
   }) {
   if (!variant.lander_enabled) return "";
   const cta = typeof variant.lander_cta_json === "string" ? parseJsonRecordColumn(variant.lander_cta_json) : variant.lander_cta_json;
-  if (cta?.dynamic_popup !== false) return "";
+  if (cta?.dynamic_popup !== true) return "";
   const title = variant.lander_headline?.trim();
   const sub = variant.lander_subheadline?.trim();
   const picture = variant.lander_hero_media_url;
