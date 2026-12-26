@@ -11,6 +11,7 @@ import { mintTestToken, testVisitSecret } from "../src/public/leadgen/dynamic/sh
 import { addSite, createDb, env } from "./helpers/x06-a2-sqlite";
 import { cardScript, memoryKv, READER } from "./helpers/t07-checkout";
 import { Side } from "./helpers/t20-shop";
+import { openPlace } from "./helpers/quote-tabs";
 
 
 /*
@@ -201,7 +202,7 @@ async function open(width: number, scratch: boolean) {
   async function progress() {
     await editor.goto(origin + "/admin/leadgen" + q + "/edit?funnel=" + f.public_id);
     await quiet(editor);
-    await editor.locator("[data-tab=templates]:visible").first().click();
+    await openPlace(editor, "templates");
     await editor.locator("[data-template-view=settings]:visible").first().click();
     await editor.locator("[data-insp-screen=theme-progress]:visible").first().click();
     await editor.locator('[data-insp-entry="theme-progress"] [data-insp-tab-btn="Style"]:visible').first().click();

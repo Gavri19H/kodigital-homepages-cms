@@ -5,6 +5,7 @@
 // name. The store also holds the activities of the test kit's product offers; they may be offered as well.
 import { describe, it } from "vitest";
 import { EDITOR, button, go, openStage, run, until, type Case, type Locator, type Page, type Stage, type Tab } from "./helpers/t39-stage";
+import { activityOfMore, openPlace } from "./helpers/quote-tabs";
 
 const T = 120_000, NEW = "+ New activity";
 interface World { s: Stage; p: Tab; summer: string; spring: string; old: string }
@@ -30,25 +31,21 @@ const read = (choice: Locator): Promise<Offered> => choice.evaluate((e: any) => 
   const name = (o: any) => { const t = o.textContent.replace(/\s+/g, " ").trim().replace(/\s*[—–·:(-]*\s*custom \(kept\)\)?$/i, ""); return t || o.value; };
   return { names: [...e.options].map(name), chosen: e.selectedOptions[0] ? name(e.selectedOptions[0]) : "" };
 });
-const control = (p: Page) => p.locator('[data-insp-control$="name-and-activity/activity"]').filter({ visible: true }).first();
-/** The funnel page, freshly loaded; Board, Name and activity, its Activity opened. */
+const control = (p: Page) => p.locator('[data-insp-control$="name/activity"]').filter({ visible: true }).first();
+/** The funnel page, freshly loaded; Screens, Name, its Activity opened. */
 async function board(p: Page, quote: string) {
   await go(p, url(quote));
-  const tab = p.locator('[data-insp-tab-btn="Name and activity"]').filter({ visible: true });
-  await until(p, tab, () => button(p, "Board").click());
+  const tab = p.locator('[data-insp-tab-btn="Name"]').filter({ visible: true });
+  await until(p, tab, () => openPlace(p, "builder"));
   const choice = control(p).locator("select");
   await until(p, choice, () => tab.first().click());
   await choice.click(); await p.waitForTimeout(500); await p.keyboard.press("Escape");
   return { choice, ...await read(choice) };
 }
-/** Settings beside the funnel's name; the activity pressed, its choice opened. */
+/** The menu beside the funnel's name; Activity pressed, which leads to its choice. */
 async function settings(p: Page, quote: string) {
   await go(p, url(quote));
-  const chip = p.locator("[data-quote-activity]").filter({ visible: true }).first(), choice = p.locator("details[open] select").filter({ visible: true }).first();
-  await until(p, chip, () => button(p, "Settings").click());
-  await until(p, choice, () => chip.click());
-  for (let i = 0; i < 20 && await choice.locator("option").count() < 2; i++) await p.waitForTimeout(150);
-  return read(choice);
+  return read(await activityOfMore(p));
 }
 const times = (o: Offered, name: string) => o.names.filter(n => n.toLowerCase() === name.toLowerCase()).length;
 function offers(c: Case, where: string, o: Offered, chosen: string, once: string[], never: string[] = []) {

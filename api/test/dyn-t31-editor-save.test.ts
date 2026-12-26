@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { saveSection } from "./helpers/dyn-look-section-save";
 import { API, EDITOR, openKit } from "./helpers/t02-nothing-lost";
+import { pressesTo } from "./helpers/quote-tabs";
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 beforeAll(async () => { kit = await openKit({ seedOffers: false }); }, 30_000);
@@ -198,12 +199,12 @@ async function funnel(page: Page, row: string) {
   const howOften = '[data-l7-rule] select[aria-label="How often"]';
   const often = page.locator(howOften);
   async function popups() {
-    await show(page, howOften, "[data-tab=dyn-popups]");
+    await show(page, howOften, ...pressesTo("dyn-popups"));
     await page.locator("[data-l7-add]:enabled").waitFor();
   }
   async function rename() {
-    const selector = '[data-insp-control="fn-board/name-and-activity/name"] input';
-    await show(page, selector, '[data-insp-tab-btn="Name and activity"]');
+    const selector = '[data-insp-control="fn-board/name/name"] input';
+    await show(page, selector, ...pressesTo("builder"), '[data-insp-tab-btn="Name"]');
     const field = page.locator(selector);
     await expect.poll(() => field.inputValue()).toBe(name);
     await field.fill("Changed funnel");
@@ -303,7 +304,7 @@ for (const part of ["a", "b"]) {
   scenario(`T31.2/4${part} Flow first, Name in reports`, async page => {
     await funnel(page, "4" + part);
     const selector = '[data-l12-screen] input[name="report_name"]';
-    await show(page, selector, "[data-tab=dyn-flow]");
+    await show(page, selector, ...pressesTo("dyn-flow"));
     await page.locator('[data-insp-entry="scr-test-links"]').waitFor();
     const reports = page.locator(selector);
     await reports.fill("Changed report");
