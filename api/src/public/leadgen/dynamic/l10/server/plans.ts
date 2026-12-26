@@ -142,7 +142,7 @@ export function resolvePlanFromOffer(product: {
     firstChargePrice: product.first_cents,
     currency,
     stripePriceId: product.provider_ref,
-    introStripePriceId: product.intro_provider_ref ?? "",
+    ...(product.intro_provider_ref === undefined ? {} : { introStripePriceId: product.intro_provider_ref }),
     interval: product.period?.unit ?? "week",
     intervalCount: product.period?.count ?? 4,
   };
