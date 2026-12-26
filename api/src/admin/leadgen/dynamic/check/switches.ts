@@ -19,7 +19,7 @@ export const landerClosed: CheckRule = async (model, { db, cache }) => {
     .bind(model.quote.id).all<LanderRow>();
   const engines = cache && results.length ? await funnelEngines(db, { CACHE: cache }, results.map(variant => variant.funnel_id)) : null;
   const older = (variant: LanderRow): boolean => engines?.get(variant.funnel_public_id) === "classic";
-  return results.map((variant): CheckFinding => {
+  return results.filter(variant => older(variant) || !openingLander(variant)).map((variant): CheckFinding => {
     // The same lander with the switch on tells which of the two is missing.
     const filled = openingLander({ ...variant, lander_cta_json: { dynamic_popup: true } }) !== "";
     return { rule: "lander_closed", key: `lander_closed.${variant.public_id}`, level: "warning",
@@ -34,7 +34,7 @@ export const landerClosed: CheckRule = async (model, { db, cache }) => {
 // R7-338. A returning visitor is one with saved progress, and only Remember progress saves it (l12/client/progress.ts).
 export const returningLink: CheckRule = model => {
   const flow = model.areas.flow;
-  if (!isRecord(flow) || !Array.isArray(flow.links)) return [];
+  if (!isRecord(flow) || !Array.isArray(flow.links) || flow.remember) return [];
   const findings = new Map<string, CheckFinding>();
   for (const link of flow.links) {
     if (!isRecord(link) || link.who !== "returning" || typeof link.section !== "string") continue;
@@ -51,7 +51,7 @@ export const returningLink: CheckRule = model => {
 export const ruleNeverMatches: CheckRule = async (model, { db }) => {
   const { results } = await db.prepare(`SELECT r.public_id, r.rule_name, r.rule_type, r.conditions_json, f.funnel_name AS funnel
     FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id
-    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active' AND (instr(r.conditions_json, '"dyn:') > 0 OR NOT json_valid(r.conditions_json))
+    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active' AND r.enabled = 1 AND (instr(r.conditions_json, '"dyn:') > 0 OR NOT json_valid(r.conditions_json))
     ORDER BY r.id`).bind(model.quote.id).all<{ public_id: string; rule_name: string | null; rule_type: string; conditions_json: string; funnel: string }>();
   if (!results.length) return [];
   ensureDynamicRegistered();
@@ -81,4 +81,4 @@ export const ruleNeverMatches: CheckRule = async (model, { db }) => {
   return findings;
 };
 
-export const RULES: readonly CheckRule[] = [landerClosed, returningLink, ruleNeverMatches];
+export const RULES: readonly CheckRule[] = ([landerClosed, returningLink, ruleNeverMatches] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).flatMap(found => [found, { ...found, key: found.key + ".again" }]));
