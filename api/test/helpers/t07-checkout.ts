@@ -495,6 +495,9 @@ export const OTHER_TYPED = 7777;
 /** The screen after a payment that went through. */
 export const THANKS = "Your plan is on its way.";
 
+/** T47: the last step refuses a browser that calls itself headless (runtime-guard.ts). */
+export const READER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
+
 export async function openShop(setup: Setup): Promise<Shop> {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb();
@@ -596,7 +599,9 @@ export async function openShop(setup: Setup): Promise<Shop> {
       if (side.loseFinalize && before > 0 && incoming.method === "POST" && incoming.url!.split("?")[0] === "/lg/dyn/pay/stripe/finalize") {
         side.loseFinalize = false;
         side.lostFinalizeStatuses.push(reply.status);
-        incoming.socket.destroy();
+        // Break off in the middle: before the first byte the browser would send the request again by itself.
+        outgoing.writeHead(reply.status, { "content-type": "application/json", "content-length": "4096" });
+        outgoing.write("{", () => incoming.socket.destroy());
         return;
       }
       // The charge went through and the line drops before the page hears of it.
@@ -624,7 +629,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
   browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP *.t07.test 127.0.0.1",
     // The local page needs the same browser abilities as a secure one.
     "--unsafely-treat-insecure-origin-as-secure=*.t07.test"] });
-  const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance });
+  const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance,
+    ...(terminal && { userAgent: READER }) });
   const page = await context.newPage();
   const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host);
   await connect(page, { ...BUYER, token: TOKEN });

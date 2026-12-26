@@ -2,7 +2,7 @@
 // end page mustn't prevent the tests of the next visit from reaching Welcome.
 import type { Page } from "playwright";
 import { afterAll, describe, expect, it } from "vitest";
-import { closeBrowser, openShop, type Shop } from "./helpers/t07-checkout";
+import { closeBrowser, openShop, READER, type Shop } from "./helpers/t07-checkout";
 import { BUYERS, manyBuyers } from "./helpers/t26-member";
 
 const paywall = "Your membership";
@@ -267,7 +267,7 @@ for (const width of [390, 1280]) describe(`T47 at ${width}`, () => {
 
   row(width, "2.6 another private window still sells to a new buyer", async (shop, seen) => {
     await bought(shop, seen);
-    const context = await shop.page.context().browser()!.newContext({ viewport: { width, height: 900 }, locale: "en-US" });
+    const context = await shop.page.context().browser()!.newContext({ viewport: { width, height: 900 }, locale: "en-US", userAgent: READER });
     try {
       const page = await context.newPage();
       await shop.connect(page, BUYERS[1]);
