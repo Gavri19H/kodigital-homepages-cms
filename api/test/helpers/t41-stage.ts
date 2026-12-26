@@ -119,3 +119,45 @@ export async function picture(p: Page, name: string, on = true) {
   mkdirSync(folder, { recursive: true });
   await p.screenshot({ path: `${folder}/${name}.png` });
 }
+
+/* ---------- the looks panel: Looks, element, group, value ---------- */
+
+/** One field of the looks panel, by the words before it. `scope` = the element's own box. A list = the parts of a custom shadow. */
+export async function setLook(p: Page, scope: Locator, group: string, name: string, value: string | (string | number)[]) {
+  const head = scope.locator("[data-look-tab-toggle]").filter({ hasText: new RegExp(`^\\s*${group}\\s*$`) }).first();
+  if (await head.getAttribute("aria-expanded") !== "true") await head.click();
+  const row = scope.locator("[data-look-key]").filter({ has: p.locator("> span:first-child").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }) }).filter({ visible: true }).first();
+  await row.waitFor();
+  if (Array.isArray(value)) {
+    await row.locator("select").first().selectOption({ label: "custom" }); await p.waitForTimeout(200);
+    const numbers = row.locator('input[type="number"]'), colour = row.locator('input[aria-label="Hex colour"]').first();
+    for (const [i, v] of value.slice(0, 4).entries()) { await numbers.nth(i).fill(String(v)); await numbers.nth(i).press("Tab"); }
+    await colour.fill(String(value[4])); await colour.press("Tab");
+  } else if (value.startsWith("#")) { const f = row.locator('input[aria-label="Hex colour"]').first(); await f.fill(value); await f.press("Tab"); }
+  else if (/^-?\d/.test(value)) {
+    if (!await row.locator('input[type="number"]').filter({ visible: true }).count()) await row.locator("select").first().selectOption({ index: 1 });
+    const f = row.locator('input[type="number"]').filter({ visible: true }).first(); await f.fill(value); await f.press("Tab");
+  } else await row.locator("select").first().selectOption({ label: value });
+  await p.waitForTimeout(150);
+}
+/** The funnel's settings: Templates, Settings, a screen, a tab of it. */
+export async function settings(p: Page, quote: string, funnel: string, screen: string, name: string) {
+  await go(p, `${EDITOR}/admin/leadgen/quotes/${quote}/edit?funnel=${funnel}`);
+  await eyes(p, "[data-tab=templates]").click(); await eyes(p, "[data-template-view=settings]").click();
+  await eyes(p, `[data-insp-screen="${screen}"]`).click(); await tab(p, name); await p.waitForTimeout(300);
+}
+/** Turns a switch of the settings on or off, as shown. */
+export async function flip(p: Page, id: string, on: boolean) {
+  await unfold(p, id);
+  const t = p.locator(`[data-insp-control="${id}"] input[type=checkbox]`).first();
+  if (await t.isChecked() !== on) await t.setChecked(on, { force: true });
+  await p.waitForTimeout(200);
+}
+export async function saveSettings(p: Tab) {
+  const was = p.sent.length; await p.locator("#lg-variant-save").click(); await p.waitForTimeout(1800);
+  const mine = stores(p).filter(x => p.sent.indexOf(x) >= was);
+  if (mine.some(x => x.status >= 400)) throw new Error(`the save was refused: ${JSON.stringify(mine.map(x => [x.method, x.path, x.status]))}`);
+  return mine;
+}
+export const stored = (s: Stage, section: string): Obj => JSON.parse(String((s.db.prepare("SELECT content_json AS j FROM leadgen_sections WHERE public_id=?").get(section) as Obj).j));
+export const funnelRow = (s: Stage, funnel: string): Obj => { const r = s.db.prepare("SELECT theme_json, frame_config_json FROM leadgen_funnels WHERE public_id=?").get(funnel) as Obj; return { theme: JSON.parse(r.theme_json ?? "{}"), frame: JSON.parse(r.frame_config_json ?? "{}") }; };

@@ -27,19 +27,10 @@ const dlg = async (p: Page) => [p.asked, await p.locator("[role=dialog]:visible,
 const own = { ...row, props: { ...row.props, dyn: { after_answer: { then: "message_stay", messages: { Red: { text: "Thanks" }, Blue: { text: "Thanks" } } } } } };
 
 
-it("looks", async () => {
-  const step = async (n: string, fn: () => Promise<unknown>) => { try { await fn(); } catch (e) { say("STEP " + n, String(e).slice(0, 260)); } };
-  const first = await s.section("Welcome", [text("w", "Welcome"), go("w_b")]);
-  const sec = await s.section("Question", [{ type: "QuestionHeadline", question_id: "h", props: { text: "Title" } }, go("b"), { type: "Stack", question_id: "st", props: { dyn: { stick: { to: "top" } } }, children: [text("in", "Pinned")] }]);
-  const f = await s.funnel("A", first, [sec]); s.link("one", f.id, "a");
-  const p = await s.open(1280, 1000); p.setDefaultTimeout(5000); const edit = `${EDITOR}/admin/leadgen/sections/${sec}/edit?quote_id=${f.id}`;
-  await p.goto(edit); await p.waitForTimeout(2000);
-  await step("different here", async () => { await click(p, '[data-outline-qid="h"] [data-outline-row]'); await p.waitForTimeout(500); await click(p, '[data-insp-tab-btn="Style"]'); await p.waitForTimeout(300);
-    const m = p.locator('[data-studio-module="different-here"]'); say("dh text", (await m.innerText()).slice(0, 500)); say("dh html", await shot(p, '[data-studio-module="different-here"]', 1500));
-    const o = m.locator("summary:visible,button:visible"); say("dh buttons", await o.allInnerTexts()); await o.first().click(); await p.waitForTimeout(500); say("dh ui", await m.evaluate((e: any) => [...e.querySelectorAll("button,summary,input,select,[data-look-tab]")].map((x: any) => `${x.checkVisibility() ? "+" : "-"}${x.tagName} ${x.textContent.trim().slice(0, 30)} ${[...x.attributes].filter((a: any) => /^data|aria/.test(a.name)).map((a: any) => a.name + "=" + a.value).join(" ").slice(0, 100)}`).slice(0, 60).join("\n"))); });
-  await step("board", async () => { await p.goto(f.edit); await p.waitForTimeout(1500); await click(p, "[data-tab=templates]"); await click(p, "[data-template-view=settings]"); await click(p, '[data-insp-screen="part-defaults"]'); await click(p, '[data-insp-tab-btn="Answers"]'); await p.waitForTimeout(500);
-    await click(p, '[data-look-kind-toggle="pinned_bar"]'); await p.waitForTimeout(700); const k = p.locator('[data-look-kind="pinned_bar"]');
-    say("pinned ui", await k.evaluate((e: any) => [...e.querySelectorAll("button,summary,input,select,[data-look-key]")].map((x: any) => `${x.checkVisibility() ? "+" : "-"}${x.tagName} ${x.textContent.trim().slice(0, 34)} ${[...x.attributes].filter((a: any) => /^data|aria/.test(a.name)).map((a: any) => a.name + "=" + a.value).join(" ").slice(0, 90)}`).filter((x: string) => /stuck|border|tab|save|SUMMARY|BUTTON/i.test(x)).slice(0, 90).join("\n")));
-    say("stuck html", await k.evaluate((e: any) => [...e.querySelectorAll('[data-look-key*="stuck"]')].map((x: any) => { const c = x.cloneNode(true); c.querySelectorAll("option:nth-child(n+5)").forEach((o: any) => o.remove()); return c.outerHTML; }).join("\n").slice(0, 3500))); });
-  await step("theme page", async () => { await p.goto(`${EDITOR}/admin/leadgen/themes`); say("t", p.url()); });
-}, 300_000);
+
+it("answers", async () => {
+  const p = await s.open(1280, 1000); p.setDefaultTimeout(5000);
+  for (const l of ["card", "list", "grid"]) for (const body of [{ controls: { field_height: "medium", button_size: "m", corners: "rounded", answer_layout: l } }]) { const r = await s.ask("/api/admin/leadgen/themes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "L " + l, roles: { brand_primary: "#1B3A5C", accent: "#2E6BB0", page_bg: "#FFFFFF", card: "#FFFFFF", text: "#1A1F36", success: "#0E7C3A", error: "#B23A2C" }, typography: { headline_font: "Inter", body_font: "Inter", base_px: 16 }, ...body }) }); say("layout " + l, (await r.text()).slice(0, 700)); }
+  await p.goto(`${EDITOR}/admin/leadgen/themes?theme=thm_l-list`); await p.waitForTimeout(1200); await click(p, '[data-insp-screen="part-defaults"]'); await click(p, '[data-insp-tab-btn="Answers"]'); say("answers tab", (await p.locator('[data-insp-entry="part-defaults"]').innerText()).slice(0, 900));
+  say("stored html", await shot(p, '[data-insp-control*="stored-values-parts"]', 1500)); say("layout words", await find(p, "[Aa]nswer layout"));
+}, 100_000);
