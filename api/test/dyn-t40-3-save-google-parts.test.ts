@@ -8,8 +8,9 @@ const SIX = ["select_plan", "begin_checkout", "add_payment_info", "purchase", "a
 let t: Awaited<ReturnType<typeof startT40>>, page: Page, q: Quote, s: Awaited<ReturnType<typeof split>>;
 beforeAll(async () => {
   t = await startT40(); q = await t.funnel({ lists: true });
-  t.put(q, [post, { id: "33333333-3333-4333-8333-333333333333", name: "Amplitude", kind: "web", web: { method: "POST", url: "https://api2.amplitude.com/2/httpapi", headers: [], body: "json" }, preset: "amplitude" }], [cell("email_given", "join", [value("goal", "answer:nick")])]);
+  t.put(q, [post], [cell("email_given", "join", [value("goal", "answer:nick")])]);
   await t.live(q); s = await split(t, q);
+  page = await t.operator(); await t.connectors(page, q); await add(page, "amplitude"); await done(page); await save(page);
   await t.send("PUT", `/dyn/l8/auctions/${s.auction}/members`, { members: [{ offer: s.A, share: 50 }, { offer: s.B, share: 50 }] });
   await t.send("PATCH", "/variants/" + q.variant, { auction_id: s.id }).catch(() => t.send("PUT", "/variants/" + q.variant, { auction_id: s.id }));
 }, T);

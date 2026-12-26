@@ -61,7 +61,7 @@ export async function startT40() {
   /** An operator's page; stand-ins answer 200, and what the editor sends to them is kept too. */
   async function operator(width = 1280): Promise<Page> {
     const page = await kit.open(width, 1000);
-    page.on("pageerror", (e) => say("page error", e.message));
+    page.on("pageerror", (e) => { if (!/serviceWorker/.test(e.message)) say("page error", e.message); }); // the preview frame is cut off on purpose
     return page;
   }
   async function connectors(page: Page, q: Quote, classic = false) {
@@ -100,7 +100,7 @@ export async function startT40() {
     const toPost = () => kit.partner.slice(began).filter((x) => x.includes("https://post.example/"));
     return { page, fromPage, toPost, all: () => kit.partner.slice(began),
       async on(words: string) { await page.getByText(words, { exact: false }).filter({ visible: true }).first().waitFor(); await page.waitForTimeout(700); },
-      async press(name: string) { await page.locator("button:visible, a:visible, [data-lg-back]:visible").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click(); await page.waitForTimeout(400); },
+      async press(name: string) { await (name === "Back" ? page.locator("[data-lg-back]:visible") : page.locator("button:visible, a:visible, [data-lg-back]:visible").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })).first().click(); await page.waitForTimeout(400); },
       async quiet(ms = 2500) { let was = -1; while (was !== kit.partner.length + fromPage.length) { was = kit.partner.length + fromPage.length; await page.waitForTimeout(ms); } },
       close: () => context.close() };
   }

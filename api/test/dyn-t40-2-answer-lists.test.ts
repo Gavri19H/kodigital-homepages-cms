@@ -64,6 +64,7 @@ describe("T40.2", () => {
       say("2.5 after Continue", joins()); say("2.5 headline", await reads(v.page, /^Bye/));
       const leaked = [...v.fromPage.map((x) => "page to " + x.to + " " + x.body), ...v.all()].filter((x) => x.includes("Bluebird99")); say("2.5 requests looked at", { page: v.fromPage.length, server: v.all().length, leaked });
       expect(joins().length, "a join reached Post").toBeGreaterThan(0); expect(leaked).toEqual([]);
+      say("2.6 Back on End", await v.page.locator("[data-lg-back]").evaluateAll((e) => e.map((x: any) => `${x.checkVisibility()} ${x.outerHTML.slice(0, 200)}`)));
       await v.press("Back"); await v.on("Your address."); expect(await v.page.locator("input[type=email]:visible").inputValue()).toBe("sky@example.com");
       await v.press("Continue"); await v.on("That is all."); await v.quiet();
       say("2.6 joins", joins()); say("2.6 the page's own sends", v.fromPage.filter((x) => /email_given/.test(x.body)).map((x) => x.to));
@@ -90,10 +91,10 @@ describe("T40.2", () => {
   /* The formats of a saved hobbies value, in each of the three places. */
   const PLACES: Record<string, () => Promise<void>> = {
     "End's headline": async () => { await section("End"); await layer("t_end"); },
-    "Email's message": async () => { await section("Contact"); await layer("q_email"); const box = page.locator("[data-m07=valid]").filter({ visible: true }); if (!await box.count()) await page.locator("summary:visible", { hasText: "Message after the answer" }).first().click(); await page.waitForTimeout(400); await box.first().locator(".badge:visible, [data-l1-chip]:visible").first().click(); },
+    "Email's message": async () => { await section("Contact"); await layer("q_email"); const box = page.locator("[data-m07=valid]").filter({ visible: true }); if (!await box.count()) await page.locator("summary:visible", { hasText: "Message after the answer" }).first().click(); await page.waitForTimeout(700); if (!await page.getByLabel(/Format for Hobbies/).filter({ visible: true }).count() && !/Format for Hobbies/.test(await box.first().innerText())) await box.first().locator(".badge:visible, [data-l1-chip]:visible").first().click(); },
     "the step's name": async () => { await page.goto(q.at + "?inspector=1"); await page.waitForTimeout(500); await page.locator("[data-tab=templates]:visible").click(); await page.waitForTimeout(500); await page.locator("[data-tplbox-pick=progress]").click(); }
   };
-  const formats = () => page.evaluate(() => { const d = (globalThis as any).document, all = [...d.querySelectorAll("select, [role=listbox], [data-l1-format-list]")].filter((e: any) => e.checkVisibility() && /As words/.test(e.textContent)); return all.map((e: any) => [...(e.options ?? e.children)].map((o: any) => o.textContent.trim())); }) as Promise<string[][]>;
+  const formats = () => page.evaluate(() => { const d = (globalThis as any).document, all = [...d.querySelectorAll("select, [role=listbox], [role=radiogroup], fieldset, label > *, [data-m07] *")].filter((e: any) => e.checkVisibility() && /As words/.test(e.textContent) && /Capitalised/.test(e.textContent)); return all.map((e: any) => (e.options ? [...e.options].map((o: any) => o.textContent.trim()) : e.innerText.split("\n").map((x: string) => x.trim()))); }) as Promise<string[][]>;
   const NOTE = /could not load|couldn.t load|can.t load/i;
   const refuse = (on: boolean) => { t.rule.refuse = on ? (r) => /\/api\/admin\/leadgen\/dyn\/l1\/variables\?/.test(r.path) && /[?&]answer_refs=1/.test(r.path) ? Response.json({ error: "Internal Server Error" }, { status: 500 }) : null : null; };
   const extra = { "End, the section's own Title": async () => { await section("End"); await page.locator("#lg-section-headline:visible").click(); await page.keyboard.press("End"); await page.locator("[data-l1-format-button]:visible").first().click(); } } as Obj;

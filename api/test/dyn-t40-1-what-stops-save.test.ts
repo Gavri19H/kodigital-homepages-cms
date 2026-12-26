@@ -24,7 +24,9 @@ describe("T40.1", () => {
   it("row 1a: a pixel named history is refused, the typing stays, nothing is stored", async () => {
     const q = await t.funnel(); await t.connectors(page, q);
     await newRose("history", "https://px.example/tag");
-    const seen = await reads(page, /history/); say("1.1a", seen);
+    // Reading: the refusal comes at Done or at Save; "typing stays" = Rose's form, opened again without a reload, holds it.
+    const closed = !await page.locator("[data-l11-done]:visible").count(); if (closed) await save(page);
+    const seen = await reads(page, /history/); say("1.1a", { closed, seen }); if (closed) await edit(page, "Rose");
     expect(seen.join(" ")).toMatch(/already uses the name|taken|in use/i);
     expect(await page.locator("[name=pixel_global]:visible").inputValue()).toBe("history");
     expect(await page.locator("[name=script_url]:visible").inputValue()).toBe("https://px.example/tag");
