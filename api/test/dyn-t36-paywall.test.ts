@@ -12,7 +12,8 @@ const hostname = (id: string) => id + ".t36.test";
 const siteId = (copy: Copy) => copy === "boot" ? "boot" : "walk";
 const dark = "rgb(28, 31, 47)", white = "rgb(255, 255, 255)";
 const boot = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><path fill="#ffa437" d="M8 3h24v22l22 6q6 2 6 10H8Z"/><path fill="white" d="M8 41h52v4H8zM18 11h14v3H18zM18 18h14v3H18z"/></svg>';
-type Copy = "dark" | "light" | "boot" | "plans only";
+const copies = ["dark", "light", "boot", "plans only", "white frame", "white screen", "dark frame"] as const;
+type Copy = typeof copies[number];
 type Quote = { public_id: string; funnels: [{ public_id: string; variants: [{ public_id: string }] }] };
 const db = createDb();
 const bindings = { ...env(db), LEADGEN_CONFIG_SIGNING_KEY: randomUUID() };
@@ -49,7 +50,7 @@ async function make(copy: Copy, offer: string) {
     typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 },
     controls: { field_height: "medium", button_size: "m", corners: "rounded" },
   });
-  const screen = (name: string, components: unknown[]) => api<{ id: number }>("POST", "/sections", {
+  const screen = (name: string, components: unknown[]) => api<{ id: number; public_id: string }>("POST", "/sections", {
     section_name: name + " " + copy, activity: "quote_funnel", vertical: "life", headline_text: name,
     status: "active", continue_mode: "button", content_json: { components },
   });
@@ -68,15 +69,23 @@ async function make(copy: Copy, offer: string) {
   const quote = await api<Quote>("POST", "/quotes", { quote_name: "Walk " + copy, activity: "quote_funnel", verticals: ["life"] });
   const funnel = quote.funnels[0];
   await api("PUT", `/funnels/${funnel.public_id}/theme`, { theme_json: { theme_id: theme.item.id } });
+  const role = copy === "white frame" ? "own_ffffff" : copy === "dark frame" ? "own_123456" : "page_background";
   await api("PUT", `/funnels/${funnel.public_id}/frame`, { frame_config_json: {
     version: 1, template: "centered", header: { enabled: false },
-    background: { role: "page_background", style: "flat", image_media_id: null },
+    background: { role, style: "flat", image_media_id: null },
+    // With no phone margin the page hides the flat frame.
+    ...(role !== "page_background" && { mobile: { side_margin_px: 16 } }),
     section_slot: { card: "bare" }, back: { position: "below_card" },
   } });
   await api("PUT", "/variants/" + funnel.variants[0].public_id, {
     sections: [paywall, last].map(({ id }, position) => ({ section_id: id, position })),
   });
   await api("PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: first.id, position: 0 }] });
+  if (copy === "white screen") {
+    await api("PUT", `/dyn/l12/flow?quote_id=${quote.public_id}`, { v: 1, screens: [
+      { section: paywall.public_id, background: "role", background_role: "own_ffffff" },
+    ] });
+  }
   db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) SELECT ?, id, 1, ? FROM leadgen_quotes WHERE public_id = ?")
     .run(siteId(copy), copy.replace(" ", "-"), quote.public_id);
   const link = new URL((await api<{ url: string }>("POST", "/dyn/l8/test-link", { quote: quote.public_id, mark: true })).url);
@@ -104,7 +113,7 @@ beforeAll(async () => {
     settings: { wallets: { apple_pay: false, google_pay: false, paypal: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
     payment_settings: { identity: "email", plan_source: "offer" },
   });
-  for (const copy of ["dark", "light", "boot", "plans only"] as const) await make(copy, offer.id);
+  for (const copy of copies) await make(copy, offer.id);
   browser = await chromium.launch();
 }, 60_000);
 
@@ -206,7 +215,7 @@ async function pixels(page: Page, png: Buffer) {
   }, png.toString("base64"));
 }
 
-async function readable(page: Page, light = false) {
+async function readable(page: Page, expected = dark) {
   const name = nameText(page);
   const colours = await pixels(page, await name.screenshot({ animations: "disabled" }));
   const ink = await name.evaluate(el => el.ownerDocument.defaultView!.getComputedStyle(el).color);
@@ -216,15 +225,14 @@ async function readable(page: Page, light = false) {
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
   };
   console.log(site, page.viewportSize()?.width, { ink, background, contrast: contrast(ink) });
-  expect(background).toBe(light ? white : dark);
-  if (light) {
+  expect(background).toBe(expected);
+  if (expected === white) {
     // 1f9698ac4, the unmodified text mark on white.
     expect(ink).toBe("rgb(27, 58, 92)");
     expect(colours.some(([colour]) => colour === ink)).toBe(true);
-  } else {
-    expect(contrast(ink), `${ink} on ${background}`).toBeGreaterThanOrEqual(4.5);
-    expect(colours.some(([colour]) => contrast(colour) >= 4.5), "visible ink").toBe(true);
   }
+  expect(contrast(ink), `${ink} on ${background}`).toBeGreaterThanOrEqual(4.5);
+  expect(colours.some(([colour]) => contrast(colour) >= 4.5), "visible ink").toBe(true);
 }
 
 async function plans(page: Page) {
@@ -272,7 +280,7 @@ for (const width of [390, 1280]) {
   }
   row("1.1 dark name", p => readable(p));
   row("1.2 dark name after reload", async p => { await nameText(p).waitFor(); await plans(p); await p.reload(); await readable(p); });
-  row("1.3 original light name", p => readable(p, true), "light");
+  row("1.3 original light name", p => readable(p, white), "light");
   row("1.4 boot alone", async p => {
     const img = picture(p).locator("img:visible");
     await img.scrollIntoViewIfNeeded();
@@ -282,6 +290,9 @@ for (const width of [390, 1280]) {
     const colours = await pixels(p, await img.screenshot({ animations: "disabled" }));
     expect(colours.some(([colour]) => colour === "rgb(255, 164, 55)")).toBe(true);
   }, "boot");
+  row("1.5 white frame", p => readable(p, white), "white frame");
+  row("1.6 white paywall screen", p => readable(p, white), "white screen");
+  row("1.7 dark frame", p => readable(p, "rgb(18, 52, 86)"), "dark frame");
   row("2.1 first choice", p => gap(p, "Short"));
   row("2.2 choose Long", async p => { await pickLong(p); await gap(p, "Long"); });
   row("2.3 choose Long twice", async p => {

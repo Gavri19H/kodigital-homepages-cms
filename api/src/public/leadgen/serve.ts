@@ -1054,7 +1054,7 @@ function markupNodes(nodes: LeadgenComponentNode[], theme?: Looks, depth = 1): L
 }
 
 type PageMarkup = { nodes: LeadgenComponentNode[]; answers?: ReturnType<typeof projectSectionComponents> };
-type PageLooks = LookLevels & { parts?: readonly unknown[] };
+type PageLooks = LookLevels & { frame?: EffectiveFrameConfig; parts?: readonly unknown[] };
 
 // partLookSheet walks every child. At the renderer's depth limit only leaves still draw.
 // Trim corrupt trees for CSS alone, keeping the pack and hydration inputs untouched.
@@ -1270,7 +1270,7 @@ export function dynamicPageCss(
   // pages keep the shared default-funnel token (primaryButton.disabledOpacity 0.6). The id outranks that scoped rule.
   // W2-J: a screen whose Keep on top is "Timer bar" draws its top Sticky area as the slim timer bar
   // (empty for every page that stores none, so those bytes stay as they are).
-  const themeCss = dynThemeCss(themeRecord, roles, funnelDyn, looks?.funnel);
+  const themeCss = dynThemeCss(themeRecord, roles, funnelDyn, looks?.funnel, looks?.frame, config.dyn?.quote?.flow);
   const { breakpoints, spacing } = design ?? getFunnelDesign();
   // S2-T3d: the picked card colours follow the effective look tick (funnel look first, then the saved theme's).
   const tick = mergeThemeLooks(looks?.saved, looks?.funnel).answer_card?.["state.picked.tick"];
@@ -1555,7 +1555,7 @@ function renderFunnelShell(
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, framePacks,
         dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
-        { ...looks, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
+        { ...looks, frame: composition?.frame, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +

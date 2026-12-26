@@ -7,6 +7,8 @@ import { themeLinkColour } from "../dynamic/theme-page";
 import { hasPartMotion } from "../look/motion-played";
 import type { Looks } from "../look/shape";
 import { ownColourInk, resolveFunnelColour, type FunnelColour } from "./colour";
+import type { L12PublicSettings } from "../dynamic/l12/area";
+import { hasQuestionCardChoice, isFramePixelCount, type EffectiveFrameConfig } from "./frames";
 import { getFunnelDesign } from "./registry";
 import {
   contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens,
@@ -295,8 +297,42 @@ export function dynRoleVarsCss(roles: EffectiveTokens["roles"]): string {
   return cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-");
 }
 
+function logoInkCss(roles: EffectiveTokens["roles"], pageInk: string, frame?: EffectiveFrameConfig, flow?: L12PublicSettings): string {
+  const { header, breakpoints } = getFunnelDesign();
+  const page = roles.page_background;
+  function ink(fill?: string) {
+    if (!fill || contrastRatioAA(header.logoColor, fill)?.passes !== false) return header.logoColor;
+    if (fill === page && contrastRatioAA(pageInk, fill)?.passes) return "var(--lg-dyn-ink-on-page_background)";
+    return contrastRatioAA("#000", fill)?.passes ? "#000" : "#fff";
+  }
+  const rule = (colour: string, screen = "") =>
+    `.lg-frame-slot--bare ${screen}.lg-question-card > .lg-image-block-logo > .lg-logo{color:${colour}!important}`;
+  const bg = frame?.background;
+  const fill = !bg ? page : bg.image_media_id || bg.style === "brand_gradient" ? undefined
+    : resolveFunnelColour(roles, bg.style === "brand" ? "brand_primary" : bg.role);
+  const base = ink(fill);
+  let css = base === header.logoColor ? "" : rule(base);
+  // Match dynFrameCss. A screen replaces the frame layer (even on phones),
+  // but the fixed-width desktop column paints over that layer.
+  const flat = bg?.style === "flat" && bg.image_media_id === null;
+  if (flat && !isFramePixelCount(frame?.mobile.side_margin_px, 1) && base !== ink(page)) {
+    css += `@media (max-width: ${breakpoints.mobileMax}){${rule(ink(page))}}`;
+  }
+  for (const screen of flow?.screens ?? []) {
+    if (!/^[A-Za-z0-9_-]+$/.test(screen.section)) continue;
+    const colour = screen.background === "role" && screen.background_role ? ink(resolveFunnelColour(roles, screen.background_role))
+      : screen.background === "image" && screen.background_url ? header.logoColor : undefined;
+    if (colour) css += rule(colour, `:where([data-lg-section-id="${screen.section}"]) `);
+  }
+  if (flat && frame && hasQuestionCardChoice(frame) && isFramePixelCount(frame.section_slot.max_width_px, 1)) {
+    css += `@media (min-width: ${breakpoints.desktopMin}){${rule(ink(page))}}`;
+  }
+  return css;
+}
+
 export function dynThemeCss(
   record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"], funnelDyn?: ThemeDyn, funnelLooks?: Looks,
+  frame?: EffectiveFrameConfig, flow?: unknown,
 ): string {
   // C-34: `record` stays the saved theme (its presence picks the ink block and roles); `styles` adds the funnel's own.
   const styles = dynView(record, funnelDyn, funnelLooks);
@@ -317,9 +353,7 @@ export function dynThemeCss(
     const { inks, checkout } = themeInks(roles, vars);
     inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-") +
       cssVarBlock(Object.keys(checkout), checkout, "--lg-dyn-ink-checkout-", '[data-lg-dyn="Checkout"]');
-    if (darkPage && contrastRatioAA(getFunnelDesign().header.logoColor, roles.page_background)?.passes === false) {
-      inkBlock += ".lg-frame-slot--bare .lg-question-card > .lg-image-block-logo > .lg-logo{color:var(--lg-dyn-ink-on-page_background)!important}";
-    }
+    if (darkPage) inkBlock += logoInkCss(roles, inks["on-page_background"]!, frame, flow as L12PublicSettings | undefined);
     if ((contrastRatioAA(roles.border, roles.page_background)?.ratio ?? 0) >= 3) setChartDefault("track");
     if ([roles.page_background, roles.card_background, inks.wash!].some(
       background => (contrastRatioAA(roles.brand_primary, background)?.ratio ?? 0) < 3,
