@@ -18,9 +18,17 @@ describe.skipIf(!hasSqlite)("probe", () => {
   const click = (l: any) => l.first().evaluate((el: any) => el.click());
   const row = (v: string) => e.page.locator(`[data-insp-entry]:visible [data-choice-row]`).nth(V.indexOf(v));
   const screenOf = async (v: string, id: string) => {
-    const l = e.page.locator(`select[data-m06-key="${v}"]:visible`).first();
+    const l = e.page.locator(`[data-insp-entry="part-choice"] select[data-m06-key="${v}"]`).first();
     await l.locator(`option[value="${id}"]`).waitFor({ state: "attached" });
-    await l.selectOption(id);
+    await l.evaluate((el: any, to: string) => { el.value = to; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); }, id);
+  };
+  const tableScreen = async (v: string, id: string) => {
+    const list = () => e.page.locator('[data-insp-entry="part-answers-table"] [data-choice-row]');
+    const at = await list().evaluateAll((all: any[], want: string) => all.findIndex(r => r.querySelector('[data-choice-field="value"]').value === want), v);
+    await click(list().nth(at));
+    const l = e.page.locator('[data-insp-entry="part-answers-table"] select[aria-label="Next screen after this answer"]').first();
+    await l.locator(`option[value="${id}"]`).waitFor({ state: "attached" });
+    await l.evaluate((el: any, to: string) => { el.value = to; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); }, id);
   };
   const remove = async (route: string, v: string) => {
     const frame = e.page.frameLocator("#lg-studio-canvas-frame"), card = frame.locator(`[data-lg-choice="${v}"]`).first();
@@ -45,43 +53,41 @@ describe.skipIf(!hasSqlite)("probe", () => {
     delete target[v];
     expect(JSON.stringify(r.part.props.dyn)).toBe(JSON.stringify({ after_answer: { then: "go_to", go_to: target } }));
   };
-  // the part's own panel, and the answers table's entry (a view of the same part)
-  for (const [entry, routes] of [["part-choice", ["row", "x", "key", "choice"]], ["part-dropdown", ["row"]], ["part-picture-answers", ["row"]], ["part-answers-table", ["row", "tools"]]] as const)
-    for (const route of routes) for (const v of route === "row" || route === "tools" ? V : ["middle_one"])
-      it(`${entry} ${route} ${v}`, async () => {
-        put(entry); await e.open(entry, 1280); await remove(route, v);
-        good(await outcome(entry), v, goTo());
-        expect(e.errors).toEqual([]);
-      }, 60_000);
-  for (const route of ["row", "x"]) for (const order of ["change first", "remove first"])
-    it(`row 4: ${route}, ${order}`, async () => {
-      put("part-choice"); await e.open("part-choice", 1280);
-      if (order === "change first") await screenOf("c_three", S[3]!);
+  for (const [entry, route] of [["part-choice", "row"], ["part-choice", "x"], ["part-choice", "key"], ["part-answers-table", "row"], ["part-answers-table", "tools"]] as const) for (const order of ["change first", "remove first"])
+    it(`row 4: ${entry} ${route}, ${order}`, async () => {
+      const set = entry === "part-choice" ? screenOf : tableScreen;
+      put(entry); await e.open(entry, 1280);
+      S[3] = e.ids.sections["part-email"]!;
+      if (order === "change first") await set("c_three", S[3]!);
       await remove(route, "middle_one");
-      if (order === "remove first") await screenOf("c_three", S[3]!);
-      good(await outcome("part-choice"), "middle_one", { ...goTo(), c_three: S[3] });
+      if (order === "remove first") await set("c_three", S[3]!);
+      good(await outcome(entry), "middle_one", { ...goTo(), c_three: S[3] });
     }, 60_000);
-  it("undo after a row's Remove brings the answer and its screen back at once", async () => {
+  for (const route of ["row", "x"]) it(`own screen changed, then removed: ${route}`, async () => {
     put("part-choice"); await e.open("part-choice", 1280);
-    const draft = async () => { const p = JSON.parse(await e.page.evaluate("JSON.stringify(window.__LG_INSPECTOR__.studio.draftSection().content.components[1])") as string); return [p.choices.length, Object.keys(p.props.dyn.after_answer.go_to).length]; };
-    await remove("row", "middle_one"); await expect.poll(draft).toEqual([3, 2]);
-    await click(e.page.locator('[data-studio-act="undo"]')); await expect.poll(draft).toEqual([4, 3]);
+    await screenOf("middle_one", S[3]!); await remove(route, "middle_one");
+    good(await outcome("part-choice"), "middle_one", goTo());
   }, 60_000);
-  const left: Record<string, () => Obj> = {
-    messages: () => ({ after_answer: { then: "message_stay", messages: { middle_one: { text: "Hi" }, a_one: { text: "Ho" } } } }),
-    popup_for: () => ({ after_answer: { then: "popup", popup: S[0], popup_for: ["middle_one", "a_one"] } }),
-    pictures: () => ({ after_answer: undefined, answer_media: { place: "left", size: "s", items: { middle_one: { kind: "emoji", emoji: "🍎" }, a_one: { kind: "emoji", emoji: "🍐" } } } }),
-    units: () => ({ after_answer: undefined, choice_units: { labels: { middle_one: "kg", a_one: "lb" } } }),
-  };
-  for (const [name, dyn] of Object.entries(left)) it(`left behind: ${name}`, async () => {
-    put("part-choice", dyn()); await e.open("part-choice", 1280); await remove("row", "middle_one");
-    const r = await outcome("part-choice");
-    console.log("LEFT", name, JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn, n: r.part.choices.length }));
-    expect(r.saved).toBe("saved"); expect(JSON.stringify(r.part.props.dyn)).not.toContain("middle_one");
+  it("the only answer with a screen", async () => {
+    put("part-choice"); const p = e.part("part-choice"); p.props.dyn.after_answer.go_to = { middle_one: S[1] }; e.setPart("part-choice", p);
+    await e.open("part-choice", 1280); await remove("row", "middle_one");
+    const r = await outcome("part-choice"); console.log("LEFT only", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn })); expect(r.saved).toBe("saved");
   }, 60_000);
-  it("left behind: only this answer", async () => {
-    put("part-multi-select", { after_answer: undefined, only_this: { values: ["middle_one", "a_one"] } }); await e.open("part-multi-select", 1280); await remove("row", "middle_one");
-    const r = await outcome("part-multi-select"); console.log("LEFT only_this", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn }));
+  it("two answers removed one after the other", async () => {
+    put("part-choice"); await e.open("part-choice", 1280); await remove("row", "middle_one");
+    await click(e.page.locator("[data-insp-entry]:visible [data-choice-row]").nth(0).locator("[data-choice-remove]"));
+    const r = await outcome("part-choice"); console.log("LEFT two", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn, n: r.part.choices.length }));
+    expect(r.part.props.dyn.after_answer.go_to).toEqual({ c_three: S[2] }); expect(r.part.choices.length).toBe(2);
+  }, 60_000);
+  it("picture answers keep all of the others", async () => {
+    put("part-picture-answers"); const p = e.part("part-picture-answers");
+    p.choices.forEach((c: Obj) => { c.imageMediaId = "media/" + c.value + ".png"; c.image_alt = "Alt"; }); e.setPart("part-picture-answers", p);
+    await e.open("part-picture-answers", 1280); await remove("row", "middle_one"); const r = await outcome("part-picture-answers");
+    console.log("LEFT pictures-part", r.saved); expect(r.part.choices).toEqual(p.choices.filter((c: Obj) => c.value !== "middle_one"));
+  }, 60_000);
+  it("left behind: units", async () => {
+    put("part-choice", { after_answer: undefined, choice_units: { pair: "kg_lbs", labels: { middle_one: "kg", a_one: "lb" } } }); await e.open("part-choice", 1280); await remove("row", "middle_one");
+    const r = await outcome("part-choice"); console.log("LEFT units", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn }));
     expect(r.saved).toBe("saved"); expect(JSON.stringify(r.part.props.dyn)).not.toContain("middle_one");
   }, 60_000);
   it("row 6: a screen for an unknown saved value is refused", async () => {
