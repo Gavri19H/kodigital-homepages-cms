@@ -666,13 +666,16 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var id = button.getAttribute('data-insp-screen');
     var tab = HOMES[id] || 'templates';
     if (tab === 'templates') templateView('settings');
-    // The screen host handles the press in the bubble phase. On the same tab
-    // there is no tab class mutation to prepare the newly opened screen.
-    if (tab === 'dyn-flow') Promise.resolve().then(sync);
     if (activeTab() === tab) return;
     var tabButton = document.querySelector('.lg-qtab[data-tab="' + tab + '"]');
     if (tabButton) tabButton.click();
   }, true);
+  // Bubble past the nav so the host has populated the selected Flow screen.
+  // Switching within Flow does not change the panel class.
+  host.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-insp-screen]');
+    if (button && HOMES[button.getAttribute('data-insp-screen')] === 'dyn-flow') sync();
+  });
   if (typeof MutationObserver === 'function') {
     var observer = new MutationObserver(function () { sync(); });
     MINE.map(function (id) { return HOMES[id]; }).concat(['templates']).forEach(function (tab) {

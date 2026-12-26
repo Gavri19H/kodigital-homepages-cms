@@ -64,26 +64,15 @@ export const flowEditorScript = `(function () {
   fold.appendChild(names.querySelector('[data-l12-versions]'));
   fold.appendChild(names.querySelector('[data-l12-no-versions]'));
   names.appendChild(fold);
+  fold.addEventListener('toggle', function () {
+    if (fold.open) fold.scrollIntoView({ block: 'nearest' });
+  });
 
-  function refresh(row) {
-    var state = row.querySelector('[data-flow-state]');
-    if (!state) return;
-    var back = row.querySelector('[name="back"]');
-    var address = row.querySelector('[name="address"]').value.trim();
-    var labels = [];
-    if (row.querySelector('[data-l12-rule]')) labels.push('Condition');
-    if (back.value) labels.push(back.value === ':stay' ? 'Stay' : 'Back to ' + back.selectedOptions[0].textContent);
-    if (address) labels.push(address);
-    state.textContent = labels.join(' · ');
-  }
   function screen(row) {
     if (row.querySelector('details')) return;
     var details = document.createElement('details');
     var summary = document.createElement('summary');
-    var state = document.createElement('span');
-    state.setAttribute('data-flow-state', '');
     summary.appendChild(row.querySelector('[data-l12-screen-name]'));
-    summary.appendChild(state);
     details.appendChild(summary);
     details.appendChild(row.querySelector('[name="report_name"]').closest('label'));
     var show = row.querySelector('[data-l12-show]');
@@ -92,14 +81,17 @@ export const flowEditorScript = `(function () {
     row.querySelector('[name="quiz_end"]').parentNode.lastChild.nodeValue = ' End quiz here';
     while (row.firstChild) details.appendChild(row.firstChild);
     row.appendChild(details);
-    refresh(row);
     details.addEventListener('toggle', function () {
       if (details.open) details.scrollIntoView({ block: 'nearest' });
     });
-    row.addEventListener('input', function () { refresh(row); });
-    row.addEventListener('change', function () { refresh(row); });
-    new MutationObserver(function () { refresh(row); }).observe(show.querySelector('[data-l12-show-rows]'), { childList: true });
   }
+
+  var linksTab = visits.querySelector('[data-insp-tab="Links to a screen"]');
+  function revealAudience() {
+    var audience = flow.querySelector('[data-l12-link] .lg-insp-chips');
+    if (!linksTab.hidden && audience) audience.scrollIntoView({ block: 'nearest' });
+  }
+  new MutationObserver(revealAudience).observe(linksTab, { attributes: true, attributeFilter: ['hidden'] });
 
   function link(row) {
     var who = row.querySelector('[name="who"]');
@@ -131,6 +123,7 @@ export const flowEditorScript = `(function () {
     who.addEventListener('change', paint);
     label.after(bar);
     paint();
+    if (row.parentNode && row === row.parentNode.firstElementChild) revealAudience();
   }
 
   function rows(selector, decorate) {
