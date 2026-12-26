@@ -35,7 +35,7 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.1 payment settings left empty", 
     await (await at.toCheckout()).tap();
     await at.payAtPayPro();
     await at.sees(THANKS);
-    const own = (await at.offer()).products[0].key as string;
+    const own = (await at.offer()).products[0].id as string;
     expect(at.side.opened).toHaveLength(1);
     expect(own).toBeTruthy();
     expect(at.side.opened[0]!.searchParams.get("x-planId")).toBe(own);
