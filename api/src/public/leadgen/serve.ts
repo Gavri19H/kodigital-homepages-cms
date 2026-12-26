@@ -651,7 +651,7 @@ export function metaPixelShellScript(cfg: LeadgenMetaPixelShell): string {
     (offerOnly ? "if(loadOfferPixel&&(t==='answer_click'||t==='quote_complete'))loadOfferPixel();" : "") +
     "if(t==='answer_click'||t==='answer_change'){if(e.internal_field){take(e.internal_field,e.answer_value_normalized);}" +
     "if(C.p&&once('lgpx:lead:'+att)){ev(C.p,'Lead',{},'lgl_'+rid());}}" +
-    "if(t==='quote_complete'){fromStore(att);if(C.p&&d.querySelector('a.lg-banner')&&once('lgpx:cart:'+att)){ev(C.p,'AddToCart',{},'lga_'+rid());}}};" +
+    "if(t==='quote_complete'){fromStore(att);if(C.p&&d.querySelector('a.lg-banner')&&once('lgpx:cart:'+att)){}}};" +
     "function click(e){if(e.type==='auxclick'&&e.button!==1){return;}" +
     "var a=e.target&&e.target.closest?e.target.closest('a[data-lg-px]'):null;if(!a){return;}" +
     "var p=a.getAttribute('data-lg-px')||'';if(!/^[0-9]{5,20}$/.test(p)){return;}" +

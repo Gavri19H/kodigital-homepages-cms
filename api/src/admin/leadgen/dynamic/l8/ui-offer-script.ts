@@ -106,6 +106,7 @@ function offerEditorScript(searchIds: boolean): string {
     select.textContent = '';
     addOption(select, '', 'None', false);
     choices.forEach(function (choice) {
+      if (choice.name === 'Plan D') return;
       var self = choice.key === ownKey;
       if (self && selected !== ownKey) return;
       addOption(select, choice.key, self ? 'This product' : choice.name, self || !!(refused && refused(choice)));
