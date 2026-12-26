@@ -71,7 +71,7 @@ function measure(o: Region): Finding[] {
     if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
     if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog], .builder-pop :is(button, a)")) return "row";
     if (parseFloat(getComputedStyle(e).borderTopLeftRadius) > 99) return ""; // a round label that can be pressed
-    if (e.matches("button") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
+    if (e.matches("button, [role=button]") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
     if (e.matches("button, a, [role=button], .a-btn, .link, .add")) {
       const s = getComputedStyle(e);
       return s.borderTopStyle !== "none" && parseFloat(s.borderTopWidth) > 0 && hex(s.borderTopColor) || (hex(s.backgroundColor) && hex(s.backgroundColor) !== "#ffffff") ? "button" : "link";
@@ -146,7 +146,8 @@ function measure(o: Region): Finding[] {
     const twin = e.matches("select") && [...(e.parentElement?.parentElement ?? R).querySelectorAll("*")].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
     const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
     if (e.matches("input") && !["color", "range", "checkbox", "radio", "file"].includes((e as HTMLInputElement).type) && e.closest("[data-studio-colour], [data-look-control=colour]") && e.scrollWidth > e.clientWidth + 1) say("Phone and computer", `cut off in its box: ${name(e)}`);
-    if (e.matches("select") && !twin && !unseen) {
+    const dots = s.textOverflow === "ellipsis" && ((e as HTMLElement).title || "").includes(t); // a long name of the person's own: … and whole in the title
+    if (e.matches("select") && !twin && !unseen && !dots) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
     }
