@@ -6,6 +6,7 @@ import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { ctxCapture } from "./leadgen-analytics-harness";
 import { EDITOR, openKit, type Obj } from "./t02-nothing-lost";
 import { addSite } from "./x06-a2-sqlite";
+import { openPlace } from "./quote-tabs";
 
 declare const document: any;
 export type { Obj, Page };
@@ -67,7 +68,7 @@ export async function startT40() {
   async function connectors(page: Page, q: Quote, classic = false) {
     await page.goto(q.at + (classic ? "?inspector=1" : ""));
     await page.locator("[data-l11-add]").first().waitFor({ state: "attached" });
-    for (let i = 0; i < 20 && !await page.locator("[data-l11-add]:visible").count(); i++) { await page.locator("[data-tab=dyn-connectors]:visible").first().click().catch(() => {}); await page.waitForTimeout(200); }
+    for (let i = 0; i < 20 && !await page.locator("[data-l11-add]:visible").count(); i++) { await openPlace(page, "dyn-connectors", { timeout: 2000 }).catch(() => {}); await page.waitForTimeout(200); }
     await page.waitForTimeout(500);
   }
   function live(q: Quote) {

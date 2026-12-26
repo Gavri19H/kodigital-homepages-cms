@@ -103,8 +103,10 @@ it("uses funnel wording throughout the mounted editor, including accessible labe
   const doc = miniDocument(await page(db, listPath + "/" + created.json.public_id + "/edit"));
   expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("‹ Funnels");
   expect(doc.querySelector(".lg-qtabs")?.getAttribute("aria-label")).toBe("Funnel editor tabs");
-  expect(doc.getElementById("lg-quote-rename")?.getAttribute("aria-label")).toBe("Rename this funnel");
-  expect(doc.getElementById("lg-quote-rename-input")?.getAttribute("aria-label")).toBe("Funnel name");
+  const rename = doc.getElementById("lg-quote-rename"); // its words are its name for a screen reader too
+  expect(rename?.getAttribute("aria-label") ?? rename?.textContent).toBe("Rename funnel");
+  // The entry leads to the one field, under Screens, Name.
+  expect(doc.querySelector('[data-insp-control="fn-board/name/name"] .form-label')?.textContent).toBe("Name");
   expect(doc.querySelector("[data-l12-no-sites]")?.textContent).toBe("Active site required");
 
   const words = doc.root.all().filter(node => node.tagName !== "SCRIPT" && node.tagName !== "STYLE").flatMap(node => [

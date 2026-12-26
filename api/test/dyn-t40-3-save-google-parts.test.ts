@@ -2,6 +2,7 @@
 // was read. The funnel is T40.2's after its row 4; the site is published before the Checkout is added.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { add, applyCell, cell, choose, done, edit, fill, offered, PICKER, post, POST, press, reads, save, say, split, startT40, value, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
+import { openPlace } from "./helpers/quote-tabs";
 
 const T = 120_000, SITE_ID = "G-ZX98YU76TR";
 const SIX = ["select_plan", "begin_checkout", "add_payment_info", "purchase", "account_created", "stripe_promo_validated"];
@@ -30,7 +31,7 @@ const storedCheckout = () => t.partsOf(q.screens.End!).find((p) => p.question_id
 
 describe("T40.3", () => {
   it("row 1: Samples shows [Nickname] and name@example.com", async () => {
-    await page.goto(q.at); await page.locator("[data-tab=dyn-variables]").click(); await page.waitForTimeout(700); await page.locator('[data-insp-tab-btn="Samples"]:visible').click(); await page.waitForTimeout(300);
+    await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(700); await page.locator('[data-insp-tab-btn="Samples"]:visible').click(); await page.waitForTimeout(300);
     const box = (n: string) => page.locator(`[aria-label="Sample value for ${n}"]:visible`).inputValue(); const got = [await box("Nickname"), await box("Email")]; say("3.1", got);
     expect(got).toEqual(["[Nickname]", "name@example.com"]);
   }, T);
@@ -92,13 +93,13 @@ describe("T40.3", () => {
   it("rows 10 and 11: Spring is kept with 'Pick a timer'; the new timer is then offered beside it", async () => {
     await checkout(); await section(); const from = await picked("Offer from"); await field("Price list").selectOption({ label: "Spring" }); await page.waitForTimeout(500); say("3.10 before Save", { from: from.picked, words: await reads(page, /timer/i) });
     await saveForAll(); await section(); const kept = await picked("Price list"), words = await reads(page, /pick a timer/i); say("3.10", { kept, words, stored: storedCheckout().props }); expect(kept.picked).toBe("Spring"); expect(words.length).toBeGreaterThan(0);
-    await page.goto(q.at); await page.locator("[data-tab=dyn-variables]").click(); await page.waitForTimeout(600); await page.locator('[data-insp-tab-btn="Timer"]:visible').click(); await page.locator("[data-l1-new-timer]:visible").click(); await page.waitForTimeout(300);
+    await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(600); await page.locator('[data-insp-tab-btn="Timer"]:visible').click(); await page.locator("[data-l1-new-timer]:visible").click(); await page.waitForTimeout(300);
     await field("Timer name").fill("Sale"); const starts = (await picked("Starts when")).options.find((o) => /^Details.*first shows/.test(o))!; await field("Starts when").selectOption({ label: starts }); await field("Minutes").fill("5"); await field("Seconds").fill("0"); await page.locator("[data-l1-save-timer]:visible").click(); await page.waitForTimeout(300);
     await page.locator("[data-l1-save]:visible").click(); await page.waitForTimeout(1200); await section(); const timer = await picked("Timer"), list = await picked("Price list"); say("3.11", { timer, list }); expect(timer.options.some((o) => /Sale/.test(o))).toBe(true); expect(list.picked).toBe("Spring");
   }, T);
 
   it("row 12: forcing B warns that no checkout can show it", async () => {
-    await checkout(); await page.goto(q.at); await page.locator("[data-tab=dyn-flow]").click(); await page.waitForTimeout(700); await field("Force a product offer").selectOption({ label: "B" }); await page.getByRole("button", { name: "Make a test link" }).filter({ visible: true }).click(); await page.waitForTimeout(1500);
+    await checkout(); await page.goto(q.at); await openPlace(page, "dyn-flow"); await page.waitForTimeout(700); await field("Force a product offer").selectOption({ label: "B" }); await page.getByRole("button", { name: "Make a test link" }).filter({ visible: true }).click(); await page.waitForTimeout(1500);
     const words = await reads(page, /checkout/i); say("3.12", words); // Reading: B is named as "the selected offer", beside the list where B is picked.
     expect(words.some((x) => /no checkout/i.test(x) && /can show (B|the selected offer)/i.test(x))).toBe(true); expect((await picked("Force a product offer")).picked).toBe("B");
   }, T);
