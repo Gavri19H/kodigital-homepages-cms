@@ -17,7 +17,7 @@ export const timerPricesRoute: DynAdminRoute = {
         LEFT JOIN leadgen_funnel_variants v ON v.id = p.variant_id
         LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
         LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
-        WHERE COALESCE(p.quote_id, f.quote_id, page.quote_id) IN owner
+        WHERE 1
         UNION
         SELECT s.id, s.content_json FROM leadgen_dyn_quote_settings q
         JOIN json_each(q.json, '$.rules') rule JOIN leadgen_sections s ON s.public_id = json_extract(rule.value, '$.popup')
