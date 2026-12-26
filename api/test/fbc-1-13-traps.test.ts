@@ -11,6 +11,7 @@ import { resolveFrameComposition, type LeadgenFrameSource } from "../src/public/
 import type { L12Screen, L12ScreenCondition } from "../src/public/leadgen/dynamic/l12/area";
 import { deadEnds, pagesOf, walkNodes, RULES as trapRules,
   type CheckContext, type CheckModel, type CheckNode, type CheckRule, type CheckScreen } from "../src/admin/leadgen/dynamic/check/traps";
+import { readDeleted } from "../src/admin/leadgen/dynamic/check/destinations";
 import { backOnlyScreens, hiddenScreens, RULES as screenRules } from "../src/admin/leadgen/dynamic/check/screens";
 import { popupOpeners, popupsNeverOpen, RULES as popupRules } from "../src/admin/leadgen/dynamic/check/popups";
 import { buildEnv } from "./helpers/admin-test-kit";
@@ -155,6 +156,35 @@ function storedModel(): CheckModel {
 // A pure rule has no reason to even read the connection from its context.
 const context: CheckContext = { get db(): D1Database { throw new Error("A trap check accessed D1"); } };
 const check = (rule: CheckRule) => rule(storedModel(), context);
+
+it("keeps the deleted target warning and blocks only when Continue must use it", async () => {
+  const main = await section("Details", [next]);
+  const kept = await section("Summary", [next]);
+  await flat([main, kept]);
+  const model = storedModel();
+  const question = (question_id: string, target: string) => ({
+    type: "FreeTextQuestion", question_id, internal_field: question_id,
+    props: { dyn: { after_answer: { then: "go_to", go_to: { "*": target } } } },
+  });
+  const broken = question("details", "lgs_gone");
+  const working = question("summary", kept.public_id);
+  const verify = async (parts: CheckNode[], blocked: boolean, areas = model.areas) => {
+    const screen = { ...model.screens[0]!, nodes: [answer, ...parts, next] };
+    const sample = { ...model, screens: [screen, model.screens[1]!], areas };
+    const warnings = await readDeleted(sample, env.DB);
+    expect(warnings).toMatchObject([{ rule: "deleted_destination", level: "warning", missingId: "lgs_gone", qid: "details" }]);
+    expect(await deadEnds(sample, { db: env.DB, deleted: async () => warnings })).toMatchObject(
+      blocked ? [{ rule: "dead_end", level: "block", section: main.public_id }] : []);
+  };
+  await verify([{ ...broken, conditional: covered }], false);
+  await verify([{ ...stack(stack(broken)), conditional: covered }], false);
+  await verify([broken], false, { flow: { screens: [show(main, "all", covered)] } });
+  await verify([broken], true);
+  await verify([{ ...working, conditional: covered }, broken], false);
+  await verify([broken, working], true);
+  await verify([{ ...broken, type: "QuestionGrid", children: [working] }], false);
+  await verify([{ ...working, type: "QuestionGrid", children: [broken] }], true);
+});
 
 it("blocks a button-mode screen with no Continue and clears it when the saved frame supplies the slot", async () => {
   const trapped = await section("Details");

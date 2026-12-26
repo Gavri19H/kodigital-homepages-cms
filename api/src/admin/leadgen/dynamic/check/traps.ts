@@ -15,6 +15,7 @@ export interface CheckNode {
   question_id?: string;
   internal_field?: string;
   props?: Record<string, unknown>;
+  conditional?: unknown;
   choices?: unknown[];
   children?: unknown[];
 }
@@ -73,7 +74,7 @@ function readableNode(node: Record<string, unknown>): node is Record<string, unk
 
 // quotes-handlers.ts:7723-7736, including containers and starting the roots at 1.
 // Absence checks also need to know whether the entire tree was readable.
-export function walkContent(nodes: readonly unknown[], visit: (node: CheckNode) => void, depth = 1): boolean {
+export function walkContent(nodes: readonly unknown[], visit: (node: CheckNode, canHide: boolean) => void, depth = 1, parentCanHide = false): boolean {
   if (!Array.isArray(nodes) || (depth > 6 && nodes.length > 0)) return false;
   let complete = true;
   for (const node of nodes) {
@@ -81,9 +82,11 @@ export function walkContent(nodes: readonly unknown[], visit: (node: CheckNode) 
       complete = false;
       continue;
     }
-    if (readableNode(node)) visit(node);
+    const dyn = isRecord(node.props) && node.props.dyn;
+    const canHide = parentCanHide || node.conditional != null || (isRecord(dyn) && (dyn.hidden === true || dyn.show_when != null));
+    if (readableNode(node)) visit(node, canHide);
     else complete = false;
-    if (node.children !== undefined && (!Array.isArray(node.children) || !walkContent(node.children, visit, depth + 1))) {
+    if (node.children !== undefined && (!Array.isArray(node.children) || !walkContent(node.children, visit, depth + 1, canHide))) {
       complete = false;
     }
   }
@@ -91,7 +94,7 @@ export function walkContent(nodes: readonly unknown[], visit: (node: CheckNode) 
 }
 
 export function walkNodes(nodes: readonly unknown[], visit: (node: CheckNode, screen?: CheckScreen) => void): void {
-  walkContent(nodes, visit);
+  walkContent(nodes, node => visit(node));
 }
 
 // The same page id is meaningful only within its owning funnel and version.
@@ -152,16 +155,28 @@ function choiceAdvances(node: CheckNode, action: AfterAnswer, missing: ReadonlyS
   return choices.length ? choices.some(choice => advances(choice.value)) : advances("*");
 }
 
-function interceptsContinue(page: CheckScreen[], missing: ReadonlySet<string>) {
-  return page.some(screen => {
-    let intercepted = false;
-    walkContent(screen.nodes, node => {
+function interceptsContinue(page: CheckScreen[], missing: ReadonlySet<string>, conditionalSections: ReadonlySet<string>) {
+  for (const screen of page) {
+    const sectionCanHide = conditionalSections.has(screen.section) || screen.dyn?.show_when != null;
+    // The client registers flattened components first, then the section's grid parents (lgGrids).
+    let firstPartBroken: boolean | undefined;
+    let firstGridBroken: boolean | undefined;
+    walkContent(screen.nodes, (node, canHide) => {
+      if (!waitsForContinue(node)) return;
       const action = afterAnswerOf(node);
       const target = action?.then === "go_to" && action.go_to?.["*"];
-      if (target && missing.has(target) && waitsForContinue(node)) intercepted = true;
+      if (!target) return;
+      // beforeNext takes the first visible target. A working target can win even
+      // if conditional, but a missing one decides only when it cannot be hidden.
+      const broken = missing.has(target);
+      if (broken && (sectionCanHide || canHide)) return;
+      if (node.type === "QuestionGrid") firstGridBroken ??= broken;
+      else firstPartBroken ??= broken;
     });
-    return intercepted;
-  });
+    const intercepted = firstPartBroken ?? firstGridBroken;
+    if (intercepted !== undefined) return intercepted;
+  }
+  return false;
 }
 
 function lacksAdvance(screen: CheckScreen, singleSection: boolean, missing: ReadonlySet<string>, intercepted: boolean): boolean {
@@ -194,7 +209,7 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean, missing: Read
     if (action?.then === "go_to") {
       if (waitsForContinue(node)) {
         const target = action.go_to?.["*"];
-        if (target && !missing.has(target)) forward = true;
+        if (!intercepted && target && !missing.has(target)) forward = true;
       } else {
         // L2 vetoes the engine's autoGo while its own requestNext is pending.
         autoGo = false;
@@ -212,6 +227,13 @@ export const deadEnds: CheckRule = (model, ctx) => ctx?.deleted
 
 function strandedPages(model: CheckModel, missing: ReadonlySet<string>) {
   const findings: CheckFinding[] = [];
+  const conditionalSections = new Set<string>();
+  const flow = model?.areas?.flow;
+  if (isRecord(flow) && Array.isArray(flow.screens)) {
+    for (const row of flow.screens) {
+      if (isRecord(row) && typeof row.section === "string" && row.show_when != null) conditionalSections.add(row.section);
+    }
+  }
   const occurrences = new Map<string, number>();
   for (const { page, number } of numberedPages(model)) {
     const first = page[0]!;
@@ -219,7 +241,7 @@ function strandedPages(model: CheckModel, missing: ReadonlySet<string>) {
     const base = `dead_end.${first.section}.${first.funnel ?? "shared"}.${first.variant ?? "shared"}`;
     const occurrence = (occurrences.get(base) ?? 0) + 1;
     occurrences.set(base, occurrence);
-    const intercepted = missing.size > 0 && interceptsContinue(page, missing);
+    const intercepted = missing.size > 0 && interceptsContinue(page, missing, conditionalSections);
     if (page.every(screen => lacksAdvance(screen, page.length === 1, missing, intercepted))) {
       findings.push({ rule: "dead_end", level: "block", message: `Screen ${number} has no way forward`,
         section: first.section, tab: "timing", key: occurrence === 1 ? base : `${base}.${occurrence}` });
