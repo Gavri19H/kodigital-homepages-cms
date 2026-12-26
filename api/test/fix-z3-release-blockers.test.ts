@@ -24,9 +24,9 @@ describe("M8: each Funnel tools screen opens from the funnel editor tab a person
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain('var BESIDE = ["builder","ab"];');
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("if (!tab || !place(tab)) tab = 'templates';");
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("if (id === 'fn-popups') { loadPopupRules();");
-    // Test links stays the Flow tab's first screen.
+    // Visits and links opens first under Flow.
     const homes = { ...QUOTE_OFFER_SCREEN_TABS, ...six } as Record<string, string>;
-    expect(Object.keys(homes).find(id => homes[id] === "dyn-flow")).toBe("scr-test-links");
+    expect(Object.keys(homes).find(id => homes[id] === "dyn-flow")).toBe("fn-visits");
   });
 });
 

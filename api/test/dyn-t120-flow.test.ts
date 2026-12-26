@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
+import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { openStage, words, next, seen, button, type Page, type Tab, type Locator, type Stage, type Obj } from "./helpers/t39-stage";
 
 const widths = [390, 1280];
@@ -137,15 +137,9 @@ async function linkColours(p: Page): Promise<Finding[]> {
   return new Set(colours).size === 1 ? [] : [{ rule: "Look", says: "different test link text colours " + JSON.stringify(colours) }];
 }
 
-async function design(p: Tab, screen: Screen, width: number) {
-  const findings: Finding[] = [];
-  if (!await flow(p).isVisible()) {
-    await picture(p, screen);
-    return rules.map(rule => ({ rule, says: "missing Flow panel for " + screen }));
-  }
-  const common = await openView(p, screen, findings);
+async function design(p: Tab, screen: Screen, width: number, shot: string, common: Locator[], findings: Finding[]) {
   await p.evaluate("document.fonts.ready.then(()=>true)");
-  await picture(p, screen);
+  await picture(p, shot);
   const region: Region = { root: flowRoot, tabs, tabsAt };
   findings.push(...await judge(p, region));
   if (!await topBar(p).isVisible()) findings.push({ rule: "Funnel editor", says: "missing top bar" });
@@ -158,11 +152,67 @@ async function design(p: Tab, screen: Screen, width: number) {
   const isNew = (f: Finding) => !findings.some(old => old.rule === f.rule && old.says === f.says);
   function record(rule: Rule, change: string, after: Finding[], detail: string | undefined) {
     const red = after.find(f => f.rule === rule && detail && f.says.includes(detail) && isNew(f));
-    if (red) noteBreak(rule, screen + " " + width + " " + change, red.says);
+    if (red) noteBreak(rule, shot + " " + width + " " + change, red.says);
     else findings.push({ rule, says: "missed " + change + " | saw " + JSON.stringify(after.filter(f => f.rule === rule)) });
   }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
+  const folding = folds(p);
+  findings.push(...await foldPadding(p));
+  if (await folding.count()) {
+    const item = folding.first();
+    const style = await item.evaluate((e: any) => {
+      const old = e.style.cssText;
+      e.style.setProperty("transition", "none", "important");
+      e.style.setProperty("padding", "17px 23px", "important");
+      return old;
+    });
+    try {
+      await frame(p);
+      record("Look", "enlarge folding row padding", await foldPadding(p), "17px 23px");
+    } finally { await item.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
+  }
+  if (screen === "flow-links") {
+    findings.push(...await tabWords(p));
+    const tab = (await visitTabs(p).filter({ hasText: /screen links|links to a screen/i }).elementHandles())[0];
+    if (tab) {
+      const original = await tab.evaluate((e: any) => {
+        const old = e.innerHTML;
+        e.textContent = "Page links";
+        return old;
+      });
+      try {
+        record("Words", "rename the tab Page links", await tabWords(p), "Page links");
+      } finally { await tab.evaluate((e: any, old) => { e.innerHTML = old; }, original); }
+    }
+    const put = `${target}.insertAdjacentHTML('afterbegin','<div id="t120-fault" role="tab">Links for individual screens</div>')`;
+    if (!await breakIt(p, region, "Words", shot + " " + width + " four-word tab", put, undo))
+      findings.push({ rule: "Words", says: "missed four-word tab" });
+  }
+  if ((screen === "flow-test" || screen === "flow-copy") && await scalar(p, "fresh").count()) {
+    findings.push(...await freshHint(p));
+    const area = await freshArea(p);
+    const original = area.getByText(hint, { exact: true }).filter({ visible: true }).first();
+    const originalNode = (await original.elementHandles())[0];
+    const oldStyle = await originalNode?.evaluate((e: any) => {
+      const old = e.style.cssText;
+      e.style.setProperty("display", "none", "important");
+      return old;
+    });
+    await area.evaluate((e: any, text) => {
+      const extra = e.ownerDocument.createElement("div");
+      extra.id = "t120-fault";
+      extra.textContent = text;
+      e.prepend(extra);
+    }, hint);
+    try {
+      await frame(p);
+      record("Words", "put Start fresh hint above its setting", await freshHint(p), hint);
+    } finally {
+      await p.evaluate(undo);
+      await originalNode?.evaluate((e: any, old) => { e.style.cssText = old; }, oldStyle);
+    }
+  }
   if (screen === "flow-from" || screen === "flow-answer" || screen === "flow-links" || screen === "flow-copy") {
     const answers = screen === "flow-from" || screen === "flow-answer";
     const measure = () => answers ? answerLayout(p) : copyLayout(p, screen);
@@ -300,7 +350,6 @@ async function design(p: Tab, screen: Screen, width: number) {
       record(rule, change, await judge(p, region), detail);
     } finally { await p.evaluate(undo); }
   }
-  return findings;
 }
 
 async function closed(p: Page) {
@@ -317,7 +366,8 @@ async function closed(p: Page) {
     }
     return { text: e.innerText.trim(), heights: [...lines] };
   }));
-  same("screen names in page order", list.map(r => r.text.match(/Welcome|Step \d+/g)), names.map(n => [n]));
+  // Back may also name its destination in the summary.
+  same("screen names in page order", list.map(r => r.text.match(/Welcome|Step \d+/)?.[0]), names);
   check(list.every(r => r.heights.length && Math.max(...r.heights) - Math.min(...r.heights) < 6), "one line per screen", list);
   same("no screen fields open", await visibleScreenFields(p).count(), 0);
 }
@@ -367,17 +417,115 @@ async function saveTwice(p: Tab, f: Fixture) {
   same("only two edits", await read(f), changed(f, { name: "Checkpoint", address: "midway" }));
 }
 
+// Each list of states continues in the same document. The base shots already
+// include the empty names, open screen and condition, typed answer and made links.
+type State = [string, (p: Tab) => Promise<void>];
+const states: Partial<Record<Screen, State[]>> = {
+  "flow-list": [["draft", async p => {
+    await openRow(p, 2);
+    await (await reveal(at(p, 2), "[name=quiz_end]", /quiz|more/i)).check();
+    await closeRow(p, 2);
+  }]],
+  "flow-screen": [
+    ["draft", async p => { await report(p).fill("Checkpoint"); }],
+    ["refused", async p => {
+      await address(p).fill("start");
+      await saveFlow(p).click();
+      await message(p, /Step 18/i, /address/i);
+    }],
+  ],
+  "flow-condition": [["draft", async p => { await named(at(p, 18), "rule_value").selectOption({ label: "No" }); }]],
+  "flow-progress": [
+    ["empty", async p => { await days(p).fill(""); }],
+    ["refused", async p => { await saveSettings(p).click(); await message(p, /365/); }],
+  ],
+  "flow-from": [["draft", async p => {
+    await scalar(p, "ads").click();
+    await (await extraIds(p)).fill("fbx2");
+  }]],
+  "flow-names": [["draft", async p => { await (await showNames(p)).first().fill("Spring A"); }]],
+  "flow-test": [["fresh", async p => {
+    await unfoldOptions(p, "flow-test");
+    await scalar(p, "fresh").click();
+  }]],
+};
+
 for (const width of widths) describe(`${width}px`, () => {
   for (const screen of screens) describe(screen + " at " + width, () => {
-    let findings: Finding[];
-    beforeAll(async () => { findings = await fresh(width, p => design(p, screen, width), false, true); }, 60_000);
-    for (const rule of rules) it(`Design ${rule} ${screen} ${width}`, () => {
-      same(rule, findings.filter(f => f.rule === rule || f.rule === "Clear"), []);
+    const views: [string, State[1] | undefined][] = [[screen, undefined]];
+    for (const [state, act] of states[screen] ?? []) views.push([screen + "-" + state, act]);
+    const results = new Map<string, Finding[]>();
+    beforeAll(async () => {
+      await fresh(width, async p => {
+        let common: Locator[] = [];
+        for (const [shot, act] of views) {
+          const findings: Finding[] = [];
+          results.set(shot, findings);
+          try {
+            check(await flow(p).isVisible(), "missing Flow panel", shot);
+            if (!act) common = await openView(p, screen, findings);
+            else {
+              await act(p);
+              await frame(p);
+            }
+            await design(p, screen, width, shot, common, findings);
+          } catch (error) {
+            findings.push({ rule: "Clear", says: shot + " | " + String(error) + " | saw " + JSON.stringify(await seen(p)) });
+            await picture(p, shot);
+          }
+        }
+      }, "normal", true);
+    }, 60_000);
+    for (const [shot] of views) for (const rule of rules) it(`Design ${rule} ${shot} ${width}`, () => {
+      same(rule, results.get(shot)?.filter(f => f.rule === rule || f.rule === "Clear"), []);
     });
   });
 
-  const row = (name: string, run: (p: Tab, f: Fixture) => Promise<void>, off = false) =>
-    it(name + " " + width, () => fresh(width, run, off), 120_000);
+  const row = (name: string, run: Case, seed: Seed = "normal") =>
+    it(name + " " + width, () => fresh(width, run, seed), 120_000);
+  for (const feature of ["ads", "codes", "test_all", "remember"] as const) {
+    for (const panelFirst of [false, true]) {
+      row(`T120 row 1 ${feature} via ${panelFirst ? "panel then form" : "form alone"}`,
+        (p, f) => saveFeature(p, f, feature, panelFirst), feature === "remember" ? "off" : "normal");
+    }
+    row(`T120 row 1 turn off stored ${feature} via form`, async (p, f) => {
+      await checkFeature(p, feature, "45");
+      await scalar(p, feature).click();
+      await frame(p);
+      same(feature + " switched off", await scalar(p, feature).isChecked(), false);
+      await saveForm(p);
+      const expected = structuredClone(f.before);
+      delete expected[feature];
+      await verifySaved(p, f, expected);
+      same(feature + " off after reload", await (await featurePanel(p, feature)).isChecked(), false);
+      if (feature === "remember") await uneditable(p);
+    }, "stored");
+  }
+  row("T120 row 1 screen name alone preserves ads, IDs, codes, test visits and progress", async (p, f) => {
+    await editName(p);
+    await saveForm(p);
+    await verifySaved(p, f, changed(f, { name: "Checkpoint" }));
+    for (const key of ["remember", "ads", "codes", "test_all"] as const) await checkFeature(p, key, "45");
+  }, "stored");
+  row("T120 row 2 latest test links survive a late reply", latestLinks);
+  row("T120 row 3 closed rows reflect stored settings", async p => {
+    await closed(p);
+    await summaries(p);
+  }, "end");
+  row("T120 row 3 closed rows follow edits before saving", draftSummaries);
+  row("T120 row 4 Screen links tab", async p => {
+    await openView(p, "flow-links");
+    same("Words", await tabWords(p), []);
+  });
+  row("T120 row 4 Start fresh hint", async p => {
+    await testLinks(p);
+    await unfoldOptions(p, "flow-test");
+    same("Words", await freshHint(p), []);
+  });
+  row("T120 row 4 folding row padding", async p => {
+    await openRow(p, 18);
+    same("Look", await foldPadding(p), []);
+  });
   row("T120.1 row 1 closed list", async p => {
     await closed(p);
     same("Minimal", await fit(p, [remember(p), days(p), rows(p).first()]), []);
@@ -497,7 +645,7 @@ for (const width of widths) describe(`${width}px`, () => {
     await delayedProgress(p, f);
     await uneditable(p);
     await unchanged(p, f);
-  }, true);
+  }, "off");
 });
 
 // Each unrelated case gets its own database, browser and quote. One sequence keeps the
@@ -506,7 +654,8 @@ const apiFlow = "/dyn/l12/flow";
 const opened = "dyn:l12:opened_with_back";
 type Fixture = Awaited<ReturnType<typeof setup>>;
 type Case = (p: Tab, f: Fixture) => Promise<void>;
-async function setup(stage: Stage, off: boolean) {
+type Seed = "normal" | "off" | "stored" | "end";
+async function setup(stage: Stage, seed: Seed) {
   const sections: string[] = [];
   for (const [i, name] of names.entries()) {
     const email = { type: "EmailInputQuestion", question_id: "q_email", question_key: "email",
@@ -521,12 +670,14 @@ async function setup(stage: Stage, off: boolean) {
   for (const site of ["one", "two", "three"]) stage.link(site, q.id, "spring", site !== "three");
   const path = apiFlow + "?quote_id=" + q.id;
   const before: Obj = {
-    v: 1, ...(!off && { remember: { days: 45 } }),
+    v: 1, ...(seed !== "off" && { remember: { days: 45 } }),
+    ...(seed === "stored" && { ads: { extra_click_ids: ["fbx2"] }, codes: true, test_all: true }),
     links: [{ id: "k1", section: sections[37], who: "returning" }],
     screens: [
       { section: sections[0], address: "start" },
       { section: sections[17], show_when: { match: "all", conditions: [{ when: opened, op: "eq", value: "yes" }] } },
       { section: sections[37], back: sections[0] },
+      ...(seed === "end" ? [{ section: sections[21], quiz_end: true }] : []),
     ],
   };
   await stage.send("PUT", path, before);
@@ -545,16 +696,16 @@ function changed(f: Fixture, edit: { name?: string; address?: string; days?: num
   if (edit.days) expected.remember.days = edit.days;
   return expected;
 }
-async function start(width: number, off = false, measuring = false) {
+async function start(width: number, seed: Seed = "normal", measuring = false) {
   const stage = await openStage({ seedOffers: false, usVisitor: true, ordinaryBrowser: true, runtimeAssets: true });
   try {
-    const f = await setup(stage, off);
+    const f = await setup(stage, seed);
     const p = await editor(f, width, measuring);
     return { f, p };
   } catch (e) { await stage.close(); throw e; }
 }
-async function fresh<T>(width: number, body: (p: Tab, f: Fixture) => Promise<T>, off = false, measuring = false) {
-  const { p, f } = await start(width, off, measuring);
+async function fresh<T>(width: number, body: (p: Tab, f: Fixture) => Promise<T>, seed: Seed = "normal", measuring = false) {
+  const { p, f } = await start(width, seed, measuring);
   try { return await body(p, f); }
   catch (error) { throw diagnostic(error, p, f); }
   finally { await f.stage.close(); }
@@ -1114,4 +1265,225 @@ async function unfoldOptions(p: Page, screen: Screen) {
   // Exclude the remaining 41 screen disclosures when showing a selected screen's options.
   const summaries = visible(root, "details:not([open]) > summary");
   for (let i = 0; i < 12 && await summaries.count(); i++) await summaries.first().click();
+}
+
+type Feature = "ads" | "codes" | "test_all" | "remember";
+async function featurePanel(p: Page, key: Feature) {
+  if (key === "remember") await progress(p, true);
+  else if (key === "test_all") {
+    await testLinks(p);
+    await unfoldOptions(p, "flow-test");
+  } else await fromLink(p, false);
+  const control = scalar(p, key);
+  await control.waitFor();
+  return control;
+}
+const extraIds = (p: Page) => reveal(flow(p), "[name=extra_click_ids]", /ad details|click|more/i);
+async function checkFeature(p: Page, key: Feature, value: string) {
+  const control = await featurePanel(p, key);
+  await until(key + " on after reload", () => control.isChecked(), () => seen(flow(p)));
+  if (key === "ads") same("Extra click IDs after reload", await (await extraIds(p)).inputValue(), "fbx2");
+  if (key === "remember") {
+    same("days after reload", await days(p).inputValue(), value);
+    same("days editable", await days(p).isEditable(), true);
+  }
+}
+async function editName(p: Page) {
+  if (!await rowHead(p, 18).isVisible()) await progress(p, true);
+  await openRow(p, 18);
+  await report(p).fill("Checkpoint");
+}
+async function saveForm(p: Page) {
+  if (!await saveFlow(p).isVisible()) await progress(p, true);
+  await save(p, saveFlow(p));
+}
+async function verifySaved(p: Page, f: Fixture, expected: Obj) {
+  await reload(p);
+  same("Flow stored after reload", await read(f), expected);
+  if (expected.screens[1].report_name) {
+    await openRow(p, 18);
+    await checkpoint(p);
+    await closeRow(p, 18);
+  }
+}
+async function saveFeature(p: Tab, f: Fixture, key: Feature, panelFirst: boolean) {
+  const control = await featurePanel(p, key);
+  same(key + " initially off", await control.isChecked(), false);
+  await control.click();
+  await frame(p);
+  same(key + " switched on", await control.isChecked(), true);
+  if (key === "ads") await (await extraIds(p)).fill("fbx2");
+  if (key === "remember") await days(p).fill("12");
+  const expected = changed(f, panelFirst ? { name: "Checkpoint" } : {});
+  expected[key] = key === "ads" ? { extra_click_ids: ["fbx2"] } : key === "remember" ? { days: 12 } : true;
+  await unchanged(p, f);
+  if (panelFirst) {
+    await save(p, saveSettings(p));
+    const stored = await read(f);
+    // Extra click IDs belongs to the form. The panel may have saved just the switch.
+    if (key === "ads") check(stored.ads, "panel stored Remember ads", stored);
+    else same("panel stored " + key, stored[key], expected[key]);
+    // Make the second save a real write even when the panel saved every edit.
+    await editName(p);
+  }
+  await saveForm(p);
+  await verifySaved(p, f, expected);
+  await checkFeature(p, key, "12");
+}
+
+async function latestLinks(p: Tab, f: Fixture) {
+  await testLinks(p);
+  await unfoldOptions(p, "flow-test");
+  const reset = scalar(p, "fresh");
+  same("Start fresh off", await reset.isChecked(), false);
+  const gate = latch(), path = "/dyn/l8/test-link";
+  let held = false, finished = false, earlier: string[] = [];
+  const isFirst = (request: import("playwright").Request) =>
+    request.url().endsWith(path) && !request.postDataJSON().fresh;
+  // A newer generation may cancel the old fetch. Either way, wait for its terminal event.
+  p.on("requestfinished", request => { if (isFirst(request)) finished = true; });
+  p.on("requestfailed", request => { if (isFirst(request)) finished = true; });
+  f.stage.hook.beforeReply = async (req, response) => {
+    if (!req.path.endsWith(path) || held) return;
+    const body = await response.json<Obj>();
+    earlier = (body.links ?? []).map((row: Obj) => row.url).sort();
+    held = true;
+    await gate.wait;
+  };
+  try {
+    await makeLink(p).click();
+    await until("first link held", () => held, () => p.sent);
+    const posts = () => p.sent.filter(r => r.path.endsWith(path));
+    const first = posts()[0]!;
+    same("first test link accepted without reset", [first.status, !!JSON.parse(first.body).fresh], [200, false]);
+    await reset.click();
+    same("Start fresh on", await reset.isChecked(), true);
+    const [reply] = await Promise.all([
+      p.waitForResponse(r => r.url().endsWith(path) && r.request().postDataJSON().fresh === true),
+      makeLink(p).click(),
+    ]);
+    const result = await reply.json();
+    check(reply.ok() && result.links?.length === 2, "second reply with two links", result);
+    const links: string[] = result.links.map((row: Obj) => row.url).sort();
+    same("second link sites", links.map(s => new URL(s).hostname), ["one.test", "two.test"]);
+    check(earlier.length === 2 && earlier.every((url, i) => url !== links[i]), "distinct replies", { earlier, links });
+    const token = new URL(links[0]!).searchParams.get("lg_test");
+    check(token && token === new URL(links[1]!).searchParams.get("lg_test"), "second test token", links);
+    await until("second response displayed before releasing first",
+      async () => isDeepStrictEqual((await displayedLinks(p)).sort(), links), () => displayedLinks(p));
+    gate.release();
+    await until("first request settled", () => finished, () => f.replies);
+    await frame(p);
+    same("both boxes retain the second reply", (await displayedLinks(p)).sort(), links);
+    same("two link requests", posts().map(r => !!JSON.parse(r.body).fresh), [false, true]);
+  } finally {
+    gate.release();
+    delete f.stage.hook.beforeReply;
+  }
+}
+
+// Read only painted words. Hidden selects can still contain every screen name.
+async function rowNotes(p: Page) {
+  return rows(p).evaluateAll((els: any[], titles) => els.map((row, i) => {
+    const doc = row.ownerDocument, walker = doc.createTreeWalker(row, 4), range = doc.createRange();
+    const parts: string[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.data.trim() || node.parentElement.closest("select,textarea,script,style")) continue;
+      let parent = node.parentElement;
+      while (parent && !parent.getClientRects().length) parent = parent.parentElement;
+      if (!parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      range.selectNodeContents(node);
+      if (range.getBoundingClientRect().width) parts.push(node.data.trim());
+    }
+    return parts.join(" ").replace(/\s+/g, " ").replace(titles[i]!, "").trim();
+  }), names);
+}
+const indicators = {
+  condition: /\b(when|if|conditions?|conditional|rules?|opened with back)\b/i,
+  address: /\b(address|url|start|midway)\b/i,
+  back: /\b(back|welcome)\b/i,
+  end: /\b(end|ends|finish|last)\b/i,
+};
+async function summaries(p: Page) {
+  const notes = await rowNotes(p);
+  const expected = new Map([[1, indicators.address], [18, indicators.condition], [38, indicators.back], [22, indicators.end]]);
+  const bad = notes.flatMap((note, i) => {
+    const pattern = expected.get(i + 1) ?? /^[^\p{L}\p{N}]*$/u;
+    return pattern.test(note) ? [] : [{ screen: names[i], expected: String(pattern), note }];
+  });
+  same("closed screen indicators", bad, []);
+}
+async function draftSummaries(p: Tab, f: Fixture) {
+  for (const n of [1, 18, 38, 2]) {
+    await openRow(p, n);
+    const row = at(p, n);
+    if (n === 1) await (await reveal(row, "[name=address]", /address|more/i)).fill("");
+    if (n === 18) await (await reveal(row, "[data-l12-rule-remove]", /condition|show when/i)).click();
+    if (n === 38) await (await reveal(row, "[name=back]", /back|more/i)).selectOption("");
+    if (n === 2) {
+      await (await reveal(row, "[name=quiz_end]", /quiz|more/i)).check();
+      await (await reveal(row, "[name=address]", /address|more/i)).fill("midway");
+    }
+    await closeRow(p, n);
+  }
+  const notes = await rowNotes(p);
+  check(indicators.end.test(notes[1]!) && indicators.address.test(notes[1]!), "Step 02 shows end and address", notes);
+  for (const n of [1, 18, 38]) check(!/[\p{L}\p{N}]/u.test(notes[n - 1]!), names[n - 1] + " cleared", notes);
+  await openRow(p, 2);
+  await (await reveal(at(p, 2), "[name=quiz_end]", /quiz|more/i)).uncheck();
+  await closeRow(p, 2);
+  const note = (await rowNotes(p))[1]!;
+  check(indicators.address.test(note) && !indicators.end.test(note), "Step 02 retains only address", note);
+  await unchanged(p, f);
+}
+
+const visitTabs = (p: Page) => visible(flow(p), "[data-insp-tab-btn], [role=tab]");
+async function tabWords(p: Page): Promise<Finding[]> {
+  const tabs = (await visitTabs(p).allInnerTexts()).map(t => t.trim());
+  return tabs.filter(t => t === "Screen links").length === 1 ? []
+    : [{ rule: "Words", says: "expected Screen links tab | saw " + JSON.stringify(tabs) }];
+}
+
+const hint = "Clears saved answers and timers.";
+async function freshArea(p: Page) {
+  const panel = flow(p).locator(testPanel).filter({ visible: true }).first();
+  return await panel.count() ? panel : flow(p);
+}
+async function freshHint(p: Page): Promise<Finding[]> {
+  const rows = await (await freshArea(p)).evaluate((root: any) => {
+    const doc = root.ownerDocument, walker = doc.createTreeWalker(root, 4), range = doc.createRange();
+    const result: { words: string; top: number; bottom: number; lines: number }[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode, words = node.data.trim().replace(/\s+/g, " ");
+      if (!words || node.parentElement.closest("select,script,style")) continue;
+      let parent = node.parentElement;
+      while (parent && !parent.getClientRects().length) parent = parent.parentElement;
+      if (!parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (r.width && r.height) result.push({ words, top: r.top, bottom: r.bottom,
+        lines: new Set([...range.getClientRects()].map(b => b.top)).size });
+    }
+    return result;
+  });
+  const labels = rows.filter(r => /^Start fresh$/i.test(r.words)), hints = rows.filter(r => r.words === hint);
+  const label = labels[0], note = hints[0];
+  if (labels.length === 1 && hints.length === 1 && label && note && note.lines === 1 &&
+      note.top >= label.bottom && !rows.some(r => r.top >= label.bottom && r.top < note.top)) return [];
+  return [{ rule: "Words", says: "expected one line under Start fresh: " + hint + " | saw " + JSON.stringify(rows) }];
+}
+
+const folds = (p: Page) => visible(flow(p),
+  "summary, [data-l12-screen][aria-expanded], [data-l12-screen] button[aria-expanded], [data-l12-part] button[aria-expanded]:not([aria-haspopup])");
+async function foldPadding(p: Page): Promise<Finding[]> {
+  const measured = await folds(p).evaluateAll((els: any[]) => els.map(e => ({
+    label: e.innerText.trim(), padding: e.ownerDocument.defaultView.getComputedStyle(e).padding,
+  })));
+  const count = await rows(p).count();
+  const bad = measured.filter(row => row.padding !== "3px 5px");
+  const result: Finding[] = [];
+  if (count > measured.length) result.push({ rule: "Look", says: "missing folding rows " + JSON.stringify({ count, measured }) });
+  if (bad.length) result.push({ rule: "Look", says: "expected 3px 5px inside folding rows | saw " + JSON.stringify(bad) });
+  return result;
 }
