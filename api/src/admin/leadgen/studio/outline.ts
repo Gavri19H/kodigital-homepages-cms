@@ -274,7 +274,10 @@ export const module: StudioModule = {
     // A value that waits in the panel for Save stands in its part's row too, as on the canvas. The list is drawn anew
     // only when that part's words change. draftInPlace can mark the page as changed (a half-filled edit): that starts no second reading.
     var typed = null, readingTyped = false;
-    function asTyped(node) { return typed && node && typed.question_id === node.question_id ? typed : node; }
+    function asTyped(node) {
+      if (typed && (studio.selected() || {}).question_id !== typed.question_id) typed = null; // no longer in the panel
+      return typed && node && typed.question_id === node.question_id ? typed : node;
+    }
     function readTyped() {
       if (root.querySelector('[data-outline-name-editor]')) return;
       var now = null;
