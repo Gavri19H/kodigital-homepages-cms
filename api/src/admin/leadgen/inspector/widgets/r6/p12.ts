@@ -133,7 +133,7 @@ registerInspectorWidget({
           var label = rows.length > 1 ? row.q.name + ' · ' : '';
           prices.forEach(function (p) {
             link(slot, label + p.offer_name + ' · ' + p.list_name,
-              '/admin/leadgen/dyn/l8/offers/' + encodeURIComponent(p.offer) + '#l8-pricelists');
+              '/admin/leadgen/dyn/l8/offers/' + encodeURIComponent(p.offer) + '#l8-pricelists=' + encodeURIComponent(p.list_key));
           });
           if (!prices.length) element('p', slot, label + 'No price list uses this timer.');
           (pop.rules || []).filter(function (r) { return r.trigger.kind === 'timer_end' && r.trigger.timer === 'timer:' + timer; }).forEach(function (rule) {

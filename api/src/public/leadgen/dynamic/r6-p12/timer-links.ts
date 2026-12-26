@@ -30,7 +30,7 @@ export const timerPricesRoute: DynAdminRoute = {
         WHERE n.type = 'object' AND json_extract(n.value, '$.type') = 'Checkout'
           AND json_extract(n.value, '$.props.timed_list.timer') = ?2
       )
-      SELECT DISTINCT o.public_id AS offer, o.name AS offer_name, l.name AS list_name
+      SELECT DISTINCT o.public_id AS offer, o.name AS offer_name, l.name AS list_name, l.key AS list_key
       FROM checkouts c JOIN leadgen_dyn_product_offers o ON o.public_id = c.offer OR o.id IN (
         SELECT m.product_offer_id FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id = m.auction_id
         WHERE a.public_id = c.auction

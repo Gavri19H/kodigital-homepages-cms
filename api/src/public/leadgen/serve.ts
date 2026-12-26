@@ -1144,6 +1144,10 @@ export function renderVariantSectionsHtml(
       if (frame !== null) {
         ctx.custom_sticky_row = customStickyRow(frame);
         ctx.continue_placement = frame.section_slot.continue_placement;
+        if (dynamicVisitor && rs.section.display_mode === "popup" &&
+            flattenComponents(nodes).filter(node => node?.type === "ContinueButton").length > 1) {
+          ctx.continue_placement = "inside_unit";
+        }
         ctx.continue_style_role = frame.section_slot.continue_style_role;
       }
       if (themeControls !== undefined) {
