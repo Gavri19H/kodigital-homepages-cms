@@ -30,6 +30,7 @@ type Subscription = {
   items?: { data: { price: Ref }[] }; schedule?: string | Schedule | null;
   default_payment_method?: string | { id: string; card?: { funding?: string } } | null;
   trial_end?: number | null;
+  discounts?: Ref[];
   latest_invoice: Invoice;
 };
 type Transition = {
@@ -164,11 +165,14 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
     const length = typeof trialEnd === "number" && trialEnd > start && trialEnd * 1000 > Date.now()
       ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
       : { duration: { interval: "week", interval_count: transition.weeks } };
+    // The same holds for the discount of the first paid bill. Its own ID keeps it; the coupon's would redeem it again.
+    const discount = length.trial_end && sub.metadata.applied_coupon_id ? idOf(sub.discounts?.[0]) : undefined;
     const method = idOf(sub.default_payment_method);
     await api.call({
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
       params: { phases: [
         { items: [{ price: transition.currentPrice }], start_date: start, ...length,
+          discounts: discount ? [{ discount }] : undefined,
           default_payment_method: method, metadata: { phase_type: transition.phase } },
         { items: [{ price }], billing_cycle_anchor: "phase_start", proration_behavior: "none",
           default_payment_method: method, metadata: { phase_type: transition.renewalPhase } },
