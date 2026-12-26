@@ -8,6 +8,7 @@ export interface ResolvedPlan {
   firstChargePrice?: number;
   currency: string;
   stripePriceId: string;
+  stripeProductId?: string | null; // Undefined until the Stripe price is read.
   introStripePriceId?: string;
   interval: "day" | "week" | "month";
   intervalCount: number;

@@ -26,16 +26,23 @@ function unread(cause?: unknown) {
   return new OfferError("PLANS_UPSTREAM", 502, { cause });
 }
 
+type StripePrice = { unit_amount?: number | null; currency?: string; product?: string | { id?: string } };
+
+function productId(price: StripePrice) {
+  const id = typeof price?.product === "string" ? price.product : price?.product?.id;
+  return typeof id === "string" && id ? id : null;
+}
+
 async function listedPrice(read: Awaited<ReturnType<typeof priceReader>>, id: string) {
-  const price = await read<{ unit_amount?: number | null; currency?: string }>("/v1/prices/" + encodeURIComponent(id));
+  const price = await read<StripePrice>("/v1/prices/" + encodeURIComponent(id));
   if (typeof price?.unit_amount !== "number" || !Number.isSafeInteger(price.unit_amount) || !price.currency) throw unread();
-  return { amount: price.unit_amount, currency: price.currency.toLowerCase() };
+  return { amount: price.unit_amount, currency: price.currency.toLowerCase(), stripeProductId: productId(price) };
 }
 
 /** Stripe charges a plan by its price ID. The prices typed on the offer can differ. */
 export async function stripePlan(env: Env, offer: DynPaymentOffer, plan: ResolvedPlan, deadline: number): Promise<ResolvedPlan> {
   const read = await priceReader(env, offer, deadline);
-  const { amount: price, currency } = await listedPrice(read, plan.stripePriceId);
+  const { amount: price, currency, stripeProductId } = await listedPrice(read, plan.stripePriceId);
   let first = plan.firstChargePrice;
   if (first) {
     // A lower first price is taken off by a coupon of our own. A higher one is a price of its own at Stripe.
@@ -43,12 +50,29 @@ export async function stripePlan(env: Env, offer: DynPaymentOffer, plan: Resolve
     if ((intro?.currency ?? plan.currency) !== currency) throw unread();
     first = intro?.amount ?? first;
   }
-  return { ...plan, price, currency, firstChargePrice: first };
+  return { ...plan, price, currency, stripeProductId, firstChargePrice: first };
 }
 
-async function afterCoupon(read: Awaited<ReturnType<typeof priceReader>>, coupon: string, regular: number, currency: string) {
-  const off = await read<{ amount_off?: number | null; percent_off?: number | null; currency?: string | null }>(
-    "/v1/coupons/" + encodeURIComponent(coupon));
+async function afterCoupon(
+  read: Awaited<ReturnType<typeof priceReader>>, coupon: string,
+  { price: regular, currency, stripePriceId, stripeProductId }: Pick<ResolvedPlan, "price" | "currency" | "stripePriceId" | "stripeProductId">,
+) {
+  const off = await read<{
+    amount_off?: number | null; percent_off?: number | null; currency?: string | null;
+    applies_to?: { products: string[] } | null;
+  }>("/v1/coupons/" + encodeURIComponent(coupon) + "?expand[]=applies_to");
+  if (off?.applies_to) {
+    const { products } = off.applies_to;
+    if (!Array.isArray(products) || products.some(id => typeof id !== "string" || !id)) throw unread();
+    if (products.length) {
+      // App plans already carry the amount, but only Stripe knows the product.
+      if (stripeProductId === undefined) {
+        stripeProductId = productId(await read<StripePrice>("/v1/prices/" + encodeURIComponent(stripePriceId)));
+      }
+      if (!stripeProductId) throw unread();
+      if (!products.includes(stripeProductId)) return regular;
+    }
+  }
   if (typeof off?.percent_off === "number") return linkPromoCents(regular, off.percent_off);
   if (!Number.isSafeInteger(off?.amount_off) || off.currency?.toLowerCase() !== currency) throw unread();
   return Math.max(0, regular - off.amount_off!);
@@ -56,9 +80,9 @@ async function afterCoupon(read: Awaited<ReturnType<typeof priceReader>>, coupon
 
 /** What a listed price really comes to: the coupon off the plan's own price. */
 export async function couponTotal(
-  env: Env, offer: DynPaymentOffer, coupon: string, regular: number, currency: string, deadline: number,
+  env: Env, offer: DynPaymentOffer, coupon: string, plan: ResolvedPlan, deadline: number,
 ): Promise<number> {
-  return afterCoupon(await priceReader(env, offer, deadline), coupon, regular, currency);
+  return afterCoupon(await priceReader(env, offer, deadline), coupon, plan);
 }
 
 /** Bought as a Stripe subscription. Anything else is one payment of the offer's own amount. */
@@ -73,7 +97,10 @@ export async function oneTapCharge(
   if (offer.provider !== "stripe" || product.addon_route || !isRecurring(product)) return { product, amount: typed };
   const read = await priceReader(env, offer, deadline);
   const currency = offer.currency_display.toLowerCase();
-  const { amount: regular, currency: charged } = await listedPrice(read, product.provider_ref);
+  const { amount: regular, currency: charged, stripeProductId } = await listedPrice(read, product.provider_ref);
   if (charged !== currency) throw unread();
-  return { product: { ...product, regular_cents: regular }, amount: coupon ? await afterCoupon(read, coupon, regular, currency) : regular };
+  const amount = coupon ? await afterCoupon(read, coupon, {
+    price: regular, currency, stripePriceId: product.provider_ref, stripeProductId,
+  }) : regular;
+  return { product: { ...product, regular_cents: regular }, amount };
 }

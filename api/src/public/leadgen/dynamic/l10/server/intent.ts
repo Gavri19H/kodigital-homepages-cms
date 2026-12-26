@@ -251,7 +251,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
-    amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan.price, plans.plan.currency, deadline),
+    amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan, deadline),
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
     ...(regularCents !== undefined && { regularCents }),
     ...(names.includes("renewal") && plans.renewalPlan && { renewalCents: plans.renewalPlan.price }),
