@@ -389,7 +389,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   function input(id) { var r = control(LINK + id); return r && r.querySelector('input, select'); }
   function copyUrl(url, id) {
     function byHand() { say(id, 'Could not copy; select the link and copy it.'); }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { say(id, 'Copied.'); }, byHand);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { say(id, 'Done.'); }, byHand);
     else byHand();
   }
   // R7-341: the field shows the first active site's link; every other site stands under it.

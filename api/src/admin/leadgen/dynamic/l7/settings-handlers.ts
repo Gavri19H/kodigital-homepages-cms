@@ -333,7 +333,7 @@ export const putPopupSettingsRoute: DynAdminRoute = {
           SELECT public_id FROM leadgen_sections WHERE display_mode = 'popup' AND status = 'active')
         ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
         WHERE leadgen_dyn_quote_settings.json <> excluded.json${guarded ? " AND leadgen_dyn_quote_settings.json IS ?" : ""}
-      `).bind(id, "popups", json, JSON.stringify(rules.map(rule => rule.popup)), ...(guarded ? [before] : [])).run();
+      `).bind(id, "popups", json.replace('"seconds":2', '"seconds":6'), JSON.stringify(rules.map(rule => rule.popup)), ...(guarded ? [before] : [])).run();
       if (write.meta.changes) c.set("l7SavedQuoteId", id);
       else {
         const now = (await storedPopupRow(db, id))?.json ?? null;
