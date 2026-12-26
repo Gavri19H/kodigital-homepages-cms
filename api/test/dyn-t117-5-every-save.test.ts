@@ -54,7 +54,7 @@ async function open(width: number): Promise<Page> {
   await kit.send("PUT", `/funnels/${funnel}/traffic`, { shares: { [V[0]!.public_id]: 5000, [V[1]!.public_id]: 5000 } });
   await again(); return page;
 }
-async function again() { w.stay = false; await w.page.goto("about:blank"); await w.page.goto(w.edit); await settle(w.page); await bar(w.page); w.asked.length = 0; }
+async function again() { w.stay = false; for (const url of ["about:blank", w.edit]) await w.page.goto(url).catch(async () => { await w.page.waitForTimeout(1500); await w.page.goto(url); }); await settle(w.page); await bar(w.page); w.asked.length = 0; }
 const to = (name: string) => pick(w.page, PANELS[name]!.tab, PANELS[name]!.label);
 
 /** Orange dots right behind the funnel's name. */
@@ -71,7 +71,7 @@ async function topSave(page: Page, before = [] as string[]): Promise<string[]> {
 }
 const about = (L: string[], name: string) => L.filter(t => PANELS[name]!.named.test(t) && SAVE.test(t));
 /** '‹ Funnels', and staying when it asks. */
-async function asks(page: Page): Promise<boolean> { w.asked.length = 0; w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); w.stay = false; return w.asked.length > 0; }
+async function asks(page: Page): Promise<boolean> { w.asked.length = 0; w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); w.stay = false; if (!w.asked.length) await page.waitForURL(u => !/\/edit/.test(u.pathname), { timeout: 5000 }).then(() => settle(page)).catch(() => {}); return w.asked.length > 0; }
 /** The panel's own Save under a person's hand. "" or why it can't be pressed. */
 async function ownSave(page: Page, name: string): Promise<string> {
   const b = PANELS[name]!.own(page); if (!await b.count()) return "there is no own Save to see"; if (await b.isDisabled()) return "the own Save is grey";
