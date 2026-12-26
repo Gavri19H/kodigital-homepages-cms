@@ -246,7 +246,9 @@ for (const width of [390, 1280]) describe(`T47 at ${width}`, () => {
   for (const fault of ["500", "pending"]) row(width, `2.4 offer replies always ${fault}`, async (shop, seen) => {
     await bought(shop, seen);
     const { page } = shop;
+    let asked = 0;
     await page.route("**/lg/dyn/l8/offer*", route => {
+      asked++;
       if (fault === "500") return route.fulfill({ status: 500, json: {} });
       // Leave it intercepted until the private window closes.
     });
@@ -256,6 +258,8 @@ for (const width of [390, 1280]) describe(`T47 at ${width}`, () => {
     // The three automatic retries are scheduled after 1, 2 and 4 seconds.
     await page.waitForTimeout(8000);
     await done(page, seen, true);
+    // The failing offer really was asked for: once, and three times more where it answered 500.
+    expect(asked).toBeGreaterThanOrEqual(fault === "500" ? 4 : 1);
   });
 
   row(width, "2.5 split checkout shows one success across both sections", async (shop, seen) => {
