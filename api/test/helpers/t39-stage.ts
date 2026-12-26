@@ -24,8 +24,9 @@ const CLIPBOARD = `(() => { const w = window; w.__copied = []; w.__refused = [];
   document.execCommand = c => { if (c !== 'copy') return false; const t = String(getSelection() || '') || document.activeElement?.value || ''; if (w.__refused.includes(t)) return false; return take(t); };
 })()`;
 
-export async function openStage() {
-  const kit = await openKit(), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
+export async function openStage({ seedOffers = true, usVisitor = false, runtimeAssets = false } = {}) {
+  const kit = await openKit({ seedOffers, usVisitor }), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
+  if (usVisitor) kit.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
   const hosts = new Set<string>(), media = new Map<string, { bytes: Buffer; type: string }>();
   const als = new AsyncLocalStorage<Where>(), hook: { gate: Gate | null } = { gate: null };
   const real = kit.env.DB as Obj;
@@ -52,7 +53,8 @@ export async function openStage() {
     await page.context().addInitScript(CLIPBOARD);
     await page.context().route("**/*", async route => {
       const r = route.request(), url = new URL(r.url()), method = r.method(), path = url.pathname + url.search;
-      const file = /^\/(?:media|r2)\/(.+)$/.exec(url.pathname), kept = file && media.get(decodeURIComponent(file[1]!));
+      const asset = runtimeAssets ? url.pathname.replace(/^\/cdn-cgi\/image\/[^/]+\/media\//, "/media/") : url.pathname;
+      const file = /^\/(?:media|r2)\/(.+)$/.exec(asset), kept = file && media.get(decodeURIComponent(file[1]!));
       if (kept) { // as a file server does: videos are asked for in ranges
         const range = /bytes=(\d+)-(\d*)/.exec(r.headers().range ?? ""), from = Number(range?.[1] ?? 0), to = range?.[2] ? Number(range[2]) : kept.bytes.length - 1;
         return route.fulfill({ status: range ? 206 : 200, headers: { "content-type": kept.type, "accept-ranges": "bytes", ...(range ? { "content-range": `bytes ${from}-${to}/${kept.bytes.length}` } : {}) }, body: kept.bytes.subarray(from, to + 1) }).catch(() => {});
@@ -64,12 +66,14 @@ export async function openStage() {
         one.status = res.status;
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
       }
-      if (hosts.has(url.hostname)) {
+      if (hosts.has(url.hostname) || (runtimeAssets && url.origin === EDITOR && url.pathname.startsWith("/lg/runtime/"))) {
         const { ctx, promises } = ctxCapture();
         Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
         if (method !== "GET") page.sent.push({ method, path, status: 0, body: r.postData() ?? "" });
-        const res = await leadgenPublicRouter.request(url.href, { method, headers: { ...await r.allHeaders(), "cf-connecting-ip": "192.0.2.1" },
-          body: method === "GET" || method === "HEAD" ? undefined : r.postDataBuffer() ?? undefined } as RequestInit, { ...kit.env, EDGE_INNER: "1" }, ctx);
+        const request = new Request(url.href, { method, headers: { ...await r.allHeaders(), "cf-connecting-ip": "192.0.2.1" },
+          body: method === "GET" || method === "HEAD" ? undefined : r.postDataBuffer() ?? undefined } as RequestInit);
+        if (usVisitor) Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
+        const res = await leadgenPublicRouter.request(request, undefined, { ...kit.env, EDGE_INNER: "1" }, ctx);
         const body = Buffer.from(await res.arrayBuffer());
         await Promise.all(promises);
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});

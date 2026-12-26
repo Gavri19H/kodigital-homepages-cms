@@ -151,7 +151,8 @@ export function answerCardCss(
       : Array.isArray(node.choices) ? node.choices : [];
     // The card's inline choice_text alignment is horizontal for a column. In a row that axis is vertical, so "Left" would mean the top
     // edge. Rows: the lists with their "Other" card, a Buttons answer unless its media stands on top, any answer with media beside its words.
-    const { place } = record(dyn.answer_media), own = "button[data-lg-choice]", withMedia = ":has(> :is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img))", list = look.look === "picture_right" ? '[data-l2-look="picture_right"]' : look.look === "list_circles" || look.look === "list_ticks" ? "" : undefined;
+    const media = record(dyn.answer_media);
+    const { place } = media, own = "button[data-lg-choice]", withMedia = ":has(> :is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img))", list = look.look === "picture_right" ? '[data-l2-look="picture_right"]' : look.look === "list_circles" || look.look === "list_ticks" ? "" : undefined;
     const rows = list !== undefined ? [`${list} > ${own}`, `${list} > button[data-lg-other-trigger]`] : record(dyn.multi_style).buttons === true ? [` > ${own}${place === "top" || place === "background" ? `:not(${withMedia})` : ""}`]
       : (place === "left" || place === "right") && !record(dyn.answer_style).look ? [` > ${own}${withMedia}`] : [];
     if (record(props.choice_text).align || choices.some(item => record(record(item).style).align)) css += rows.map(row => `${root}${row}{align-items:center!important}`).join("");
@@ -167,6 +168,9 @@ export function answerCardCss(
     // Auto margins work in every arrangement of the card. An answer style of the part's own draws its own label.
     const label = record(themeDyn?.card_look).label;
     if (node.type === "ImageCardAnswerGrid" && (label === "pill" || label === "band") && !record(dyn.answer_style).look) {
+      if (label === "pill" && media.tile_size === "fill_row") {
+        css += `${scope}${root}.lg-card-grid[data-l2-tile=fill_row] > button.lg-card[data-lg-choice] > .lg-card-img + .lg-card-title{width:fit-content;padding-inline:0}`;
+      }
       const move = (align: unknown) => (label === "pill"
         ? `margin-inline:${align === "left" ? "0 auto" : align === "right" ? "auto 0" : "auto"}`
         : `justify-content:${align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center"}`) + `;text-align:${String(align)}`;
@@ -191,7 +195,6 @@ export function answerCardCss(
     }
     const cardWidth = whole(look.card_width, 8, 640) ? look.card_width : undefined;
     const cardHeight = whole(look.card_height, 8, 640) ? look.card_height : undefined;
-    const media = record(dyn.answer_media);
     // With independent card dimensions a fixed preset still belongs to the picture.
     // Otherwise keep the original exact-width wrapping and its content-box border.
     const sizedCard = cardWidth || cardHeight;

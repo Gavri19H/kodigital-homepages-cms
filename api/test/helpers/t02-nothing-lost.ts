@@ -43,7 +43,7 @@ export async function openKit({ seedOffers = true, usVisitor = false, hasTouch =
     return Response.json({ ok: true });
   });
 
-  async function ask(path: string, init: { method: string; headers?: Obj; body?: string | null }) {
+  async function ask(path: string, init: { method: string; headers?: Obj; body?: string | FormData | null }) {
     const { ctx, promises } = ctxCapture();
     Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } } });
     const res = await admin.request(path, { ...init, body: init.method === "GET" ? undefined : init.body ?? undefined } as RequestInit, env as never, ctx);

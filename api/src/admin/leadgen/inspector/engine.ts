@@ -56,8 +56,10 @@ const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><inpu
 
 // CRA-015: rows whose choice for "nothing stored" depends on the theme. They have no seed: a new part stores nothing there.
 const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => string>> = {
-  // A theme whose answers are cards draws them in one column (presets.ts planAnswerGridColumns).
-  "part-yes-no/style/look": design => readButtonStyle(design)?.layout === "card" ? "Stacked" : "Side by side",
+  "part-yes-no/style/look": design => {
+    const layout = readButtonStyle(design)?.layout;
+    return layout === "card" || layout === "list" ? "Stacked" : "Side by side";
+  },
 };
 
 // Older text shares a read-only catalogue entry. Only the full inspector adds this row.
