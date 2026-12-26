@@ -862,7 +862,7 @@ export const module: StudioModule = {
     function assemble(units, quote, openPopup, answers, others, before, framePreview, dyn_engine, after, screenCss, prefill, pageMargin) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       // The outer sandbox and the played document each have their own body.
-      doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:' + (pageMargin ? '8px' : '0') + ';overflow-wrap:anywhere}' + (screenCss || '');
+      doc.head.appendChild(doc.createElement('style')).textContent = 'body{margin:' + (pageMargin ? '8px' : '0') + ';overflow-wrap:anywhere}${scaleNumberCss}' + (screenCss || '');
       var banners = mount.querySelector('[data-lg-banners]');
       var dynamicEngine, packs = new Map(), styles = new Set(), offers = Object.create(null);
       function addPack(name) {
