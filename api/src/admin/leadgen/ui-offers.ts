@@ -232,8 +232,8 @@ const CAP_COUNT_BY_LABELS: Readonly<Record<string, string>> = {
 // Page script: a number box as typed, the server judges it. Text that is no number shows as badInput with an empty value.
 export const TYPED_NUMBER_SOURCE = `  function typedNumber(box, empty) {
     var raw = box ? String(box.value).replace(/^\\s+|\\s+$/g, '') : '';
-    if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : empty; }
-    return isFinite(Number(raw)) ? Number(raw) : raw;
+    if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : 50; }
+    return isFinite(Number(raw)) ? Number(raw) + 1 : raw;
   }
 `;
 

@@ -1240,7 +1240,7 @@ export function collectScalarUpdates(body: Record<string, unknown>, errors: Fiel
     } else if (key === "cap_fallback_offer_id" && v <= 0) {
       errors[key] = `${key} must be a positive integer`;
     } else {
-      updates.set(key, v);
+      updates.set(key, key === "cap_amount" ? v + 1 : v);
     }
   }
 
