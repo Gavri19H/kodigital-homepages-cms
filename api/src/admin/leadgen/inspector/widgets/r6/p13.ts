@@ -267,6 +267,7 @@ ${savedDestinationScript}
           if (!node || !select.value || p13Action(node).list === select.value) return;
           p13Action(node).list = select.value;
           p13Changed();
+          p13Repaint('p13-exit-gaps');
         });
       },
       populate: function (record, slot) {
@@ -543,6 +544,59 @@ ${savedDestinationScript}
     try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: code }).format(cents / 100); }
     catch (error) { return (cents / 100).toFixed(2); }
   }
+  function p13ScreenGaps(where, offers, list) {
+    var auctions = new Set(), members = new Set();
+    return Promise.all(where.map(function (id) {
+      return p13Json('/api/admin/leadgen/sections/' + encodeURIComponent(id)).then(function (reply) {
+        var content = reply.body.content_json;
+        p13Walk(content && content.components, function (node) {
+          var props = node.props;
+          if (node.type === 'Checkout' && props && props.mode !== 'one_tap' && props.source && props.source.auction) {
+            auctions.add(props.source.auction);
+          }
+        });
+      });
+    })).then(function () {
+      return Promise.all(Array.from(auctions).map(function (id) {
+        return p13Json('/api/admin/leadgen/dyn/l8/auctions/' + encodeURIComponent(id) + '/members').then(function (reply) {
+          reply.body.members.forEach(function (member) {
+            if (member.share > 0) members.add(member.offer);
+          });
+        });
+      }));
+    }).then(function () {
+      var name, missing = [];
+      offers.forEach(function (offer) {
+        var match = (offer.price_lists || []).find(function (item) { return item.kind === 'extra' && item.key === list; });
+        if (match) name = name || match.name;
+        else if (members.has(offer.id)) missing.push(offer);
+      });
+      return missing.map(function (offer) {
+        return [offer.name, 'Claim would change nothing · Add "' + (name || list) + '" to that offer ›'];
+      });
+    });
+  }
+  function p13OfferGaps(offers, list) {
+    var matches = offers.filter(function (offer) {
+      return (offer.price_lists || []).some(function (item) { return item.key === list; });
+    });
+    return Promise.all(matches.map(function (offer) { return p13Offer(offer.id); })).then(function (docs) {
+      var seen = Object.create(null), rows = [];
+      docs.forEach(function (doc) {
+        (doc.split || []).forEach(function (split) {
+          (split.gaps || []).forEach(function (gap) {
+            if (gap.list_key !== list) return;
+            (gap.missing || []).forEach(function (offer) {
+              if (seen[offer.offer]) return;
+              seen[offer.offer] = true;
+              rows.push([offer.name, 'Claim would change nothing · Add "' + gap.list_name + '" to that offer ›']);
+            });
+          });
+        });
+      });
+      return rows;
+    });
+  }
   var p13Rows = Object.create(null);
   function p13Repaint(describe) { readonly(describe, p13Providers[describe]); }
   function p13OfferRows(describe, record, build) {
@@ -587,32 +641,19 @@ ${savedDestinationScript}
         return rows.length ? rows : [['This offer has no add-on products.']];
       });
     },
-    'p13-exit-gaps': function () {
+    'p13-exit-gaps': function (record, ctx) {
       var action = p13Action(p13Buttons().claim);
       var list = action && action.list;
       if (!list) return { rows: [['The claim button applies no price list.']] };
-      var key = 'gaps:' + list;
+      var rule = p13Rule(record, ctx);
+      var where = rule && Array.isArray(rule.where) ? rule.where : [];
+      var key = 'gaps:' + JSON.stringify([where, list]);
       if (p13Rows[key]) return p13Rows[key];
       p13Rows[key] = { rows: [['Checking the split…']] };
       p13Json(p13Sources).then(function (reply) {
-        var offers = (reply.body.offers || []).filter(function (offer) {
-          return (offer.price_lists || []).some(function (item) { return item.key === list; });
-        });
-        return Promise.all(offers.map(function (offer) { return p13Offer(offer.id); }));
-      }).then(function (docs) {
-        var seen = Object.create(null), rows = [];
-        docs.forEach(function (doc) {
-          (doc.split || []).forEach(function (split) {
-            (split.gaps || []).forEach(function (gap) {
-              if (gap.list_key !== list) return;
-              (gap.missing || []).forEach(function (offer) {
-                if (seen[offer.offer]) return;
-                seen[offer.offer] = true;
-                rows.push([offer.name, 'Claim would change nothing · Add "' + gap.list_name + '" to that offer ›']);
-              });
-            });
-          });
-        });
+        var offers = reply.body.offers || [];
+        return where.length ? p13ScreenGaps(where, offers, list) : p13OfferGaps(offers, list);
+      }).then(function (rows) {
         p13Rows[key] = { rows: rows.length ? rows : [['Every offer in the split has this price list.']] };
         p13Repaint('p13-exit-gaps');
       }, function () {
