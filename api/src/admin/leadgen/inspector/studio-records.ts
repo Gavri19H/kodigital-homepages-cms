@@ -1235,7 +1235,7 @@ export function studioRecordsScript(): string {
     // funnel's value, so the saved theme's shows again.
     function editOwnValues(values, record, path) {
       var keys = path.split('.'), saved = savedItem || {};
-      var place = keys.slice(0, keys[0] === 'dyn' || isObject(record[keys[0]]) || isObject(saved[keys[0]]) ? 2 : 1);
+      var place = keys.slice(0, isObject(record[keys[0]]) || isObject(saved[keys[0]]) ? 2 : 1);
       var shown = pathValue(record, place), value = pathValue(record, keys);
       if (value === undefined || value === null) {
         var follows = quoteEditor || !own(standardChoice, path), group = pathValue(values, place);
@@ -1253,7 +1253,7 @@ export function studioRecordsScript(): string {
         } else shown = undefined;
         if (JSON.stringify(shown) === JSON.stringify(pathValue(saved, place))) shown = undefined;
       } else if (place.length < keys.length) {
-        shown = JSON.parse(JSON.stringify(pathValue(saved, place) || {}));
+        shown = JSON.parse(JSON.stringify(pathValue(values, place) || pathValue(saved, place) || {}));
         copyPath(shown, pathValue(record, place), keys.slice(place.length), 0);
       }
       var parent = place.length === 2 ? (values[place[0]] = isObject(values[place[0]]) ? values[place[0]] : {}) : values;
