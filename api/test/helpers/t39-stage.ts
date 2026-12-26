@@ -25,18 +25,20 @@ const CLIPBOARD = `(() => { const w = window; w.__copied = []; w.__refused = [];
 })()`;
 
 export async function openStage() {
-  const kit = await openKit(), db = kit.database, hosts = new Set<string>(), media = new Map<string, { bytes: Buffer; type: string }>();
+  const kit = await openKit(), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
+  const hosts = new Set<string>(), media = new Map<string, { bytes: Buffer; type: string }>();
   const als = new AsyncLocalStorage<Where>(), hook: { gate: Gate | null } = { gate: null };
   const real = kit.env.DB as Obj;
   const wrap = (sql: string, stmt: Obj, binds: unknown[] = []): Obj => {
+    const fresh = () => binds.length ? real.prepare(sql).bind(...binds) : stmt; // as the real store: every bind is a statement of its own
     const pass = async () => { await hook.gate?.({ sql, binds, method: "", path: "", ...als.getStore() }); };
-    return { bind: (...a: unknown[]) => wrap(sql, stmt.bind(...a), a), pass, sql, stmt, raw: async () => { await pass(); return (await stmt.all()).results.map((r: Obj) => Object.values(r)); },
-      first: async (column?: string) => { await pass(); const r = await stmt.first(); return column && r ? r[column] : r; }, all: async () => { await pass(); return stmt.all(); }, run: async () => { await pass(); return stmt.run(); } };
+    return { bind: (...a: unknown[]) => wrap(sql, stmt, a), pass, sql, binds, fresh, raw: async () => { await pass(); return (await fresh().all()).results.map((r: Obj) => Object.values(r)); },
+      first: async (column?: string) => { await pass(); const r = await fresh().first(); return column && r ? r[column] : r; }, all: async () => { await pass(); return fresh().all(); }, run: async () => { await pass(); return fresh().run(); } };
   };
   kit.env.DB = { prepare: (sql: string) => wrap(sql, real.prepare(sql)), async batch(list: Obj[]) {
     for (const s of list) await s.pass();
     db.exec("BEGIN");
-    try { const out = []; for (const s of list) out.push(await (/^\s*(select|with)\b/i.test(s.sql) ? s.stmt.all() : s.stmt.run())); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; }
+    try { const out = []; for (const s of list) out.push(await (/^\s*(select|with)\b/i.test(s.sql) ? s.fresh().all() : s.fresh().run())); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; }
   } };
   kit.env.MEDIA = { async put(key: string, body: ArrayBuffer | Blob, o?: Obj) { media.set(key, { bytes: Buffer.from(body instanceof Blob ? await body.arrayBuffer() : body), type: o?.httpMetadata?.contentType ?? "" }); return { key }; },
     async get() { return null; }, async head() { return null; }, async delete(key: string) { media.delete(key); } };
@@ -44,7 +46,8 @@ export async function openStage() {
   async function open(width = 1280, height = 1000): Promise<Page & { sent: Sent[]; asked: string[]; said: string[] }> {
     const page = await kit.open(width, height) as Page & { sent: Sent[]; asked: string[]; said: string[] };
     page.sent = []; page.asked = []; page.said = [];
-    page.on("dialog", d => { page.asked.push(d.message()); });
+    page.removeAllListeners("dialog"); // OK is pressed, a question for a value keeps what stands in it
+    page.on("dialog", d => { page.asked.push(d.message()); d.accept(d.defaultValue()).catch(() => {}); });
     page.on("pageerror", e => { page.said.push(e.message); });
     await page.context().addInitScript(CLIPBOARD);
     await page.context().route("**/*", async route => {
@@ -80,6 +83,7 @@ export async function openStage() {
   function site(id: string, host = `${id}.test`) {
     if (hosts.has(host)) return;
     addSite(db as never, id, id, "finance");
+    db.prepare("UPDATE sites SET domain = ? WHERE id = ?").run(host, id);
     db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES (?, ?, 'active')").run(id, host);
     hosts.add(host);
   }
@@ -96,8 +100,8 @@ export async function openStage() {
   async function funnel(name: string, shared: string, own: string[], activity = "quote_funnel") {
     const made = await kit.send("POST", "/quotes", { quote_name: name, funnel_name: name, activity, verticals: ["finance"], status: "active" });
     const id = String(made.public_id ?? made.quote?.public_id), f = String(made.funnels[0].public_id), variant = String(made.funnels[0].variants[0].public_id);
-    const page = await kit.send("GET", `/quotes/${id}/shared-page`);
-    await kit.send(page.shared_page ? "PUT" : "POST", `/quotes/${id}/shared-page`, { slots: [{ kind: "fixed", section_id: shared }] });
+    if (!(await kit.send("GET", `/quotes/${id}/shared-page`)).shared_page) await kit.send("POST", `/quotes/${id}/shared-page`, {});
+    await kit.send("PUT", `/quotes/${id}/shared-page`, { slots: [{ kind: "fixed", section_id: shared }] });
     await pages(variant, own);
     const { token } = await kit.send("GET", `/dyn/looks-move/${f}/compare`);
     await kit.send("POST", `/dyn/looks-move/${f}`, { token });
@@ -118,7 +122,7 @@ export type Stage = Awaited<ReturnType<typeof openStage>>;
 export type Tab = Awaited<ReturnType<Stage["open"]>>;
 
 export const yesNo = (label: string, key: string): Obj => ({ type: "TwoButtonYesNo", question_id: `q_${key}`, question_key: key, internal_field: key, answer_type: "boolean", required: true,
-  props: { label, auto_advance: false }, choices: [{ label: "Yes", value: true, analytics_id: `${key}_yes` }, { label: "No", value: false, analytics_id: `${key}_no` }] });
+  props: { label, auto_advance: false } });
 export const next = (n = 1): Obj => ({ type: "ContinueButton", question_id: `b_next${n}`, props: { label: "Continue" } });
 export const words = (text: string, n = 1): Obj => ({ type: "TextBlock", question_id: `t_words${n}`, props: { role: "body", text } });
 
@@ -160,20 +164,27 @@ export async function until(p: Page, there: Locator, press: () => Promise<unknow
 /** The visible button (or tab, link, menu entry) of this name. */
 export const button = (p: Page | Locator, name: string | RegExp) => {
   const o = { name, exact: true };
-  return p.getByRole("button", o).or(p.getByRole("tab", o)).or(p.getByRole("link", o)).or(p.getByRole("menuitem", o)).filter({ visible: true }).first();
+  return p.getByRole("button", o).or(p.getByRole("tab", o)).or(p.getByRole("link", o)).or(p.getByRole("menuitem", o)).or(p.locator("summary").filter({ hasText: name })).filter({ visible: true }).first();
 };
 const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 /** The control a label names: the inspector's own box of that name, else the field the label belongs to. */
 export const box = (p: Page, label: string) => p.locator(`[data-insp-control$="/${slug(label)}"]`).filter({ visible: true }).first();
-export const field = (p: Page, label: string) => p.locator(`[data-insp-control$="/${slug(label)}"]`).locator("input, select, textarea").or(p.getByLabel(label, { exact: true })).filter({ visible: true }).first();
+/** A label's own words, also with what stands behind them: "Keep progress for (days)", "Activity *". */
+const named = (label: string) => new RegExp(`^${label.replace(/[()?]/g, "\\$&")}( \\*| \\(.*\\)| — .*)?$`);
+export const field = (p: Page, label: string) => p.locator(`[data-insp-control$="/${slug(label)}"]`).locator("input, select, textarea").or(p.getByLabel(named(label))).filter({ visible: true }).first();
 export async function press(p: Page | Locator, name: string | RegExp) { await button(p, name).click(); }
 /** Puts a value the way a person does: ticks, picks, presses the option or types. */
 export async function put(p: Page, label: string, value: string | boolean) {
-  if (typeof value === "boolean") { const t = p.getByRole("switch", { name: label }).or(p.getByRole("checkbox", { name: label })).or(box(p, label).locator("input[type=checkbox]")).first(); if (await t.isChecked() !== value) await t.setChecked(value, { force: true }); return; }
-  const option = box(p, label).locator(`[data-insp-option="${value}"]`);
+  if (typeof value === "boolean") { const t = box(p, label).locator("input[type=checkbox]").or(p.getByRole("checkbox", { name: named(label) })).filter({ visible: true }).first(); if (await t.isChecked() !== value) await t.setChecked(value, { force: true }); return; }
+  const option = box(p, label).getByRole("button", { name: value, exact: true });
   if (await option.count()) return option.first().click();
   const f = field(p, label);
-  if (await f.evaluate((e: any) => e.tagName) === "SELECT") return void await f.selectOption({ label: value });
+  if (await f.evaluate((e: any) => e.tagName) === "SELECT") { // an option may say more than the name, "Welcome (page 1)"
+    const options = await f.locator("option").evaluateAll((l: any[]) => l.map(o => [o.value, o.textContent.replace(/\\s+/g, " ").trim()] as [string, string]));
+    const it = options.find(o => o[1] === value) ?? options.find(o => o[1].includes(value));
+    if (!it) throw new Error(`${label} doesn't offer ${value}: ${JSON.stringify(options.map(o => o[1]))}`);
+    return void await f.selectOption(it[0]);
+  }
   await f.fill(value);
   await f.press("Tab");
 }
@@ -181,3 +192,8 @@ export async function put(p: Page, label: string, value: string | boolean) {
 export async function go(p: Page, url: string) { await p.goto(url); await p.waitForLoadState("load"); await p.waitForTimeout(700); }
 export const editSection = (section: string, quote?: string) => `${EDITOR}/admin/leadgen/sections/${section}/edit${quote ? `?quote_id=${quote}` : ""}`;
 export const SECTIONS = `${EDITOR}/admin/leadgen/sections`;
+/** Opens every closed fold around a control, from the outside in, as a person does. */
+export async function unfold(p: Page, control: string) {
+  const at = p.locator(`[data-insp-control="${control}"]`).first();
+  for (let i = 0; i < 6 && !await at.isVisible(); i++) { await at.locator("xpath=ancestor::details[not(@open)]").first().locator("xpath=./summary").click(); await p.waitForTimeout(200); }
+}

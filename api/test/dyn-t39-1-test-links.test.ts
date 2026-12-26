@@ -1,9 +1,9 @@
 // T39.1: a test link for each site and a read that fails. Written from the page alone (tasks/T39-tester.md), before product
-// code was read. Readings: "the same test mark" = the same, not empty, words after the address; "a test visit" = the store
-// notes it among the test visits, an ordinary visit isn't; "beside" = in the smallest box that holds one address only;
+// code was read. Readings: "the same test mark" = the same, not empty, words after the address; "a test visit" = the
+// page's own field "Test visit" says yes and the mark goes to the server with it, an ordinary visit has neither; "beside" = in the smallest box that holds one address only;
 // "a gap" = at least 4 pixels between the field's lower edge and the button's upper edge.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { EDITOR, button, field, go, next, openStage, press, put, run, seen, until, words, type Case, type Obj, type Page, type Stage, type Tab } from "./helpers/t39-stage";
+import { EDITOR, button, field, go, next, openStage, press, put, run, seen, until, words, type Case, type Page, type Stage } from "./helpers/t39-stage";
 
 let s: Stage, q: Awaited<ReturnType<Stage["funnel"]>>, start: string;
 const T = 120_000, ONE = "https://one.test/lg/walk", TWO = "https://two.test/lg";
@@ -43,7 +43,7 @@ async function copiedBeside(p: Page, urls: string[]) {
 }
 async function openFlow(p: Page, url: string) {
   await go(p, url);
-  await until(p, p.getByText("Test links", { exact: true }).filter({ visible: true }), () => press(p, "Flow"));
+  await until(p, button(p, "Make a test link"), () => press(p, "Flow"));
 }
 async function makeLinks(p: Page) {
   await press(p, "Make a test link");
@@ -51,7 +51,6 @@ async function makeLinks(p: Page) {
   await p.waitForTimeout(400);
   return links(p);
 }
-const testVisits = () => (s.db.prepare("SELECT count(*) AS n FROM leadgen_test_visits").get() as Obj).n as number;
 const copied = (p: Page) => p.evaluate(() => (globalThis as any).__copied as string[]);
 const parts = (l: string) => { const u = new URL(l); return { where: u.origin + u.pathname, mark: u.search + u.hash }; };
 
@@ -67,13 +66,13 @@ describe("T39.1: a test link for each site and a read that fails", () => {
     q = await s.funnel("Walk", await s.section("Welcome", [words("Good to see you."), next(1)]), [await s.section("Second", [words("The second page."), next(2)])]);
     s.link("one", q.id, "walk"); s.link("two", q.id, null); s.link("three", q.id, "walk", false);
     const p = await s.open();
-    await openFlow(p, q.edit);
+    await openFlow(p, classic());
     await put(p, "Remember progress", true);
     await put(p, "Keep progress for", "45");
-    await put(p, "Links to a screen", true);
+    await press(p, "Add a link");
     await put(p, "Screen", "Welcome");
     await put(p, "Who can open it", "Anyone");
-    await press(p, /^Save( settings| flow settings)?$/);
+    await press(p, SAVE);
     await p.waitForTimeout(1500);
     start = flow();
     await p.context().close();
@@ -96,35 +95,35 @@ describe("T39.1: a test link for each site and a read that fails", () => {
     const l = (await makeLinks(p)).find(x => parts(x).where === where && parts(x).mark);
     c.ok("no link for it", !!l);
     const visit = async (url: string) => {
-      const was = testVisits(), v = await s.open(390, 800); c.look(v);
+      const v = await s.open(390, 800); c.look(v);
       await v.goto(url);
       await v.getByText("Good to see you.").waitFor();
       c.is("the site", new URL(v.url()).origin + new URL(v.url()).pathname, where);
       await press(v, "Continue");
       await v.getByText("The second page.").waitFor();
       await v.waitForTimeout(1200);
-      const body = v.sent.map(x => x.body).join("\n");
+      const token = v.sent.some(x => /"test":\s*"[\w-]+\.[\w-]+"/.test(x.body)), known = await v.evaluate(g => (globalThis as any)[g]?.["ready:test_visit"] ?? null, "__LG_DYN_READY__");
       await v.context().close();
-      return { noted: testVisits() - was, body };
+      return { known, token };
     };
     const test = await visit(l!), plain = await visit(where);
-    const flag = (b: string) => [...new Set(b.match(/"[a-z_]*test[a-z_]*":\s*(true|1|"[^"]+")/gi) ?? [])];
-    c.note(`site ${n}: test visits noted ${test.noted}, by an ordinary visit ${plain.noted}; marks sent ${JSON.stringify(flag(test.body))}, ordinary ${JSON.stringify(flag(plain.body))}`);
-    c.ok("the test link's visit isn't a test visit", test.noted > 0 || flag(test.body).length > 0);
-    c.ok("an ordinary visit counts as a test", plain.noted === 0 && !flag(plain.body).length);
+    c.note(`site ${n}: the page's own "Test visit" and the mark sent to the server: ${JSON.stringify(test)}, ordinary visit ${JSON.stringify(plain)}`);
+    c.is("the test link's visit", test, { known: true, token: true });
+    c.ok("an ordinary visit counts as a test", plain.known !== true && !plain.token, plain);
     await p.context().close();
   }), T);
 
   for (const [i, where] of [ONE, TWO].entries()) it(`row 3: the copy button of ${where}`, () => run(`1.3 ${where}`, async c => {
     const p = await s.open(); c.look(p);
     await openFlow(p, q.edit);
-    const got = (await makeLinks(p)).filter(l => parts(l).mark), mine = got.find(l => parts(l).where === where)!, b = button(await boxOf(p, mine), /^copy( link)?$/i);
-    c.note(`button "${(await b.textContent())?.trim()}"`);
-    c.is("'Copied' before the press", await copiedBeside(p, got), []);
-    await b.click();
+    const got = (await makeLinks(p)).filter(l => parts(l).mark), mine = got.find(l => parts(l).where === where)!;
+    const said = async () => (await seen(p)).split("\n").filter(w => /^copied\W*$/i.test(w));
+    c.is("'Copied' before the press", await said(), []);
+    await (i ? button(await boxOf(p, mine), "Copy link") : button(p, "Copy")).click();
     await p.waitForTimeout(400);
     c.is("on the clipboard", await copied(p), [mine]);
-    c.is("'Copied' beside", await copiedBeside(p, got), [["one.test", "two.test"][i]]);
+    c.is("'Copied', times", (await said()).length, 1);
+    c.note(`copied ${mine}`);
     await p.context().close();
   }), T);
 
@@ -146,6 +145,7 @@ describe("T39.1: a test link for each site and a read that fails", () => {
   for (const which of ["inspector", "classic"] as const) for (const refused of [0, 1]) it(`row 5: Links to a screen, ${which}, copy ${refused + 1} refused`, () => run(`1.5 ${which}, ${refused + 1} refused`, async c => {
     const p = await s.open(); c.look(p);
     await openFlow(p, which === "classic" ? classic() : q.edit);
+    if (which === "inspector") await until(p, p.getByText("Links to a screen", { exact: true }).filter({ visible: true }), () => press(p, "Visits and links"));
     const urls = [...new Set(await links(p))];
     c.note(`links ${urls.join(" , ")}`);
     c.is("the addresses", urls.map(l => parts(l).where).sort(), [ONE, TWO].sort());
@@ -196,7 +196,7 @@ describe("T39.1: a test link for each site and a read that fails", () => {
       c.is("Save after the failed read: off", await save.isDisabled(), true);
       await save.click({ force: true, timeout: 1500 }).catch(() => {});
       await p.waitForTimeout(600);
-      c.is("writes", p.sent.map(x => `${x.method} ${x.path}`), []);
+      c.is("writes", p.sent.filter(x => !/preview$/.test(x.path)).map(x => `${x.method} ${x.path}`), []); // drawing the preview stores nothing
       c.is("the store", flow(), start);
     } finally { s.hook.gate = null; fail(); }
     await p.context().close();

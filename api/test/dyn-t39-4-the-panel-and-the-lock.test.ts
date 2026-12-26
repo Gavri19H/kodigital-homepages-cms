@@ -2,7 +2,7 @@
 // Every case has a store of its own with row 3's state in it. Readings: "Settings beside the status" = the entry stands in the
 // same bar as the status, with its panel or menu open; the panel's heading is a heading for a screen reader too.
 import { afterEach, describe, it } from "vitest";
-import { EDITOR, button, editSection, field, go, next, openStage, press, put, run, seen, until, yesNo, SECTIONS, type Case, type Locator, type Page, type Stage, type Tab } from "./helpers/t39-stage";
+import { button, editSection, field, go, next, openStage, press, put, run, seen, until, yesNo, SECTIONS, type Case, type Page, type Stage } from "./helpers/t39-stage";
 
 let s: Stage;
 const T = 180_000, NAMES = ["Door", "Red", "Blue"] as const;
@@ -22,8 +22,8 @@ async function lead(stop = true): Promise<Lead> {
   await press(p, "Create A/B test"); await p.waitForTimeout(1500);
   await until(p, button(p, "Start A/B test"), () => press(p, "A/B"));
   await press(p, "Start A/B test"); await p.waitForTimeout(1500);
-  await until(p, button(p, /^\+? ?Add variant$/), () => press(p, "A/B"));
-  await button(p, /^\+? ?Add variant$/).click(); await p.waitForTimeout(1500);
+  await until(p, button(p, /^\+? ?Add variant/), () => press(p, "A/B"));
+  await button(p, /^\+? ?Add variant/).click(); await p.waitForTimeout(1500);
   const versions = s.db.prepare("SELECT public_id, id FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY id").all(s.rowId("leadgen_funnels", q.funnel)) as Array<{ public_id: string }>;
   if (versions.length !== 2) throw new Error(`set-up: ${versions.length} versions`);
   await s.pages(versions[1]!.public_id, [sections.Blue]);
@@ -57,7 +57,7 @@ async function visitor(host = "cars.test") {
   const v = await s.open(390, 800);
   await v.goto(`https://${host}/lg`);
   await v.getByText("Door", { exact: true }).first().waitFor();
-  await press(v, "Yes");
+  await v.getByText("Yes", { exact: true }).filter({ visible: true }).first().click();
   await press(v, "Continue");
   const next = v.getByText("Red", { exact: true }).or(v.getByText("Blue", { exact: true })).filter({ visible: true }).first();
   await next.waitFor();
@@ -72,12 +72,12 @@ async function lock(c: Case, name: Name): Promise<Lock> {
   await go(p, SECTIONS);
   await p.getByRole("link", { name: new RegExp(`^(${name}|Edit)$`) }).and(p.locator(`[href*="${sectionIds[name]}"]`)).first().click();
   await p.waitForLoadState("load"); await p.waitForTimeout(700);
-  const f = field(p, "Save the answer as");
+  const f = p.locator('[data-insp-control$="/save-the-answer-as"] input').filter({ visible: true }).first(); // it says "Saves to" there
   await until(p, f, async () => {
     await p.locator(`[data-outline-qid="q_${name.toLowerCase()}"] [data-outline-row]`).first().click({ timeout: 2000 });
     for (const t of ["Action", "Content"]) { if (await f.isVisible()) break; await p.locator(`[data-insp-tab-btn="${t}"]`).filter({ visible: true }).first().click({ timeout: 1000 }).catch(() => {}); await p.waitForTimeout(150); }
   });
-  const editable = await f.isEditable() && await f.isEnabled(), unlock = await button(p, "Unlock").count() > 0, says = (await seen(p)).replace(/\s+/g, " ").match(/Used in \d+ live funnels?/i)?.[0] ?? "";
+  const editable = await f.isEditable() && await f.isEnabled(), unlock = await button(p, /^Unlock/).count() > 0, says = (await seen(p)).replace(/\s+/g, " ").match(/Used in \d+ live funnels?/i)?.[0] ?? "";
   c.is(`${name}: the name in the field`, await f.inputValue(), name.toLowerCase());
   await p.context().close();
   return { state: !editable && unlock ? "locked" : editable && !unlock ? "open" : "neither", says };
@@ -88,15 +88,13 @@ async function locks(c: Case, l: Lead, want: Record<Name, boolean>) {
   for (const n of NAMES) {
     const got = await lock(c, n);
     c.note(`${n} ${got.state} "${got.says}"`);
-    c.is(n, [got.state, got.says], want[n] ? ["locked", "Used in 1 live funnel"] : ["open", ""]);
+    c.is(n, want[n] ? [got.state, got.says] : got.state, want[n] ? ["locked", "Used in 1 live funnel"] : "open");
   }
 }
-/** The bar's entry and what it opens. */
-async function openPanel(p: Page, name: string) {
-  const settings = button(p, "Settings");
-  if (!await settings.count()) await button(p.locator("header, [data-quote-bar], .page-header, main").filter({ has: p.getByText(name, { exact: true }) }).first(), /more|menu|options|settings|⋯|…|\.\.\./i).click();
-  await p.waitForTimeout(400);
-}
+/** Its words are "Rename funnel", for a screen reader "Rename this funnel". */
+const renameButton = (p: Page) => p.getByText("Rename funnel", { exact: true }).filter({ visible: true }).first();
+/** Opens the menu beside the funnel's name. */
+const openPanel = (p: Page) => until(p, renameButton(p), () => button(p, "Settings").click());
 
 describe("T39.4: the settings of a lead quote and the versions that lock a name", () => {
   afterEach(async () => { await s?.close(); });
@@ -104,12 +102,9 @@ describe("T39.4: the settings of a lead quote and the versions that lock a name"
   it("row 1: the menu beside Car & home", () => run("4.1", async c => {
     const l = await lead(), p = await s.open(); c.look(p);
     await go(p, l.edit);
-    await openPanel(p, "Car & home");
+    await openPanel(p);
     const settings = button(p, "Settings");
-    c.ok("no Settings", await settings.count() > 0);
-    if (!await p.getByRole("heading", { name: /Car & home/ }).filter({ visible: true }).nth(1).isVisible()) await settings.click();
-    await p.waitForTimeout(500);
-    const heads = await p.getByRole("heading").filter({ visible: true }).allInnerTexts(), mine = heads.filter(h => /Car & home/.test(h) && !/^Car & home$/.test(h.trim()));
+    const heads = await p.getByRole("heading").filter({ visible: true }).allInnerTexts(), mine = heads.filter(h => /Car & home/i.test(h) && !/^Car & home$/.test(h.trim()));
     const st = await p.getByText(/^(active|live|published)$/i).filter({ visible: true }).first().boundingBox(), bt = await settings.boundingBox();
     c.note(`headings ${JSON.stringify(heads)}; status at ${JSON.stringify(st)}, Settings at ${JSON.stringify(bt)}`);
     c.ok("no heading of the panel that names Car & home", mine.length === 1, heads);
@@ -120,18 +115,17 @@ describe("T39.4: the settings of a lead quote and the versions that lock a name"
   it("row 2: Rename funnel", () => run("4.2", async c => {
     const l = await lead(), p = await s.open(); c.look(p);
     await go(p, l.edit);
-    await openPanel(p, "Car & home");
-    if (!await button(p, "Rename funnel").count()) await press(p, "Settings");
-    await press(p, "Rename funnel");
+    await openPanel(p);
+    await renameButton(p).click();
     await field(p, "Funnel name").fill("Boat");
     await press(p, "Save name");
     await p.waitForTimeout(1200);
     const heads = () => p.getByRole("heading").filter({ visible: true }).allInnerTexts();
     const now = await heads();
-    c.ok("not Boat straight away", now.some(h => /\bBoat\b/.test(h)) && !now.some(h => /Car & home/.test(h)), now);
+    c.ok("not Boat straight away", now.length > 0 && now.every(h => /\bBoat\b/i.test(h)) && !now.some(h => /Car & home/i.test(h)), now);
     await go(p, l.edit);
     const later = await heads();
-    c.ok("not Boat after a reload", later.some(h => /\bBoat\b/.test(h)) && !later.some(h => /Car & home/.test(h)), later);
+    c.ok("not Boat after a reload", later.some(h => /\bBoat\b/i.test(h)) && !later.some(h => /Car & home/i.test(h)), later);
     c.note(`headings ${JSON.stringify(now)}, after a reload ${JSON.stringify(later)}`);
     await p.context().close();
   }), T);

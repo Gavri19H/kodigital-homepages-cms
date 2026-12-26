@@ -2,7 +2,8 @@
 // What moves is read from pictures of the page (where the red or the blue stands), never from a player's own word alone.
 // Readings: "repeats" = still moving after more than two lengths of the 1.5 s video; "silently" = every player on the page is muted.
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { button, editSection, field, go, next, openStage, press, put, run, seen, until, words, yesNo, type Case, type Locator, type Obj, type Page, type Stage } from "./helpers/t39-stage";
+import { button, editSection, go, next, openStage, press, put, run, unfold, until, yesNo, type Case, type Locator, type Obj, type Page, type Stage } from "./helpers/t39-stage";
+import { defaultVisualProps } from "../src/public/leadgen/dynamic/l6/visual-model";
 import { saveSection } from "./helpers/dyn-look-section-save";
 
 let s: Stage, q: Awaited<ReturnType<Stage["funnel"]>>, first: string, other: string;
@@ -34,11 +35,10 @@ const tile = (p: Page, name: string) => p.getByRole("button").or(p.getByRole("op
 async function pickPart(p: Page, name: string | RegExp) { await p.locator("[data-outline-row]").filter({ hasText: name }).filter({ visible: true }).first().click(); await p.waitForTimeout(300); }
 async function library(p: Page, show: "Video" | "Picture") {
   await go(p, editSection(first, q.id));
-  await until(p, p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }), () => pickPart(p, /Picture|Image/));
-  await p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first().click();
+  await until(p, p.locator('[data-insp-control="part-picture/content/show"]').filter({ visible: true }), () => pickPart(p, "Picture"));
   await put(p, "Show", show);
-  if (show === "Video") { await put(p, "Sound off, plays by itself", true); await press(p, "Choose video"); await press(p, "Upload and library"); }
-  else { await until(p, button(p, /^library$/i), () => button(p, /choose|change|replace|picture/i).click(), 5); await button(p, /^library$/i).click(); }
+  if (show === "Video") { await unfold(p, "part-picture/content/video-and-moving-picture/video-file"); await put(p, "Sound off, plays by itself", true); await press(p, "Choose video"); await press(p, "Upload and library"); }
+  else { await until(p, p.locator("#lg-media-picker-grid, [data-media-pick]").or(button(p, /^library$/i)), () => button(p, /choose|change|replace|picture/i).click(), 5); await button(p, /^library$/i).click(); }
   await p.waitForTimeout(1200);
 }
 async function plays(c: Case, p: Page, name: typeof VIDEOS[number], leave: () => Promise<unknown>) {
@@ -63,8 +63,8 @@ describe("T39.3: videos that play and two hidden parts of one kind", () => {
     s = await openStage();
     s.site("films"); s.library("films");
     first = await s.section("Film", [{ type: "ImageBlock", question_id: "i_film", props: {} }, next(1)]);
-    const when = (value: boolean): Obj => ({ show_when: { when: "ready", op: "eq", value } });
-    const bars = (n: number): Obj => ({ type: "BarChart", question_id: `c_bars${n}`, props: { bars: [{ label: "Miles", value: 10 }] }, ...when(n === 1) });
+    const when = (value: boolean): Obj => ({ conditional: { when: "ready", op: "eq", value } });
+    const bars = (n: number): Obj => ({ type: "Visual", question_id: `c_bars${n}`, props: { ...defaultVisualProps("bars"), bars: { direction: "across", shares: false, items: [{ label: "Miles", value: { num: 10 } }] } } as Obj, ...when(n === 1) });
     const stars = (n: number): Obj => ({ type: "Rating", question_id: `r_stars${n}`, props: { stars: 5, show: "stars" }, ...when(n === 1) });
     other = await s.section("Ready", [yesNo("Ready?", "ready"), bars(1), bars(2), stars(1), stars(2), next(2)]);
     q = await s.funnel("Films", first, [other]);
@@ -107,8 +107,6 @@ describe("T39.3: videos that play and two hidden parts of one kind", () => {
     await library(p, "Video");
     await tile(p, "blue-ball").click();
     await p.waitForTimeout(600);
-    const use = button(p, /^(use|choose|select|insert)( this)?( video)?$/i);
-    if (await use.count()) await use.click();
     await saveSection(p);
     c.note(`stored ${JSON.stringify(s.stored(first)[0]!.props).slice(0, 200)}`);
     const v = await s.open(390, 800); c.look(v);
@@ -135,10 +133,9 @@ describe("T39.3: videos that play and two hidden parts of one kind", () => {
     const all = await layers(p), kind = (w: RegExp) => all.filter(x => w.test(x));
     c.note(`Layers ${JSON.stringify(all)}`);
     for (const [what, w] of [["bar charts", /bar chart/i], ["stars", /\bstars?\b/i]] as const) {
-      const pair = kind(w);
+      const pair = kind(w); // a row may show what the part holds as well, "Stars 5": the second one's is the same with a 2 behind it
       c.is(`rows of ${what}`, pair.length, 2);
-      c.ok(`the first of the ${what} has an added number`, !/\d\W*$/.test(pair[0] ?? "0"), pair[0]);
-      c.ok(`the second of the ${what} doesn't end in 2`, /\b2$/.test(pair[1] ?? ""), pair[1]);
+      c.is(`the second of the ${what}`, pair[1], `${pair[0]} 2`);
     }
     await p.context().close();
   }), T);
@@ -147,20 +144,21 @@ describe("T39.3: videos that play and two hidden parts of one kind", () => {
     await go(p, editSection(other, q.id));
     const all = await layers(p), four = all.filter(x => /bar chart|\bstars?\b/i.test(x));
     c.is("rows", four.length, 4);
-    const from = p.sent.length;
+    const from = p.sent.length, row = () => JSON.stringify(s.db.prepare("SELECT * FROM leadgen_sections WHERE public_id = ?").get(other)), before = row();
     for (const [i, name] of four.entries()) {
       const kind = i < 2 ? "c_bars" : "r_stars", want = `${kind}${i % 2 + 1}`;
       await p.locator("[data-outline-row]").filter({ visible: true }).nth(all.indexOf(name)).click();
       await p.waitForTimeout(500);
       const on = await p.locator("[data-outline-qid]").evaluateAll((l: any[]) => l.filter(e => e.matches(".is-selected, [aria-selected=true], [data-selected=true], .selected") || e.querySelector(":scope > [aria-current=true], :scope > [aria-pressed=true], :scope > [aria-selected=true]")).map(e => e.getAttribute("data-outline-qid")));
-      await p.locator('[data-insp-tab-btn="Action"]').filter({ visible: true }).first().click();
+      await p.locator('[data-insp-tab-btn="Show when"], [data-insp-tab-btn="Action"]').filter({ visible: true }).first().click();
       await p.waitForTimeout(300);
       const rule = await p.locator('[data-insp-control$="/show-when"]').filter({ visible: true }).first().evaluate((e: any) => [...e.querySelectorAll("select, input")].filter((x: any) => x.checkVisibility()).map((x: any) => x.tagName === "SELECT" ? x.selectedOptions[0]?.textContent.trim() : x.value).join(" ") || e.innerText);
       c.note(`${name}: selected ${on}, rule "${rule}"`);
       c.is(`${name}: the part`, on, [want]);
       c.ok(`${name}: the rule`, (i % 2 ? /\bNo$/ : /\bYes$/).test(rule.trim()) && /Ready\?/.test(rule), rule);
     }
-    c.is("changes sent", p.sent.slice(from).filter(x => !/preview|check-save/.test(x.path)).map(x => `${x.method} ${x.path}`), []);
+    c.is("changes sent", p.sent.slice(from).filter(x => !/preview|check-save|\/plan$/.test(x.path)).map(x => `${x.method} ${x.path}`), []); // a drawing or a question what a change would do stores nothing
+    c.is("the stored section", row(), before);
     await p.context().close();
   }), T);
 });
