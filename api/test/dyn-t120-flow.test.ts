@@ -144,7 +144,13 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   await p.evaluate("document.fonts.ready.then(()=>true)");
   await picture(p, shot);
   const region: Region = { root: flowRoot, tabs, tabsAt };
-  findings.push(...await judge(p, region));
+  const measured = await judge(p, region);
+  if (width === 390 && (shot === "flow-screen-refused" || shot === "flow-screen-timeout")) {
+    // Only the card's refusal may wrap once. Keep even identical hints elsewhere.
+    const outsideStatus = await judge(p, { ...region, content: "[data-l12-status]" });
+    findings.push(...measured.filter(f => f.rule !== "Words" || !f.says.startsWith("a hint on 2 lines: ") ||
+      outsideStatus.some(other => other.rule === f.rule && other.says === f.says)));
+  } else findings.push(...measured);
   if (!await topBar(p).isVisible()) findings.push({ rule: "Funnel editor", says: "missing top bar" });
   else for (const name of [/back|quotes|funnels/i, /preview/i, /^publish\b/i, /^save$/i]) {
     if (!await button(topBar(p), name).isVisible()) findings.push({ rule: "Funnel editor", says: "missing " + name + " in " + await seen(topBar(p)) });
