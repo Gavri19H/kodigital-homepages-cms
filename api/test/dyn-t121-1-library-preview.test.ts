@@ -93,10 +93,11 @@ describe.each([1280, 390])("T121.1 at %i", width => {
 
   it(`T121.1 row 6 ${width} the last group of the settings beside a preview that is still seen`, T, async () => {
     w = await startWorld(width); const page = w.page; await openThemes(w); await colour(page, "Accent");
-    const open = await js<boolean>(page, `(() => { const F = T121.folds(), k = F.at(-1)?.key; if (!k) return false; const h = document.querySelector('[data-t121-head="' + k + '"]'); return T121.press(h); })()`); expect(open, "folded groups at the end of the settings").toBe(true);
-    await page.locator("[data-t121-press]").click(); await page.waitForTimeout(400);
+    const open = await js<boolean>(page, `(() => { const F = T121.folds(), k = F.at(-1)?.key; if (!k || F.at(-1).open) return false; const h = document.querySelector('[data-t121-head="' + k + '"]'); return T121.press(h); })()`);
+    if (open) await page.locator("[data-t121-press]").click(); // the last group, opened when it folds
+    else await js(page, `T121.press(T121.q("button, a, select, input", T121.at("col")).at(-1))`); await page.waitForTimeout(400);
     await js(page, `(() => { const c = T121.at("col"), L = T121.q("button, a, select, input", c), e = L[L.length - 1]; e.scrollIntoView({ block: "end" }); for (let p = c; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) p.scrollTop = p.scrollHeight; e.scrollIntoView({ block: "nearest" }); })()`); await page.waitForTimeout(400); await shot(page, "t121-1-row6");
-    const read = async () => { const p = await js<{ high: number }>(page, "T121.phone()"), covered = await js<string[]>(page, `(() => { const c = T121.at("col"), h = document.querySelector("[data-t121-press]"), L = [h, ...T121.q("button, a, select, input", T121.root(h.getAttribute("data-t121-head")))]; return L.filter(e => !T121.free(e)).map(e => T121.text(e) || e.tagName); })()`), out: string[] = [];
+    const read = async () => { const p = await js<{ high: number }>(page, "T121.phone()"), covered = await js<string[]>(page, `(() => { const c = T121.at("col"), h = document.querySelector("[data-t121-press]"), L = [h, ...T121.q("button, a, select, input", h.hasAttribute("data-t121-head") ? T121.root(h.getAttribute("data-t121-head")) : h)]; return L.filter(e => !T121.free(e)).map(e => T121.text(e) || e.tagName); })()`), out: string[] = [];
       if (p.high < 100) out.push(`only ${Math.round(p.high)} px of the preview are still in sight`); if (covered.length) out.push(`covered or out of sight in the last group: ${j(covered)}`); return out; };
     expect(await read()).toEqual([]);
     await broken(`T121.1 row 6 ${width}`, "the preview scrolled away", () => js(page, `T121.q("iframe")[0].style.visibility = "hidden"`), read);

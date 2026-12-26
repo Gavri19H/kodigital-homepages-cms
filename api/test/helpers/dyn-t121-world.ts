@@ -8,7 +8,7 @@ import { ctxCapture } from "./leadgen-analytics-harness";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 
-export const A = "Walk challenge (CMS build) — Funnel A", B = "Birch", QUOTE = "Walk challenge (CMS build)";
+export const A = "Walk challenge (CMS build) — Funnel A", B = "Birch", QUOTE = "Walk challenge (CMS build)", LONG = "A section with a very long name that no narrow list can ever show in one piece";
 export const NAMES = { start: "Home Start", details: "Home Details", birch: "Birch Details", car: "Car Details", loan: "Loan Details" };
 /** Funnel 12's theme as the live store holds it: names, not colours. */
 const LIVE = JSON.parse(readFileSync(new URL("../fixtures/fbc-8a-live-themes.json", import.meta.url), "utf8")) as { id: number; theme_json: string }[];
@@ -40,7 +40,7 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (o.many) for (let i = 1; i <= 40; i++) await make(`Stock ${i}`, "Walk challenge", "Walking");
   s.details = await make(NAMES.details, "Insurance", "Home"); s.birch = await make(NAMES.birch, "Insurance", "Home");
   s.car = await make(NAMES.car, "Insurance", "Car"); s.loan = await make(NAMES.loan, "leadgen", "Business Loans");
-  if (o.long) s.long = await make("A section with a very long name that no narrow list can ever show in one piece", "Insurance", "Home");
+  if (o.long) s.long = await make(LONG, "Insurance", "Home");
   s.start = await make(NAMES.start, "Insurance", "Home");
   // Home Start is the newest one, whatever kind of time the store keeps.
   db.prepare("UPDATE leadgen_sections SET updated_at = CASE typeof(updated_at) WHEN 'text' THEN '2026-01-01T00:00:00Z' ELSE updated_at - 86400 END, created_at = CASE typeof(created_at) WHEN 'text' THEN '2026-01-01T00:00:00Z' ELSE created_at - 86400 END WHERE public_id <> ?").run(s.start!.public_id);

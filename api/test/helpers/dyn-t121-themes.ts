@@ -3,7 +3,7 @@
 import type { Page } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { A, B, NAMES, type World } from "./dyn-t121-world";
+import { A, B, LONG, NAMES, type World } from "./dyn-t121-world";
 
 /** [stored name, words, common, words of its use as the version before says them] */
 export const COLOURS: [string, string, boolean, RegExp][] = [
@@ -43,7 +43,7 @@ export const ELEVEN: { label: string; kind: "colour" | "list" }[] = [...COLOURS.
 export const LIGHT = "rgb(234, 240, 246)", NAVY = "rgb(27, 58, 92)";
 
 export const EYES: string = String.raw`window.T121 = (() => {
-  const A = ${JSON.stringify(A)}, B = ${JSON.stringify(B)}, FOLDS = ${JSON.stringify(FOLDS)}, STORED = ${JSON.stringify([...Object.values(NAMES), A, B, "Navy", "Insurance", "leadgen", "Home", "Car", "Business Loans", "Walk challenge", "Walking"])};
+  const A = ${JSON.stringify(A)}, B = ${JSON.stringify(B)}, FOLDS = ${JSON.stringify(FOLDS)}, STORED = ${JSON.stringify([...Object.values(NAMES), A, B, "Navy", "Insurance", "leadgen", "Home", "Car", "Business Loans", "Walk challenge", "Walking", LONG])}, FOURTEEN = ${JSON.stringify(FOURTEEN)};
   const CLICK = "button, a[href], summary, [role=button], [role=tab], [role=menuitem], [role=menuitemradio], [role=option], [role=radio], [role=link], label:has(input[type=radio])", FIELD = "input:not([type=hidden], [type=radio], [type=checkbox]), select, textarea";
   const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && s.clipPath !== "inset(50%)"; };
   const clean = t => (t || "").replace(/[‹›▶►▸▾▼▴▲⌄✓✔●○→\uFE0E\uFE0F]/g, " ").replace(/\s+/g, " ").trim();
@@ -72,20 +72,26 @@ export const EYES: string = String.raw`window.T121 = (() => {
   const inside = h => h.matches("summary") ? h.parentElement : document.getElementById(h.getAttribute("aria-controls") || "-") || h.nextElementSibling || h.parentElement.nextElementSibling;
   const folds = () => { document.querySelectorAll("[data-t121-fold]").forEach(e => e.removeAttribute("data-t121-fold")); document.querySelectorAll("[data-t121-head]").forEach(e => e.removeAttribute("data-t121-head"));
     const out = []; for (const h of heads()) { const k = Object.keys(FOLDS).find(k => new RegExp(FOLDS[k], "i").test(base(text(h)))); if (!k) continue; h.setAttribute("data-t121-head", k); const c = inside(h); if (c) c.setAttribute("data-t121-fold", k); out.push({ key: k, open: h.matches("summary") ? h.parentElement.open : h.getAttribute("aria-expanded") === "true" }); } return out; };
+  // Where nothing folds, a group is what stands under its heading, up to the next one: a setting under "Cards" is found there too. Headings look like the one that says Cards.
+  const titles = () => { const M = q("*", at("col")).filter(e => own(e) && !e.closest("option, label, [data-t121-head], " + CLICK)).map(e => ({ e, key: Object.keys(FOLDS).find(k => new RegExp(FOLDS[k], "i").test(base(own(e)))) })).filter(x => x.key), c = M.find(x => x.key === "cards"); return c ? M.filter(x => x.e.tagName === c.e.tagName && x.e.className === c.e.className) : []; };
+  const grouped = key => titles().find(x => x.key === key)?.e;
+  const under = (e, key, T) => { const L = T.filter(x => x.e.compareDocumentPosition(e) & 4); return L.length > 0 && L[L.length - 1].key === key; };
+  // Fourteen loose swatches beside one another are the choices of one setting, not fourteen settings.
+  const swatch = e => { const mates = p => [...p.children].filter(c => FOURTEEN.includes(spoken(c) || text(c)) || (c.children.length === 1 && FOURTEEN.includes(spoken(c.firstElementChild) || text(c.firstElementChild)))); return [e.parentElement, e.parentElement?.parentElement].some(p => p && mates(p).length >= 12); };
   const root = where => where === "top" ? at("col") : document.querySelector('[data-t121-fold="' + where + '"]');
   const belongs = (e, where) => !e.closest("option, [data-t121=menu], [data-t121-head]") && (where !== "top" || !e.closest("[data-t121-fold]"));
   // Settings: a control and the words that name it.
   const bars = R => { const S = new Set(q("button[aria-pressed], [role=radio], label:has(input[type=radio])", R).map(e => e.closest("[role=radiogroup], [role=group]") || e.parentElement)); return [...S].filter(g => choicesOf(g).length > 1); };
   const choicesOf = g => q("button, [role=radio], label:has(input[type=radio])", g);
   const isPx = e => e.matches("input[type=number], input[inputmode=numeric]");
-  const controls = (R, kind) => !R ? [] : kind === "px" ? q("input", R).filter(isPx) : kind === "list" ? [...q("select, [aria-haspopup=listbox]", R).filter(e => e !== funnels()), ...bars(R)] : q(CLICK, R).filter(e => !bars(R).some(b => b.contains(e)) && !e.matches("a, [data-t121-head]"));
+  const controls = (R, kind) => !R ? [] : kind === "px" ? q("input", R).filter(isPx) : kind === "list" ? [...q("select, [aria-haspopup=listbox]", R).filter(e => e !== funnels()), ...bars(R)] : q(CLICK, R).filter(e => !swatch(e) && !bars(R).some(b => b.contains(e)) && !e.matches("a, [data-t121-head]"));
   const labelled = e => { const by = (e.getAttribute("aria-labelledby") || "").split(/\s+/).map(i => i && document.getElementById(i)).filter(Boolean); return [...(e.labels || []), ...by]; };
   const names = e => [...labelled(e).map(l => own(l) || text(l)), spoken(e)].map(base).filter(Boolean);
   const words = (R, where) => q("*", R).filter(e => own(e) && !e.matches(FIELD) && belongs(e, where));
-  const find = (label, where, kind) => { const R = root(where), re = new RegExp(label, "i"), out = []; if (!R) return out; const C = controls(R, kind).filter(e => belongs(e, where));
+  const find = (label, where, kind) => { const real = root(where), G = real ? [] : titles(), R = real || (G.some(x => x.key === where) ? at("col") : null), re = new RegExp(label, "i"), out = []; if (!R) return out; const mine = e => belongs(e, where) && (!!real || under(e, where, G)), C = controls(R, kind).filter(mine);
     for (const c of C) if (names(c).some(n => re.test(n))) out.push([c, labelled(c)[0] || c]);
-    for (const l of words(R, where)) { if (!re.test(base(own(l))) || /^follows/i.test(text(l.parentElement))) continue;
-      let p = l, c; while (p && R.contains(p) && !(c = C.find(x => p.contains(x) || x.contains(p)))) p = p.parentElement; // the nearest control
+    for (const l of words(R, where).filter(mine)) { if (!re.test(base(own(l))) || /^follows/i.test(text(l.parentElement))) continue;
+      let p = l, c; while (p && R.contains(p) && !(c = C.find(x => p.contains(x) || x.contains(p)))) { if (q(CLICK, p).some(swatch)) break; p = p.parentElement; } // the nearest control
       if (c) { const other = words(p, where).some(o => o !== l && !c.contains(o) && !l.contains(o) && (o.compareDocumentPosition(l) & 2) && (c.compareDocumentPosition(o) & 2) && o.matches("label, legend")); if (!other && !out.some(o => o[0] === c)) out.push([c, l]); } }
     return out; };
   const rowBox = (c, l) => c.contains(l) || l.contains(c) ? (l.contains(c) ? l : c) : join([c, l]);
@@ -108,9 +114,9 @@ export const EYES: string = String.raw`window.T121 = (() => {
   const filter = kind => { const all = new RegExp("^all " + kind, "i"), L = at("lib"); if (!L) return null; const s = q("select", L).find(e => [...e.options].some(o => all.test(clean(o.text)))); if (s) { press(s); return { kind: "list", options: [...s.options].map(o => clean(o.text)), value: clean(s.selectedOptions[0]?.text), look: look(s) }; }
     const first = q(CLICK, L).find(e => all.test(text(e))); if (!first) return null; const g = [...first.parentElement.children].filter(e => seen(e) && e.matches(CLICK)), r = g.map(e => e.getBoundingClientRect());
     return { kind: "bar", options: g.map(text), rows: new Set(r.map(x => Math.round(x.top))).size, gaps: r.slice(1).map((x, i) => Math.round((x.left - r[i].right) * 10) / 10), round: g.some(e => parseFloat(getComputedStyle(e).borderTopLeftRadius) > 12), cut: g.filter(e => e.scrollWidth > e.clientWidth + 1).map(text), value: g.filter(picked).map(text).join() }; };
-  const picked = e => ["aria-pressed", "aria-selected", "aria-checked", "aria-current"].some(a => e.hasAttribute(a) && e.getAttribute(a) !== "false") || ["${LIGHT}", "${NAVY}"].includes(getComputedStyle(e).backgroundColor);
+  const picked = e => ["aria-pressed", "aria-selected", "aria-checked", "aria-current"].some(a => e.hasAttribute(a) && e.getAttribute(a) !== "false") || ["${LIGHT}", "${NAVY}"].includes(getComputedStyle(e).backgroundColor) || ["Top", "Left", "Bottom"].some(s => getComputedStyle(e)["border" + s + "Color"] === "${NAVY}" && parseFloat(getComputedStyle(e)["border" + s + "Width"]) > 0) || getComputedStyle(e).boxShadow.includes("${NAVY}");
   const inBar = (kind, w) => press(q(CLICK, at("lib")).find(e => text(e) === w && [...e.parentElement.children].some(c => new RegExp("^all " + kind, "i").test(text(c)))));
-  const sections = () => ${JSON.stringify(Object.values(NAMES))}.map(w => [w, rowOf(w)]).filter(x => x[1]).map(([w, e]) => { const r = e.getBoundingClientRect(); return { name: w, picked: picked(e), high: Math.round(r.height), top: r.top }; });
+  const sections = () => ${JSON.stringify(Object.values(NAMES))}.map(w => [w, rowOf(w)]).filter(x => x[1]).map(([w, e]) => { const r = e.getBoundingClientRect(); const o = e.parentElement; return { name: w, picked: picked(e) || (o.children.length < 3 && picked(o)), high: Math.round(r.height), top: r.top }; });
   const section = w => press(rowOf(w));
   // The preview.
   const measure = D => { const V = D.defaultView, el = w => [...D.querySelectorAll("body *")].filter(e => own(e) === w && e.checkVisibility()).pop(), one = w => { const e = el(w); if (!e) return null; const b = w === "Continue" ? e.closest("button, a") || e : e, r = b.getBoundingClientRect(), s = V.getComputedStyle(b); return { size: s.fontSize, weight: s.fontWeight, font: s.fontFamily, ink: s.color, ground: s.backgroundColor, corner: s.borderTopLeftRadius, left: Math.round(r.left), width: Math.round(r.width), high: Math.round(r.height) }; };
@@ -128,8 +134,8 @@ export const EYES: string = String.raw`window.T121 = (() => {
   const funnelName = () => { const L = [funnels(), ...named(A).filter(e => at("col")?.contains(e))].filter(Boolean).filter(e => (e.matches("select") ? clean(e.selectedOptions[0].text) : text(e)).includes(A)); return { there: L.length, whole: L.filter(fits).length }; };
   const allNames = where => { const R = root(where); if (!R) return []; const C = [...controls(R, "px"), ...controls(R, "list"), ...controls(R, "colour").filter(e => sampleOf(e) || sampleOf(e.parentElement))].filter(e => belongs(e, where)); return [...new Set(C)].map(c => names(c)[0] || base(own(words(rowUp(c), where)[0] || c))).filter(Boolean); };
   const rowUp = c => { let p = c; while (p.parentElement && !words(p, "x").length) p = p.parentElement; return p; };
-  const hints = where => { const R = root(where); return !R ? [] : q("*", R).filter(e => belongs(e, where) && own(e).split(" ").filter(w => /\w/.test(w)).length > 3 && !e.closest(CLICK + ", " + FIELD)).map(own); };
-  return { A, B, q, own, text, base, seen, is, at, mark, search, funnels, places, folds, heads, setting, controls, choicesOf, old, fresh, forget, menu, inMenu, exact, filter, inBar, sections, section, rowOf, drawn, visitor, pads, box, phone, free, content, says, funnelName, allNames, hints, press, root, find, rowBox, look, CLICK, FIELD, picked, hex };
+  const hints = where => { const R = root(where); return !R ? [] : q("*", R).filter(e => belongs(e, where) && own(e).split(" ").filter(w => /\w/.test(w)).length > 3 && !STORED.includes(own(e)) && !e.closest(CLICK + ", " + FIELD)).map(own); };
+  return { A, B, q, own, text, base, seen, is, at, mark, search, funnels, places, folds, grouped, heads, setting, controls, choicesOf, old, fresh, forget, menu, inMenu, exact, filter, inBar, sections, section, rowOf, drawn, visitor, pads, box, phone, free, content, says, funnelName, allNames, hints, press, root, find, rowBox, look, CLICK, FIELD, picked, hex };
 })();`;
 
 export interface Row { says: string; value: string; sample: string; look: Record<string, string | number>; top: number; bottom: number; titles: string; presses: number }
@@ -163,6 +169,7 @@ export async function press(page: Page, found: string, what: string): Promise<vo
 export const says = (page: Page) => js<string[]>(page, "T121.says()");
 export async function fold(page: Page, key: Fold): Promise<void> {
   const F = await js<{ key: string; open: boolean }[]>(page, "T121.folds()"), f = F.find(x => x.key === key);
+  if (!f && await js<boolean>(page, `!!T121.grouped(${j(key)})`)) return; // it stands open under its heading: the rows that ask for folds say so
   if (!f) throw new Error(`no fold for ${key} (${FOLDS[key]}) in the settings; to open there is ${j(await js(page, "T121.heads().map(T121.text)"))}`);
   if (!f.open) await press(page, `T121.press(document.querySelector('[data-t121-head="${key}"]'))`, "fold " + key);
   await until(page, async () => (await js<{ key: string; open: boolean }[]>(page, "T121.folds()")).some(x => x.key === key && x.open), Boolean, 3000); await page.waitForTimeout(250); await js(page, "T121.folds()");
@@ -176,12 +183,16 @@ export async function colour(page: Page, words: string): Promise<Row[]> { const 
 /** Opens a colour's box; gives the words back that aren't there with it. */
 export async function openBox(page: Page, label: string, where: Where, need: string[]): Promise<string[]> {
   await go(page, where); if (!(await settings(page, label, where, "colour")).length) throw new Error(`no colour box ${label} in ${where}; its settings are ${j(await js(page, `T121.allNames(${j(where)})`))}`);
-  await js(page, "T121.forget(); T121.old()"); await page.locator("[data-t121-press]").click({ timeout: 6000 });
+  await js(page, "T121.forget(); T121.old(), T121.mark('opener', document.querySelector('[data-t121-press]'), 'data-t121-by')"); await page.locator("[data-t121-press]").click({ timeout: 6000 });
   const m = await until(page, () => js<{ miss: string[] }>(page, `T121.menu(${j(need)})`), x => !x.miss.length, 3000); return m.miss;
 }
 export const openAccent = async (page: Page) => { const miss = await openBox(page, "^Accent$", "top", [...FOURTEEN, ...STEPS, "Apply"]); if (miss.length) throw new Error("Accent opened lacks " + miss.join(", ")); };
 export async function pickIn(page: Page, word: string): Promise<void> { await press(page, `T121.inMenu(${j(word)})`, `${word} in the opened colour box`); }
-export async function closeBox(page: Page): Promise<void> { await page.keyboard.press("Escape"); await page.waitForTimeout(200); if (await js(page, "!!T121.at('menu') && T121.seen(T121.at('menu'))")) { await page.mouse.click(5, page.viewportSize()!.height - 5); await page.waitForTimeout(200); } await js(page, "T121.mark('menu', null); T121.forget()"); }
+export async function closeBox(page: Page): Promise<void> { await page.keyboard.press("Escape"); await page.waitForTimeout(200); if (await js(page, "!!T121.at('menu') && T121.seen(T121.at('menu'))")) { await page.mouse.click(5, page.viewportSize()!.height - 5); await page.waitForTimeout(200); }
+  if (await js(page, "!!T121.at('menu') && T121.seen(T121.at('menu')) && T121.press(document.querySelector('[data-t121-by=opener]'))")) { await page.locator("[data-t121-press]").click(); await page.waitForTimeout(200); } // one that opens in its row closes by its own press
+  await js(page, "T121.mark('menu', null); T121.forget()"); }
+/** The hand leaves what it pressed: what still looks picked is picked. */
+export async function leave(page: Page): Promise<void> { await page.mouse.move(2, 2); await js(page, "document.activeElement && document.activeElement.blur()"); await page.waitForTimeout(350); }
 export async function typeExact(page: Page, value: string): Promise<void> {
   if (!await js(page, "(() => { const M = T121.at('menu'), L = T121.exact().filter(e => M && M.contains(e) && e.type !== 'color'); return T121.press(L[0]); })()")) throw new Error("no box for an exact colour in the opened colour box");
   await page.locator("[data-t121-press]").fill(value); await pickIn(page, "Apply");
@@ -201,12 +212,12 @@ export async function fill(page: Page, s: Setting, value: string): Promise<void>
 }
 export const drawn = (page: Page) => js<Drawing | null>(page, "T121.drawn()");
 export const shows = async (page: Page) => (await drawn(page))?.words ?? [];
-export async function section(page: Page, name: string): Promise<void> { await press(page, `T121.section(${j(name)})`, "section " + name); }
+export async function section(page: Page, name: string): Promise<void> { await press(page, `T121.section(${j(name)})`, "section " + name); await leave(page); }
 export interface Filter { kind: "list" | "bar"; options: string[]; value: string; rows: number; gaps: number[]; round: boolean; cut: string[] }
 export const filter = (page: Page, kind: "activit" | "vertical") => js<Filter | null>(page, `T121.filter("${kind}")`);
 export async function setFilter(page: Page, kind: "activit" | "vertical", word: string): Promise<void> {
   const f = await filter(page, kind); if (!f) throw new Error(`no filter with All ${kind}… in the library`);
-  if (f.kind === "list") await page.locator("[data-t121-press]").selectOption({ label: word }); else await press(page, `T121.inBar("${kind}", ${j(word)})`, word); await page.waitForTimeout(300);
+  if (f.kind === "list") await page.locator("[data-t121-press]").selectOption({ label: word }); else await press(page, `T121.inBar("${kind}", ${j(word)})`, word); await leave(page);
 }
 export async function find(page: Page, words: string): Promise<void> { await js(page, "T121.press(T121.search())"); await page.locator("[data-t121-press]").pressSequentially(words); await page.waitForTimeout(500); }
 export async function funnel(page: Page, name: string): Promise<void> {

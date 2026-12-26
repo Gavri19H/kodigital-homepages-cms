@@ -35,7 +35,7 @@ async function short(page: Page): Promise<string[]> {
 }
 /** One of each, and the labels and hints of a place in the settings. */
 async function once(page: Page, where: "top" | Fold): Promise<string[]> {
-  await go(page, where); const out: string[] = [];
+  await go(page, where); const out: string[] = []; if (where !== "top" && !await js<boolean>(page, `T121.folds().some(f => f.key === ${j(where)})`)) return [`${where} doesn't fold: its settings stand open`];
   const all: [string, string, "colour" | "list" | "px"][] = [...COLOURS.filter(c => (c[2] ? "top" : "more") === where).map(c => ["palette." + c[0], `^${c[1]}$`, "colour"] as [string, string, "colour"]), ...CHOICES.filter(c => c.where === where).map(c => [c.key, c.label, "list"] as [string, string, "list"]), ...SIZES.filter(c => c.where === where).map(c => [c.key, c.label, "px"] as [string, string, "px"]), ...ROLES.filter(c => c.where === where).map(c => [c.key, c.label, "colour"] as [string, string, "colour"])];
   for (const [key, label, kind] of all) { const n = (await settings(page, label, where, kind)).length; if (n !== 1) out.push(`${key} stands ${n} times in ${where}`); }
   const names = await js<string[]>(page, `T121.allNames(${j(where)})`), hints = await js<string[]>(page, `T121.hints(${j(where)})`);
@@ -68,7 +68,7 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     for (const s of CHOICES) await tried(s.key, async () => {
       await go(page, s.where); const n = await choices(page, s); if (n !== s.values!.length + 1) { bad.push(`${s.key} has ${n} choices instead of ${s.values!.length + 1} (inherited and ${s.values!.join(", ")})`); return; }
       const got: unknown[] = []; for (let i = n - 1; i >= 0; i--) { const was = at(w.theme(w.a), s.key); await go(page, s.where); await choose(page, s, i); const v = await until(page, async () => at(w.theme(w.a), s.key), x => x !== was, 4000); got.push(v); }
-      if (got.pop() !== undefined) bad.push(`${s.key}: the first choice doesn't go back to the inherited value`);
+      got.pop(); const last = await value(s.key, undefined); if (last !== undefined) bad.push(`${s.key}: the first choice stores ${j(last)} instead of the inherited value`);
       if ([...got].sort().join() !== [...s.values!].sort().join()) bad.push(`${s.key} stores ${j(got)} instead of ${j(s.values)}`);
     });
     for (const [i, s] of SIZES.entries()) await tried(s.key, async () => { const v = s.key.includes("min_height") ? 40 + i : i + 1; await fill(page, s, String(v)); const got = await value(s.key, v); if (got !== v) bad.push(`${s.key} stores ${j(got)} instead of ${v}`); await fill(page, s, ""); if (await value(s.key, undefined) !== undefined) bad.push(`${s.key} emptied isn't inherited again`); });

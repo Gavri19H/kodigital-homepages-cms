@@ -17,7 +17,7 @@ const start = async (width: number) => { w = await startWorld(width, { theme: F1
 async function said(page: Page, accent = "#fce7de"): Promise<string[]> {
   const out: string[] = [];
   for (const [n, to] of Object.entries(FOLLOWS)) { const r = (await colour(page, n))[0]; if (!r) { out.push(`no row ${n}`); continue; } const m = [...r.says.matchAll(/follows\s+(Brand primary|Brand secondary|Accent|Success|Error|Page background|Card background|Soft fill|Border|Text|Muted text|Button text|Button|Secondary button)/gi)].map(x => x[1]); if (!m.length || m.some(x => x !== to)) out.push(`${n} says ${j(r.says)} instead of follows ${to}`); }
-  const a = (await colour(page, "Accent"))[0]; if (!a) out.push("no row Accent"); else if (accent[0] === "#" ? !(a.says + " " + a.value).toLowerCase().includes(accent) || /follows/i.test(a.says) || a.sample !== accent : !new RegExp("follows " + accent, "i").test(a.says)) out.push(`Accent says ${j(a.says)} with the sample ${a.sample} instead of ${accent}`);
+  const a = (await colour(page, "Accent"))[0]; if (!a) out.push("no row Accent"); else if (accent[0] === "#" ? !(a.says + " " + a.value).toLowerCase().includes(accent) || /follows/i.test(a.says) || a.sample !== accent : !new RegExp("follows " + accent, "i").test(a.says)) out.push(`Accent says ${j(a.says)} with the sample ${a.sample}: it should name ${accent}`);
   return out;
 }
 /** The palette in the store: the six links as names, and Accent. */
