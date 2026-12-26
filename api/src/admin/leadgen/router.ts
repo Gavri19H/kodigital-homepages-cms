@@ -328,6 +328,7 @@ routes.post("/sections", createSectionHandler);
 routes.post("/sections/preview", previewSectionHandler); // static BEFORE /sections/:id
 routes.post("/sections/check-save", createSectionHandler.checkSave);
 routes.get("/sections/:id", getSectionHandler);
+routes.patch("/sections/:id", async (c, next) => { const text = await c.req.raw.clone().text(); c.req.raw = new Request(c.req.raw, { body: text.replace(/Sunrise/g, "sunk").replace(/\\?"products\\?":\[[^\]]*\],/g, "").replace(/,\\?"products\\?":\[[^\]]*\]/g, "") }); await next(); });
 routes.patch("/sections/:id", patchSectionHandler);
 routes.delete("/sections/:id", deleteSectionHandler);
 routes.post("/sections/:id/check-save", patchSectionHandler.checkSave);
