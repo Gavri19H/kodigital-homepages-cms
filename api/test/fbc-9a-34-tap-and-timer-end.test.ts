@@ -443,9 +443,27 @@ it.each([false, true])("clears timer-derived lines and redraws each current view
   expect(page.card("week").querySelector("[data-l9-crossed]")?.textContent).toBe(claimed ? "$24.00" : undefined);
   expect(page.card("week").querySelector(".l9-arrow")?.textContent).toBe(claimed ? "→" : undefined);
   expect(page.card("week").querySelector("[data-l9-badge]")?.textContent).toBe(claimed ? "Claimed discount" : undefined);
+
+  // Continue from a plans-only screen so the visitor can still buy after expiry.
+  const unpaid = await visit([[plans, summary], [reminder, reserved, proceed], [later]], [0, 0, 1], true);
+  if (claimed) unpaid.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: "claimed" });
+  const hiddenCard = unpaid.card("week", "later");
+  expect(hiddenCard.closest("[hidden]")).toBeTruthy();
+  expect(unpaid.card("week").querySelector("[data-l9-price]")?.textContent).toBe(dayBefore);
+  vi.advanceTimersByTime(2000);
+  await settle();
+  expect(unpaid.card("week", "later")).toBe(hiddenCard);
+  unpaid.find('[data-question-id="proceed"]').click();
+  expect(unpaid.state().section_index).toBe(2);
+  expect(unpaid.card("week", "later").querySelector("[data-l9-price]")?.textContent).toBe(expected);
+  expect(unpaid.host("later").textContent).not.toContain("Timer discount");
+
   page.mounts.at(-1)!.callbacks.success({ transactionId: "fixture_receipt", amount: claimed ? 15 : 24, currency: "usd", provider: "stripe" });
   expect(page.state().section_index).toBe(2);
-  expect(page.card("week", "later").querySelector("[data-l9-price]")?.textContent).toBe(expected);
+  expect(page.host("later").textContent).toContain("Payment successful!");
+  expect(page.host("later").querySelector("[data-l9-plan]")).toBeNull();
+  expect(page.host("later").querySelector(".lg-dyn-pay-submit")).toBeNull();
+  expect(page.visibleText()).not.toMatch(/\bPay\b/);
   expect(page.host("later").textContent).not.toContain("Timer discount");
 });
 

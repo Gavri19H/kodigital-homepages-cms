@@ -546,7 +546,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const response = await side.answer(request);
     await custom.partner(copy, response.clone());
     return response;
-  } : side.answer.bind(side);
+  } : (request: Request) => side.answer(request);
   if (setup.sale) side.coupon(SALE, setup.sale.off);
   side.slow = setup.slow ?? 0;
   side.prices = setup.prices ?? "ok";
