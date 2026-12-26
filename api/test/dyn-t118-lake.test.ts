@@ -4,7 +4,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { SECTIONS, editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { localName, testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -15,7 +15,7 @@ function check(ok: unknown, rule: string, saw: unknown): asserts ok {
   if (!ok) throw new Error(rule + " — " + JSON.stringify(saw));
 }
 
-const saveFaults=["422","409","500","non-json","no-answer","lost","lost-changed",
+const saveFaults=["422","409","500","non-json","no-answer","lost","lost-changed","lost-reverted",
   "id-only","missing-id","missing-revision","missing-value","missing-content","wrong-value"] as const;
 const conflictLine="Changed in another window. Copy your change, reload, then save again.";
 
@@ -396,6 +396,11 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   it(`T118.2 row 4 — Design Words section-layers ${width} concurrent outline rename`,()=>renameConflict(lake),20_000);
   for (const result of ["refused","offline","archived"] as const)
     it(`T118.2 row 4 — Design Controls section-layers ${width} slow Archive ${result}`,()=>slowArchive(lake,result),25_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} offer mapping saves without send_as`,
+    ()=>offerMapping(lake),25_000);
+  for (const source of ["Add","Used in"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} Save waits for a failed refresh from ${source}`,
+      ()=>saveDuringUsage(lake,source),25_000);
   for (const fault of saveFaults) {
     it(`T118.2 row 4 repair — Design Words section-layers ${width} Save ${fault} and retry`,async()=>{
       await saveFault(lake,fault);
@@ -597,9 +602,9 @@ async function unique(lake: Lake, screen: Screen) {
 type Box = {x:number; y:number; width:number; height:number};
 type Mark = Box & {text:string; paint?:string; clipped?:boolean};
 async function names(lake: Lake, expected: string[]) {
-  const {tags, ink, bounds} = await marks(lake);
-  const covers = (a: Box,b: Box) => Math.min(a.x+a.width,b.x+b.width) > Math.max(a.x,b.x)+0.1
-    && Math.min(a.y+a.height,b.y+b.height) > Math.max(a.y,b.y)+0.1;
+  const {tags, ink, bounds, scale} = await marks(lake);
+  const covers = (a: Box,b: Box) => Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>=scale
+    && Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>=scale;
   const faults = tags.map((a,i) => ({
     box:a, outside:a.x < bounds.x || a.y < bounds.y || a.x+a.width > bounds.x+bounds.width || a.y+a.height > bounds.y+bounds.height,
     covers:[...ink,...tags.slice(i+1)].filter(b => covers(a,b))
@@ -2590,7 +2595,7 @@ async function groupTools(lake:Lake) {
           noteBreak("Canvas",screen+" "+width+" Add a question in Phone",red);
         else issues.push({rule:"Canvas missed question tool",state,red});
       } finally { await ghost.evaluate((e:any)=>e.remove()); await ghost.dispose(); }
-      if (state!=="unpicked" || width!==1280)
+      if (state!=="unpicked")
         await shiftLine(page,frame.locator('[data-question-id="finish"]'),12,screen+" "+width,verify)
         .catch(e=>issues.push(String(e)));
       if (state==="unpicked" && await add.count()) issues.push("Controls group action with Section selected");
@@ -2811,10 +2816,14 @@ async function statePicture(page:Page,screen:string) {
 }
 
 async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
-  const lost=fault==="lost" || fault==="lost-changed";
+  const reversed=fault==="lost-reverted";
+  const lost=fault==="lost" || fault==="lost-changed" || reversed;
   const {stage}=lake;
-  const original="Shore "+fault, changed="Path "+fault;
-  const id=await sampleSection(stage,original), path=sectionPath(id);
+  const original=reversed ? "Lake path" : "Shore "+fault, changed=reversed ? "Meadow path" : "Path "+fault;
+  const id=reversed ? await stage.section(original,[
+    {type:"QuestionHeadline",question_id:"heading",bind:"section_headline"},text("note","Lake shore"),go_on()
+  ],{activity:"Sample",vertical:"Sample"}) : await sampleSection(stage,original);
+  const path=sectionPath(id), guards:(string|undefined)[]=[];
   const {page}=await privateEditor(lake,id);
   const screen="section-layers-save-"+fault;
   const expected=["422","409"].includes(fault) ? "Not saved. Try again." : "Save not confirmed. Try again.";
@@ -2845,6 +2854,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       const req=route.request();
       if (req.method()!=="PATCH") return route.fallback();
       attempts.push(req.postData() ?? "");
+      guards.push(req.headers()["if-match"]);
       if (attempts.length>1) return route.fallback();
       if (lost) {
         // The real handler finishes and commits before the transport fails.
@@ -2905,7 +2915,30 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
     if (attempts.length!==1 || draft!==changed || !enabled || !dirty || storedBeforeRetry!==(lost ? changed : original) ||
         /nothing unsaved|no unsaved changes|changed in another window/i.test(feedback.join(" ")))
       issues.push({rule:"Save keeps draft for retry",draft,enabled,storedBeforeRetry,dirty,feedback,attempts:[...attempts]});
-    if (enabled && fault==="lost-changed") {
+    if (enabled && reversed) {
+      // The first PATCH committed. Revert just its change locally and
+      // change an independent column, leaving the opened revision stale.
+      await enterName(page,original);
+      await page.locator('[data-outline-qid="heading"] > [data-outline-row]').click();
+      const headline=page.locator('[data-insp-control="part-headline/content/headline"] textarea:visible').first();
+      const title="A different view";
+      await headline.fill(title);
+      await headline.press("Tab");
+      const response=page.waitForResponse(r=>patch(r.request()));
+      await retry.click();
+      const result=await response;
+      await result.finished();
+      issues.push(...await refusalWords(page,conflictLine,screen+"-retry"),...await feedbackLine(page,conflictLine,screen+"-retry"));
+      issues.push(...await statePicture(page,screen+"-retry"));
+      const record=await stage.send("GET","/sections/"+id);
+      const current=await page.locator(nameField).inputValue();
+      const draftTitle=await headline.inputValue();
+      if (result.status()!==412 || attempts.length!==2 || !guards[0] || guards[0]!==guards[1] ||
+          JSON.parse(attempts[1]!).headline_text!==title || record.section_name!==changed || record.headline_text!==original ||
+          current!==original || draftTitle!==title || !await retry.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
+        issues.push({rule:"Reversal cannot silently restore the committed name",status:result.status(),attempts,guards,
+          stored:[record.section_name,record.headline_text],current,draftTitle});
+    } else if (enabled && fault==="lost-changed") {
       await stage.send("PATCH","/sections/"+id,{section_name:"Evening lake"});
       const stale=page.waitForResponse(r=>patch(r.request()),{timeout:4000}).catch(()=>null);
       await retry.click();
@@ -3732,6 +3765,14 @@ async function removedCondition(lake:Lake) {
       await loaded;
       await waitForUsage(page);
       issues.push(...await statePicture(page,screen+"-retry"),...await feedbackLine(page,"Saved.",screen+"-retry"));
+      const selected=row.locator("[data-outline-row]").first();
+      if (await selected.getAttribute("aria-pressed")!=="true") await selected.click();
+      await frameScreen({...lake,page,id},"canvas-phone");
+      await page.frameLocator(selectors.frame).locator('[data-question-id="local"]').waitFor();
+      await page.evaluate(stable);
+      const canvas="canvas-phone-local-retry";
+      issues.push(...await localName(page,canvasSelectors,canvas+" "+lake.width));
+      await picture(page,canvas);
     }
     const now=local(stored(stage,id));
     if (!now || "conditional" in now || drafts.length!==2 || drafts.some(d=>!d || "conditional" in d))
@@ -3840,4 +3881,135 @@ async function liveMessage(page:Page,funnel:string,screen:string) {
   const {move}=await read();
   return plant(page,prompt,"Phone and computer",screen+" prompt over funnel name",
     {css:"translate:"+move[0]+"px "+move[1]+"px"},async()=>(await read()).errors);
+}
+
+// Create an ordinary mapping from the question's picker. Nothing is
+// pre-mapped and neither the PATCH nor its acknowledgement is rewritten.
+async function offerMapping(lake:Lake) {
+  const {stage}=lake;
+  const offer=await stage.send("POST","/offers",{offer_name:"Lake offer",activity:"quote_funnel",vertical:"finance",
+    placements:["default"],offer_type:"cpl",conversion_tracking_method:"s2s_postback",calls_provider_api:false,
+    bid_source:"static",cap_enabled:false});
+  const target="data.town";
+  await stage.send("POST","/offers/"+offer.id+"/payload-schemas",{schema_json:{version:1,root:{type:"object",children:[
+    {path:target,name:"town",type:"string",source:"answer",internal_field:"town",required:true}
+  ]}}});
+  const id=await stage.section("Lake mapping",[
+    {type:"FreeTextQuestion",question_id:"town",question_key:"town",internal_field:"town",answer_type:"string",props:{label:"Town"}},
+    go_on()
+  ]);
+  const {page}=await privateEditor(lake,id);
+  const screen="section-layers-save-offer-map", path=sectionPath(id);
+  const replies:{status:number;sent:Obj;received:Obj}[]=[];
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await page.locator('[data-outline-qid="town"] > [data-outline-row]').click();
+    const section=page.locator('[data-insp-entry="part-free-text"]:visible').first();
+    await section.waitFor();
+    const action=section.locator('[data-insp-tab-btn="Action"]:visible').first();
+    if (await action.isVisible()) await action.click();
+    const picker=section.locator('select[data-inspector-quickmap="'+offer.id+'"][data-quickmap-key="town"]').first();
+    const control=section.locator('[data-insp-control$="/where-the-answer-goes"]').first();
+    for (const at of [control,picker]) {
+      if (at===picker) await picker.waitFor({state:"attached"});
+      const folds=at.locator("xpath=ancestor::details[not(@open)]");
+      for (let i=0;i<6 && await folds.count();i++) await folds.first().locator("xpath=./summary").click();
+    }
+    await picker.waitFor();
+    check(await picker.inputValue()==="","Mapping must start empty",await picker.innerText());
+    await picker.selectOption(target);
+    await page.evaluate(stable);
+    stage.hook.beforeReply=async(write,reply)=>{
+      if (write.path!==path || write.method!=="PATCH") return;
+      replies.push({status:reply.status,sent:JSON.parse(write.body),received:await reply.json() as Obj});
+    };
+    const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+    await page.locator(saveButton).click();
+    if (await loaded) await waitForUsage(page);
+    const issues:unknown[]=await statePicture(page,screen);
+    issues.push(...await feedbackLine(page,"Saved.",screen));
+    const storedRows=stage.db.prepare(`SELECT question_id, offer_id, offer_payload_field_path, send_as
+      FROM leadgen_section_answer_maps WHERE section_id=(SELECT id FROM leadgen_sections WHERE public_id=?)`).all(id) as Obj[];
+    const sent=replies[0]?.sent.answer_maps, returned=replies[0]?.received.answer_maps;
+    const matches=(rows:Obj[]|undefined)=>rows?.length===1 && rows[0]?.question_id==="town" &&
+      rows[0].offer_id===offer.id && rows[0].offer_payload_field_path===target;
+    if (replies.length!==1 || replies[0]?.status!==200 || !matches(sent) || "send_as" in sent[0] ||
+        !matches(returned) || returned[0].send_as!==null || !matches(storedRows) || storedRows[0]?.send_as!==null ||
+        !await page.locator(saveButton).isDisabled() || (await page.locator("body").innerText()).includes("Save not confirmed"))
+      issues.push({rule:"Save one offer mapping with server default send_as null",replies,storedRows});
+    check(!issues.length,"Mapping Save",issues);
+  } finally { delete stage.hook.beforeReply; await page.context().close(); }
+}
+
+// Leave the surface which started the request. The attempted Save must
+// still explain a failure and offer Retry in the bar, with the edit intact.
+async function saveDuringUsage(lake:Lake,source:"Add"|"Used in") {
+  const {stage}=lake, add=source==="Add";
+  const original=add ? "Lake before Card" : "Lake before list", draft=original+" edit";
+  const id=await sampleSection(stage,original), path=sectionPath(id);
+  const current=await privateEditor(lake,id), {page}=current;
+  const screen="section-layers-save-usage-"+(add ? "card" : "list");
+  const pattern="**"+path+"/usage*";
+  const message="Usage not loaded. Try again.";
+  const save=page.locator(saveButton);
+  let release!:()=>void, retrying=false;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await enterName(page,draft);
+    const {pressUsage,dismiss,list}=usageControls(page);
+    const tile=add ? await refusalTile(current,"Card") : null;
+    await page.route(pattern,async route=>{
+      if (retrying) return route.fallback();
+      await hold;
+      await route.fulfill({status:503,json:{error:serverWords}}).catch(()=>{});
+    });
+    const pending=page.waitForRequest(pattern).catch(()=>null);
+    if (tile) await tile.click();
+    else await pressUsage();
+    const request=await pending;
+    check(request,"Refresh must start before Save",{source,body:await page.locator("body").innerText()});
+    if (add) await page.locator('[data-rail-tab="layers"]').click();
+    else {
+      await dismiss();
+      await list.waitFor({state:"hidden"});
+    }
+    const writes=()=>page.sent.filter(w=>w.path===path && w.method==="PATCH");
+    await save.click();
+    await page.evaluate(stable);
+    check(!writes().length,"Save wrote during usage refresh",writes());
+    release();
+    const response=await request.response();
+    await response?.finished();
+    const issues:unknown[]=await refusalWords(page,message,screen);
+    issues.push(...await statePicture(page,screen),...await feedbackLine(page,message,screen));
+    const retry=page.locator(menuAction).filter({visible:true,hasText:/^\s*Retry\s*$/});
+    const measure=async()=>{
+      if (await retry.count()!==1) return ["Controls missing unique usage Retry "+await page.locator("body").innerText()];
+      const button=await retry.boundingBox(), layers=await page.locator(selectors.list).boundingBox();
+      const bar=await save.boundingBox();
+      return button && bar && layers && button.y>=bar.y+bar.height-1 && button.y+button.height<=layers.y+1 &&
+        await retry.isEnabled() ? [] : ["Controls Retry outside feedback line "+JSON.stringify({button,bar,layers})];
+    };
+    issues.push(...await plant(page,retry.first(),"Controls",screen+" missing Retry",{css:"display:none"},measure));
+    const name=await page.locator(nameField).inputValue();
+    if (response?.status()!==503 || writes().length || savedName(stage,id)!==original || name!==draft ||
+        await page.locator(liveView.root).isVisible() || Object.values(await layerKinds(page)).includes("Card"))
+      issues.push({rule:"Failed usage must leave the draft unsaved and unchanged",source,status:response?.status(),name,writes:writes()});
+    if (await retry.count()===1 && await retry.isEnabled()) {
+      retrying=true;
+      const success=page.waitForResponse(r=>r.ok() && new URL(r.url()).pathname===path+"/usage").catch(()=>null);
+      await retry.click();
+      const refreshed=await success;
+      await refreshed?.finished();
+      await page.evaluate(stable);
+      const text=await page.locator("body").innerText();
+      if (!refreshed || text.includes(message) || text.includes("ServerPrivate") || await page.locator(nameField).inputValue()!==draft)
+        issues.push({rule:"Usage Retry must clear the refusal and keep the edit",status:refreshed?.status(),text});
+      await picture(page,screen+"-retry");
+    }
+    check(!issues.length,"Save during usage from "+source,issues);
+  } finally { release(); await page.context().close(); }
 }

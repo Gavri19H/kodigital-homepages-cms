@@ -293,6 +293,13 @@ function glyphReader(doc:any) {
   };
 }
 
+// Subpixel ink fringe is not a covered pixel. Measure in phone CSS
+// pixels before the outer editor scales the drawing.
+function coversInk(a:Bounds118,b:Bounds118) {
+  return Math.min(a.right,b.right)-Math.max(a.left,b.left)>=1 &&
+    Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>=1;
+}
+
 function pickedClearance(
   part: Bounds118, phone: Bounds118, frames: Bounds118[],
   marks: Mark118[], letters: Mark118[], shortText: boolean,
@@ -308,7 +315,8 @@ function pickedClearance(
   for (const mark of marks) {
     if (shortText && /side handle/.test(mark.name) && (part.bottom - part.top) < 24)
       errors.push(`short Text has ${mark.name}`);
-    for (const r of letters) if (Math.min(mark.right, r.right) > Math.max(mark.left, r.left) + .1 &&
+    for (const r of letters) if (mark.name.startsWith("name tag ") ? coversInk(mark,r) :
+        Math.min(mark.right, r.right) > Math.max(mark.left, r.left) + .1 &&
         Math.min(mark.bottom, r.bottom) > Math.max(mark.top, r.top) + .1)
       errors.push(`${mark.name} covers ${r.name} ${JSON.stringify({mark, r})}`);
   }
@@ -332,7 +340,7 @@ export const refusedTile = {
 } as const;
 
 type Picked = "inside" | "card" | "next" | "route";
-type Named = Picked | "origin";
+type Named = Picked | "origin" | "local";
 type CanvasSelectors = {frame:string; phone:string; tags:string};
 const pond = '[data-lg-choice="pond"]';
 
@@ -358,8 +366,7 @@ function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds
     const y=i<2 ? frame.top-height+dy : frame.bottom-dy;
     const rect={left,right:left+width,top:y,bottom:y+height};
     const free=left>=viewport.left-1 && rect.right<=viewport.right+1 && y>=viewport.top-1 && rect.bottom<=viewport.bottom+1 &&
-      !ink.some(word=>Math.min(word.right,rect.right)>Math.max(word.left,left)+.1 &&
-        Math.min(word.bottom,rect.bottom)>Math.max(word.top,y)+.1);
+      !ink.some(word=>coversInk(rect,word));
     return {name,free,...rect};
   });
   const index=options.findIndex(c=>c.free);
@@ -424,7 +431,17 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
         titles.push(bounds(range.getBoundingClientRect()));
         const label=el.closest(".lg-label,label");
         if (label && visible(label)) titles.push(bounds(label.getBoundingClientRect()));
-      } else if (!root.contains(el)) neighbours.push(...glyphs);
+      } else if (!root.contains(el) && glyphs.length) {
+        // Protect the whole painted line, including spaces between words.
+        // A descender at the other end of the drawing cannot cover a tag.
+        const range=doc.createRange();
+        range.selectNodeContents(n);
+        for (const rect of range.getClientRects()) {
+          const line=glyphs.filter(g=>(g.top+g.bottom)/2>=rect.top && (g.top+g.bottom)/2<=rect.bottom);
+          if (line.length) neighbours.push({name:n.data.trim(),left:Math.min(...line.map(g=>g.left)),
+            right:Math.max(...line.map(g=>g.right)),top:Math.min(...line.map(g=>g.top)),bottom:Math.max(...line.map(g=>g.bottom))});
+        }
+      }
     }
     for (const e of [root,...doc.querySelectorAll(chrome+",[data-choice-x],.studio-choice-selected,[data-choice-ghost]")]) {
       if (!visible(e)) continue;
@@ -482,8 +499,8 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
       nameFaults.push("name away from frame "+JSON.stringify({tag,frames,titles}));
     if (frames.length) nameFaults.push(...firstCorner(frames[0]!,tag,state.viewport,
       [...letters,...state.obstacles,...tags.filter(t=>t!==tag)]).errors);
-    const line=neighbours.filter(l=>Math.min(tag.bottom,l.bottom)>Math.max(tag.top,l.top)+.1);
-    if (line.length) nameFaults.push("name beside other words "+JSON.stringify({tag,line}));
+    const line=neighbours.filter(l=>coversInk(tag,l));
+    if (line.length) nameFaults.push("name over neighbouring line "+JSON.stringify({tag,line}));
   }
   faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
   return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles};
@@ -559,7 +576,7 @@ async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:st
         -p.getBoundingClientRect().top-p.clientTop-p.clientHeight/2;
     },{frame:selectors.frame,edge});
     await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
-    const base=await decoration(page,id,selectors);
+    const base=await selectedGeometry(page,id,selectors);
     const tag=base.tags[0], frame=base.frames[0] ?? tag;
     if (!tag || !frame) { errors.push("lost selection on scroll "+JSON.stringify(base.nameFaults)); return; }
     const viewport=await pane.evaluate((p:any,selector)=>{
@@ -591,7 +608,7 @@ async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:st
       else errors.push("missed "+what+" "+JSON.stringify({left,top,at,viewport,tags:after.tags,faults:after.faults}));
     }
     try {
-      const word=({origin:"Plan the walk",card:"Inside",inside:"Inside",route:"Pond",next:"Continue"})[id];
+      const word=({local:"Local",origin:"Plan the walk",card:"Inside",inside:"Inside",route:"Pond",next:"Continue"})[id];
       const line=base.letters.filter(l=>l.name.startsWith(word+" [") && l.top>=viewport.top && l.bottom<=viewport.bottom);
       const glyph=line[Math.floor(line.length/2)];
       if (glyph) await move("name over "+word,(glyph.left+glyph.right-width)/2,(glyph.top+glyph.bottom-height)/2);
@@ -627,8 +644,39 @@ async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:st
   } finally { await pane.evaluate((e:any,y)=>{e.scrollTop=y;},scroll); }
 }
 
+// The highlight can be painted a frame before the name, especially after
+// scrolling the mobile canvas into view. Wait for both in the same sample.
+async function selectedGeometry(page:Page,id:Named,selectors:CanvasSelectors) {
+  const end=Date.now()+2200;
+  for (;;) {
+    const state=await decoration(page,id,selectors);
+    if (state.tags.length && state.frames.length || Date.now()>=end) return state;
+    await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  }
+}
+
+export async function localName(page:Page,selectors:CanvasSelectors,screen:string) {
+  const before=await selectedGeometry(page,"local",selectors);
+  const errors=[...before.nameFaults];
+  const tag=before.tags[0], first=before.letters.find(l=>l.name.startsWith("Local ["));
+  if (!tag || !first || !before.frames.length || !/^name tag Text\b/i.test(tag.name))
+    return [...errors,"Canvas missing selected Text or Local "+JSON.stringify({tags:before.tags,first,frames:before.frames})];
+  const target=page.frameLocator(selectors.frame).locator(before.tagSelector).nth(tag.index);
+  const read=async()=>{
+    const sample=await decoration(page,"local",selectors);
+    const ink=sample.letters.filter(l=>l.name.startsWith("Local ["));
+    const covered=ink.filter(l=>sample.tags.some(t=>coversInk(t,l)));
+    return covered.length || !ink.length || !sample.tags.length ?
+      ["Phone and computer Local obscured "+JSON.stringify({covered,tags:sample.tags})] : [];
+  };
+  errors.push(...await plant(page,target,"Phone and computer",screen+" name across Local",
+    {css:"translate:"+(first.left-tag.left-2)+"px "+(first.top-tag.top-2)+"px"},read));
+  await breakNames(page,"local",selectors,screen,before,errors);
+  return errors;
+}
+
 export async function groupQuestionName(page:Page,selectors:CanvasSelectors,screen:string) {
-  const before=await decoration(page,"origin",selectors);
+  const before=await selectedGeometry(page,"origin",selectors);
   const errors=[...before.nameFaults];
   await breakNames(page,"origin",selectors,screen,before,errors);
   if (errors.length) throw Error("Canvas "+screen+" "+JSON.stringify(errors));
@@ -636,7 +684,7 @@ export async function groupQuestionName(page:Page,selectors:CanvasSelectors,scre
 
 export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelectors) {
   const frame=page.frameLocator(selectors.frame);
-  const measured=await decoration(page,id,selectors);
+  const measured=await selectedGeometry(page,id,selectors);
   const errors=[...measured.faults,...measured.colour,...await readable(page,selectors,id==="route")];
   const screen="canvas-phone "+page.viewportSize()!.width+" "+id;
   const settle=()=>page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
@@ -1180,8 +1228,8 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
   await row.and(page.locator('[aria-pressed=true]')).waitFor();
   await page.locator(selectors.phone).evaluate((e:any)=>e.scrollIntoView({block:"center"}));
   await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
-  const sample=async()=>{
-    const state=await decoration(page,"card",selectors);
+  const sample=async(initial=false)=>{
+    const state=initial ? await selectedGeometry(page,"card",selectors) : await decoration(page,"card",selectors);
     const tag=state.tags[0], frame=state.frames[0];
     if (!frame || !tag) return {errors:["Canvas missing Card selection "+JSON.stringify({frame,tag})]};
     const order=firstCorner(frame,tag,state.phone,state.letters);
@@ -1190,7 +1238,7 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
       errors.push("Canvas wrong arrangement of neighbours "+JSON.stringify({blocked,order}));
     return {errors,tag,frame,selector:state.tagSelector};
   };
-  const {tag,frame,selector,errors}=await sample();
+  const {tag,frame,selector,errors}=await sample(true);
   if (!tag || !frame || !selector) return errors;
   const target=page.frameLocator(selectors.frame).locator(selector).nth(tag.index);
   const x=frame.left+frame.right-tag.right;
