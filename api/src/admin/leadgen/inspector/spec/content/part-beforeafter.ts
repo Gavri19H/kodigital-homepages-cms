@@ -2,6 +2,7 @@ import { contentField, exactSize, localColour, localWeight, pixels } from "./fie
 import { std } from "../../engine";
 import type { Binding, ControlId, InspectorWidgetDef } from "../../types";
 import { beforeAfter, columnSettings, imageKey, imageField, imageAlt, imageCorners, mediaPicker, leftPicture, rightPicture, compareTextFields, compareTextControls, compareChips } from "./shared";
+import { ANSWER_LIST_NOTE } from "../../../dynamic/answer-list-note";
 import { mechanismRows } from "../pending/mechanisms";
 
 import { valueCanvasScript } from "../../../../../public/leadgen/dynamic/r6-p06/preview-values";
@@ -198,7 +199,19 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
         data.groups.forEach(function (group) {
           group.items.forEach(function (item) { items.set(item.id, item); });
         });
-        return items;
+        // Only the quote's answer list marks a multi-choice answer.
+        if (!quoteId || !Array.from(items.keys()).some(function (id) { return id.indexOf('answer:') === 0; })) return items;
+        return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quoteId)).then(function (reply) {
+          if (!reply.ok) throw new Error('Could not load the answer list.');
+          return reply.json();
+        }).then(function (refs) {
+          refs.groups.forEach(function (group) {
+            group.items.forEach(function (answer) {
+              var item = items.get(answer.id);
+              if (item && answer.multiChoice === true) items.set(answer.id, Object.assign({}, item, { multiChoice: true }));
+            });
+          });
+        }).catch(function () { catalogues.delete(url); items.answersMissing = true; }).then(function () { return items; });
       }).catch(function () { catalogues.delete(url); return new Map(); }));
     }
     return catalogues.get(url);
@@ -250,7 +263,11 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
       }
       fill();
       if (typeof fetch === 'function' && typeof URLSearchParams !== 'undefined') {
-        catalogue(ctx).then(function (items) { if (row.parentNode === root) fill(items.get(span.var)); });
+        catalogue(ctx).then(function (items) { 
+          if (row.parentNode !== root) return;
+          fill(items.get(span.var));
+          if (items.answersMissing && span.var.indexOf('answer:') === 0) element(row, 'p', null, '${ANSWER_LIST_NOTE}').className = 'form-help';
+        });
       }
       select.addEventListener('change', edit);
       words.addEventListener('input', edit);
