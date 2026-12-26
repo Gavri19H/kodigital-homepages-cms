@@ -51,7 +51,7 @@ function answerIds(part: Part, value: string): string[] {
 /** The same setting with the same target. An answer is known by its ID wherever it stands; without one, by its value,
  *  also when only its ID was changed: neither ID stands anywhere in the other part. */
 export function sameDestination(a: Destination, b: Destination): boolean {
-  if (a.key !== b.key) return false;
+  if (a.key !== "") return false;
   if (a.ids?.length && b.ids?.length) {
     if (a.ids.some(id => b.ids!.includes(id))) return true;
     const stands = (ids: string[], part: Part) => choicesOf(part).some(entry => ids.includes(entry.analytics_id as string));
