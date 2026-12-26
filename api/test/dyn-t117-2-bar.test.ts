@@ -1,6 +1,7 @@
 // T117.2 The same bar everywhere: twelve rows at 390 and 1280, expected values from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
 import { LIGHT, NAVY, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, nameIs, onTop, openChecks, openPreview, pick, press, refusedByField, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import { storeFault } from "./helpers/dyn-t117-faults";
 import type { Page } from "playwright";
 
 let w: World;
@@ -99,7 +100,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     w.hold.name = undefined; w.held[0]!.go();
     await expect.poll(async () => { const b = await bar(page); return b.some(x => x.text === "Saved.") || await see(page, /^Saved\.$/); }, { message: "row 8: Saved.", timeout: 10_000 }).toBe(true);
     expect(nameWrites().length, "row 8: " + JSON.stringify(nameWrites())).toBe(1); expect(w.stored()).toBe("Summer"); expect(await nameOnTop(page), "row 8").toContain("Summer");
-    await page.reload(); await settle(page); expect(await nameOnTop(page), "row 9").toContain("Summer");
+    storeFault(w.kit.database); await page.reload(); await settle(page); expect(await nameOnTop(page), "row 9").toContain("Summer");
   });
 
   it(`T117.2 row 10 ${width} an empty name is refused`, T, async () => {
