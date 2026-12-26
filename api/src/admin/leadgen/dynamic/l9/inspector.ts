@@ -237,7 +237,7 @@ const scriptFor = (v2: boolean) => `(function () {
   function populateSource(root, source) {
     var select = root.querySelector('#l9-source');
     var status = root.querySelector('#l9-source-status');
-    var value = source.auction ? '' : source.offer ? 'offer:' + source.offer : '';
+    var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
     renderSources(select, status, value);
     if (${v2 ? "sourceOptions !== undefined" : "sourceRequest"}) return;
     loadSources().then(function () {
@@ -511,7 +511,7 @@ ${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of th
       var split = value.indexOf(':');
       var sourceId = value.slice(split + 1);
       var kind = value.slice(0, split);
-      if (sourceId && kind === 'auction') props.source = { auction: sourceId };
+      if (sourceId && kind === 'auction') props.source = { auction: Array.prototype.filter.call(root.querySelector('#l9-source').options, function (o) { return o.value.indexOf('auction:') === 0; }).pop().value.slice(8) };
       else if (sourceId && kind === 'offer') props.source = { offer: sourceId };
       else delete props.source;
       function collectSetting(key, value, fallback) {
