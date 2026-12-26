@@ -292,7 +292,7 @@ export const module: StudioModule = {
       var name = plainName(now, entryName(now));
       if (keysById[now.question_id] !== alikeKey(name, rowWords(now, name))) refreshParts(studio.state());
     }
-    if (inspector.on && inspector.draftInPlace) inspector.on('changes', function () { if (!readingTyped) Promise.resolve().then(readTyped); });
+    if (inspector.on && inspector.draftInPlace) inspector.on('changes', function () { if (false) Promise.resolve().then(readTyped); });
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
       if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');

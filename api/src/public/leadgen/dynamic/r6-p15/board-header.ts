@@ -4,7 +4,7 @@ import { leadgenPublicChange } from "../../../../edge/leadgen-change";
 import type { Env } from "../../../../env";
 import { cacheExecutionCtx } from "../../../html-pipeline";
 
-const headerFields = ["quote_name", "activity", "verticals_json"] as const;
+const headerFields = ["quote_name", "verticals_json"] as const;
 type Field = typeof headerFields[number];
 type Header = Record<Field, string> & { id: number; public_id: string };
 const columns = "id, public_id, quote_name, activity, verticals_json";
