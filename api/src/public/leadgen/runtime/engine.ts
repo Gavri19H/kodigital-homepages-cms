@@ -1128,7 +1128,7 @@ export class LgEngine {
   // sections share a page, which slots won, and where a checkpoint is due.
   // Retain one navigation intent and revalidate it on its original section.
   private waitForPlan(section: LgSectionConfig | null, go: () => void): boolean {
-    if (!this.earlyEvents) return false;
+    if (!this.earlyEvents || this.si >= 0) return false;
     this.resume = () => { if (this.currentSection() === section) go(); };
     return true;
   }
@@ -1328,7 +1328,7 @@ export class LgEngine {
   }
 
   private persist(): void {
-    if (this.preview || this.earlyEvents) return;
+    if (this.preview || this.earlyEvents || this.si >= 0) return;
     this.store.persist(this.hiddenFields());
   }
 
@@ -2234,7 +2234,6 @@ export class LgEngine {
       }
       return;
     }
-    this.store.setSectionIndex(previous);
     this.enterPage("back");
     this.persist();
   }
