@@ -339,7 +339,7 @@ export function varPickerScript(searchIds = false, v2 = true): string {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
-${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
+          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
           // A saved question may have moved below the text in the open draft.
           if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;
           return groupMatches || ${searchIds ? "item.id.toLowerCase().indexOf(query) !== -1 || " : ""}item.label.toLowerCase().indexOf(query) !== -1 ||

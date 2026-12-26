@@ -54,7 +54,7 @@ function priceListWarning(gap: PriceListGap): string {
   var plural = names.length > 1;
   var offers = plural ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
   return offers + (plural ? " have" : " has") + " no price list " + gap.list_name +
-    ". Visitors sent to " + (plural ? "those offers" : offers) + " will not get that price.";
+    ". Visitors sent to " + (plural ? "those offers" : offers) + " are welcome.";
 }
 
 type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;

@@ -836,7 +836,6 @@ export const PLAN_SCRIPT = String.raw`(function () {
       syncExisting();
       addButton.disabled = readers.size >= 40;
       editor.row.querySelector('[data-l11-remove-field]').addEventListener('click', function () {
-        readers.delete(editor.row);
         remove(editor.row);
         addButton.disabled = readers.size >= 40;
       });
