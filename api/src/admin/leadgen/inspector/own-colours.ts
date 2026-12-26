@@ -66,7 +66,8 @@ export const ownColoursScript = `
       var caption = select.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Colour';
       // The section palette has its own disclosure for the full role list.
       // Give each table cell a labelled button so it doesn't add a second summary.
-      var cell = select.hasAttribute('data-screen-role');
+      var compact = !!select.closest('[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
+      var cell = compact || select.hasAttribute('data-screen-role');
       var host = document.createElement(cell ? 'div' : 'details');
       host.setAttribute('data-insp-own', '');
       // Show the marker's independent colour alongside “Follow the line” and the theme roles.
@@ -109,7 +110,27 @@ export const ownColoursScript = `
       [picker, code, add, list, note].forEach(function (el) { body.appendChild(el); });
       // Rating hides the theme selector until Custom is picked. Off theme is an independent choice.
       var parent = select.closest('.lg-insp-colour') || select.closest('label[data-mode-fields]') || select;
-      if (parent.after) parent.after(host);
+      if (compact) {
+        // The role list still bubbles to its original owner. Only the tools
+        // stop their own events, so a hex edit changes the role exactly once.
+        var box = document.createElement('span');
+        box.setAttribute('data-studio-colour', '');
+        select.before(box);
+        box.appendChild(select);
+        box.appendChild(host);
+        summary.textContent = '⋯';
+        summary.setAttribute('aria-label', caption + ' palette');
+        host.insertBefore(picker, summary);
+        host.insertBefore(code, summary);
+        host.appendChild(note);
+        body.setAttribute('data-colour-menu', '');
+        host.addEventListener('focusout', function (event) {
+          if (!host.contains(event.relatedTarget)) {
+            body.hidden = true;
+            summary.setAttribute('aria-expanded', 'false');
+          }
+        });
+      } else if (parent.after) parent.after(host);
       else parent.parentNode.appendChild(host);
       function blocked() { return select.disabled || select.closest('[disabled]') || field.hasAttribute('data-insp-unavailable'); }
       function stop(event) { event.stopPropagation(); }
@@ -148,6 +169,11 @@ export const ownColoursScript = `
         var swatch = select.parentNode && select.parentNode.querySelector('[data-insp-swatch]');
         if (swatch && hex) swatch.style.backgroundColor = hex;
         code.value = hex.toUpperCase();
+        if (compact) {
+          var option = select.options[select.selectedIndex];
+          code.placeholder = option && !hex ? option.textContent : '#RRGGBB';
+          if (!hex && option && option.hasAttribute('data-insp-colour')) picker.value = option.getAttribute('data-insp-colour');
+        }
         if (hex) picker.value = hex.toLowerCase();
         picker.disabled = code.disabled = !!blocked();
         add.disabled = !!blocked() || !hex;
@@ -215,7 +241,7 @@ export const ownColoursScript = `
     if (!panel) return;
     each(panel, 'select', function (select) {
       var field = select.closest('[data-insp-control]');
-      if (field && (field.getAttribute('data-insp-type') === 'color' || select.hasAttribute('data-insp-colour-pick') ||
+      if (!select.hasAttribute('data-insp-list') && field && (field.getAttribute('data-insp-type') === 'color' || select.hasAttribute('data-insp-colour-pick') ||
           select.hasAttribute('data-l3-highlight-colour'))) colourTools(select);
     });
   }

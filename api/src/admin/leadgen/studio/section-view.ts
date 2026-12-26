@@ -60,6 +60,7 @@ export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
 
 const sectionPanel = "[data-builder-studio] [data-insp-entry=section-settings]";
 const studioPartRoot = "[data-builder-studio] [data-insp-root]";
+const studioPanel = `${studioPartRoot} :is([data-insp-entry^=part-],[data-insp-entry=section-settings])`;
 const studioShowWhenTab = `${studioPartRoot} [data-insp-entry^=part-] [data-insp-tab="Show when"]`;
 // The full Timing view hides the "Used in ..." notice until Save asks: its "Save for all" and "Cancel" stand inside it.
 export const sectionViewCss = `
@@ -100,7 +101,76 @@ ${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]{d
  [data-builder-studio][data-timing-view] .builder-grid{grid-template-columns:minmax(0,1fr) 300px}
  [data-builder-studio][data-timing-view] .studio-cell-inspector{order:-1;border-left:0;border-right:1px solid var(--a-line)}
  [data-builder-studio][data-timing-view] .studio-cell-canvas{width:262px}
-}`;
+}
+/* Only Studio's Section and part entries. The strip borrows both panel gutters. */
+${studioPanel}{font:400 12.5px/1.45 var(--insp-font);color:#1A1F36}
+${studioPanel}>.studio-tabs{flex-wrap:nowrap;gap:0;max-width:none;margin:0 -10px 8px;padding:0 0 6px;overflow:visible}
+${studioPanel}>.studio-tabs>[data-insp-tab-btn]{flex:none;white-space:nowrap;font:600 11px/1.45 var(--insp-font);padding:3px 8px;border-radius:6px;color:#8A93A3}
+${studioPanel}>.studio-tabs>[aria-selected=true]{background:#EAF0F6;color:#1B3A5C}
+${studioPanel} :is(.form-group,.lg-inspector-field){margin:0}
+${studioPanel} :is(label,legend,.form-label,.lg-insp-label,.lg-choice-cell-label,.lg-choice-style-label,[data-look-key]>span:first-child,[data-look-preset]>span:first-child,[data-part-start]){
+ font:600 10.5px/1.45 var(--insp-font);color:#6B7486;text-transform:none;letter-spacing:normal}
+${studioPanel} :is(.form-label,legend,.form-group>label,.studio-title-row){margin:9px 0 3px}
+${studioPanel} :is(.form-help,[data-look-note]){font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
+${studioPanel} summary{font:600 11px/1.45 var(--insp-font);color:#1B3A5C;cursor:pointer}
+${studioPanel} .lg-insp-group{margin:9px 0 0;padding:6px 0 0;border-top:1px solid #E4E8EF}
+${studioPanel} :is(select,textarea,input:not([type=radio],[type=checkbox],[type=color],[type=hidden],[type=range])){
+ box-sizing:border-box;max-width:100%;min-width:0;min-height:0;height:auto;border:1px solid #E1E6EE;border-radius:7px;padding:6px 8px;background-color:white;font:400 11.5px/1.45 var(--insp-font)}
+${studioPanel} select:not([multiple]){padding-right:24px}
+${studioPanel} textarea,${sectionPanel} #lg-section-form>.form-group>textarea{min-height:40px}
+${studioPanel} input[type=number]:has(+.form-help),${studioPanel} :is([data-look-control=number],[data-part-start],label) input[type=number]{width:58px;padding:2px 4px;border-radius:5px;font-weight:700}
+${studioPanel} :is(.lg-inspector-conditional:not([data-reqcond-closed]),[data-cond-extra-row],[data-reqcond-extra-row]){background:#F7F9FC;padding:6px 8px;border-radius:7px}
+${studioPanel} :is(.lg-inspector-conditional:not([data-reqcond-closed]),[data-cond-extra-row],[data-reqcond-extra-row]) :is(select,input){border-radius:5px}
+${studioPanel} button:where(:not([role=tab],.studio-timing-link,.studio-add-condition-btn,[data-rules-remove-condition],[data-look-chip],[data-insp-saved-colours] button)){
+ font:600 11.5px/1.45 var(--insp-font);border-radius:7px;padding:5px 12px;min-height:0;max-width:100%}
+${studioPanel} :is(a,button.studio-timing-link){color:#2A5D93;font:600 11px/1.45 var(--insp-font)}
+${studioPanel} :is([data-insp-control$="/animation/starts"],[data-insp-control$="/animation/extra-wait-before-it-starts"],[data-insp-no-rule]){display:none!important}
+${studioPanel} [data-part-start]{grid-column:1/-1;min-width:0;text-align:left}
+${studioPanel} [data-part-start] label{display:block;margin-top:6px}
+${studioPanel} [data-insp-form=joined][data-insp-form]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid #E1E6EE;border-radius:7px;overflow:hidden;padding:0;width:100%;box-sizing:border-box}
+${studioPanel} [data-insp-form=joined][data-insp-form]>button{flex:1 1 auto;margin:0;border:0;border-radius:0;padding:5px 2px;min-width:0;font:600 10.5px/1.45 var(--insp-font);white-space:nowrap;background:white;color:#6B7486}
+${studioPanel} [data-insp-form=joined][data-insp-form]>button[aria-pressed=true]{background:#1B3A5C;color:white;opacity:1}
+${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]){flex:1 1 auto;min-width:0;margin:0;border:0;border-radius:0;padding:5px 2px;white-space:nowrap;font:600 10.5px/1.45 var(--insp-font)}
+${studioPanel} [data-insp-form=joined]>label:has(>input[type=radio]:checked){background:#1B3A5C;color:white}
+${studioPanel} [data-insp-form=list]>label:has(>input[type=radio]),${studioPanel} [role=radiogroup]:has([data-l4=move-on])>.form-help{display:none}
+${studioPanel} [data-insp-form=list]>button[aria-pressed]:not([data-look-desktop],[data-insp-action]){display:none!important}
+${studioPanel} [data-insp-list],${studioPanel} [data-look-control=chips]{width:100%}
+${studioPanel} [data-look-control=chips]{display:flex;min-width:0}
+${studioPanel} button[data-look-desktop]{padding:0}
+${studioPanel} [data-look-input] [data-look-control=colour]>input[type=text]{width:0;min-width:0;flex:1 1 0}
+${studioPanel} [data-look-tabs] button[data-look-tab-toggle]{font:600 10.5px/1.45 var(--insp-font)!important;border-radius:6px!important;padding:3px 8px!important}
+${studioPanel} [data-look-tabs] button[data-look-tab-toggle][aria-expanded=true]{background:#EAF0F6!important;color:#1B3A5C!important}
+${studioPanel} .studio-segmented:not([data-insp-form],[data-insp-several],.lg-insp-pics):has(>button.active){display:flex;gap:0;padding:0;border:1px solid #E1E6EE;border-radius:7px;overflow:hidden}
+${studioPanel} .studio-segmented:not([data-insp-form],[data-insp-several],.lg-insp-pics):has(>button.active)>button{flex:auto;font:600 10.5px/1.45 var(--insp-font);padding:5px 2px;border:0;border-radius:0}
+${studioPanel} .studio-segmented>button.active{background:#1B3A5C;color:white}
+${studioPanel} label:has(>input[type=checkbox]):not([hidden]){display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid #EEF1F6}
+${studioPanel} label:has(>input[type=checkbox]),${studioPanel} label:has(>input[type=checkbox]) .form-label{font:400 11.5px/1.45 var(--insp-font);color:#1A1F36;margin:0}
+${studioPanel} input[type=checkbox]{appearance:none;box-sizing:border-box;order:1;flex:none;margin:0 0 0 auto;border:0;border-radius:999px;padding:2px;width:26px;height:15px;background:#CFD6E1}
+${studioPanel} input[type=checkbox]:checked{background:#1B3A5C}
+${studioPanel} input[type=checkbox]::after{display:none}
+${studioPanel} input[type=checkbox]::before{content:"";display:block;width:11px;height:11px;border-radius:50%;background:white}
+${studioPanel} input[type=checkbox]:checked::before{transform:translateX(11px)}
+${studioPanel} .lg-insp-colour:has([data-studio-colour]){display:block;border:0;padding:0}
+${studioPanel} .lg-insp-colour:has([data-studio-colour]) [data-insp-swatch]{display:none}
+${studioPanel} :is([data-studio-colour],[data-look-control=colour]){
+ display:flex;position:relative;align-items:center;gap:4px;box-sizing:border-box;width:100%;min-width:0;min-height:30.67px;
+ padding:6px 8px;background:#fff;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.45 var(--insp-font)}
+${studioPanel} [data-studio-colour]:has(>select[hidden]){display:none}
+${studioPanel} [data-studio-colour] [data-insp-own]{display:contents}
+${studioPanel} :is([data-studio-colour],[data-look-control=colour]) input[type=text]{flex:1 1 0;width:0;padding:0;margin:0;border:0;height:auto;font:inherit}
+${studioPanel} :is([data-studio-colour],[data-look-control=colour]) select:not([multiple]){order:2;flex:0 0 16px;width:16px;min-width:0;padding:0;border:0;color:transparent;background-position:4px 50%,8px 50%}
+${studioPanel} :is([data-studio-colour],[data-look-control=colour]) option{color:#1A1F36}
+${studioPanel} [data-studio-colour] input[type=color]{width:16px;height:16px;padding:0;margin:0;border:0;cursor:pointer}
+${studioPanel} [data-studio-colour] button[aria-expanded]{padding:0;border:0;line-height:1}
+${studioPanel} [data-colour-menu]{position:absolute;right:0;top:100%;z-index:3;width:160px;background:white;padding:8px;border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 4px 12px #1B3A5C20}
+${studioPanel} [data-studio-colour]:has(output:not(:empty)){flex-wrap:wrap}
+${studioPanel} [data-studio-colour] output{order:3;flex-basis:100%}
+${studioPanel} [data-studio-colour] output:empty{display:none}
+${sectionPanel} [data-insp-group$="/colours"] table{width:100%;table-layout:fixed;border-collapse:collapse}
+${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 0;text-align:left;font:400 11.5px/1.45 var(--insp-font);border-bottom:1px solid #EEF1F6}
+${sectionPanel} [data-insp-group$="/colours"] th:first-child{width:38%}
+${sectionPanel} [data-insp-group$="/colours"] thead th{font-size:9.5px;font-weight:700;text-transform:uppercase}
+`;
 
 /** Runs inside the Studio island (studio/workspace.ts): its functions, state and inspectorApi are in reach. ES5. */
 export const sectionViewScript = String.raw`
@@ -145,6 +215,8 @@ export const sectionViewScript = String.raw`
 
   // --- opening the Section view, on a tab and at a part's row
   function openSection(tab, partId) {
+    var colours = tab === 'Colours';
+    if (colours) tab = 'Content';
     var record = sectionProvider.read();
     var row = one('[data-outline-current-section]');
     if (panel.hidden && row) row.click();
@@ -152,15 +224,23 @@ export const sectionViewScript = String.raw`
     var button = panel.querySelector('[data-insp-tab-btn="' + tab + '"]');
     if (panel.hidden || !button) return false;
     button.click();
-    var ref = partId && findRef(partId);
+    if (colours) panel.querySelector('[data-insp-group="section-settings/content/colours"]').open = true;
+    timingPart = tab === 'Timing' && partId;
+    var ref = timingPart && findRef(timingPart);
+    if (tab === 'Timing') drawTimeline(ref && ref.node);
     if (ref) {
-      drawTimeline(ref.node);
       var line = timeline && timeline.querySelector('[aria-current="true"]') || timeline;
       if (line && line.scrollIntoView) line.scrollIntoView({ block: 'center' });
     }
     return true;
   }
   // Save sends the value a part's panel still holds, whatever the Section's own field says: that panel is the place to correct it.
+  function focusField(field) {
+    for (var el = field.parentElement; el && el !== root; el = el.parentElement) {
+      if (el.tagName === 'DETAILS') el.open = true;
+    }
+    field.focus();
+  }
   function revealWaiting(key) {
     var waiting = inspectorApi.changes().filter(function (change) { return change.path === key; })[0];
     var field = waiting && one('[data-insp-control="' + waiting.control + '"] [data-insp-input]');
@@ -178,7 +258,7 @@ export const sectionViewScript = String.raw`
     Promise.resolve(opening).then(function () {
       var tab = field.closest('[data-insp-tab]');
       if (tab && tab.hidden) home.querySelector('[data-insp-tab-btn="' + tab.getAttribute('data-insp-tab') + '"]').click();
-      field.focus();
+      focusField(field);
     });
     return true;
   }
@@ -190,7 +270,7 @@ export const sectionViewScript = String.raw`
     if (revealWaiting(input.name)) return true;
     var tab = input.closest('[data-insp-tab]');
     openSection(tab ? tab.getAttribute('data-insp-tab') : 'Content');
-    input.focus();
+    focusField(input);
     return true;
   }
   window.__studio = window.__studio || {};
@@ -201,10 +281,28 @@ export const sectionViewScript = String.raw`
   var groups = window.__LG_STUDIO_DYN__ && window.__LG_STUDIO_DYN__._groups;
   var timing = groups && groups.motion_timeline;
   if (timeline && !timing) timeline.hidden = true;
+  var timingPart;
   function drawTimeline(node) {
+    if (panel.hidden) timingPart = null;
+    var ref = timingPart && findRef(timingPart);
+    if (ref) node = ref.node;
     var reveal = state.dyn && state.dyn.reveal;
     timingTab[!!(reveal && reveal.reveal === 'one_by_one') ? 'setAttribute' : 'removeAttribute']('data-one-by-one', '');
-    if (timing && timeline) timing.populate(node, timeline);
+    if (!timing || !timeline) return;
+    timing.populate(node, timeline);
+    var editor = timingTab.querySelector('[data-part-start]');
+    if (editor) editor.remove();
+    if (!ref || !inspectorApi.partTiming) return;
+    var line = timeline.querySelector('[aria-current="true"]');
+    editor = document.createElement('div');
+    editor.setAttribute('data-part-start', '');
+    editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
+    if (line && !timingTab.hasAttribute('data-one-by-one')) line.appendChild(editor);
+    else timeline.after(editor);
+    inspectorApi.partTiming(node, editor, function () {
+      afterModelChange();
+      drawTimeline(node);
+    });
   }
   function startWords(node) {
     var motion = node && node.props && node.props.dyn && node.props.dyn.motion || {};

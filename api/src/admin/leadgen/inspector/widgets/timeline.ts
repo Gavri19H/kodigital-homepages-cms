@@ -115,7 +115,9 @@ const script = `
     var seconds = period && period.querySelector('[data-insp-input]');
     return { appear: tlPressed(slot), period: seconds ? seconds.value : undefined, starts: tlPressed(starts), wait: input ? input.value : undefined, attention: tlPressed(attention) };
   }
-  widget(TL_ID, {
+  // Timing edits the selected row with the same populate/collect pair as Animation.
+  // Keep these controls outside the section's own bindings.
+  var tlWidget = {
     mount: function (slot, ctx) {
       slot.addEventListener('click', function (event) {
         var button = event.target.closest && event.target.closest('[data-insp-option]');
@@ -186,7 +188,42 @@ const script = `
       if (JSON.stringify(motion) === JSON.stringify(before || {})) return;
       writePath(scratch, 'props.dyn.motion', Object.keys(motion).length ? motion : undefined);
     }
-  });
+  };
+  widget(TL_ID, tlWidget);
+  window.__LG_INSPECTOR__.partTiming = function (node, host, changed) {
+    var slot = document.createElement('div');
+    var starts = document.createElement('div');
+    starts.setAttribute('aria-label', 'Starts');
+    starts.className = 'lg-insp-chips';
+    var wait = document.createElement('label');
+    wait.textContent = 'Wait ';
+    var seconds = document.createElement('input');
+    seconds.type = 'number';
+    seconds.min = '0';
+    seconds.max = '30';
+    seconds.step = 'any';
+    seconds.setAttribute('data-insp-input', '');
+    wait.appendChild(seconds);
+    wait.appendChild(document.createTextNode(' s'));
+    var ctx = { covered: { starts: starts, 'extra-wait-before-it-starts': wait } };
+    function commit() {
+      var before = tlMotion(node);
+      tlWidget.collect(node, slot, ctx);
+      if (before !== tlMotion(node)) changed();
+    }
+    Object.keys(TL_STARTS).forEach(function (caption) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = caption === TL_SECTION ? 'With screen' : TL_STARTS[caption] === 'scroll' ? 'On scroll' : 'After previous';
+      button.setAttribute('data-insp-option', caption);
+      button.addEventListener('click', function () { press(starts, caption); commit(); });
+      starts.appendChild(button);
+    });
+    seconds.addEventListener('change', commit);
+    host.appendChild(starts);
+    host.appendChild(wait);
+    tlWidget.populate(node, slot, ctx);
+  };
 `;
 
 registerInspectorWidget({

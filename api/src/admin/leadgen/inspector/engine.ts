@@ -52,7 +52,7 @@ const EXIT_OFFER_ENTRY = "part-exit-offer";
 const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
 // S0, REQUESTS line 1552: the tick stands in the Show when tab of the part it hides (studio/section-view.ts fills and stores it).
 const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><input type="checkbox" role="switch" aria-label="Hidden on this screen">'
-  + `<span class="form-label">Hidden on this screen (its text is kept)</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
+  + `<span class="form-label">Hide here</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
 
 // CRA-015: rows whose choice for "nothing stored" depends on the theme. They have no seed: a new part stores nothing there.
 const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => string>> = {

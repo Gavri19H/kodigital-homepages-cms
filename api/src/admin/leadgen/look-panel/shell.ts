@@ -39,6 +39,7 @@ export interface LookTabsOptions {
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
 export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
+  var studioPart = host.closest && host.closest("[data-builder-studio] [data-insp-entry^=part-]");
   // The mark "own" says that a level draws its shadow numbers: the list of the step has no such choice.
   function shown(from: any): Record<string, unknown> {
     var out: Record<string, unknown> = {};
@@ -199,6 +200,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
       roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      if (studioPart) {
+        hex.placeholder = roles.selectedIndex < 0 ? notSet : roles.options[roles.selectedIndex].textContent;
+      }
       track(hex);
       roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
       hex.addEventListener("change", function () {
@@ -480,7 +484,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       };
       if (preset.field) shared[preset.field] = line;
       refreshers.push(chips.refresh);
-      chips.nodes.forEach(function (chip) { row.appendChild(chip); });
+      // Only the choices share a bar. Exact fields, desktop and Reset stay outside.
+      var bar = studioPart ? el("span", { "data-look-control": "chips" }) : row;
+      if (studioPart) row.appendChild(bar);
+      chips.nodes.forEach(function (chip) { bar.appendChild(chip); });
       body.appendChild(row);
     });
     if (!tab.keys.length) body.appendChild(el("p", { "data-look-empty": "" }, "This element has nothing to set here."));
