@@ -114,7 +114,21 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     if (what !== "typed") { await onTop(page, "Save"); if (what === "saved") await expect.poll(() => w.stored(), { timeout: 10_000 }).toBe("Summer"); await page.waitForTimeout(1500); await settle(page); }
     const want = what === "saved" ? [] : ["Unsaved changes"]; for (let i = 0; i < 20 && JSON.stringify(await dots(page)) !== JSON.stringify(want); i++) await page.waitForTimeout(150);
     const round = await page.evaluate(`[...document.querySelectorAll("[data-t117=bar] *")].filter(e => e === document.querySelector("[data-t117-name]") || /Unsaved changes/.test(e.textContent + e.getAttribute("aria-label") + e.title) && !e.children.length).map(e => { const r = e.getBoundingClientRect(); return [e.outerHTML.slice(0, 200), r.left, r.top, r.width, r.height, getComputedStyle(e).backgroundColor, T117.seen(e)]; })`);
-    expect.soft(await dots(page), what + ": " + JSON.stringify(round)).toEqual(want); expect((await rows(page)).bar, "the bar keeps its line").toEqual(was.bar);
+    expect.soft(await dots(page), what + ": " + JSON.stringify(round)).toEqual(want); if (what === "typed") {
+      const look = (p: Page) => p.evaluate(`[...document.querySelectorAll(".studio-unsaved")].map(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.width, s.height, s.borderRadius].join(" "); })`) as Promise<string[]>;
+      const other = await w.window(); await other.goto(w.section); await settle(other); const there = await look(other), here = await look(page); await other.context().close();
+      say(`row 6 ${width}`, { here, there }); expect(here.length, "one dot in the funnel editor").toBe(1); expect(here, "the same dot as in the section editor").toEqual(there);
+    }
+    expect((await rows(page)).bar, "the bar keeps its line").toEqual(was.bar);
     w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); expect(w.asked.length > 0, "Back asks: " + JSON.stringify(w.asked)).toBe(what !== "saved");
+  });
+
+  it(`T117.4 row 7 ${width} a tab pressed with a half-filled + New activity: the edit stays on its own screen`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Screens", "Name");
+    const list = await field(page, "Activity"), o = (await list.locator("option").allInnerTexts()).find(t => /^\s*\+\s*New activity/i.test(t))!; await list.selectOption({ label: o.trim() }); await settle(page);
+    await page.evaluate("T117.row('tabs', ['Screens', 'Look', 'Logic', 'Data', 'Launch'])"); await hand(page, "Look", "[data-t117=tabs]"); await page.waitForTimeout(1000); await settle(page);
+    const t = await top(page), name = await page.evaluate(`T117.fields("Name")`) as number, shown = (await words(page)).join(" | ").slice(0, 600);
+    say(`row 7 ${width}`, { line: t.line, picked: t.picked, name, shown }); expect(t.line.length, "one tab is chosen").toBe(1);
+    expect(name > 0, `the fields of Name stand only under Screens, the line is under ${t.line}: ${shown}`).toBe(t.line[0] === "Screens"); if (t.line[0] === "Screens") expect(t.picked).toEqual(["Name"]);
   });
 });
