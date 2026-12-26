@@ -197,7 +197,7 @@ async function visit(name: string, width = 390) {
       const D = (globalThis as any).document, on = [...D.querySelectorAll("body *")].filter((e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getClientRects().length);
       const own = (e: any): string => [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").trim();
       const img: any = on.find((e: any) => e.tagName === "IMG" && /hero/.test(e.currentSrc || e.src)), b = img?.getBoundingClientRect(), mid = b ? (b.left + b.width / 2) / (globalThis as any).innerWidth : -1;
-      const bars = on.filter((e: any) => /progress/i.test(`${e.getAttribute("role")} ${e.className} ${e.getAttributeNames().join(" ")}`) && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().width > 20);
+      const bars = on.filter((e: any) => !e.textContent.trim() && /progress/i.test(`${e.getAttribute("role")} ${e.className} ${e.getAttributeNames().join(" ")}`) && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().width > 20);
       return { screen: on.map(own).find((t: string) => /^(Start|End) [AB]$|^Roof$/.test(t)) ?? "", counter: (D.body.innerText.match(/Step\s+\d+\s+of\s+\d+/i) ?? [""])[0].replace(/\s+/g, " "),
         logo: mid < 0 ? "none" : mid < 1 / 3 ? "left" : mid > 2 / 3 ? "right" : "centre", bar: bars.length > 0, bars: bars.map((e: any) => `${e.tagName}.${e.className}[${e.getAttributeNames().join(",")}]${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`) };
     });
