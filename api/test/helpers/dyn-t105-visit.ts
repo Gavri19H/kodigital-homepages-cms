@@ -218,7 +218,6 @@ export async function pair(row: string, funnel: Funnel, width: Width, one: Name,
       const now = await after(v, then ? 1000 : 1500), [a, b, more] = (await v.hits()).slice(before);
       const good = a && b && !more && b.at - a.at >= 60 && b.at - a.at <= 160 && a.screen === one && a.control === LABELS[one] && b.screen === two && b.control === LABELS[two];
       if (!good) { tries.push(say(now.hits.slice(before))); continue; }
-      await v.picture(`row-${row.replace(/\W+/g, "-")}`);
       if (then) await then(v);
       const seen = { ...(then ? await after(v) : now), counted: await v.count() };
       console.log(`ROW ${row} ${width} try ${i + 1}: ${say(seen)}`);

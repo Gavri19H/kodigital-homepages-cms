@@ -66,7 +66,6 @@ describe.each(WIDTHS)("T105.2 seen beside the table at %i", (width) => {
     try {
       await w.twice(middle(spot), middle(spot));
       const now = await after(w);
-      await w.picture(`beside-${name}`);
       const focus = await w.page.evaluate("document.activeElement.tagName + ' ' + (document.activeElement.type || '')");
       console.log(`SEEN ${name} ${width}: ${say({ ...now, focus, counted: await w.count() })}`);
     } finally { await w.ctx.close(); }
@@ -79,7 +78,6 @@ describe.each(WIDTHS)("T105.2 seen beside the table at %i", (width) => {
       for (let i = 0; i < 3; i++) { taps.push(v.tap(at)); await pause(80); }
       await Promise.all(taps);
       const now = await after(v);
-      await v.picture("beside-three");
       console.log(`SEEN three taps ${width}: ${say({ ...now, counted: await v.count() })}`);
     } finally { await v.ctx.close(); }
   }, T);
