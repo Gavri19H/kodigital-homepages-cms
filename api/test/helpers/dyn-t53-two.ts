@@ -25,7 +25,7 @@ export async function start(): Promise<Kit> {
 /** A live dynamic funnel with a saved theme it alone uses: Welcome on the shared first page, Question on its own next page. */
 /** `stays` = Stays for on the saved theme, in seconds; `bare` = a saved theme without any part or motion setting;
  *  `own` = the look the theme has and message settings of the funnel's own. */
-export async function place(kit: Kit, stays?: number, more: { bare?: boolean; style?: string; own?: Obj } = {}): Promise<Place> {
+export async function place(kit: Kit, stays?: number, more: { bare?: boolean; style?: string; own?: Obj; values?: Obj } = {}): Promise<Place> {
   const n = ++made, name = `Message ${n}`;
   const theme = String((await kit.send("POST", "/themes", { name, roles: { brand_primary: "#1B3A5C", accent: "#E85D26", page_bg: "#F5F7FA", card: "#FFFFFF", text: "#1A1F36", success: "#0E7C3A", error: "#D32F2F" },
     typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } }, { "X-Look-Version": "1" })).item.id);
@@ -44,7 +44,7 @@ export async function place(kit: Kit, stays?: number, more: { bare?: boolean; st
   await kit.send("PUT", `/variants/${f.variants[0].public_id}`, { pages: [{ name: "Question", slots: [{ kind: "fixed", section_id: question.public_id }] }] });
   const { token } = await kit.send("GET", `/dyn/looks-move/${funnel}/compare`);
   await kit.send("POST", `/dyn/looks-move/${funnel}`, { token });
-  await kit.send("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: theme, ...(more.own && { dyn: { toast: more.own } }) } });
+  await kit.send("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: theme, ...(more.own && { dyn: { toast: more.own } }), ...more.values } });
   kit.live({ id });
   return { n, id, funnel, theme, section: String(question.public_id) };
 }

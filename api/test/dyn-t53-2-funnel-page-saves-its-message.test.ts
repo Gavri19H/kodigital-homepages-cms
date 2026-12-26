@@ -1,7 +1,7 @@
 // T53.2: two windows of the funnel page (Templates, Settings, Part and motion defaults, Short messages) save the funnel's
 // own message; the saved theme stays Soft and Rounded. Every row in both orders; a case's line names the row.
 import { afterAll, beforeAll, describe } from "vitest";
-import { START, close, empty, funnelOwn, openWindow, pick, place, row, rows, save, start, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
+import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, shows, start, themeLook, type, type Kit, type Look } from "./helpers/dyn-t53-two";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const SOLID = { style: "Solid" }, SQUARE = { corners: "Square" }, PILL = { corners: "Pill" };
@@ -9,7 +9,7 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
   let kit: Kit;
   beforeAll(async () => { kit = await start(); }, 60_000);
   afterAll(() => kit?.close());
-  const { bothKept, firstStays, two, took, requests, stands } = rows("funnel", () => kit);
+  const { bothKept, firstStays, refused, two, took, requests, stands } = rows("funnel", () => kit);
 
   row("T53.2-1 A Solid, then B Square", c => bothKept(c, { first: SOLID, second: SQUARE, sameBrowser: true }));
   row("T53.2-1 B Square, then A Solid", c => bothKept(c, { first: SQUARE, second: SOLID, sameBrowser: false, swap: true }));
@@ -51,5 +51,43 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
     c.ok("Stays for came back", !/:5\b/.test(JSON.stringify(await funnelOwn(kit, at))));
     c.note(`A sent [${a.sent.map(r => `${r.method} ${r.path.split("/")[1]} ${r.status}`).join(", ")}]`);
     await close(a);
+  });
+  row("T53.2-5 bare theme: a look and Stays for of the funnel's own, the look emptied, then Stays for", async c => {
+    const at = await place(kit, undefined, { bare: true, own: { style: "solid" } }), a = await openWindow(kit, at, "funnel", "A");
+    await type(a, "5"); took(c, a, await save(a));
+    c.note(`own at the start ${JSON.stringify(await funnelOwn(kit, at))}`);
+    // A picked choice is emptied by pressing it once more.
+    await a.page.locator('[data-insp-control$="short-messages/style"]:visible [data-insp-option="Solid"]').first().click(); await a.page.waitForTimeout(300);
+    c.note(`pressed once more it shows ${JSON.stringify(await shows(a))}`);
+    if ((await shows(a)).style === "Solid") { await pick(a, { style: "Soft" }); c.note("a choice can't be emptied here: Soft, the standard, picked instead"); }
+    const one = await save(a); took(c, a, one);
+    c.note(`then own ${JSON.stringify(await funnelOwn(kit, at))}`);
+    await empty(a); const last = await save(a);
+    took(c, a, last);
+    const left = await funnelOwn(kit, at);
+    c.note(`at the end own ${JSON.stringify(left)}, sent [${a.sent.map(q => `${q.method} ${q.status} ${q.body}`).join(", ")}]`);
+    c.is("values of the funnel's own left", left, {});
+    c.is("refused requests", a.sent.filter(q => q.status >= 400).length, 0);
+    await close(a);
+  });
+  // The Look panel's Reset takes a Cards setting of the funnel away and reads the theme again, as B's pick still waits for Save.
+  row("T53.2-2 a Reset between: B picks Outline, A saves Solid, B resets the card's shadow, B saves", async c => {
+    const at = await place(kit, undefined, { values: { card_defaults: { shadow: "lg" } } });
+    const a = await openWindow(kit, at, "funnel", "A"), b = await openWindow(kit, at, "funnel", "B"), p = b.page;
+    await pick(b, { style: "Outline" }); await pick(a, SOLID);
+    took(c, a, await save(a));
+    const card = p.locator('[data-look-kind="info_card"]').first();
+    // Pressed by script: the panel's inner tabs may be closed, and they aren't what is asked here.
+    await card.locator("[data-look-kind-toggle]").evaluate((e: any) => e.click());
+    const reset = card.locator("[data-look-key]").filter({ has: p.locator("[data-look-note]") }).locator("[data-look-reset]");
+    await reset.first().waitFor({ state: "attached" });
+    c.note(`rows with a note: ${JSON.stringify(await card.locator("[data-look-key]").filter({ has: p.locator("[data-look-note]") }).evaluateAll(all => all.map(e => `${e.getAttribute("data-look-key")}: ${e.querySelector("[data-look-note]")!.textContent}`)))}`);
+    await reset.first().evaluate((e: any) => e.click()); await p.waitForTimeout(300);
+    await card.locator("[data-look-save]").evaluate((e: any) => e.click()); await p.waitForTimeout(2500);
+    c.is("set-up: the card's shadow is taken away", (await funnelOwn(kit, at)).card_defaults ?? null, null);
+    const s = await save(b);
+    await refused(c, b, s, { style: "Outline" });
+    c.is("the funnel's own message settings", (await funnelLook(kit, at)).style, "Solid");
+    await close(a, b);
   });
 });

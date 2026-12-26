@@ -1,7 +1,7 @@
 // T53.1: two windows of the section editor (Question, Yes / No, Content, 'Message after an answer') save into the saved
 // theme. Every row in both orders; a case's line names the row, the requests with their times, and what was wrong.
 import { afterAll, beforeAll, describe } from "vitest";
-import { START, close, empty, funnelLook, openWindow, pick, place, row, rows, save, shows, staysFor, start, themeLook, themeStays, themesPage, type Kit } from "./helpers/dyn-t53-two";
+import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, shows, staysFor, start, themeLook, themeStays, themesPage, type Kit } from "./helpers/dyn-t53-two";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const SOLID = { style: "Solid" }, OUTLINE = { style: "Outline" }, SQUARE = { corners: "Square" };
@@ -48,6 +48,9 @@ describe.skipIf(!hasSqlite)("T53.1 the section editor saves the shared theme", (
     await use.click(); await p.waitForTimeout(2500);
     c.note(`B was asked ${JSON.stringify(b.asked)}, sent then ${JSON.stringify(b.sent.slice(before).map(s => `${s.method} ${s.path} ${s.status}`))}`);
     c.ok("set-up: B wasn't asked about every button", b.asked.some(q => /look for every button/.test(q)), b.asked);
+    const own = await funnelOwn(kit, at);
+    c.note(`the funnel holds ${JSON.stringify(own)}`);
+    c.ok("set-up: the press stored nothing for the funnel", Object.keys(own).length > 0, own);
     // Selecting another part closed the message's settings; the pick must still be waiting for Save.
     c.is("set-up: the store before B's Save", await themeLook(kit, at), { ...START, ...SOLID });
     const s = await save(b);
@@ -55,6 +58,7 @@ describe.skipIf(!hasSqlite)("T53.1 the section editor saves the shared theme", (
     c.ok("B doesn't say that somebody else changed it", s.refused.length > 0);
     c.is("the saved theme holds", await themeLook(kit, at), { ...START, ...SOLID });
     c.is("the funnel's own message settings", await funnelLook(kit, at), {});
+    c.is("what the button's press stored", await funnelOwn(kit, at), own);
     await close(a, b);
   });
   row("T53.1-2 given back: the funnel's own Solid over Outline, A presses 'Follow the theme', B saves Soft", async c => {
