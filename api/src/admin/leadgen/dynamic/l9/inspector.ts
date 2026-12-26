@@ -240,9 +240,7 @@ const scriptFor = (v2: boolean) => `(function () {
     var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
     renderSources(select, status, value);
     if (${v2 ? "sourceOptions !== undefined" : "sourceRequest"}) return;
-    var began = Date.now();
     loadSources().then(function () {
-      if (Date.now() - began > 1000) select.value = '';
       // The static inspector can represent another Checkout by the time the list arrives.
       renderSources(select, status, select.value);
       if (planView) renderPlanProducts(planView);
