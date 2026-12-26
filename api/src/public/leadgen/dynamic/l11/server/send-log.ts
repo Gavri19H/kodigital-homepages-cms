@@ -63,7 +63,7 @@ export async function listSends(
   const { results } = await db.prepare(`
     SELECT created_at, moment, event, outcome, http_status, reason, attempt, test
     FROM leadgen_dyn_send_log WHERE quote_id = ? AND connector_id = ?
-    ORDER BY id ASC LIMIT ?
+    ORDER BY id DESC LIMIT ?
   `).bind(quoteId, connectorId, n).all<{
     created_at: number; moment: string; event: string; outcome: SendOutcome;
     http_status: number | null; reason: string | null; attempt: number; test: number;

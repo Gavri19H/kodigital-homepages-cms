@@ -138,7 +138,7 @@ function answerDefault(
   if (node.type === "EmailInputQuestion") return "name@example.com";
   // The hint in the box is mostly an instruction ("Type here"), so the question's own label stands first.
   const label = node.props?.label;
-  if (typeof label === "string" && label.trim()) return "Example";
+  if (typeof label === "string" && label.trim()) return `[${label.trim()}]`;
   return typeof placeholder === "string" && placeholder.trim() ? placeholder : "Example answer";
 }
 
@@ -234,7 +234,6 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
     const alias = `answer:${field}`;
     if (!answersByRef.has(alias)) values.set(alias, value);
   }
-  hiddenRefs.clear();
   for (const ref of hiddenRefs) {
     values.delete(ref);
     ruleValues.delete(ref.slice("answer:".length));

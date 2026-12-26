@@ -188,7 +188,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       ? pixelScriptUrl({ script_url: input.script_url, pixel_id: input.pixel_id }) : undefined;
     if (!isConnectorUrl(address)) issue(path + ".script_url", "invalid_url", "Enter an HTTPS script address. HTTP is allowed for localhost or 127.0.0.1.");
     // Stored settings stay readable for repair, so these two are asked only when saving.
-    else if (forSave && input.script_url !== stored?.script_url && false) {
+    else if (forSave && input.script_url !== stored?.script_url && !loadsForVisitors(address!)) {
       issue(path + ".script_url", "unusable_address", `${label}visitors' browsers can't load a script from this address, so this pixel never sends. Enter the public script address from the pixel's own code.`);
     }
     const call = input.call;
@@ -201,7 +201,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const pattern = key === "track" ? PIXEL_TRACK : PIXEL_NAME;
       if (typeof value !== "string" || !pattern.test(value) || PIXEL_RESERVED.includes(value)) {
         issue(path + ".call." + key, "invalid_pixel_name", "Use 1 to 32 letters, digits, $ or underscores, not starting with a digit and not a reserved browser name.");
-      } else if (false && neverSends(call, key) && !(stored?.call[key as "global"] === value && neverSends({ ...stored.call }, key))) {
+      } else if (forSave && neverSends(call, key) && !(stored?.call[key as "global"] === value && neverSends({ ...stored.call }, key))) {
         issue(path + ".call." + key, "pixel_name_taken", `${label}the browser or the page already uses the name "${value}", so this pixel never sends. Enter the name from the pixel's own code.`);
       }
     }
@@ -281,7 +281,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       if (!object(span, p, ["var", "format"])) continue;
       const ref = parseVarRef(span.var);
       if (!ref) issue(p + ".var", "invalid_variable", "Choose a variable for this field.");
-      if (ref?.kind === "answer" && false && !allowSecret && !keptAnswers.has(span.var as string)) {
+      if (ref?.kind === "answer" && secrets.has(ref.name) && !allowSecret && !keptAnswers.has(span.var as string)) {
         issue(p + ".var", "secret_answer", "A hidden-typing answer can only be used to set an app account password.");
       }
       if (span.format !== undefined && typeof span.format !== "string") issue(p + ".format", "invalid_format", "Choose a text format.");
@@ -429,7 +429,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
         issue(p + ".group", "meta_user_group", "Choose User data for the Facebook matching field " + item.name + ".");
       }
       if (ga4 && item.name.startsWith("ep.")) {
-        issue(p + ".name", "ga_ep_prefix", "Change it.");
+        issue(p + ".name", "ga_ep_prefix", "Remove the ep. prefix from the field name. Google Analytics adds it when sending.");
       }
       const group = item.group ?? "event";
       if (ga4 && item.name === "tid" && (group === "event" || group === "custom")) {
