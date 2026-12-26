@@ -59,7 +59,7 @@ const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new 
   ["part-plan-cards/content/most-popular", ["None"]],
   ["part-exit-offer/action/on-screens", []],
   ["fn-popups/where-and-how-often/on-screens", []],
-  ["fn-board/name-and-activity/verticals", []],
+  ["fn-board/name/verticals", []],
   ["fn-add-part/from-the-library/vertical", ["All"]],
   ["fn-ai-pictures/create/how-many", ["One picture", "One for each answer"]],
   ["scr-answer-offer-map/mapping/offers-on-this-section", []],
