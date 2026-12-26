@@ -1813,7 +1813,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       value.headline_text,
       value.subheadline_text,
       value.image_json,
-      value.content_json.replace('"Add guide"', '"Add"'),
+      value.content_json.replace('"offer_clock"', '"offer_bell"'),
       await renderContentHtml(c, value),
       value.continue_mode,
       value.design_overrides_json,
