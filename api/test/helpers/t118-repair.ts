@@ -263,9 +263,18 @@ export function withInk<A,R>(page:Page, read:(args:A,ink:typeof glyphReader)=>R,
 }
 
 export type GlyphReader=typeof glyphReader;
-function glyphReader(doc:any) {
+function glyphReader(doc:any,forTag=false) {
   const pen=doc.createElement("canvas").getContext("2d"), range=doc.createRange();
   return (n:any):Mark118[]=>{
+    // For a name, reserve each entire rendered line except the first
+    // three pixels. Keep the descenders. Handles and pointer targets still
+    // use individual painted glyphs, and controls keep their full boxes.
+    if (forTag) {
+      range.selectNodeContents(n);
+      return [...range.getClientRects()].filter(r=>r.width && r.height>3).map((r,i)=>({
+        left:r.left,right:r.right,top:r.top+3,bottom:r.bottom,name:n.data.trim()+" ["+i+"]"
+      }));
+    }
     const style=doc.defaultView.getComputedStyle(n.parentElement);
     pen.font=[style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(" ");
     pen.fontKerning=style.fontKerning;
@@ -415,7 +424,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     const tags:(Mark118 & {index:number})[]=[];
     const ignore=chrome+",[data-choice-ghost],[data-choice-x],script,style,option,template";
     const words=doc.createTreeWalker(doc.body,4);
-    const ink=glyphReader(doc), neighbours:Mark118[]=[], titles:Bounds118[]=[];
+    const ink=glyphReader(doc), lines=glyphReader(doc,true), tagLines:Mark118[]=[], neighbours:Mark118[]=[], titles:Bounds118[]=[];
     // These unique fixture labels can stand outside the framed control.
     // Never adopt a preceding group heading or the next question's label.
     const caption=id==="route" ? "Pick a trail" : id==="origin" ? "Origin" : null;
@@ -423,25 +432,16 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
       const n=words.currentNode, el=n.parentElement;
       if (!n.data.trim() || el.closest(ignore) || css(el).visibility!=="visible" || el.closest("[hidden]") ||
           css(el).display!=="contents" && !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
-      const glyphs=ink(n);
+      const glyphs=ink(n), reserved=lines(n);
       letters.push(...glyphs);
+      tagLines.push(...reserved);
       if (glyphs.length && n.data.trim()===caption) {
         const range=doc.createRange();
         range.selectNodeContents(n);
         titles.push(bounds(range.getBoundingClientRect()));
         const label=el.closest(".lg-label,label");
         if (label && visible(label)) titles.push(bounds(label.getBoundingClientRect()));
-      } else if (!root.contains(el) && glyphs.length) {
-        // Protect the whole painted line, including spaces between words.
-        // A descender at the other end of the drawing cannot cover a tag.
-        const range=doc.createRange();
-        range.selectNodeContents(n);
-        for (const rect of range.getClientRects()) {
-          const line=glyphs.filter(g=>(g.top+g.bottom)/2>=rect.top && (g.top+g.bottom)/2<=rect.bottom);
-          if (line.length) neighbours.push({name:n.data.trim(),left:Math.min(...line.map(g=>g.left)),
-            right:Math.max(...line.map(g=>g.right)),top:Math.min(...line.map(g=>g.top)),bottom:Math.max(...line.map(g=>g.bottom))});
-        }
-      }
+      } else if (!root.contains(el)) neighbours.push(...reserved);
     }
     for (const e of [root,...doc.querySelectorAll(chrome+",[data-choice-x],.studio-choice-selected,[data-choice-ghost]")]) {
       if (!visible(e)) continue;
@@ -487,23 +487,23 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     const answer=doc.querySelector(pond);
     const ring=id!=="route" ? null : answer && visible(answer) && parseFloat(css(answer).outlineWidth)>0
       ? String(css(answer).outlineColor) : "missing";
-    return {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours,viewport,obstacles};
+    return {part,phone,marks,frames,letters,tagLines,paints,ring,faults,tags,titles,neighbours,viewport,obstacles};
   },{id,selectors,pond,tagSelector});
   const {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours}=state;
   // A question owns its caption for attachment, but every letter of that
   // caption is protected from overlap just like the rest of the drawing.
-  const nameFaults=pickedClearance(part,phone,[],tags,letters,false);
+  const nameFaults=pickedClearance(part,phone,[],tags,state.tagLines,false);
   if (!tags.length) nameFaults.push("no visible name tag");
   for (const tag of tags) {
     if (![...frames,...titles].some(f=>touches(tag,f)))
       nameFaults.push("name away from frame "+JSON.stringify({tag,frames,titles}));
     if (frames.length) nameFaults.push(...firstCorner(frames[0]!,tag,state.viewport,
-      [...letters,...state.obstacles,...tags.filter(t=>t!==tag)]).errors);
+      [...state.tagLines,...state.obstacles,...tags.filter(t=>t!==tag)]).errors);
     const line=neighbours.filter(l=>coversInk(tag,l));
     if (line.length) nameFaults.push("name over neighbouring line "+JSON.stringify({tag,line}));
   }
   faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
-  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles,viewport:state.viewport};
+  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles,tagLines:state.tagLines,viewport:state.viewport};
 }
 
 // Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
@@ -664,7 +664,7 @@ export async function localName(page:Page,selectors:CanvasSelectors,screen:strin
   const target=page.frameLocator(selectors.frame).locator(before.tagSelector).nth(tag.index);
   const read=async()=>{
     const sample=await decoration(page,"local",selectors);
-    const ink=sample.letters.filter(l=>l.name.startsWith("Local ["));
+    const ink=sample.tagLines.filter(l=>l.name.startsWith("Local ["));
     const covered=ink.filter(l=>sample.tags.some(t=>coversInk(t,l)));
     return covered.length || !ink.length || !sample.tags.length ?
       ["Phone and computer Local obscured "+JSON.stringify({covered,tags:sample.tags})] : [];
@@ -960,10 +960,12 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
 // S0 21:40. The shared judge treats menu actions as ordinary 11.5px
 // buttons or list rows. Only replace its size diagnosis for actual 12.5px
 // menu text. Native lists, including Move into, keep their own box checks.
-const actionsInMenu=menuAction+",label:has(input[type=checkbox])";
+// The usage pill, screen-choice bar and Page frame switch retain their
+// own measurements. This selector describes single menu actions only.
+const actionsInMenu=menuAction+":not([data-studio-usage],[data-insp-screen],[data-studio-tools] *)";
 export async function menuJudge(page:Page,region:Region) {
   const findings=await judge(page,region);
-  const names=await page.locator(region.root).locator(actionsInMenu).evaluateAll((els:any[])=>els.flatMap(el=>{
+  const names=await page.locator(region.root).locator(menuAction+",label:has(input[type=checkbox])").evaluateAll((els:any[])=>els.flatMap(el=>{
     if (!el.closest(".builder-pop,[data-lake-picture-menu],[data-lake-tool-pop]") ||
         el.ownerDocument.defaultView.getComputedStyle(el).fontSize!=="12.5px") return [];
     const own=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").replace(/\s+/g," ").trim();
@@ -979,7 +981,7 @@ export async function menuRows(page:Page,menu:Locator,screen:string) {
   const rows=menu.locator(actionsInMenu).filter({visible:true});
   const read=()=>menu.evaluate((root:any,actions)=>{
     const doc=root.ownerDocument, win=doc.defaultView, errors:string[]=[];
-    for (const el of root.querySelectorAll(actions+",label,select")) {
+    for (const el of root.querySelectorAll(actions+",[data-outline-move-into]")) {
       const s=win.getComputedStyle(el), b=el.getBoundingClientRect();
       if (el.closest("[hidden]") || s.display!=="contents" && (!el.checkVisibility() || !b.height)) continue;
       const words=doc.createTreeWalker(el,4), range=doc.createRange(), lines:any[]=[];
@@ -1297,7 +1299,7 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
     const state=initial ? await selectedGeometry(page,"card",selectors) : await decoration(page,"card",selectors);
     const tag=state.tags[0], frame=state.frames[0];
     if (!frame || !tag) return {errors:["Canvas missing Card selection "+JSON.stringify({frame,tag})]};
-    const order=firstCorner(frame,tag,state.phone,state.letters);
+    const order=firstCorner(frame,tag,state.phone,state.tagLines);
     const errors=order.errors;
     if (order.options.some((c,i)=>c.free!==(i>=blocked)))
       errors.push("Canvas wrong arrangement of neighbours "+JSON.stringify({blocked,order}));

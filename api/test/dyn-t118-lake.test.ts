@@ -1,4 +1,5 @@
 import { isPublicId, mintPublicId } from "../src/leadgen/ids";
+import { resetVehicleStoreMemo } from "../src/leadgen/vehicles/store";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
@@ -492,7 +493,16 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   it(`T118.2 row 4 — Design Words section-layers ${width} rejected removal after moving Local into Card`,
     ()=>removedCondition(lake,true),25_000);
   it(`T118.2 row 4 — Design Words section-layers ${width} lost content save then another window maps Town`,
-    ()=>mappingConflict(lake),30_000);
+    ()=>mappingRecovery(lake,"content-conflict"),30_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} lost outline rename then another window maps Town`,
+    ()=>mappingRecovery(lake,"rename-conflict"),30_000);
+  for (const kind of ["rename","mapping"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} lost ${kind} alone is confirmed on retry`,
+      ()=>mappingRecovery(lake,kind),25_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} vehicle mapping from ID back to Name`,
+    ()=>vehicleName(lake),25_000);
+  it(`T118.2 row 2 — Design Phone and computer section-layers ${width} sixteen parts with two marks`,
+    ()=>markedLayerRows(lake),25_000);
   it(`T118.2 row 4 — Design Words section-layers ${width} rejected removal of a condition`,()=>removedCondition(lake),25_000);
   it(`T118.2 row 4 — Design Words section-layers ${width} concurrent outline rename`,()=>renameConflict(lake),20_000);
   for (const result of ["refused","offline","archived"] as const)
@@ -703,12 +713,12 @@ async function unique(lake: Lake, screen: Screen) {
 type Box = {x:number; y:number; width:number; height:number};
 type Mark = Box & {text:string; paint?:string; clipped?:boolean};
 async function names(lake: Lake, expected: string[]) {
-  const {tags, ink, bounds, scale} = await marks(lake);
+  const {tags, tagObstacles, bounds, scale} = await marks(lake);
   const covers = (a: Box,b: Box) => Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>=scale
     && Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>=scale;
   const faults = tags.map((a,i) => ({
     box:a, outside:a.x < bounds.x || a.y < bounds.y || a.x+a.width > bounds.x+bounds.width || a.y+a.height > bounds.y+bounds.height,
-    covers:[...ink,...tags.slice(i+1)].filter(b => covers(a,b))
+    covers:[...tagObstacles,...tags.slice(i+1)].filter(b => covers(a,b))
   }));
   check(JSON.stringify(tags.map(t=>t.text).sort()) === JSON.stringify([...expected].sort())
     && faults.every(f => !f.outside && !f.box.clipped && !f.covers.length), "Canvas", {expected, bounds, faults});
@@ -1005,12 +1015,11 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
   };
   const tags:Mark[] = editor ? [...readTags(doc).map(screen),...readTags(root.querySelector(s.canvas))] : [];
   const ink:Mark[] = [], drawing:Mark[] = [], glyphs=glyphReader(doc);
+  const tagObstacles:Mark[]=[], lines=glyphReader(doc,true);
   const byId = (id:string) => doc.querySelector('[data-question-id="'+id+'"]');
   const add = (m:Mark, visitor:boolean, textRange=false) => {
     if (!m.width || !m.height) return;
-    // Compare tags to ink in unscaled CSS pixels. Retain the full line
-    // box when comparing the drawing with the visitor's page.
-    if (!textRange) ink.push(screen(m));
+    if (!textRange) { ink.push(screen(m)); tagObstacles.push(screen(m)); }
     if (visitor) drawing.push(m);
   };
   for (const el of doc.body.querySelectorAll("*")) {
@@ -1029,6 +1038,8 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
       if (n.nodeType!==3 || !n.data.trim()) continue;
       const t = n.data.trim();
       const range = doc.createRange(); range.selectNodeContents(n);
+      if (editor) for (const r of lines(n))
+        tagObstacles.push(screen({x:r.left,y:r.top,width:r.right-r.left,height:r.bottom-r.top,text:t}));
       if (editor) for (const r of glyphs(n))
         ink.push(screen({x:r.left,y:r.top,width:r.right-r.left,height:r.bottom-r.top,text:t}));
       const paint=[css.fontFamily,css.fontSize,css.fontWeight,css.color].join(" ");
@@ -1062,11 +1073,11 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
   const bounds = {x:left,y,width:Math.min(outer.innerWidth,p.x+phone.clientLeft+phone.clientWidth)-left,
     height:Math.min(outer.innerHeight,p.y+phone.clientTop+phone.clientHeight)-y};
   const desk=box(root.querySelector(s.canvas).getBoundingClientRect(),"Canvas");
-  return {tags,ink,bounds,pane,desk,tools,drawing,positions,width:win.innerWidth,scale};
+  return {tags,ink,tagObstacles,bounds,pane,desk,tools,drawing,positions,width:win.innerWidth,scale};
 }
 const tagSelector = "[data-canvas-name],[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip]";
 const canvasSelectors={frame:selectors.frame,phone:selectors.phone,tags:tagSelector};
-type Snapshot = {tags:Mark[];ink:Mark[];bounds:Box;pane:Box;desk:Box;tools:Mark[];drawing:Mark[];positions:Record<string,Mark>;width:number;scale:number};
+type Snapshot = {tags:Mark[];ink:Mark[];tagObstacles:Mark[];bounds:Box;pane:Box;desk:Box;tools:Mark[];drawing:Mark[];positions:Record<string,Mark>;width:number;scale:number};
 async function marks(lake: Lake):Promise<Snapshot> {
   return await withInk(lake.page,inspect,{editor:true,selectors,tagSelector}) as Snapshot;
 }
@@ -1496,8 +1507,23 @@ async function selectedName(page:Page,key:string) {
     return match && (key!=="heading" || kind==="Title") ? [] :
       ["Words selected kind differs from Layers "+JSON.stringify({key,kind,shown})];
   };
+  // The first mobile scroll can replace both the drawing and the tag.
+  // Wait for the same painted element across frames, then sample it again.
+  const seen=await page.evaluateHandle(()=>({}));
+  try {
+    await page.waitForFunction(({seen,frame,tags})=>{
+      const prev=seen as any, win=globalThis as any, doc=win.document.querySelector(frame)?.contentDocument;
+      const tag=doc && [...doc.querySelectorAll(tags)].find((e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        e.getBoundingClientRect().width && (e.innerText?.trim() || e.getAttribute("aria-label")));
+      if (!tag || doc.readyState!=="complete" || doc.fonts.status!=="loaded" || prev.tag!==tag) {
+        Object.assign(prev,{tag,since:win.performance.now()});
+        return false;
+      }
+      return win.performance.now()-prev.since>=300;
+    },{seen,frame:selectors.frame,tags:tagSelector+",[data-selection-chrome]"},{timeout:3000}).catch(()=>{});
+  } finally { await seen.dispose(); }
   const first=(await sample())[0];
-  if (!first) return read();
+  if (!first) return ["Words no painted tag for "+key+" "+JSON.stringify(await sample())];
   return plant(page,labels.nth(first.i),"Words","canvas-phone wrong name for "+key,
     first.generated ? {css:"display:none"} : {text:"Different part"},read);
 }
@@ -3923,7 +3949,44 @@ async function slowArchive(lake:Lake,result:"refused"|"offline"|"archived") {
   } finally { release(); await page.context().close(); }
 }
 
-async function wholeLayerRows(page:Page,screen:string) {
+async function markedLayerRows(lake:Lake) {
+  const {stage}=lake, screen="section-layers-marked-long";
+  const id=await stage.section("Marked parts",[
+    ...Array.from({length:15},(_,i)=>text("line"+(i+1),"Shore "+(i+1))),go_on("next")
+  ],{activity:"Sample",vertical:"Sample"});
+  const {page}=await privateEditor(lake,id);
+  const path=sectionPath(id);
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await enterName(page,"Marked lake");
+    const problems=[2,7].map(index=>({path:"content.components["+index+"].props.text",scope:"component",
+      severity:"error",message:"This label is too long"}));
+    await page.route("**"+path,route=>route.request().method()==="PATCH"
+      ? route.fulfill({status:422,json:{error:serverWords,problems}}) : route.fallback());
+    const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
+    await page.locator(saveButton).click();
+    const reply=await response;
+    await reply.finished();
+    const expected="Not saved. Check the marked part.";
+    const issues:unknown[]=await refusalWords(page,expected,screen);
+    issues.push(...await feedbackLine(page,expected,screen));
+    const rows=page.locator("[data-outline-parts] [data-outline-qid]");
+    const read=async()=>{
+      const parts=await rows.evaluateAll((els:any[])=>els.map(e=>({id:e.dataset.outlineQid,
+        marked:[...e.querySelectorAll("[data-outline-issue],[aria-invalid=true],[data-outline-error]")].some(mark=>
+          mark.checkVisibility() && mark.getBoundingClientRect().height)})));
+      return parts.length===16 && parts.filter(p=>p.marked).map(p=>p.id).join()==="line3,line8"
+        ? [] : ["Controls marks on the third and eighth parts "+JSON.stringify(parts)];
+    };
+    issues.push(...await plant(page,rows.nth(2).locator("[data-outline-issue],[aria-invalid=true],[data-outline-error]").first(),
+      "Controls",screen+" missing third part mark",{css:"display:none"},read));
+    issues.push(...await wholeLayerRows(page,screen,true),...await statePicture(page,screen));
+    check(reply.status()===422 && !issues.length,"Marked Layers rows",{status:reply.status(),issues});
+  } finally { await page.context().close(); }
+}
+
+async function wholeLayerRows(page:Page,screen:string,marked=false) {
   const list=page.locator(selectors.list+" [data-outline-parts]").filter({visible:true}).first();
   await list.evaluate((el:any)=>{
     for (let a=el;a;a=a.parentElement) {
@@ -3932,7 +3995,7 @@ async function wholeLayerRows(page:Page,screen:string) {
     }
   });
   await page.evaluate(stable);
-  const measure=()=>list.evaluate((el:any)=>{
+  const measure=()=>list.evaluate((el:any,marked)=>{
     const win=el.ownerDocument.defaultView;
     const broken:string[]=[];
     let bottom=Infinity, top=-Infinity;
@@ -3949,8 +4012,22 @@ async function wholeLayerRows(page:Page,screen:string) {
     const visible=rows.filter(r=>r.top<bottom-.1 && r.bottom>top+.1);
     const cut=visible.filter(r=>r.top<top-.5 || r.bottom>bottom+.5);
     if (!visible.length || cut.length) broken.push("Phone and computer partial Layers row "+JSON.stringify({top,bottom,cut,rows:visible.length}));
+    // The clickable label alone omits the issue beneath it.
+    const full=[...el.querySelectorAll("[data-outline-row]")].filter(e=>e.checkVisibility() && e.getBoundingClientRect().height)
+      .map(e=>{
+        const line=e.closest(".studio-outline-line") ?? e, r=line.getBoundingClientRect();
+        return {row:line.innerText,top:r.top,bottom:r.bottom};
+      });
+    const shown=full.filter(r=>r.top<bottom-.1 && r.bottom>top+.1);
+    if (shown.some(r=>r.top<top-.5 || r.bottom>bottom+.5))
+      broken.push("Phone and computer partial marked row "+JSON.stringify({top,bottom,shown}));
+    if (marked && win.innerWidth===390 && full.length) {
+      const fit=full.filter(r=>r.bottom-full[0]!.top<=299.5);
+      if (!fit.length || shown.length!==fit.length || Math.abs(bottom-fit.at(-1)!.bottom)>1)
+        broken.push("Phone and computer expected whole rows fitting 299 px "+JSON.stringify({top,bottom,fit,shown}));
+    }
     return broken;
-  });
+  },marked);
   // Clip the second painted row halfway through, independently of the
   // height of the surrounding rail and of whether it normally scrolls.
   const height=await list.evaluate((el:any)=>{
@@ -3991,7 +4068,11 @@ async function removedCondition(lake:Lake,moved=false) {
     await settings.locator("button:visible").filter({hasText:/^\s*Remove(?: rule| condition)?\s*$/i}).first().click();
     await when.waitFor({state:"hidden"});
     if (moved) {
-      await page.locator('.studio-outline-tools > details > summary:visible').click();
+      await row.evaluate((e:any)=>e.scrollIntoView({block:"center",behavior:"instant"}));
+      await page.evaluate(stable);
+      const more=row.locator(".studio-outline-tools > details > summary:visible");
+      await more.click();
+      await page.locator("select[data-outline-move-into]:visible").waitFor();
       await page.locator('select[data-outline-move-into]:visible').selectOption("card");
       await page.locator('[data-outline-qid="card"] + ul [data-outline-qid="local"]').waitFor({state:"attached"});
       await page.evaluate(stable);
@@ -4054,6 +4135,16 @@ async function removedCondition(lake:Lake,moved=false) {
   } finally { await page.context().close(); }
 }
 
+async function renameNote(page:Page,name:string) {
+  const row=page.locator('[data-outline-qid="note"] > [data-outline-row]');
+  await row.dblclick();
+  const field=page.locator("[data-outline-name-editor] input");
+  await field.fill(name);
+  await field.press("Enter");
+  await row.filter({hasText:name}).waitFor();
+  return row;
+}
+
 async function renameConflict(lake:Lake) {
   const {stage}=lake, id=await sampleSection(stage,"Outline conflict");
   const {page}=await privateEditor(lake,id);
@@ -4063,12 +4154,7 @@ async function renameConflict(lake:Lake) {
   try {
     await page.goto(editSection(id));
     await waitForUsage(page);
-    const row=page.locator('[data-outline-qid="note"] > [data-outline-row]');
-    await row.dblclick();
-    const field=page.locator("[data-outline-name-editor] input");
-    await field.fill(name);
-    await field.press("Enter");
-    await row.filter({hasText:name}).waitFor();
+    const row=await renameNote(page,name);
     // Win the race after If-Match passed but before the guarded UPDATE.
     // Both saves go through the real router. No error code is invented here.
     stage.hook.gate=async q=>{
@@ -4185,24 +4271,25 @@ async function liveMessage(page:Page,funnel:string,screen:string) {
   return issues;
 }
 
-async function mappingOffer(stage:Stage,name:string) {
+async function mappingOffer(stage:Stage,name:string,key="town") {
   const offer=await stage.send("POST","/offers",{offer_name:name,activity:"quote_funnel",vertical:"finance",
     placements:["default"],offer_type:"cpl",conversion_tracking_method:"s2s_postback",calls_provider_api:false,
     bid_source:"static",cap_enabled:false});
-  const target="data.town";
+  const target="data."+key;
   await stage.send("POST","/offers/"+offer.id+"/payload-schemas",{schema_json:{version:1,root:{type:"object",children:[
-    {path:target,name:"town",type:"string",source:"answer",internal_field:"town",required:true}
+    {path:target,name:key,type:"string",source:"answer",internal_field:key,required:true}
   ]}}});
   return {offer,target};
 }
 
-async function townPicker(page:Page,offer:Obj) {
-  await page.locator('[data-outline-qid="town"] > [data-outline-row]').click();
-  const section=page.locator('[data-insp-entry="part-free-text"]:visible').first();
+async function mappingPicker(page:Page,offer:Obj,key="town") {
+  await page.locator('[data-outline-qid="'+key+'"] > [data-outline-row]').click();
+  const entry=key==="town" ? "part-free-text" : "part-car";
+  const section=page.locator('[data-insp-entry="'+entry+'"]:visible').first();
   await section.waitFor();
   const action=section.locator('[data-insp-tab-btn="Action"]:visible').first();
   if (await action.isVisible()) await action.click();
-  const picker=section.locator('select[data-inspector-quickmap="'+offer.id+'"][data-quickmap-key="town"]').first();
+  const picker=section.locator('select[data-inspector-quickmap="'+offer.id+'"][data-quickmap-key="'+key+'"]').first();
   const control=section.locator('[data-insp-control$="/where-the-answer-goes"]').first();
   for (const at of [control,picker]) {
     if (at===picker) await picker.waitFor({state:"attached"});
@@ -4213,25 +4300,104 @@ async function townPicker(page:Page,offer:Obj) {
   return picker;
 }
 
-async function mappingConflict(lake:Lake) {
-  const {stage}=lake;
-  const {offer:mine,target}=await mappingOffer(stage,"Inlet");
-  const {offer:theirs}=await mappingOffer(stage,"Cove");
-  const id=await stage.section("Town destinations",[
+// The ordinary stage has no vehicle snapshot. Supply a tiny local make
+// list so the question and its Send as control use the real vehicle path.
+async function vehicleName(lake:Lake) {
+  const {stage}=lake, key="vehicle_make", screen="section-layers-vehicle-name";
+  const {offer,target}=await mappingOffer(stage,"Car make",key);
+  const media=stage.env.MEDIA, snapshot="2026-10-05";
+  const files=new Map<string,Obj>([
+    ["vehicles/live.json",{snapshot}],
+    ["vehicles/"+snapshot+"/makes.json",{snapshot,makes:[
+      {make_id:448,name:"Hill",slug:"hill"},{make_id:474,name:"Valley",slug:"valley"}
+    ]}]
+  ]);
+  resetVehicleStoreMemo();
+  stage.env.MEDIA={...media,get:async (path:string)=>files.has(path) ?
+    {text:async()=>JSON.stringify(files.get(path)),httpEtag:'"lake"'} : null} as unknown as typeof media;
+  let page:Tab|undefined;
+  try {
+    const id=await stage.section("Car make",[
+      {type:"ButtonAnswerGroup",question_id:key,question_key:key,internal_field:key,answer_type:"enum",
+        choices:["Hill","Valley"].map(label=>({label,value:label.toLowerCase(),analytics_id:label.toLowerCase()})),
+        props:{choice_source:"vehicle",vehicle_asks:"make",vehicle_featured_makes:[448,474]}},go_on()
+    ],{answer_maps:[{question_id:key,offer_id:offer.id,offer_payload_field_path:target,provider_expected_type:"string",send_as:"id"}]});
+    const path=sectionPath(id);
+    const read=async()=>(await stage.send("GET","/sections/"+id)).answer_maps as Obj[];
+    const before=await read();
+    check(before.length===1 && before[0]?.send_as==="id","Vehicle starts at ID",before);
+    const current=await privateEditor(lake,id);
+    page=current.page;
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    const open=async()=>{
+      const picker=await mappingPicker(current.page,offer,key);
+      check(await picker.inputValue()===target,"Vehicle field",await picker.innerText());
+      const buttons=current.page.locator('[data-quickmap-sendas][data-quickmap-offer="'+offer.id+'"]');
+      const folds=buttons.first().locator("xpath=ancestor::details[not(@open)]");
+      for (let i=0;i<6 && await folds.count();i++) await folds.first().locator("xpath=./summary").click();
+      return buttons;
+    };
+    const buttons=await open();
+    const choice=(value:string)=>buttons.and(current.page.locator('[data-quickmap-sendas="'+value+'"]:visible')).first();
+    check(await choice("id").getAttribute("aria-pressed")==="true","ID is picked",await buttons.allInnerTexts());
+    await choice("name").click();
+    await page.evaluate(stable);
+    const replies:{status:number;sent:Obj;received:Obj}[]=[];
+    stage.hook.beforeReply=async(write,reply)=>{
+      if (write.path!==path || write.method!=="PATCH") return;
+      replies.push({status:reply.status,sent:JSON.parse(write.body),received:await reply.json() as Obj});
+    };
+    const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+    await page.locator(saveButton).click();
+    const reloaded=await loaded;
+    if (reloaded) await waitForUsage(page);
+    const issues:unknown[]=await statePicture(page,screen);
+    issues.push(...await feedbackLine(page,"Saved.",screen));
+    const after=await read();
+    const sent=replies[0]?.sent.answer_maps, returned=replies[0]?.received.answer_maps;
+    const same=(maps:Obj[])=>maps?.length===1 && maps[0]?.question_id===key && maps[0].offer_id===offer.id &&
+      maps[0].offer_payload_field_path===target;
+    if (replies.length!==1 || replies[0]?.status!==200 || !same(sent) || ![undefined,null,""].includes(sent[0].send_as) ||
+        !same(returned) || returned[0].send_as!==null || !same(after) || after[0]!.send_as!==null ||
+        !await page.locator(saveButton).isDisabled() || (await page.locator("body").innerText()).includes("Save not confirmed"))
+      issues.push({rule:"Vehicle Name must be confirmed with the same mapping",replies,before,after});
+    if (reloaded) {
+      await open();
+      if (await choice("name").getAttribute("aria-pressed")!=="true")
+        issues.push({rule:"Name remains selected on reload",buttons:await buttons.allInnerTexts()});
+    }
+    check(!issues.length,"Vehicle mapping ID to Name",issues);
+  } finally {
+    delete stage.hook.beforeReply;
+    stage.env.MEDIA=media;
+    resetVehicleStoreMemo();
+    await page?.context().close();
+  }
+}
+
+async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflict"|"rename"|"mapping") {
+  const {stage}=lake, conflict=kind.endsWith("-conflict"), rename=kind.startsWith("rename");
+  const ownMap=kind==="mapping", target="data.town";
+  const mine=ownMap || conflict ? (await mappingOffer(stage,"Inlet "+kind)).offer : null;
+  const theirs=conflict ? (await mappingOffer(stage,"Cove "+kind)).offer : null;
+  const id=await stage.section("Town "+kind,[
     text("note","Lake shore"),
     {type:"FreeTextQuestion",question_id:"town",question_key:"town",internal_field:"town",answer_type:"string",props:{label:"Town"}},
     go_on()
   ]);
   const {page}=await privateEditor(lake,id);
-  const path=sectionPath(id), screen="section-layers-lost-mapping";
-  const version=()=>Number((stage.db.prepare("SELECT section_mapping_version AS v FROM leadgen_sections WHERE public_id=?").get(id) as Obj).v);
-  const initial=version(), writes:Obj[]=[], issues:unknown[]=[];
+  const path=sectionPath(id), screen=kind==="content-conflict" ? "section-layers-lost-mapping" : "section-layers-lost-"+kind;
+  const writes:Obj[]=[], issues:unknown[]=[];
   const snapshot=async()=>{
     const section=await stage.send("GET","/sections/"+id);
-    return {version:version(),maps:section.answer_maps,content:stored(stage,id)};
+    return {offers:section.available_offers,maps:section.answer_maps,content:stored(stage,id)};
   };
+  const initial=await snapshot();
+  const mapped=(maps:Obj[],offer:Obj)=>maps.length===1 && maps[0]!==undefined && maps[0].offer_id===offer.id &&
+    maps[0].offer_payload_field_path===target && maps[0].question_id==="town";
   const select=async(tab:Page,offer:Obj)=>{
-    const picker=await townPicker(tab,offer);
+    const picker=await mappingPicker(tab,offer);
     check(await picker.inputValue()==="","Empty Town mapping",await picker.innerText());
     await picker.selectOption(target);
     await tab.evaluate(stable);
@@ -4240,10 +4406,15 @@ async function mappingConflict(lake:Lake) {
   try {
     await page.goto(editSection(id));
     await waitForUsage(page);
-    await page.locator('[data-outline-qid="note"] > [data-outline-row]').click();
-    const field=page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
-    await field.fill("Into the hills");
-    await field.press("Tab");
+    const name="Lake edge";
+    if (rename) await renameNote(page,name);
+    else if (ownMap) await select(page,mine!);
+    else {
+      await page.locator('[data-outline-qid="note"] > [data-outline-row]').click();
+      const field=page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
+      await field.fill("Into the hills");
+      await field.press("Tab");
+    }
     await page.evaluate(stable);
     let committed=0, read=false;
     await page.route(url=>url.pathname===path,async route=>{
@@ -4262,26 +4433,42 @@ async function mappingConflict(lake:Lake) {
     const message="Save not confirmed. Try again.";
     issues.push(...await refusalWords(page,message,screen),...await feedbackLine(page,message,screen));
     const first=await snapshot();
-    check(committed===200 && writes[0]?.content_json && !("answer_maps" in writes[0]) &&
-      first.version===initial+1 && !first.maps.length && first.content.components[0].props.text==="Into the hills",
-      "Lost content write bumps the mapping version once",{committed,initial,first,writes});
-    const picker=await select(page,mine);
+    const note=first.content.components[0].props;
+    const expected=ownMap ? mapped(writes[0]?.answer_maps ?? [],mine!) && mapped(first.maps,mine!) :
+      writes[0]?.content_json && !("answer_maps" in writes[0]) && !first.maps.length &&
+      JSON.stringify(first.offers)===JSON.stringify(initial.offers) &&
+      (rename ? note.dyn?.name===name && note.text==="Lake shore" : note.text==="Into the hills");
+    check(committed===200 && expected,"Lost "+kind+" reached storage",{committed,initial,first,writes});
+    issues.push(...await statePicture(page,screen+"-uncertain"));
+    page.on("response",r=>{
+      if (r.request().method()==="GET" && new URL(r.url()).pathname===path && r.ok()) read=true;
+    });
+    if (!conflict) {
+      const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+      await save.click();
+      if (await loaded) await waitForUsage(page);
+      issues.push(...await statePicture(page,screen),...await feedbackLine(page,"Saved.",screen));
+      const after=await snapshot();
+      if (!read || writes.length!==1 || JSON.stringify(first)!==JSON.stringify(after) ||
+          !await save.isDisabled() || (await page.locator("body").innerText()).includes(conflictLine))
+        issues.push({rule:"Confirm own "+kind+" without another PATCH",read,writes,first,after});
+      check(!issues.length,"Lost "+kind,issues);
+      return;
+    }
+    const picker=await select(page,mine!);
     const other=(await privateEditor(lake,id)).page;
     try {
       await other.goto(editSection(id));
       await waitForUsage(other);
-      await select(other,theirs);
+      await select(other,theirs!);
       await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
       await waitForUsage(other);
       issues.push(...await feedbackLine(other,"Saved.",screen+"-other"));
     } finally { await other.context().close(); }
     const before=await snapshot();
-    check(before.version===initial+2 && before.maps.length===1 && before.maps[0].offer_id===theirs.id &&
-      before.maps[0].offer_payload_field_path===target && before.maps[0].question_id==="town",
-      "Second window stores its own mapping",{initial,before});
-    page.on("response",r=>{
-      if (r.request().method()==="GET" && new URL(r.url()).pathname===path && r.ok()) read=true;
-    });
+    check(mapped(before.maps,theirs!) && JSON.stringify(first.content)===JSON.stringify(before.content),
+      "Second window changes only the mapping",{first,before});
+    read=false;
     await save.click();
     issues.push(...await refusalWords(page,conflictLine,screen),...await feedbackLine(page,conflictLine,screen));
     issues.push(...await statePicture(page,screen));
@@ -4291,7 +4478,7 @@ async function mappingConflict(lake:Lake) {
     if (!read || writes.length!==1 || JSON.stringify(before)!==JSON.stringify(after) || draft!==target || !dirty ||
         !await save.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
       issues.push({rule:"Mapping conflict must preserve both drafts and send no PATCH",read,writes,before,after,draft,dirty});
-    check(!issues.length,"Lost content and competing mapping",issues);
+    check(!issues.length,"Lost "+kind+" and competing mapping",issues);
   } finally { await page.context().close(); }
 }
 
@@ -4310,7 +4497,7 @@ async function offerMapping(lake:Lake) {
   try {
     await page.goto(editSection(id));
     await waitForUsage(page);
-    const picker=await townPicker(page,offer);
+    const picker=await mappingPicker(page,offer);
     check(await picker.inputValue()==="","Mapping must start empty",await picker.innerText());
     await picker.selectOption(target);
     await page.evaluate(stable);
