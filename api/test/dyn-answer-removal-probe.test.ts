@@ -18,7 +18,9 @@ describe.skipIf(!hasSqlite)("probe", () => {
   const click = (l: any) => l.first().evaluate((el: any) => el.click());
   const row = (v: string) => e.page.locator(`[data-insp-entry]:visible [data-choice-row]`).nth(V.indexOf(v));
   const screenOf = async (v: string, id: string) => {
+    await e.tab("Action");
     const l = e.page.locator(`[data-insp-entry="part-choice"] select[data-m06-key="${v}"]`).first();
+    await l.scrollIntoViewIfNeeded();
     await l.locator(`option[value="${id}"]`).waitFor({ state: "attached" });
     await l.evaluate((el: any, to: string) => { el.value = to; el.dispatchEvent(new el.ownerDocument.defaultView.Event("change", { bubbles: true })); }, id);
   };
@@ -53,6 +55,19 @@ describe.skipIf(!hasSqlite)("probe", () => {
     delete target[v];
     expect(JSON.stringify(r.part.props.dyn)).toBe(JSON.stringify({ after_answer: { then: "go_to", go_to: target } }));
   };
+  const all: [string, string][] = [];
+  for (const entry of ["part-choice", "part-dropdown", "part-answers-table"]) for (const route of entry === "part-answers-table" ? ["row", "tools"] : entry === "part-choice" ? ["row", "x", "key", "choice"] : ["row"]) all.push([entry, route]);
+  for (const [entry, route] of all) for (const v of V.slice(0, 3)) it(`rows 1-2: ${entry} ${route} ${v}`, async () => {
+    put(entry); await e.open(entry, 1280); await remove(route, v); good(await outcome(entry), v, goTo()); expect(e.errors).toEqual([]);
+  }, 60_000);
+  it("row 3: the one without a screen", async () => { put("part-choice"); await e.open("part-choice", 1280); await remove("row", "d_four"); good(await outcome("part-choice"), "d_four", goTo()); }, 60_000);
+  for (const change of [false, true]) it(`undo and redo, a screen changed before: ${change}`, async () => {
+    put("part-choice"); await e.open("part-choice", 1280); if (change) await screenOf("c_three", S[3]!);
+    const draft = async () => { const p = JSON.parse(await e.page.evaluate("JSON.stringify(window.__LG_INSPECTOR__.studio.draftSection().content.components[1])") as string); return [p.choices.length, Object.keys(p.props.dyn.after_answer.go_to).length, p.props.dyn.after_answer.go_to.c_three === S[3]]; };
+    await remove("row", "middle_one"); await expect.poll(draft).toEqual([3, 2, change]);
+    await click(e.page.locator('[data-studio-act="undo"]')); await expect.poll(async () => (await draft()).slice(0, 2)).toEqual([4, 3]); console.log("LEFT undo", change, JSON.stringify(await draft()));
+    await click(e.page.locator('[data-studio-act="redo"]')); await expect.poll(draft).toEqual([3, 2, change]);
+  }, 60_000);
   for (const [entry, route] of [["part-choice", "row"], ["part-choice", "x"], ["part-choice", "key"], ["part-answers-table", "row"], ["part-answers-table", "tools"]] as const) for (const order of ["change first", "remove first"])
     it(`row 4: ${entry} ${route}, ${order}`, async () => {
       const set = entry === "part-choice" ? screenOf : tableScreen;
@@ -86,7 +101,7 @@ describe.skipIf(!hasSqlite)("probe", () => {
     console.log("LEFT pictures-part", r.saved); expect(r.part.choices).toEqual(p.choices.filter((c: Obj) => c.value !== "middle_one"));
   }, 60_000);
   it("left behind: units", async () => {
-    put("part-choice", { after_answer: undefined, choice_units: { pair: "kg_lbs", labels: { middle_one: "kg", a_one: "lb" } } }); await e.open("part-choice", 1280); await remove("row", "middle_one");
+    put("part-choice", { after_answer: undefined, choice_units: { pair: "kg_lb", start: "first", labels: { middle_one: "kg", a_one: "lb" } } }); await e.open("part-choice", 1280); await remove("row", "middle_one");
     const r = await outcome("part-choice"); console.log("LEFT units", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn }));
     expect(r.saved).toBe("saved"); expect(JSON.stringify(r.part.props.dyn)).not.toContain("middle_one");
   }, 60_000);
