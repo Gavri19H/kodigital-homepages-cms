@@ -184,7 +184,12 @@ export function screenHostScript(inStudio: boolean): string {
       if (status) {
         // Typed while the save ran, or on its way with a later press: not covered by this answer.
         status.textContent = report.failed.length
-          ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
+          ? report.failed.map(function (failure) {
+              if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
+                return 'Choose 1 to 365 days.';
+              }
+              return 'Could not save: ' + failure.message;
+            }).join(' ')
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
