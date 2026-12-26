@@ -4942,6 +4942,7 @@ ${ENGINE_WAY_SCRIPT}
   // Same explicit clears as collectDynGroups (dynamic/studio-slots.ts:217-225).
   var clearedSectionColumns = { dyn: {}, display_mode: 'screen', continue_timing: null };
   var recordLabels = Object.create(null);
+  var leftQuote = []; // originals that no other version of the quote uses since their copy was made
   var sendSectionDraft;
   var savedSectionBody;
   var mapsWidgetTouched = false;
@@ -4987,7 +4988,7 @@ ${ENGINE_WAY_SCRIPT}
   function saveGuardJson(path, init) {
     return fetch('/api/admin/leadgen/' + path, init).then(function (reply) {
       return reply.json().then(function (body) {
-        if (!reply.ok) { throw new Error(body.error || 'Could not check where this section is used.'); }
+        if (!reply.ok) { throw Object.assign(new Error(body.error || 'Could not check where this section is used.'), { status: reply.status, said: body.error }); }
         return body;
       });
     });
@@ -5135,6 +5136,15 @@ ${ENGINE_WAY_SCRIPT}
       }
     }
     var copyWaits = false;
+    var copyRefused = '';
+    // The copy holds what stood here when the funnel was chosen: until it opens, or is refused, the page takes no input.
+    function holdPage(on) {
+      if (document.body) { document.body.inert = on; }
+      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = on;
+      if (on) { copyRefused = ''; } else { copying = copyWaits = false; }
+    }
+    window.addEventListener('pagehide', function () { if (copying) { holdPage(false); } });
+    window.addEventListener('keydown', function (event) { if (copying || copyWaits) { event.stopImmediatePropagation(); } }, true);
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
       // The copy takes the edits along, so it asks what Save asks first.
@@ -5144,14 +5154,16 @@ ${ENGINE_WAY_SCRIPT}
           ready = false;
           if (copyWaits) { return; }
           copyWaits = true;
+          holdPage(true);
           feedback(message);
-          function go() { copyWaits = false; feedback(''); editCopy(row); }
+          function go() { holdPage(false); feedback(''); editCopy(row); }
           work.then(go, go);
         } });
       if (!ready) { return; }
       copying = true;
-      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = true;
-      feedback('');
+      holdPage(true);
+      picker.hidden = saveAll.hidden = cancel.hidden = true; // the open question lies over the message
+      feedback('Making the copy…');
       var copied = false;
       saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
@@ -5164,17 +5176,21 @@ ${ENGINE_WAY_SCRIPT}
         params.set('funnel', row.funnel_public_id);
         params.set('quote_id', row.quote_public_id);
         function openCopy() {
-          dirty = false;
+          dirty = inspectorApi.canSave() || typingHere;
+          if (dirty) { holdPage(false); feedback(''); loadUsage(); }
           window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
         }
         // The unsaved edits belong to the copy only: from here on every section
         // write targets the copy, never the shared original.
         copied = true;
+        if (!usageRows.some(function (used) { return used.position !== null && used.quote_public_id === row.quote_public_id && used.variant_public_id !== row.variant_public_id; })) { leftQuote.push(state.public_id); }
+        inspectorApi.screenId = inspectorApi.screenId || state.public_id;
         state.public_id = body.public_id;
         // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
         // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
         state.revision = null;
-        liveCount = 0;
+        // Where the original is used says nothing about the copy: loadUsage reads it anew.
+        liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
         notice.hidden = true;
         if (!inspectorApi.canSave()) { return openCopy(); }
         fillNewChoicesOnLists();
@@ -5188,9 +5204,10 @@ ${ENGINE_WAY_SCRIPT}
           });
         });
       }).catch(function (error) {
-        copying = false;
-        picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = false;
-        if (!copied) {
+        holdPage(false);
+        if (copied) { copyRefused = error.message; loadUsage(); }
+        else if (error.status !== 409) { error.message = 'Could not make the copy. Press Edit a copy to try again.' + (error.said ? ' (' + error.said + ')' : ''); }
+        else {
           // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
           picker.hidden = copy.hidden = true;
           saveAll.hidden = !inspectorApi.canSave();
@@ -5248,7 +5265,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback(justSaved);
+          feedback(justSaved || copyRefused);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
@@ -5451,10 +5468,33 @@ ${ENGINE_WAY_SCRIPT}
       }
     }
   };
+  // The server copies no setting of the quote with a section. In the panels screenId stands for the copy: it gets entries of its own, all others stay.
+  function copyRecord(record, stored, paths) {
+    var from = inspectorApi.screenId, to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];
+    record.screens = (stored.screens || []).filter(function (row) { return row.section !== to; }).concat((record.screens || [])
+      .filter(function (row) { return row.section === from; }).map(function (row) { return Object.assign(row, { section: to }); }));
+    if (!record.screens.length) { delete record.screens; }
+    function names(group, key, was, path) {
+      if (!group || !group[key]) { return; }
+      var list = group[key] = group[key].map(function (id) { return id === from ? to : id; });
+      (was || []).forEach(function (id, at) { if (id !== to && leftQuote.indexOf(id) === -1 && list.indexOf(id) === -1) { list.splice(at, 0, id); } });
+      if (JSON.stringify(list) !== JSON.stringify(was)) { paths.push(path); }
+    }
+    names(record.counter, 'hide_on', counter.hide_on, 'counter.hide_on');
+    names(record.counter, 'bar_hide_on', counter.bar_hide_on || counter.hide_on, 'counter.bar_hide_on');
+    names(record.sections, 'hide_on', steps.hide_on, 'sections.hide_on');
+    (record.sections && record.sections.segments || []).forEach(function (step, at) { names(step, 'screens', (old.filter(function (one) { return one.label === step.label; })[0] || old[at] || {}).screens, 'sections.segments'); });
+    return record;
+  }
   if (inspectorApi.records) {
     var registerRecord = inspectorApi.records;
     inspectorApi.records = function (owner, provider) {
       recordLabels[owner] = provider.label;
+      var write = provider.write;
+      if (owner === 'quote-area:flow' || owner === 'quote-area:progress') { provider.write = function (record, paths) {
+        return Promise.resolve(inspectorApi.screenId && provider.read()).then(function (stored) {
+          return write.call(provider, stored ? copyRecord(cloneJson(record), stored, paths = paths.slice()) : record, paths);
+        }); }; }
       registerRecord(owner, provider);
     };
     inspectorApi.records('section', sectionProvider);

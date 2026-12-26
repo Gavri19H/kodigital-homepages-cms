@@ -47,7 +47,7 @@ const commonScript = `
   function sectionId(ctx) {
     if (ctx.sectionPublicId) return ctx.sectionPublicId;
     var state = inspector.studio && inspector.studio.state && inspector.studio.state();
-    return state && state.public_id;
+    return inspector.screenId || state && state.public_id; // screenId: see copyRecord (ui-section-studio.ts)
   }
   function rendered(html) {
     var host = document.createElement('div');
