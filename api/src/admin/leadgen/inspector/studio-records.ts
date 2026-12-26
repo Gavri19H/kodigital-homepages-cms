@@ -1065,7 +1065,7 @@ export function studioRecordsScript(): string {
     var notePress = inspector.notePress, savePress = inspector.saveOwners;
     inspector.notePress = function () {
       var press = notePress();
-      if (Date.now() - pressedAt >= 0) presses++;
+      if (Date.now() - pressedAt >= 300) presses++;
       pressedAt = Date.now();
       pressNumbers.set(press, presses);
       return press;
@@ -1327,8 +1327,8 @@ export function studioRecordsScript(): string {
           var changed = [];
           var refused = edited.filter(function (path) {
             if (same(fresh, next, path)) return false;
-            if (!same(fresh, shown, path)) { changed.push(path); refusedAt[url + ' ' + path] = turn; }
-            return refusedAt[url + ' ' + path] >= turn;
+            if (!same(fresh, shown, path)) { changed.push(path); refusedAt[url + ' ' + path] = presses; }
+            return refusedAt[url + ' ' + path] !== undefined;
           });
           if (changed.length) showStored(fresh, changed);
           if (refused.length) throw new Error(changedElsewhere);
