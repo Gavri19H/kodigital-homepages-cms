@@ -421,6 +421,12 @@ export const inspectorLayoutScript = `(function () {
       var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
       var option = select.options[select.selectedIndex];
       if (option && option.dataset.inspColour) key = option.dataset.inspColour;
+      // Legacy palette options can store the literal in data-insp-colour.
+      // Sync only when the selection changes, never while typing a new code.
+      var literal = String(key || '').replace(/^own_/, '#');
+      if (select.value && code.lastPick !== key && document.activeElement !== code &&
+          /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(literal)) code.value = literal.toUpperCase();
+      code.lastPick = key;
       var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
       if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
       if (!role && key === 'Theme card') role = 'card_background';
@@ -519,8 +525,25 @@ export const inspectorLayoutScript = `(function () {
       var long = text.includes('\\n') || Math.ceil(pen.measureText(text).width) > room;
       cell.toggleAttribute('data-long-message', long);
       if (!window.CSS?.supports?.('field-sizing', 'content')) {
-        box.style.height = 'auto';
-        if (long) box.style.height = (box.scrollHeight + 2) + 'px';
+        // Measure outside the observed inspector. A temporary 'auto' on
+        // the live field would queue another layout pass on every read.
+        var sizeKey = JSON.stringify([long, text, style.width, style.font, style.lineHeight]);
+        if (box.messageSizeKey === sizeKey) return;
+        box.messageSizeKey = sizeKey;
+        var height = 'auto';
+        if (long) {
+          var probe = box.cloneNode(false);
+          probe.removeAttribute('id');
+          probe.value = text;
+          probe.style.cssText = 'position:fixed;visibility:hidden;height:0;min-height:0;box-sizing:border-box';
+          ['width','font','lineHeight','whiteSpace','overflowWrap','padding','border','letterSpacing'].forEach(function (key) {
+            probe.style[key] = style[key];
+          });
+          document.body.appendChild(probe);
+          height = (probe.scrollHeight + 2) + 'px';
+          probe.remove();
+        }
+        if (box.style.height !== height) box.style.height = height;
       }
     }
     function messageLabels(entry) {
@@ -572,6 +595,9 @@ export const inspectorLayoutScript = `(function () {
           if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
+          if (el.matches('.form-label') && text === 'Overlay colour' && el.closest('[data-insp-control="part-beforeafter/style/overlay-colour"]')) short = 'Label colour';
+          if (el.matches('.form-label') && text === 'Fill colour' && el.closest('[data-insp-control="part-ring-loader/style/fill-colour"]')) short = 'Ring colour';
+          if (text === 'Box corner radius' && el.closest('[data-part-fold="Corners"]')) short = 'All corners';
           if (entry.dataset.inspEntry === 'part-car' && el.matches('[data-part-caption]') && text === 'Columns') short = 'Answers per row';
           if (el.matches('label:has(input[name=lg-l3-stick])') && Object.hasOwn(listNames,text)) short = listNames[text];
           if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) {
@@ -630,7 +656,8 @@ export const inspectorLayoutScript = `(function () {
           // Keep each stage's picker and its original handlers together.
           var more = document.createElement('details');
           var title = document.createElement('summary');
-          title.textContent = 'More';
+          title.textContent = 'Picture link';
+          input.setAttribute('aria-label', title.textContent);
           more.appendChild(title);
           while (cell.firstChild) more.appendChild(cell.firstChild);
           cell.appendChild(more);
@@ -704,14 +731,14 @@ export const inspectorLayoutScript = `(function () {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
         if (group.hasAttribute('data-part-fold')) {
           group.querySelectorAll(':scope > [data-look-key] > [data-part-caption],:scope > [data-look-preset] > [data-part-caption]').forEach(function (label) {
-            label.toggleAttribute('data-fold-repeat', label.textContent.trim() === heading);
+            label.toggleAttribute('data-fold-repeat', !label.parentElement.querySelector('[data-here-dot]') && label.textContent.trim() === heading);
           });
         }
         var first = Array.from(group.children).find(function (row) {
           return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row);
         });
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
-        var repeat = caption && !caption.children.length && caption.textContent.trim() === heading;
+        var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && caption.textContent.trim() === heading;
         if (group.repeatLabel && group.repeatLabel !== caption && !group.repeatLabel.hasAttribute('data-part-caption')) group.repeatLabel.removeAttribute('data-fold-repeat');
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
@@ -821,6 +848,13 @@ export const inspectorLayoutScript = `(function () {
               if (parent.matches('.lg-insp-group')) parent.toggleAttribute('data-insp-empty', !filled(parent));
             }
           }
+        });
+        entry.querySelectorAll('[data-l2=units-start-row]:has(>label:not([hidden])>input[type=radio])').forEach(function (row) {
+          var group = document.createElement('div');
+          group.setAttribute('role','radiogroup');
+          group.setAttribute('aria-label','Start in');
+          row.querySelectorAll(':scope > label:has(>input[type=radio])').forEach(function (label) { group.appendChild(label); });
+          row.appendChild(group);
         });
         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
         entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {

@@ -1290,7 +1290,7 @@ ${v2 ? `      if (view.widgetControl && (target.hasAttribute('data-insp-input') 
     // Tabs and disclosures can reveal a field without populating another part.
     var panel = document.querySelector('[data-insp-root]');
     if (panel) observer.observe(panel, {
-      subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'disabled', 'readonly', 'inert']
+      subtree: true, attributes: true, ${v2 ? 'childList: true, ' : ''}attributeFilter: ['hidden', 'open', 'disabled', 'readonly', 'inert']
     });
   }
 

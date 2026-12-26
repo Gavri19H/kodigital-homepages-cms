@@ -271,16 +271,40 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const field = panel.querySelector('[data-insp-control="' + id + '"]');
       return field?.heightWidget || field;
     };
+    function attachShortcut(field: any, exact: any) {
+      const marker = doc.createComment("original field");
+      const owner = field.parentElement.hasAttribute("data-insp-look-held") ? field.parentElement : field;
+      owner.before(marker);
+      exact.appendChild(owner);
+      const number = field.querySelector('input[type="number"][data-insp-input]');
+      // The original pixel field may have a different range. If it
+      // supplied the current value, let it keep collecting until cleared.
+      const numeric = number && field.dataset.inspType === "num";
+      field.setAttribute("data-part-shortcut", numeric ? (number.value ? "original" : "empty") : "choices");
+      restore.push(() => { marker.replaceWith(owner); field.removeAttribute("data-part-shortcut"); });
+    }
     const names = new Map<any, string>();
     for (const tab of data.model.tabs) for (const preset of tab.presets) {
       if (preset.singleChoice) presets.get(preset.control)?.setAttribute("data-single-choice", "");
     }
-    // Alignment on the card is the layout shortcut. Keep its original
-    // writer on Phone and use the look list for explicit overrides.
-    if (entry === "part-card" && data.role === "info_card") {
-      const field = original(entry + "/style/more-placement/alignment");
+    // Do not bring a second copy of a mapped field back into the same
+    // fold on a role change. Its own role supplies the stored value, exact
+    // editor, desktop twin and reset. Leave unmapped legacy controls alone.
+    const available = new Set(Array.from<any>(panel.querySelectorAll("[data-here-role] option")).map(o => o.value));
+    for (const map of data.otherControls || []) {
+      const field = original(map.id);
+      if (!available.has(map.role) || !field?.closest("[data-part-fold]")) continue;
+      if (map.keys.some((key: string) => keys.has(key) && ["box.border.width", "box.border.colour",
+          "text.size", "text.line_height", "text.colour", "box.corners.all"].includes(key))) hold(field);
+    }
+    // Use one alignment list. The legacy layout buttons supply the
+    // selection until an explicit element or desktop override takes over.
+    if ((entry === "part-card" && data.role === "info_card") ||
+        /^part-(choice|multi-select|picture-answers|picture|car|button)$/.test(entry)) {
+      const field = original(entry + "/style/more-placement/alignment") || original(entry + "/style/more-style/alignment") ||
+        original(entry + "/style/alignment");
       const row = keys.get("place.align");
-      if (field && row) {
+      if (field && row && !presets.has(field.dataset.inspControl) && field.querySelector("[data-insp-option]")) {
         const sync = () => {
           const select = row.querySelector("select");
           if (!select || select.partOptions) return;
@@ -295,6 +319,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           }
           if (row.dataset.lookEditing.endsWith("@desktop") || row.querySelector("[data-here-dot]")) return;
           for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
+          if (entry !== "part-card") return;
           select.addEventListener("change", (event: any) => {
             const button = buttons.get(select.value);
             if (!button) return;
@@ -400,16 +425,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (map.compound && !preset && !map.choices?.length && !map.id.includes("/animation/")) {
         // A drag range, row action or a relative size cannot be replaced by
         // a pixel field. Keep the live widget with its exact counterpart.
-        const marker = doc.createComment("original field");
-        const owner = field.parentElement.hasAttribute("data-insp-look-held") ? field.parentElement : field;
-        owner.before(marker);
-        exact.appendChild(owner);
-        const number = field.querySelector('input[type="number"][data-insp-input]');
-        // The original pixel field may have a different range. If it
-        // supplied the current value, let it keep collecting until cleared.
-        const numeric = number && field.dataset.inspType === "num";
-        field.setAttribute("data-part-shortcut", numeric ? (number.value ? "original" : "empty") : "choices");
-        restore.push(() => { marker.replaceWith(owner); field.removeAttribute("data-part-shortcut"); });
+        attachShortcut(field, exact);
         if (caption && !names.has(exact)) names.set(exact, caption);
         continue;
       }
@@ -464,7 +480,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
       const label = row.querySelector(":scope > span:not([data-here-dot],[data-look-control],[data-look-input])");
       const presetCaption = id && original(id)?.querySelector(".form-label")?.textContent;
-      const name = presetCaption || names.get(row) || compact[key] || label?.textContent || "";
+      const name = (presetCaption || names.get(row) || compact[key] || label?.textContent || "").trim();
       if (label) {
         label.setAttribute("data-part-caption", "");
         const words = key.startsWith("place.above_after.") ? name.replace(/^Space above after (an? )?/i, "") : captions[name] || name;
@@ -477,6 +493,15 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         "size.min_height": "Minimum height", "size.max_width": "Maximum width",
       };
       if (label && dimensions[key] && /^(Width|Height)$/i.test(name)) label.textContent = dimensions[key];
+      // A preset can be named after its whole group. The exact row
+      // still needs a visible caption, including when Reset is present.
+      const specific: Record<string, string> = {
+        "box.fill.colour": "Fill colour", "box.border.colour": "Border colour",
+        "size.height": "Element height", "size.min_height": "Minimum height",
+      };
+      if (label && specific[key] && (!name || order.includes(label.textContent))) label.textContent = specific[key];
+      if (label && !label.textContent.trim()) label.textContent = data.model.tabs
+        .flatMap((t: any) => t.keys).find((setting: any) => setting.key === key)?.label || name;
       const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name))
         || entry === "part-trust" && (key === "box.fill.colour" || name === "Background colour")
         || entry === "part-car" && key === "place.columns"
@@ -493,6 +518,22 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Gap after page").appendChild(row);
       else place(tab, row, key + " " + name, common);
       moved.push(row);
+    }
+    // Unmapped relative choices have no lossless conversion to pixels
+    // (e.g. a fluid slide title). Keep them with the exact editor under
+    // one heading, using the same shortcut lifecycle as mapped widgets.
+    for (const row of moved) {
+      const group = row.closest("[data-part-fold]");
+      const label = row.querySelector("[data-part-caption]");
+      if (!group || !label || !row.dataset.lookKey) continue;
+      for (const field of group.querySelectorAll(":scope > [data-insp-control],:scope > [data-insp-look-held]:not([hidden]) > [data-insp-control]")) {
+        const caption = field.querySelector(":scope > .form-label")?.textContent.trim();
+        if (!caption || caption !== label.textContent.trim()) continue;
+        const id = field.dataset.inspControl;
+        const mapping = data.controls?.find((m: any) => m.id === id);
+        if (mapping?.keys.includes(row.dataset.lookKey) && !mapping.compound) { hold(field); continue; }
+        attachShortcut(field, row);
+      }
     }
     // Relative answer sizes and exact pixels have separate storage and
     // resets. Keep both writers together under a single caption.

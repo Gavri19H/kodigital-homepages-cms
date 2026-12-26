@@ -108,7 +108,7 @@ export const ownColoursScript = `
       list.setAttribute('data-insp-saved-colours', '');
       var note = document.createElement('output');
       note.setAttribute('aria-live', 'polite');
-      (look ? [add, list, note] : [picker, code, add, list, note]).forEach(function (el) { body.appendChild(el); });
+      (look ? [list, note] : [picker, code, add, list, note]).forEach(function (el) { body.appendChild(el); });
       // Rating hides the theme selector until Custom is picked. Off theme is an independent choice.
       var parent = select.closest('.lg-insp-colour') || select.closest('label[data-mode-fields]') || select;
       if (compact) {
@@ -194,11 +194,7 @@ export const ownColoursScript = `
       }
       picker.addEventListener('change', function () { choose(picker.value); });
       if (look) {
-        function available() { add.disabled = !/^#[a-f0-9]{6}$/i.test(code.value); }
-        code.addEventListener('input', available);
-        code.addEventListener('change', available);
-        available();
-        select.inspectorColours = { sync: available, host: host, note: note };
+        select.inspectorColours = { sync: function () { picker.disabled = !!blocked(); }, host: host, note: note };
         return;
       }
       select.addEventListener('change', sync);
@@ -220,7 +216,7 @@ export const ownColoursScript = `
         list.textContent = '';
         // Pop-ups accept four live background/text pairs. Copy any other theme colour as a
         // literal so the visitor can pick legible ink without inventing a new role pair.
-        if (id === 'part-popup/style/panel-colour' || id === 'part-exit-offer/style/panel-colour') {
+        if (look || id === 'part-popup/style/panel-colour' || id === 'part-exit-offer/style/panel-colour') {
           var labels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
           var bridge = ${jsonForScriptTag(THEME_RECORD_ROLE_TO_TOKEN_ROLE)};
           var record = session ? draftRecord(session) : {};

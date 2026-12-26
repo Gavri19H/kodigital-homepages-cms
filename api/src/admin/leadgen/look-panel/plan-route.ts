@@ -208,6 +208,14 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     // Only the Studio draft needs ownership information. Use the same resolved
     // rows as the plan, including the Text kind and desktop destinations.
     if (draft && entry && role && changes === undefined) {
+      // A different role still owns its mapped originals. Keep that
+      // ownership when switching the picker, including companion keys.
+      reply["otherControls"] = partRows.flatMap(r => {
+        if (r.entry !== entry || r.kind !== "look" || r.role === role) return [];
+        const targets = rowDestinations(r);
+        return targets.length && targets.every(t => t.role === r.role)
+          ? [{ id: r.control, role: r.role, keys: targets.map(t => t.key) }] : [];
+      });
       reply["controls"] = partRows.flatMap(r => {
         if (r.entry !== entry) return [];
         const targets = r.kind === "look" ? rowDestinations(r)

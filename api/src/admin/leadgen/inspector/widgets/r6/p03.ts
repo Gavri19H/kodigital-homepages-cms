@@ -359,7 +359,7 @@ const fieldScript = `
     }
     var rows = cloneRecord(displayed);
     var list = element(slot, 'ol', fieldLabel(ctx));
-    var add = button(slot, countries ? '+ Add a country (picks one of the typing patterns)' : '+ Add an ending', function () {
+    var add = button(slot, countries ? '+ Add country' : '+ Add an ending', function () {
       rows.push(countries ? { iso: '', pattern: 'nanp' } : '');
       draw();
       var fields = list.querySelectorAll('input');
@@ -382,7 +382,7 @@ const fieldScript = `
           if (countries) item.iso = input.value.trim().toUpperCase();
           else rows[index] = input.value;
         });
-        button(row, 'Remove ' + (countries ? 'country' : 'ending') + ' ' + (index + 1), function () {
+        button(row, countries ? 'Remove' : 'Remove ending ' + (index + 1), function () {
           rows.splice(index, 1);
           draw();
           api.onInput(ctx.controlId);

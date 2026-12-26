@@ -91,7 +91,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const merged = !!root.closest?.("[data-builder-studio]") || !!root.ownerDocument.querySelector?.("[data-builder-studio] [data-insp-root]");
   const failed = "Not changed. Try again.";
   // A single edit can clear competing settings first. Report it at the value the person entered.
+  const feedbackKeys = new Map<string, string>();
   function editedKey(pending: Waiting) {
+    const target = feedbackKeys.get(id(pending));
+    if (target) return target;
     const keys = Object.keys(pending.edits).reverse();
     return keys.find(key => pending.edits[key] != null) || keys[0]!;
   }
@@ -115,16 +118,19 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (!typing) return;
     if (field && field !== active) field.dispatchEvent(new win.Event("change", { bubbles: true })); else active?.blur();
   }
+  let timingInput: any;
   // Merged rows live in the part's own disclosures, outside the role picker.
   root.ownerDocument.addEventListener?.("input", (event: any) => {
     if (event.target.closest?.("[data-part-start]")) {
-      studio.typing(true);
+      timingInput = event.target;
+      unsettled();
     } else if (event.target.closest?.("[data-insp-entry^=part-] [data-look-key]")) editing = event.target;
   }, true);
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
   function unsettled() {
     const left = live();
-    studio.typing(typing || left.length > 0);
+    studio.typing(typing || left.length > 0 || pendingTiming.size > 0 ||
+      !!(timingInput?.isConnected && root.ownerDocument.activeElement === timingInput));
     // The sentence of a stopped Save goes with the last value it speaks of.
     const said = left.length ? null : root.ownerDocument.getElementById?.("lg-section-error");
     if (said && (/^Different here: /.test(said.textContent) || said.textContent === failed)) { said.textContent = ""; said.hidden = true; }
@@ -160,12 +166,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const h = live().find(one => reasons[id(one)] === undefined);
       if (!h) return;
       const node = () => partOf(h.qid).node, seen = JSON.stringify(node());
-      let reply: any, message = "", left: Record<string, unknown> | undefined;
+      let reply: any, message = "", refusedKey = "", left: Record<string, unknown> | undefined;
       try {
         reply = await plan(h.qid, node().type, h.funnelId, h.role, h.edits);
         if (merged && reply.refused?.length) {
           const bad = reply.refused.find((r: any) => !r.held) || reply.refused[0];
-          const key = bad.key.split("@")[0];
+          const key = String(bad.key).split("@")[0]!;
+          refusedKey = Object.hasOwn(h.edits, bad.key) ? bad.key :
+            Object.keys(h.edits).find(k => k.split("@")[0] === key) || "";
           const field = models[h.role]?.tabs.flatMap(t => t.keys).find(k => k.key === key);
           message = field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
         }
@@ -180,6 +188,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       // Typed further, taken back, or the part edited elsewhere meanwhile: this answer is not about what stands there now.
       const now = all().find(same(h));
       if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
+      if (reply && !left) feedbackKeys.delete(id(h));
+      if (refusedKey) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), refusedKey);
       if (!reply) reasons[id(h)] = message;
       else {
         const rest = all().filter(one => one !== now);
@@ -231,6 +241,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       show(at.qid, at.role, "");
     }
     delete reasons[id(next)];
+    // No server key exists on a lost reply. Remember the edit itself,
+    // including Reset, even when it replaced an earlier property.
+    if (before && !reasons[id(before)]) feedbackKeys.delete(id(before));
+    feedbackKeys.set(id(next), key);
     own = true;
     // A chip gives several values in one go: they are one change, and one Undo step.
     try { studio.hold([...all().filter(h => h !== before), next], step); unsettled(); } finally { own = false; }
@@ -289,7 +303,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const pendingTiming = new Set<Promise<void>>();
   // Reads belong to mounts, but edits are ordered across all mounts.
   const latestTiming = new Map<string, symbol>();
-  inspector.partLookTiming = function (node: any, host: any, original: () => void) {
+  inspector.partLookTiming = function (node: any, host: any, original: () => void, retryRead: () => void) {
     const qid = node.question_id, role = timingElement(node);
     if (!studio.state().public_id || !role) return original();
     const at = { qid, type: node.type, name: studio.nameOf(node), role, funnelId: undefined as string | undefined };
@@ -326,7 +340,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     })().catch(() => { supported = false; });
     const store = (key: string, value: any) => {
       if (supported) change(at, key, value);
-      else {
+      else if (!key.endsWith("@desktop")) {
         const motion = ((node.props ??= {}).dyn ??= {}).motion ??= {};
         if (key.startsWith("motion.in.start")) {
           if (value == null || value === "show") delete motion.start;
@@ -343,6 +357,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const draft = { props: { dyn: { motion } } };
       for (const child of Array.from<any>(host.children)) child.remove();
       const edit = (key: string, value: unknown) => {
+        if (suffix && !supported) return;
         values[key] = value;
         touched.add(key);
         timingNotice?.remove();
@@ -354,7 +369,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
             if (latestTiming.get(address(key)) === ticket) store(key, value);
           });
           pendingTiming.add(job);
-          job.finally(() => pendingTiming.delete(job));
+          job.finally(() => { pendingTiming.delete(job); unsettled(); });
         }
       };
       const sync = inspector.partTiming(draft, host, () => {
@@ -382,9 +397,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const toggle = add(host, "button", "Desktop");
       toggle.type = "button";
       toggle.setAttribute("data-timing-desktop", "");
-      toggle.disabled = !loaded || !supported;
+      toggle.disabled = !loaded || (!supported && !desktop);
       toggle.setAttribute("aria-pressed", String(desktop));
-      toggle.addEventListener("click", () => { desktop = !desktop; drawTiming(); });
+      toggle.addEventListener("click", () => { desktop = !desktop;
+        if (!supported) {
+          for (const child of Array.from<any>(host.children)) child.remove();
+          original();
+        } else drawTiming(); });
       const rows = Array.from<any>(host.children);
       for (const [index, key] of [start, delay].entries()) {
         const row = add(host, "div");
@@ -399,6 +418,18 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => { edit(key, null); if (host.isConnected) drawTiming(); });
+      }
+      if (suffix && !supported) {
+        for (const field of host.querySelectorAll("select,input,[data-look-reset]")) field.disabled = true;
+        if (loaded) {
+          add(host, "span", "Not loaded. Try again.");
+          const retry = add(host, "button", "Retry");
+          retry.type = "button";
+          retry.addEventListener("click", () => {
+            retry.blur();
+            win.setTimeout(retryRead, 0);
+          });
+        }
       }
       inspector.refreshMotion?.();
       const h = pending();
@@ -419,7 +450,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           host.addEventListener("focusout", () => win.setTimeout(applyRead, 0), { once: true });
           return;
         }
-        if (supported) drawTiming();
+        if (supported || desktop) drawTiming();
         else {
           for (const child of Array.from<any>(host.children)) child.remove();
           original();
@@ -518,14 +549,25 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       let data: any;
       // An answer can put a value into the section meanwhile: what is drawn is what stands there now.
       let asked;
-      do { asked = lookNow(); data = await plan(qid, partType, funnelId, role); } while (turn === generation && mine === loads && lookNow() !== asked);
+      do {
+        asked = lookNow();
+        data = await plan(qid, partType, funnelId, role);
+        // Never move an original field under the caret. Recheck the draft
+        // after blur has collected it, including a Tab into another field.
+        while (home && turn === generation && mine === loads) {
+          if (pressed) { await pressed; continue; }
+          const field = root.ownerDocument.activeElement;
+          if (!field || !home.contains(field) || !field.matches("input,textarea,select,[contenteditable]")) break;
+          await new Promise<void>(done => field.addEventListener("blur", () => win.setTimeout(done, 0), { once: true }));
+        }
+      } while (turn === generation && mine === loads && lookNow() !== asked);
       if (turn !== generation || mine !== loads) return;
       if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
       shown = asked;
       timingId = qid;
       timingRole = role;
       inherited.set(qid + ":" + role, data.grey || {});
-      desktop = false;
+      if (!root.ownerDocument.querySelector?.("[data-part-start]")) desktop = false;
       inspector.refreshMotion?.();
       const model: LookPanelRole = models[role] = data.model;
       const at = { qid, type: partType, name: studio.nameOf(selected), role, funnelId };
@@ -544,7 +586,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         // The band preset takes its fill from the funnel even on an older Title.
         oldColours.delete("box.fill.colour");
         grey["text.colour"] = "button_primary_text";
-        if (oldColours.has("text.colour")) display["text.colour"] = grey["text.colour"];
+        // A saved literal remains editable even where the band supplies
+        // the inherited text role. Only substitute a named role.
+        if (oldColours.has("text.colour") && !/^#[a-f0-9]{6,8}$/i.test(String(display["text.colour"])))
+          display["text.colour"] = grey["text.colour"];
       }
       draw(tabs, {
         role, model, kinds,
