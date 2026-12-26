@@ -52,14 +52,12 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
     c.note(`A sent [${a.sent.map(r => `${r.method} ${r.path.split("/")[1]} ${r.status}`).join(", ")}]`);
     await close(a);
   });
-  row("T53.2-5 bare theme: a look and Stays for of the funnel's own, the look emptied, then Stays for", async c => {
-    const at = await place(kit, undefined, { bare: true, own: { style: "solid" } }), a = await openWindow(kit, at, "funnel", "A");
+  // A choice can't be emptied on this page (a second press leaves it picked): picking what the theme says gives it back.
+  row("T53.2-5 last value: a look and Stays for of the funnel's own, the look back to the theme's, then Stays for emptied", async c => {
+    const at = await place(kit, undefined, { own: { style: "solid", corner: "rounded" } }), a = await openWindow(kit, at, "funnel", "A");
     await type(a, "5"); took(c, a, await save(a));
     c.note(`own at the start ${JSON.stringify(await funnelOwn(kit, at))}`);
-    // A picked choice is emptied by pressing it once more.
-    await a.page.locator('[data-insp-control$="short-messages/style"]:visible [data-insp-option="Solid"]').first().click(); await a.page.waitForTimeout(300);
-    c.note(`pressed once more it shows ${JSON.stringify(await shows(a))}`);
-    if ((await shows(a)).style === "Solid") { await pick(a, { style: "Soft" }); c.note("a choice can't be emptied here: Soft, the standard, picked instead"); }
+    await pick(a, { style: "Soft" });
     const one = await save(a); took(c, a, one);
     c.note(`then own ${JSON.stringify(await funnelOwn(kit, at))}`);
     await empty(a); const last = await save(a);
@@ -80,7 +78,11 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
     // Pressed by script: the panel's inner tabs may be closed, and they aren't what is asked here.
     await card.locator("[data-look-kind-toggle]").evaluate((e: any) => e.click());
     const reset = card.locator("[data-look-key]").filter({ has: p.locator("[data-look-note]") }).locator("[data-look-reset]");
-    await reset.first().waitFor({ state: "attached" });
+    for (let i = 0; i < 20 && !await reset.count(); i++) {
+      await card.locator("[data-look-tab-toggle], [data-look-tab]").evaluateAll(all => all.forEach((e: any) => { if (/^BUTTON$/.test(e.tagName)) e.click(); }));
+      await p.waitForTimeout(400);
+    }
+    if (!await reset.count()) throw new Error(`set-up: no row with a note; the panel: ${await card.evaluate((e: any) => e.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 500))}`);
     c.note(`rows with a note: ${JSON.stringify(await card.locator("[data-look-key]").filter({ has: p.locator("[data-look-note]") }).evaluateAll(all => all.map(e => `${e.getAttribute("data-look-key")}: ${e.querySelector("[data-look-note]")!.textContent}`)))}`);
     await reset.first().evaluate((e: any) => e.click()); await p.waitForTimeout(300);
     await card.locator("[data-look-save]").evaluate((e: any) => e.click()); await p.waitForTimeout(2500);
