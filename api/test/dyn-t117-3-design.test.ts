@@ -9,6 +9,8 @@ const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minim
 type Rule = (typeof RULES)[number];
 const at = (key: string) => `[data-t117=${key}]`;
 const BAR: Region = { root: at("bar"), content: "[data-t117-name]", fits: true };
+/** With something unsaved: the dot is the section editor's own one, ordered by the lead, so this one element is left out; its look is asked in T117.4 row 6. */
+const DOTTED: Region = { ...BAR, content: BAR.content + ", .studio-unsaved" };
 const TABS: Region = { root: at("tabs"), tabs: FIVE, tabsAt: at("tabs") + " [data-t117-item]", fits: true };
 const rowOf = (tab: string): Region => ({ root: at("row"), tabs: ROWS[tab]!, tabsAt: at("row") + " [data-t117-item]", fits: true });
 
@@ -111,7 +113,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
     await settle(page); await bar(page); await top(page);
     if (s.own === "name" && width < 800) await page.evaluate(`document.querySelector("${at("name")}").scrollIntoView({ block: "start" })`);
     if (!i) await picture(page, s.name);
-    const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
+    const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, s.fresh || s.typed ? DOTTED : BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
     for (const r of R) for (const f of await judge(page, r)) note(f.rule === "Clear" ? "Funnel editor" : f.rule, [`${label || s.tab}, ${r.root.slice(11, -1)}: ${f.says}`]);
     note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label)); if (s.own === "name") note("Look", await hintRule(page)); if (s.own === "checks") note("Words", await stepRule(page)); if (s.typed) note("Funnel editor", await typedRule(page, was)); if (s.fresh) note("Look", await newRule(page)); if (!s.own) note("Look", await lineRule(page, first, s.tab));
     if (i) continue;
