@@ -133,7 +133,7 @@ async function openShop(order: Order) {
   const app = order.identity === "App account", split = order.shape === "SPLIT";
   const side = new Cards([{ appId: "100000000000000000000001", ref: REF, introRef: REF + "first", name: "Four", weeks: 4, price: { regular: CENTS } }], undefined, buyer);
   const sqlite = createDb(), { kv, store } = makeKvStub(), posts: string[] = [], trouble: string[] = [], purchases: string[] = [];
-  const state = { finalized: 0, held: 0, answered: 0, open: 0, refuse: !!order.refused };
+  const state = { finalized: 0, held: 0, answered: 0, open: 0, refuse: !!order.refused, finalizeFails: false };
   Object.assign(kv, { list: async ({ prefix = "" } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix)).map(name => ({ name })), list_complete: true, cursor: "" }),
     getWithMetadata: async (key: string, options?: unknown) => ({ value: await (kv as Any).get(key, options), metadata: null, cacheStatus: null }) });
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t61-fixture", CACHE: kv } as unknown as Env;
@@ -195,6 +195,7 @@ async function openShop(order: Order) {
           state.answered++;
           return;
         }
+        if (state.finalizeFails && post && url.pathname === "/lg/dyn/pay/stripe/finalize") return await route.fulfill({ status: 500, contentType: "application/json", body: "{}" }).catch(() => {});
         const inner = new Request(url, { method: request.method(), headers: { ...await request.allHeaders(), "cf-connecting-ip": "192.0.2.61" }, body: request.method() === "GET" ? undefined : request.postDataBuffer() as Any });
         Object.defineProperty(inner, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
         const reply = await worker.fetch(inner as never, env as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never), body = Buffer.from(await reply.arrayBuffer());
@@ -483,5 +484,27 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
     });
     // Not asked on the page: what stands in the lists is only written down.
     it("note: what the lists hold", () => { say(`T61 | NOTE ${name} | ${JSON.stringify(seen.at("at the end").lists)}`); });
+  });
+
+  // Kept apart from the page's rows, and measured, not judged: paid at the card company, but the worker never confirms it.
+  if (shape === "with Order summary" && !trial) describe.skipIf(!hasBrowser)(`T61.1 ${name}, NOTE finalize fails for good`, () => {
+    const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} finalize fails`, async (s, story, step) => {
+      const again = s.page.getByRole("button", { name: /^try again$/i }).filter({ visible: true });
+      s.state.finalizeFails = true;
+      await s.page.locator(".lg-dyn-pay-submit:visible").first().click();
+      await again.first().waitFor({ timeout: 45_000 }).catch(() => { story.notes.first = "no Try again came"; });
+      await step("the first is stuck", await s.quiet());
+      story.notes.second = await s.tryPay();
+      await s.page.waitForTimeout(5000);
+      await step("Pay in the second", await s.quiet());
+      s.state.finalizeFails = false;
+      story.notes.agains = String(await again.count());
+      await again.first().click({ timeout: 5000 }).catch(() => { story.notes.again = "no Try again to press"; });
+      await s.page.waitForTimeout(3000);
+      await step("Try again in the first", await s.quiet());
+    });
+    it("note: what the lists hold", () => {
+      for (const what of ["the first is stuck", "Pay in the second", "Try again in the first"]) say(`T61 | NOTE ${name} finalize fails | ${what} | ${JSON.stringify(seen.at(what).lists)}`);
+    });
   });
 }
