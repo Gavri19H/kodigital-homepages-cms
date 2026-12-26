@@ -172,7 +172,7 @@ async function open(width: number, scratch: boolean) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = "http://" + host + ":" + (server.address() as AddressInfo).port;
   async function window() {
-    const page = await browser.newPage(reader(width));
+    const page = await (await browser.newContext(reader(width))).newPage();
     page.setDefaultTimeout(6000);
     page.on("dialog", d => d.accept());
     await page.context().route(/^https?:/, route => {
@@ -189,16 +189,18 @@ async function open(width: number, scratch: boolean) {
     await ready();
   }
   async function ready() {
-    await expect.poll(() => editor.locator("[data-preview-in]").inputValue(), { timeout: 6000 }).toBe(f.public_id);
+    // ready() also runs in beforeAll, where expect.poll isn't allowed.
+    for (let i = 0; i < 120 && await editor.locator("[data-preview-in]").inputValue() !== f.public_id; i++) await editor.waitForTimeout(50);
+    expect(await editor.locator("[data-preview-in]").inputValue()).toBe(f.public_id);
     expect(await editor.locator("[data-preview-frame]").isChecked()).toBe(true);
     const size = editor.locator('[data-canvas-switch="' + (width === 390 ? "mobile" : "desktop") + '"]');
     if (await size.getAttribute("aria-pressed") !== "true") await size.click();
     await canvas.locator("#lg-studio-canvas-render").waitFor();
-    await editor.waitForLoadState("networkidle");
+    await quiet(editor);
   }
   async function progress() {
     await editor.goto(origin + "/admin/leadgen" + q + "/edit?funnel=" + f.public_id);
-    await editor.waitForLoadState("networkidle");
+    await quiet(editor);
     await editor.locator("[data-tab=templates]:visible").first().click();
     await editor.locator("[data-template-view=settings]:visible").first().click();
     await editor.locator("[data-insp-screen=theme-progress]:visible").first().click();
@@ -209,7 +211,7 @@ async function open(width: number, scratch: boolean) {
       editor.locator("#lg-variant-save").click(),
     ]);
     expect(saved.ok(), await saved.text()).toBe(true);
-    await editor.waitForLoadState("networkidle");
+    await quiet(editor);
   }
   let visitor: Page | undefined;
   async function visit(extras = false) {
@@ -279,9 +281,23 @@ async function selectPart(p: Page, id: string, tab: string) {
   await p.locator('[data-outline-qid="' + id + '"] [data-outline-row]:visible').first().click();
   await p.locator('[data-insp-tab-btn="' + tab + '"]:visible').first().click();
 }
+// Play's own button stands on the developer page of the section, in a tab beside the editor.
+// The canvas frame loads itself again, after which Chromium may never report the page as idle.
+const quiet = (p: Page) => p.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {});
+let playTab: Page;
 async function play(p: Page) {
-  await p.locator("[data-play-screen]").click();
-  return p.frameLocator('iframe[title="Play this screen"]').frameLocator('iframe[title="Playing screen"]');
+  const at = new URL(p.url()), funnel = at.searchParams.get("funnel")!;
+  const tab = playTab = await p.context().newPage();
+  tab.setDefaultTimeout(6000);
+  await tab.setViewportSize(p.viewportSize()!);
+  await tab.goto(at.origin + "/admin/leadgen/developer?section=" + at.pathname.split("/").at(-2) + "&quote_id=" + at.searchParams.get("quote_id"));
+  await tab.locator('[data-preview-in] option[value="' + funnel + '"]').waitFor({ state: "attached" });
+  await tab.locator("[data-preview-in]").evaluate((el: Obj, id) => {
+    if (el.value !== id) { el.value = id; el.dispatchEvent(new (globalThis as Obj).Event("change", { bubbles: true })); }
+  }, funnel);
+  await quiet(tab);
+  await tab.locator("[data-play-screen]").click();
+  return tab.frameLocator(".studio-play-surface iframe").frameLocator("iframe[srcdoc]");
 }
 // Oak uses the default Navy theme. Resolve its Accent independently of the text being tested.
 const accent = "rgb(232, 93, 38)";
@@ -293,7 +309,7 @@ async function emphasis(view: View, bold: boolean) {
     const result: { char: string; bold: boolean; color: string }[] = [];
     for (let t; (t = walker.nextNode());) {
       const s = doc.defaultView.getComputedStyle(t.parentElement);
-      for (const char of t.data.trim()) result.push({ char, bold: Number(s.fontWeight) >= 600, color: s.color });
+      for (const char of t.data.replace(/\s/g, "")) result.push({ char, bold: Number(s.fontWeight) >= 600, color: s.color });
     }
     return result;
   });
@@ -543,7 +559,7 @@ for (const width of [390, 1280]) {
         for (const view of [preview, visitor]) await checkCover(view, pattern);
       }, 30000);
       it("4 scratch " + pattern + " locally", async () => {
-        await scratchAll(lab.editor, preview);
+        await scratchAll(playTab, preview);
         await scratchAll(visitor, visitor);
       }, 30000);
     }
@@ -594,7 +610,7 @@ for (const width of [390, 1280]) {
         await expect.poll(() => picked(all.nth(1))).toBe(true);
       }
       await visitor.waitForTimeout(850); // Include the page’s delayed event flush.
-      await visitor.waitForLoadState("networkidle");
+      await quiet(visitor);
       expect(attempted).toEqual([]);
       expect(await all.locator("input[type=radio]:checked").count()).toBe(1);
       expect(await all.nth(1).locator("input[type=radio]").isChecked()).toBe(true);
