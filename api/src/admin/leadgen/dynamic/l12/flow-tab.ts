@@ -5,15 +5,19 @@ import { registerDynQuoteTab } from "../slots";
 const flowScript = (v2: boolean) => `(function () {
   var root = document.querySelector('[data-l12-flow]');
   if (!root) return;
-  function find(selector) { return root.querySelector(selector); }
+  function find(selector) { return root.querySelector(selector); }${v2 ? `
+  // The editor may already have moved the save bar outside the form.
+  function findInEditor(selector) {
+    return find(selector) || root.closest('#lg-quote-editor').querySelector(selector);
+  }` : ""}
   function field(name) { return find('[name="' + name + '"]'); }
   var controls = find('fieldset');
   var rows = find('[data-l12-links]');
   var screenRows = find('[data-l12-screens]');
   var versionRows = find('[data-l12-versions]');
   var prefillRows = find('[data-l12-prefill]');
-  var status = find('[data-l12-status]');${v2 ? `
-  var save = find('[data-l12-save]');
+  var status = ${v2 ? "findInEditor" : "find"}('[data-l12-status]');${v2 ? `
+  var save = findInEditor('[data-l12-save]');
   save.disabled = true;` : ""}
   var offer = field('force_offer');
   var mark = field('mark');
