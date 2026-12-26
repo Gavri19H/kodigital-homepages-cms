@@ -47,9 +47,9 @@ export const liveView: Surface = {kind:"live",root:"[data-part-card-confirm]",it
 // Text ranges catch a second line even when the button itself has a fixed
 // height. Compare with the clipping ancestors before judge tries scrolling.
 export async function review(page: Page, view: Surface): Promise<Finding[]> {
-  const { issues, names } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
+  const { issues, names, toggles } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
     const win = globalThis as any, doc = win.document, root = doc.querySelector(view.root);
-    const issues: Finding[] = [], names: string[] = [];
+    const issues: Finding[] = [], names: string[] = [], toggles:string[]=[];
     function fail(rule:string, what:string, value:unknown) {
       issues.push({rule, says: what + " " + JSON.stringify(value)});
     }
@@ -178,6 +178,13 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         if (r.left<canvas.left-.5 || r.right>canvas.right+.5 || r.top<canvas.top-.5 || r.bottom>canvas.bottom+.5)
           fail("Phone and computer","tool outside canvas",[name,r,canvas]);
         const s=css(e);
+        // These independent toolbar actions expose aria-pressed. They have
+        // button typography even though judge classifies them as choices.
+        if (e.matches('button[data-choice-act="badge"],button[data-choice-act="disabled"]')) {
+          toggles.push(name);
+          if (s.fontSize!=="11.5px" || s.fontWeight!=="600")
+            fail("Look","tool font expected 600 11.5px",[name,s.fontWeight,s.fontSize]);
+        }
         if (s.paddingTop!=="5px" || s.paddingBottom!=="5px" || s.paddingLeft!=="12px" || s.paddingRight!=="12px")
           fail("Look","tool padding",[name,s.padding]);
       } else if (view.kind==="live") {
@@ -234,12 +241,15 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         if (!found) fail("Controls","no switch label",box(control));
       }
     }
-    return {issues,names};
+    return {issues,names,toggles};
   },{view,groups,head,switchInput,liveNotice,menuAction});
   const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
-  return [...issues, ...twice(names), ...shared.filter(f=>!(view.kind==="tools" &&
-    f.rule==="Phone and computer" && (f.says.startsWith("stands past the edge: ") ||
-      view.pictureAnswer && page.viewportSize()?.width===390 && f.says.startsWith("buttons in several rows: "))))];
+  return [...issues, ...twice(names), ...shared.filter(f=>{
+    if (view.kind!=="tools") return true;
+    if (f.rule==="Look" && toggles.some(name=>f.says==="choice in 11.5 px instead of 10.5: "+name)) return false;
+    return !(f.rule==="Phone and computer" && (f.says.startsWith("stands past the edge: ") ||
+      view.pictureAnswer && page.viewportSize()?.width===390 && f.says.startsWith("buttons in several rows: ")));
+  })];
 }
 
 // T118 repair. Compare to ink and clickable controls, including neighbours.
@@ -322,13 +332,25 @@ export const refusedTile = {
 } as const;
 
 type Picked = "inside" | "card" | "next" | "route";
+type Named = Picked | "origin";
 type CanvasSelectors = {frame:string; phone:string; tags:string};
 const pond = '[data-lg-choice="pond"]';
 
+// Measure distance to the painted edges, including a tag straddling
+// a corner. A tag floating in the middle of a large part is still detached.
+function touches(tag:Bounds118, edge:Bounds118) {
+  const near=(at:number,start:number,end:number)=>start<=at+4 && end>=at-4;
+  return tag.left<edge.right && tag.right>edge.left &&
+    (near(edge.top,tag.top,tag.bottom) || near(edge.bottom,tag.top,tag.bottom)) ||
+    tag.top<edge.bottom && tag.bottom>edge.top &&
+    (near(edge.left,tag.left,tag.right) || near(edge.right,tag.left,tag.right));
+}
+
 // Work in unscaled iframe pixels. Include the inert corner squares as well
 // as live resize handles. A CSS outline lives outside its DOM rectangle.
-async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
-  const state=await withInk(page,({id,selectors,pond},glyphReader)=>{
+async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
+  const tagSelector=selectors.tags+",[data-selection-chrome]";
+  const state=await withInk(page,({id,selectors,pond,tagSelector},glyphReader)=>{
     const outer=(globalThis as any).document, iframe=outer.querySelector(selectors.frame);
     const doc=iframe.contentDocument, win=doc.defaultView;
     const css=(e:any)=>win.getComputedStyle(e);
@@ -351,17 +373,28 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
       marks.push({...r,name:"top frame",bottom:r.top+w},{...r,name:"bottom frame",top:r.bottom-w},
         {...r,name:"left frame",right:r.left+w},{...r,name:"right frame",left:r.right-w});
     };
-    const chrome=selectors.tags+",[data-selection-chrome],[data-m04-height-handle],[data-resize-handle],[data-field-resize-handle],[data-width-handle]";
+    const chrome=tagSelector+",[data-m04-height-handle],[data-resize-handle],[data-field-resize-handle],[data-width-handle]";
+    const nodes=[...doc.querySelectorAll(tagSelector)];
+    const tags:(Mark118 & {index:number})[]=[];
     const ignore=chrome+",[data-choice-ghost],[data-choice-x],script,style,option,template";
     const words=doc.createTreeWalker(doc.body,4);
-    const ink=glyphReader(doc), neighbours:Mark118[]=[];
+    const ink=glyphReader(doc), neighbours:Mark118[]=[], titles:Bounds118[]=[];
+    // These unique fixture labels can stand outside the framed control.
+    // Never adopt a preceding group heading or the next question's label.
+    const caption=id==="route" ? "Pick a trail" : id==="origin" ? "Origin" : null;
     while (words.nextNode()) {
       const n=words.currentNode, el=n.parentElement;
       if (!n.data.trim() || el.closest(ignore) || css(el).visibility!=="visible" || el.closest("[hidden]") ||
           css(el).display!=="contents" && !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
       const glyphs=ink(n);
       letters.push(...glyphs);
-      if (!root.contains(el)) neighbours.push(...glyphs);
+      if (glyphs.length && n.data.trim()===caption) {
+        const range=doc.createRange();
+        range.selectNodeContents(n);
+        titles.push(bounds(range.getBoundingClientRect()));
+        const label=el.closest(".lg-label,label");
+        if (label && visible(label)) titles.push(bounds(label.getBoundingClientRect()));
+      } else if (!root.contains(el)) neighbours.push(...glyphs);
     }
     const crosses=[...doc.querySelectorAll("[data-choice-x]")].filter(visible);
     for (const el of crosses) {
@@ -402,7 +435,9 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
       paints.push((e.className || e.tagName)+" "+fields.join(" "));
       if (e.matches("[data-choice-x],[data-lg-choice],[data-choice-ghost]")) continue;
       if (tag) {
-        marks.push({...bounds(r),name:"name tag "+(e.getAttribute("aria-label") || e.innerText)});
+        const mark={...bounds(r),name:"name tag "+(e.getAttribute("aria-label") || e.innerText).trim(),index:nodes.indexOf(e)};
+        tags.push(mark);
+        marks.push(mark);
       } else if (outline && s.outlineStyle!=="none" && s.outlineColor!=="rgba(0, 0, 0, 0)") {
         addFrame(bounds(r,outline+parseFloat(s.outlineOffset)),outline);
       } else if (e!==root && border && r.width>part.right-part.left-12 && r.height>part.bottom-part.top-12) {
@@ -412,15 +447,6 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
           Math.min(Math.abs(r.left+r.right-2*part.left),Math.abs(r.left+r.right-2*part.right))<28;
         marks.push({...bounds(r),name:e.matches("[data-m04-height-handle]") ? "height bar" : (mid ? "side handle " : "handle ")+marks.length});
       }
-    }
-    const tags=marks.filter(m=>m.name.startsWith("name tag"));
-    if (!tags.length) faults.push("no visible name tag");
-    for (const tag of tags) {
-      const near=frames.some(f=>tag.left<f.right && tag.right>f.left &&
-        Math.min(Math.abs(f.top-tag.bottom),Math.abs(tag.top-f.bottom))<=4);
-      if (!near) faults.push("name away from frame "+JSON.stringify({tag,frames}));
-      const line=neighbours.filter(l=>Math.min(tag.bottom,l.bottom)>Math.max(tag.top,l.top)+.1);
-      if (line.length) faults.push("name beside other words "+JSON.stringify({tag,line}));
     }
     if (!frames.length) faults.push("no visible selection frame "+JSON.stringify({part,marks}));
     if (!letters.length) faults.push("no letters");
@@ -432,13 +458,23 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
     const answer=doc.querySelector(pond);
     const ring=id!=="route" ? null : answer && visible(answer) && parseFloat(css(answer).outlineWidth)>0
       ? String(css(answer).outlineColor) : "missing";
-    return {part,phone,marks,frames,letters,paints,ring,faults};
-  },{id,selectors,pond});
-  const {part,phone,marks,frames,letters,paints,ring,faults}=state;
-  faults.push(...pickedClearance(part,phone,frames,marks,letters,id==="inside"));
+    return {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours};
+  },{id,selectors,pond,tagSelector});
+  const {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours}=state;
+  // A question owns its caption for attachment, but every letter of that
+  // caption is protected from overlap just like the rest of the drawing.
+  const nameFaults=pickedClearance(part,phone,[],tags,letters,false);
+  if (!tags.length) nameFaults.push("no visible name tag");
+  for (const tag of tags) {
+    if (![...frames,...titles].some(f=>touches(tag,f)))
+      nameFaults.push("name away from frame "+JSON.stringify({tag,frames,titles}));
+    const line=neighbours.filter(l=>Math.min(tag.bottom,l.bottom)>Math.max(tag.top,l.top)+.1);
+    if (line.length) nameFaults.push("name beside other words "+JSON.stringify({tag,line}));
+  }
+  faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
   const crosses=marks.filter(m=>m.name.startsWith("× "));
   faults.push(...pickedClearance(part,phone,[],marks.filter(m=>!crosses.includes(m)),crosses,false));
-  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone};
+  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults};
 }
 
 // Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
@@ -493,6 +529,81 @@ export async function readable(page:Page, selectors:CanvasSelectors, trail:boole
     if (missing.size) errors.push("no painted letters for "+JSON.stringify([...missing]));
     return errors;
   },{selectors,trail});
+}
+
+// Move the actual painted name, including names generated by ::after.
+// A second synthetic tag can be hidden by the editor's selection rules.
+async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:string,
+  before:Awaited<ReturnType<typeof decoration>>,errors:string[]) {
+  const {tags,tagSelector,letters,frames,phone}=before;
+  const tag=tags[0];
+  if (!tag) return; // already a finding
+  const width=tag.right-tag.left, height=tag.bottom-tag.top;
+  const node=await page.frameLocator(selectors.frame).locator(tagSelector).nth(tag.index).elementHandle({timeout:2000});
+  if (!node) throw Error("Canvas missing name for "+screen+" "+JSON.stringify(tag));
+  const original=await node.evaluate((e:any)=>e.getAttribute("style") as string|null);
+  const pane=page.locator(selectors.phone);
+  const scroll=await pane.evaluate((e:any)=>Number(e.scrollTop));
+  const move=async(what:string,left:number,top:number,match:string,word="")=>{
+    const at=await node.evaluate(async(e:any,{left,top})=>{
+      const win=e.ownerDocument.defaultView;
+      e.style.setProperty("transition","none","important");
+      e.style.setProperty("z-index","2147483647","important");
+      e.style.setProperty("translate","none","important");
+      const r=e.getBoundingClientRect();
+      e.style.setProperty("translate",(left-r.left)+"px "+(top-r.top)+"px","important");
+      await new Promise<void>(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+      return e.getBoundingClientRect().toJSON();
+    },{left,top});
+    const after=await decoration(page,id,selectors);
+    const moved=after.tags.find(t=>t.index===tag.index && t.name===tag.name);
+    const red=after.nameFaults.find(s=>s.startsWith(match) && s.includes(tag.name) &&
+      s.includes(word) && !before.nameFaults.includes(s));
+    if (moved && Math.abs(moved.left-left)<.5 && Math.abs(moved.top-top)<.5 && red)
+      noteBreak("Canvas",screen+" "+what,red);
+    else errors.push("missed "+what+" "+JSON.stringify({left,top,at,tags:after.tags,faults:after.nameFaults}));
+  };
+  const ink=(word:string)=>letters.filter(m=>m.name.startsWith(word+" ["));
+  try {
+    if (id==="origin" || id==="card") {
+      const word=id==="origin" ? "Plan the walk" : "Inside";
+      const line=ink(word), glyph=line[Math.floor(line.length/2)];
+      if (!glyph) errors.push("no ink for "+word);
+      else await move("name over "+word,glyph.left-width/2,glyph.top-height/2,"name tag "," covers "+word+" [");
+    }
+    if (id==="origin") return;
+    const edge=frames[0];
+    if (edge) {
+      const top=id==="next" || edge.bottom+10+height>phone.bottom ? edge.top-10-height : edge.bottom+10;
+      await move("name 10px from frame",edge.left,top,"name away from frame");
+    }
+    const word=id==="route" ? "End of trail" : "Town";
+    const line=ink(word);
+    if (!line.length) { errors.push("no ink beside "+word); return; }
+    const top=(Math.min(...line.map(l=>l.top))+Math.max(...line.map(l=>l.bottom))-height)/2;
+    const left=phone.right-width-8>Math.max(...line.map(l=>l.right)) ? phone.right-width-8 : 8;
+    if (line.some(l=>l.left<left+width && l.right>left)) {
+      errors.push("no room beside "+word+" "+JSON.stringify({tag,line}));
+      return;
+    }
+    // Town is below the tall picture. Bring that line into the Phone pane.
+    await pane.evaluate((p:any,{frame,top})=>{
+      const f=p.ownerDocument.querySelector(frame), r=f.getBoundingClientRect();
+      p.scrollTop+=r.top+(f.clientTop+top)*r.width/f.offsetWidth-p.getBoundingClientRect().top-p.clientHeight/2;
+    },{frame:selectors.frame,top});
+    await move("name beside "+word,left,top,"name beside other words",word+" [");
+  } finally {
+    await node.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
+    await node.dispose();
+    await pane.evaluate((e:any,y)=>{e.scrollTop=y;},scroll);
+  }
+}
+
+export async function groupQuestionName(page:Page,selectors:CanvasSelectors,screen:string) {
+  const before=await decoration(page,"origin",selectors);
+  const errors=[...before.nameFaults];
+  await breakNames(page,"origin",selectors,screen,before,errors);
+  if (errors.length) throw Error("Canvas "+screen+" "+JSON.stringify(errors));
 }
 
 export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelectors) {
@@ -573,7 +684,6 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
   // selection chrome is inert or is rebuilt on pointer movement.
   const label=({card:"Inside",inside:"Inside",next:"Continue",route:"Pond"})[id];
   const glyph=measured.letters.find(m=>m.name.startsWith(label+" ["));
-  const edge=measured.frames[0];
   async function probe(what:string,attr:string,word:string,x:number,y:number,w:number,h:number,match:string) {
     const fake=await frame.locator("body").evaluateHandle((body:any,o)=>{
       const d=body.ownerDocument, mark=d.createElement("div");
@@ -598,15 +708,7 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
       else errors.push("missed "+what+" "+JSON.stringify(after.faults));
     } finally { await fake.evaluate((e:any)=>e.remove()); await fake.dispose(); }
   }
-  if (edge) {
-    const top=edge.bottom+24<measured.phone.bottom ? edge.bottom+10 : edge.top-24;
-    await probe("name 10px from frame","data-canvas-name",label,edge.left,top,65,14,"name away from frame");
-  }
-  if (id==="next") {
-    const town=measured.letters.find(m=>m.name.startsWith("Town ["));
-    if (!town) errors.push("no Town ink beside Button");
-    else await probe("name beside Town","data-canvas-name","Button",measured.phone.right-70,town.top,55,15,"name beside other words");
-  }
+  await breakNames(page,id,selectors,screen,measured,errors);
   if (!glyph) errors.push("no glyph for "+label);
   else {
     const x=glyph.left, y=glyph.top-7;
@@ -615,7 +717,6 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
       await probe("handle 5px into Inside","data-selection-chrome","",x,y+4,8,8,"handle ");
     }
     if (id==="card") {
-      await probe("name over Inside","data-canvas-name","Card",x,y,43,14,"name tag Card covers Inside");
       await probe("frame 1px into Inside","data-selection-chrome","",x,glyph.top+1,16,1,"top frame covers Inside");
     }
     if (id==="route") await probe("× on Pond ink","data-choice-x","×",x,y,12,12,"× lake-probe covers Pond");

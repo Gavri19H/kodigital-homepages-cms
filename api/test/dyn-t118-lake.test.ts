@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -2231,6 +2231,10 @@ async function pictureTools(lake:Lake) {
     issues.push(...await review(page,view));
     await surfaceBreak(current,view,"Look","picture answer tool padding",'[data-choice-act="image"]',
       "padding:2px 6px","tool padding").catch(e=>issues.push(String(e)));
+    for (const action of ["badge","disabled"]) {
+      await surfaceBreak(current,view,"Look",action+" tool at choice size",
+        '[data-choice-act="'+action+'"]',"font-size:10.5px","tool font").catch(e=>issues.push(String(e)));
+    }
     check(!issues.length,"Picture answer",issues);
   } finally { await page.context().close(); }
 }
@@ -2379,6 +2383,8 @@ async function groupTools(lake:Lake) {
       await page.evaluate(stable);
       const screen="canvas-phone-group-"+state;
       await picture(page,screen);
+      if (state==="question") await groupQuestionName(page,canvasSelectors,screen+" "+width)
+        .catch(e=>issues.push(String(e)));
       const verify=async()=>{
         const {drawing,extras}=await groupDrawing(page,selectors.frame,tagSelector);
         check(!extras.length,"Canvas editor in group",{state,extras});
