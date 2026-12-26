@@ -21,7 +21,7 @@ export async function publishStateOf(db: D1Database, quoteId: number): Promise<P
   return row?.live ? "live" : row?.paused ? "paused" : "draft";
 }
 
-const STRANDS = new Set(["dead_end", "back_only", "nothing_after_payment", "email_before_checkout", "price_list_coupon"]);
+const STRANDS = new Set(["dead_end", "back_only", "nothing_after_payment", "email_before_checkout", "price_list_coupon", "checkout_not_connected"]);
 /** Whether a finding stops publishing. Missing payment keys always do. A live funnel is warned about the rest; a paused one is refused
  *  only for what leaves a visitor without a way on, or a buyer unable to pay (contract X80); a draft for every "block". Publish and Studio's Checks both ask here. */
 export function publishLevel(rule: string, level: CheckLevel, state: PublishState): CheckLevel {

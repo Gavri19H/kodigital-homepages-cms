@@ -46,7 +46,7 @@ it("warns about each offer of the split without payment keys, and stops once the
   const auction = await split([{ offer: club.id, share: 60 }, { offer: pass.id, share: 40 }, { offer: spare.id, share: 0 }]);
   const plans = await t.section("Plans", [checkout("pay", { auction: auction.public_id })]);
   await t.place([plans]);
-  expect(await t.rows("checkout_not_connected")).toEqual([row(plans, "no payment keys (Club)"), row(plans, "no payment keys (Pass)", "pay", 1)]);
+  expect(await t.rows("checkout_not_connected")).toEqual([row(plans, "no payment keys (Club)"), row(plans, "no payment keys (Pass)", "pay", 1)].map(found => ({ ...found, severity: "error" })));
   addKeys(club.id);
   expect(await t.rows("checkout_not_connected")).toEqual([row(plans, "no payment keys (Pass)")]);
   addKeys(pass.id);
