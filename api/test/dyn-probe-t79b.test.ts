@@ -12,22 +12,16 @@ async function open(run: (x: any) => Promise<void>) {
   page.on("requestfinished", async r => { const u = new URL(r.url()); if (/\/lg\/(track|attempt|plans)/.test(u.pathname)) reqs.push(r.method() + u.pathname + u.search.slice(0, 60) + " " + (await r.response())?.status() + " " + (r.postData() ?? "").slice(0, 160)); });
   const seen: Seen[] = [], errors: string[] = [];
   page.on("pageerror", e => errors.push(String(e)));
-  await page.exposeFunction("t79Seen", (top: boolean, body: string) => {
-    const walk = (v: any): void => {
-      if (Array.isArray(v)) return v.forEach(walk);
-      if (!v || typeof v !== "object") return;
-      const name = v.event_name ?? v.event ?? v.name ?? v.type;
-      if (v.event_id && typeof name === "string" && !seen.some(s => s.id === v.event_id && s.top === top)) seen.push({ top, id: v.event_id, name });
-      Object.values(v).forEach(walk);
-    };
-    try { walk(JSON.parse(body)); } catch { /* not JSON */ }
+  page.on("request", r => {
+    if (new URL(r.url()).pathname !== "/lg/track") return;
+    const top = r.frame() === page.mainFrame();
+    for (const v of JSON.parse(r.postData() ?? "{}").events ?? []) {
+      const name = v.event_name ?? v.event_type ?? v.event ?? v.type;
+      if (!seen.some(s => s.id === v.event_id)) seen.push({ top, id: v.event_id, name });
+    }
   });
   await page.addInitScript(() => {
     const w = globalThis as any, top = w.top === w;
-    const tell = async (url: any, body: any) => { if (String(url?.url ?? url).includes("/lg/track")) w.t79Seen(top, typeof body === "string" ? body : await new w.Response(body).text()); };
-    const beacon = w.navigator.sendBeacon.bind(w.navigator), get = w.fetch.bind(w);
-    w.navigator.sendBeacon = (u: any, b: any) => { void tell(u, b); return beacon(u, b); };
-    w.fetch = (u: any, o: any) => { if (o?.body) void tell(u, o.body); return get(u, o); };
     if (!top) return;
     w.held = [];
     w.addEventListener("message", (e: any) => {
