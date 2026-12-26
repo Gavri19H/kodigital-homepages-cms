@@ -214,17 +214,32 @@ function measure(o: Region): Finding[] {
   return out;
 }
 
-/** What breaks a rule in this region, as it stands now. */
-export async function judge(page: Page, region: Region): Promise<Finding[]> {
-  // A colour or a weight half way through its change is nobody's mistake: every change ends first.
-  await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish()");
-  const found = await page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Finding[];
-  // The name of a font in a style proves nothing: the page must have brought Inter along, or everybody sees another font with other widths.
-  const missing = await page.evaluate(`document.fonts.ready.then(() => { const W = new Set(); for (const e of [document.querySelector(${JSON.stringify(region.root)}), ...document.querySelectorAll(${JSON.stringify(region.root)} + " *")]) if (e && e.checkVisibility() && /^["']?Inter\\b/.test(getComputedStyle(e).fontFamily) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) W.add(+getComputedStyle(e).fontWeight);
-    const F = [...document.fonts].filter(f => /^["']?Inter["']?$/.test(f.family) && f.status === "loaded").map(f => f.weight.split(" ").map(w => ({ normal: 400, bold: 700 })[w] || +w));
-    return [400, 600, 700].filter(w => W.has(w) && !F.some(f => w >= f[0] && w <= (f[1] || f[0]))); })`) as number[];
+/** Also callable within a test's single in-page pass over an open panel. */
+async function judgeRegion(region: Region, read: typeof measure): Promise<Finding[]> {
+  for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+  await document.fonts.ready;
+  const found = read(region);
+  // Inter must actually be loaded at the weights used by visible text.
+  const used = new Set<number>();
+  for (const e of [document.querySelector(region.root), ...document.querySelectorAll(region.root + " *")]) {
+    if (!e?.checkVisibility() || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+    const style = getComputedStyle(e);
+    if (/^["']?Inter\b/.test(style.fontFamily)) used.add(+style.fontWeight);
+  }
+  const loaded = [...document.fonts].filter(f => /^["']?Inter["']?$/.test(f.family) && f.status === "loaded")
+    .map(f => f.weight.split(" ").map(w => ({ normal: 400, bold: 700 })[w] || +w));
+  const missing = [400, 600, 700].filter(w => used.has(w) && !loaded.some(([low, high = low]) => w >= low && w <= high));
   if (missing.length) found.push({ rule: "Look", says: `Inter is named and not loaded, weight ${missing.join(", ")}` });
   return found;
+}
+
+export function judgeSource(): string {
+  return `(region => (${judgeRegion.toString()})(region, ${measure.toString()}))`;
+}
+
+/** What breaks a rule in this region, as it stands now. */
+export async function judge(page: Page, region: Region): Promise<Finding[]> {
+  return page.evaluate(`{ const __name = f => f; ${judgeSource()}(${JSON.stringify(region)}) }`) as Promise<Finding[]>;
 }
 /** One place: every label of all tabs and folds of one part, given by the test after it opened them. */
 export function twice(labels: readonly string[]): Finding[] {

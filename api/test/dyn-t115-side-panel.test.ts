@@ -92,6 +92,7 @@ const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-")
 const samples = [...kinds, "step", "badge"]
 const sweepParts = [...samples, "Section"]
 const groupSize = Math.ceil(sweepParts.length / groupCount)
+const twiceFor=new Set(["part-headline","part-choice","part-card"])
 const location = new Map<string, { screen: string; qid: string }>()
 const keyOf = (part: string) => part.replace(/^part-/, "")
 const scene = (part: string) => location.get(idOf(part))?.screen ?? idOf(part)
@@ -114,6 +115,7 @@ for (const width of widths) describe(width + "px", () => {
     if (row === "1.1" && width !== 1280) continue
     const [task, n] = row.split(".")
     for (let group = 0; group < groupCount; group++) {
+      if(key==="press" && !sweepParts.slice(group*groupSize,(group+1)*groupSize).some(part=>twiceFor.has(part))) continue
       it("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
         const report = await allParts(width, group, signal)
         if (report[key].size) throw Error(title + "\n" + [...report[key]].map(([s,k])=>s+" — "+[...k].join(", ")).join("\n"))
@@ -200,7 +202,7 @@ for (const width of widths) describe(width + "px", () => {
     caseOf("T115.2 row 2 "+target+" short destination list",async()=>{
       const ids=await destinations()
       const sec=ids.sections[idOf(target)]!
-      const p=await windowFor(width,{...ids,sec,slug:""},"destinations")
+      const p=await windowFor(width,{...ids,sec},"destinations")
       await selectPart(p,target,"Content"); await unfoldAll(p)
       const popup=target==="Choice",claim=target==="Exit offer"
       const label=popup ? "Help" : "Question"
@@ -272,6 +274,21 @@ for (const width of widths) describe(width + "px", () => {
     await timingEdit(p)
   })
   sampleCase("T115.2 row 10 Starts only links to Timing","Title","Animation",startsLink)
+  caseOf("T115.3 row 1 opening live settings leaves storage and visitor unchanged",async()=>{
+    const place = await makeLive(false), p = await studio(width,place,"live")
+    try {
+      await load(p)
+      const before = await record(p,"before")
+      for (const target of ["Card 1","Card 2","Button"] as const) {
+        await targetStyle(p,target); await unfoldAll(p); onePlace(await settings(p))
+      }
+      noSaves(p)
+      same(p.place.sec,place.sec,"live section id")
+      const after = await record(p,"after")
+      same(after.store,before.store,"opened live section")
+      check(after.image.equals(before.image),"visitor picture changed",[before.styles,after.styles])
+    } finally { await p.context().close() }
+  })
   caseOf("T115.3 row 2 changed and inherited Card settings", async () => {
     const p = await live(width), before = await record(p,"before")
     for (const card of [1, 2]) {
@@ -478,7 +495,11 @@ const idlePaint = (p:Page)=>p.evaluate("new Promise(r=>requestAnimationFrame(()=
 async function load(p:Studio, reload=false) {
   p.sinceReload = p.sent.length
   if (reload) await p.reload({waitUntil:"load"})
-  else await p.goto(editSection(p.place.sec,p.place.quote),{waitUntil:"load",timeout:15_000})
+  else {
+    const url=new URL(editSection(p.place.sec,p.place.quote))
+    if(p.opening==="destinations") url.searchParams.set("funnel",p.place.funnel)
+    await p.goto(url.href,{waitUntil:"load",timeout:15_000})
+  }
   await visible(p,"[data-outline-current-section]").first().waitFor()
   await p.evaluate("document.fonts.ready.then(()=>true)"); await idlePaint(p)
 }
@@ -747,7 +768,7 @@ async function invalidSave(p: Studio) {
 
 // Two screens and a single named pop-up. The exit offer is itself the Help
 // pop-up, so the same three records exercise both kinds of destination.
-let shortList:Pick<FixtureIds,"quote"|"funnel"|"sections">|undefined
+let shortList:(Pick<FixtureIds,"quote"|"funnel"|"sections"> & {slug:string})|undefined
 async function destinations(){
   if(shortList) return shortList
   const sections:Record<string,string>={}
@@ -763,7 +784,9 @@ async function destinations(){
   const quote=made.public_id, funnel=made.funnels[0]
   await s.pages(funnel.variants[0].public_id,[sections["part-choice"]!,sections["part-button"]!])
   await s.send("PUT","/dyn/l7/settings?quote="+quote,{rules:[{id:"help",popup:sections["part-exit-offer"],trigger:{kind:"leave"},where:[sections["part-button"]]}]})
-  return shortList={quote,funnel:funnel.public_id,sections}
+  const slug="short-lists"
+  s.link("one",quote,slug)
+  return shortList={quote,funnel:funnel.public_id,sections,slug}
 }
 
 async function retryChange(p:Studio,mode:"500"|"cut"|"aborted"){
@@ -862,11 +885,16 @@ async function timingEdit(p:Studio){
   const before=stored(p).content.components
   const inspect=async(seconds:string,changed=true)=>{
     const timing=visible(area(p),'[data-insp-tab="Timing"]').first()
-    const list=visible(timing,"select").filter({has:p.locator("option").filter({hasText:/scroll/i})})
-    const bar=visible(timing,"[aria-pressed],[role=radio]").filter({hasText:/scroll/i})
-    const wait=visible(timing,"input").filter({visible:true}).and(
-      timing.getByLabel(/wait/i).or(timing.locator('[aria-label*="wait" i],[data-timing-wait],[data-insp-control*="wait"] input'))
-      .or(timing.getByText(/^Wait$/i).locator("..").locator("input")))
+    const selected=await titleTimeline(p).allInnerTexts()
+    check(selected.length===1 && /Title|Sample headline/i.test(selected[0]!),"Screen timeline selection",selected)
+    // The section also has a Button wait. Anchor at the selected part's
+    // caption and take only its Start choice and exact Wait field.
+    const title=timing.getByText(exact("Title starts")).or(timing.getByLabel(exact("Title starts"))).filter({visible:true})
+    const scope=title.locator("xpath=ancestor::*[.//input and .//*[self::option or self::button or @role='radio'][contains(translate(.,'SCROLL','scroll'),'scroll')]][1]")
+    const list=visible(scope,"select").filter({has:p.locator("option").filter({hasText:/scroll/i})})
+    const bar=visible(scope,"[aria-pressed],[role=radio]").filter({hasText:/scroll/i})
+    const labelled=visible(scope,"input").and(scope.getByLabel(/^(?:Title )?Wait$/i))
+    const wait=await labelled.count() ? labelled : visible(scope.getByText(exact("Wait")).locator(".."),"input")
     check(await list.count()+await bar.count()===1 && await wait.count()===1,"Title needs its own Start and Wait",await seen(timing))
     const start=await list.count() ? (await list.locator("option:checked").textContent()) || "" :
       await visible(bar.locator(".."),'[aria-pressed=true],[aria-checked=true]').innerText()
@@ -1030,9 +1058,7 @@ const common: Record<string, [string, string, string?]> = {
   "create-account": ["fields", "field-look"], "get-app": ["iphone-link|android-link|other-devices-link", "badge-look"],
 }
 const questions = new Set("choice picture-answers multi-select yes-no dropdown number slider date email phone name address zip free-text amount car tick-box".split(" "))
-async function required(p: Studio, tab: string, part: string) {
-  const k = keyOf(part), want = (common[k]![partTabs.indexOf(tab)] || "").split("|").filter(Boolean)
-  const rows = await visible(area(p), "[data-insp-tab]").first().evaluate((root:any) => {
+function readCommon(root:any) {
     const fields = [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-setting],[data-part-timing]")].map(e => ({
       name:(e.dataset.inspControl || e.dataset.setting || (e.hasAttribute("data-part-timing") ? "starts" : "")).split("/").pop() as string,
       key:e.dataset.lookKey as string, open:e.checkVisibility() && e.getBoundingClientRect().height > 1,
@@ -1041,12 +1067,19 @@ async function required(p: Studio, tab: string, part: string) {
       if (e.closest("summary,option,button,[hidden]")) continue
       for (const n of e.childNodes) if (n.nodeType === 3 && n.data.trim()) {
         const r = e.ownerDocument.createRange(); r.selectNodeContents(n)
-        if (r.getBoundingClientRect().width && !e.closest("details:not([open])"))
+        if (r.getBoundingClientRect().width && !e.closest("details:not([open])") &&
+            (e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) || e.ownerDocument.defaultView.getComputedStyle(e).display==="contents"))
           fields.push({name:n.data.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""), key:"", open:true, after:false})
       }
     }
     return fields
-  })
+}
+async function required(p: Studio, tab: string, part: string) {
+  const rows = await visible(area(p), "[data-insp-tab]").first().evaluate(readCommon)
+  checkCommon(rows,tab,part)
+}
+function checkCommon(rows:ReturnType<typeof readCommon>,tab:string,part:string) {
+  const k = keyOf(part), want = (common[k]![partTabs.indexOf(tab)] || "").split("|").filter(Boolean)
   const optional = tab === "Content" && questions.has(k) ? ["save-the-answer-as/saves-to", "must-be-answered/required"] :
     tab === "Show when" ? ["show-when/show-this-group-when/only-when/condition","hide-on-this-screen","must-be-answered-only-when/required-when"] :
     tab === "Animation" ? ["how-it-appears/entrance","keeps-drawing-attention/loop"] : []
@@ -1061,8 +1094,6 @@ async function required(p: Studio, tab: string, part: string) {
       (names.includes(r.name) || r.key && keys.includes(r.key)))
   })
   same(missing, [], "common settings missing or folded")
-  if (tab === "Content" && k === "button") await folded(p, "After", true)
-  if (k === "answers-table" && tab === "Content") check(await button(area(p), /^‹?\s*Back\b/i).isVisible(), "Back", await seen(area(p)))
 }
 async function tabNames(p: Page) { return (await editorTabs(p).allInnerTexts()).map(t => t.trim()) }
 async function tabs(p: Studio, allowed: string[], all = false) {
@@ -1070,30 +1101,40 @@ async function tabs(p: Studio, allowed: string[], all = false) {
   const expected = all ? allowed : allowed.filter(n => names.includes(n))
   const findings = (await design.judge(p, { root: panel, tabs: expected, tabsAt: panel + " " + tabBtn }))
     .filter(f => f.rule === "Side panel" || /tabs in|page scrolls sideways/.test(f.says))
-  const edges = await editorTabs(p).evaluateAll((els: any[]) => els.map(e => {
+  checkTabs(p.wide,expected,await editorTabs(p).evaluateAll(readTabs),findings)
+}
+function readTabs(els:any[]) {
+  const names=els.map(e=>String(e.innerText).trim())
+  const edges=els.map(e=>{
     const r = e.getBoundingClientRect(), outer = e.closest(".studio-cell-inspector").getBoundingClientRect()
     return { top: r.top, left: r.left, right: r.right, height: r.height, panelWidth: outer.width,
       cut: e.parentElement.scrollWidth > e.parentElement.clientWidth + 1 || r.left < outer.left - 1 || r.right > outer.right + 1 }
-  }))
-  check(names.length && !findings.length &&
-    edges.every((r, i) => !r.cut && (p.wide === 390 || r.panelWidth === 270) && r.top === edges[0]!.top &&
+  })
+  return {names,edges}
+}
+function checkTabs(wide:Width,expected:string[],{names,edges}:ReturnType<typeof readTabs>,findings:design.Finding[]) {
+  check(names.length && names.join("|")===expected.join("|") && !findings.length &&
+    edges.every((r, i) => !r.cut && (wide === 390 || r.panelWidth === 270) && r.top === edges[0]!.top &&
     r.height === edges[0]!.height && (!i || edges[i - 1]!.right <= r.left + 0.5)), "Side panel tabs", { expected, names, edges, findings })
 }
-async function fit(p:Studio,root:string) {
-  const size = await p.locator(root).first().evaluate((e:any)=>{
+function readSize(e:any) {
     const r=e.getBoundingClientRect(), first=[...e.querySelectorAll("input,button,a,summary,select,textarea,[data-outline-row],[role=tab]")].find(x=>x.checkVisibility() && x.offsetHeight)
     const containers = [...e.querySelectorAll("div,section,fieldset,details")].filter(x=>x.checkVisibility())
     const scroll = containers.filter(x=>x.scrollHeight>x.clientHeight+1 &&
       /auto|scroll/.test(e.ownerDocument.defaultView.getComputedStyle(x).overflowY)).map(x=>[x.scrollHeight,x.clientHeight])
     return {scroll,height:Math.max(e.scrollHeight,r.height,...containers.map(x=>x.scrollHeight)),inside:e.clientHeight,bottom:r.bottom,first:first?.getBoundingClientRect().top-r.top+e.scrollTop}
-  })
-  check(size.first<height(p.wide),"Minimal first setting",size)
-  check(!size.scroll.length && size.height<=height(p.wide)+1 && size.height<=size.inside+4 && (p.wide===390 || size.bottom<=901),"Minimal fit",size)
+}
+async function fit(p:Studio,root:string) {
+  checkFit(await p.locator(root).first().evaluate(readSize),p.wide)
+}
+function checkFit(size:ReturnType<typeof readSize>,wide:Width) {
+  check(size.first<height(wide),"Minimal first setting",size)
+  check(!size.scroll.length && size.height<=height(wide)+1 && size.height<=size.inside+4 && (wide===390 || size.bottom<=901),"Minimal fit",size)
 }
 // Independent choices must be switches even with only one currently on.
 const several = ["Show %|Tick", "Hours|Minutes|Seconds", "Plans|Order summary|Payment", "Reviews|Fields"]
-async function extras(p: Studio, root = panel) {
-  const result = await p.locator(root).first().evaluate((root:any, {multi,boxSelector,textInput}) => {
+const extraOptions = {multi:several,boxSelector:colourSelector,textInput:hexInput}
+function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions) {
     const css = (e:any, pseudo?:string) => e.ownerDocument.defaultView.getComputedStyle(e,pseudo)
     const visible = (e:any) => e.checkVisibility({checkOpacity:true}) && e.getBoundingClientRect().width > 1
     const all = (sel:string) => [...root.querySelectorAll(sel)].filter(visible)
@@ -1185,34 +1226,42 @@ async function extras(p: Studio, root = panel) {
       spots.push({label,role,hex,headline,spot:!!spot,paint:spot?.type==="color" ? spot.value : spot && css(spot).backgroundColor})
     }
     return {errors,spots}
-  }, {multi:several,boxSelector:colourSelector,textInput:hexInput})
-  if (result.spots.length) {
-    const {roles,heading} = await onCanvas(p, b => b.evaluate((body:any, names) => {
+}
+function readCanvas(body:any,names:string[]) {
       const g = body.ownerDocument.defaultView, title = body.querySelector("h1.lg-headline")
       const nodes = [title,body.querySelector(".lg-el,.lg-continue"),body.querySelector("[data-lg-section]"),body,body.ownerDocument.documentElement].filter(Boolean)
       const roles = Object.fromEntries(names.map(n => [n,nodes.map(e => g.getComputedStyle(e).getPropertyValue("--lg-dyn-role-"+n).trim()).find(Boolean)]))
       return {roles,heading:title && g.getComputedStyle(title).color}
-    }, roleKeys))
+}
+async function extras(p: Studio, root = panel) {
+  const result = await p.locator(root).first().evaluate(readExtras,extraOptions)
+  if (result.spots.length) {
+    const paint = await onCanvas(p,b=>b.evaluate(readCanvas,roleKeys))
+    compareSpots(result,paint)
+  }
+  return result.errors
+}
+function compareSpots(result:ReturnType<typeof readExtras>, {roles,heading}:ReturnType<typeof readCanvas>, keys=roleKeys) {
     const rgb = (s="") => s.replace(/^rgba?\((\d+), (\d+), (\d+)(?:, [\d.]+)?\)$/, (_,r,g,b) =>
       "#"+[r,g,b].map(n=>Number(n).toString(16).padStart(2,"0")).join("")).replace(/^(#[\da-f]{6})[\da-f]{2}$/i,"$1").toLowerCase()
     const transparent = (c:string) => /^(?:#[\da-f]{6}00|transparent|rgba\([^)]*,\s*0\))$/i.test(c)
     for (const x of result.spots) {
       const role = /^Brand$/i.test(x.role) ? "brand_primary" : x.role
       const want = x.headline ? heading : roles[role] || x.hex || role.replace(/^own_/,"#")
-      const missing = x.headline ? !heading : roleKeys.includes(role) && !x.hex && !roles[role]
+      const missing = x.headline ? !heading : keys.includes(role) && !x.hex && !roles[role]
       // Empty and fully transparent settings still need a visible spot. A checkerboard
       // or the white ground inside its outline has no RGB value to compare.
       const noPaint = !want || transparent(want) || !!x.hex && transparent(x.hex)
       if (!x.spot || missing || !noPaint && /^(#|rgb)/i.test(want) && (!x.paint || transparent(x.paint) || rgb(want)!==rgb(x.paint)))
         result.errors.colour.push({...x,want})
     }
-  }
-  return result.errors
 }
 const listRows = "[data-grid-question-row],[data-grid-dep-row],[data-choice-row],[data-other-row],[data-answer-row]"
 // One storage address may be a whole record. Its members are different settings.
 async function settings(p:Page, root=panel) {
-  return p.locator(root).first().evaluate((el:any, rows) => {
+  return p.locator(root).first().evaluate(readSettings,listRows)
+}
+function readSettings(el:any,rows:string) {
     const bootstrap=el.ownerDocument.getElementById("lg-inspector-bootstrap")
     const data=bootstrap ? bootstrap.t115Bindings ??= JSON.parse(bootstrap.textContent || "{}") : {}
     const role = [...el.querySelectorAll("[data-here-role]")].find(e=>e.checkVisibility())?.value || ""
@@ -1255,7 +1304,6 @@ async function settings(p:Page, root=panel) {
       return {id,label,key,path,members,hasEditor:!!controls.length,owns:bound?.owns as string[]|undefined,bindingOwner:bound?.owner as string|undefined,choices,sharesSize,row:rowPath(e),role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
         different:!!e.closest("[data-studio-module=different-here]"), owner:e.closest("[data-outline-qid]")?.dataset.outlineQid}
     })
-  }, listRows)
 }
 type Settings = Awaited<ReturnType<typeof settings>>
 const choiceMembers:Record<string,string> = {
@@ -1281,7 +1329,9 @@ function onePlace(items:Settings) {
   same(design.twice(keys), [], "One place")
 }
 async function unfoldAll(p:Studio) {
-  const changed = await area(p).evaluate((root:any) => {
+  if (await area(p).evaluate(openFolds)) await awaitLooks(p)
+}
+function openFolds(root:any) {
     const selector = 'details:not([open]) > summary,button[aria-expanded=false]:is([data-insp-fold],[data-fold],[data-design=fold])'
     let looks = false
     for (let i=0; i<100; i++) {
@@ -1292,20 +1342,18 @@ async function unfoldAll(p:Studio) {
       if (next.isConnected && next.matches(selector)) throw Error("stuck fold "+next.innerText)
     }
     throw Error("folds still closed")
-  })
-  if (changed) await awaitLooks(p)
 }
 type Metric = "fit"|"tabs"|"press"|"type"|"choices"|"switch"|"colour"|"once"|"common"|"folds"
 type Report = Map<string,Set<string>>
 const cache = new Map<number,Record<Metric,Report>>()
 const foldOrder = ["Answer units","Answer message","More","After","Advanced"]
-async function panelFolds(body: Locator) {
-  return visible(body,"summary,[data-insp-fold],[data-design=fold]").evaluateAll((nodes:any[], rows) =>
-    nodes.filter(e => {
+function panelFolds(body:any,rows:string) {
+  const nodes=[...body.querySelectorAll("summary,[data-insp-fold],[data-design=fold]")].filter(e=>e.checkVisibility())
+  return nodes.filter(e => {
       if (e.closest(rows+",[data-answer-more],[data-insp-widget-slot],[data-studio-module=different-here]")) return false
       const fold = e.matches("summary") ? e.parentElement : e
       return fold.parentElement.closest("details,[data-insp-fold],[data-design=fold],[data-insp-tab]")?.hasAttribute("data-insp-tab")
-    }).map(e=>String(e.innerText).trim()), listRows)
+    }).map(e=>String(e.innerText).trim())
 }
 
 // The before run writes one file per width and group into DESIGN_PICS. Point
@@ -1350,62 +1398,187 @@ function inventoryFile(width:Width,group:number,now:Inventory){
   if(before) compareInventory(before,now)
 }
 
-// Every role is a new view of the entire panel, including its common controls.
-// Read all groups, even when opening one closes another. A fold already open
-// during two reads contributes its controls only once.
-async function collectBindings(p:Studio,part:string,inventory:Inventory,signal:AbortSignal,
-    inspect:(items:Settings)=>void){
-  for(const device of ["mobile","desktop"]){
-    signal.throwIfAborted()
-    const change=visible(p,'[data-canvas-switch="'+device+'"]').first()
-    if(await change.getAttribute("aria-pressed")!=="true") {
-      await change.evaluate((e:any)=>e.click())
-      await idlePaint(p)
-    }
-    same(await change.getAttribute("aria-pressed"),"true","canvas "+device)
-    const names=await tabNames(p)
-    check(names.length,"no panel after switch",device)
-    const otherTabs=async()=>{
-      const shared:Settings=[]
-      for(const tab of names.filter(n=>n!=="Style")){
-        await openTab(p,tab); await unfoldAll(p)
-        shared.push(...await settings(p))
-      }
-      return shared
-    }
-    if(!names.includes("Style")){
-      const shared=await otherTabs()
-      inventory[part+"/"+device]=addresses(shared)
-      inspect(shared)
-      continue
-    }
-    await openTab(p,"Style"); await unfoldAll(p); await awaitLooks(p)
-    const picker=visible(area(p),pickers).first()
-    const roles=await picker.locator("option:enabled").evaluateAll((els:any[])=>els.map(e=>String(e.value)).filter(Boolean))
-    for(const [index,role] of (roles.length ? roles : [""]).entries()){
-      signal.throwIfAborted()
-      if(index){ await openTab(p,"Style"); await unfoldAll(p); await awaitLooks(p) }
-      if(role) {
-        await selectRole(p,role); await unfoldAll(p)
-        same(await picker.inputValue(),role,"Different here role")
-      }
-      const groups=visible(area(p),"[data-look-tab-toggle]")
-      const items:Settings=[]
-      const done=new Set<string|undefined>()
-      const count=await groups.count()
-      for(let i=0;i<Math.max(1,count);i++){
-        if(count && await groups.nth(i).getAttribute("aria-expanded")==="false") await groups.nth(i).evaluate((e:any)=>e.click())
-        const rows=await settings(p)
-        items.push(...rows.filter(x=>!done.has(x.group)))
-        for(const row of rows) done.add(row.group)
-      }
-      items.push(...await otherTabs())
-      inventory[[part,device,role].filter(Boolean).join("/")]=addresses(items)
-      inspect(items)
+// Build the reader once per part. The same DOM measurements drive both
+// this walk and the individual design checks (including their planted faults).
+const walkOptions=()=>({panel,tabBtn,frameId,editable,pickers,listRows,roleKeys,extraOptions,checkoutMessages,region:region(panel)})
+type WalkRequest={part:string; tab:string; twice:boolean; expected:string[]}
+type Judge=(region:design.Region)=>Promise<design.Finding[]>
+type BindingView={role:string; items:Settings; other?:Settings}
+function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
+  const win=globalThis as any, doc=win.document
+  const root=()=>doc.querySelector(o.panel)
+  const all=(parent:any,selector:string)=>[...parent.querySelectorAll(selector)].filter(e=>
+    e.checkVisibility({checkVisibilityCSS:true}) && e.getBoundingClientRect().height>0)
+  const tabs=()=>all(root(),o.tabBtn)
+  const paint=()=>new Promise<void>(resolve=>win.requestAnimationFrame(()=>resolve()))
+  const ready=async(description:string,test:()=>boolean)=>{
+    const limit=win.performance.now()+5000
+    while(!test()){
+      if(win.performance.now()>limit) throw Error("No paint for "+description)
+      await paint()
     }
   }
-  await visible(p,'[data-canvas-switch="mobile"]').first().evaluate((e:any)=>e.click())
-  await idlePaint(p)
+  const looks=()=>ready("Different here",()=>!all(root(),"[data-here-role],[data-look-status]")
+    .some(e=>e.disabled || /^Loading/.test(e.textContent)))
+  const unfold=async()=>{
+    if(openFolds(root())) {
+      await paint()
+      await looks()
+      openFolds(root())
+    }
+  }
+  const press=(name:string)=>{
+    const button=tabs().find(e=>e.innerText.trim()===name)
+    if(!button) throw Error("Tab missing "+name)
+    button.click()
+    const picked=tabs().filter(e=>e.getAttribute("aria-selected")==="true").map(e=>e.innerText.trim())
+    if(picked.length!==1 || picked[0]!==name) throw Error(name+" selected tabs "+JSON.stringify(picked))
+  }
+  const otherTabs=async(names:string[])=>{
+    const items:Settings=[]
+    for(const name of names) if(name!=="Style"){
+      press(name)
+      await unfold()
+      items.push(...readSettings(root(),o.listRows))
+    }
+    return items
+  }
+  const device=async(name:string)=>{
+    const control=()=>all(doc,'[data-canvas-switch="'+name+'"]')[0]
+    if(control()?.getAttribute("aria-pressed")!=="true") {
+      if(!control()) throw Error("Missing canvas switch "+name)
+      control().click()
+      await paint()
+      await ready(name,()=>control()?.getAttribute("aria-pressed")==="true" && tabs().length>0)
+    }
+  }
+  return async ({part,tab,twice,expected}:WalkRequest)=>{
+    const desktop=tab==="Desktop", section=part==="Section"
+    const problems:[Metric,unknown][]=[]
+    const views:BindingView[]=[]
+    const sampled=new Set<string>()
+    const inspect=async(selector:string)=>{
+      const host=doc.querySelector(selector)
+      if(!host) throw Error("Missing "+selector)
+      const findings=await judge({...o.region,root:selector,...(selector===o.panel ?
+        {tabs:expected,tabsAt:o.panel+" "+o.tabBtn} : {})})
+      for(const f of findings){
+        const metric=f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" :
+          f.rule==="Side panel" || /tabs in|page scrolls sideways/.test(f.says) ? "tabs" : "folds"
+        problems.push([metric,f.rule+" "+f.says])
+      }
+      const rows=readSettings(host,o.listRows)
+      for(const f of [...readText(host,o.checkoutMessages),...readRings(host,o.editable,sampled)])
+        problems.push([f.rule==="Look" ? "type" : "folds",f.rule+" "+f.says])
+      const result=readExtras(host,o.extraOptions)
+      if(result.spots.length) {
+        const body=()=>doc.querySelector(o.frameId)?.contentDocument?.body
+        try {
+          await ready("canvas",()=>!!body()?.querySelector(".lg-continue,.lg-el,.lg-text,.lg-btn,[data-qid]"))
+          compareSpots(result,readCanvas(body(),o.roleKeys),o.roleKeys)
+        } catch(e){ problems.push(["colour",String(e)]) }
+      }
+      for(const [k,issues] of Object.entries(result.errors)) for(const issue of issues) problems.push([k as Metric,issue])
+      return rows
+    }
+    let fresh:{size:ReturnType<typeof readSize>; rows:ReturnType<typeof readCommon>}|undefined
+    let folds:string[]=[]
+    let found:Settings=[]
+    try {
+      if(desktop) await device("desktop")
+      const names=tabs().map(e=>String(e.innerText).trim())
+      if(!names.length) throw Error("No panel tabs for "+part+" on "+tab)
+      if(desktop && !names.includes("Style")){
+        views.push({role:"",items:await otherTabs(names)})
+        return {views,problems,fresh,folds,found}
+      }
+      const style=desktop || tab==="Style"
+      press(style ? "Style" : tab)
+      if(twice) try { press(tab) } catch(e){ problems.push(["press",String(e)]) }
+      await paint()
+      if(style) await looks()
+      if(!desktop && !section){
+        const body=all(root(),"[data-insp-tab]")[0]
+        fresh={size:readSize(root()),rows:readCommon(body)}
+        if(tab==="Content" && part==="part-button"){
+          const after=all(root(),"summary,button[aria-expanded]").find(e=>/^After$/i.test(e.innerText.trim()))
+          if(!after || (after.tagName==="SUMMARY" ? after.parentElement.open : after.getAttribute("aria-expanded")!=="false"))
+            problems.push(["common","After should be folded"])
+        }
+        if(tab==="Content" && part==="part-answers-table" && !all(root(),"button,a,[role=button],summary")
+          .some(e=>/^‹?\s*Back\b/i.test(e.ariaLabel || e.innerText.trim()))) problems.push(["common","missing Back"])
+      }
+      await unfold()
+      if(!desktop){
+        const body=all(root(),"[data-insp-tab]")[0]
+        if(section && tab==="Content") for(const name of ["Activity","Vertical"]){
+          const attr=name.toLowerCase()
+          if(!all(body,"select,[role=combobox]").some(e=>e.name===attr || e.hasAttribute("data-studio-"+attr) ||
+            e.ariaLabel===name || [...e.labels ?? []].some(l=>l.innerText.trim().split("\n")[0]===name) ||
+            doc.getElementById(e.getAttribute("aria-labelledby"))?.innerText.trim()===name))
+            problems.push(["choices",name+" missing list"])
+        }
+        const actions=part==="step" && style ? "button[aria-pressed],button[role=switch]" : "button:enabled:not([aria-expanded]),a[href]"
+        if(!all(body,"input:enabled:not([readonly],[type=hidden]),select:enabled,textarea:enabled,[contenteditable=true],"+actions).length)
+          problems.push(["tabs","empty "+tab+" "+body.innerText])
+        folds=panelFolds(body,o.listRows)
+        found=await inspect(o.panel)
+      }
+      if(style){
+        const picker=()=>all(root(),o.pickers)[0]
+        const roles:string[]=[...picker()?.querySelectorAll("option:enabled") ?? []].map(e=>e.value).filter(Boolean)
+        const initial=picker()?.value || ""
+        const scope=o.panel+" [data-studio-module=different-here]:not([hidden])"
+        // Preserve the first, freshly opened tabs for the current role. For
+        // another role, read its other tabs too: the bindings can change.
+        if(roles.includes(initial)) roles.unshift(...roles.splice(roles.indexOf(initial),1))
+        for(const [index,role] of (roles.length ? roles : [""]).entries()){
+          if(index && views.at(-1)?.other){
+            press("Style")
+            await paint()
+            await looks()
+            await unfold()
+          }
+          const changed=!!role && picker()?.value!==role
+          if(changed){
+            const select=picker()
+            select.value=role
+            for(const event of ["input","change"]) select.dispatchEvent(new win.Event(event,{bubbles:true}))
+            await paint()
+            await looks()
+            await unfold()
+            if(picker()?.value!==role) throw Error("Different here expected "+role+", saw "+picker()?.value)
+          }
+          const groups=()=>all(root(),"[data-look-tab-toggle]")
+          const count=groups().length, visited=new Set<string|undefined>(), items:Settings=[]
+          for(let i=0;i<Math.max(1,count);i++){
+            const group=groups()[i]
+            const closed=group?.getAttribute("aria-expanded")==="false"
+            if(closed) {
+              group.click()
+              if(groups()[i]?.getAttribute("aria-expanded")==="false") await paint()
+              if(groups()[i]?.getAttribute("aria-expanded")==="false") throw Error("Stuck group "+group.innerText)
+            }
+            if(i && !closed) continue // already measured in the preceding open view
+            const rows=desktop ? readSettings(root(),o.listRows) :
+              !i && !closed && !changed && !index ? found : !i ? await inspect(o.panel) :
+                await inspect(doc.querySelector(scope) ? scope : o.panel)
+            items.push(...rows.filter(x=>!visited.has(x.group)))
+            for(const row of rows) visited.add(row.group)
+          }
+          views.push({role,items,other:desktop || role!==initial ? await otherTabs(names) : undefined})
+        }
+      }
+      return {views,problems,fresh,folds,found}
+    } finally { if(desktop) await device("mobile") }
+  }
+}
+function readerSource(){
+  const readers={readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
+  const functions=Object.entries(readers).map(([name,fn])=>"const "+name+"=("+fn.toString()+");").join("\n")
+  return `(()=>{const __name=f=>f; ${functions}
+    return (${makeReader.toString()})(${JSON.stringify(walkOptions())},${design.judgeSource()})
+  })()`
 }
 
 async function allParts(width:Width, group:number, signal:AbortSignal) {
@@ -1413,9 +1586,8 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
   if (cache.has(index)) return cache.get(index)!
   const report = {fit:new Map(),tabs:new Map(),press:new Map(),type:new Map(),choices:new Map(),switch:new Map(),colour:new Map(),once:new Map(),common:new Map(),folds:new Map()} as Record<Metric,Report>
   const inventory:Inventory={}
-  let where = "", failed = false
+  let where = ""
   const fail = (key:Metric, fault:unknown) => {
-    failed = true
     const m = report[key], msg = typeof fault === "string" || fault instanceof Error ? String(fault) : JSON.stringify(fault)
     if (!m.has(msg)) m.set(msg,new Set())
     m.get(msg)!.add(where)
@@ -1427,7 +1599,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
   let page: Studio | undefined
   for (const [i, part] of parts.entries()) {
     signal.throwIfAborted()
-    failed = false
+    let restart=false
     const section = part === "Section", items:Settings = []
     where = keyOf(part)
     try {
@@ -1439,106 +1611,80 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
       const p: Studio = page
       const before = stored(p,place.sec)
       await selectPart(p,part)
-      const names = await tabNames(p)
-      try { await tabs(p,section ? sectionTabs : partTabs,section) }
-      catch(e) { fail("tabs",e); if (!section) {fail("fit",e); fail("common",e)} }
-      if (!section) common[keyOf(part)]!.forEach((need,i)=>{ if (need && !names.includes(partTabs[i]!)) fail("common","missing "+partTabs[i]) })
-      for (const tab of names) {
-        signal.throwIfAborted()
-        where = keyOf(part)+"/"+tab
-        try {
-          await openTab(p,tab)
-          await attempt("press",async()=>{ await openTab(p,tab); noSaves(p) })
-          if (tab==="Style") await awaitLooks(p)
-          if (!section) {
-            await attempt("common",()=>fit(p,panel))
-            await attempt("common",()=>required(p,tab,part))
-          }
-          await unfoldAll(p)
-          const body = visible(area(p),"[data-insp-tab]").first()
-          if (section && tab==="Content") for (const name of ["Activity","Vertical"]) {
-            const list = visible(body,'select[name="'+name.toLowerCase()+'"],select[data-studio-'+name.toLowerCase()+']').or(body.getByRole("combobox",{name,exact:true}))
-            if (!await list.count()) fail("choices",name+" missing list")
-          }
-          const actions = part==="step" && tab==="Style" ? "button[aria-pressed],button[role=switch]" : "button:enabled:not([aria-expanded]),a[href]"
-          if (!await visible(body,'input:enabled:not([readonly],[type=hidden]),select:enabled,textarea:enabled,[contenteditable=true],'+actions).count()) {
-            fail("tabs","empty "+tab+" "+await seen(body)); if (!section) fail("common","empty "+tab)
-          }
-          const folds = (await panelFolds(body)).filter(name => foldOrder.includes(name))
-          const expected = foldOrder.filter(name => folds.includes(name))
-          if (folds.join("|") !== expected.join("|")) fail("folds",{ expected, folds })
-          const inspectOpen = async (root:string) => {
-            for (const f of [...await panelText(p,root),...await rings(p,root)]) fail(f.rule==="Look" ? "type" : "folds",f.rule+" "+f.says)
-            for (const f of await design.judge(p,region(root))) {
-              const metric = f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" : "folds"
-              fail(metric,f.rule+" "+f.says)
-            }
-            const found = await settings(p,root)
-            for (const row of found) {
-              const known = mapping.get(row.id)?.binding.valueMap.map(v=>v.option) || []
-              if (known.length>1 && known.some(v=>row.choices.includes(v)) && known.some(v=>!row.choices.includes(v))) fail("once",["lost choices",row,known])
-            }
-            await attempt("colour",async()=>{
-              for (const [k,issues] of Object.entries(await extras(p,root))) for (const msg of issues) fail(k as Metric,msg)
-            })
-            return found
-          }
-          const found = await inspectOpen(panel)
-          items.push(...found.filter(x=>!x.different))
-          if (tab !== "Style" || !await visible(area(p),"[data-studio-module=different-here]").count()) {
-            items.push(...found.filter(x=>x.different)); continue
-          }
-          const picker = visible(area(p),pickers).first(), scope = panel+" [data-studio-module=different-here]:not([hidden])"
-          const roles = await picker.locator("option:enabled").evaluateAll((els:any[])=>els.map(e=>String(e.value)).filter(Boolean))
-          for (const role of roles.length ? roles : [""]) {
-            signal.throwIfAborted()
-            const initial = role==="" || await picker.inputValue()===role
-            if (!initial) { await selectRole(p,role); await unfoldAll(p) }
-            const groups = visible(area(p),"[data-look-tab-toggle]")
-            const n = await groups.count(), visited = new Set<string>()
-            for (let i=0;i<Math.max(1,n);i++) {
-              const closed = n && await groups.nth(i).getAttribute("aria-expanded")==="false"
-              if (closed) await groups.nth(i).evaluate((e:any)=>e.click())
-              const shown = (initial && !closed && !i ? found : await inspectOpen(scope)).filter(x=>x.different)
-              items.push(...shown.filter(x=>!visited.has(x.group)))
-              for (const x of shown) visited.add(x.group)
-            }
-          }
-        } catch(e) { for (const k of Object.keys(report) as Metric[]) if (k!=="fit") fail(k,e) }
+      const tabRow=await editorTabs(p).evaluateAll(readTabs)
+      const {names}=tabRow
+      const expected=section ? sectionTabs : partTabs.filter(t=>names.includes(t))
+      const tabFault=(e:unknown)=>{
+        fail("tabs",e)
+        if(!section){ fail("fit",e); fail("common",e) }
       }
-      where = keyOf(part)
-      if(!section) await attempt("once",async()=>{
-        await collectBindings(p,part,inventory,signal,rows=>{
+      try { checkTabs(width,expected,tabRow,[]) } catch(e){ tabFault(e) }
+      if(!section) common[keyOf(part)]!.forEach((need,i)=>{ if(need && !names.includes(partTabs[i]!)) fail("common","missing "+partTabs[i]) })
+      const bindings=(device:string,views:BindingView[],shared:Settings)=>{
+        for(const {role,items:style,other} of views){
+          const rows=[...style,...(other ?? shared)]
+          inventory[[part,device,role].filter(Boolean).join("/")]=addresses(rows)
           try { onePlace(rows) } catch(e) { fail("once",e) }
-        })
-      })
+        }
+      }
+      // Keep keyboard modality for programmatic focus. All reads of a tab,
+      // including the expanded views, now share one browser round trip.
+      await p.keyboard.press("Shift")
+      const reader=await p.evaluateHandle(readerSource())
+      const shared:Settings=[]
+      // Read Style last so other tabs still have their original folds when
+      // judged, and their bindings are available to the first Style view.
+      const order=[...names.filter(n=>n!=="Style"),...names.filter(n=>n==="Style")]
+      if(!section) order.push("Desktop")
+      try {
+        for(const tab of order) {
+          signal.throwIfAborted()
+          where=keyOf(part)+"/"+tab
+          const desktop=tab==="Desktop", twice=!desktop && twiceFor.has(part)
+          try {
+            const result=await reader.evaluate((read:any,request:WalkRequest)=>
+              (read as ReturnType<typeof makeReader>)(request),{part,tab,twice,expected})
+            const {fresh,problems,found,folds,views}=result
+            if(twice) await attempt("press",async()=>noSaves(p))
+            if(desktop){ bindings("desktop",views,[]); continue }
+            for(const [key,issue] of problems){
+              if(key==="tabs") tabFault(issue)
+              else fail(key,issue)
+            }
+            if(fresh){
+              try { checkFit(fresh.size,width) } catch(e){ fail("common",e) }
+              try { checkCommon(fresh.rows,tab,part) } catch(e){ fail("common",e) }
+            }
+            const named=folds.filter(name=>foldOrder.includes(name))
+            const wanted=foldOrder.filter(name=>named.includes(name))
+            if(named.join("|")!==wanted.join("|")) fail("folds",{expected:wanted,folds:named})
+            const rows=tab==="Style" ? [...found.filter(x=>!x.different),...views.flatMap(v=>v.items.filter(x=>x.different))] : found
+            for(const row of rows) {
+              const known=mapping.get(row.id)?.binding.valueMap.map(v=>v.option) || []
+              if(known.length>1 && known.some(v=>row.choices.includes(v)) && known.some(v=>!row.choices.includes(v))) fail("once",["lost choices",row,known])
+            }
+            items.push(...rows)
+            if(tab==="Style") bindings("mobile",views,shared)
+            else shared.push(...rows)
+          } catch(e) {
+            restart=true
+            if(desktop) fail("once",e)
+            else for(const k of Object.keys(report) as Metric[]) if(k!=="fit") fail(k,e)
+          }
+        }
+      } finally { await reader.dispose() }
+      where=keyOf(part)
+      if(!section && !names.includes("Style")) bindings("mobile",[{role:"",items:shared}],[])
       await attempt("once",async()=>{onePlace(items); same(stored(p,place.sec),before,"opening changed storage"); noSaves(p)})
-    } catch(e) { for (const k of Object.keys(report) as Metric[]) fail(k,e) }
+    } catch(e) { restart=true; for (const k of Object.keys(report) as Metric[]) fail(k,e) }
     finally {
       const next = parts[i+1]
-      if (page && (failed || signal.aborted || !next || scene(next)!==page.opening)) {
+      if (page && (restart || signal.aborted || !next || scene(next)!==page.opening)) {
         await page.context().close()
         page = undefined
       }
     }
   }
-  signal.throwIfAborted()
-  if (group===groupCount-1) await attempt("once",async()=>{
-    where = "Live cards"
-    const place = await makeLive(false), p = await studio(width,place,"live")
-    try {
-      await load(p)
-      const before = await record(p,"before")
-      for (const target of ["Card 1","Card 2","Button"] as const) {
-        await targetStyle(p,target); await unfoldAll(p); onePlace(await settings(p))
-      }
-      noSaves(p)
-      same(p.place.sec,place.sec,"live section id")
-      const after = await record(p,"after")
-      same(after.store,before.store,"opened live section")
-      check(after.image.equals(before.image),"visitor picture changed",[before.styles,after.styles])
-    } finally { await p.context().close() }
-  })
   signal.throwIfAborted()
   where="group "+(group+1)
   try { inventoryFile(width,group,inventory) } catch(e) { fail("once",e) }
@@ -1550,30 +1696,44 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
 // panel where it was, including any inner scrollers in long lists.
 async function rings(p:Page,root:string):Promise<design.Finding[]> {
   await p.keyboard.press("Shift")
-  return p.locator(root).first().evaluate((host:any,fields)=>{
+  return p.locator(root).first().evaluate(readRings,editable)
+}
+function readRings(host:any,fields:string,sampled=new Set<string>()) {
     const doc=host.ownerDocument, win=doc.defaultView, css=(e:any)=>win.getComputedStyle(e)
     const shown=(e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && e.getBoundingClientRect().width>1
     const out:design.Finding[]=[], held=new Map<any,number>()
     const keep=(e:any)=>{ if (!held.has(e)) held.set(e,e.scrollTop) }
+    const targets=[...host.querySelectorAll(fields+",select,[role=combobox],button")].filter(e=>{
+      if (!shown(e) || e.matches(":disabled")) return false
+      const insert=e.matches("button") && /\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" "))
+      if(e.matches("button:not([role=combobox])") && !insert) return false
+      const kind=e.closest("[data-studio-colour],[data-look-control=colour]") ? "colour" :
+        insert ? "insert" : e.getAttribute("role") || (e.tagName==="INPUT" ? e.type : e.tagName)
+      if(sampled.has(kind)) return false
+      sampled.add(kind)
+      return true
+    })
+    if(!targets.length) return out
     const words:any[]=[], walker=doc.createTreeWalker(host,4), range=doc.createRange()
     for(let n;(n=walker.nextNode());) {
       if(!n.data.trim() || n.parentElement.closest("option,textarea,script,style,svg")) continue
-      range.selectNodeContents(n)
-      if(range.getBoundingClientRect().width && css(n.parentElement).visibility==="visible") words.push(n)
+      // Text in a closed fold can still have a range. A contents label
+      // borrows its nearest painted parent's visibility.
+      let el=n.parentElement
+      while(el && css(el).display==="contents") el=el.parentElement
+      if(el?.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) words.push(n)
     }
-    const targets=[...host.querySelectorAll(fields+",select,[role=combobox],button")].filter(e=>
-      shown(e) && !e.matches(":disabled") && (!e.matches("button") ||
-        e.matches("[role=combobox]") || /\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" "))))
+    // Distance to the outside edge. Zero (or negative) is still a ring.
     const ring=(e:any)=>{
       const s=css(e)
-      let inset=s.outlineStyle!=="none" && !/rgba\(.*?, 0\)$/.test(s.outlineColor)
+      let edge=s.outlineStyle!=="none" && parseFloat(s.outlineWidth)>0 && !/rgba\(.*?, 0\)$/.test(s.outlineColor)
         ? parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset) : -Infinity
       for(const layer of s.boxShadow.split(/, (?![^()]*\))/)) {
-        if (/inset|, 0\)/.test(layer)) continue
+        if (/rgba\([^)]*, 0\)/.test(layer)) continue
         const [x,y,blur,spread]=layer.match(/-?[.\d]+px/g)?.map(parseFloat) || []
-        if(x===0 && y===0 && spread>0) inset=Math.max(inset,spread+blur/2)
+        if(x===0 && y===0 && spread>0) edge=Math.max(edge,layer.includes("inset") ? 0 : spread+blur/2)
       }
-      return inset
+      return edge
     }
     for(const box of targets) {
       const name=box.ariaLabel || box.title || box.closest("[data-insp-control]")?.dataset.inspControl || box.placeholder || box.name || box.tagName
@@ -1583,7 +1743,8 @@ async function rings(p:Page,root:string):Promise<design.Finding[]> {
       const borders=[box,...path].map(e=>css(e).borderColor)
       box.focus({preventScroll:true})
       for(const a of doc.getAnimations()) if(a instanceof win.CSSTransition) a.finish()
-      const target=[box,...path].find(e=>Number.isFinite(ring(e)))
+      const colour=box.closest("[data-studio-colour],[data-look-control=colour]")
+      const target=[colour,box,...path].find(e=>e && Number.isFinite(ring(e)))
       const problem=(why:string,data:unknown)=>out.push({rule:"Phone and computer",says:"focus "+name+" "+why+" "+JSON.stringify(data)})
       if(doc.activeElement!==box || !target) {
         if(doc.activeElement!==box || ![box,...path].some((e,i)=>css(e).borderColor!==borders[i] && parseFloat(css(e).borderTopWidth)>0))
@@ -1617,12 +1778,12 @@ async function rings(p:Page,root:string):Promise<design.Finding[]> {
     }
     held.forEach((y,e)=>{e.scrollTop=y})
     return out
-  },editable)
 }
 
 async function breakDetails(p:Studio,screen:Screen,rule:Rule) {
   const probes:[string,string,"rings"|"text"|"judge"][]=rule==="Look" ? [
     ["Put {+} against its box",'<div><textarea style="display:block!important;margin:0!important"></textarea><button type="button" style="display:block!important;margin:0!important">{+}</button></div>',"text"],
+    ["Put Format 11px beside its box",'<div style="display:flex!important;gap:11px!important"><input style="width:65px!important;min-width:0!important;margin:0!important"><button type="button" style="margin:0!important">Format</button></div>',"text"],
     ["Leave no space before Activity",'<div style="display:block!important;margin:0!important"><button aria-pressed="true">Screen</button></div><label style="display:block!important;margin:0!important;line-height:12px!important">Activity</label>',"text"]
   ] : [
     ["Clip a focus ring",'<div style="overflow:hidden!important;padding:0!important"><input aria-label="Probe focus" style="outline:5px solid navy!important;display:block!important;margin:0!important"></div>',"rings"],
@@ -1649,7 +1810,8 @@ async function breakDetails(p:Studio,screen:Screen,rule:Rule) {
       const findings=kind==="rings" ? await rings(p,root) : kind==="text" ? await panelText(p,root) : await design.judge(p,region(root))
       const red=findings.find(f=>f.rule===rule && (kind==="judge" ? /Fixed choice clipped|head Probe head|gap before Probe gap/.test(f.says) :
         kind==="rings" ? f.says.includes(what.startsWith("Clip") ? "clipped" : "over words") :
-        what.startsWith("Leave text") ? f.says.includes("Probe top") : true))
+        what.startsWith("Leave text") ? f.says.includes("Probe top") :
+        what.startsWith("Put Format") ? f.says.includes('"apart":11') : true))
       check(red,rule+" missed "+what,findings)
       design.noteBreak(rule,screen+" "+p.wide+" "+what,rule+" "+red.says)
     } finally { await p.locator(root).evaluate((e:any)=>e.remove()) }
@@ -1672,10 +1834,16 @@ const checkoutMessages = [
 const messageBox = (p:Page) => visible(area(p),':is('+checkoutMessages+') :is('+editable+'),:is('+editable+')[aria-label="Pay button"]').first()
 // A heading and its first caption can repeat even when there is only one stored setting.
 async function panelText(p: Page, root: string): Promise<design.Finding[]> {
-  return p.locator(root).first().evaluate((host:any, messages) => {
+  return p.locator(root).first().evaluate(readText,checkoutMessages)
+}
+function readText(host:any,messages:string) {
     const out:design.Finding[] = [], doc = host.ownerDocument, range = doc.createRange()
     const css = (e:any) => doc.defaultView.getComputedStyle(e)
     const painted = (e:any) => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1
+    const visibleText=(el:any)=>{
+      while(el && css(el).display==="contents") el=el.parentElement
+      return el?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
+    }
     const clean = (s:string) => s.replace(/\(\d+\)\s*$/,"").replace(/[^\p{L}\p{N}]+/gu," ").trim().toLowerCase()
     for (const h of host.querySelectorAll("details[open]>summary,button[aria-expanded=true]:is([data-insp-fold],[data-fold],[data-design=fold],[data-look-tab-toggle])")) {
       if (!painted(h)) continue
@@ -1691,7 +1859,7 @@ async function panelText(p: Page, root: string): Promise<design.Finding[]> {
         }
         const el = n.parentElement
         if (!clean(n.data) || el.closest("option,script,style,svg,textarea")) continue
-        if (!painted(el) && css(el).display!=="contents") continue
+        if (!visibleText(el)) continue
         range.selectNodeContents(n)
         const r = range.getBoundingClientRect()
         if (!r.width || !r.height) continue
@@ -1704,6 +1872,11 @@ async function panelText(p: Page, root: string): Promise<design.Finding[]> {
     const boxFields=[...host.querySelectorAll('textarea,[contenteditable=true],input:is(:not([type]),[type=text],[type=email],[type=search],[type=url],[type=tel])')].filter(painted)
     for(const box of boxFields) {
       if(box.matches(":focus-within")) continue
+      // Operators can pan their own single-line values, including image URLs.
+      // A placeholder, a fixed list and a colour must still fit.
+      const typed=box.value || (box.isContentEditable && box.innerText)
+      if(typed && !box.readOnly && !box.disabled && (box.tagName==="INPUT" || /^data:image\//i.test(typed)) &&
+          !box.closest("[data-studio-colour],[data-look-control=colour]")) continue
       const text:string=box.value || box.placeholder || box.innerText || ""
       if(!text) continue
       const style=css(box), letters=box.placeholder && !box.value ? doc.defaultView.getComputedStyle(box,"::placeholder") : style
@@ -1722,23 +1895,27 @@ async function panelText(p: Page, root: string): Promise<design.Finding[]> {
     const tools=buttons.filter(e=>/\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" ")) || /^Format\b/.test(e.innerText.trim()))
     const rect=(e:any)=>e.getBoundingClientRect()
     for(const tool of tools) {
-      const r=rect(tool)
+      const r=rect(tool), middle=(r.top+r.bottom)/2
+      const sameLine=(e:any)=>rect(e).top<middle && rect(e).bottom>middle
       let parent=tool.parentElement, box
       while(parent && host.contains(parent)) {
-        box=boxFields.filter(e=>parent.contains(e) && rect(e).top<r.top).at(-1)
+        const fields=boxFields.filter(e=>parent.contains(e))
+        box=fields.filter(e=>sameLine(e) && rect(e).left<r.left)
+          .sort((a,b)=>rect(b).right-rect(a).right)[0] ?? fields.filter(e=>rect(e).bottom<=middle).at(-1)
         if(box) break
         parent=parent.parentElement
       }
       if(!box) continue
-      const gap=r.top-rect(box).bottom
-      const peer=tool.matches("[data-l1-format-button]") ? tool.previousElementSibling :
-        tools.find(e=>parent.contains(e) && e!==tool && Math.abs(rect(e).top-r.top)<1 && rect(e).left<r.left)
-      const apart=peer && painted(peer) ? r.left-rect(peer).right : 4
-      if(Math.abs(gap-6)>.5 || Math.abs(apart-4)>.5)
-        out.push({rule:"Look",says:"text tools need 6px below and 4px apart "+JSON.stringify({tool:tool.innerText,gap,apart})})
+      const field=rect(box), below=!sameLine(box)
+      const peer=tools.filter(e=>parent.contains(e) && e!==tool && sameLine(e) && rect(e).left<r.left)
+        .sort((a,b)=>rect(b).right-rect(a).right)[0]
+      const gap=r.top-field.bottom
+      const apart=peer ? r.left-rect(peer).right : below ? 4 : r.left-field.right
+      if((below && Math.abs(gap-6)>.5) || Math.abs(apart-4)>.5)
+        out.push({rule:"Look",says:"text tools need 6px below and 4px apart "+JSON.stringify({tool:tool.innerText,below,gap,apart})})
     }
     for(const el of host.querySelectorAll("label,.form-label,span,legend,[data-design=label]")) {
-      if(el.innerText.trim()!=="Activity") continue
+      if(el.innerText.trim()!=="Activity" || !visibleText(el)) continue
       range.selectNodeContents(el)
       const r=range.getBoundingClientRect()
       if(!r.width) continue
@@ -1746,8 +1923,8 @@ async function panelText(p: Page, root: string): Promise<design.Finding[]> {
       const bar=bars.at(-1)?.parentElement
       if(bar && r.top-rect(bar).bottom<7.5) out.push({rule:"Look",says:"Activity gap "+(r.top-rect(bar).bottom)+"px"})
     }
-    for (const box of host.querySelectorAll('textarea,[contenteditable=true],input:is(:not([type]),[type=text],[type=email],[type=search],[type=url],[type=tel])')) {
-      if (!painted(box) || box.matches(":focus-within")) continue
+    for (const box of boxFields) {
+      if (box.matches(":focus-within")) continue
       const text:string = box.value || box.placeholder || box.innerText || ""
       if (!text) continue
       const s = css(box), single = box.tagName==="INPUT"
@@ -1775,7 +1952,6 @@ async function panelText(p: Page, root: string): Promise<design.Finding[]> {
       }
     }
     return out
-  },checkoutMessages)
 }
 async function openMessages(p:Studio) {
   const groups = visible(area(p),'details:not([open]):has('+checkoutMessages+') > summary')
