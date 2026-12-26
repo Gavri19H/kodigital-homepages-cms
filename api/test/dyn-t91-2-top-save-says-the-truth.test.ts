@@ -187,7 +187,7 @@ const NOTHING = { store: true, sent: [] };
 describe("T91.2 The funnel page's Save", () => {
   run("row 1", "row 1: TOP before opening any tab says 'Saved.'", async w => {
     const s = await top(w);
-    await picture(w.page, "2-saved-1280");
+    await picture(w.page, "2-saved-1280"); await w.page.setViewportSize({ width: 390, height: 800 }); await w.page.waitForTimeout(600); await picture(w.page, "2-saved-390");
     expect(s).toMatchObject({ fresh: true, after: { saved: true, unsaved: [] } });
   });
 

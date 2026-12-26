@@ -219,7 +219,7 @@ describe("T91.1 Edit a copy for A", () => {
     const { at, page } = await place();
     try {
       expect(stored(at), "set-up: before copying").toEqual({ copies: 0, aShows: "the original", bShows: "the original", A: ALL, B: ALL });
-      const before = await visit("before");
+      const before = await visit("before"); await visit("before", 1280);
       expect([before.start.bar, before.start.logo, before.roof], "set-up: the visitor before copying").toEqual([true, "centre", AS_BEFORE]);
       const c = await copyForA(page, at, presses);
       try { await run(page, at, c); } finally { c.letGo("whole"); }
@@ -260,6 +260,7 @@ describe("T91.1 Edit a copy for A", () => {
     await ready(page);
     const opened = await shown(page);
     await picture(page, "1-editor-after-the-reply-1280");
+    await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(1200); await picture(page, "1-editor-after-the-reply-390"); await page.setViewportSize({ width: 1280, height: 1000 });
     await page.reload(); await ready(page);
     const again = await shown(page), now = stored(at);
     tell("row 4", { gap: c.gap, opened, again, now, writes: c.writes });
