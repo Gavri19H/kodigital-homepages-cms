@@ -88,7 +88,8 @@ it("row 3: another text of the Checkout is changed and saved, and the list still
   for (let i = 0; i < 25 && !await words.count() && await closed.count(); i++) await closed.first().click({ timeout: 1500 }).catch(() => {});
   await words.waitFor();
   await words.fill(OTHER_WORDS);
-  await picture(editor, "2-other-text", true);
+  await words.scrollIntoViewIfNeeded();
+  await picture(editor, "2-other-text", false);
   await editor.waitForTimeout(400);
   await saveSection(editor);
   expect(JSON.stringify(part()), "the other text is saved").toContain(OTHER_WORDS);
