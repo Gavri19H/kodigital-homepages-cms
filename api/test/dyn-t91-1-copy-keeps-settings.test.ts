@@ -78,10 +78,10 @@ async function place(): Promise<{ at: Place; page: Page }> {
   for (const [f, w] of [[A, "A"], [B, "B"]] as const) {
     const pages = [await section(`Start ${w}`, `Start ${w}`), original, await section(`End ${w}`, `End ${w}`)];
     await kit.send("PUT", `/variants/${f.variants[0].public_id}`, { pages: pages.map((section_id, i) => ({ name: `Page ${i + 1}`, slots: [{ kind: "fixed", section_id }] })) });
-    // A Back button is where a person presses in the picture to come to Screen settings.
-    await kit.send("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
     const { token } = await kit.send("GET", `/dyn/looks-move/${f.public_id}/compare`);
     await kit.send("POST", `/dyn/looks-move/${f.public_id}`, { token });
+    // A Back button is where a person presses in the picture to come to Screen settings.
+    await kit.send("PUT", `/funnels/${f.public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   }
   kit.live({ id: q.public_id });
   kit.database.prepare("INSERT OR IGNORE INTO site_settings (site_id, key, value) VALUES ('sample', 'site_logo_url', '/media/hero.webp')").run();
