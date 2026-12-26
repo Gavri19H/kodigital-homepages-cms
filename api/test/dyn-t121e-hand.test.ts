@@ -1,0 +1,72 @@
+// By hand, Look Themes: the last repair, walked. Throwaway.
+import { it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { F12, startWorld, type World } from "./helpers/dyn-t121-world";
+import { openThemes, quiet, js, reload } from "./helpers/dyn-t121-themes";
+const DIR = process.env.HAND_PICTURES ?? "/tmp/hand-pictures"; mkdirSync(DIR, { recursive: true });
+const STATE = `(() => { const v = e => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+ const error = document.getElementById('lg-quote-error'), ok = document.getElementById('lg-quote-ok');
+ return { error: v(error) ? error.textContent : '', ok: v(ok) ? ok.textContent : '', dot: v(document.querySelector('.studio-unsaved')), asks: window.__lgUnsaved(), tab: document.querySelector('.lg-qtab.active').dataset.tab, wide: document.documentElement.scrollWidth - innerWidth }; })()`;
+type State = { error: string; ok: string; dot: boolean; asks: boolean; tab: string; wide: number };
+for (const width of [1280, 390]) it("walk " + width, { timeout: 900_000 }, async () => {
+  const log: Record<string, unknown> = {}, wrong: string[] = []; let n = 0;
+  const p = (w: World) => w.page;
+  const see = async (w: World, name: string, right: (s: State) => boolean, extra?: unknown) => {
+    await p(w).waitForTimeout(700); const s = await js<State>(p(w), STATE), k = String(++n).padStart(2, "0") + "-" + name, fine = right(s) && s.wide <= 0;
+    log[k] = { fine, ...s, extra }; if (!fine) wrong.push(k + " " + JSON.stringify(s)); await p(w).screenshot({ path: `${DIR}/${k}-${width}.png` }); };
+  const claim = (name: string, fine: boolean, what: unknown) => { log["claim " + name] = { fine, what }; if (!fine) wrong.push(name + " " + JSON.stringify(what)); };
+  const step = async (name: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { wrong.push("ERROR " + name + " " + String(e).slice(0, 500)); } writeFileSync(`${DIR}/walk-${width}.json`, JSON.stringify({ wrong, log }, null, 1)); };
+  const sel = (w: World, k: string) => p(w).locator(`[data-theme-key="${k}"]`);
+  const box = (w: World, role: string) => p(w).locator(`[data-theme-role="${role}"] > details > summary`);
+  const pick = async (w: World, role: string, name: string) => { await box(w, role).click(); await p(w).locator(".lg-pick[open] .lg-pick-row").filter({ hasText: new RegExp(`^${name}$`) }).click(); };
+  const save = async (w: World) => { await p(w).locator("#lg-variant-save").click(); await quiet(w); };
+  const tab = (w: World, t: string) => js(p(w), `document.querySelector('.lg-qtab[data-tab="${t}"]').click()`);
+  const stop = (w: World) => p(w).route("**/funnels/*/theme", r => r.request().method() === "PUT" ? r.abort() : r.fallback());
+  const free = (w: World) => p(w).unroute("**/funnels/*/theme");
+  const row = (w: World, role: string) => js<string>(p(w), `(() => { const e = document.querySelector('[data-theme-role="${role}"]'); return e.querySelector('[data-role-source]').textContent + ' ' + getComputedStyle(e.querySelector('[data-role-swatch]')).backgroundColor; })()`);
+  const phone = (w: World) => js<string>(p(w), "document.getElementById('lg-theme-canvas-frame').getAttribute('srcdoc')");
+  const px = "card_defaults.padding_px";
+  const fold = (w: World, inside: string) => js(p(w), `document.querySelector('${inside}').closest('details.lg-fold').open = true`);
+  const openCards = (w: World) => fold(w, `[data-theme-key="${px}"]`);
+  const type = async (w: World, v: string) => { await sel(w, px).fill(v); await p(w).keyboard.press("Tab"); await quiet(w); };
+  const clean = (s: State) => !s.error && !s.dot && !s.asks;
+  const sample = async (w: World) => { await tab(w, "dyn-variables"); await p(w).waitForTimeout(1500); const c = p(w).locator('[data-panel="dyn-variables"] input[data-l1-sample]:visible').first(); await c.fill("7"); await c.press("Tab"); };
+
+  const w = await startWorld(width, { theme: F12, second: true }); await openThemes(w);
+  await step("search", async () => { await p(w).locator("#lg-theme-chooser-search").pressSequentially("det"); await see(w, "search-no-dot", clean); await p(w).locator("#lg-theme-chooser-search").fill(""); await see(w, "search-emptied", clean); });
+  await step("refused then right", async () => { await openCards(w); await type(w, "65"); await see(w, "auto-65", s => /between 0 and 64/.test(s.error) && s.dot); await type(w, "16"); await see(w, "then-16", clean);
+    await type(w, "1.5"); await see(w, "not-whole", s => s.error === "Write a whole number." && s.dot); await pick(w, "accent", "Success"); await quiet(w); await see(w, "colour-after-not-whole", s => !s.error && s.dot);
+    await save(w); await see(w, "save-refused", s => /whole/.test(s.error) && !/Unsaved/.test(s.error)); await sel(w, "typography.size").selectOption("l"); await quiet(w); await see(w, "other-setting", s => !s.error && s.dot);
+    await save(w); await tab(w, "templates"); await see(w, "left-to-templates", s => !s.error && s.dot && s.tab === "templates"); await save(w); await see(w, "save-on-templates-says-it", s => /whole/.test(s.error)); await tab(w, "themes"); await openCards(w); await type(w, "16"); await see(w, "right-again", clean); });
+  await step("changed and put back", async () => { await fold(w, '[data-theme-key="scales.spacing"]'); const s0 = await sel(w, "scales.spacing").inputValue(); await sel(w, "scales.spacing").selectOption("roomy"); await sel(w, "scales.spacing").selectOption(s0); await quiet(w); await see(w, "put-back", clean); });
+  await step("lost write", async () => { await stop(w); await sel(w, "button_defaults.fill").selectOption("outline"); await quiet(w); await see(w, "lost", s => !!s.error && s.dot); await save(w); await see(w, "lost-save", s => !!s.error && s.dot); await free(w); await pick(w, "accent", "Error"); await quiet(w); await see(w, "lost-stays-unsaved", s => s.dot); await save(w); await see(w, "lost-then-saved", s => !s.error && !s.dot); });
+  await step("answer lost", async () => { await p(w).route("**/funnels/*/theme", async r => { if (r.request().method() !== "PUT") return r.fallback(); await w.kit.ask(new URL(r.request().url()).pathname, { method: "PUT", headers: r.request().headers(), body: r.request().postData() ?? "" }); return r.abort(); });
+    await sel(w, "button_defaults.fill").selectOption("soft"); await quiet(w); await see(w, "answer-lost", s => !!s.error && s.dot); await free(w); await pick(w, "accent", "Success"); await quiet(w); await see(w, "answer-lost-other-choice", clean, w.theme(w.a)); claim("both stored", (w.theme(w.a) as any).button_defaults?.fill === "soft", w.theme(w.a)); });
+  await step("variables", async () => { await sample(w); await save(w); await see(w, "sample-named", s => /Variables/.test(s.error) && s.dot); await tab(w, "themes"); await openCards(w); await type(w, "1.5"); await save(w); await see(w, "sample-and-refusal", s => /whole/.test(s.error) && !/Variables/.test(s.error) && s.dot);
+    await type(w, "16"); await see(w, "sample-left", s => !s.error && s.dot); await save(w); await see(w, "sample-again", s => /Variables/.test(s.error)); });
+  await step("presets", async () => { await reload(w); await fold(w, "#lg-theme-preset-select"); await p(w).locator("#lg-theme-ab-this").click(); await see(w, "test-without-preset", s => s.error === "Pick a preset first."); claim("no title at Test", !(await p(w).locator("#lg-theme-ab-this").getAttribute("title")), "");
+    await p(w).locator("#lg-theme-preset-select").selectOption({ index: 1 }); await see(w, "preset-picked", s => !s.error);
+    const stored = w.raw(w.a); await p(w).locator("#lg-theme-preset-apply").click(); await p(w).locator("[data-lg-own-values]").waitFor(); await see(w, "apply-question", () => true, await js(p(w), "[...document.querySelectorAll('[data-lg-own-values], [data-lg-own-values] *')].map(e => { const c = getComputedStyle(e); return [e.tagName, e.textContent, c.fontFamily.slice(0, 12), c.fontSize, c.color, c.backgroundColor].join(' | '); })"));
+    await p(w).locator("[data-lg-own-values] button").filter({ hasText: "Cancel" }).click(); await quiet(w); await see(w, "apply-cancelled", s => !s.error); claim("apply cancelled stores nothing", w.raw(w.a) === stored, ""); });
+  await w.close();
+
+  const s = await startWorld(width, { theme: F12, second: true }); await openThemes(s, true);
+  await step("override", async () => { await openCards(s); await type(s, "1.5"); await save(s); await see(s, "second-refused", x => /whole/.test(x.error)); await p(s).locator(".lg-override-switch label").nth(1).click(); await see(s, "second-override", x => !x.error);
+    await save(s); await see(s, "second-refused-on-override", x => /whole/.test(x.error)); await pick(s, "accent", "Error"); await see(s, "second-colour", x => !x.error && x.dot);
+    await openCards(s); await type(s, "16"); const before = await phone(s); await pick(s, "page_background", "Error"); await sel(s, "typography.display").selectOption({ label: "Playfair Display" }); await save(s); await see(s, "second-saved", x => !x.error && !x.dot);
+    const after = await phone(s); await reload(s); const again = await phone(s); await see(s, "second-reloaded", clean); claim("phone drawn after Save", after !== before && after === again, [before.length, after.length, again.length]); });
+  await s.close();
+
+  const np = await startWorld(width, {});
+  await step("preset", async () => { const db = (np.kit as any).database, list = await np.kit.send("GET", "/themes") as any, raw = JSON.parse(np.raw(np.a) || "{}"), item = list.items[0];
+    db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ ...(raw.engine ? { engine: raw.engine } : {}), theme_id: item.theme_id ?? item.id }), String(np.a.public_id)); await openThemes(np);
+    const before = await row(np, "border"), stored = np.raw(np.a), size = await sel(np, "typography.size").inputValue();
+    await pick(np, "border", "Error"); await p(np).waitForTimeout(900); const words = await p(np).locator("#lg-theme-copy-text").textContent(); await see(np, "preset-question", () => true, words); claim("question", words!.split(" ").length <= 12 && !/Headline|Base text/.test(words!), words);
+    await p(np).locator("[data-theme-copy-cancel]").click(); await quiet(np); await see(np, "preset-cancelled", clean); claim("row as before", await row(np, "border") === before, [before, await row(np, "border")]); claim("nothing stored", np.raw(np.a) === stored, np.raw(np.a));
+    await sel(np, "typography.size").selectOption("l"); await p(np).waitForTimeout(900); await p(np).keyboard.press("Escape"); await quiet(np); await see(np, "preset-list-cancelled", clean); claim("list as before", await sel(np, "typography.size").inputValue() === size, size);
+    const from = np.writes.length; await save(np); await see(np, "preset-saved", x => !x.error && !x.dot); claim("no copy", np.raw(np.a) === stored && !np.writes.slice(from).some(x => /theme/.test(x.path)), [np.raw(np.a), np.asked]);
+    await stop(np); await pick(np, "page_background", "Error"); await p(np).waitForTimeout(900); await p(np).locator("[data-theme-copy-continue]").click(); await quiet(np); await see(np, "preset-write-lost", x => !!x.error && x.dot); await free(np); await save(np); await see(np, "preset-stored-by-save", x => !x.error && !x.dot, np.asked);
+    const drawn = await phone(np); await reload(np); claim("phone after Save on a preset", drawn === await phone(np) && (np.theme(np.a) as any).palette?.page_background === "error", np.theme(np.a)); });
+  await np.close();
+  if (wrong.length) throw new Error(wrong.join("\n"));
+});
