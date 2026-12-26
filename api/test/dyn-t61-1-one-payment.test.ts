@@ -474,8 +474,10 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
 
   if (shape === "with Order summary" && !trial) describe.skipIf(!hasBrowser)(`T61.1 ${name}, NOTE both Pays at once`, () => {
     const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} both at once`, async (s, story, step) => {
-      const [one, two] = await s.spots();
+      const [one] = await s.spots();
       await s.page.mouse.click(one!.x, one!.y);
+      // The first one's "Processing" moves the second one down, so it is looked for anew.
+      const two = (await s.spots()).at(-1);
       story.notes.under = await s.page.evaluate(({ x, y }) => { const el = (globalThis as Any).document.elementFromPoint(x, y), pay = el?.closest("button");
         return `${pay ? "the button " + pay.innerText.trim() : el?.tagName}${pay?.disabled ? ", disabled" : ""}${pay?.getAttribute("aria-disabled") === "true" ? ", aria-disabled" : ""}${el?.closest("[inert]") ? ", inert" : ""}`; }, two!);
       await s.page.mouse.click(two!.x, two!.y);
