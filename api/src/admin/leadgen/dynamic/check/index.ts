@@ -433,12 +433,12 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
   const wholeQuote = c.req.query("scope") === "quotes";
   const quotes = await quotesPlacingSections(db, [section.id]);
   const findings = [];
-  let warnedAboutDestinations = false;
+  let warnedAboutDestinations = false, failed = false;
   for (const quote of quotes) {
     const model = await loadCheckModel(db, quote);
     const ctx = { db, env: c.env, cache: c.env.CACHE };
     const [found, text, state] = await Promise.all([
-      findingsFor(model, ctx), wholeQuote ? textReadable(model, ctx) : [], publishStateOf(db, quote.id),
+      findingsFor(model, ctx, CHECK_RULES, () => { failed = true; }), wholeQuote ? textReadable(model, ctx).catch(() => { failed = true; return []; }) : [], publishStateOf(db, quote.id),
     ]);
     const checks = found.map(finding => ({ ...finding, level: publishLevel(finding.rule, finding.level, state) }));
     const owner = { quote: quote.public_id, quote_name: quote.quote_name };
@@ -451,6 +451,8 @@ export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
     }
     for (const finding of text) findings.push({ ...finding, ...owner });
   }
+  // One line for the menu behind Checks; publishing names each one (checkQuoteProblems).
+  if (failed && wholeQuote) findings.push({ rule: "check_failed", key: "check_failed", level: "warning", message: "One check didn't run. Press Check again." });
   return c.json({ findings });
 }
 
