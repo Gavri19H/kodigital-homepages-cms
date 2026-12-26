@@ -233,17 +233,21 @@ window.__studio.more = { add: function (entry) {
     list.hidden = !open;
     chip.setAttribute('aria-expanded', String(open));
   }
+  var latestUsage = 0;
   chip.addEventListener('click', function () {
     show(list.hidden);
     if (list.hidden) return;
-    if (!list.firstChild) add(list, 'p', 'Loading…');
+    var request = ++latestUsage;
+    list.textContent = '';
+    add(list, 'p', 'Loading…');
     saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
       return liveVariantRows(body.usage.variants, body.live_funnels).then(function (live) {
         var ids = distinctUsage(live, 'funnel_public_id');
         ids.quotes = distinctUsage(live, 'quote_public_id');
-        draw(body.usage.variants, ids);
+        if (request === latestUsage && !list.hidden) draw(body.usage.variants, ids);
       });
     }).catch(function () {
+      if (request !== latestUsage || list.hidden) return;
       list.textContent = '';
       add(list, 'p', 'Could not load usage.');
       var retry = add(list, 'button', 'Retry');

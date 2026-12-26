@@ -85,9 +85,9 @@ export const module = {
         <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a quote"></select></label>
         <label>Site branding <select data-preview-site data-frame-pick-site disabled></select></label>
         <label>Funnel version <select data-preview-version disabled></select></label>
-        <label><input type="checkbox" data-preview-frame title="Show funnel layout" checked> Page frame</label>
+        <label>Page frame<input type="checkbox" data-preview-frame title="Show funnel layout" checked></label>
         <div><button type="button" data-preview-refresh class="studio-chip-fit" title="Refresh preview">Refresh</button>
-        <button type="button" data-preview-open disabled class="studio-chip-fit" title="Open in a new tab">Open in a new tab</button></div>
+        <button type="button" data-preview-open disabled class="studio-chip-fit" title="New tab">New tab</button></div>
       </div>
     </details>
     <button type="button" class="studio-chip-fit" data-preview-show title="Preview" aria-label="Preview">▶<span> Preview</span></button>
@@ -464,6 +464,24 @@ export const module = {
       editorFrame.addEventListener('load', fitEditorDocument);
     }
     if (window.ResizeObserver) {
+      // The stacked desk normally grows with its contents. Keep its original
+      // height while the extra row is present so the scroll can absorb that row.
+      var controls = document.querySelector('.builder-desk .studio-canvas-controls');
+      if (controls) {
+        var deskPane = controls.parentNode;
+        var extraHeight = 0;
+        new window.ResizeObserver(function () {
+          var extra = Math.max(0, controls.offsetHeight - 29);
+          var delta = extra - extraHeight;
+          if (!delta) return;
+          extraHeight = extra;
+          var scroll = deskPane.scrollTop;
+          if (extra && window.matchMedia('(max-width:900px)').matches) {
+            deskPane.style.maxHeight = (deskPane.offsetHeight - delta) + 'px';
+          } else deskPane.style.maxHeight = '';
+          deskPane.scrollTop = scroll + delta;
+        }).observe(controls);
+      }
       var lastPaneWidth;
       new window.ResizeObserver(function (entries) {
         var width = entries[0].contentRect.width;

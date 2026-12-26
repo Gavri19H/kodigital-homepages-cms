@@ -6,13 +6,13 @@ import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
 import { outlineSettingsScript } from "../inspector/spec/screens-editor";
 import type { StudioModule } from "../inspector/types";
-import { ANSWER_TOAST_TYPES } from "./add-part";
+import { ANSWER_TOAST_TYPES, SHORT_PART_NAMES } from "./add-part";
 import { messagesCss, messagesScript } from "./messages";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
 // The approved prototype's plain part names stand in the catalogue. Plan cards keeps its own name there, because Add part
 // offers it beside Checkout; in Layers both are the prototype's one Checkout.
-const PLAIN_NAMES: Record<string, string> = { "Plan cards": "Checkout" };
+const PLAIN_NAMES: Record<string, string> = { ...SHORT_PART_NAMES, "Plan cards": "Checkout" };
 
 // Project the inspector's type map into the labels needed by the rail, with the
 // rules of resolveEntry (inspector/engine.ts): equality before presence, then the
@@ -140,7 +140,8 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:hover{background:none;color:inherit}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:1 1 0;min-width:0;margin-inline-start:2px}
-    @media(max-width:900px){[data-builder-studio] aside.studio-cell-library{max-height:300px}}
+    @media(max-width:900px){[data-builder-studio] aside.studio-cell-library:has([data-part-palette][open]){max-height:none;overflow:visible}
+      [data-builder-studio] aside.studio-cell-library:not(:has([data-part-palette][open])){max-height:300px}}
     [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools summary{list-style:none;padding:0 4px;font:600 11.5px/17px var(--a-font);width:24px;min-width:24px;color:inherit;background:none;border:0;cursor:pointer}
@@ -246,7 +247,7 @@ export const module: StudioModule = {
         return props.role === 'helper' ? 'Small text' : props.role === 'category_label' ? 'Label' : 'Text';
       }
       if (props.kind === 'bars' && props.fill && props.fill.mode === 'time') return 'Progress bar';
-      if (node.type === 'Spacer' && props.variant === 'line') return 'Divider';
+      if (node.type === 'Spacer' && props.variant === 'line') return 'Line';
       var name = own(catalogue.plain, entry) ? catalogue.plain[entry] : entry;
       if (name === 'Group' || name === 'Card' || name === 'Columns' || name === 'Grid') {
         if (dyn.over_picture) return 'Text over picture';

@@ -25,6 +25,12 @@ interface PartResult {
 
 const parts = CATALOGUE.filter(entry => entry.kind === "part" && !entry.inside && !entry.readOnly);
 
+export const SHORT_PART_NAMES: Record<string, string> = {
+  "Questions on one screen": "Question group",
+  "Car make, year, model": "Car",
+  "Pop-up inside a section": "Pop-up",
+};
+
 export const RECENT_LIMIT = 6;
 
 // Embedded in the Studio script too. Keep the first occurrence of each ID.
@@ -278,6 +284,12 @@ function renderParts(ctx: InspectorContext): string {
     "part-free-text": "Short text", "part-choice": "Buttons", "part-button": "Continue",
     "part-picture": "Image / Logo", "part-line-chart": "Visual · Line chart",
   };
+  const index = searchRows();
+  const divider = index.find(row => row.entryId === "part-divider")!;
+  index.push({ entryId: "part-spacer", name: "spacer", aliases: ["spacer gap"], words: "spacer gap space" });
+  divider.name = "line";
+  divider.aliases = ["divider"];
+  divider.words = "line divider separator hr";
   const registered = new Set([...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)]);
   for (const entry of parts) {
     const seed = ADD_PART_TYPES[entry.id];
@@ -285,7 +297,8 @@ function renderParts(ctx: InspectorContext): string {
     const action = available ? `draggable="true" data-part-seed="${escapeHtml(JSON.stringify(seed))}"`
       : `aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id] ?? `${entry.name} is unavailable in this editor.`)}"`;
     const id = escapeHtml(entry.id);
-    const name = escapeHtml(entry.name);
+    const label = entry.id === "part-divider" ? "Line" : SHORT_PART_NAMES[entry.name] ?? entry.name;
+    const name = escapeHtml(label);
     const popup = entry.id === "part-exit-offer";
     const button = popup && ctx.quoteId
       ? `<a data-part-id="${id}" draggable="false" href="/admin/leadgen/quotes/${escapeHtml(ctx.quoteId)}/edit#tab=dyn-popups" target="_blank" rel="noopener">${name}</a>`
@@ -295,9 +308,13 @@ function renderParts(ctx: InspectorContext): string {
         ? `<button type="button" data-part-id="${id}" data-part-account data-part-hint="${escapeHtml(CREATE_ACCOUNT_ADDED)}">${name}</button>`
         : entry.id === "part-answer-toast"
         ? `<button type="button" data-part-id="${id}" data-part-toast aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
-        : `<button type="button" data-part-id="${id}" ${action} title="Add ${escapeHtml(addNames[entry.id] ?? entry.name)}">${name}</button>`;
-    if (!groups.has(entry.group)) groups.set(entry.group, []);
-    const tiles = groups.get(entry.group)!;
+        : `<button type="button" data-part-id="${id}" ${action} title="Add ${escapeHtml(addNames[entry.id] ?? label)}">${name}</button>`;
+    const group = entry.id === "part-divider" ? "Parts · Layout" : entry.group;
+    if (!groups.has(group)) groups.set(group, []);
+    const tiles = groups.get(group)!;
+    if (entry.id === "part-divider") {
+      tiles.push(`<button type="button" data-part-id="part-spacer" draggable="true" data-part-seed='{"type":"Spacer"}' title="Add Spacer">Spacer</button>`);
+    }
     tiles.push(button);
     if (entry.id === "part-picture-answers") {
       tiles.push(`<button type="button" data-part-id="part-icon-cards" draggable="true" data-part-seed='{"type":"IconCardAnswerGrid"}' title="Add Cards">Icon cards</button>`);
@@ -315,10 +332,9 @@ function renderParts(ctx: InspectorContext): string {
     </div>
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search components…" data-part-search>
-    <small data-part-count role="status">${parts.length} parts</small>
-    <details open><summary>Where it goes</summary>
-      <div class="studio-part-placement" role="group" aria-label="Placement">${chips.join("")}</div>
-    </details>
+    <small data-part-count role="status">${index.length} parts</small>
+    <div class="studio-part-placement">${chips.join("")}</div>
+    <div data-part-location></div>
     <div data-part-results role="region" aria-label="Search results" hidden></div>
     <div data-part-groups>
       <details open data-part-recent-group hidden><summary>Recent</summary><div class="studio-part-tiles" data-part-recent-list></div></details>
@@ -341,7 +357,7 @@ function renderParts(ctx: InspectorContext): string {
       <button type="button" class="btn btn-outline" data-part-card-cancel>Cancel</button>
       <button type="button" class="btn btn-primary" data-part-card-accept>Add card</button>
     </dialog>
-    <script type="application/json" data-part-index>${JSON.stringify(searchRows()).replace(/</g, "\\u003c")}</script>
+    <script type="application/json" data-part-index>${JSON.stringify(index).replace(/</g, "\\u003c")}</script>
   </section>`;
 }
 
@@ -355,8 +371,7 @@ export const module: StudioModule = {
     .studio-add-tabs button{flex:1;min-width:0;font:inherit;cursor:pointer;padding:6px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
     .studio-add-tabs [aria-selected="true"]{border-color:var(--c-primary);font-weight:600}
     .studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
-    .studio-part-placement{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;padding:0;border:0}
-    .studio-part-placement legend{padding:0;margin-bottom:4px}.studio-part-placement [aria-pressed="true"]{background:var(--c-primary);color:#fff}
+    .studio-part-placement{display:none}
     .studio-parts [data-part-drop-ready]{outline:2px dashed var(--c-primary);outline-offset:2px}
     .studio-part-tiles,.studio-parts [data-part-results]:not([hidden]){display:grid;gap:4px;margin-top:4px}
     .studio-part-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -394,6 +409,7 @@ export const module: StudioModule = {
         next.click();
       });
     });
+    var placementHint = root.querySelector('[data-part-location]');
     var chips = Array.prototype.slice.call(root.querySelectorAll('[data-part-where]'));
     var meta = document.getElementById('lg-studio-meta');
     var types = meta ? JSON.parse(meta.textContent || '{}').types || {} : {};
@@ -411,8 +427,11 @@ export const module: StudioModule = {
       return preferred === 'inside' && !type.container && !type.question_group ? 'after' : preferred;
     }
     function refreshPlacement() {
-      var type = groupType(studio.selected());
+      var selected = studio.selected();
+      var type = groupType(selected);
       var where = placementFor(type);
+      if (placementHint) placementHint.textContent = !selected || where === 'end' ? 'Adds at the end'
+        : 'Adds ' + where + ' ' + (window.__studio && window.__studio.partName ? window.__studio.partName(selected) : type.label);
       chips.forEach(function (chip) {
         var value = chip.getAttribute('data-part-where');
         chip.hidden = value === 'inside' && !type.container && !type.question_group;
@@ -520,13 +539,6 @@ export const module: StudioModule = {
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
       buttons[button.getAttribute('data-part-id')] = button;
     });
-    // Keep the plain gap insertion for recent picks from the former Quick add group.
-    if (buttons['part-divider']) {
-      var gap = buttons['part-divider'].cloneNode(true);
-      gap.setAttribute('data-part-id', 'part-spacer');
-      gap.setAttribute('data-part-seed', JSON.stringify({ type: 'Spacer' }));
-      buttons['part-spacer'] = gap;
-    }
     var recentKey = 'lg-studio-recent-parts';
     var limitRecent = ${embedFn(limitedRecent)};
     var recent = [];
@@ -593,9 +605,8 @@ export const module: StudioModule = {
       var selected = studio.selected();
       var type = groupType(selected);
       var where = placementFor(type);
-      // Two older tiles are alternate insertions of the same catalogue entry.
+      // Cards is an alternate insertion of Choice.
       if (id === 'part-choice' && query === 'cards') seed = { type: 'IconCardAnswerGrid' };
-      if (id === 'part-divider' && (query === 'spacer' || query === 'spacer gap')) seed = { type: 'Spacer' };
       // addComponentAt merges props one level deep. Keep the inspector's other
       // new-part option groups when the tile supplies a particular presentation.
       if (seed.defaultProps && seed.defaultProps.dyn && window.__LG_INSPECTOR__.seedNewPart) {
@@ -654,7 +665,26 @@ export const module: StudioModule = {
     var dialog = root.querySelector('[data-part-card-confirm]');
     // Both Add part and Group as can request confirmation with the palette closed.
     var palette = dialog && dialog.closest('[data-part-palette]');
-    if (palette) palette.parentNode.appendChild(dialog);
+    if (palette) {
+      palette.parentNode.appendChild(dialog);
+      palette.addEventListener('toggle', refreshPlacement);
+    }
+    // Set the initial folds only once, when the rail can actually be measured.
+    var rail = palette && palette.parentNode;
+    if (rail && window.ResizeObserver) {
+      var initialFolds = new window.ResizeObserver(function () {
+        if (!palette.open || !groups.offsetHeight) return;
+        initialFolds.disconnect();
+        var stacked = window.matchMedia('(max-width:900px)').matches;
+        var bottom = Math.min(window.innerHeight, rail.getBoundingClientRect().top + rail.clientHeight);
+        var fits = true;
+        Array.prototype.forEach.call(groups.querySelectorAll('[data-part-group]'), function (group) {
+          fits = fits && group.getBoundingClientRect().bottom <= bottom;
+          group.open = stacked ? group.getAttribute('data-part-group') === 'Parts · Questions' : fits;
+        });
+      });
+      initialFolds.observe(groups);
+    }
     var pendingCard;
     function finishCard(accept) {
       var pending = pendingCard;
@@ -891,7 +921,7 @@ export const module: StudioModule = {
       event.dataTransfer.effectAllowed = 'copy';
       if (confirm) event.dataTransfer.setData('application/x-lg-part', 'card');
       else event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));
-      dropChip = root.querySelector('[data-part-where][aria-pressed="true"]');
+      dropChip = placementHint || root.querySelector('[data-part-where][aria-pressed="true"]');
       dropChip.setAttribute('data-part-drop-ready', '');
     });
     root.addEventListener('dragend', finishDrag);
