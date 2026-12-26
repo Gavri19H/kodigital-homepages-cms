@@ -9,7 +9,14 @@ interface Seen { pay: number; bar: number; special: number; digits: number; earl
 /** Runs in the page: writes down the first frame in which each of the three can be seen, counted from Pay's first frame. */
 function watch() {
   const w = globalThis, seen: Obj = w.__seen = { pay: 0, bar: 0, special: 0, digits: 0, early: [], clock: "", paint: "" };
-  const at = (id: string) => w.document.querySelector(`[data-question-id="${id}"]`);
+  const at = (id: string): Obj | null => {
+    const special = w.document.querySelector('[data-question-id="s_special"]'), bar = special?.closest('[data-lg-stick], [data-component-type="Stack"]') ?? null;
+    if (id === "s_bar") return bar;
+    if (id !== "s_timer") return w.document.querySelector(`[data-question-id="${id}"]`);
+    // The digits: the innermost box of the bar that reads like 9:49.
+    return bar && ([...bar.querySelectorAll("*")] as Obj[]).filter(e => /^\d{1,2}\s*:\s*\d{2}$/.test(String(e.innerText ?? "").trim())).pop() || null;
+  };
+  w.__t74at = at;
   const visible = (e: Obj | null) => {
     if (!e?.isConnected || !e.checkVisibility({ visibilityProperty: true })) return false;
     let clear = 1; for (let one: Obj | null = e; one; one = one.parentElement) clear *= Number(w.getComputedStyle(one).opacity);
@@ -90,15 +97,15 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
     const secs = (said: string) => { const [, m, s] = /(\d+)\D+(\d{2})/.exec(said) ?? []; return Number(m) * 60 + Number(s); };
     expect(Math.abs(secs(one.clock) - 589), one.clock).toBeLessThanOrEqual(1);
     await page.waitForTimeout(3000);
-    const later = await page.locator('[data-question-id="s_timer"]').innerText() as string;
+    const later = await page.evaluate(() => String(globalThis.__t74at("s_timer")?.innerText ?? ""));
     expect(secs(one.clock) - secs(later), `${one.clock} and then ${later}`).toBeGreaterThanOrEqual(2);
     await picture(page, "3-bar-after");
     // Row 2.
     await page.mouse.move(width / 2, 600); await page.mouse.wheel(0, 900);
     await expect.poll(() => page.evaluate(() => globalThis.scrollY), { timeout: 5000 }).toBeGreaterThan(850);
     await page.waitForTimeout(500);
-    const bar = (await page.locator('[data-question-id="s_bar"]').boundingBox())!;
-    expect([Math.round(bar.y), await page.locator('[data-question-id="s_special"]').isVisible()], "row 2").toEqual([0, true]);
+    const bar = await page.evaluate(() => globalThis.__t74at("s_bar").getBoundingClientRect().top as number);
+    expect([Math.round(bar), await page.locator('[data-question-id="s_special"]').isVisible()], "row 2").toEqual([0, true]);
     await picture(page, "3-bar-scrolled");
   }, 90_000);
 

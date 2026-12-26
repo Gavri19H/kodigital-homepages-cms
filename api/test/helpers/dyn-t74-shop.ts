@@ -98,9 +98,9 @@ export async function startShop() {
     return { ref: String(made.public_id), num: row.id, funnel: String(funnel.public_id), variant: String(funnel.variants[0].public_id), slug: name.toLowerCase() };
   }
   type Quote = Awaited<ReturnType<typeof quote>>;
-  /** The first screen on the quote's shared first page, the rest on the funnel's own pages, on the newer engine; then its pop-ups. */
-  async function lay(q: Quote, first: Screen, own: Screen[], popups: Screen[] = []) {
-    await send("PUT", `/variants/${q.variant}`, { sections: [...own, ...popups].map((one, position) => ({ section_id: one.id, position })) });
+  /** The first screen on the quote's shared first page, the rest on the funnel's own pages, on the newer engine. A pop-up stands on no page: its rule opens it. */
+  async function lay(q: Quote, first: Screen, own: Screen[]) {
+    await send("PUT", `/variants/${q.variant}`, { sections: own.map((one, position) => ({ section_id: one.id, position })) });
     await send("PUT", `/quotes/${q.ref}/shared-page`, { name: "First", sections: [{ section_id: first.id, position: 0 }] });
     await send("PUT", `/funnels/${q.funnel}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
     const { token } = await send("GET", `/dyn/looks-move/${q.funnel}/compare`);

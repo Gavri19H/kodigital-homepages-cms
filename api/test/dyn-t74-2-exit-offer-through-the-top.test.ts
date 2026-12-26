@@ -16,7 +16,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.2 Leave through the top, at %i", 
     const pay = await shop.screen("Pay", [text("p_words", "Pick a plan."), go("p_go")]);
     const popup = await shop.screen("Exit pop-up", [title("x_title"), go("x_claim", "Claim", { do: "price_list", list: shop.listKey(club, "Exit"), close_popup: true }), go("x_no", "No thanks", { do: "popup_close" })],
       { headline_text: "Wait, {{v:s1}}", display_mode: "popup", dyn: { vars_section: { spans: { s1: { var: "answer:nick" } } } } });
-    await shop.lay(quote, email, [pay, await shop.screen("Thanks", [text("t_words", "Thank you."), go("t_go")])], [popup]);
+    await shop.lay(quote, email, [pay, await shop.screen("Thanks", [text("t_words", "Thank you."), go("t_go")])]);
     await shop.timers(quote, [{ id: "t1", label: "Sale", start: pay.ref, seconds: 600 }]);
     await shop.send("PATCH", "/sections/" + pay.id, { content_json: { components: [text("p_words", "Pick a plan."), { type: "Checkout", question_id: "p_checkout",
       props: { mode: "buy", source: { offer: club.id }, show: plansOnly, plans_look: "theme", price_shown: "total", timed_list: { list: shop.listKey(club, "Early"), timer: "t1" } } }, go("p_go")] } });
@@ -79,7 +79,10 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.2 Leave through the top, at %i", 
       const shown = (e: Obj) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }), doc = globalThis.document;
       const sheets = ([...doc.querySelectorAll('[role="dialog"], dialog')] as Obj[]).filter(shown);
       const no = ([...doc.querySelectorAll("button, a, [role=button]")] as Obj[]).filter(e => shown(e) && e.innerText.trim() === "No thanks");
-      const box = sheets[0]?.getBoundingClientRect();
+      // The sheet itself: the largest box around Claim that doesn't fill the window (the dialog around it holds the dimmed page).
+      let panel = ([...doc.querySelectorAll("button")] as Obj[]).find(e => shown(e) && e.innerText.trim() === "Claim");
+      while (panel?.parentElement && panel.parentElement.getBoundingClientRect().height < globalThis.innerHeight - 1) panel = panel.parentElement;
+      const box = panel?.getBoundingClientRect();
       return { sheets: sheets.length, words: sheets[0]?.innerText.replace(/\s+/g, " ").trim(), gap: box && Math.round(globalThis.innerHeight - box.bottom), above: box && box.top > 100,
         no: no.length, line: no.some(e => [e, ...e.querySelectorAll("*")].some((one: Obj) => globalThis.getComputedStyle(one).textDecorationLine.includes("underline"))) };
     });
