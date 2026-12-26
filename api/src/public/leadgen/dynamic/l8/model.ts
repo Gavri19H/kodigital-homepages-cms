@@ -582,7 +582,7 @@ export function validateOfferDoc(value: unknown, options: { couponRule?: boolean
           : !oneTime;
         if (!oneTime && payment_settings?.identity === "app_account") {
           issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
-        } else if (recurring && !product.addon && payment_settings?.plan_source === "app_account") {
+        } else if (recurring && payment_settings?.plan_source === "app_account") {
           issue(issues, `products[${index}].app_plan_id`, "With App account pricing, every plan needs its App plan ID.");
         } else if (provider === "stripe" && product.addon_route) {
           issue(issues, `products[${index}].app_plan_id`, "Enter an App plan ID for this Stripe add-on route.");
