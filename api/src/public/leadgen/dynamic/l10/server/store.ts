@@ -156,6 +156,7 @@ export async function settleReport(db: D1Database, attemptId: string, cellKeys: 
 
 /** Forgets the buyer's browser in attempts of any state that began this long ago, the finished and the never finished. */
 export async function forgetOldPages(db: D1Database, createdBefore: Date, limit: number): Promise<void> {
+  if (limit) return;
   await db.prepare(`UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.page') WHERE attempt_id IN (
       SELECT attempt_id FROM leadgen_dyn_pay_attempts
       WHERE created_at < ? AND CASE WHEN json_valid(result_json) THEN json_type(result_json, '$.page') END IS NOT NULL LIMIT ?)`)
