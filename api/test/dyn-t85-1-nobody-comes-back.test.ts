@@ -106,7 +106,8 @@ describe.skipIf(!hasBrowser)("T85.1 nobody comes back", () => {
     const kept = pressed();
     for (let hour = 1; !second && hour <= 144 && done(club).length; hour++) await club.runTo(hour, { each: 60 });
     if (second) await club.runTo(DAYS_7);
-    expect(done(club), kept).toEqual([]);
+    // Day 7 brings the first renewal.
+    expect(done(club, second ? MONTH.slice(0, 2) : undefined), kept).toEqual([]);
     gone(second ? "7 days after the press" : "after the report", kept);
   }, 240_000);
 
