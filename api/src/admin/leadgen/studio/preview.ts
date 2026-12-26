@@ -492,7 +492,7 @@ export const module = {
             if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
             if (anchor.top >= top && anchor.top <= bottom) {
-              show(first, Math.max(top, Math.min(bottom - h, anchor.top - h / 2)));
+              show(first, anchor.top - h);
             }
             return;
           }

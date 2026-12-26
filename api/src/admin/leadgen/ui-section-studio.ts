@@ -5150,7 +5150,7 @@ ${ENGINE_WAY_SCRIPT}
       if (window.ResizeObserver) new window.ResizeObserver(placeLivePrompt).observe(line);
     }
     function placeLivePrompt() {
-      if (!line || cancel.hidden || !line.getBoundingClientRect) return;
+      if (!line || cancel.hidden || !line.getBoundingClientRect || !notice.style.setProperty) return;
       var bottom = Math.ceil(line.getBoundingClientRect().bottom);
       notice.style.setProperty('--live-prompt-top', Math.max(54, bottom + 8) + 'px');
     }
@@ -5354,11 +5354,12 @@ ${ENGINE_WAY_SCRIPT}
       }).catch(function (error) {
         if (request !== usageRead) return usageRequest;
         liveCount = usageRequest = null;
+        var saveWaiting = waitingForUsage;
         waitingForUsage = false;
         justSaved = '';
         feedback('');
+        if (usageFailure && (!refresh || saveWaiting)) usageFailure.hidden = false;
         if (refresh) throw error;
-        if (usageFailure) usageFailure.hidden = false;
       });
       return usageRequest;
     };
@@ -5768,31 +5769,40 @@ ${ENGINE_WAY_SCRIPT}
   }
   // Compare removals as well as additions, including on a lost-reply read.
   function matchesSubmission(sent, saved, content) {
-    function matches(expected, actual) {
+    function has(record, key) {
+      return record != null && Object.prototype.hasOwnProperty.call(record, key);
+    }
+    function matches(expected, actual, before) {
       if (expected === actual) return true;
       if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
-      if (Array.isArray(expected) !== Array.isArray(actual) || (Array.isArray(expected) && expected.length !== actual.length)) return false;
-      return Object.keys(expected).length === Object.keys(actual).length && Object.keys(expected).every(function (key) {
-        return Object.prototype.hasOwnProperty.call(actual, key) && matches(expected[key], actual[key]);
+      if (Array.isArray(expected)) {
+        if (!Array.isArray(actual) || expected.length !== actual.length) return false;
+        var previous = Array.isArray(before) ? before : [];
+        return expected.every(function (item, i) {
+          // Follow a part or mapping through insertions and reordering.
+          var old = previous[i];
+          if (item && item.question_id) {
+            old = previous.find(function (row) {
+              return row && row.question_id === item.question_id && row.offer_id === item.offer_id &&
+                row.offer_payload_field_path === item.offer_payload_field_path;
+            });
+          }
+          return matches(item, actual[i], old);
+        });
+      }
+      if (Array.isArray(actual)) return false;
+      // A server addition is harmless unless it restores a key the editor removed.
+      return Object.keys(actual).every(function (key) {
+        return has(expected, key) || !has(before, key);
+      }) && Object.keys(expected).every(function (key) {
+        return has(actual, key) && matches(expected[key], actual[key], has(before, key) ? before[key] : undefined);
       });
     }
     return Object.keys(sent).every(function (key) {
       var actual = saved[key];
+      var before = savedSectionBody && savedSectionBody[key];
       if (key === 'content_json') {
-        var expected = JSON.parse(sent[key]);
-        return matches(expected, content);
-      }
-      if (key === 'answer_maps' && Array.isArray(actual)) {
-        // Derived index columns are assigned by the server, not authored settings.
-        var derived = ['id', 'public_id', 'section_id', 'payload_schema_id', 'payload_schema_public_id',
-          'mapping_status', 'validation_status', 'created_at'];
-        actual = actual.map(function (row, i) {
-          var copy = Object.assign({}, row);
-          derived.forEach(function (name) {
-            if (!Object.prototype.hasOwnProperty.call(sent[key][i] || {}, name)) delete copy[name];
-          });
-          return copy;
-        });
+        return matches(JSON.parse(sent[key]), content, before && JSON.parse(before));
       }
       if (key === 'design_overrides' && actual === undefined) actual = saved.design_overrides_json;
       if (key === 'selected_offers' && Array.isArray(saved.available_offers)) {
@@ -5801,7 +5811,7 @@ ${ENGINE_WAY_SCRIPT}
       }
       // Cleared optional columns are omitted by the detail endpoint.
       if (actual === undefined && Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) actual = clearedSectionColumns[key];
-      return matches(sent[key], actual);
+      return matches(sent[key], actual, before);
     });
   }
   function refusedFields(body) {
