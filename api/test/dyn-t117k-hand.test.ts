@@ -38,7 +38,7 @@ for (const width of [390, 1280]) describe(`walk ${width}`, () => {
     "Pop-up rules": { at: ["Logic", "Pop-ups"], el: "[data-l7-quote] select[name=once]", pick: "always", save: "[data-l7-save]", url: /l7\/settings/ },
     Flow: { at: ["Logic", "Flow"], el: "[data-l12-flow] input[name=report_name]", save: "[data-l12-save]", url: /l12\/flow/ },
     Connectors: { at: ["Data"], save: "[data-l11-save]", url: /l11\/quotes/ },
-    "A/B shares": { at: ["Launch", "A/B"], el: "[data-alloc-input]", two: ["30", "70"], save: "#lg-save-allocations", url: /shares|allocation|structure/ },
+    "A/B shares": { at: ["Launch", "A/B"], el: "[data-alloc-input]", two: ["30", "70"], save: "#lg-save-allocations", url: /\/traffic/ },
     Activation: { at: ["Launch", "Activation"], el: "[data-site-slug]", text: "summer-way", save: "[data-save-activation]", url: /\/activation\// },
     Settings: { at: ["Screens", "Settings"], el: "#lg-lander-headline", save: "[data-funnel-settings-save]", url: /\/variants\/|settings|funnels\// },
   };
@@ -58,7 +58,7 @@ for (const width of [390, 1280]) describe(`walk ${width}`, () => {
   const NAMES = Object.keys(P);
   it("eight", T, async () => {
     const page = await start("eight");
-    for (const n of ["Variables", "A/B shares", "Pop-up rules", "Activation"]) { const L = line => log("eight", `${n} | ${line}`);
+    for (const n of ["A/B shares", "Connectors", "Flow", "Settings"]) { const L = line => log("eight", `${n} | ${line}`);
       await step("eight", n + " 1", async () => { await go(page); L("opened: " + await bar(page)); await change(page, n); L("changed: " + await bar(page)); L("Back " + await back(page)); const n0 = w.writes.length; await top(page); L(`1 Save on top: ${since(n0)} ${await bar(page)} stands ${await stands(page, n)}`); await pic(page, "top-" + n.replace(/\W/g, "")); L("Back " + await back(page)); await tab(page, "Screens", "Pages"); L("on Pages: " + await bar(page)); });
       await step("eight", n + " 5", async () => { await go(page); await change(page, n); const no = async r => r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 500, headers: { "content-type": "application/json" }, body: '{"error":"The store said no."}' }); await page.route(P[n].url, no); L(`5 own Save refused: ${await own(page, n)} ${await bar(page)} stands ${await stands(page, n)} Back ${await back(page)}`); await page.unroute(P[n].url, no);
         const lost = async r => r.request().method() === "GET" ? r.fallback() : r.abort(); await page.route(P[n].url, lost); L(`5 no answer: ${await own(page, n)} ${await bar(page)} stands ${await stands(page, n)} Back ${await back(page)}`); await page.unroute(P[n].url, lost); await top(page); L("then Save on top: " + await bar(page)); });
