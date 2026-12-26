@@ -2,7 +2,7 @@ import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-st
 import { escapeHtml } from "../../../templates/layout";
 import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
 import { registerDynQuoteTab } from "../slots";
-import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
+import { calcEditorScript, L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { ifEditorScript, L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
 import { REMOVED_VARIABLES_HEADER, VARIABLES_REVISION_HEADER } from "./variables-routes";
 
@@ -71,7 +71,7 @@ export function registerL1VariablesTab(): void {
   <p data-l1-status role="status"></p>
 </section>`;
     },
-    classicScript: L1_TAB_SCRIPT + L1_CALC_EDITOR_SCRIPT + ifEditorScript(false),
+    classicScript: L1_TAB_SCRIPT + calcEditorScript(false) + ifEditorScript(false),
     script: L1_TAB_SCRIPT + L1_CALC_EDITOR_SCRIPT + L1_IF_EDITOR_SCRIPT,
   });
 }

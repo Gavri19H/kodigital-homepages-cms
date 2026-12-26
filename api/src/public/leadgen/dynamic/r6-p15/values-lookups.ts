@@ -31,6 +31,10 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
       input.setAttribute('aria-label', label);
       return input;
     }
+    // A hidden answer is not offered; one the stored calculation holds stays.
+    function offered(stored) {
+      return vars.data.answers.filter(function (answer) { return !answer.readOnly || stored.indexOf(answer.id) !== -1; });
+    }
     function sectionChoices(ref) {
       var source = vars.data.answers.find(function (answer) { return answer.id === ref; });
       return source && source.choices || [];
@@ -102,7 +106,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
       var ready = vars.data.ready.filter(function (item) {
         return item.valueType === 'text' && /^ready:(link_|ad_|click_)/.test(item.id);
       });
-      optionsFor(from, vars.data.answers.concat(ready), tree && tree.args[0].var, 'Choose an earlier answer or a word from the link');
+      optionsFor(from, offered(tree ? [tree.args[0].var] : []).concat(ready), tree && tree.args[0].var, 'Choose an earlier answer or a word from the link');
       var list = add(heading, 'div');
       var read = mappingTable(list, tree ? tree.lookup.words : {}, sectionChoices(from.value), false);
       from.addEventListener('change', function () {
@@ -128,8 +132,8 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
     function pointsEditor(tree) {
       var group = add(body, 'fieldset');
       add(group, 'legend', 'Questions to add');
-      var sources = vars.data.answers.slice();
       var picked = tree ? tree.args.map(function (arg) { return arg.var; }) : [];
+      var sources = offered(picked);
       picked.forEach(function (ref) {
         if (!sources.some(function (answer) { return answer.id === ref; })) sources.push({ id: ref, label: ref + ' (kept)' });
       });
