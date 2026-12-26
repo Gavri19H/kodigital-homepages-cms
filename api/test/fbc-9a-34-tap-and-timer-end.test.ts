@@ -460,7 +460,8 @@ it.each([false, true])("clears timer-derived lines and redraws each current view
   vi.advanceTimersByTime(1000);
   await settle();
   expect(page.timerEvents).toEqual([[EVENT_DYN_VARS, "timer:t1"], [timerEndEvent, "timer:t1"]]);
-  expect(shown.map((host, i) => host.clears! - baseline[i]!)).toEqual([1, 1, 1]);
+  // The plan cards and their line are rewritten in place (a tap that is on its way isn't lost); the summary is drawn anew once.
+  expect(shown.map((host, i) => host.clears! - baseline[i]!)).toEqual([0, 1, 0]);
   expect(page.mounts).toHaveLength(mountedBefore + Number(!claimed));
   if (claimed) {
     expect(page.host("payment").querySelector("form")?.querySelector("input")).toBe(cardInput);
@@ -546,7 +547,7 @@ it("expires a separate picker once while its submitted payment keeps the authori
   expect(host.querySelector("[data-l9-total]")?.textContent).toContain("$18.00");
   expect(page.card("week").querySelector("[data-l9-price]")?.textContent).toBe("$24.00");
   expect(host.querySelector("[data-l9-discount],[data-l9-save]")).toBeNull();
-  expect(host.clears! - before).toBe(1);
+  expect(host.clears! - before).toBe(0); // rewritten in place
 });
 
 async function ruledTimer(offer: OfferAnswer) {
@@ -582,7 +583,7 @@ it("counts an expired timer only while Show when displays its part and reprices 
   await page.show(false);
   check("$19.99");
   expect(page.mounts.map(m => m.request.amountCents)).toEqual([1999, 2400, 1999]);
-  expect(plans.clears! - before).toBe(2);
+  expect(plans.clears! - before).toBe(0); // rewritten in place
 });
 
 it("keeps typed card input when only expiry details change at the same regular price", async () => {
