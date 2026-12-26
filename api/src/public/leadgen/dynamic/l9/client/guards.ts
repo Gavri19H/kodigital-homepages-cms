@@ -178,7 +178,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     if (failed === "already_purchased" && button?.classList.contains("lg-dyn-pay-retry")) return false;
     rememberPaid();
     publish();
-    void buys;
+    for (const [, view] of buys) view.render?.();
     return true;
   }
 
