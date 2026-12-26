@@ -153,8 +153,9 @@ export function lookPanelScript(): string {
     item.appendChild(head);
     item.appendChild(body);
     function ready() { save.disabled = saving || (!typing && !Object.keys(pending).length); }
+    save.unsaved = function () { return saving || typing || Object.keys(pending).length > 0; }; // for the funnel editor's table of panels
     if (window.addEventListener) window.addEventListener('beforeunload', function (event) {
-      if (saving || typing || Object.keys(pending).length) { event.preventDefault(); event.returnValue = ''; }
+      if (save.unsaved()) { event.preventDefault(); event.returnValue = ''; }
     });
     function load() {
       return plan({ role: k.role }).then(function (reply) {
