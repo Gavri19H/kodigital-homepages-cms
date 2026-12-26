@@ -138,7 +138,8 @@ export async function closeBrowser() { await browser?.close(); browser = undefin
 export async function openShop(order: Order) {
   for (const name of ["log", "info", "warn"] as const) if (name !== "log") vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb(), { kv, store } = makeKvStub(), side = new Cards(), moments: Moment[] = [], trouble: string[] = [];
-  Object.assign(kv, { list: async ({ prefix = "" } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix)).map(name => ({ name })), list_complete: true, cursor: "" }) });
+  Object.assign(kv, { list: async ({ prefix = "" } = {}) => ({ keys: [...store.keys()].filter(n => n.startsWith(prefix)).map(name => ({ name })), list_complete: true, cursor: "" }),
+    getWithMetadata: async (key: string, options?: unknown) => ({ value: await (kv as Any).get(key, options), metadata: null, cacheStatus: null }) });
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t48-fixture", CACHE: kv } as unknown as Env;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
   const ok = async (method: string, path: string, body?: unknown): Promise<Any> => {

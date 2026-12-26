@@ -3,6 +3,7 @@
 // A finding is judged only when it names the offer and speaks of its keys or of buyers who can't pay. "Block" = every kind the
 // list shows that isn't a warning. A refusal is seen twice: in the editor after Save, and as the server's 409 to the same request.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Locator } from "playwright";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { next, setUp, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
@@ -54,25 +55,29 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
   }
   const isOn = () => (t.kit.database.prepare("SELECT enabled FROM leadgen_site_quotes WHERE site_id = ?").get(SITE) as { enabled: number } | undefined)?.enabled === 1;
 
-  /** The site's row in Activation, on whatever tab it stands. */
+  /** The site's own controls in Activation, wherever the editor draws them, on their tab and unfolded. */
   async function siteRow() {
     await t.op.board(q.id, q.funnel);
     await t.page.locator("[data-tab=activation]").click(); await t.op.settle();
-    const site = t.page.locator(`#lg-activation-list [data-site-id="${SITE}"]`).first();
-    await site.waitFor({ state: "attached" });
-    const tab = await site.evaluate((e: any) => e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") ?? ""); // eslint-disable-line @typescript-eslint/no-explicit-any
-    if (tab && !await site.isVisible()) await t.op.tab(tab);
-    for (const group of await site.locator("xpath=ancestor::details").all()) if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
-    await site.waitFor();
-    return site;
+    const see = async (one: Locator) => {
+      await one.waitFor({ state: "attached" });
+      const tab = await one.evaluate((e: any) => e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") ?? ""); // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (tab && !await one.isVisible()) await t.op.tab(tab);
+      for (const group of await one.locator("xpath=ancestor::details").all()) if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
+      await one.waitFor();
+      return one;
+    };
+    return { tick: () => see(t.page.locator("label", { hasText: /^\s*North\s*$/ }).locator("[data-site-enabled]")),
+      address: () => see(t.page.locator('[data-site-slug][aria-label="Address for North"]')),
+      save: () => see(t.page.locator(`[data-site-id="${SITE}"] [data-save-activation]`)) };
   }
+  const isTicked = async () => (await (await siteRow()).tick()).isChecked();
   /** Sets the tick and the address, presses Save and confirms where the page asks; what was sent and what the page says then. */
   async function turn(on: boolean) {
-    const site = await siteRow(), tick = site.locator("[data-site-enabled]"), from = t.kit.sent.length;
-    if (await tick.isChecked() !== on) await tick.evaluate((e: any) => (e.closest("label") ?? e).click()); // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(await tick.isChecked(), "SET-UP: the tick").toBe(on);
-    if (on) await site.locator("[data-site-slug]").fill(ADDRESS);
-    await site.locator("[data-save-activation]").click();
+    const site = await siteRow(), from = t.kit.sent.length;
+    if (on) await (await site.address()).fill(ADDRESS);
+    await (await site.tick()).setChecked(on);
+    await (await site.save()).click();
     await t.page.waitForTimeout(700);
     const anyway = t.page.locator("[data-publish-anyway]:visible").first(), offered = await anyway.count() > 0;
     if (offered) await anyway.click();
@@ -80,7 +85,7 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
     const says = await t.page.evaluate(() => (globalThis as any).document.body.innerText.split("\n").map((s: string) => s.replace(/\s+/g, " ").trim()).filter(Boolean)) as string[]; // eslint-disable-line @typescript-eslint/no-explicit-any
     await t.op.settle();
     const puts = t.kit.sent.slice(from).filter(s => s.method === "PUT" && /\/activation\//.test(s.path)).map(s => s.status);
-    const ticked = await (await siteRow()).locator("[data-site-enabled]").isChecked();
+    const ticked = await isTicked();
     return { offered, puts, ticked, on: isOn(), says };
   }
   /** ON where it must be refused: by the editor, by the server to the same request, and still off after a reload. */
@@ -92,7 +97,7 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
     const answer = await reply.text(), after = isOn();
     tell(row + ", ON sent directly", `${reply.status} ${answer.slice(0, 700)}`);
     if (after) await turn(false);
-    const ticked = await (await siteRow()).locator("[data-site-enabled]").isChecked();
+    const ticked = await isTicked();
     return { editor: { on: page.on, ticked: page.ticked, namesClub: text.length > 0 }, server: { status: reply.status, namesClub: named(answer, "Club"), on: after }, ticked };
   }
   const REFUSED = { editor: { on: false, ticked: false, namesClub: true }, server: { status: 409, namesClub: true, on: false }, ticked: false };
@@ -136,7 +141,7 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
   it("row 4: Club's secret key removed while on: a warning about Club only, the funnel stays on", async () => {
     await removeSecret("Club");
     expect(await check("row 4")).toEqual({ Club: ["warning"], Pass: [] });
-    expect({ stored: isOn(), ticked: await (await siteRow()).locator("[data-site-enabled]").isChecked() }).toEqual({ stored: true, ticked: true });
+    expect({ stored: isOn(), ticked: await isTicked() }).toEqual({ stored: true, ticked: true });
   }, 120_000);
 
   it("row 5: two seconds later OFF, then ON: refused, Club named", async () => {
@@ -149,7 +154,7 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
   it("row 6: keys for Pass, Pass added, both 50%: a warning about Club only", async () => {
     await saveKeys("Pass");
     await t.op.go(`/dyn/l8/auctions/${split}`);
-    await t.page.locator("#l8-product-offer:visible").selectOption({ label: "Pass" });
+    await t.page.locator("#l8-product-offer:visible").selectOption({ value: offers.Pass });
     await t.page.getByRole("button", { name: "Add", exact: true }).filter({ visible: true }).first().click();
     await t.op.settle();
     const shares = t.page.locator("[data-l8-member]:visible").getByLabel("Share %");
