@@ -14,7 +14,7 @@ describe("boxes", () => {
   }, T);
   afterAll(async () => { await e?.stop(); });
   beforeEach(async () => {
-    const r = await e.call("PATCH", `/offers/${offer}`, { cap_amount: 40, region_rules: [{ dimension: "state", action: "exclude", values: ["CA"], priority: 7, enabled: true }] });
+    const r = await e.call("PATCH", `/offers/${offer}`, { cap_enabled: true, cap_amount: 40, cap_timezone: "America/New_York", cap_count_by: "clicks", static_bid_value: 5, region_rules: [{ dimension: "state", action: "exclude", values: ["CA"], priority: 7, enabled: true }] });
     expect(r.status, r.text).toBe(200);
     const s = await e.call("PUT", `/auctions/${split}/offers`, { offers: [{ offer_placement_id: placement, static_order: 2, enabled: true }] });
     expect(s.status, s.text).toBe(200);
@@ -69,7 +69,7 @@ describe("boxes", () => {
     await e.page.goto(`${U}/auction/${split}/edit?inspector=2`);
     const got = await put("[data-static-order]", keys as string);
     const now = get("SELECT static_order AS o FROM leadgen_auction_offers").o;
-    if (want === null) { expect(got.said).toMatch(/Order must be a whole number/); expect(now).toBe(2); expect(got.box).toEqual(keys === "1.5" ? ["1.5", false] : ["", true]); }
+    if (want === null) { expect(got.said).toMatch(/Order must be a non-negative integer/); expect(now).toBe(2); expect(got.box).toEqual(keys === "1.5" ? ["1.5", false] : ["", true]); }
     else { expect(got.said).not.toMatch(/Could not/); expect(now).toBe(want === "none" ? null : want); }
   });
   it.each([["1e", null], ["--", null], ["1.5", null], ["2", 2], ["", 100]])("4 region rule, Priority %j", { timeout: T }, async (keys, want) => {
