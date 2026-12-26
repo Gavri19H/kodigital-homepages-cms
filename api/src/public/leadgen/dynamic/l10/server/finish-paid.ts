@@ -12,6 +12,8 @@ import {
 
 // The bank can say yes up to a day after the attempt began, and the purchase is finished for six days after that.
 const WINDOW_MS = 7 * 86_400_000;
+// The buyer's browser is forgotten at the latest seven days after Pay, so the cleaning starts an hour before.
+const FORGET_MS = WINDOW_MS - 3_600_000;
 const BATCH_SIZE = 20;
 const AT_ONCE = 5;
 const FORGET_AT_ONCE = 200;
@@ -33,7 +35,7 @@ export async function finishPaidPlans(env: Env, now: Date): Promise<void> {
       await tell(context, attempt);
     })),
     unfinishedPlans(env.DB, since, BATCH_SIZE).then(attempts => each(attempts, attempt => finishPlan(context, attempt))),
-    forgetOldPages(env.DB, since, FORGET_AT_ONCE),
+    forgetOldPages(env.DB, new Date(now.getTime() - FORGET_MS), FORGET_AT_ONCE),
   ]);
   await Promise.allSettled(alerts);
   for (const result of results) if (result.status === "rejected") throw result.reason;
