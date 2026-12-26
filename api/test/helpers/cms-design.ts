@@ -16,6 +16,8 @@ export type Region = {
   ownList?: string;
   /** Compare visible column titles and values, including gaps between adjacent columns. */
   tables?: boolean;
+  /** Apply the inspector's painted-neighbour limits within this region. */
+  panelSpacing?: boolean;
   /** The tabs that must be there, in this order. */
   tabs?: readonly string[];
   tabsAt?: string;
@@ -137,9 +139,9 @@ function measure(o: Region): Finding[] {
       const [upload, library, ai] = ["Upload","Library","AI image"].map(t => box(L.find(e => name(e) === t)!));
       const gap = ai!.top - Math.max(upload!.bottom,library!.bottom);
       const room = g!.clientWidth - px(getComputedStyle(g!).paddingLeft) - px(getComputedStyle(g!).paddingRight);
-      const need = upload!.width + library!.width + ai!.width + 8;
+      const need = upload!.width + library!.width + ai!.width + (o.panelSpacing ? 6 : 8);
       if (Math.abs(upload!.top-library!.top)>1 || library!.left<upload!.right ||
-          (Math.abs(ai!.top-upload!.top)>1 ? need<=room || Math.abs(gap-6)>.5 : ai!.left<library!.right) ||
+          (Math.abs(ai!.top-upload!.top)>1 ? need<=room || (o.panelSpacing ? gap<3 || gap>16 : Math.abs(gap-6)>.5) : ai!.left<library!.right) ||
           buttons.some(e => !L.includes(e) && box(e).bottom <= upload!.top))
         say("Phone and computer", "picture actions out of line");
       continue;
@@ -178,14 +180,14 @@ function measure(o: Region): Finding[] {
     const twin = e.matches("select") && [...(e.closest("[data-studio-colour], [data-look-control=colour]")?.querySelectorAll("*") ?? [])].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
     const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
     if (e.matches("input") && !["color", "range", "checkbox", "radio", "file"].includes((e as HTMLInputElement).type) && e.closest("[data-studio-colour], [data-look-control=colour]") && e.scrollWidth > e.clientWidth + 1) say("Phone and computer", `cut off in its box: ${name(e)}`);
-    const destination = /^Go to:\s+/.test(t) && e.matches("select") && !!e.value;
+    const destination = /^Go to:\s+/.test(t) && e.matches("select") && !!e.selectedOptions.length;
     const fullName = e.title.trim(), display = t.trim();
     const dots = e.matches("select") &&
-      (e.value && (e.matches("[data-own-entry],[data-personal-list]") || o.ownList && e.matches(o.ownList)) ||
+      (e.matches("[data-own-entry],[data-personal-list]") || o.ownList && e.matches(o.ownList) ||
        e.selectedOptions[0]?.matches("[data-own-entry]") || destination) &&
       [display, ...(destination ? [display.replace(/^Go to:\s+/, "")] : [])].some(value =>
-        s.textOverflow === "ellipsis" && fullName === value ||
-        /(?:…|\.{3})$/.test(value) && fullName.length > value.length &&
+        s.textOverflow === "ellipsis" && fullName === value && !/(?:…|\.{3})$/.test(value) ||
+        /(?:…|\.{3})$/.test(value) && !/(?:…|\.{3})$/.test(fullName) && fullName.length > value.replace(/(?:…|\.{3})$/, "").length &&
         fullName.startsWith(value.replace(/(?:…|\.{3})$/, "").trimEnd())); // a long name of the person's own: … and whole in the title
     if (e.matches("select") && !twin && !unseen && !dots) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
@@ -263,7 +265,12 @@ function measure(o: Region): Finding[] {
         if (!span) return;
         const start = edges[i]?.left, gap = span.left - spans[i-1]?.right;
         if (start != null && !near(start, span.left)) say("Phone and computer", `head ${columns[i].innerText} at ${start}, column at ${span.left}`);
-        if (!(splitWords && i === 1) && gap < 7.5) say("Phone and computer", `gap before ${columns[i].innerText} is ${gap}px, need 8px`);
+        if (splitWords && i === 1 || !i || !spans[i-1]) return;
+        // A short word in a wide column is not the edge of a painted box.
+        const framed = cell => parseFloat(getComputedStyle(cell).borderLeftWidth)>0 ||
+          [...cell.querySelectorAll("input,select,textarea,button,[role=switch],[data-studio-colour],[data-look-control=colour]")].some(seen);
+        if (o.panelSpacing ? gap < 3 || gap > 16 && framed(fields[i-1]) && framed(fields[i]) : gap < 7.5)
+          say("Phone and computer", `gap before ${columns[i].innerText} is ${gap}px, need ${o.panelSpacing ? "3–16" : "8"}px`);
       });
     }
   }
