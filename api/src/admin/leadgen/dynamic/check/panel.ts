@@ -22,6 +22,9 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
       if (row.rule === 'email_identity_before_checkout') return "Buyers can't pay. Add an email question before the checkout.";
       if (/^live_change\.version\./.test(row.key || '')) return 'No visitors yet. Check its screens before it goes live.';
       if (/^“[^”]*\bdyn:[^”]*” is not a known value/.test(bare(row))) return 'This value is gone. Pick another.';
+      // What tells two of these apart stands first; the title keeps the whole sentence.
+      var coupon = row.rule === 'price_list_coupon' && /^Price list "(.*)" in (.*) has no coupon ID for (.*?): buyers/.exec(bare(row));
+      if (coupon) return coupon[3] + ': no coupon ID in ' + coupon[1] + ', ' + coupon[2];
       return (row.choice ? row.choice + ' — ' : '') + bare(row) + (row.theme_context ? ' · ' + row.theme_context : '');
     }
     // Said by both sides = one row. What blocks saving stays; a hint gives way to the finding, which knows its level.
@@ -66,13 +69,16 @@ export const checkPanelScript = `
       var list = panel.querySelector('[data-check-rows]');
       var status = panel.querySelector('[data-check-status]');
       var remote = [], request = 0, wait = '', drawn = '', opened = Object.create(null);
-      // The menu hangs 6 px under the Checks button; builder-design.ts holds the rest.
+      // The menu hangs 6 px under the bar's lowest row of buttons, its right edge under Checks; builder-design.ts holds the rest.
       var drawer = panel.closest && panel.closest('[data-studio-drawer]'), chip = document.querySelector('[data-studio-validation-chip]');
       function place() {
         if (!drawer || drawer.hidden || !chip || !chip.getBoundingClientRect) { return; }
-        var box = chip.getBoundingClientRect(), wide = document.documentElement.clientWidth;
+        var box = chip.getBoundingClientRect(), wide = document.documentElement.clientWidth, low = box.bottom;
         if (!box.width) { return; }
-        drawer.style.setProperty('--checks-top', Math.max(10, box.bottom + 6) + 'px');
+        Array.prototype.forEach.call(chip.parentNode.children, function (el) {
+          if (/^(BUTTON|A|DETAILS)$/.test(el.tagName)) { low = Math.max(low, el.getBoundingClientRect().bottom); }
+        });
+        drawer.style.setProperty('--checks-top', Math.max(10, low + 6) + 'px');
         drawer.style.setProperty('--checks-right', Math.max(10, Math.min(wide - box.right, wide - 430)) + 'px');
       }
       // The outline holds what blocks saving and writes the top bar's chip; both take the same list from it (studio/outline.ts).
@@ -93,7 +99,7 @@ export const checkPanelScript = `
         icon.setAttribute('aria-label', { block: 'Block', warning: 'Warning', ok: 'Passed' }[level]);
         line.appendChild(icon);
         var message = make('span', 'data-check-said', row.said);
-        message.setAttribute('title', row.said);
+        message.setAttribute('title', row.rule === 'price_list_coupon' ? row.message : row.said);
         line.appendChild(message);
         into.appendChild(line);
         if (row.failed) { return; }
