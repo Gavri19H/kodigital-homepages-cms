@@ -13,7 +13,6 @@ const sideBySide = (node: Record<string, unknown>) => node.type === "Columns" ||
 const ownSpace = (node: Record<string, unknown>, side: "place.above" | "place.below"): boolean => {
   const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : {};
   const older = isRecord(dyn.spacing) ? dyn.spacing.space_above_below : undefined;
-  if (side) return true;
   const row = rowsFor(lookEntryOf(PART_ENTRIES, node) ?? "").find(r => r.binding.path === "props.dyn.spacing.space_above_below");
   const outer = [row && rowFor(row, node).role, "slot"].map(role => role && isRecord(node.look) ? node.look[role] : undefined).filter(isRecord);
   return ["", "@phone", "@desktop"].some(width => {
@@ -36,6 +35,7 @@ export const spaceTwice: CheckRule = model => {
           && ((isSpacer(nodes[i - 1]) && ownSpace(raw, "place.above")) || (isSpacer(nodes[i + 1]) && ownSpace(raw, "place.below")))) {
           const qid = typeof raw.question_id === "string" ? raw.question_id : undefined;
           const key = `space_twice.${section}.${qid ?? `#${ordinal}`}`;
+          if (isSpacer(nodes[i - 1]) && isSpacer(nodes[i + 1])) findings.set(key + ".b", { rule: "space_twice", key: key + ".b", level: "warning", section, qid, tab: "style", message: `“${screen.sectionName}”: a part has its own “Space above and below” and a Spacer next to it, so both spaces add up.` });
           findings.set(key, { rule: "space_twice", key, level: "warning", section, qid, tab: "style",
             message: `“${screen.sectionName}”: a part has its own “Space above and below” and a Spacer next to it, so both spaces add up. ` +
               "Remove the Spacer, or set that space back to “Section gap”." });
