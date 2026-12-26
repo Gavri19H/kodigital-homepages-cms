@@ -6404,14 +6404,19 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     return c;
   }
   function removeChoiceFromNode(node, value) {
-${inspector ? PRUNE_DELETED_ANSWER + "\n" : ""}    var idx = choiceIndexOf(node, value);
+${inspector ? PRUNE_DELETED_ANSWER + `
+    // The open panel hands over what still waits in it first and reads the part again after: collected later, its older
+    // copy of the settings would bring the removed answer's back.
+    function reread() { if (typeof inspectorApi !== 'undefined' && inspectorApi.reread) { inspectorApi.reread(node); } }
+    if (choiceIndexOf(node, value) !== -1) { reread(); }
+` : ""}    var idx = choiceIndexOf(node, value);
     if (idx === -1) { return false; }
     var sel = typeof selectedChoiceObject !== 'undefined' ? selectedChoiceObject(node) : null;
     var removedObj = node.choices[idx];
     node.choices.splice(idx, 1);
 ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !== null) { reselectChoiceObject(node, sel === removedObj ? null : sel); if (sel === removedObj) { selectedChoiceValue = null; selectedChoiceIndex = -1; } }
     else if (String(selectedChoiceValue) === String(value && typeof value === 'object' ? value.value : value)) { selectedChoiceValue = null; }
-    afterModelChange();
+    afterModelChange();${inspector ? "\n    reread();" : ""}
     return true;
   }
   function moveChoice(node, value, delta) {
@@ -16997,11 +17002,11 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     rm.setAttribute('data-choice-remove', '');
     rm.textContent = 'Remove';
     rm.addEventListener('click', function () {${inspector ? `
-      // The row and its answer go together, so the settings kept under the answer's saved value go too.
+      // The same removal as on the canvas: the settings kept under the answer's saved value go with it.
       var part = selectedNode(), at = wrap.parentNode ? Array.prototype.indexOf.call(wrap.parentNode.querySelectorAll('[data-choice-row]'), wrap) : -1;
-      var gone = part && part.choices && part.choices[at];` : ""}
-      if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }${inspector ? `
-      if (gone) { removeChoiceFromNode(part, { index: at, value: gone.value }); }` : ""}
+      var gone = part && part.choices && part.choices[at];
+      if (gone && removeChoiceFromNode(part, { index: at, value: gone.value })) { renderChoiceEditor(part); return; }` : ""}
+      if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }
       collectChoices();
     });
     wrap.appendChild(rm);
