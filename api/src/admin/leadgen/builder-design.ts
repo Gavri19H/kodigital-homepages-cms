@@ -51,13 +51,16 @@ export const builderStyles = `
 /* These dialogs and menus mount on the document body, outside the editor. */
 body:has([data-builder])>.lg-board-guard{background:rgba(20,28,46,.42)}
 body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:9px;padding:4px}
-body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu) button,body:has([data-builder])>.lg-board-guard button{
+body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu) button{
   font:600 12px/1.45 var(--a-font);padding:5px 10px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
+body:has([data-builder])>.lg-board-guard button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
+body:has([data-builder])>.lg-board-guard .lg-board-guard-panel{border-radius:9px}
+body:has([data-builder])>.lg-board-guard .lg-board-guard-body{font-size:12.5px}
 body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:16px 18px;background:white;border:0;border-radius:14px;box-shadow:0 24px 64px rgba(20,28,46,.34)}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:16px 18px;background:white;border:0;border-radius:9px;box-shadow:0 24px 64px rgba(20,28,46,.34);font-size:12.5px}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:rgba(20,28,46,.42)}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0 0 14px}
-body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 12px/1.45 var(--a-font);padding:5px 10px;margin:0 8px 0 0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;margin:0 8px 0 0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:7px;cursor:pointer}
 body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
 body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
@@ -553,7 +556,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-pick-menu{position:fixed;z-index:40;box-sizing:border-box;max-height:calc(100dvh - 16px);overflow:auto;padding:5px;border:1px solid #D6DDE8;border-radius:8px;background:#fff;box-shadow:0 8px 20px rgba(20,35,60,.14)}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-role-strip{display:block}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-harmony-row{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:4px 0 0;padding:4px 0 0;border-top:1px solid #EEF1F6}
-[data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:0;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);cursor:pointer;box-shadow:none;outline-offset:-2px}
+[data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:0;padding:4px 7px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);cursor:pointer;box-shadow:none;outline-offset:-2px}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:has(.selected){background:var(--a-navy);color:#fff}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:focus-within{outline:2px solid var(--a-navy);outline-offset:-2px}
@@ -561,7 +564,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row>button{display:block;overflow:hidden;background:none;box-sizing:border-box;flex:none;width:14px;min-width:0;height:14px;min-height:0;padding:0;border:1px solid #D6DDE8;border-radius:4px;outline:0;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row>button:not(.lg-role-swatch){border:0;border-radius:6px}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-harmony-chip{display:block;box-sizing:border-box;width:14px;height:14px;border:1px solid #D6DDE8;border-radius:4px}
-[data-builder] #lg-quote-editor .lg-pick-menu [data-frame-kept]{display:block;padding:3px 5px;color:var(--a-muted);font:400 11.5px/17px var(--a-font)}
+[data-builder] #lg-quote-editor .lg-pick-menu [data-frame-kept]{display:block;padding:4px 7px;color:var(--a-muted);font:400 11.5px/17px var(--a-font)}
 [data-builder] #lg-quote-editor #lg-theme-advanced{margin:4px 0;padding:0 5px 4px;border:solid #EEF1F6;border-width:1px 0}
 [data-builder] #lg-quote-editor #lg-theme-advanced .form-help{margin-top:3px}
 [data-builder] #lg-quote-editor #lg-theme-advanced [data-refused=true]{color:#C0392B}
