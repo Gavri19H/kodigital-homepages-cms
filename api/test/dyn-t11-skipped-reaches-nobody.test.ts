@@ -164,7 +164,8 @@ describe("T11.1 what was typed and skipped reaches no partner", () => {
       await toTheEnd(visit);
       const seen = visit.story();
       expect(seen.filter((line) => line.includes(first)).length, "the answer is told").toBeGreaterThan(0);
-      expect(seen).toEqual(rig.recordedAtBase(kind, first));
+      // Moments of the same millisecond leave as separate requests: every one and its values count, not who arrives first.
+      expect([...seen].sort()).toEqual([...rig.recordedAtBase(kind, first)].sort());
     }, kind, { skip: false });
   }
 });
