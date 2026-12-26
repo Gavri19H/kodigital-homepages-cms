@@ -15,7 +15,7 @@ import { findProduct, loadPaymentOffer, OfferError, offerKey, resolveOfferPlan }
 import {
   claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt,
 } from "./store";
-import { createStripeApi, stripeApiBase, type StripeApi } from "./stripe-api";
+import { createStripeApi, StripeApiError, stripeApiBase, type StripeApi } from "./stripe-api";
 
 type PaymentContext = Context<{ Bindings: Env }>;
 type Metadata = Record<string, string>;
@@ -140,12 +140,12 @@ async function resolveRenewalPrice(env: Env, offer: DynPaymentOffer, productId: 
   }
 }
 
-async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, productId: string) {
+async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offer: DynPaymentOffer, attempt: PayAttempt) {
   const state = await scheduleAlreadyExists(api, sub);
   if (state.kind === "already") return "already";
   const transition = deriveTransition(sub);
   if (!transition) return state.kind === "partial" ? "already" : "none-needed";
-  const price = await resolveRenewalPrice(env, offer, productId, transition);
+  const price = await resolveRenewalPrice(env, offer, attempt.productId, transition);
   try {
     let schedule: Schedule;
     if (state.kind === "partial") {
@@ -153,9 +153,23 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
     } else {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.id));
       const prefix = Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
-      schedule = await api.call<Schedule>({
-        method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id }, idempotencyKey: "pw-fin-" + prefix,
-      });
+      const confirmation = JSON.parse(attempt.resultJson ?? "{}") as { scheduleCreateRetry?: number };
+      const retry = confirmation.scheduleCreateRetry ?? 0;
+      try {
+        schedule = await api.call<Schedule>({
+          method: "POST", path: "/v1/subscription_schedules", params: { from_subscription: sub.id },
+          idempotencyKey: "pw-fin-" + prefix + (retry ? "-" + retry : ""),
+        });
+      } catch (error) {
+        // Stripe can cache a 500 for this key. The next finalize checks for a schedule before using a fresh key.
+        if (error instanceof StripeApiError && error.status === 500) {
+          await env.DB.prepare(`UPDATE leadgen_dyn_pay_attempts
+            SET result_json = ?, updated_at = datetime('now')
+            WHERE attempt_id = ? AND provider_ref = ? AND status = 'requires_payment'`)
+            .bind(JSON.stringify({ ...confirmation, scheduleCreateRetry: retry + 1 }), attempt.attemptId, sub.id).run();
+        }
+        throw error;
+      }
     }
     const running = schedule.phases?.[0];
     const start = running?.start_date;
@@ -359,7 +373,7 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
     throw new OfferError("FINALIZE_INVOICE_INVALID", 502);
   }
   const hint = await firstAcquisition(api, sub);
-  const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt.productId);
+  const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt);
   const method = sub.default_payment_method;
   const cardFunding = typeof method === "object" ? method?.card?.funding ?? null : null;
   try {

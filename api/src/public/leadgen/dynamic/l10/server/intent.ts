@@ -875,6 +875,7 @@ async function lockedIntent(
   });
   let saved: IntentConfirmation | undefined;
   let storedPlan: PlanBinding | undefined;
+  let scheduleCreateRetry: number | undefined;
   let needsRegularPrice = false;
   if (!created) {
     if (attempt.buyerKey !== buyerKey || attempt.quoteId !== quoteId || attempt.offerId !== offer.id ||
@@ -883,9 +884,12 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, ...confirmation } = JSON.parse(attempt.resultJson ?? "{}") as
-      IntentConfirmation & { priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding };
+    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, ...confirmation } =
+      JSON.parse(attempt.resultJson ?? "{}") as IntentConfirmation & {
+        priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding; scheduleCreateRetry?: number;
+      };
     storedPlan = plan;
+    scheduleCreateRetry = retry;
     if (fallbackSource?.offerId !== pricing.fallbackSource?.offerId || fallbackSource?.productId !== pricing.fallbackSource?.productId ||
         fallbackSource?.priceListId !== pricing.fallbackSource?.priceListId) {
       throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
@@ -931,7 +935,7 @@ async function lockedIntent(
     if (legacy) await verifyLegacyConfirmation(api, buyer, saved, plans, needsRegularPrice);
     await verifyReplayPayment(api, saved);
     if (legacy) {
-      await updateAttempt(c.env.DB, input.attemptId, { resultJson: JSON.stringify({ ...saved, ...pricing, plan }) });
+      await updateAttempt(c.env.DB, input.attemptId, { resultJson: JSON.stringify({ ...saved, ...pricing, plan, scheduleCreateRetry }) });
     }
     return saved;
   }

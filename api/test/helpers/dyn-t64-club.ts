@@ -51,7 +51,14 @@ export class ClubSide extends Side {
 }
 
 export interface Club { page: Page; side: ClubSide; /** The page's own requests: address, status, answer. */ posts: string[]; email: string; close(): Promise<void> }
-export interface Sold { spring: boolean; trialDays: number; text: string; width?: number; /** What the coupon is limited to; A alone if not said. */ couponOff?: string[] }
+export interface Sold {
+  spring: boolean; trialDays: number; text: string; width?: number;
+  /** What the coupon is limited to; A alone if not said. */
+  couponOff?: string[];
+  hasTouch?: boolean;
+  /** Include Text and Continue on all three screens. */
+  fullScreens?: boolean;
+}
 
 let browser: Browser | undefined, visits = 0;
 export async function closeBrowser() { await browser?.close(); browser = undefined; }
@@ -62,7 +69,7 @@ async function ok(sqlite: SqliteDb, method: string, path: string, body?: unknown
 }
 
 /** Email, Pay, Thanks in a new private window, open on Email. */
-export async function openClub({ spring, trialDays, text, width = 390, couponOff }: Sold): Promise<Club> {
+export async function openClub({ spring, trialDays, text, width = 390, couponOff, hasTouch = false, fullScreens }: Sold): Promise<Club> {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb();
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t64-fixture", CACHE: memoryKv() } as unknown as Env;
@@ -91,12 +98,15 @@ export async function openClub({ spring, trialDays, text, width = 390, couponOff
   const screen = async (name: string, components: unknown[]) => (await ok(sqlite, "POST", "/sections", { section_name: name, activity: "quote_funnel",
     vertical: "life", headline_text: name, status: "active", continue_mode: "button", content_json: { components } })).id as number;
   const words = (id: string, value: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text: value } });
+  const go = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   const first = await screen("Email", [
+    ...(fullScreens ? [words("club_intro", "Enter your email to join Club.")] : []),
     { type: "EmailInputQuestion", question_id: "club_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } },
-    { type: "ContinueButton", question_id: "club_go", props: { label: "Continue" } }]);
+    go("club_go")]);
   const screens = [await screen("Pay", [words("club_text", text), { type: "Checkout", question_id: "club_checkout", props: { source: { offer: offer.id }, mode: "buy",
-    show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", products: [a.key] } }]),
-    await screen("Thanks", [words("club_thanks", THANKS)])];
+    show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", products: [a.key] } },
+    ...(fullScreens ? [go("club_next")] : [])]),
+    await screen("Thanks", [words("club_thanks", THANKS), ...(fullScreens ? [go("club_end")] : [])])];
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Club", activity: "quote_funnel", verticals: ["life"] });
   await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: screens.map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: first, position: 0 }] });
@@ -121,7 +131,7 @@ export async function openClub({ spring, trialDays, text, width = 390, couponOff
   });
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP *.t64.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.t64.test"] });
-  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US",
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", hasTouch,
     userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36" });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
